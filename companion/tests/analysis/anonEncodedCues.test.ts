@@ -62,9 +62,8 @@ describe("an encoded command after a JSON newline or a number (#3060)", () => {
     }
   });
 
-  it("does not read a cue inside a word", () => {
-    const r = run(`ran x-enc ${BLOB} y`);
-    expect(r.out).not.toMatch(/ANON_CMD_\d/);
+  it("does not read a short cue inside a word", () => {
+    for (const cue of ["e", "ec"]) expect(run(`ran x-${cue} ${BLOB} y`).out).not.toMatch(/ANON_CMD_\d/);
   });
 });
 
@@ -166,4 +165,66 @@ describe("a second registry write later on the same line (#3060)", () => {
     expect(r.out).not.toContain(pw3);
     expect(r.held.some((v) => v.includes(pw3))).toBe(false);
   });
+});
+
+// #3095: a long cue (-enc, -EncodedCommand) glued after a letter: after a glued address, a public domain
+// or a plain word. The short -e/-ec keep the word boundary. Blobs are synthetic and built at runtime.
+const b64 = (t: string) => Buffer.from(t, "utf16le").toString("base64").replace(/=+$/, "");
+const B1 = b64("Write-Output synthetic-test-payload");
+const B2 = b64("Get-Date -Format o; echo marker");
+const IDOM = ["internal", "example"].join(".");
+
+function runLetter(text: string, maskPublicIps: boolean, seeded: boolean) {
+  const known = { hosts: [], accounts: [], usernames: ["jdoe"], internalDomains: [IDOM] };
+  const first = createAnonymizer(policy({}, maskPublicIps), known);
+  const fresh = first.apply(text);
+  if (!seeded) return { out: fresh, back: first.restore(fresh) };
+  const an = createAnonymizer(policy({}, maskPublicIps), { ...known, custom: first.discoveries() });
+  const out = an.apply(text);
+  return { out, back: an.restore(out) };
+}
+
+describe("a long encoded-command cue glued after a letter (#3095)", () => {
+  const masked = [
+    `-enc ${B1}5${AT}${IDOM}-enc ${B2}==`,
+    `x -enc ${B1}5${AT}${IDOM}-enc ${B2} y`,
+    `x ${IDOM}-enc ${B2}== y`,
+    `x -enc ${B1}5${AT}evil.test-enc ${B2}== y`,
+    `x abc-enc ${B2}== y`,
+    `x abc-EncodedCommand ${B2} y`,
+    `x aBc-ENC ${B2}= y`,
+  ];
+  const working = [`x jdoe${AT}${IDOM} -enc ${B2}== y`, `x ${IP}-enc ${B2}== y`, `x -enc ${B2} y`];
+  for (const pm of [true, false])
+    for (const seeded of [false, true]) {
+      const tag = `maskPublicIps=${pm}, ${seeded ? "seeded" : "fresh"}`;
+      it(`gives the blob a CMD token (${tag})`, () => {
+        for (const text of [...masked, ...working]) {
+          const r = runLetter(text, pm, seeded);
+          expect(r.out).not.toContain(B2.slice(0, 16));
+          expect(r.out).toMatch(/ANON_CMD_\d/);
+          expect(r.back).toBe(text);
+        }
+      });
+
+      it(`gives each encoded command its own token (${tag})`, () => {
+        const text = masked[0];
+        const r = runLetter(text, pm, seeded);
+        // The first blob, `5@` glued on, reads as the address's local part; the second is a CMD token.
+        const after = [...r.out.matchAll(/-enc (ANON_[A-Z]+_\d+)/g)].map((m) => m[1]);
+        expect(after).toHaveLength(2);
+        expect(after[1]).toMatch(/^ANON_CMD_\d+$/);
+        expect(after[0]).not.toBe(after[1]);
+        expect(r.out).not.toContain(B1.slice(0, 16));
+        expect(r.back).toBe(text);
+      });
+
+      it(`leaves a short cue after a word unread (${tag})`, () => {
+        for (const text of [`x abc-e ${B2} y`, `x abc-ec ${B2} y`, `x abc-EC ${B2} y`]) {
+          const r = runLetter(text, pm, seeded);
+          expect(r.out).not.toMatch(/ANON_CMD_\d/);
+          expect(r.back).toBe(text);
+        }
+      });
+    }
 });
