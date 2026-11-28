@@ -3,7 +3,7 @@ import type { AnonTokenCategory } from "./anonymize.js";
 import { anonPairKey } from "./anonPatterns.js";
 import { ipv6Mask, type SeparatorFlags } from "./anonIpv6Scan.js";
 import { splitGluedPhones } from "./anonGluedPhone.js";
-import { PHONE_HEAD, phoneHead } from "./anonPhoneHead.js";
+import { PHONE_HEAD, phoneHead, phoneHeadFor, type PhoneSplit } from "./anonPhoneHead.js";
 import { hexBorrowTail, maskMidRuns } from "./anonGluedMidRun.js";
 import { wordGluedOwns } from "./anonWordGluedIpv4.js";
 import { dottedPhoneLead } from "./anonDottedPhoneLead.js";
@@ -45,7 +45,7 @@ const SINGLE_TOKEN = /^ANON_([A-Z]+)_\d+$/;
 const LEAD_DIGIT = /^\d/;
 const NEXT = 32; // how far a phone number after the tail is read
 // A cut dotted tail, or an IPv4 glued on (#3099), that ends in a saved phone value (#3019).
-const SAVED_PHONE_TAIL = /^((?:\.\d{1,3}){0,2}\.|\d{1,3}(?:\.\d{1,3}){2}\.)(ANON_PHONE_\d+)(?!\d)/;
+const SAVED_PHONE_TAIL = /^((?:\.\d{1,3}){0,2}\.|\d{1,3}(?:\.\d{1,3}){0,2}\.)(ANON_PHONE_\d+)(?!\d)/;
 // A last group of digits a phone number can start in ("fd00::164" + " 555-0100", #3043).
 const DIGIT_GROUP = /:(\d{1,4})$/;
 // A REG token (#3037) or a SID left in clear (REG off, #3048), then a saved phone or address value
@@ -388,9 +388,10 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
   // The same before a saved phone value ("2001:db8::10" + ".0.0." + the token of "100 555-0100"):
   // the dotted IPv4 is masked as the IPv4 pass masks it, and the rest of the number is its own token.
   function clearHeadPhone(value: string, at: number, end: number, t: string): Step | null {
-    const last = /:(\d{1,3})$/.exec(value)?.[1];
-    const m = /^((?:\.\d{1,3}){0,2}\.)(ANON_PHONE_\d+)(?!\d)/.exec(t.slice(end, end + 40));
-    const head = m ? phoneHead(d.real(m[2]) ?? "") : null; // dotted too (#3073)
+    const last = /:[0-9a-f]*?(\d{1,3})$/i.exec(value)?.[1]; // a hex group too (#3102)
+    const m = SAVED_PHONE_TAIL.exec(t.slice(end, end + 40)); // glued on too (#3102)
+    if (m && !m[1].startsWith(".") && !/:[0-9a-f]{4}$/i.test(value)) return null;
+    const head = m ? phoneHeadFor(d.real(m[2]) ?? "", m[1], 4) : null; // dotted too (#3073, #3102)
     if (!last || !m || !head || (m[1] + head[1]).split(".").length < 4) return null;
     const [, num, gap, rest] = head;
     const run = last + m[1] + num;
@@ -400,13 +401,19 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
     // A longer run ("2001:db8::10" + "." + the token of "10.0.0.100 555-0100") is one token, forced
     // and unsaved, as runRaw masks it on a call without saved values; its readings are minted (#3027).
     const ipTok = run === ip ? d.assign(cat, ip) : clearRun(cat, ip, run);
-    const phone = unsaved(
-      d.forcing(() => d.assign("PHONE", rest)),
-      rest,
-    );
-    const skip = m[0].length;
+    const { phone, skip } = phoneRest(rest, t, end + m[0].length, m[0].length);
     const out = value.slice(0, -last.length) + ipTok + gap + phone;
     return { out: d.ended(out, value, at, end + skip, t), skip };
+  }
+  // The rest of a saved phone value and the dotted numbers after its token (".0.0.2") are one forced,
+  // unsaved PHONE token, as a call without saved values masks them (#3102).
+  function phoneRest(rest: string, t: string, from: number, read: number) {
+    const more = /^(?:\.\d+)+\b/.exec(t.slice(from, from + 40))?.[0] ?? "";
+    const phone = unsaved(
+      d.forcing(() => d.assign("PHONE", rest + more)),
+      rest + more,
+    );
+    return { phone, skip: read + more.length };
   }
   const clearHead = (cat: AnonTokenCategory, run: string) => clearRun(cat, "", run);
   function clearRun(cat: AnonTokenCategory, ip: string, run: string): string {
@@ -423,7 +430,7 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
   function savedPhoneTail(h: Head, value: string, at: number, end: number, t: string): Step | null {
     const m = SAVED_PHONE_TAIL.exec(t.slice(end, end + 40));
     const glued = m !== null && !m[1].startsWith(".");
-    const head = m && (glued || CUT_OCTET.test(value)) ? phoneHead(d.real(m[2]) ?? "") : null; // #3073
+    const head = m && (glued || CUT_OCTET.test(value)) ? phoneHeadFor(d.real(m[2]) ?? "", m[1], 4) : null; // #3073
     if (!m || !head || (m[1] + head[1]).split(".").length !== 4) return null;
     if (glued && hexBorrowTail(value, m[1] + head[1], "", d.ipv4Category, () => -1) === null) return null;
     const [, num, gap, rest] = head;
@@ -431,11 +438,7 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
     if (!h.forced && d.suppressed.has(whole.toLowerCase())) return null;
     const tok = track(h.mint(whole), whole, true);
     h.mint(value);
-    const phone = unsaved(
-      d.forcing(() => d.assign("PHONE", rest)),
-      rest,
-    );
-    const skip = m[0].length;
+    const { phone, skip } = phoneRest(rest, t, end + m[0].length, m[0].length);
     return { out: d.ended(tok + gap + phone, value, at, end + skip, t), skip };
   }
   // #3033: an address set aside whole with its dotted IPv4 ("::ffff:10.0.0.100", which IPV6_RE reads
@@ -543,12 +546,12 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
     savedTok: string,
     tail: string,
     raw: boolean,
-  ): { dotted: string; phone: RegExpExecArray | null } | null {
+  ): { dotted: string; phone: PhoneSplit | null } | null {
     if (!savedTok) return { dotted: tail, phone: null };
     const value = d.real(savedTok) ?? "";
     if (!savedTok.startsWith("ANON_PHONE_"))
       return raw && SAVED_RUN.test(value) ? { dotted: lead + value, phone: null } : null;
-    const ph = phoneHead(value); // dotted too (#3065)
+    const ph = phoneHeadFor(value, lead, 4); // dotted too (#3065, #3102)
     const dotted = lead + (ph?.[1] ?? "");
     return ph && dotted.split(".").length >= 4 ? { dotted, phone: ph } : null;
   }
@@ -563,7 +566,8 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
     const v4 = !v6 && DOTTED_V4.test(value);
     const dotted = v6 || v4;
     // Without a tail, a value that ends in a group of digits may still start a phone number (#3043).
-    const octets = dotted ? "(?:\\.\\d{1,3})*" : "(?:\\.\\d{1,3}){3}|";
+    const long = v6 ? "\\.\\d{4,}(?:\\.\\d+)*|" : ""; // a lone long group, as extraRun (#3099, #3102)
+    const octets = dotted ? `${long}(?:\\.\\d{1,3})*` : "(?:\\.\\d{1,3}){3}|";
     const re = new RegExp(`${token}(${octets})\\b`, "g"); // also after a RID or a REG token (#3073)
     return consume(t, re, (m) => {
       const tail = m[1];
@@ -579,7 +583,7 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
         return { out: d.ended(m[0] + p.out, value, m.index, end + p.skip, t), skip: p.skip };
       }
       if (!dotted && (FIFTH_OCTET.test(next) || !endsInAddress(value, tail))) return keep;
-      const c = crossing(tail, next, d.crossers());
+      const c = /^\.\d{4}/.test(tail) ? null : crossing(tail, next, d.crossers()); // as extraRun (#3099)
       if (!phoneOk(c, d.suppressed)) return keep;
       if (v4) readings.push(...(tail.match(IPV4_READ) ?? []));
       const whole = unsaved(
