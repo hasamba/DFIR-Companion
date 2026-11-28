@@ -34,14 +34,26 @@ export const CARD_RE =
 export const PHONE_E164 = /(?<![A-Za-z0-9._-])\+\d{7,15}\b/g;
 // The phone pass runs last, when an address, account or host before a glued "+<number>" is already a
 // token ending in a digit, which the guard above refuses (#3075). After an identity, custom or IP token
-// (#3079), or an address left in clear (its category off), the "+" starts a phone number. Only the phone pass
+// (#3079), or an address left in clear (its category off), the "+" starts a phone number. So it does after
+// such a token with a port (`ANON_IP_1:443`, `[ANON_IP_1]:443`), a bracketed IPv6 with a port, or a raw
+// dotted quad, with or without a port, that the policy leaves in clear (#3094): a four-part dotted quad
+// is read as an address, while a three-part version (`1.0.0+<build>`) keeps the guard. Only the phone pass
 // uses `glued`; raw-text readers, and the value passes over a profile name (the name's user token
 // already hides such a number, and carving it would show the separators), keep PHONE_E164. The "+"
 // is checked first and the lookbehinds are bounded, so a long run is never rescanned at every index.
 // A second run after the IL/NANP patterns reads a number glued after their phone token (review).
+const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const PORT = String.raw`(?::\d{1,5})?`;
+const GLUED_BEFORE = [
+  String.raw`ANON_(?:EMAIL|USER|DOMAIN|HOST|PERSON|OTHER|PHONE|IP|EXTIP)_\d{1,9}\]?${PORT}`,
+  // A raw dotted quad: not part of a longer dotted run (`1.2.3.4.5`).
+  String.raw`(?<![\d.])(?:${OCTET}\.){3}${OCTET}${PORT}`,
+  // A raw bracketed IPv6 with a port; the colon inside keeps `arr[10]:10` out.
+  String.raw`\[(?=[0-9A-Fa-f.]*:)[0-9A-Fa-f:.]{2,45}\]:\d{1,5}`,
+  String.raw`@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}`,
+].join("|");
 export const E164 = {
-  glued:
-    /(?=\+\d)(?:(?<![A-Za-z0-9._-])|(?<=ANON_(?:EMAIL|USER|DOMAIN|HOST|PERSON|OTHER|PHONE|IP|EXTIP)_\d{1,9}|@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}))\+\d{7,15}\b/g,
+  glued: new RegExp(String.raw`(?=\+\d)(?:(?<![A-Za-z0-9._-])|(?<=${GLUED_BEFORE}))\+\d{7,15}\b`, "g"),
   plain: PHONE_E164,
 };
 export const PHONE_IL = /\b0(?:5\d|[2-46-9])-?\d{7}\b/g;
