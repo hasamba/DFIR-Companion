@@ -136,6 +136,32 @@ describe("notifyImport", () => {
     expect(logs[0]).toContain("boom");
   });
 
+  it("logs the real cause when the dispatcher throws a non-Error (#3064)", () => {
+    const logs: string[] = [];
+    const outcome = { caseId: "c", source: "s", ok: true };
+    // Typed unknown: a third-party dispatcher can throw anything, not just an Error.
+    const asString: unknown = "channel down";
+    const asObject: unknown = { code: "E_CHANNEL" };
+    notifyImport(
+      () => {
+        throw asString;
+      },
+      outcome,
+      (l) => logs.push(l),
+    );
+    notifyImport(
+      () => {
+        throw asObject;
+      },
+      outcome,
+      (l) => logs.push(l),
+    );
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toContain("channel down");
+    expect(logs[1]).toContain("[object Object]");
+    for (const line of logs) expect(line).not.toContain("undefined");
+  });
+
   it("is a no-op with no dispatcher wired", () => {
     expect(() => notifyImport(undefined, { caseId: "c", source: "s", ok: true })).not.toThrow();
   });
