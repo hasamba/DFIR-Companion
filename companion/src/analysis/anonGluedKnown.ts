@@ -2,7 +2,7 @@ import type { AnonTokenCategory } from "./anonymize.js";
 import { exactValueRegExp, UNICODE_WORD } from "./anonPatterns.js";
 import { MAX_LITERAL } from "./anonChunkedMatch.js";
 import { escapeRegExp } from "./regexEscape.js";
-import { GLUED_TAIL_SOURCE } from "./anonAtScan.js";
+import { EMAIL_RE, GLUED_EMAIL_RE, GLUED_TAIL_SOURCE } from "./anonAtScan.js";
 
 // #3093: a known internal domain or host with digits glued after it (`srv01.<domain>5550100123`, a log
 // field run into the next value) went out in clear: the exact-value matcher refuses any digit after a
@@ -25,6 +25,29 @@ export function knownValueRegExp(
     return exactValueRegExp(value);
   const tail = `(?:(?![${UNICODE_WORD}])|(?=${GLUED_TAIL_SOURCE}))`;
   return new RegExp(`(?<![${UNICODE_WORD}])${escapeRegExp(value)}${tail}`, "giu");
+}
+
+// #3100: a call before the fix saved the cut reading of an address with a 3+ label domain and a glued
+// number (`<user>@<sub>.<name>` of `<user>@<sub>.<name>.<tld>5`) as EMAIL; minted first on every later
+// call, it cut the address again and left the last label and the number in clear. A saved address is
+// read as long as the e-mail patterns read it from the same start, in both EMAIL states.
+const ADDRESS_READERS = [EMAIL_RE, GLUED_EMAIL_RE].map((r) => new RegExp(r.source, "y"));
+
+/** The end of a saved EMAIL value matched at text[start, end): the end of the longest e-mail reading
+ * from `start` when that is longer, else `end`. One sticky attempt per reader: linear. */
+export function savedAddressEnd(
+  text: string,
+  start: number,
+  end: number,
+  category: AnonTokenCategory,
+): number {
+  if (category !== "EMAIL") return end;
+  let out = end;
+  for (const r of ADDRESS_READERS) {
+    r.lastIndex = start;
+    if (r.test(text)) out = Math.max(out, r.lastIndex);
+  }
+  return out;
 }
 
 /** A splice of text[at, end) as `result` (a token), before a glued digit (#3079 TokenEnds.gap). */

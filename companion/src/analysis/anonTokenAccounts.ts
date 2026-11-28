@@ -77,7 +77,8 @@ export function tokenQualifiedAccounts(
   const email = (s: string) => c.email && EMAIL.test(expand(s)); // EMAIL off: a chain is read on (#3093)
   return replaceUpns(out, email, (all, user, d, at, s, lead) => {
     if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d)) return null;
-    const hit = upn(c, all, user, d);
+    // #3100: with no chain in front, a domain the glued reading cuts longer is never read shorter.
+    const hit = upn(c, all, user, d, lead === at ? gluedCut(d, at + all.length - d.length, s) : 0);
     // Behind another `@` the fresh email pattern masks the whole address, its chain included (#3074, #3076).
     if (hit !== all && lead < at && c.email) return c.whole("EMAIL", s.slice(lead, at) + all);
     const r = hit !== all ? hit : gluedUpn(c, all, user, d, at, s);
@@ -126,6 +127,11 @@ function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): st
 // saved qualifier minted first left `<user>@ANON_DOMAIN_1.local1`, which no reader took (#3069). The
 // domain group swallows a longer or dashed number too, so the domain is cut at its last TLD (#3079).
 const GLUED_TLD = /^(.*\.[A-Za-z]{2,})\d/;
+// The length of the domain `d` (at s[at]) cut at its last TLD when a glued number follows, else 0.
+function gluedCut(d: string, at: number, s: string): number {
+  const cut = GLUED_TLD.exec(d)?.[1];
+  return cut !== undefined && gluedTailAt(s, at + cut.length) !== null ? cut.length : 0;
+}
 function gluedUpn(c: Ctx, all: string, user: string, d: string, at: number, s: string): string {
   const cut = GLUED_TLD.exec(d)?.[1];
   if (cut === undefined) return all;
@@ -141,8 +147,8 @@ function gluedUpn(c: Ctx, all: string, user: string, d: string, at: number, s: s
 
 // The longest prefix of `run` that ends where the fresh pattern may end (the run's end, or before a
 // non-word character) and passes `ok` once its tokens are resolved, as a backtracking regex reads it.
-function longestPrefix(run: string, ok: (prefix: string) => boolean): number {
-  for (let end = run.length; end > 0; end--) {
+function longestPrefix(run: string, ok: (prefix: string) => boolean, min = 0): number {
+  for (let end = run.length; end > 0 && end >= min; end--) {
     if (end < run.length && /\w/.test(run[end])) continue;
     if (ok(run.slice(0, end))) return end;
   }
@@ -217,7 +223,7 @@ function rawSuffix(c: Ctx, q: string, qualifier: string): string | null {
   return need === 0 && c.expand(q.slice(i)) === qualifier ? q.slice(i) : null;
 }
 
-function upn(c: Ctx, all: string, run: string, d: string): string {
+function upn(c: Ctx, all: string, run: string, d: string, min = 0): string {
   // The fresh patterns start the user at any word boundary: `zoë-bob@…` and `ANON_EMAIL_1-bob@…`
   // read `bob@…`, so each start after a `.`, `%`, `+` or `-` is tried, leftmost first.
   for (let i = 0; i < run.length; i++) {
@@ -225,18 +231,18 @@ function upn(c: Ctx, all: string, run: string, d: string): string {
     // A `+` before a digit is a phone prefix: it stays inside the user token (#3074).
     const user = run.slice(i).replace(/^(?:[.%-]|\+(?!\d))+/, "");
     if (c.single(user) && c.single(d)) return all; // already masked whole
-    const hit = upnFrom(c, user, d);
+    const hit = upnFrom(c, user, d, min);
     if (hit !== null) return run.slice(0, run.length - user.length) + hit;
   }
   return all;
 }
 
-function upnFrom(c: Ctx, user: string, d: string): string | null {
+function upnFrom(c: Ctx, user: string, d: string, min = 0): string | null {
   const realUser = c.expand(user);
   if (HAS_TOKEN.test(realUser)) return null;
   // Like the email pattern, the domain may end early: `<user>@<domain>-alpha` reads `<user>@<domain>`.
   const found = { hit: "" };
-  const end = longestPrefix(d, (p) => (found.hit = upnDomain(c, user, realUser, p) ?? "") !== "");
+  const end = longestPrefix(d, (p) => (found.hit = upnDomain(c, user, realUser, p) ?? "") !== "", min);
   return end < 0 ? null : found.hit + d.slice(end);
 }
 

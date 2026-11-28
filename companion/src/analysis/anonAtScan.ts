@@ -42,6 +42,7 @@ export const GLUED_EMAIL_RE = new RegExp(
 
 const LOCAL = /[A-Za-z0-9._%+-]/;
 const WORD = /[A-Za-z0-9_]/;
+const DIGIT_LED = /^\+?\d/; // a local part gluedAddresses refuses: a card or phone tail
 
 export type AtReplacer = (match: string, offset: number, whole: string) => string;
 
@@ -72,6 +73,10 @@ export interface AtLead {
   /** A match `fn` leaves as it is, right before another "@", is read again as the chain of the match
    * at that "@" (#3093): `<user>@<name>.<tld>N@<domain>` holds the account behind the last "@". */
   readonly defer?: boolean;
+  /** A match one of these patterns reads LONGER from the same start is left to the pass that runs it
+   * (#3100): the e-mail pattern backtracks to a shorter domain where the glued one reads the address
+   * whole. A digit-led match never yields, as that pass refuses those. One sticky attempt per match. */
+  readonly longer?: readonly RegExp[];
 }
 
 // The start of the chain of `<local>@` parts that ends at the "@" before `start`, or -1 when there is
@@ -117,6 +122,7 @@ function readsAt(res: readonly RegExp[], text: string, at: number): boolean {
 export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtAnchored {
   const sticky = new RegExp(re.source, re.flags.replace(/[gy]/g, "") + "y");
   const deferTo = (opts.deferTo ?? []).map((d) => new RegExp(d.source, "y"));
+  const longer = (opts.longer ?? []).map((d) => new RegExp(d.source, "y"));
   return {
     [Symbol.replace](text: string, fn: AtReplacer): string {
       let out = "";
@@ -135,8 +141,11 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
         const q = opts.lead && p === start ? leadStart(text, start, at, cursor, pend) : -1;
         let from = q >= 0 && opts.lead === "chain" ? q : p;
         if (opts.plus && from > cursor && text[from - 1] === "+" && /\d/.test(text[from])) from--;
-        const skip = q >= 0 && opts.lead === "skip" && readsAt(deferTo, text, p);
         const value = text.slice(from, end);
+        const skip =
+          (q >= 0 && opts.lead === "skip" && readsAt(deferTo, text, p)) ||
+          (!DIGIT_LED.test(value) &&
+            longer.some((r) => ((r.lastIndex = p), r.test(text) && r.lastIndex > end)));
         const result = skip ? value : fn(value, from, text);
         if (opts.defer && result === value && text[end] === "@") {
           pend = { from, at: end };
@@ -188,7 +197,7 @@ export const UPN_EMAIL_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2, {
   deferTo: [EMAIL_RE, GLUED_EMAIL_RE],
 });
 
-const EMAIL_SCAN = atAnchored(EMAIL_RE, 1, { plus: true, lead: "chain" });
+const EMAIL_SCAN = atAnchored(EMAIL_RE, 1, { plus: true, lead: "chain", longer: [GLUED_EMAIL_RE] });
 const GLUED_CHAIN_SCAN = atAnchored(GLUED_EMAIL_RE, 1, { plus: true, lead: "chain" });
 const multiAt = (m: string) => m.indexOf("@") !== m.lastIndexOf("@");
 type Ended = (result: string, value: string, at: number, end: number, text: string) => string;
@@ -222,7 +231,7 @@ function gluedAddresses(
   ends: GluedEnds,
 ): string {
   return text.replace(scan, (m, at, w) => {
-    if (/^\+?\d/.test(m)) return m;
+    if (DIGIT_LED.test(m)) return m;
     const end = at + m.length;
     return (gluedTailAt(w, end) === "gap" ? ends.gap : ends.ended)(mint(m), m, at, end, w);
   });

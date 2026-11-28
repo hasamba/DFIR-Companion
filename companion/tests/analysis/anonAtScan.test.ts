@@ -93,6 +93,7 @@ describe("apply() stays linear on long local-part runs (#3055)", () => {
     ["a chain of local parts before an address (#3076)", (n) => `${"ab@".repeat(n)}x15${AT}${DOM}`],
     ["a chain of + digit runs (#3076)", (n) => `${"+12@".repeat(n)}${DOM}`],
     ["a chain of local parts with no address (#3076)", (n) => `${"ab@".repeat(n)}x`],
+    ["a dotted domain with a digit glued after its TLD (#3100)", (n) => `x${AT}${"aa.".repeat(n)}aa5 y`],
   ];
   for (const [label, bait] of shapes) {
     it(label, () => {

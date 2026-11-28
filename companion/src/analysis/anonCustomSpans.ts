@@ -10,7 +10,7 @@ import {
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
 import { cutsCard } from "./anonCardEdges.js";
-import { knownValueRegExp, spliceBeforeDigit, type GluedSplice } from "./anonGluedKnown.js";
+import { knownValueRegExp, savedAddressEnd, spliceBeforeDigit, type GluedSplice } from "./anonGluedKnown.js";
 
 // One pass over the original text for every custom entity — exact values, wildcard patterns and
 // IPv4 ranges (#2946). Matching each kind in turn over already-tokenized text could tokenize a
@@ -111,7 +111,8 @@ const CARD_CUT_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP"
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
   for (const { re, category } of c.exact)
-    for (const [start, end] of matchSpans(re, text)) {
+    for (const [start, cut] of matchSpans(re, text)) {
+      const end = savedAddressEnd(text, start, cut, category); // a saved cut address (#3100)
       if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
       out.push({ start, end, category, kind: 0 });
     }
