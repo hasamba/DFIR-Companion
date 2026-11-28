@@ -78,11 +78,21 @@ export function providerEnv(
   return value || undefined;
 }
 
+/** The same API provider, compared case- and space-insensitively. Unknown never matches. */
+function sameProvider(a: string | undefined, b: string | undefined): boolean {
+  const left = (a ?? "").trim().toLowerCase();
+  return left !== "" && left === (b ?? "").trim().toLowerCase();
+}
+
 /**
  * The key or base URL one AI role uses: its own value, then the saved value for the provider it
- * uses, then the vision value. A blank role value yields to the provider value, because Settings
- * saves an untouched field as an empty value. With no provider value the old `role ?? vision`
- * result stands.
+ * uses, then the vision value. A blank value is unset at every step, the same as a missing one,
+ * because Settings saves an untouched field as an empty value (#3123): a blank base URL must not
+ * send a role to its provider's hosted default when the analyst configured an endpoint.
+ *
+ * The vision KEY is borrowed only by a role on the vision provider. A key belongs to its provider,
+ * so a role on another provider (or a vision provider nobody named) never receives it (#1720).
+ * The vision BASE_URL is borrowed by every role: it is the endpoint the analyst configured.
  */
 export function resolveRoleSetting(
   env: EnvSource,
@@ -90,8 +100,12 @@ export function resolveRoleSetting(
   setting: ProviderEnvSetting,
   roleValue: string | undefined,
 ): string | undefined {
-  if (roleValue?.trim()) return roleValue;
-  return providerEnv(env, provider, setting) ?? roleValue ?? visionEnv(env, setting);
+  const own = setValue(roleValue);
+  if (own !== undefined) return own;
+  const slot = providerEnv(env, provider, setting);
+  if (slot !== undefined) return slot;
+  if (setting === "KEY" && !sameProvider(visionEnv(env, "PROVIDER"), provider)) return undefined;
+  return visionEnv(env, setting);
 }
 
 // Where each of the AI roles reads its provider and its own key / base URL. aiProviders.ts
@@ -187,14 +201,15 @@ const SYNTHESIS_INHERITORS: Readonly<Partial<Record<AiRoleId, string>>> = {
   watson: "DFIR_AI_WATSON_PROVIDER",
 };
 
-/** The role's own value: the first of its names that is set, `??` style like visionEnv. */
+/** The role's own value: the first of its names that is set and not blank, like visionEnv (#3123). */
 export function roleOwnSetting(
   env: EnvSource,
   role: AiRoleId,
   setting: ProviderEnvSetting,
 ): string | undefined {
   for (const name of AI_ROLE_SOURCES[role].ownNames(setting)) {
-    if (env[name] !== undefined) return env[name];
+    const value = setValue(env[name]);
+    if (value !== undefined) return value;
   }
   return undefined;
 }

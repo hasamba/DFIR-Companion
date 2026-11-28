@@ -36,7 +36,11 @@ function expectNoModelChanged(env: EnvSource): void {
 
 describe("effectiveRoleSetting", () => {
   it("counts no key for a model on a CLI provider, which sends none", () => {
-    const env = { DFIR_VISION_KEY: "k", DFIR_AI_VELO_PROVIDER: "claude-code" };
+    const env = {
+      DFIR_VISION_PROVIDER: "claude-code",
+      DFIR_VISION_KEY: "k",
+      DFIR_AI_VELO_PROVIDER: "claude-code",
+    };
     expect(resolveAiRoleSetting(env, "velociraptor", "KEY")).toBe("k");
     expect(effectiveRoleSetting(env, "velociraptor", "KEY")).toBeUndefined();
   });
@@ -163,12 +167,12 @@ describe("planAiKeyMigration", () => {
     expectNoModelChanged(env);
   });
 
-  it("refuses the move when a model on another provider borrows the vision value", () => {
-    // Synthesis runs on openai with no key of its own, so it sends the vision key today. Clearing
-    // the vision key would leave it with nothing.
+  it("refuses the move when a model on another provider borrows the vision base URL", () => {
+    // Synthesis runs on openai with no base URL of its own, so it sends the vision base URL. Clearing
+    // the vision base URL would send it to its provider's default instead.
     const env = {
       DFIR_VISION_PROVIDER: "openrouter",
-      DFIR_VISION_KEY: "or-key",
+      DFIR_VISION_BASE_URL: "http://127.0.0.1:4000",
       DFIR_AI_SYNTH_PROVIDER: "openai",
       DFIR_AI_VELO_PROVIDER: "claude-code",
     };
@@ -178,11 +182,43 @@ describe("planAiKeyMigration", () => {
     expect(plan.conflicts).toEqual([
       {
         provider: "openrouter",
-        setting: "key",
+        setting: "baseUrl",
         roles: ["vision"],
         reason: "another model borrows this value",
       },
     ]);
+  });
+
+  it("moves the vision key when the only other model runs on another provider (#3123)", () => {
+    // A key belongs to its provider: synthesis on openai never sends the OpenRouter vision key, so
+    // nothing borrows it and the move is safe.
+    const env = {
+      DFIR_VISION_PROVIDER: "openrouter",
+      DFIR_VISION_KEY: "or-key",
+      DFIR_AI_SYNTH_PROVIDER: "openai",
+      DFIR_AI_VELO_PROVIDER: "claude-code",
+    };
+    expect(planAiKeyMigration(env).updates).toEqual({
+      DFIR_AI_KEY_OPENROUTER: "or-key",
+      DFIR_VISION_KEY: "",
+    });
+    expectNoModelChanged(env);
+  });
+
+  it("moves a legacy vision key that sits behind a blank new name (#3123)", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "openrouter",
+      DFIR_VISION_KEY: "",
+      DFIR_AI_KEY: "legacy-or-key",
+      DFIR_AI_VELO_PROVIDER: "claude-code",
+    };
+    expect(effectiveRoleSetting(env, "vision", "KEY")).toBe("legacy-or-key");
+    expect(planAiKeyMigration(env).updates).toEqual({
+      DFIR_AI_KEY_OPENROUTER: "legacy-or-key",
+      DFIR_VISION_KEY: "",
+      DFIR_AI_KEY: "",
+    });
+    expectNoModelChanged(env);
   });
 
   it("moves base URLs the same way, into the BASE_URL slot", () => {
