@@ -52,6 +52,7 @@ import {
 } from "./integrationClients.js";
 import { createServerClients } from "./serverSetClients.js";
 import { buildProvider } from "./aiProviders.js";
+import { snapshotAiStartup } from "../analysis/aiRestartPending.js";
 import { buildWatsonProvider } from "./watsonProvider.js";
 import { createWatsonCaseEvents } from "./watsonCaseEvents.js";
 import { createWatsonMirrorLink, stopMirroringLockedCase } from "./watsonMirrorWiring.js";
@@ -490,6 +491,9 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     // Diagnostics AI connectivity test (#118): rebuild a provider from the CURRENT env each call,
     // so a key/model saved via Settings is reflected even before a server restart.
     aiTestProvider: () => buildProvider(),
+    // #3121: startServer calls this right after buildAiRuntime, so process.env is still the env the
+    // pipeline's models were built from. Diagnostics compares later saves against it.
+    aiStartup: snapshotAiStartup(process.env),
     updateCheckStore,
     appVersion,
     updateCheckEnv: process.env.DFIR_UPDATE_CHECK,

@@ -528,4 +528,23 @@ describe("buildSupportBundle", () => {
     });
     expect(support.system.ai.externalRoles).toEqual(["synthesis", "Watson"]);
   });
+
+  it("carries a pending AI restart as a plain boolean (#3121)", () => {
+    const base = {
+      generatedAt: "2026-07-02T00:00:00.000Z",
+      version: "0.35.0",
+      uptimeMs: 1_000,
+      disk: { totalBytes: 10_000, freeBytes: 4_000, usedPct: 60, level: "none" },
+      cases: { count: 0, open: 0, closed: 0, archived: 0 },
+      queue: { queued: 0, running: 0, stalled: 0 },
+      operational: null,
+    };
+    const pending = buildSupportBundle({
+      ...base,
+      ai: { configured: true, local: false, restartPending: true, errorsByKind: {} },
+    });
+    expect(pending.system.ai.restartPending).toBe(true);
+    const idle = buildSupportBundle({ ...base, ai: { configured: true, local: true, errorsByKind: {} } });
+    expect(idle.system.ai.restartPending).toBe(false);
+  });
 });
