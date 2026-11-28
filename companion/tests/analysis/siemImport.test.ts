@@ -15,6 +15,7 @@ import {
   aggregateEvents,
   type SiemIoc,
   type MappedEvent,
+  type SiemEvent,
 } from "../../src/analysis/siemImport.js";
 
 // ── Representative Windows Event Log records (Elastic _source shape) ─────────────
@@ -2248,7 +2249,7 @@ describe("mapWindows — network address direction per event ID (#3096)", () => 
     level: "Information",
     event_data,
   });
-  const prov = (e: MappedEvent) => e.canonical?.fieldProvenance ?? {};
+  const prov = (e: SiemEvent) => e.canonical?.fieldProvenance ?? {};
 
   it("stores a 4648's IpAddress as the destination address, never the source", () => {
     const data = {
