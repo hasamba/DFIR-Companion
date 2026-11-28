@@ -8,6 +8,7 @@ import {
   AI_ROLE_LABELS,
   activeAiRoleDestinations,
   externalAiRoles,
+  presidioDestination,
   visionAiIsLocal,
   type AiRoleDestination,
 } from "./localAiProvider.js";
@@ -105,7 +106,8 @@ function refereeModelLabel(env: NodeJS.ProcessEnv, modelA: string | null): strin
   return choice;
 }
 
-// `extraRoles`: roles resolved outside this layer (Jev — routes/diagnosticsReport.ts passes it in).
+// `extraRoles`: roles resolved outside this layer (Jev, MCP investigations — routes/diagnosticsReport.ts
+// passes them in). #3122: a Presidio analyzer off this machine is counted here, from the env.
 export function buildAiDiagnostics(
   env: EnvLike,
   extraRoles: readonly AiRoleDestination[] = [],
@@ -115,7 +117,7 @@ export function buildAiDiagnostics(
   const model = orNull(visionEnv(env, "MODEL"));
   const baseUrl = orNull(visionEnv(env, "BASE_URL"));
   const watson = watsonDiagnostics(env);
-  const destinations = [...activeAiRoleDestinations(env), ...extraRoles];
+  const destinations = [...activeAiRoleDestinations(env), ...extraRoles, ...presidioDestination(env)];
   const external = externalAiRoles(destinations);
   return {
     configured: Boolean(provider && model),

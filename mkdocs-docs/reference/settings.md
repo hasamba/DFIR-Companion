@@ -989,8 +989,10 @@ Operator health view:
 - Redacted AI config (provider, model, timeout — **never the API key**)
 - **Case data** — says "stays on this machine" only when every AI role in use sends to an on-box
   address: screenshots, synthesis, Watson, VQL hunts, and the synthesis fallback, second opinion,
-  referee, light-task model and Jev when you set them up. Otherwise it names the roles that can send
-  case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
+  referee, light-task model and Jev when you set them up. **MCP investigations** count whenever an MCP
+  server is allowed (they run through the Claude Code CLI, which uses its cloud service), and
+  **Presidio** counts when its analyzer address is not on this machine. Otherwise it names the roles
+  that can send case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
   all-local setup also needs that. The **(local)** badge beside the provider covers the screenshot model only.
 - Recent AI error counts by type
 - **AI cost — this case** — calls, dollar cost, and token counts broken down by Vision / Synthesis /

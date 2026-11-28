@@ -73,7 +73,9 @@ export function visionAiIsLocal(env: EnvSource): boolean {
 
 /** One AI role that can send case data: where it sends it. Never carries a key. */
 export interface AiRoleDestination {
-  readonly role: AiRoleId | "jev";
+  // #3122: "mcp" (MCP investigations, run through the Claude Code CLI) and "presidio" (the analyzer that
+  // receives masked prompt text) are not model roles, but they send case data too.
+  readonly role: AiRoleId | "jev" | "mcp" | "presidio";
   readonly provider: string;
   readonly baseUrl: string | undefined;
   readonly model: string | undefined;
@@ -142,9 +144,38 @@ export const AI_ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>>
   light: "light-task model",
   velociraptor: "VQL hunts",
   jev: "Jev decision model",
+  mcp: "MCP investigations",
+  presidio: "Presidio",
 };
+
+// The docker-compose.yml analyzer service: the sibling container on this machine. Settings' Presidio
+// warning (public/js/dashboard-env-settings.js) treats it as local too.
+const COMPOSE_PRESIDIO_HOST = "presidio-analyzer";
+
+/** Is a Presidio analyzer URL on this machine? A malformed or non-http(s) URL is not (conservative). */
+function presidioIsLocal(url: string | undefined): boolean {
+  const host = httpHostname((url ?? "").trim());
+  if (host === undefined) return false;
+  return isLoopbackHost(host) || host.toLowerCase() === COMPOSE_PRESIDIO_HOST;
+}
+
+/**
+ * #3122: a Presidio analyzer off this machine receives masked prompt text, so it counts like a role.
+ * Only an analyzer that is NOT local is returned: a loopback analyzer adds nothing to the verdict, and
+ * counting it would let a Presidio-only setup read as "stays on this machine".
+ */
+export function presidioDestination(env: EnvSource): AiRoleDestination[] {
+  const url = set(env.DFIR_PRESIDIO_URL);
+  if (!url || presidioIsLocal(url)) return [];
+  return [{ role: "presidio", provider: "presidio", baseUrl: url, model: undefined }];
+}
+
+function destinationIsLocal(d: AiRoleDestination): boolean {
+  if (d.role === "presidio") return presidioIsLocal(d.baseUrl);
+  return isLocalAiProvider(d.provider, d.baseUrl, d.model);
+}
 
 /** The roles among `destinations` whose address is not on this machine, in the same order. */
 export function externalAiRoles(destinations: readonly AiRoleDestination[]): AiRoleDestination["role"][] {
-  return destinations.filter((d) => !isLocalAiProvider(d.provider, d.baseUrl, d.model)).map((d) => d.role);
+  return destinations.filter((d) => !destinationIsLocal(d)).map((d) => d.role);
 }
