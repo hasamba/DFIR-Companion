@@ -1,4 +1,5 @@
 import type { AnonTokenCategory } from "./anonymize.js";
+import type { CustomSpan } from "./anonCustomSpans.js";
 import { AMEX, C16, C19, type CardShape, cardOk, isCardNumber, replaceEach } from "./anonPiiPatterns.js";
 import { readCardsAsBefore, readGluedIpv4AsBefore, replaceGluedIpv4 } from "./anonPiiPatterns.js";
 import type { TokenEnds } from "./anonTokenLiterals.js";
@@ -31,6 +32,14 @@ export interface PairRules {
   readonly reg?: boolean;
   /** False: no address glued after a word is split off. A profile name keeps its one token, as before. */
   readonly word?: boolean;
+  /** The custom values: a value that crosses a pair claims it before the split (#3081). */
+  readonly claim?: PairClaim;
+}
+
+/** The custom values (#3081): where they match, and how the custom pass mints one. */
+export interface PairClaim {
+  readonly spans: (text: string) => readonly CustomSpan[];
+  readonly mint: (category: AnonTokenCategory, value: string) => string;
 }
 
 const V4 = String.raw`\d{1,3}(?:\.\d{1,3}){3}`;
@@ -131,7 +140,7 @@ export function replaceGluedPairs(text: string, r: PairRules): string {
       ? r.ends.ended(first, value, at, at + value.length, m.input) + second
       : first + second;
   };
-  let out = text;
+  let out = r.claim ? claimCrossed(text, r, r.claim) : text;
   if (r.card) {
     // First (#3072): the sixteen-digit shape would cut a shorter card's run at the wrong digit.
     out = replaceEach(out, BARE_RUN_RE, (m) => bareRunSplit(m, r, true));
@@ -258,4 +267,74 @@ function splitPair(
   if (!best) return null;
   old(headOf(m).run);
   return join(maskable(best.a) ? ip(best.a) : best.a, best.a, ip(best.b), m);
+}
+
+// #3081: a custom value that crosses a glued pair (it runs over the join, or past either end) was cut by
+// the split, and part of it went out in clear: "analyst-added entities win over every detector" broke.
+// The custom value and the pair it touches are minted as one custom token instead, so nothing shows.
+// The number run the edges cut, and a phone number that starts in the last number, join it.
+type Range = readonly [number, number];
+const PHONE_REST = /^(?:[-. ]\d{3}[-. ]\d{4}|[-. ]\d{4}|-?\d{7})(?!\d)/;
+const NUMBER_TAIL = /^\d*(?:\.\d+)*/;
+const NUMBER_HEAD = /(?<![\d.])(?:\d+\.)*\d*(?:[-. ]\d{3}[-. ])?$/;
+const NEAR = 64; // how far the edges are widened
+// The categories the detectors save as readings of a pair (#3058, #3062): a seeded call splits the pair
+// again rather than claim it whole with such a reading.
+const READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "CARD", "PHONE", "REG", "CMD"]);
+
+/** Every glued pair the split passes could cut: its whole range and its two parts. */
+function pairParts(text: string, r: PairRules): Array<{ all: Range; parts: Range[] }> {
+  const found: Array<{ all: Range; parts: Range[] }> = [];
+  const add = (re: RegExp, first: number, second: number) => {
+    for (const m of text.matchAll(new RegExp(re.source, "g"))) {
+      const start = m.index + (m[1]?.length ?? 0); // after a SID head
+      const end = m.index + m[0].length;
+      found.push({
+        all: [start, end],
+        parts: [
+          [start, start + m[first].length],
+          [end - m[second].length, end],
+        ],
+      });
+    }
+  };
+  if (r.card) for (const s of [BARE_RUN_RE, ...[...CARD_FIRST, ...IP_FIRST].map((x) => x.re)]) add(s, 2, 3);
+  if (r.ip) add(V4_PAIR_RE, 2, 4);
+  return found;
+}
+
+/** The range a custom span that crosses the pair `all` claims, widened to the numbers it cuts. */
+function widened(text: string, s: CustomSpan, [a, b]: Range): CustomSpan {
+  const from = Math.min(s.start, a);
+  const before = NUMBER_HEAD.exec(text.slice(Math.max(0, from - NEAR), from))?.[0].length ?? 0;
+  const to = Math.max(s.end, b);
+  const end = to + (NUMBER_TAIL.exec(text.slice(to, to + NEAR))?.[0].length ?? 0);
+  const phone = PHONE_REST.exec(text.slice(end, end + NEAR))?.[0].length ?? 0;
+  return { start: from - before, end: end + phone, category: s.category };
+}
+
+/** Each custom value that crosses a glued pair, minted with the pair as one custom token. */
+function claimCrossed(text: string, r: PairRules, claim: PairClaim): string {
+  const own = claim.spans(text).filter((s) => !READINGS.has(s.category));
+  if (own.length === 0) return text;
+  const pairs = pairParts(text, r);
+  const inPart = (s: CustomSpan, parts: Range[]) => parts.some(([x, y]) => s.start >= x && s.end <= y);
+  const crossed = own.flatMap((s) =>
+    pairs
+      .filter(({ all: [a, b], parts }) => s.end > a && s.start < b && !inPart(s, parts))
+      .map(({ all }) => widened(text, s, all)),
+  );
+  const merged: CustomSpan[] = [];
+  for (const h of crossed.sort((x, y) => x.start - y.start)) {
+    const last = merged[merged.length - 1];
+    if (last && h.start < last.end) merged[merged.length - 1] = { ...last, end: Math.max(last.end, h.end) };
+    else merged.push(h);
+  }
+  let out = "";
+  let at = 0;
+  for (const h of merged) {
+    out += text.slice(at, h.start) + claim.mint(h.category, text.slice(h.start, h.end));
+    at = h.end;
+  }
+  return out + text.slice(at);
 }

@@ -16,10 +16,18 @@ export interface EncodedCmdDeps {
 // `-enc <blob>10.0.0.5` read `10` into the blob and left `.0.0.5` in clear.
 const DOTTED_TAIL = /(?:\.\d{1,3}){3,}(?!\d)/y;
 const ENDS_IN_DIGIT = /\d$/;
+// A value a later reader needs a boundary for: a SID or a word (a letter), a "+" phone number, or a number of
+// three or more digits (a phone, a national ID, a card). A lone digit keeps the old token shape (#2992).
+const VALUE_AFTER_PAD = /[A-Za-z+]|\d{3}/y;
 // A blob run that swallowed a decoder cue (`<blob>FromBase64String(`) hid the cue in its token, so the
 // FROM_B64 pass never saw the quoted payload after it (review). The payload is read right here.
 const CUE_END = /FromBase64String$/i;
 const QUOTED = new RegExp(FROM_B64_RE.source.replace("FromBase64String", ""), "iy");
+
+function valueAfter(t: string, at: number): boolean {
+  VALUE_AFTER_PAD.lastIndex = at;
+  return VALUE_AFTER_PAD.test(t);
+}
 
 /** The dotted tail after a blob that ends in a digit and has no padding, or "". */
 function dottedTail(blob: string, pad: string, t: string, end: number): string {
@@ -50,7 +58,9 @@ export function replaceEncodedCommands(t: string, deps: EncodedCmdDeps): string 
     }
     const tail = dottedTail(blob, pad, t, at + whole.length);
     const end = at + whole.length + tail.length;
-    const keep = pad && deps.ip && ipv4StartsAt(t, end); // the address keeps its `=` (#3060)
+    // The address keeps its `=` (#3060), and so does any value glued after the padding (#3081): inside
+    // the token the `=` left no boundary for the SID and phone readers that run later.
+    const keep = pad && ((deps.ip && ipv4StartsAt(t, end)) || valueAfter(t, end));
     const result = flag + (keep ? deps.cmd(blob) + pad : deps.cmd(blob + pad + tail));
     out += t.slice(last, at) + deps.ended(result, whole + tail, at, end, t);
     last = end;

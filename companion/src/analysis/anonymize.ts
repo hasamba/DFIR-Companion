@@ -449,6 +449,7 @@ export function createAnonymizer(
       const out = carveProfileName(name, valuesIn, {
         real: (tok) => toReal.get(tok),
         cut: (p) => userToken(p, false),
+        aliasEnd: ends.aliasEnd,
       });
       return (out !== null && saved && userToken(name), out); // the whole old name stays saved (#3047)
     };
@@ -563,7 +564,8 @@ export function createAnonymizer(
   }
   function pairRules(): PairRules {
     const { IP: ip, CARD: card, PHONE: phone, REG: reg } = policy.categories;
-    return { ip, card, phone, reg, category: ipv4Category, internal: isInternalIp, assign, ends };
+    const claim = { spans: (t: string) => findCustomSpans(t, compiled), mint: mintCustom }; // #3081
+    return { ip, card, phone, reg, category: ipv4Category, internal: isInternalIp, assign, ends, claim };
   }
 
   // E.164 runs first: it is the most specific, and an international number has no leading zero

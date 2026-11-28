@@ -18,6 +18,8 @@ const EDGE_SPACE = /^(\s*)([\s\S]*?)(\s*)$/;
 export interface CarveMint {
   real: (token: string) => string | undefined; // the value a minted token stands for
   cut: (piece: string) => string; // a user token that is never saved
+  /** tokenEnds().aliasEnd: where an alias spliced before a digit ends, or -1 (#3081). */
+  aliasEnd?: (text: string, at: number) => number;
 }
 
 /**
@@ -40,14 +42,23 @@ export function carveProfileName(
     if (gap === null) return null;
     carved += mintPiece(gap, mint.cut);
     at += gap.length;
-    const len = valueLength(name, at, m[0], mint.real);
+    const token = ownToken(out, m.index, m[0], mint.aliasEnd);
+    const len = valueLength(name, at, token, mint.real);
     if (len < 0) return null;
-    carved += m[0];
+    carved += token;
     at += len;
-    last = m.index + m[0].length;
+    last = m.index + token.length;
   }
   const tail = gapIn(name, at, out.slice(last));
   return tail === null || at + tail.length !== name.length ? null : carved + mintPiece(tail, mint.cut);
+}
+
+// #3081: a token spliced before a digit is an alias of the same shape, so TOKEN read the digit after it as
+// part of its number, and that digit went out in clear after the token, in no cut user token. The alias
+// ends where tokenEnds says; the digits after it are a piece of the name like any other.
+function ownToken(out: string, at: number, token: string, aliasEnd: CarveMint["aliasEnd"]): string {
+  const end = aliasEnd?.(out, at) ?? -1;
+  return end > at && end < at + token.length ? token.slice(0, end - at) : token;
 }
 
 // The clear text between two tokens as it stands in the name: a digit delimiter a pass put after a
