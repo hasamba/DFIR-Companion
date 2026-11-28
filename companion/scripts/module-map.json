@@ -840,6 +840,7 @@
     "nsrlDb.ts": "analysis/intel",
     "nsrlStore.ts": "analysis/intel",
     "ocrRedact.ts": "analysis/privacy",
+    "ocrWorkerStartup.ts": "analysis/privacy",
     "ocrSearch.ts": "analysis/privacy",
     "mdeHuntingImport.ts": "analysis/ingest",
     "oktaImport.ts": "analysis/ingest",
