@@ -47,8 +47,9 @@ export function savedAddressEnd(
 ): number {
   if (category !== "EMAIL") return end;
   let out = end;
+  const from = text[start] === "+" ? start + 1 : start; // a phone-style local part's "+" (#3101)
   for (const r of ADDRESS_READERS) {
-    r.lastIndex = start;
+    r.lastIndex = from;
     if (r.test(text)) out = Math.max(out, r.lastIndex);
   }
   return out;

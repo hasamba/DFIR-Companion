@@ -42,7 +42,11 @@ export const GLUED_EMAIL_RE = new RegExp(
 
 const LOCAL = /[A-Za-z0-9._%+-]/;
 const WORD = /[A-Za-z0-9_]/;
-const DIGIT_LED = /^\+?\d/; // a local part gluedAddresses refuses: a card or phone tail
+const DIGIT_LED = /^\+?\d/; // a local part the account pass's glued reading refuses: a card or phone tail
+// #3101: the e-mail pass refuses only a digit-led local part right after a digit or ")" (and a space),
+// the tail of a number such as "555 010 0123" a later pass reads whole. A "+" starts a number.
+const numberTail = (text: string, from: number, value: string) =>
+  /^\d/.test(value) && /[\d)][ \t/]?$/.test(text.slice(Math.max(0, from - 2), from));
 
 export type AtReplacer = (match: string, offset: number, whole: string) => string;
 
@@ -144,7 +148,7 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
         const value = text.slice(from, end);
         const skip =
           (q >= 0 && opts.lead === "skip" && readsAt(deferTo, text, p)) ||
-          (!DIGIT_LED.test(value) &&
+          (!numberTail(text, from, value) &&
             longer.some((r) => ((r.lastIndex = p), r.test(text) && r.lastIndex > end)));
         const result = skip ? value : fn(value, from, text);
         if (opts.defer && result === value && text[end] === "@") {
@@ -206,8 +210,8 @@ export type GluedEnds = Readonly<{ ended: Ended; gap: Ended }>;
 
 /**
  * The e-mail pass: `mint(address, glued)` gives each address its replacement. A glued address is
- * spliced through `ended`, so the digit after its token keeps a delimiter. A digit-led local part may
- * be the tail of a card or phone number a later pass masks whole, so it is not read as glued. An
+ * spliced through `ended`, so the digit after its token keeps a delimiter. A digit-led local part after
+ * a digit or ")" may be the tail of a phone number a later pass masks whole, so it is not read as glued. An
  * address with a chain of local parts is one address, never an account (#3076).
  */
 export function replaceEmails(
@@ -216,7 +220,7 @@ export function replaceEmails(
   ends: GluedEnds,
 ): string {
   const out = text.replace(EMAIL_SCAN, (m) => mint(m, false));
-  return gluedAddresses(out, GLUED_CHAIN_SCAN, (m) => mint(m, !multiAt(m)), ends);
+  return gluedAddresses(out, GLUED_CHAIN_SCAN, (m) => mint(m, !multiAt(m)), ends, numberTail);
 }
 
 /** Each address with a number or `_` glued after its TLD (GLUED_EMAIL_RE), replaced with `mint(address)`. */
@@ -229,9 +233,10 @@ function gluedAddresses(
   scan: AtAnchored,
   mint: (m: string) => string,
   ends: GluedEnds,
+  refuse: (text: string, from: number, value: string) => boolean = (_t, _f, v) => DIGIT_LED.test(v),
 ): string {
   return text.replace(scan, (m, at, w) => {
-    if (DIGIT_LED.test(m)) return m;
+    if (refuse(w, at, m)) return m;
     const end = at + m.length;
     return (gluedTailAt(w, end) === "gap" ? ends.gap : ends.ended)(mint(m), m, at, end, w);
   });
