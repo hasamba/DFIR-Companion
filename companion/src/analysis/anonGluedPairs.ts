@@ -7,7 +7,9 @@ import { replaceWordGluedIpv4 } from "./anonWordGluedIpv4.js";
 // Values glued to each other (#3062): a card glued to an IPv4 address (either order), or two
 // addresses glued together, were read as one value and the rest was left in clear. Each part now
 // gets its own token. A pair is split only where both parts read exactly: four in-range octets each,
-// the card shape's fixed group widths, and a bare card only as exactly sixteen digits.
+// the card shape's fixed group widths, and a bare card only as exactly sixteen digits. A bare card of
+// 13-19 digits is split off only before an INTERNAL address (#3072); before a public address a bare run
+// is never cut into a card window (#3062).
 //
 // The pass runs BEFORE the custom pass: a value saved on an earlier call cannot match inside a glued
 // run (its edge is a digit), so the pair must be split first or a saved #3058 reading claims it.
@@ -79,6 +81,8 @@ const V4_PAIR_RE = new RegExp(
   String.raw`${SID_HEAD}${V4_START}(${HEAD3})\.(\d{2,6})\.(${HEAD3})(?!\w|\.\d)`,
   "g",
 );
+// A bare digit run glued before an address (#3072): the address's first octet is the run's last 1-3 digits.
+const BARE_RUN_RE = new RegExp(String.raw`${SID_HEAD}(?<![\w.])(\d{14,22})\.(${HEAD3})(?!\w|\.\d)`, "g");
 const OCTET = /^(?:0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/;
 const validV4 = (ip: string) => ip.split(".").every((p) => Number(p) <= 255);
 const lastOctetOk = (ip: string) => OCTET.test(ip.slice(ip.lastIndexOf(".") + 1)) && validV4(ip);
@@ -129,6 +133,8 @@ export function replaceGluedPairs(text: string, r: PairRules): string {
   };
   let out = text;
   if (r.card) {
+    // First (#3072): the sixteen-digit shape would cut a shorter card's run at the wrong digit.
+    out = replaceEach(out, BARE_RUN_RE, (m) => bareRunSplit(m, r, true));
     for (const s of CARD_FIRST)
       out = replaceEach(out, s.re, (m) => {
         const { head, g, run } = headOf(m);
@@ -177,11 +183,12 @@ export function replaceGluedIpv4Runs(text: string, r: PairRules): string {
 /**
  * In the card pass, after the custom pass (so a saved #3058 reading still claims its run when the
  * IP category is off): a card glued to an address left in clear gets its own token. A 4-4-4-4 card
- * keeps its #3058 reading; a bare run CARD_RE reads whole as a card stays CARD_RE's.
+ * keeps its #3058 reading; a bare run CARD_RE reads whole as a card stays CARD_RE's, unless a card
+ * split before an internal address also reads (#3072): then the whole run gets one CARD token.
  */
 export function replaceCardOnlyPairs(text: string, r: PairRules): string {
   const { maskable, card, old } = minters(r);
-  let out = text;
+  let out = replaceEach(text, BARE_RUN_RE, (m) => bareRunSplit(m, r, false)); // #3072, as above
   for (const s of CARD_FIRST)
     out = replaceEach(out, s.re, (m) => {
       const { head, g, run, at } = headOf(m);
@@ -198,6 +205,34 @@ export function replaceCardOnlyPairs(text: string, r: PairRules): string {
     if (isCardNumber(a.slice(a.lastIndexOf(".") + 1) + c)) return null;
     return (old(run), head + a + card(c));
   });
+}
+
+/**
+ * A bare card run glued before an internal address (#3072), or null. Each place the address could start
+ * is tried; the card part must be 13-19 digits and pass the issuer + Luhn check, the address must be
+ * valid and internal, and masked (`masked`) or left in clear by policy. More than one reading (or the
+ * whole digit run also reads as a card): the whole run gets one CARD token, so nothing is left in clear.
+ */
+function bareRunSplit(m: RegExpExecArray, r: PairRules, masked: boolean): string | null {
+  const { maskable, ip, card, old } = minters(r);
+  const { head, g, run, at } = headOf(m);
+  const [digits, tail] = g;
+  const hits: Array<{ c: string; a: string }> = [];
+  for (let k = 1; k <= 3; k++) {
+    const [c, first] = [digits.slice(0, -k), digits.slice(-k)];
+    const a = `${first}.${tail}`;
+    if (c.length < 13 || c.length > 19 || !isCardNumber(c) || !OCTET.test(first)) continue;
+    if (validV4(a) && r.internal(a) && maskable(a) === masked) hits.push({ c, a });
+  }
+  if (hits.length === 0) return null;
+  old(run);
+  // CARD_RE would also read the whole digit run as a card: unclear, as is more than one split.
+  const whole = digits.length <= 19 && isCardNumber(digits);
+  if (hits.length > 1 || whole) return withHead(head, card(run), r);
+  const { c, a } = hits[0];
+  const second = masked ? ip(a) : a; // a suppressed address comes back as it is: splice as #3078
+  const first = /^\d/.test(second) ? r.ends.ended(card(c), c, at, at + c.length, m.input) : card(c);
+  return withHead(head, first + second, r);
 }
 
 /** Two glued addresses, or null. A first address masked whole with a run after it (#3018) is left. */
