@@ -59,11 +59,47 @@ function firstBoundary(text: string, from: number, last: number): number {
 }
 
 /**
+ * How a scanner reads what stands before a match (#3076). `plus`: a `+` right before a digit-led match
+ * is a phone prefix and goes into the match. `lead`: a match right after an "@" whose local part failed
+ * (`<user>@<name>N@<domain>`) is one address with that chain of local parts; "chain" takes the chain
+ * into the match, "skip" leaves the whole match to a later pass, which reads it with its chain, when
+ * one of `deferTo` (that pass's patterns) matches where the match starts.
+ */
+export interface AtLead {
+  readonly plus?: boolean;
+  readonly lead?: "chain" | "skip";
+  readonly deferTo?: readonly RegExp[];
+}
+
+// The start of the chain of `<local>@` parts that ends at the "@" before `start`, or -1 when there is
+// none. Each local part opens at a word boundary, as the regex's own opener; leading `.`, `-` or `+`
+// stay outside, and the chain stops there. The walk never reaches back past `cursor`: linear (#3055).
+function chainStart(text: string, start: number, cursor: number): number {
+  let q = -1;
+  for (let s = start; s - 1 >= cursor && text[s - 1] === "@";) {
+    let r = s - 1;
+    while (r > cursor && LOCAL.test(text[r - 1])) r--;
+    const b = firstBoundary(text, r, s - 2);
+    if (b < 0) break;
+    q = b;
+    if (b !== r) break;
+    s = r;
+  }
+  return q;
+}
+
+/** True when one of the sticky `res` matches at `at`. */
+function readsAt(res: readonly RegExp[], text: string, at: number): boolean {
+  return res.some((r) => ((r.lastIndex = at), r.test(text)));
+}
+
+/**
  * `re` must open with `\b` and a local part of [A-Za-z0-9._%+-] (at least `minLocal` of them) that
  * ends at an "@", like UPN_ACCT and EMAIL_RE; its flags other than g/y are kept.
  */
-export function atAnchored(re: RegExp, minLocal: number): AtAnchored {
+export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtAnchored {
   const sticky = new RegExp(re.source, re.flags.replace(/[gy]/g, "") + "y");
+  const deferTo = (opts.deferTo ?? []).map((d) => new RegExp(d.source, "y"));
   return {
     [Symbol.replace](text: string, fn: AtReplacer): string {
       let out = "";
@@ -76,8 +112,14 @@ export function atAnchored(re: RegExp, minLocal: number): AtAnchored {
         sticky.lastIndex = p;
         const m = sticky.exec(text);
         if (!m) continue;
-        out += text.slice(cursor, p) + fn(m[0], p, text);
-        cursor = p + m[0].length;
+        const end = p + m[0].length;
+        const q = opts.lead && p === start ? chainStart(text, start, cursor) : -1;
+        let from = q >= 0 && opts.lead === "chain" ? q : p;
+        if (opts.plus && from > cursor && text[from - 1] === "+" && /\d/.test(text[from])) from--;
+        const skip = q >= 0 && opts.lead === "skip" && readsAt(deferTo, text, p);
+        out +=
+          text.slice(cursor, from) + (skip ? text.slice(from, end) : fn(text.slice(from, end), from, text));
+        cursor = end;
         if (cursor > at + 1) at = cursor - 1; // the next "@" lies at or after the match's end
       }
       return out + text.slice(cursor);
@@ -85,11 +127,21 @@ export function atAnchored(re: RegExp, minLocal: number): AtAnchored {
   };
 }
 
-/** UPN_ACCT (anonUsernames.ts) read by the scanner; its opener is `\b[A-Za-z0-9._%+-]{2,}@`. */
-export const UPN_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2);
+/** UPN_ACCT (anonUsernames.ts) read by the scanner; its opener is `\b[A-Za-z0-9._%+-]{2,}@`. A `+`
+ * before a digit-led account goes into it (#3076). */
+export const UPN_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2, { plus: true });
+/** UPN_SCAN with EMAIL on: an account behind a chain of local parts that an e-mail pattern reads is
+ * the e-mail pass's, which masks the chain with it (#3076). */
+export const UPN_EMAIL_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2, {
+  ...{ plus: true, lead: "skip" },
+  deferTo: [EMAIL_RE, GLUED_EMAIL_RE],
+});
 
-const EMAIL_SCAN = atAnchored(EMAIL_RE, 1);
-const GLUED_SCAN = atAnchored(GLUED_EMAIL_RE, 1);
+const EMAIL_SCAN = atAnchored(EMAIL_RE, 1, { plus: true, lead: "chain" });
+const GLUED_CHAIN_SCAN = atAnchored(GLUED_EMAIL_RE, 1, { plus: true, lead: "chain" });
+// The account reader (EMAIL off) reads one "@" only: its mint splits the account at the first "@".
+const GLUED_SCAN = atAnchored(GLUED_EMAIL_RE, 1, { plus: true });
+const multiAt = (m: string) => m.indexOf("@") !== m.lastIndexOf("@");
 type Ended = (result: string, value: string, at: number, end: number, text: string) => string;
 /** The call's token ends: `gap` splices a token before a number that starts a PII shape (#3079). */
 export type GluedEnds = Readonly<{ ended: Ended; gap: Ended }>;
@@ -97,7 +149,8 @@ export type GluedEnds = Readonly<{ ended: Ended; gap: Ended }>;
 /**
  * The e-mail pass: `mint(address, glued)` gives each address its replacement. A glued address is
  * spliced through `ended`, so the digit after its token keeps a delimiter. A digit-led local part may
- * be the tail of a card or phone number a later pass masks whole, so it is not read as glued.
+ * be the tail of a card or phone number a later pass masks whole, so it is not read as glued. An
+ * address with a chain of local parts is one address, never an account (#3076).
  */
 export function replaceEmails(
   text: string,
@@ -105,13 +158,22 @@ export function replaceEmails(
   ends: GluedEnds,
 ): string {
   const out = text.replace(EMAIL_SCAN, (m) => mint(m, false));
-  return replaceGluedAddresses(out, (m) => mint(m, true), ends);
+  return gluedAddresses(out, GLUED_CHAIN_SCAN, (m) => mint(m, !multiAt(m)), ends);
 }
 
 /** Each address with a number or `_` glued after its TLD (GLUED_EMAIL_RE), replaced with `mint(address)`. */
 export function replaceGluedAddresses(text: string, mint: (m: string) => string, ends: GluedEnds): string {
-  return text.replace(GLUED_SCAN, (m, at, w) => {
-    if (/^\d/.test(m)) return m;
+  return gluedAddresses(text, GLUED_SCAN, mint, ends);
+}
+
+function gluedAddresses(
+  text: string,
+  scan: AtAnchored,
+  mint: (m: string) => string,
+  ends: GluedEnds,
+): string {
+  return text.replace(scan, (m, at, w) => {
+    if (/^\+?\d/.test(m)) return m;
     const end = at + m.length;
     return (gluedTailAt(w, end) === "gap" ? ends.gap : ends.ended)(mint(m), m, at, end, w);
   });

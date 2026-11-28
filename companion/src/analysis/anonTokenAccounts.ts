@@ -75,31 +75,39 @@ export function tokenQualifiedAccounts(
   const behind = (s: string, end: number, d: string) =>
     s[end] === "\\" && NETBIOS_AFTER.test(s.slice(end + 1, end + 3)) && NETBIOS_QUALIFIER.test(expand(d));
   const email = (s: string) => EMAIL.test(expand(s));
-  return replaceUpns(out, email, (all, user, d, at, s) => {
-    if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d)) return all;
+  return replaceUpns(out, email, (all, user, d, at, s, lead) => {
+    if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d)) return null;
     const hit = upn(c, all, user, d);
-    // Behind another `@` the fresh email pattern masks the whole address, its `@` included (#3074).
-    if (hit !== all && s[at - 1] === "@" && c.email) return c.whole("EMAIL", all);
-    return hit !== all ? hit : gluedUpn(c, all, user, d, at, s);
+    // Behind another `@` the fresh email pattern masks the whole address, its chain included (#3074, #3076).
+    if (hit !== all && lead < at && c.email) return c.whole("EMAIL", s.slice(lead, at) + all);
+    const r = hit !== all ? hit : gluedUpn(c, all, user, d, at, s);
+    return r === all ? null : s.slice(lead, at) + r;
   });
 }
 
 // Like `text.replace(UPN, fn)`, but a match left as it is, followed by another `@` and not itself an
 // address the email pass masks later, is read again from its first `@`: `<user>@<domain>N@ANON_DOMAIN_1`
-// holds the account `<domain>N@ANON_DOMAIN_1`, as the fresh email pattern reads it (#3074).
-type UpnFn = (all: string, user: string, d: string, at: number, s: string) => string;
+// holds the account `<domain>N@ANON_DOMAIN_1`, as the fresh email pattern reads it (#3074). `fn` gets
+// the start of the whole chain as `lead` and returns the replacement of text[lead, end), or null when
+// the match stays as it is (#3076).
+type UpnFn = (all: string, user: string, d: string, at: number, s: string, lead: number) => string | null;
 function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): string {
   const re = new RegExp(UPN.source, "g");
   let out = "";
   let last = 0;
+  let resume = -1; // where a re-read starts, and the start of its chain
+  let lead = -1;
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    const hit = fn(m[0], m[1], m[2], m.index, text);
-    if (hit === m[0]) {
-      if (text[m.index + m[0].length] === "@" && !email(m[0])) re.lastIndex = m.index + m[1].length + 1;
+    const from = m.index === resume ? lead : m.index;
+    const end = m.index + m[0].length;
+    const hit = fn(m[0], m[1], m[2], m.index, text, from);
+    if (hit === null) {
+      if (text[end] === "@" && !email(m[0]))
+        [lead, resume] = [from, (re.lastIndex = m.index + m[1].length + 1)];
       continue;
     }
-    out += text.slice(last, m.index) + hit;
-    last = m.index + m[0].length;
+    out += text.slice(last, from) + hit;
+    last = end;
   }
   return out + text.slice(last);
 }

@@ -51,7 +51,7 @@ describe.each([true, false])(
       const { out, back } = seeded(seed, text, mask);
       expect(out).not.toContain(MIDDLE);
       expect(out).not.toContain(LOCAL);
-      expect(out).toMatch(/^x bob@ANON_EMAIL_\d+ y$/);
+      expect(out).toMatch(/^x ANON_EMAIL_\d+ y$/);
       expect(back).toBe(text);
     });
 

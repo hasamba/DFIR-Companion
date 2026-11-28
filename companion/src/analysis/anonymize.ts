@@ -28,7 +28,7 @@ import { createNetbiosToken, sidUserToken } from "./anonNetbiosToken.js";
 import { replaceDoubledAccounts } from "./anonDoubledAccounts.js";
 import { createProfileRemnants } from "./anonProfileRemnant.js";
 import { carveProfileName, valuePasses } from "./anonProfileTail.js";
-import { replaceEmails, replaceGluedAddresses, UPN_SCAN } from "./anonAtScan.js"; // linear on long runs (#3055)
+import { replaceEmails, replaceGluedAddresses, UPN_EMAIL_SCAN, UPN_SCAN } from "./anonAtScan.js"; // #3055
 import { findIpv6Literals, groupAsRead, type Ipv6Grade, type Ipv6Span } from "./anonIpv6Scan.js";
 import { createTailJoiner, gluedIpv4At, type ReservedLiteral as Reserved } from "./anonTailJoin.js";
 import {
@@ -423,7 +423,7 @@ export function createAnonymizer(
     out = replaceDoubledAccounts(replaceNetbiosAccounts(out, netbiosToken), netbiosToken, rules.fileUser);
     // Only UPNs on an internal domain are AD accounts → USER; others stay for the e-mail pass (#3060).
     const upn = (m: string) => (isInternalDomain(m.split("@")[1] ?? "") ? accountToken(m) : m);
-    out = out.replace(UPN_SCAN, upn);
+    out = out.replace(policy.categories.EMAIL ? UPN_EMAIL_SCAN : UPN_SCAN, upn); // a chain: e-mail (#3076)
     return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends);
   }
   // Every learned username as a whole word, after HOST and DOMAIN have claimed their spans (so

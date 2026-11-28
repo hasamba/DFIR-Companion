@@ -46,6 +46,25 @@ describe("atAnchored — the same matches as the regex, read in linear time (#30
   });
 });
 
+describe("atAnchored lead options (#3076)", () => {
+  const fn = (m: string) => `[${m}]`;
+  const chained = atAnchored(EMAIL_RE, 1, { plus: true, lead: "chain" });
+  it("takes the chain of local parts before a match into it", () => {
+    expect(`x a${AT}b${AT}c1${AT}d.com y`.replace(chained, fn)).toBe(`x [a${AT}b${AT}c1${AT}d.com] y`);
+    expect(`x -a${AT}c1${AT}d.com y`.replace(chained, fn)).toBe(`x -[a${AT}c1${AT}d.com] y`);
+  });
+  it("takes a + before a digit, never before a letter", () => {
+    expect(`+12${AT}d.com`.replace(chained, fn)).toBe(`[+12${AT}d.com]`);
+    expect(`+ab${AT}d.com`.replace(chained, fn)).toBe(`+[ab${AT}d.com]`);
+  });
+  it("skip leaves a match behind a chain as it is when a deferTo pattern reads it", () => {
+    const skip = atAnchored(UPN_ACCT, 2, { lead: "skip", deferTo: [EMAIL_RE] });
+    expect(`a${AT}c1${AT}${DOM} bb${AT}${DOM}`.replace(skip, fn)).toBe(`a${AT}c1${AT}${DOM} [bb${AT}${DOM}]`);
+    const odd = ["corp", "1lan"].join(".");
+    expect(`a${AT}c1${AT}${odd}`.replace(skip, fn)).toBe(`a${AT}[c1${AT}${odd}]`);
+  });
+});
+
 const ALL: AnonPolicy["categories"] = {
   IP: true,
   EMAIL: true,
@@ -71,6 +90,9 @@ describe("apply() stays linear on long local-part runs (#3055)", () => {
     ["an e-mail domain of dotted labels", (n) => `x${AT}${"ab.".repeat(n)}com`],
     ["a URL-encoded body with no @", (n) => "%41".repeat(n)],
     ["a dashed slug with no @", (n) => "a-".repeat(n)],
+    ["a chain of local parts before an address (#3076)", (n) => `${"ab@".repeat(n)}x15${AT}${DOM}`],
+    ["a chain of + digit runs (#3076)", (n) => `${"+12@".repeat(n)}${DOM}`],
+    ["a chain of local parts with no address (#3076)", (n) => `${"ab@".repeat(n)}x`],
   ];
   for (const [label, bait] of shapes) {
     it(label, () => {
