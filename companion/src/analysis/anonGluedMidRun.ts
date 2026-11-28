@@ -108,3 +108,39 @@ export function maskMidRuns(text: string, d: MidRunMinter): string {
     return d.ended(d.whole(cat, run), seen, at, end, text);
   });
 }
+
+// #3099: an address whose last group is four hex characters ending in digits, and the dotted numbers
+// after a glued reading: the short ones first, then every one.
+const HEX4_DIGITS = /:(?=[0-9a-f]{4}$)[0-9a-f]*?(\d{1,3})$/i;
+const SHORT_TAIL = /^(?:\.\d{1,3}(?!\d))*/;
+const FULL_TAIL = /^(?:\.\d+)*/;
+const DOTTED_QUAD = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * The address scan reads a four-hex last group, so it takes the first digits of an IPv4 glued after
+ * it. Which digits open the IPv4 cannot be told: when the glued reading is not internal and one made
+ * with one to three of those digits is masked, the head, the IPv4 and the dotted numbers after it are
+ * one value (#3078 masks the word reader's glued digits the same way). The numbers taken: up to a
+ * phone number that crosses them (`phoneAt`: where it starts, or -1) and starts in the IPv4's last
+ * number or after it, else every one (one that starts earlier is not a phone number, as #3018 reads a
+ * plain IPv4). null: no such reading (the glued join).
+ */
+export function hexBorrowTail(
+  value: string,
+  ip: string,
+  next: string,
+  category: (ip: string) => AnonTokenCategory | null,
+  phoneAt: (seg: string, rest: string) => number,
+): string | null {
+  const digits = HEX4_DIGITS.exec(value)?.[1];
+  if (!digits || category(ip) === "IP") return null;
+  const [first, ...rest] = ip.split(".");
+  const reads = [1, 2, 3]
+    .filter((k) => k <= digits.length)
+    .map((k) => [digits.slice(-k) + first, ...rest].join("."))
+    .some((r) => DOTTED_QUAD.test(r) && category(r) !== null);
+  if (!reads) return null;
+  const short = SHORT_TAIL.exec(next)?.[0] ?? "";
+  const split = phoneAt(ip + short, next.slice(short.length)) > ip.lastIndexOf(".");
+  return split ? short : (FULL_TAIL.exec(next)?.[0] ?? "");
+}

@@ -5,6 +5,7 @@ import { readCardsAsBefore, readGluedIpv4AsBefore, replaceGluedIpv4 } from "./an
 import type { TokenEnds } from "./anonTokenLiterals.js";
 import { ambiguousRun, runCuts, wholeRunIsCard } from "./anonCardRunCuts.js";
 import { replaceWordGluedIpv4 } from "./anonWordGluedIpv4.js";
+export { keepWordGlued } from "./anonWordGluedIpv4.js"; // for the IPv4 pass (#3099)
 
 // Values glued to each other (#3062): a card glued to an IPv4 address (either order), or two
 // addresses glued together, were read as one value and the rest was left in clear. Each part now

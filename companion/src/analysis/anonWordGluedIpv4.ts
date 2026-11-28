@@ -27,10 +27,10 @@ export interface WordGluedRules {
 
 // An optional word (not inside another word or a dotted run) ending in digits, then three more address
 // parts and any dotted numbers. The last part may run on in digits (masked whole, as #3058), and so may
-// the last dotted number after it (".0100" of "….100.555.0100", #3089): refusing it left the address in
-// clear. No word or ".digit" may follow.
+// any dotted number after it (".0100" of "….100.555.0100", #3089; a four-digit one in the middle, #3099):
+// refusing it left the address in clear. No word or ".digit" may follow.
 const WORD_GLUED_V4 =
-  /(?<![\w.])((?:\w*[A-Za-z_])?)(\d+)\.(\d{1,3})\.(\d{1,3})\.(\d+)((?:\.\d{1,3})*(?:\.\d+)?)(?!\w|\.\d)/g;
+  /(?<![\w.])((?:\w*[A-Za-z_])?)(\d+)\.(\d{1,3})\.(\d{1,3})\.(\d+)((?:\.\d+)*)(?!\w|\.\d)/g;
 const OCTET = /^(?:0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/;
 const TOKEN_TAIL = /ANON_[A-Z]+_\d*$/;
 const CARD_GROUP_NEXT = /^[ -]\d/;
@@ -136,4 +136,42 @@ export function replaceWordGluedIpv4(text: string, r: WordGluedRules): string {
     at = WORD_GLUED_V4.lastIndex = m.index + m[0].length + s.skip;
   }
   return out + text.slice(at);
+}
+
+// #3099: the word before a reading, ending in digits and the dot the reading starts after.
+const WORD_BEFORE = /(?:^|[^\w.])(\w*[A-Za-z_]\d+)\.$/;
+const WORD_AT = new RegExp(WORD_GLUED_V4.source, "y");
+const NO_ALIAS: Pick<TokenEnds, "aliasEnd"> = { aliasEnd: () => -1 };
+
+/**
+ * Whether a reading the IPv4 pass would mask only under public masking (the last three parts of an
+ * internal address glued after a word, then a dotted number) belongs to the word reader instead: it
+ * masks the whole address, as it does with public masking off (#3099). The reader itself is asked
+ * (a dry run at the word), so a reading it would decline stays the IPv4 pass's.
+ */
+export function wordGluedOwns(
+  text: string,
+  at: number,
+  ip: string,
+  category: (ip: string) => AnonTokenCategory | null,
+): boolean {
+  if (category(ip) !== "EXTIP") return false;
+  const w = WORD_BEFORE.exec(text.slice(Math.max(0, at - 64), at))?.[1];
+  if (!w || w.includes("ANON_")) return false;
+  const digits = /\d+$/.exec(w)?.[0] ?? "";
+  const rest = ip.split(".").slice(0, 3).join(".");
+  const firsts = [1, 2, 3].filter((k) => k <= digits.length).map((k) => digits.slice(-k));
+  if (!firsts.some((a) => category(`${a}.${rest}`) === "IP")) return false;
+  WORD_AT.lastIndex = at - w.length - 1;
+  const m = WORD_AT.exec(text);
+  const dry: WordGluedRules = { category, mask: () => "", ends: NO_ALIAS, phone: () => "" };
+  return m !== null && readAddress(text, m, dry) !== null;
+}
+
+/** An IPv4 pass replacer that leaves what `wordGluedOwns` gives the word reader; `category` false: none. */
+export function keepWordGlued(
+  category: ((ip: string) => AnonTokenCategory | null) | false,
+  mask: (ip: string, m: string) => string,
+): (ip: string, at: number, text: string) => string {
+  return (ip, at, text) => (category && wordGluedOwns(text, at, ip, category) ? ip : mask(ip, ip));
 }

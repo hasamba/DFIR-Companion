@@ -20,7 +20,7 @@ import { NATID_RE, PHONE_IL, PHONE_NANP, replaceCards } from "./anonPiiPatterns.
 import { replacePhones } from "./anonPhonePass.js";
 import { replaceEncodedCommands } from "./anonEncodedCmd.js";
 import { replaceGluedIpv4Runs } from "./anonGluedPairs.js"; // + the card reading master had (#3068)
-import { replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
+import { keepWordGlued, replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
 import { scanTokenLiterals, tokenEnds, tokenReaders } from "./anonTokenLiterals.js";
 import { createInputSpelling, literalEscapes } from "./anonTokenLiterals.js";
 import { tokenQualifiedAccounts } from "./anonTokenAccounts.js";
@@ -555,7 +555,7 @@ export function createAnonymizer(
 
   function anonIpv4(t: string, word = true): string {
     const mask = (ip: string, m: string, cat = ipv4Category(ip)) => (cat ? assign(cat, m) : m);
-    const plain = tails.gluedRaw(t).replace(IPV4_RE, (ip) => mask(ip, ip));
+    const plain = tails.gluedRaw(t, word).replace(IPV4_RE, keepWordGlued(word && ipv4Category, mask));
     return tails.gluedRun(replaceGluedIpv4Runs(plain, { ...pairRules(), word })); // #3058, #3066, #3071
   }
 
