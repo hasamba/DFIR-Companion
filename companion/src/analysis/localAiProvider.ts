@@ -1,4 +1,12 @@
-import { resolveAiRoleSetting, visionEnv, type EnvSource } from "../config/aiEnv.js";
+import {
+  AI_ROLE_SOURCES,
+  DEFAULT_VELO_MODEL,
+  resolveAiRoleSetting,
+  visionEnv,
+  watsonRoleOff,
+  type AiRoleId,
+  type EnvSource,
+} from "../config/aiEnv.js";
 import { isLoopbackHost } from "../providers/urlValidation.js";
 
 // Providers that send their requests to the configured base URL. The CLI providers (claude-code,
@@ -55,4 +63,88 @@ export function visionAiIsLocal(env: EnvSource): boolean {
     resolveAiRoleSetting(env, "vision", "BASE_URL"),
     visionEnv(env, "MODEL"),
   );
+}
+
+// ── Where each AI role sends case data (#3115) ─────────────────────────────────────────────
+// Diagnostics says "local" only when every role that can send case data is on-box. Each role's
+// provider, base URL and model come from the same aiEnv helpers its builder uses
+// (composition/aiProviders.ts, composition/watsonProvider.ts); the activity rules below mirror the
+// builders' own gates, and tests/analysis/aiRoleLocality.parity.test.ts checks them against the builders.
+
+/** One AI role that can send case data: where it sends it. Never carries a key. */
+export interface AiRoleDestination {
+  readonly role: AiRoleId | "jev";
+  readonly provider: string;
+  readonly baseUrl: string | undefined;
+  readonly model: string | undefined;
+}
+
+const set = (v: string | undefined): string | undefined => v?.trim() || undefined;
+const RECONCILE_ALIASES = new Set(["same-as-a", "same-as-b"]);
+
+function destination(env: EnvSource, role: AiRoleId, model: string | undefined): AiRoleDestination[] {
+  const provider = set(AI_ROLE_SOURCES[role].provider(env));
+  if (!provider) return [];
+  return [{ role, provider, baseUrl: resolveAiRoleSetting(env, role, "BASE_URL"), model }];
+}
+
+/** synthesisFallbackConfig's gate: a model of its own, and not the synthesis provider + model again. */
+function fallbackActive(env: EnvSource, synthModel: string | undefined): boolean {
+  const model = set(env.DFIR_AI_SYNTH_FALLBACK_MODEL);
+  if (!model) return false;
+  const synthProvider = set(AI_ROLE_SOURCES.synthesis.provider(env))?.toLowerCase();
+  const provider = set(AI_ROLE_SOURCES["synthesis-fallback"].provider(env))?.toLowerCase();
+  return !(provider === synthProvider && model === synthModel?.trim());
+}
+
+/**
+ * A custom referee (#1466) can send case data even with the second opinion off: a saved referee failure
+ * can still be retried. same-as-a/b run on model A or B, which are counted on their own.
+ */
+function customReferee(env: EnvSource): string | undefined {
+  const model = set(env.DFIR_AI_RECONCILE_MODEL);
+  return model && !RECONCILE_ALIASES.has(model.toLowerCase()) ? model : undefined;
+}
+
+/** Every AI role that is configured and can send case data, with the address it sends to. */
+export function activeAiRoleDestinations(env: EnvSource): AiRoleDestination[] {
+  const synthModel = set(env.DFIR_AI_SYNTH_MODEL) ?? set(visionEnv(env, "MODEL"));
+  const synthesis = destination(env, "synthesis", synthModel);
+  const watsonModel = set(env.DFIR_AI_WATSON_MODEL) ?? synthModel;
+  return [
+    ...destination(env, "vision", set(visionEnv(env, "MODEL"))),
+    ...synthesis,
+    ...(fallbackActive(env, synthModel)
+      ? destination(env, "synthesis-fallback", set(env.DFIR_AI_SYNTH_FALLBACK_MODEL))
+      : []),
+    ...(watsonRoleOff(env) ? [] : destination(env, "watson", watsonModel)),
+    ...(set(env.DFIR_AI_SECOND_OPINION_MODEL)
+      ? destination(env, "second-opinion", set(env.DFIR_AI_SECOND_OPINION_MODEL))
+      : []),
+    ...(customReferee(env) ? destination(env, "reconcile", customReferee(env)) : []),
+    ...(set(env.DFIR_AI_LIGHT_MODEL) ? destination(env, "light", set(env.DFIR_AI_LIGHT_MODEL)) : []),
+    // The VQL hunt model always builds (default openrouter) and VQL hunts need no Velociraptor
+    // server, so it can send case data whenever text AI is set up at all.
+    ...(synthesis.length
+      ? destination(env, "velociraptor", set(env.DFIR_AI_VELO_MODEL) ?? DEFAULT_VELO_MODEL)
+      : []),
+  ];
+}
+
+/** The analyst's name for each role in the Diagnostics view, its text and the support bundle. */
+export const AI_ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>> = {
+  vision: "screenshots",
+  synthesis: "synthesis",
+  "synthesis-fallback": "synthesis fallback",
+  watson: "Watson",
+  "second-opinion": "second opinion",
+  reconcile: "referee",
+  light: "light-task model",
+  velociraptor: "VQL hunts",
+  jev: "Jev decision model",
+};
+
+/** The roles among `destinations` whose address is not on this machine, in the same order. */
+export function externalAiRoles(destinations: readonly AiRoleDestination[]): AiRoleDestination["role"][] {
+  return destinations.filter((d) => !isLocalAiProvider(d.provider, d.baseUrl, d.model)).map((d) => d.role);
 }

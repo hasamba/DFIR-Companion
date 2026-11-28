@@ -26,6 +26,21 @@
     // below runs on a data load, so the namespace is always populated by then.
     const { diagRow, diagCard, diagFmtBytes, diagFmtAge } =
       window.DfirDiagnostics;
+    // #3115: "stays on this machine" only when every AI role in use is local; otherwise name the
+    // roles that can send case data off it. Nothing when no AI role is configured at all.
+    const caseDataRow = (ai) => {
+      // A server without #3115 sends no externalRoles, and its `local` judged the screenshot model
+      // only — never show that as the all-roles assurance.
+      if (!Array.isArray(ai.externalRoles)) return "";
+      const external = ai.externalRoles;
+      if (ai.local) return diagRow("Case data", "stays on this machine", "#5ad17a");
+      if (!external.length) return "";
+      return diagRow(
+        "Case data",
+        `can leave this machine — ${external.map((r) => esc(r)).join(", ")}`,
+        "#ffb05a",
+      );
+    };
     const d = report.disk;
     const lvlColor =
       window.DfirDiagnostics.DIAG_LEVEL_COLOR[d.level] || "#cbd3df";
@@ -73,7 +88,7 @@
       aiRows = [
         diagRow(
           "Provider",
-          `${esc(ai.provider)} <span data-safe-style="color:${ai.local ? "#5ad17a" : "#ffb05a"}">(${ai.local ? "local" : "external"})</span>`,
+          `${esc(ai.provider)} <span data-safe-style="color:${ai.visionLocal ? "#5ad17a" : "#ffb05a"}">(${ai.visionLocal ? "local" : "external"})</span>`,
         ),
         diagRow("Model", esc(ai.model)),
         ai.synthModel && ai.synthModel !== ai.model
@@ -111,6 +126,9 @@
           : "",
       ].join("");
     }
+    // #3115: whether case data can leave this machine, across EVERY AI role in use — not just the
+    // screenshot model in the Provider row. Shown even when the screenshot model is not set up.
+    aiRows += caseDataRow(ai);
     aiRows += `<div data-safe-style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
       <button id="diagAiTestBtn" type="button">⚡ Test AI connectivity</button>
       <span id="diagAiTestMsg" class="manual-msg"></span></div>`;

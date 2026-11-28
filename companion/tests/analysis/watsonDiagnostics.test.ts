@@ -11,6 +11,7 @@ const LOCAL = {
   DFIR_VISION_PROVIDER: "ollama",
   DFIR_VISION_MODEL: "llava",
   DFIR_AI_BASE_URL_OLLAMA: "http://localhost:11434/v1",
+  DFIR_AI_VELO_PROVIDER: "ollama", // #3115: VQL hunts count too; their default is hosted OpenRouter
 };
 
 describe("Diagnostics AI view with Watson's own provider", () => {
