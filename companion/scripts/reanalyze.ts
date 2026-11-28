@@ -13,25 +13,22 @@
 // findings / attacker-path synthesis (one text-only call):
 //   npm run reanalyze -- <caseId> --reset --model openai/gpt-4o-mini --synth-model openai/gpt-4o
 import { config as loadDotenv } from "dotenv";
-loadDotenv({ quiet: true });
+import { resolveEnvFilePath } from "../src/settings/envManager.js";
+loadDotenv({ path: resolveEnvFilePath(), quiet: true });
 
 import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CaseStore } from "../src/storage/caseStore.js";
+import { expandHome } from "../src/storage/expandHome.js";
 import { StateStore } from "../src/analysis/stateStore.js";
-import { AnalysisPipeline } from "../src/analysis/pipeline.js";
-import { makeImageLoader } from "../src/analysis/imageLoader.js";
 import { emptyState } from "../src/analysis/stateTypes.js";
-import { FalsePositiveStore } from "../src/analysis/falsePositive.js";
-import { ScopeStore } from "../src/analysis/scope.js";
-import { AnonControlStore } from "../src/analysis/anonControl.js";
-import { CustomEntitiesStore } from "../src/analysis/anonEntities.js";
-import { DiscoveredEntitiesStore } from "../src/analysis/anonDiscovered.js";
-import { SynthMetaStore } from "../src/analysis/synthMeta.js";
-import { HypothesisStore } from "../src/analysis/hypothesisStore.js";
-import { buildProviderFrom } from "../src/server.js";
-import { visionEnv } from "../src/config/aiEnv.js";
+import {
+  applyCliAiOverrides,
+  buildCliAiRuntime,
+  buildCliPipeline,
+  describeDestination,
+} from "../src/composition/cliAiRuntime.js";
 import type { CaptureMetadata } from "../src/types.js";
 
 function flag(name: string): boolean {
@@ -54,56 +51,30 @@ async function main(): Promise<void> {
   const reset = flag("reset");
   const windowSize = Math.max(1, opt("window", 4));
 
-  const imageDetail = visionEnv(process.env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined;
-
-  // Screenshot (vision) model — CLI overrides fall back to .env (DFIR_VISION_*, legacy DFIR_AI_*).
-  const provName = strOpt("provider") ?? visionEnv(process.env, "PROVIDER");
-  const model = strOpt("model") ?? visionEnv(process.env, "MODEL");
-  const apiKey = strOpt("key") ?? visionEnv(process.env, "KEY");
-  const baseUrl = strOpt("base-url") ?? visionEnv(process.env, "BASE_URL");
-  const provider = buildProviderFrom({ provider: provName, model, apiKey, baseUrl, imageDetail });
-  if (!provider) {
+  // CLI flags override .env on a copy of the environment; providers and the OCR decision are then
+  // resolved exactly as the server resolves them (#3114), including DFIR_AI_BASE_URL_<PROVIDER>.
+  const env = applyCliAiOverrides(process.env, {
+    provider: strOpt("provider"),
+    model: strOpt("model"),
+    key: strOpt("key"),
+    baseUrl: strOpt("base-url"),
+    synthProvider: strOpt("synth-provider"),
+    synthModel: strOpt("synth-model"),
+    synthKey: strOpt("synth-key"),
+    synthBaseUrl: strOpt("synth-base-url"),
+  });
+  const runtime = buildCliAiRuntime(env);
+  if (!runtime.provider) {
     console.error("No AI provider configured (DFIR_VISION_PROVIDER / --provider). Aborting.");
     process.exit(1);
   }
 
-  // Optional stronger synthesis model. Precedence: CLI flag > DFIR_AI_SYNTH_* env >
-  // the extraction model. Two-tier is active whenever it differs from extraction.
-  const synthProvName = strOpt("synth-provider") ?? process.env.DFIR_AI_SYNTH_PROVIDER ?? provName;
-  const synthModel = strOpt("synth-model") ?? process.env.DFIR_AI_SYNTH_MODEL ?? model;
-  const synthKey = strOpt("synth-key") ?? process.env.DFIR_AI_SYNTH_KEY ?? apiKey;
-  const synthBaseUrl = strOpt("synth-base-url") ?? process.env.DFIR_AI_SYNTH_BASE_URL ?? baseUrl;
-  const usingTwoTier = synthModel !== model || synthProvName !== provName;
-  const synthesisProvider = usingTwoTier
-    ? buildProviderFrom({
-        provider: synthProvName,
-        model: synthModel,
-        apiKey: synthKey,
-        baseUrl: synthBaseUrl,
-        imageDetail,
-      })
-    : provider;
-
-  const raw = process.env.DFIR_CASES_ROOT ?? "cases";
+  const raw = expandHome(process.env.DFIR_CASES_ROOT ?? "cases");
   const companionDir = fileURLToPath(new URL("../", import.meta.url));
   const casesRoot = isAbsolute(raw) ? raw : resolve(companionDir, raw);
 
   const store = new CaseStore(casesRoot);
   const stateStore = new StateStore(store);
-  const pipeline = new AnalysisPipeline({
-    provider,
-    synthesisProvider,
-    stateStore,
-    falsePositiveStore: new FalsePositiveStore(store),
-    scopeStore: new ScopeStore(store),
-    imageLoader: makeImageLoader(store),
-    anonStore: new AnonControlStore(store),
-    customEntitiesStore: new CustomEntitiesStore(store),
-    discoveredStore: new DiscoveredEntitiesStore(store),
-    synthMetaStore: new SynthMetaStore(store),
-    hypothesisStore: new HypothesisStore(store),
-  });
-
   const logText = await readFile(store.capturesLogPath(caseId), "utf8");
   const all: CaptureMetadata[] = logText
     .trim()
@@ -116,10 +87,26 @@ async function main(): Promise<void> {
     ? all.map((c) => ({ ...c, isDuplicate: false }))
     : all.filter((c) => !c.isDuplicate);
 
+  if (pool.length === 0) {
+    console.log(`Case "${caseId}" has no screenshots to re-analyze — nothing changed.`);
+    return;
+  }
+
   const windows = Math.ceil(pool.length / windowSize);
+  const { vision, synthesis } = runtime;
+  const visionDest = describeDestination(vision);
+  const synthDest = describeDestination(synthesis);
   console.log(
-    `Case "${caseId}" — extraction: ${provName}/${model}` +
-      (usingTwoTier ? `  |  synthesis: ${synthProvName}/${synthModel}` : ""),
+    `Case "${caseId}" — extraction: ${vision.provider}/${vision.model} (${visionDest})` +
+      (runtime.twoTier || synthDest !== visionDest
+        ? `  |  synthesis: ${synthesis.provider}/${synthesis.model} (${synthDest})`
+        : ""),
+  );
+  console.log(
+    runtime.visionIsLocal
+      ? "Screenshots: the vision endpoint is local — screenshots are sent without OCR redaction."
+      : "Screenshots: the vision endpoint is external — OCR redaction is on for cases with " +
+          "anonymization on; if OCR cannot read a screenshot, that window is not sent.",
   );
   console.log(
     `Re-analyzing ${pool.length} screenshot(s) in ${windows} window(s) of ${windowSize}` +
@@ -127,7 +114,12 @@ async function main(): Promise<void> {
   );
   console.log(`This makes ~${windows} AI call(s) and will use your API quota.\n`);
 
+  // Keep the prior state so a run where every window fails (e.g. OCR is unavailable) does not leave
+  // the case emptied by --reset.
+  // Its hosts and users also stay masked during the rebuild, so OCR still redacts them.
+  const priorState = reset ? await stateStore.load(caseId) : undefined;
   if (reset) await stateStore.save(emptyState(caseId));
+  const pipeline = buildCliPipeline({ store, stateStore, runtime, priorState });
 
   let ok = 0,
     failed = 0;
@@ -149,17 +141,26 @@ async function main(): Promise<void> {
 
   // Holistic synthesis: derive findings / MITRE / attacker path from the full
   // forensic timeline (each window only sees a few screenshots and can't do this).
-  if (!flag("no-synthesis")) {
+  let synthesisFailed = false;
+  if (ok === 0) {
+    if (priorState) {
+      await stateStore.save(priorState);
+      console.log(`\nEvery window failed — restored the state from before --reset.`);
+    }
+    console.log(`Skipping synthesis: no window was analyzed.`);
+  } else if (!flag("no-synthesis")) {
     console.log(`\nSynthesizing conclusions from the full forensic timeline…`);
     try {
       await pipeline.synthesize(caseId);
     } catch (err) {
+      synthesisFailed = true;
       console.log(`  synthesis failed: ${(err as Error).message}`);
     }
   }
 
   const final = await stateStore.load(caseId);
   console.log(`\nDone. ${ok} window(s) ok, ${failed} failed.`);
+  if (failed > 0 || synthesisFailed) process.exitCode = 1;
   console.log(
     `Final state: findings=${final.findings.length} iocs=${final.iocs.length} forensicEvents=${final.forensicTimeline.length} techniques=${final.mitreTechniques.length}`,
   );
@@ -167,4 +168,7 @@ async function main(): Promise<void> {
   console.log(`Open the dashboard and connect to "${caseId}" to view, or run: npm run coverage -- ${caseId}`);
 }
 
-main().catch((e) => console.error("reanalyze error:", e));
+main().catch((e) => {
+  console.error("reanalyze error:", e);
+  process.exitCode = 1;
+});

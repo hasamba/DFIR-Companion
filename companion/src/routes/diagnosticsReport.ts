@@ -16,6 +16,20 @@ import {
   summarizeOperationalMetrics,
 } from "../analysis/operationalDiagnostics.js";
 import { buildSupportBundle, type SupportBundle } from "../analysis/supportBundle.js";
+import { resolveJevSettings } from "../analysis/ai/jev/jevConfig.js";
+import type { AiRoleDestination } from "../analysis/localAiProvider.js";
+
+/**
+ * #3115: Jev, when it is usable, is another AI role that sends case data. Its settings live in the
+ * AI layer, which analysis/diagnostics.ts may not import, so the route resolves it and passes it in.
+ * Disabled or unusable (no key) → it sends nothing and does not count. Never carries the key.
+ */
+export function jevDestination(env: NodeJS.ProcessEnv): AiRoleDestination[] {
+  const { settings } = resolveJevSettings(env);
+  return settings
+    ? [{ role: "jev", provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }]
+    : [];
+}
 
 /**
  * The Health/Diagnostics report (#118), built once for two callers: `GET /diagnostics` (the page and
@@ -110,7 +124,7 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
   );
 
   const now = Date.now();
-  const ai = buildAiDiagnostics(process.env);
+  const ai = buildAiDiagnostics(process.env, jevDestination(process.env));
   const metrics = options.operationalMetrics;
   const databaseBytes = options.stateStore
     ? (
@@ -226,7 +240,12 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
       running: operational.jobs.running,
       stalled: operational.jobs.stalled,
     },
-    ai: { configured: ai.configured, local: ai.local, errorsByKind: report.ai.errorCounts },
+    ai: {
+      configured: ai.configured,
+      local: ai.local,
+      externalRoles: ai.externalRoles,
+      errorsByKind: report.ai.errorCounts,
+    },
     operational,
   });
   return {

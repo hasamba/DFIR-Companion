@@ -509,4 +509,23 @@ describe("buildSupportBundle", () => {
     expect(serialized).not.toContain('"casesRoot":');
     expect(serialized).not.toContain("customer-secret-error");
   });
+
+  it("names the AI roles that can send case data, keeping only the fixed role names (#3115)", () => {
+    const support = buildSupportBundle({
+      generatedAt: "2026-07-02T00:00:00.000Z",
+      version: "0.35.0",
+      uptimeMs: 1_000,
+      disk: { totalBytes: 10_000, freeBytes: 4_000, usedPct: 60, level: "none" },
+      cases: { count: 0, open: 0, closed: 0, archived: 0 },
+      queue: { queued: 0, running: 0, stalled: 0 },
+      ai: {
+        configured: true,
+        local: false,
+        externalRoles: ["synthesis", "Watson", "https://api.example.invalid/v1"],
+        errorsByKind: {},
+      },
+      operational: null,
+    });
+    expect(support.system.ai.externalRoles).toEqual(["synthesis", "Watson"]);
+  });
 });
