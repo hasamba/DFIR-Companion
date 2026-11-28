@@ -165,11 +165,13 @@ export function replaceGluedIpv4Runs(text: string, r: PairRules): string {
     return r.assign(cat, run);
   };
   const out = replaceGluedIpv4(text, mask);
-  if (r.word === false) return out;
+  if (r.word === false) return replaceGluedIpv4(out, mask, true);
   const phone = r.phone
     ? (value: string, whole: string) => (r.assign("PHONE", whole), r.assign("PHONE", value))
     : null;
-  return replaceWordGluedIpv4(out, { category: r.category, mask, ends: r.ends, phone });
+  // A reading in the middle of a dotted run only after the word reader, which reads such a run whole (#3073).
+  const worded = replaceWordGluedIpv4(out, { category: r.category, mask, ends: r.ends, phone });
+  return replaceGluedIpv4(worded, mask, true);
 }
 
 /**

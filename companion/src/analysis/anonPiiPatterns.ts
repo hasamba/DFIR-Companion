@@ -85,6 +85,8 @@ function gluedCardCore(m: string): string {
 // An IPv4 address whose last part is not an octet: digits glued on (4+ digits) or one digit too
 // many (over 255) (#3058). IPV4_RE's `\b` and the octet check left it in clear.
 const GLUED_IPV4_RE = /\b(?:\d{1,3}\.){3}(?:\d{4,}|25[6-9]|2[6-9]\d|[3-9]\d\d)\b/g;
+// The same reading only where a dotted run starts: one in the middle of a run is the whole run's (#3073).
+const GLUED_IPV4_START = new RegExp(`(?<!\\d\\.)${GLUED_IPV4_RE.source}`, "g");
 /** The address a GLUED_IPV4_RE match is read as: its last part cut to its longest octet. A public
  * one is masked only under public masking, where a four-part version can read as one (#3062). */
 function gluedIpv4Head(m: string): string {
@@ -156,9 +158,16 @@ export function readCardsAsBefore(text: string, mint: (m: string) => string): st
   return out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
 }
 
-/** Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. */
-export function replaceGluedIpv4(text: string, mask: (head: string, run: string) => string): string {
-  return text.replace(GLUED_IPV4_RE, (m) => mask(gluedIpv4Head(m), m));
+/**
+ * Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. `midRun`:
+ * also a reading in the middle of a dotted run, the last fallback for what the passes before left (#3073).
+ */
+export function replaceGluedIpv4(
+  text: string,
+  mask: (head: string, run: string) => string,
+  midRun = false,
+): string {
+  return text.replace(midRun ? GLUED_IPV4_RE : GLUED_IPV4_START, (m) => mask(gluedIpv4Head(m), m));
 }
 
 /** The glued IPv4 reading #3058 had: a public head only with five or more digits in its last part. */
