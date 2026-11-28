@@ -65,6 +65,7 @@ export function readQuoted(text: string, i: number): { span: Span; after: number
 // hide the cue with the password, and the blob after it would go out in clear instead of as a CMD
 // token. The value still runs up to the cue, so a separator before it is redacted with the secret.
 const ENC_CUE_RE = /-(?:e|ec|enc|encodedcommand)\s{1,64}[A-Za-z0-9+/_-]{16}/iy;
+const LONG_CUE_RE = /^-enc(?:odedcommand)?\s/i;
 const FROM_B64_CUE_RE = /FromBase64String\(\s{0,64}\\?["']/iy; // \" in JSON (#3053)
 
 // `\n`, `\r` or `\t` (an odd run of backslashes before the letter): a JSON escape, not a word (#3060).
@@ -78,7 +79,9 @@ function escapeLetterAt(text: string, k: number): boolean {
 export function isEncodedCue(text: string, j: number): boolean {
   const ch = text[j];
   if (ch === "-") {
-    if (/[A-Za-z]/.test(text[j - 1] ?? "") && !escapeLetterAt(text, j - 1)) return false;
+    // A long cue may follow a letter, as in ENC_CMD_RE; the short -e/-ec keep the word boundary (#3110).
+    const long = LONG_CUE_RE.test(text.slice(j, j + 16));
+    if (!long && /[A-Za-z]/.test(text[j - 1] ?? "") && !escapeLetterAt(text, j - 1)) return false;
     ENC_CUE_RE.lastIndex = j;
     return ENC_CUE_RE.test(text);
   }

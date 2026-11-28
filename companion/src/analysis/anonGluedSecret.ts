@@ -1,7 +1,7 @@
 import { GLUED_VENDOR_SECRETS, redactSecretText } from "./anonSecrets.js";
 import { locateSecrets, type SecretSpan } from "./anonSecretCustom.js";
 import { findCustomSpans, type CompiledCustom } from "./anonCustomSpans.js";
-import { CARD_RE, NATID_RE, PHONE_E164, PHONE_IL, PHONE_NANP } from "./anonPiiPatterns.js";
+import { CARD_RE, ENC_CMD_RE, NATID_RE, PHONE_E164, PHONE_IL, PHONE_NANP } from "./anonPiiPatterns.js";
 
 // #3003: a secret glued into a name ("C:\Users\bob<key>", "/home/<key>x") can be missed by the
 // edge-guarded vendor shapes, and the later passes then minted the whole name as a reversible USER
@@ -77,8 +77,11 @@ const ADDRESS =
 
 // An encoded command, as anonymize.ts finds the blob it masks (ENC_CMD_RE, FROM_B64_RE): eating its
 // cue or the end of its blob would leave the blob in clear instead of a CMD token (#3005).
-const ENC_CMD =
-  /(?:(?<![A-Za-z])|(?<=(?<!\\)(?:\\\\)*\\[nrt]))-(?:e|ec|enc|encodedcommand)\s+[A-Za-z0-9+/_-]{16,}={0,2}|FromBase64String\(\s*(?:''|""|\\"|["'])[A-Za-z0-9+/_-]{16,}={0,2}/gi;
+// The cue is ENC_CMD_RE itself, so this copy cannot fall behind its rules (#3110).
+const ENC_CMD = new RegExp(
+  `(?:${ENC_CMD_RE.source})|FromBase64String\\(\\s*(?:''|""|\\\\"|["'])[A-Za-z0-9+/_-]{16,}={0,2}`,
+  "gi",
+);
 const UNITS = [ADDRESS, ENC_CMD, CARD_RE, PHONE_E164, PHONE_IL, PHONE_NANP, NATID_RE];
 
 /** Where `r` holds a value a later pass masks as one unit: a walk stops at it, so it is never cut. */

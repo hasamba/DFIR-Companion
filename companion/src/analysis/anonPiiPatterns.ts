@@ -256,8 +256,10 @@ export function readGluedIpv4AsBefore(
 // A cue may follow a number or a JSON `\n`; padding before a glued IPv4 stays out of the token (#3060).
 // A long cue (-enc, -EncodedCommand) may also follow a letter, as after a glued domain; the short -e
 // and -ec keep the word boundary, where a hyphenated word before a long token is plausible (#3095).
+// `-` is a base64 character, so a blob stops before a glued long cue with its own 16+ character blob
+// (`-enc <B1>-enc <B2>`): the second command gets its own token instead of going out in clear (#3110).
 export const ENC_CMD_RE =
-  /(?:(?<![A-Za-z])(?=-ec?\s)|(?=-enc(?:odedcommand)?\s)|(?<=(?<!\\)(?:\\\\)*\\[nrt]))(-(?:e|ec|enc|encodedcommand)\s+)([A-Za-z0-9+\/_-]{16,})(={0,2})/gi;
+  /(?:(?<![A-Za-z])(?=-ec?\s)|(?=-enc(?:odedcommand)?\s)|(?<=(?<!\\)(?:\\\\)*\\[nrt]))(-(?:e|ec|enc|encodedcommand)\s+)((?:(?!-enc(?:odedcommand)?\s+[A-Za-z0-9+\/_-]{16})[A-Za-z0-9+\/_-]){16,})(={0,2})/gi;
 export const FROM_B64_RE =
   /(FromBase64String\(\s*(?:''|""|\\"|["']))([A-Za-z0-9+\/_-]{16,}={0,2})(''|""|\\"|["'])/gi;
 const IPV4_AT = /\d{1,3}(?:\.\d{1,3}){3}/y;
