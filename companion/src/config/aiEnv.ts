@@ -7,6 +7,8 @@
 // vars below moved; the shared tuning vars (DFIR_AI_TIMEOUT_MS / _MAX_TOKENS / _CONTEXT_TOKENS) and
 // the whole DFIR_AI_SYNTH_* family are intentionally NOT renamed.
 
+import { isOperatorNetworkHost } from "../providers/urlValidation.js";
+
 export type VisionEnvSuffix = "PROVIDER" | "MODEL" | "KEY" | "BASE_URL" | "IMAGE_DETAIL";
 
 /** A subset of process.env — any string-keyed env-like map. */
@@ -78,11 +80,32 @@ export function providerEnv(
   return value || undefined;
 }
 
+/** The same API provider, compared case- and space-insensitively. Unknown never matches. */
+function sameProvider(a: string | undefined, b: string | undefined): boolean {
+  const left = (a ?? "").trim().toLowerCase();
+  return left !== "" && left === (b ?? "").trim().toLowerCase();
+}
+
+/** A base URL that stays on this machine or the operator's own network (loopback, RFC1918, …). */
+function staysOnOperatorNetwork(url: string): boolean {
+  try {
+    return isOperatorNetworkHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The key or base URL one AI role uses: its own value, then the saved value for the provider it
- * uses, then the vision value. A blank role value yields to the provider value, because Settings
- * saves an untouched field as an empty value. With no provider value the old `role ?? vision`
- * result stands.
+ * uses, then the vision value. A blank value is unset at every step, the same as a missing one,
+ * because Settings saves an untouched field as an empty value (#3123).
+ *
+ * The vision value is the vision role's own value (a provider's saved value is never lent to
+ * another provider), and it belongs to the vision provider. A role on the same, named provider
+ * borrows it. A role on another provider never borrows the vision KEY (a key is only valid for its provider,
+ * #1720), and borrows the vision BASE_URL only when that address stays on the operator's machine or
+ * network — so a blank field neither moves a local role to a hosted default nor sends its prompt
+ * and its own key to another provider's hosted endpoint.
  */
 export function resolveRoleSetting(
   env: EnvSource,
@@ -90,8 +113,13 @@ export function resolveRoleSetting(
   setting: ProviderEnvSetting,
   roleValue: string | undefined,
 ): string | undefined {
-  if (roleValue?.trim()) return roleValue;
-  return providerEnv(env, provider, setting) ?? roleValue ?? visionEnv(env, setting);
+  const own = setValue(roleValue);
+  if (own !== undefined) return own;
+  const slot = providerEnv(env, provider, setting);
+  if (slot !== undefined) return slot;
+  const vision = roleOwnSetting(env, "vision", setting);
+  if (vision === undefined || sameProvider(visionEnv(env, "PROVIDER"), provider)) return vision;
+  return setting === "BASE_URL" && staysOnOperatorNetwork(vision) ? vision : undefined;
 }
 
 // Where each of the AI roles reads its provider and its own key / base URL. aiProviders.ts
@@ -187,16 +215,30 @@ const SYNTHESIS_INHERITORS: Readonly<Partial<Record<AiRoleId, string>>> = {
   watson: "DFIR_AI_WATSON_PROVIDER",
 };
 
-/** The role's own value: the first of its names that is set, `??` style like visionEnv. */
+/**
+ * The role's own value: the first of its names that is set and not blank, like visionEnv (#3123).
+ * Vision's legacy name counts only while it still belongs to the vision provider.
+ */
 export function roleOwnSetting(
   env: EnvSource,
   role: AiRoleId,
   setting: ProviderEnvSetting,
 ): string | undefined {
   for (const name of AI_ROLE_SOURCES[role].ownNames(setting)) {
-    if (env[name] !== undefined) return env[name];
+    if (legacyVisionAlias(`DFIR_VISION_${setting}`) === name && !legacyVisionValuesApply(env)) continue;
+    const value = setValue(env[name]);
+    if (value !== undefined) return value;
   }
   return undefined;
+}
+
+/**
+ * A legacy DFIR_AI_KEY / DFIR_AI_BASE_URL belongs to the legacy DFIR_AI_PROVIDER. Once the vision
+ * provider is renamed to another provider, those values are stale and must not be sent to it.
+ */
+function legacyVisionValuesApply(env: EnvSource): boolean {
+  const legacyProvider = setValue(env.DFIR_AI_PROVIDER);
+  return legacyProvider === undefined || sameProvider(legacyProvider, visionEnv(env, "PROVIDER"));
 }
 
 /** The key or base URL a role actually sends, on the provider it actually runs on. */
@@ -212,4 +254,28 @@ export function resolveAiRoleSetting(
   if (providerName && !own?.trim() && !env[providerName]?.trim())
     return resolveAiRoleSetting(env, "synthesis", setting);
   return resolveRoleSetting(env, AI_ROLE_SOURCES[role].provider(env), setting, own);
+}
+
+/** The synthesis settings a CLI command (synthesize, deep-pass) can override with a flag. */
+export interface CliSynthesisFlags {
+  readonly provider?: string;
+  readonly model?: string;
+  readonly key?: string;
+  readonly baseUrl?: string;
+}
+
+/**
+ * The env a CLI command builds its synthesis provider from: each flag given stands in for the
+ * synthesis role's own value. The command then resolves through the same chain the server uses, so
+ * provider slots and the blank-is-unset rule apply to it too (#3123). Returns a copy.
+ */
+export function cliSynthesisEnv(env: EnvSource, flags: CliSynthesisFlags): EnvSource {
+  const overrides: EnvSource = {
+    DFIR_AI_SYNTH_PROVIDER: flags.provider,
+    DFIR_AI_SYNTH_MODEL: flags.model,
+    DFIR_AI_SYNTH_KEY: flags.key,
+    DFIR_AI_SYNTH_BASE_URL: flags.baseUrl,
+  };
+  const given = Object.entries(overrides).filter(([, value]) => value !== undefined);
+  return { ...env, ...Object.fromEntries(given) };
 }
