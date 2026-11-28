@@ -90,7 +90,7 @@ describe("activeAiRoleDestinations — which roles can send case data", () => {
 
 describe("externalAiRoles", () => {
   it("is empty when every role is on this machine", () => {
-    expect(externalAiRoles(activeAiRoleDestinations(ALL_LOCAL))).toEqual([]);
+    expect(externalAiRoles(activeAiRoleDestinations(ALL_LOCAL), ALL_LOCAL)).toEqual([]);
   });
 
   it("names a hosted synthesis and the Watson that inherits it (the issue's case)", () => {
@@ -100,17 +100,17 @@ describe("externalAiRoles", () => {
       DFIR_AI_SYNTH_MODEL: "claude",
       DFIR_AI_SYNTH_BASE_URL: "https://api.anthropic.com",
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["synthesis", "watson"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["synthesis", "watson"]);
   });
 
   it("names a cloud-tagged Watson model even on a local synthesis connection", () => {
     const env = { ...ALL_LOCAL, DFIR_AI_WATSON_MODEL: "gpt-oss:120b-cloud" };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["watson"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["watson"]);
   });
 
   it("names VQL hunts left on the OpenRouter default", () => {
     const { DFIR_AI_VELO_PROVIDER: _p, DFIR_AI_VELO_MODEL: _m, ...env } = ALL_LOCAL;
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["velociraptor"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["velociraptor"]);
   });
 
   it("lets a role on another provider inherit a loopback vision base URL, as its builder does", () => {
@@ -120,8 +120,14 @@ describe("externalAiRoles", () => {
       DFIR_VISION_BASE_URL: "http://127.0.0.1:1234/v1",
       DFIR_AI_LIGHT_PROVIDER: "litellm",
       DFIR_AI_LIGHT_MODEL: "small",
+      DFIR_AI_VELO_PROVIDER: "openai", // VQL hunts default to openrouter; keep them on the local URL
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual([]);
+    const light = activeAiRoleDestinations(env).find((d) => d.role === "light");
+    expect(light?.baseUrl).toBe("http://127.0.0.1:1234/v1");
+    // #3124: a loopback LiteLLM proxy may forward to a hosted model, so it is external until listed.
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["light"]);
+    const marked = { ...env, DFIR_AI_LITELLM_LOCAL_MODELS: "small" };
+    expect(externalAiRoles(activeAiRoleDestinations(marked), marked)).toEqual([]);
   });
 
   it("uses a provider-saved base URL over the vision one", () => {
@@ -134,7 +140,7 @@ describe("externalAiRoles", () => {
       DFIR_AI_BASE_URL_OPENROUTER: "https://openrouter.ai/api/v1",
       DFIR_AI_VELO_PROVIDER: "openai", // VQL hunts default to openrouter, which this URL makes hosted too
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["second-opinion"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["second-opinion"]);
   });
 
   it("names each opt-in role on a hosted address", () => {
@@ -152,7 +158,7 @@ describe("externalAiRoles", () => {
       DFIR_AI_RECONCILE_MODEL: "ref",
       DFIR_AI_RECONCILE_BASE_URL: hosted,
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual([
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual([
       "synthesis-fallback",
       "reconcile",
       "light",

@@ -37,9 +37,24 @@ describe("Diagnostics AI view with Watson's own provider", () => {
       DFIR_AI_WATSON_PROVIDER: "litellm",
       DFIR_AI_WATSON_BASE_URL: "http://localhost:4000",
       DFIR_AI_WATSON_MODEL: "m",
+      DFIR_AI_LITELLM_LOCAL_MODELS: "m",
     });
     expect(ai.local).toBe(true);
     expect(ai.watson).toEqual({ provider: "litellm", model: "m", local: true });
+  });
+
+  // #3124: a loopback LiteLLM proxy may forward to a hosted model; Watson's line and the case-data
+  // verdict must both say external until the analyst lists the model as local.
+  it("names Watson external on a loopback LiteLLM proxy with an unlisted model", () => {
+    const ai = buildAiDiagnostics({
+      ...LOCAL,
+      DFIR_AI_WATSON_PROVIDER: "litellm",
+      DFIR_AI_WATSON_BASE_URL: "http://localhost:4000",
+      DFIR_AI_WATSON_MODEL: "m",
+    });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["Watson"]);
+    expect(ai.watson).toEqual({ provider: "litellm", model: "m", local: false });
   });
 
   it("shows no Watson model when Watson is off (another provider, no model)", () => {

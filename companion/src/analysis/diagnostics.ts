@@ -116,7 +116,7 @@ export function buildAiDiagnostics(
   const baseUrl = orNull(visionEnv(env, "BASE_URL"));
   const watson = watsonDiagnostics(env);
   const destinations = [...activeAiRoleDestinations(env), ...extraRoles];
-  const external = externalAiRoles(destinations);
+  const external = externalAiRoles(destinations, env);
   return {
     configured: Boolean(provider && model),
     provider,

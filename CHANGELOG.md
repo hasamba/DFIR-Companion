@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI Agent Forensics report section** — the case report lists each run launched in or filed into the case, with inventory, matched text, both hashes, Sigma coverage and the rules not run (closes #2721)
 
 ### Fixed
+- **LiteLLM counts as external** — a LiteLLM proxy on this machine no longer turns screenshot OCR redaction off; list on-box models in the new `DFIR_AI_LITELLM_LOCAL_MODELS` setting (closes #3124)
 - **Notifications** — fixed: drop-folder import notification has no event counts (closes #2982)
 - **Anonymizer** — fixed: remaining cases where a dotted IPv4 tail after an IPv6 address goes in clear (closes #2995)
 - **Anonymizer** — fixed: a lower-case token-shaped literal shares a token with its upper-case spelling (closes #2996)

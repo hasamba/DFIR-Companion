@@ -71,6 +71,21 @@ describe("buildCliAiRuntime — provider resolution and the OCR gate", () => {
     expect(rt.ocrRunner).toBeInstanceOf(TesseractOcrRunner);
   });
 
+  // #3124: the LiteLLM base URL is the proxy's address, not the model's.
+  it("gives litellm on a loopback proxy the OCR runner unless the vision model is listed as local", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "litellm",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_AI_BASE_URL_LITELLM: "http://localhost:4000/v1",
+    };
+    const unlisted = buildCliAiRuntime(env);
+    expect(unlisted.visionIsLocal).toBe(false);
+    expect(unlisted.ocrRunner).toBeInstanceOf(TesseractOcrRunner);
+    const listed = buildCliAiRuntime({ ...env, DFIR_AI_LITELLM_LOCAL_MODELS: "llava" });
+    expect(listed.visionIsLocal).toBe(true);
+    expect(listed.ocrRunner).toBeUndefined();
+  });
+
   it("treats claude-code with a stale loopback URL as external", () => {
     const rt = buildCliAiRuntime({
       DFIR_VISION_PROVIDER: "claude-code",

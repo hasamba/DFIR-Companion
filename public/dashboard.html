@@ -1851,6 +1851,9 @@
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_OLLAMA">Ollama Cloud base URL<span class="sfield-hint">DFIR_AI_BASE_URL_OLLAMA</span></label><input id="env-DFIR_AI_BASE_URL_OLLAMA" placeholder="(provider default)" /></div>
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_LITELLM">LiteLLM base URL<span class="sfield-hint">DFIR_AI_BASE_URL_LITELLM</span></label><input id="env-DFIR_AI_BASE_URL_LITELLM" placeholder="(provider default)" /></div>
         </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_AI_LITELLM_LOCAL_MODELS">LiteLLM models that run on this machine<span class="sfield-hint">DFIR_AI_LITELLM_LOCAL_MODELS</span></label><input id="env-DFIR_AI_LITELLM_LOCAL_MODELS" placeholder="(none — every LiteLLM model counts as external)" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Comma-separated LiteLLM model names, exactly as set in the model fields. A LiteLLM proxy on this machine can still forward to a hosted model, so screenshots get OCR redaction unless you list the model here. List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine.</div></div>
+        </div>
         <div class="settings-group-head" data-essential>Screenshot model (vision)</div>
         <p class="rm-hint" data-essential data-safe-style="font-size:11px;color:var(--text-muted);margin:2px 0 8px">Screenshots only. Synthesis and imports use the <b>Text model — synthesis and imports</b> further down. When that is not set, they use this model too.</p>
         <div class="sfield-row" data-essential>
