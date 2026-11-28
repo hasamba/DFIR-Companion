@@ -240,7 +240,12 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
       running: operational.jobs.running,
       stalled: operational.jobs.stalled,
     },
-    ai: { configured: ai.configured, local: ai.local, errorsByKind: report.ai.errorCounts },
+    ai: {
+      configured: ai.configured,
+      local: ai.local,
+      externalRoles: ai.externalRoles,
+      errorsByKind: report.ai.errorCounts,
+    },
     operational,
   });
   return {

@@ -50,11 +50,14 @@ describe("activeAiRoleDestinations — which roles can send case data", () => {
     );
   });
 
-  it("ignores a referee that is model A or B, or that is set while second opinion is off", () => {
+  it("ignores a referee that is model A or B", () => {
     const so = { ...ALL_LOCAL, DFIR_AI_SECOND_OPINION_MODEL: "b" };
     expect(roles({ ...so, DFIR_AI_RECONCILE_MODEL: "same-as-a" })).not.toContain("reconcile");
     expect(roles({ ...so, DFIR_AI_RECONCILE_MODEL: "SAME-AS-B" })).not.toContain("reconcile");
-    expect(roles({ ...ALL_LOCAL, DFIR_AI_RECONCILE_MODEL: "ref" })).not.toContain("reconcile");
+  });
+
+  it("counts a custom referee even with the second opinion off: a saved referee failure can be retried", () => {
+    expect(roles({ ...ALL_LOCAL, DFIR_AI_RECONCILE_MODEL: "ref" })).toContain("reconcile");
   });
 
   it("ignores Watson when it is off (another provider, no model of its own)", () => {

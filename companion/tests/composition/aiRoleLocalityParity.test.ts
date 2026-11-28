@@ -39,6 +39,7 @@ const CASES: Env[] = [
   { ...BASE, DFIR_AI_WATSON_MODEL: "w" },
   { ...BASE, DFIR_AI_SECOND_OPINION_MODEL: "b", DFIR_AI_RECONCILE_MODEL: "ref" },
   { ...BASE, DFIR_AI_SECOND_OPINION_MODEL: "b", DFIR_AI_RECONCILE_MODEL: "same-as-b" },
+  { ...BASE, DFIR_AI_RECONCILE_MODEL: "ref" }, // custom referee, model B off
   { ...BASE, DFIR_AI_LIGHT_PROVIDER: "litellm", DFIR_AI_LIGHT_MODEL: "small" },
   { ...BASE, DFIR_AI_VELO_PROVIDER: "ollama", DFIR_AI_VELO_MODEL: "q" },
 ];
@@ -60,10 +61,9 @@ describe("activeAiRoleDestinations matches the provider builders", () => {
     expect(named(env, "second-opinion")).toEqual(pair(buildSecondOpinionProvider()));
     expect(named(env, "light")).toEqual(pair(buildLightProvider()));
     expect(named(env, "velociraptor")).toEqual(pair(buildVelociraptorProvider()));
-    // A custom referee only runs beside an active second opinion (resolveRefereeModel).
+    // A custom referee builds whether or not model B is on: a saved referee failure can be retried.
     const ref = resolveReconcileReferee(env);
-    const refActive =
-      ref.kind === "custom" && ref.provider !== undefined && !!env.DFIR_AI_SECOND_OPINION_MODEL;
+    const refActive = ref.kind === "custom" && ref.provider !== undefined;
     expect(named(env, "reconcile")).toEqual(refActive ? [ref.provider!.name, ref.label] : undefined);
   });
 });

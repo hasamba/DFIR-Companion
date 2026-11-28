@@ -1,5 +1,9 @@
 import { AI_ERROR_KINDS, type AiErrorKind } from "./operationalMetrics.js";
 import type { OperationalDiagnostics } from "./operationalDiagnostics.js";
+import { AI_ROLE_LABELS } from "./localAiProvider.js";
+
+// #3115: only the fixed role names ever reach the bundle — never a provider, model or URL.
+const KNOWN_ROLE_LABELS: ReadonlySet<string> = new Set(Object.values(AI_ROLE_LABELS));
 
 export interface SupportBundleInput {
   generatedAt: string;
@@ -8,7 +12,12 @@ export interface SupportBundleInput {
   disk: { totalBytes: number; freeBytes: number; usedPct: number; level: string };
   cases: { count: number; open: number; closed: number; archived: number };
   queue: { queued: number; running: number; stalled: number };
-  ai: { configured: boolean; local: boolean; errorsByKind: Record<string, number> };
+  ai: {
+    configured: boolean;
+    local: boolean;
+    externalRoles?: readonly string[];
+    errorsByKind: Record<string, number>;
+  };
   operational: OperationalDiagnostics | null;
 }
 
@@ -24,6 +33,8 @@ export interface SupportBundle {
     ai: {
       configured: boolean;
       local: boolean;
+      // #3115: the AI roles that can send case data off this machine, by their fixed names.
+      externalRoles: string[];
       errorsByKind: Partial<Record<AiErrorKind, number>>;
     };
   };
@@ -67,6 +78,7 @@ export function buildSupportBundle(input: SupportBundleInput): SupportBundle {
       ai: {
         configured: input.ai.configured,
         local: input.ai.local,
+        externalRoles: (input.ai.externalRoles ?? []).filter((r) => KNOWN_ROLE_LABELS.has(r)),
         errorsByKind: safeErrorCounts(input.ai.errorsByKind),
       },
     },

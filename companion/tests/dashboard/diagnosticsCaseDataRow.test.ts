@@ -98,6 +98,11 @@ describe("Diagnostics AI card — Case data row (#3115)", () => {
     expect(html).toContain("can leave this machine — synthesis");
   });
 
+  it("shows no assurance for a server that predates the all-roles check (no externalRoles)", async () => {
+    const html = await render({ local: true, visionLocal: true, externalRoles: undefined });
+    expect(html).not.toContain("Case data");
+  });
+
   it("escapes the role names and shows no row when no role is configured", async () => {
     expect(await render({ local: false, visionLocal: false, externalRoles: ["<b>x</b>"] })).toContain(
       "&lt;b&gt;x",

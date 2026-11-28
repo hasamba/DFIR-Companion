@@ -5,6 +5,7 @@
 // whole surface unit-testable without spinning up a server or touching the filesystem.
 import type { ImportDebugSummary } from "./importDebugTypes.js";
 import {
+  AI_ROLE_LABELS,
   activeAiRoleDestinations,
   externalAiRoles,
   visionAiIsLocal,
@@ -74,19 +75,6 @@ export interface AiDiagnostics {
   externalRoles: string[];
 }
 
-// The analyst's name for each role in the Diagnostics view and the copy-to-clipboard text.
-const ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>> = {
-  vision: "screenshots",
-  synthesis: "synthesis",
-  "synthesis-fallback": "synthesis fallback",
-  watson: "Watson",
-  "second-opinion": "second opinion",
-  reconcile: "referee",
-  light: "light-task model",
-  velociraptor: "VQL hunts",
-  jev: "Jev decision model",
-};
-
 /** A small subset of process.env — only the readable, NON-secret AI config keys. */
 export type EnvLike = Record<string, string | undefined>;
 
@@ -147,7 +135,7 @@ export function buildAiDiagnostics(
     watson,
     local: destinations.length > 0 && external.length === 0,
     visionLocal: visionAiIsLocal(env),
-    externalRoles: external.map((role) => ROLE_LABELS[role]),
+    externalRoles: external.map((role) => AI_ROLE_LABELS[role]),
   };
 }
 

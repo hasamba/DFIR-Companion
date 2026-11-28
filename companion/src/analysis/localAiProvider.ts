@@ -97,12 +97,13 @@ function fallbackActive(env: EnvSource, synthModel: string | undefined): boolean
   return !(provider === synthProvider && model === synthModel?.trim());
 }
 
-/** A custom referee (#1466) runs only beside an active second opinion; same-as-a/b are already counted. */
+/**
+ * A custom referee (#1466) can send case data even with the second opinion off: a saved referee failure
+ * can still be retried. same-as-a/b run on model A or B, which are counted on their own.
+ */
 function customReferee(env: EnvSource): string | undefined {
   const model = set(env.DFIR_AI_RECONCILE_MODEL);
-  if (!model || RECONCILE_ALIASES.has(model.toLowerCase()) || !set(env.DFIR_AI_SECOND_OPINION_MODEL))
-    return undefined;
-  return model;
+  return model && !RECONCILE_ALIASES.has(model.toLowerCase()) ? model : undefined;
 }
 
 /** Every AI role that is configured and can send case data, with the address it sends to. */
@@ -129,6 +130,19 @@ export function activeAiRoleDestinations(env: EnvSource): AiRoleDestination[] {
       : []),
   ];
 }
+
+/** The analyst's name for each role in the Diagnostics view, its text and the support bundle. */
+export const AI_ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>> = {
+  vision: "screenshots",
+  synthesis: "synthesis",
+  "synthesis-fallback": "synthesis fallback",
+  watson: "Watson",
+  "second-opinion": "second opinion",
+  reconcile: "referee",
+  light: "light-task model",
+  velociraptor: "VQL hunts",
+  jev: "Jev decision model",
+};
 
 /** The roles among `destinations` whose address is not on this machine, in the same order. */
 export function externalAiRoles(destinations: readonly AiRoleDestination[]): AiRoleDestination["role"][] {

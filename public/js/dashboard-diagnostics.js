@@ -29,7 +29,10 @@
     // #3115: "stays on this machine" only when every AI role in use is local; otherwise name the
     // roles that can send case data off it. Nothing when no AI role is configured at all.
     const caseDataRow = (ai) => {
-      const external = Array.isArray(ai.externalRoles) ? ai.externalRoles : [];
+      // A server without #3115 sends no externalRoles, and its `local` judged the screenshot model
+      // only — never show that as the all-roles assurance.
+      if (!Array.isArray(ai.externalRoles)) return "";
+      const external = ai.externalRoles;
       if (ai.local) return diagRow("Case data", "stays on this machine", "#5ad17a");
       if (!external.length) return "";
       return diagRow(
