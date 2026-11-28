@@ -311,7 +311,7 @@ export function createAnonymizer(
     (known.suppressed ?? []).map((s) => s.toLowerCase()).filter((s) => !hidden.has(s)),
   );
 
-  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps);
+  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps, policy.categories.CARD);
   let forceCustom = false; // true while a custom match mints: the explicit "hide this" beats a veto
   const ends = tokenEnds(TOKEN_RE.source, ALL_TOKEN_CATEGORIES); // a token a digit may follow gets a delimiter (#2992)
   const spelling = createInputSpelling(TOKEN_RE.source); // a composite keeps the input's spelling (#3058)
@@ -541,7 +541,7 @@ export function createAnonymizer(
   // The dotted IPv4 tail after an address, cut or glued, joins late (#2990, #2995): anonTailJoin.ts.
   const tails = createTailJoiner({
     ...{ assign, forcing, mintCustom, ended: ends.ended, real: (tok) => toReal.get(tok), ipv4Category },
-    ...{ suppressed, base: ipv6Base },
+    ...{ suppressed, base: ipv6Base, cards: policy.categories.CARD },
     crossers: () => (policy.categories.PHONE ? [PHONE_IL, PHONE_NANP] : []),
     range: (read) => rangeCategory(compiled, read), // #2946: a custom range names it
   });

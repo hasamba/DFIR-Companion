@@ -12,6 +12,7 @@
 // read once, so the scan is linear, and it returns exactly what `text.replace(re, fn)` returns.
 
 import { UPN_ACCT } from "./anonUsernames.js";
+import { localStartAfterCard } from "./anonCardEdges.js";
 
 // The e-mail pattern, and the same address with 1-3 digits glued after its TLD (`<user>@<domain>0|x`,
 // a log field run into the next value) when the digits cannot go on into another local part or an "@"
@@ -107,6 +108,7 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
       for (let at = text.indexOf("@", cursor); at !== -1; at = text.indexOf("@", at + 1)) {
         let start = at;
         while (start > cursor && LOCAL.test(text[start - 1])) start--;
+        start = localStartAfterCard(text, start); // never the last group of a card (#3092)
         const p = firstBoundary(text, start, at - minLocal);
         if (p < 0) continue;
         sticky.lastIndex = p;

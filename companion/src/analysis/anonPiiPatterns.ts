@@ -1,4 +1,5 @@
 import { luhnValid } from "./anonChecksums.js";
+import { opensCardAt } from "./anonCardEdges.js";
 
 // The card, phone and national-id detectors of the anonymizer. Moved out of anonymize.ts so the
 // glued-remnant pass (anonGluedSecret.ts, #3028) can stop at the same matches. The glued card and
@@ -166,20 +167,46 @@ export function replaceCards(text: string, mint: (m: string) => string): string 
 
 /** The card readings #3058 had (CARD_RE, then the glued 4-4-4-4 shape), with `mint`. */
 export function readCardsAsBefore(text: string, mint: (m: string) => string): string {
-  const out = text.replace(CARD_RE, (m) => (isCardNumber(m) ? mint(m) : m));
+  const out = replaceEach(text, CARD_RE, (m) => readCardAt(m, mint));
   return out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
 }
 
-/**
- * Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. `midRun`:
- * also a reading in the middle of a dotted run, the last fallback for what the passes before left (#3073).
- */
+// A rejected CARD_RE window is tried again one character later (#3092): `String.replace` resumed after
+// it, so a window that started at a number group in front (`555 0123 <card>`) hid the real card. A
+// failed 4-4-4-4-3 grouping is read again as 4-4-4-4 at the same place. A window stays rejected inside
+// a column of 4-digit groups (event IDs, ports, years): a group of four on each side of a 4-4-4-4 window.
+const C19_GROUPED = /^\d{4}(?:[ -]\d{4}){3}[ -]\d{3}$/;
+const C16_GROUPED = /^\d{4}(?:[ -]\d{4}){3}$/;
+function readCardAt(m: RegExpExecArray, mint: (m: string) => string): string | null {
+  const end = m.index + m[0].length;
+  const inColumn = (to: number) =>
+    C16_GROUPED.test(m.input.slice(m.index, to)) &&
+    /(?<!\d)\d{4}[ -]$/.test(m.input.slice(Math.max(0, m.index - 6), m.index)) &&
+    /^[ -]\d{4}(?!\d)/.test(m.input.slice(to, to + 6));
+  if (isCardNumber(m[0])) return inColumn(end) ? null : mint(m[0]);
+  const c16 = m[0].slice(0, 19);
+  if (!C19_GROUPED.test(m[0]) || !isCardNumber(c16) || inColumn(m.index + 19)) return null;
+  return mint(c16) + m[0].slice(19);
+}
+
+/** How a glued IPv4 reader reads. `midRun`: also a reading in the middle of a dotted run, the last fallback
+ * for what the passes before left (#3073). `cards` (the CARD category on): a last part of four digits
+ * that opens a grouped card is the card's, which the card pass reads whole (#3092). */
+export interface GluedIpv4Reading {
+  readonly midRun?: boolean;
+  readonly cards?: boolean;
+}
+const opensCard = (m: string, at: number, text: string) => opensCardAt(text, at + m.length);
+
+/** Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. */
 export function replaceGluedIpv4(
   text: string,
   mask: (head: string, run: string) => string,
-  midRun = false,
+  how: GluedIpv4Reading = {},
 ): string {
-  return text.replace(midRun ? GLUED_IPV4_RE : GLUED_IPV4_START, (m) => mask(gluedIpv4Head(m), m));
+  return text.replace(how.midRun ? GLUED_IPV4_RE : GLUED_IPV4_START, (m, at: number, w: string) =>
+    how.cards && opensCard(m, at, w) ? m : mask(gluedIpv4Head(m), m),
+  );
 }
 
 /** The glued IPv4 reading #3058 had: a public head only with five or more digits in its last part. */
@@ -187,9 +214,11 @@ export function readGluedIpv4AsBefore(
   text: string,
   internal: (ip: string) => boolean,
   mask: (head: string, run: string) => string,
+  cards = false,
 ): string {
-  return text.replace(GLUED_IPV4_RE, (m) => {
+  return text.replace(GLUED_IPV4_RE, (m, at: number, w: string) => {
     const head = gluedIpv4Head(m);
+    if (cards && opensCard(m, at, w)) return m;
     return internal(head) || m.length - m.lastIndexOf(".") > 5 ? mask(head, m) : m;
   });
 }

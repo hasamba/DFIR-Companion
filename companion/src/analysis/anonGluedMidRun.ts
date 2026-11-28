@@ -1,4 +1,5 @@
 import type { AnonTokenCategory } from "./anonymize.js";
+import { closesCardAt, opensCardAt } from "./anonCardEdges.js";
 
 /**
  * A glued-IPv4 reading in the middle of a longer dotted run (#3073).
@@ -84,6 +85,9 @@ export interface MidRunMinter {
   readonly ended: (out: string, value: string, start: number, end: number, text: string) => string;
   /** A token's value: a saved address a seeded call masked inside the run is read back. */
   readonly real: (token: string) => string | undefined;
+  /** The CARD category on: a run that opens or closes with a group of a grouped card is the card
+   * pass's, which reads the card whole (#3092). */
+  readonly cards?: boolean;
 }
 
 const NEXT = 32; // how far a phone number after the run is read
@@ -98,6 +102,7 @@ export function maskMidRuns(text: string, d: MidRunMinter): string {
     const end = at + seen.length;
     const run = seen.replace(TOKEN_PART, (tok) => d.real(tok) ?? tok);
     if (!DOTTED.test(run) || run.split(".").length < 5) return seen;
+    if (d.cards && (opensCardAt(text, end) || closesCardAt(text, at))) return seen;
     const cat = readMidRun(run, d.ipv4Category, d.suppressed);
     if (!cat || d.crosses(run, text.slice(end, end + NEXT))) return seen;
     return d.ended(d.whole(cat, run), seen, at, end, text);

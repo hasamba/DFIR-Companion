@@ -200,6 +200,7 @@ export interface TailMinter {
   crossers: () => readonly RegExp[];
   range: (read: string) => AnonTokenCategory | null;
   base: (ip: string) => AnonTokenCategory | null;
+  cards?: boolean; // the CARD category on: a run that cuts a grouped card is the card pass's (#3092)
 }
 
 type Step = { out: string; skip: number };

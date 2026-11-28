@@ -3,6 +3,7 @@ import type { CustomSpan } from "./anonCustomSpans.js";
 import { AMEX, C16, C19, type CardShape, cardOk, isCardNumber, replaceEach } from "./anonPiiPatterns.js";
 import { readCardsAsBefore, readGluedIpv4AsBefore, replaceGluedIpv4 } from "./anonPiiPatterns.js";
 import type { TokenEnds } from "./anonTokenLiterals.js";
+import { ambiguousRun, runCuts, wholeRunIsCard } from "./anonCardRunCuts.js";
 import { replaceWordGluedIpv4 } from "./anonWordGluedIpv4.js";
 
 // Values glued to each other (#3062): a card glued to an IPv4 address (either order), or two
@@ -124,7 +125,7 @@ function minters(r: PairRules) {
       const cat = r.ip ? r.category(head) : null;
       return cat ? (r.assign(cat, m), "_") : m;
     };
-    const left = r.ip ? readGluedIpv4AsBefore(run, r.internal, minted) : run;
+    const left = r.ip ? readGluedIpv4AsBefore(run, r.internal, minted, r.card) : run;
     if (r.card) readCardsAsBefore(left, card);
   };
   return { maskable, ip, card, old };
@@ -159,7 +160,7 @@ export function replaceGluedPairs(text: string, r: PairRules): string {
         if (!lastOctetOk(a) || !maskable(a) || !cardOk(digitsOf(c), s.shape)) return null;
         return (old(run), withHead(head, join(ip(a), a, card(c), m), r));
       });
-  }
+  } else if (r.ip) out = addressesAfterCards(out, r);
   if (!r.ip) return out;
   return replaceEach(out, V4_PAIR_RE, (m) => {
     const res = splitPair(m, maskable, r, ip, old, join);
@@ -179,14 +180,14 @@ export function replaceGluedIpv4Runs(text: string, r: PairRules): string {
     if (r.card) readCardsAsBefore(run, (c) => r.assign("CARD", c));
     return r.assign(cat, run);
   };
-  const out = replaceGluedIpv4(text, mask);
-  if (r.word === false) return replaceGluedIpv4(out, mask, true);
+  const out = replaceGluedIpv4(text, mask, { cards: r.card });
+  if (r.word === false) return replaceGluedIpv4(out, mask, { midRun: true, cards: r.card });
   const phone = r.phone
     ? (value: string, whole: string) => (r.assign("PHONE", whole), r.assign("PHONE", value))
     : null;
   // A reading in the middle of a dotted run only after the word reader, which reads such a run whole (#3073).
   const worded = replaceWordGluedIpv4(out, { category: r.category, mask, ends: r.ends, phone });
-  return replaceGluedIpv4(worded, mask, true);
+  return replaceGluedIpv4(worded, mask, { midRun: true, cards: r.card });
 }
 
 /**
@@ -226,22 +227,41 @@ function bareRunSplit(m: RegExpExecArray, r: PairRules, masked: boolean): string
   const { maskable, ip, card, old } = minters(r);
   const { head, g, run, at } = headOf(m);
   const [digits, tail] = g;
-  const hits: Array<{ c: string; a: string }> = [];
-  for (let k = 1; k <= 3; k++) {
-    const [c, first] = [digits.slice(0, -k), digits.slice(-k)];
-    const a = `${first}.${tail}`;
-    if (c.length < 13 || c.length > 19 || !isCardNumber(c) || !OCTET.test(first)) continue;
-    if (validV4(a) && r.internal(a) && maskable(a) === masked) hits.push({ c, a });
-  }
-  if (hits.length === 0) return null;
+  const cuts = runCuts(digits, tail);
+  const hits = cuts.filter(({ a }) => r.internal(a) && maskable(a) === masked);
+  const other = hits.length === 0 ? ambiguousRun(cuts, digits, maskable, masked) : null; // #3092
+  if (hits.length === 0 && other === null) return null;
   old(run);
   // CARD_RE would also read the whole digit run as a card: unclear, as is more than one split.
-  const whole = digits.length <= 19 && isCardNumber(digits);
-  if (hits.length > 1 || whole) return withHead(head, card(run), r);
-  const { c, a } = hits[0];
+  if (other === "whole" || hits.length > 1 || (hits.length === 1 && wholeRunIsCard(digits)))
+    return withHead(head, card(run), r);
+  const { c, a } = other ?? hits[0];
   const second = masked ? ip(a) : a; // a suppressed address comes back as it is: splice as #3078
   const first = /^\d/.test(second) ? r.ends.ended(card(c), c, at, at + c.length, m.input) : card(c);
   return withHead(head, first + second, r);
+}
+
+/**
+ * CARD off, IP on (#3092): an address glued after a card-shaped run gets its token, as with CARD on; the
+ * card digits stay in clear by policy. The card part must pass the card check, as with CARD on. Of two
+ * readings of a bare run, the longest address, so no address digit shows.
+ */
+function addressesAfterCards(text: string, r: PairRules): string {
+  const { maskable, ip } = minters(r);
+  let out = replaceEach(text, BARE_RUN_RE, (m) => {
+    const { head, g } = headOf(m);
+    const cut = runCuts(g[0], g[1])
+      .reverse()
+      .find(({ a }) => maskable(a));
+    return cut ? head + cut.c + ip(cut.a) : null;
+  });
+  for (const s of CARD_FIRST.filter((x) => !x.bare))
+    out = replaceEach(out, s.re, (m) => {
+      const { head, g } = headOf(m);
+      const [c, a] = g;
+      return cardOk(coreOf(c, s), s.shape) && validV4(a) && maskable(a) ? head + c + ip(a) : null;
+    });
+  return out;
 }
 
 /** Two glued addresses, or null. A first address masked whole with a run after it (#3018) is left. */
@@ -298,7 +318,8 @@ function pairParts(text: string, r: PairRules): Array<{ all: Range; parts: Range
       });
     }
   };
-  if (r.card) for (const s of [BARE_RUN_RE, ...[...CARD_FIRST, ...IP_FIRST].map((x) => x.re)]) add(s, 2, 3);
+  if (r.card || r.ip) for (const s of [BARE_RUN_RE, ...CARD_FIRST.map((x) => x.re)]) add(s, 2, 3);
+  if (r.card) for (const s of IP_FIRST) add(s.re, 2, 3);
   if (r.ip) add(V4_PAIR_RE, 2, 4);
   return found;
 }

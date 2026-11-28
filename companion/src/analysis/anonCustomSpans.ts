@@ -10,6 +10,7 @@ import {
 } from "./anonPatterns.js";
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
+import { cutsCard } from "./anonCardEdges.js";
 
 // One pass over the original text for every custom entity — exact values, wildcard patterns and
 // IPv4 ranges (#2946). Matching each kind in turn over already-tokenized text could tokenize a
@@ -30,6 +31,8 @@ export interface CompiledCustom {
   exact: Array<{ re: RegExp | LongValueMatcher; category: AnonTokenCategory }>;
   wildcards: Array<{ re: RegExp; category: AnonTokenCategory }>;
   ranges: Array<{ block: BlockList; category: AnonTokenCategory }>;
+  /** The CARD category on: a saved reading that cuts a grouped card is skipped there (#3092). */
+  cards?: boolean;
 }
 
 export interface CustomSpan {
@@ -42,13 +45,14 @@ export interface CustomSpan {
  * Compile the custom list once per anonymizer. An EXTIP entry is skipped when public IPs stay
  * visible (the redacted export): policy says adversary infrastructure stays readable there. A
  * stored pattern that fails validation (a hand-edited file) masks its literal spelling, which is
- * what it did before patterns existed; the dashboard flags it.
+ * what it did before patterns existed; the dashboard flags it. `cards`: the CARD category is on.
  */
 export function compileCustomEntities(
   entities: readonly CustomEntity[],
   maskPublicIps: boolean,
+  cards = false,
 ): CompiledCustom {
-  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [] };
+  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [], cards };
   for (const e of entities) {
     if (!e.value) continue;
     if (e.category === "EXTIP" && !maskPublicIps) continue;
@@ -99,10 +103,18 @@ function rangeCandidates(text: string, c: CompiledCustom): Candidate[] {
   return out;
 }
 
+// The readings a call before #3092 saved with a card's first or last group cut into them (`10.0.0.<first>`,
+// `<last>.lee`): with the CARD category on, such a value is skipped where it cuts a card, so the card
+// pass reads the card whole. It still matches anywhere else.
+const CARD_CUT_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "USER", "EMAIL"]);
+
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
   for (const { re, category } of c.exact)
-    for (const [start, end] of matchSpans(re, text)) out.push({ start, end, category, kind: 0 });
+    for (const [start, end] of matchSpans(re, text)) {
+      if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
+      out.push({ start, end, category, kind: 0 });
+    }
   for (const { re, category } of c.wildcards)
     for (const m of text.matchAll(re)) {
       const span = wildcardMatchSpan(m);

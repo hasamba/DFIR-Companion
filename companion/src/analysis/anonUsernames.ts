@@ -1,5 +1,6 @@
 import { isIPv4, isIPv6 } from "node:net";
 import { escapeRegExp } from "./regexEscape.js";
+import { localStartAfterCard } from "./anonCardEdges.js";
 import { MAX_LITERAL, compileLong, nextLong, valuesCanOverlap } from "./anonChunkedMatch.js";
 
 // Username handling for the anonymizer (#1780). A victim account appears in three qualified shapes
@@ -65,7 +66,9 @@ export function replaceNetbiosAccounts(text: string, mint: (m: NetbiosMatch) => 
   let last = 0;
   for (const m of text.matchAll(NETBIOS_ACCT)) {
     const start = wordStart(text, m.index, last);
-    const local = LOCAL_BEFORE.exec(text.slice(Math.max(last, start - 256), start))?.[0] ?? "";
+    const read = LOCAL_BEFORE.exec(text.slice(Math.max(last, start - 256), start))?.[0] ?? "";
+    const from = start - read.length;
+    const local = read.slice(localStartAfterCard(text, from) - from); // never a card's last group (#3092)
     const account = text.slice(start, m.index + m[0].length);
     const slash = account.lastIndexOf("\\");
     const end = m.index + m[0].length;
