@@ -20,8 +20,8 @@ import { CustomEntitiesStore } from "../src/analysis/anonEntities.js";
 import { DiscoveredEntitiesStore } from "../src/analysis/anonDiscovered.js";
 import { SynthMetaStore } from "../src/analysis/synthMeta.js";
 import { HypothesisStore } from "../src/analysis/hypothesisStore.js";
-import { buildProviderFrom } from "../src/server.js";
-import { visionEnv } from "../src/config/aiEnv.js";
+import { buildSynthesisProvider } from "../src/server.js";
+import { cliSynthesisEnv, visionEnv } from "../src/config/aiEnv.js";
 import { parseMinSeverity } from "../src/analysis/severityFloor.js";
 
 function strOpt(name: string): string | undefined {
@@ -34,13 +34,16 @@ function strOpt(name: string): string | undefined {
 async function main(): Promise<void> {
   const caseId = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "test1";
 
-  const provName =
-    strOpt("provider") ?? process.env.DFIR_AI_SYNTH_PROVIDER ?? visionEnv(process.env, "PROVIDER");
-  const model = strOpt("model") ?? process.env.DFIR_AI_SYNTH_MODEL ?? visionEnv(process.env, "MODEL");
-  const apiKey = strOpt("key") ?? process.env.DFIR_AI_SYNTH_KEY ?? visionEnv(process.env, "KEY");
-  const baseUrl =
-    strOpt("base-url") ?? process.env.DFIR_AI_SYNTH_BASE_URL ?? visionEnv(process.env, "BASE_URL");
-  const provider = buildProviderFrom({ provider: provName, model, apiKey, baseUrl });
+  // Same resolution chain as the server (#3123): a flag stands in for the synthesis role's own
+  // value, then the provider's saved value, then the vision value; a blank counts as unset.
+  const env = cliSynthesisEnv(process.env, {
+    provider: strOpt("provider"),
+    model: strOpt("model"),
+    key: strOpt("key"),
+    baseUrl: strOpt("base-url"),
+  });
+  const provider = buildSynthesisProvider(env);
+  const model = env.DFIR_AI_SYNTH_MODEL ?? visionEnv(env, "MODEL"); // for the log line only
   if (!provider) {
     console.error(
       "No AI provider configured (DFIR_AI_SYNTH_PROVIDER / DFIR_VISION_PROVIDER / --provider). Aborting.",
