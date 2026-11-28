@@ -110,4 +110,22 @@ describe("seeded demo case — lateral movement paths (#3024, #3085)", () => {
     expect(lateral.some((e) => e.rule === "shared-hash")).toBe(true);
     expect(lateral.some((e) => e.rule === "shared-account")).toBe(true);
   });
+
+  // #3096: Windows records a 4648 (explicit credential logon) on the SOURCE host and names the
+  // target in TargetServerName. Every 4648 the demo mentions must sit on WKSTN-JSMITH.
+  it("places every 4648 it mentions on WKSTN-JSMITH, never on a target", () => {
+    const strings: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk(state);
+    const mentions = strings.filter((s) => s.includes("4648"));
+    expect(mentions.length).toBeGreaterThanOrEqual(5); // e012, e017, e018, f004, ns003
+    for (const s of mentions) {
+      expect(s).toContain("WKSTN-JSMITH");
+      expect(s).not.toMatch(/4648[^.;]*(?:on|recorded on) (?:DC01|FS01|WEB01)\b/);
+    }
+  });
 });

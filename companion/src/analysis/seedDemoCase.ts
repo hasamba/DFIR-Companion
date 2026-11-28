@@ -150,8 +150,8 @@ export async function seedDemoCase(
         "internal targets. DC01 was accessed May 16 08:22 using the initially compromised " +
         "account credentials; FS01 and WEB01 were accessed May 16 10:00–10:05 using domain " +
         "admin credentials obtained from Mimikatz. Service 'PSEXESVC' was created on all " +
-        "three targets. Windows Security EventID 7045 (service installed) and 4648 (explicit " +
-        "credential logon) corroborate the movement on each host.",
+        "three targets. EventID 7045 (service installed) on each target and 4648 (explicit credential " +
+        "logon) on WKSTN-JSMITH naming each target as the target server corroborate the movement.",
       relatedIocs: ["ioc010", "ioc012", "ioc013", "ioc014"],
       sourceScreenshots: [],
       mitreTechniques: ["T1021.002"],
@@ -825,7 +825,7 @@ export async function seedDemoCase(
       port: 445,
       action: "network_send" as const,
       description:
-        "PsExec.exe executed from WKSTN-JSMITH targeting DC01 (10.10.20.15). Command: PsExec.exe \\\\DC01 -s cmd.exe. EventID 4648 on DC01 (explicit credential logon, account: GLOBALTECH\\jsmith).",
+        "PsExec.exe executed from WKSTN-JSMITH targeting DC01 (10.10.20.15). Command: PsExec.exe \\\\DC01 -s cmd.exe. EventID 4648 on WKSTN-JSMITH (explicit credential logon by GLOBALTECH\\jsmith, target server DC01).",
     },
     {
       id: "e013",
@@ -911,7 +911,7 @@ export async function seedDemoCase(
       port: 445,
       action: "network_send" as const,
       description:
-        "PsExec lateral movement to FS01 (10.10.20.30) using domain admin credentials. EventID 4648 and 7045 recorded on FS01. Service PSEXESVC created (SYSTEM).",
+        "PsExec lateral movement to FS01 (10.10.20.30) using domain admin credentials. EventID 7045 recorded on FS01; the matching 4648 sits on WKSTN-JSMITH naming FS01 as the target server. Service PSEXESVC created (SYSTEM).",
     },
     {
       id: "e018",
@@ -929,7 +929,7 @@ export async function seedDemoCase(
       port: 445,
       action: "network_send" as const,
       description:
-        "PsExec lateral movement to WEB01 (10.10.20.40) using domain admin credentials. EventID 4648 and 7045 recorded on WEB01. Service PSEXESVC created (SYSTEM).",
+        "PsExec lateral movement to WEB01 (10.10.20.40) using domain admin credentials. EventID 7045 recorded on WEB01; the matching 4648 sits on WKSTN-JSMITH naming WEB01 as the target server. Service PSEXESVC created (SYSTEM).",
     },
     {
       id: "e042",
@@ -944,7 +944,7 @@ export async function seedDemoCase(
       parentName: "PSEXESVC.exe",
       action: "execute" as const,
       description:
-        "DC01 Security and System event logs CLEARED (EventID 1102 — 'the audit log was cleared'). 'wevtutil cl Security' and 'wevtutil cl System' executed under the PSEXESVC SYSTEM context to destroy the 4624/4648/4672/7045 authentication and service-install evidence of the lateral movement and credential dump.",
+        "DC01 Security and System event logs CLEARED (EventID 1102 — 'the audit log was cleared'). 'wevtutil cl Security' and 'wevtutil cl System' executed under the PSEXESVC SYSTEM context to destroy the 4624/4672/7045 authentication and service-install evidence of the lateral movement and credential dump.",
     },
     {
       id: "e043",
@@ -1913,9 +1913,9 @@ export async function seedDemoCase(
       {
         id: "ns003",
         priority: "high",
-        action: "Collect Security.evtx (4624/4625/4648/4672/7045) from DC01, FS01, and WEB01",
+        action: "Collect Security.evtx from DC01, FS01, WEB01 (4624/4672/7045) and WKSTN-JSMITH (4648)",
         rationale:
-          "EventID 4648 (explicit credential logon) and 7045 (service install) will confirm the full PsExec lateral movement path.",
+          "EventID 4648 (explicit credential logon) on WKSTN-JSMITH naming each target server and 7045 (service install) on each target will confirm the full PsExec lateral movement path.",
         pointer: "DC01, FS01, WEB01 — Event logs; Finding f004",
       },
       {

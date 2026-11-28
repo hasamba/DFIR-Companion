@@ -2236,3 +2236,51 @@ describe("Sysmon file events (11 / 23 / 26) key the target file, not the creatin
     expect(proc.path?.toLowerCase()).toContain("taskeng.exe");
   });
 });
+
+// #3096: a 4648 is recorded on the SOURCE host and its IpAddress is the address of the TARGET
+// server, so it is a destination address, never an edge-observed source.
+describe("mapWindows — network address direction per event ID (#3096)", () => {
+  const sec = (event_id: number, event_data: Record<string, string>) => ({
+    "@timestamp": "2026-06-01T12:00:00Z",
+    log_name: "Security",
+    computer_name: "HOST-SRC",
+    event_id,
+    level: "Information",
+    event_data,
+  });
+  const prov = (e: MappedEvent) => e.canonical?.fieldProvenance ?? {};
+
+  it("stores a 4648's IpAddress as the destination address, never the source", () => {
+    const data = {
+      SubjectUserName: "jdoe",
+      TargetUserName: "svc",
+      TargetServerName: "HOST-DST",
+      IpAddress: "10.0.0.9",
+    };
+    const e = parseSiemExport(elastic(sec(4648, data))).events[0];
+    expect(e.canonical?.network?.source).toBeUndefined();
+    expect(e.canonical?.network?.destination?.address).toBe("10.0.0.9");
+    expect(prov(e)["network.destination.address"]?.rawFields).toContain("EventData.IpAddress");
+    expect(prov(e)["network.source.address"]).toBeUndefined();
+  });
+
+  it("keeps a 4624's IpAddress as the edge-observed source address", () => {
+    const data = { TargetUserName: "svc", LogonType: "3", IpAddress: "10.0.0.9" };
+    const e = parseSiemExport(elastic(sec(4624, data))).events[0];
+    expect(e.canonical?.network?.source).toEqual({ address: "10.0.0.9", provenance: "edge-observed" });
+    expect(e.canonical?.network?.destination).toBeUndefined();
+    expect(prov(e)["network.source.address"]?.rawFields).toEqual([
+      "EventData.IpAddress",
+      "EventData.SourceIp",
+    ]);
+  });
+
+  it("keeps a 5156's SourceAddress/DestAddress mapping (#1211/#1213)", () => {
+    const data = { SourceAddress: "10.0.0.5", DestAddress: "10.0.0.6", DestPort: "445" };
+    const e = parseSiemExport(elastic(sec(5156, data))).events[0];
+    expect(e.canonical?.network?.source).toEqual({ address: "10.0.0.5", provenance: "edge-observed" });
+    expect(e.canonical?.network?.destination).toEqual({ address: "10.0.0.6", port: 445 });
+    expect(prov(e)["network.source.address"]?.rawFields).toEqual(["EventData.SourceAddress"]);
+    expect(prov(e)["network.destination.address"]?.rawFields).toEqual(["EventData.DestAddress"]);
+  });
+});
