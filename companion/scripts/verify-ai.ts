@@ -1,15 +1,15 @@
-// Diagnostic: confirm the configured AI provider (from .env) returns JSON that
-// passes the schema, using real screenshots from a case.
-//   Usage:  npm run verify:ai            (uses case "test1")
-//           npm run verify:ai -- mycase  (uses case "mycase")
+// Diagnostic: confirm the configured AI provider (from .env) returns JSON that passes the schema.
+// Sends ONE built-in synthetic test image — it never reads a case or any real screenshot (#3114).
+//   Usage:  npm run verify:ai
+//           npm run verify:ai -- --provider openrouter --model openai/gpt-4o-mini --key <k>
 import { config as loadDotenv } from "dotenv";
-loadDotenv({ quiet: true });
+import { resolveEnvFilePath } from "../src/settings/envManager.js";
+loadDotenv({ path: resolveEnvFilePath(), quiet: true });
 
-import { readFile, readdir } from "node:fs/promises";
-import { join, isAbsolute, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildProvider } from "../src/server.js";
 import { visionEnv } from "../src/config/aiEnv.js";
+import { applyCliAiOverrides } from "../src/composition/cliAiRuntime.js";
+import { syntheticVerifyImage } from "../src/analysis/ai/syntheticVerifyImage.js";
 import { extractJsonText } from "../src/analysis/extractJson.js";
 import { deltaSchema } from "../src/analysis/responseSchema.js";
 import { getSystemPrompt } from "../src/analysis/pipeline.js";
@@ -22,52 +22,29 @@ function strOpt(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
-  if (strOpt("provider")) process.env.DFIR_VISION_PROVIDER = strOpt("provider");
-  if (strOpt("model")) process.env.DFIR_VISION_MODEL = strOpt("model");
-  if (strOpt("key")) process.env.DFIR_VISION_KEY = strOpt("key");
-
-  const provider = buildProvider();
+  const env = applyCliAiOverrides(process.env, {
+    provider: strOpt("provider"),
+    model: strOpt("model"),
+    key: strOpt("key"),
+    baseUrl: strOpt("base-url"),
+  });
+  const provider = buildProvider(env);
   if (!provider) {
     console.log("No provider configured (DFIR_VISION_PROVIDER unset).");
     return;
   }
-  console.log(`Provider: ${provider.name}, model: ${visionEnv(process.env, "MODEL")}`);
-
-  const raw = process.env.DFIR_AI_CASES_ROOT ?? process.env.DFIR_CASES_ROOT ?? "cases";
-  const companionDir = fileURLToPath(new URL("../", import.meta.url));
-  const casesRoot = isAbsolute(raw) ? raw : resolve(companionDir, raw);
-  const caseId = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "test1";
-  const shotsDir = join(casesRoot, caseId, "screenshots");
-  let files: string[];
-  try {
-    const all = (await readdir(shotsDir)).filter((f) => f.endsWith(".webp")).sort();
-    // Sample from the MIDDLE of the case — early screenshots are often login/welcome
-    // screens with nothing forensic; the middle is more likely to hold real evidence.
-    const mid = Math.floor(all.length / 2);
-    files = all.slice(mid, mid + 3);
-  } catch {
-    console.log(
-      `Case "${caseId}" not found under ${casesRoot}. Available: ${(await readdir(casesRoot).catch(() => [])).join(", ") || "(none)"}`,
-    );
-    return;
+  console.log(`Provider: ${provider.name}, model: ${visionEnv(env, "MODEL")}`);
+  if (process.argv[2] && !process.argv[2].startsWith("--")) {
+    console.log(`Note: verify:ai no longer reads a case — ignoring "${process.argv[2]}".`);
   }
-  if (files.length === 0) {
-    console.log(`No screenshots in ${shotsDir}`);
-    return;
-  }
-  console.log(`Case: ${caseId} (using ${files.length} screenshot(s))`);
-  const images = await Promise.all(
-    files.map(async (f) => ({
-      base64: (await readFile(join(shotsDir, f))).toString("base64"),
-      mimeType: "image/png",
-    })),
-  );
 
-  console.log(`Sending ${images.length} screenshot(s) to the model…`);
+  const image = await syntheticVerifyImage();
+  console.log("Sending 1 built-in synthetic test image to the model (no case data)…");
   const result = await provider.analyze({
     systemPrompt: getSystemPrompt(),
-    userPrompt: "No findings yet. NEW SCREENSHOTS:\n(forensic captures attached)\n\nReturn the JSON delta.",
-    images,
+    userPrompt:
+      "No findings yet. NEW SCREENSHOTS:\n(one synthetic connection-test image attached)\n\nReturn the JSON delta.",
+    images: [image],
   });
 
   console.log("\n--- RAW model output (first 200 chars) ---");
@@ -85,7 +62,11 @@ async function main(): Promise<void> {
     console.log(`    summary: ${delta.summary.slice(0, 120)}`);
   } catch (err) {
     console.log(`PARSE FAILED ✗  ${(err as Error).message}`);
+    process.exitCode = 1;
   }
 }
 
-main().catch((e) => console.error("verify-ai error:", e));
+main().catch((e) => {
+  console.error("verify-ai error:", e);
+  process.exitCode = 1;
+});
