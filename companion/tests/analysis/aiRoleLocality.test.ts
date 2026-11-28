@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildAiDiagnostics } from "../../src/analysis/diagnostics.js";
-import { activeAiRoleDestinations, externalAiRoles } from "../../src/analysis/localAiProvider.js";
+import {
+  activeAiRoleDestinations,
+  externalAiRoles,
+  presidioDestination,
+} from "../../src/analysis/localAiProvider.js";
 
 // #3115: Diagnostics' overall "local" covers every AI role that can send case data, not just the
 // screenshot model. Every role is pinned to an on-box address here so one change flips one role.
@@ -203,5 +207,62 @@ describe("buildAiDiagnostics — overall local status (#3115)", () => {
     expect(ai.configured).toBe(false);
     expect(ai.local).toBe(false);
     expect(ai.externalRoles).toContain("synthesis");
+  });
+});
+
+// #3122: a Presidio analyzer receives masked prompt text; one off this machine counts like a role.
+describe("presidioDestination — a Presidio analyzer off this machine (#3122)", () => {
+  const presidio = (url: string) => presidioDestination({ DFIR_PRESIDIO_URL: url }).map((d) => d.role);
+
+  it("counts a LAN, public or malformed analyzer address", () => {
+    expect(presidio("http://10.0.0.5:5002")).toEqual(["presidio"]);
+    expect(presidio("https://presidio.example.invalid")).toEqual(["presidio"]);
+    expect(presidio("http://localhost@remote.example.invalid:5002")).toEqual(["presidio"]);
+    expect(presidio("not a url")).toEqual(["presidio"]);
+    expect(presidio("ftp://localhost:5002")).toEqual(["presidio"]);
+    // The Compose service name can resolve to a LAN analyzer on a native install, so it counts.
+    expect(presidio("http://presidio-analyzer:3000")).toEqual(["presidio"]);
+  });
+
+  it("does not count an unset or loopback analyzer", () => {
+    expect(presidioDestination({})).toEqual([]);
+    expect(presidio("   ")).toEqual([]);
+    expect(presidio("http://localhost:5002")).toEqual([]);
+    expect(presidio("http://127.0.0.2:5002")).toEqual([]);
+    expect(presidio("http://[::1]:5002")).toEqual([]);
+  });
+
+  it("never carries the analyzer URL into the role list", () => {
+    const d = presidioDestination({ DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(externalAiRoles(d)).toEqual(["presidio"]);
+  });
+});
+
+describe("buildAiDiagnostics — Presidio and MCP investigations (#3122)", () => {
+  it("names a remote Presidio even when every AI role is local", () => {
+    const ai = buildAiDiagnostics({ ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["Presidio"]);
+    expect(JSON.stringify(ai.externalRoles)).not.toContain("10.0.0.5");
+  });
+
+  it("names a remote Presidio with no AI role configured", () => {
+    const ai = buildAiDiagnostics({ DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["Presidio"]);
+  });
+
+  it("gives no assurance from a loopback Presidio alone", () => {
+    const ai = buildAiDiagnostics({ DFIR_PRESIDIO_URL: "http://localhost:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual([]);
+  });
+
+  it("names MCP investigations passed in by the caller, beside a remote Presidio", () => {
+    const ai = buildAiDiagnostics({ ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" }, [
+      { role: "mcp", provider: "claude-code", baseUrl: undefined, model: undefined },
+    ]);
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["MCP investigations", "Presidio"]);
   });
 });
