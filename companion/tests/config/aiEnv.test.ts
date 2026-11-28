@@ -102,14 +102,23 @@ describe("resolveRoleSetting — per-provider keys and base URLs", () => {
     expect(resolveRoleSetting(env, "openrouter", "BASE_URL", "")).toBe("https://or.example.com");
   });
 
-  it("keeps the old role ?? vision result when the provider has no saved value", () => {
-    const env = { DFIR_VISION_KEY: "vision-key", DFIR_AI_KEY_GEMINI: "" };
+  it("falls back to the vision value when the provider has no saved value, blank or missing (#3123)", () => {
+    const env = { DFIR_VISION_PROVIDER: "gemini", DFIR_VISION_KEY: "vision-key", DFIR_AI_KEY_GEMINI: "" };
     expect(resolveRoleSetting(env, "gemini", "KEY", undefined)).toBe("vision-key");
-    expect(resolveRoleSetting(env, "gemini", "KEY", "")).toBe("");
-    expect(resolveRoleSetting({ DFIR_AI_KEY: "legacy" }, "openai", "KEY", undefined)).toBe("legacy");
-    expect(resolveRoleSetting({ DFIR_AI_BASE_URL: "http://old" }, "gemini", "BASE_URL", undefined)).toBe(
-      "http://old",
-    );
+    expect(resolveRoleSetting(env, "gemini", "KEY", "")).toBe("vision-key");
+    expect(
+      resolveRoleSetting({ DFIR_AI_PROVIDER: "openai", DFIR_AI_KEY: "legacy" }, "openai", "KEY", ""),
+    ).toBe("legacy");
+    const local = { DFIR_AI_BASE_URL: "http://127.0.0.1:4000" };
+    expect(resolveRoleSetting(local, "gemini", "BASE_URL", undefined)).toBe("http://127.0.0.1:4000");
+    expect(resolveRoleSetting(local, "gemini", "BASE_URL", " ")).toBe("http://127.0.0.1:4000");
+  });
+
+  it("never borrows the vision key for another provider or an unnamed vision provider", () => {
+    const env = { DFIR_VISION_PROVIDER: "openrouter", DFIR_VISION_KEY: "or-key" };
+    expect(resolveRoleSetting(env, "gemini", "KEY", undefined)).toBeUndefined();
+    expect(resolveRoleSetting(env, "gemini", "KEY", "")).toBeUndefined();
+    expect(resolveRoleSetting({ DFIR_AI_KEY: "legacy" }, "openai", "KEY", undefined)).toBeUndefined();
   });
 
   it("gives CLI providers no provider value", () => {
