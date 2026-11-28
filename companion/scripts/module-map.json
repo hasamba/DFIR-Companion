@@ -191,6 +191,7 @@
     "anonWordGluedIpv4.ts": "analysis/privacy",
     "anonGluedPhone.ts": "analysis/privacy",
     "anonGluedMidRun.ts": "analysis/privacy",
+    "anonDottedPhoneLead.ts": "analysis/privacy",
     "anonPhoneHead.ts": "analysis/privacy",
     "anonSecretCustom.ts": "analysis/privacy",
     "anonSecretKeys.ts": "analysis/privacy",

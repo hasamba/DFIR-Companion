@@ -5,6 +5,7 @@ import { ipv6Mask, type SeparatorFlags } from "./anonIpv6Scan.js";
 import { splitGluedPhones } from "./anonGluedPhone.js";
 import { PHONE_HEAD, phoneHead } from "./anonPhoneHead.js";
 import { maskMidRuns } from "./anonGluedMidRun.js";
+import { dottedPhoneLead } from "./anonDottedPhoneLead.js";
 
 /**
  * The dotted IPv4 that follows an IPv6 address, and the late stage that joins it (#2990, #2995).
@@ -416,6 +417,7 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
     const out = value.slice(0, -last.length) + ipTok + gap + phone;
     return { out: d.ended(out, value, at, end + skip, t), skip };
   }
+  const clearHead = (cat: AnonTokenCategory, run: string) => clearRun(cat, "", run);
   function clearRun(cat: AnonTokenCategory, ip: string, run: string): string {
     mintReadings(ip, run.slice(ip.length));
     return unsaved(
@@ -653,21 +655,16 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
       const nums = run.split(".");
       const ip = nums.slice(0, 4).join(".");
       const cat = d.ipv4Category(ip);
+      const end = m.index + m[0].length;
+      // Too short a lead before a dotted value: the run is read as a fresh call reads it (#3089).
+      const short = nums.length < 4 ? dottedPhoneLead(m[1], value, { ...d, whole: clearHead }) : null;
+      if (short) return { out: d.ended(short, m[0], m.index, end, t), skip: 0 };
       if (nums.length < 4 || !cat || d.suppressed.has(ip)) return keep;
-      let ipTok: string;
-      if (nums.length === 4) ipTok = d.assign(cat, ip);
-      else {
-        mintReadings(ip, run.slice(ip.length));
-        ipTok = unsaved(
-          d.forcing(() => d.assign(cat, run)),
-          run,
-        );
-      }
+      const ipTok = nums.length === 4 ? d.assign(cat, ip) : clearRun(cat, ip, run);
       const phTok = unsaved(
         d.forcing(() => d.assign("PHONE", rest)),
         rest,
       );
-      const end = m.index + m[0].length;
       return { out: d.ended(ipTok + gap + phTok, m[0], m.index, end, t), skip: 0 };
     });
   }
@@ -742,7 +739,7 @@ export function createTailJoiner(d: TailMinter): TailJoiner {
   // #3073: a run the glued-IPv4 reader would read in the middle is one token (anonGluedMidRun.ts).
   function midRun(t: string): string {
     const crosses = (run: string, next: string) => crossing(run, next, d.crossers()) !== null;
-    return maskMidRuns(t, { ...d, crosses, whole: (cat, run) => clearRun(cat, "", run) });
+    return maskMidRuns(t, { ...d, crosses, whole: clearHead });
   }
   // #3066: the glued-IPv4 pass can read four numbers in the middle of a longer dotted run, and the
   // numbers after them were left in clear, where a phone number that starts in them was masked

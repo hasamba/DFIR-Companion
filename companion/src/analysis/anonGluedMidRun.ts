@@ -22,7 +22,7 @@ export const MID_RUN_RE = new RegExp(
 const TOKEN_PART = /ANON_(?:IP|EXTIP)_\d+/g;
 const DOTTED = /^\d+(?:\.\d+)*$/;
 // A last part the glued reader takes: four or more digits, or three over 255.
-const GLUED_LAST = /^(?:\d{4,}|25[6-9]|2[6-9]\d|[3-9]\d\d)$/;
+export const GLUED_LAST = /^(?:\d{4,}|25[6-9]|2[6-9]\d|[3-9]\d\d)$/;
 // A long number in the run is a card or an ID shape, the other passes' (and #3058 read cards in it).
 const LONG_PART = 7;
 
