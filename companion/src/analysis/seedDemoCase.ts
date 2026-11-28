@@ -818,12 +818,11 @@ export async function seedDemoCase(
       sourceScreenshots: [],
       asset: "DC01",
       sources: ["Velociraptor", "Chainsaw"],
-      processName: "PsExec.exe",
-      parentName: "svchost.exe",
+      processName: "System", // inbound SMB (445) is served by the kernel; PsExec.exe ran on the source
       srcIp: "10.10.10.45",
       dstIp: "10.10.20.15",
       port: 445,
-      action: "network_send" as const,
+      action: "network_receive" as const,
       description:
         "PsExec.exe executed from WKSTN-JSMITH targeting DC01 (10.10.20.15). Command: PsExec.exe \\\\DC01 -s cmd.exe. EventID 4648 on WKSTN-JSMITH (explicit credential logon by GLOBALTECH\\jsmith, target server DC01).",
     },

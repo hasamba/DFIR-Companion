@@ -111,6 +111,12 @@ describe("seeded demo case — lateral movement paths (#3024, #3085)", () => {
     expect(lateral.some((e) => e.rule === "shared-account")).toBe(true);
   });
 
+  // #3098: PsExec.exe is the client and runs on the source; the target only runs PSEXESVC.exe.
+  it("runs PsExec.exe only on WKSTN-JSMITH, never on a target", () => {
+    const psexec = state.forensicTimeline.filter((e) => e.processName?.toLowerCase() === "psexec.exe");
+    expect(psexec.filter((e) => e.asset !== "WKSTN-JSMITH").map((e) => `${e.id}@${e.asset}`)).toEqual([]);
+  });
+
   // #3096: Windows records a 4648 (explicit credential logon) on the SOURCE host and names the
   // target in TargetServerName. Every 4648 the demo mentions must sit on WKSTN-JSMITH.
   it("places every 4648 it mentions on WKSTN-JSMITH, never on a target", () => {
