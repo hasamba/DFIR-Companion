@@ -166,6 +166,40 @@ describe("POST /settings/ai-models", () => {
     );
   });
 
+  // #3123: a legacy vision key behind a blank new name, with no vision provider named, belongs to no
+  // known provider. The picker must send the saved Gemini key, not that legacy key.
+  it("never sends a legacy vision key with no known provider to the provider the picker asks about", async () => {
+    const saved = Object.fromEntries(
+      ["DFIR_VISION_KEY", "DFIR_AI_KEY", "DFIR_VISION_PROVIDER", "DFIR_AI_PROVIDER"].map((k) => [
+        k,
+        process.env[k],
+      ]),
+    );
+    process.env.DFIR_VISION_KEY = "";
+    process.env.DFIR_AI_KEY = "legacy-unowned-secret"; // trufflehog:ignore
+    delete process.env.DFIR_VISION_PROVIDER;
+    delete process.env.DFIR_AI_PROVIDER;
+    process.env.DFIR_AI_KEY_GEMINI = "saved-gemini-secret";
+    const fetchFn = fetchMock(async () =>
+      jsonResponse({
+        models: [{ name: "models/gemini-2.5-pro", supportedGenerationMethods: ["generateContent"] }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+    try {
+      const app = await harness();
+      await request(app).post("/settings/ai-models").send({ provider: "gemini", role: "vision" });
+      expect((fetchFn.mock.calls[0][1]?.headers as Record<string, string>)["x-goog-api-key"]).toBe(
+        "saved-gemini-secret",
+      );
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
   it("lists models from the saved provider base URL when the role URL is blank", async () => {
     process.env.DFIR_AI_SYNTH_BASE_URL = "";
     process.env.DFIR_AI_BASE_URL_LITELLM = "https://litellm.example.com/v1";

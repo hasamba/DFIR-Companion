@@ -66,6 +66,11 @@ function isPrivateNetworkHost(host: string): boolean {
   return false;
 }
 
+/** A loopback or private-network host: an address that never leaves the operator's own network. */
+export function isOperatorNetworkHost(host: string): boolean {
+  return isLoopbackHost(host) || isPrivateNetworkHost(host);
+}
+
 /** Validate a base URL scheme. Returns an error message string when unsafe, null when ok.
  *  - https:// to any host is always ok
  *  - http:// to a loopback OR private-network host is ok (local/LAN Ollama/LiteLLM — see

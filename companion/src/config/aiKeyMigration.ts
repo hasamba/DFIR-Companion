@@ -84,11 +84,21 @@ function slotName(provider: string, setting: ProviderEnvSetting): string {
   return `DFIR_AI_${setting}_${PROVIDER_ENV_NAMES[provider]}`;
 }
 
+/**
+ * The role's own value as the file holds it: the first of its names that is present. A legacy vision
+ * value behind a present-but-blank new name is not a candidate (#3123): it was never moved before,
+ * and Jev still reads it by name.
+ */
+function savedOwnValue(env: EnvSource, role: AiRoleId, setting: ProviderEnvSetting): string | undefined {
+  const name = AI_ROLE_SOURCES[role].ownNames(setting).find((n) => env[n] !== undefined);
+  return name ? env[name]?.trim() || undefined : undefined;
+}
+
 /** A role with its own non-blank value, on a provider that has a slot. */
 function candidateFor(env: EnvSource, role: AiRoleId, setting: ProviderEnvSetting): Candidate | undefined {
   const provider = slotProvider(env, role);
-  const value = roleOwnSetting(env, role, setting)?.trim();
-  if (!provider || !value) return undefined;
+  const value = savedOwnValue(env, role, setting);
+  if (!provider || !value || value !== roleOwnSetting(env, role, setting)?.trim()) return undefined;
   // Vision clears the new name AND the legacy one, or the legacy value would surface again.
   const names = AI_ROLE_SOURCES[role].ownNames(setting).filter((name) => env[name] !== undefined);
   return { role, provider, value, names };
