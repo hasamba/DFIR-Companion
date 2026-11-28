@@ -1,5 +1,6 @@
 import type { AnonTokenCategory } from "./anonymize.js";
-import { exactValueRegExp } from "./anonPatterns.js";
+import type { exactValueRegExp } from "./anonPatterns.js";
+import { knownValueRegExp, spliceBeforeDigit, type GluedSplice } from "./anonGluedKnown.js";
 import { nextSpan, valuesCanOverlap } from "./anonChunkedMatch.js";
 
 // Known hosts and internal domains are masked one value at a time, longest first, as before. But a
@@ -57,7 +58,7 @@ class Claims {
 const COMPILED = new WeakMap<readonly KnownValue[], Array<ReturnType<typeof exactValueRegExp>>>();
 function compiled(values: readonly KnownValue[]): Array<ReturnType<typeof exactValueRegExp>> {
   let list = COMPILED.get(values);
-  if (!list) COMPILED.set(values, (list = values.map((v) => exactValueRegExp(v.value))));
+  if (!list) COMPILED.set(values, (list = values.map((v) => knownValueRegExp(v.value, v.category))));
   return list;
 }
 
@@ -108,7 +109,8 @@ function occurrences(
  * Replace every known value with `mint(...)`, one value at a time in the given order. A value that
  * overlaps the replaced spans and would leave part of itself in clear joins them into one span,
  * minted with `join(span, parts)`: `parts` are the values it is made of. A value `kept` says the
- * analyst suppressed never joins anything: it stays text, as it did before.
+ * analyst suppressed never joins anything: it stays text, as it did before. A domain or host may end
+ * before a glued number (#3093): its token is spliced there through `gap`.
  */
 export function replaceKnownValues(
   text: string,
@@ -116,9 +118,10 @@ export function replaceKnownValues(
   mint: (v: KnownValue) => string,
   join: (span: KnownValue, parts: KnownValue[]) => string,
   kept: (value: string) => boolean,
+  gap?: GluedSplice,
 ): string {
   const claims = claimSpans(text, values, mint);
-  if (claims.list.length === 0 || isPlain(values)) return splice(text, claims);
+  if (claims.list.length === 0 || isPlain(values)) return splice(text, claims, gap);
   const occ = occurrences(text, values, claims);
   for (let changed = true; changed;) {
     changed = false;
@@ -138,7 +141,7 @@ export function replaceKnownValues(
       changed = true;
     }
   }
-  return splice(text, claims);
+  return splice(text, claims, gap);
 }
 
 // Whether a value list needs the join pass at all, per list: one anonymizer applies the same list
@@ -161,11 +164,13 @@ function containsEarlier(values: readonly KnownValue[]): boolean {
   return false;
 }
 
-function splice(text: string, claims: Claims): string {
+function splice(text: string, claims: Claims, gap?: GluedSplice): string {
   let out = "";
   let at = 0;
   for (const c of claims.list) {
-    out += text.slice(at, c.start) + c.token;
+    out +=
+      text.slice(at, c.start) +
+      spliceBeforeDigit(gap, c.token, text.slice(c.start, c.end), c.start, c.end, text);
     at = c.end;
   }
   return out + text.slice(at);

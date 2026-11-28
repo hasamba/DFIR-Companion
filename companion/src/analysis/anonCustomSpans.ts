@@ -2,7 +2,6 @@ import { isIP, type BlockList } from "node:net";
 import type { AnonTokenCategory, CustomEntity } from "./anonymize.js";
 import {
   cidrBlock,
-  exactValueRegExp,
   parseCidr,
   validatePatternEntity,
   wildcardMatchSpan,
@@ -11,6 +10,7 @@ import {
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
 import { cutsCard } from "./anonCardEdges.js";
+import { knownValueRegExp, spliceBeforeDigit, type GluedSplice } from "./anonGluedKnown.js";
 
 // One pass over the original text for every custom entity — exact values, wildcard patterns and
 // IPv4 ranges (#2946). Matching each kind in turn over already-tokenized text could tokenize a
@@ -57,7 +57,7 @@ export function compileCustomEntities(
     if (!e.value) continue;
     if (e.category === "EXTIP" && !maskPublicIps) continue;
     const valid = e.match === "pattern" && validatePatternEntity(e) === null;
-    if (!valid) out.exact.push({ re: exactValueRegExp(e.value), category: e.category });
+    if (!valid) out.exact.push({ re: knownValueRegExp(e.value, e.category), category: e.category });
     else if (e.category === "IP" || e.category === "EXTIP") {
       const cidr = parseCidr(e.value);
       if (typeof cidr !== "string") out.ranges.push({ block: cidrBlock(cidr), category: e.category });
@@ -156,16 +156,21 @@ function dominates(a: Candidate, b: Candidate): boolean {
   return len > 0 || (len === 0 && (a.kind < b.kind || (a.kind === b.kind && a.start < b.start)));
 }
 
-/** Rewrite `text` once, replacing each span with what `mint` returns for its real value. */
+/** Rewrite `text` once, replacing each span with what `mint` returns for its real value. A saved domain
+ * or host may end before a glued number (#3093): its token is spliced there through `ends.gap`. */
 export function spliceSpans(
   text: string,
   spans: readonly CustomSpan[],
   mint: (category: AnonTokenCategory, real: string) => string,
+  ends?: { gap: GluedSplice },
 ): string {
   let out = "";
   let at = 0;
   for (const s of spans) {
-    out += text.slice(at, s.start) + mint(s.category, text.slice(s.start, s.end));
+    const real = text.slice(s.start, s.end);
+    out +=
+      text.slice(at, s.start) +
+      spliceBeforeDigit(ends?.gap, mint(s.category, real), real, s.start, s.end, text);
     at = s.end;
   }
   return out + text.slice(at);

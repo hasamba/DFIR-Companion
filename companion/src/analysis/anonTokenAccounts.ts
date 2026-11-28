@@ -74,15 +74,25 @@ export function tokenQualifiedAccounts(
   // `x@CORP\\bob` is an account behind `CORP`: the NETBIOS pattern reads it before the UPN one.
   const behind = (s: string, end: number, d: string) =>
     s[end] === "\\" && NETBIOS_AFTER.test(s.slice(end + 1, end + 3)) && NETBIOS_QUALIFIER.test(expand(d));
-  const email = (s: string) => EMAIL.test(expand(s));
+  const email = (s: string) => c.email && EMAIL.test(expand(s)); // EMAIL off: a chain is read on (#3093)
   return replaceUpns(out, email, (all, user, d, at, s, lead) => {
     if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d)) return null;
     const hit = upn(c, all, user, d);
     // Behind another `@` the fresh email pattern masks the whole address, its chain included (#3074, #3076).
     if (hit !== all && lead < at && c.email) return c.whole("EMAIL", s.slice(lead, at) + all);
     const r = hit !== all ? hit : gluedUpn(c, all, user, d, at, s);
-    return r === all ? null : s.slice(lead, at) + r;
+    return r === all ? null : leadNames(c, s.slice(lead, at)) + r;
   });
+}
+
+// With EMAIL off each name of the `<name>@` chain before an account is a user name, as the fresh account
+// reader mints it (#3093); a name that is one minted token stays. With EMAIL on the chain is left as it is.
+function leadNames(c: Ctx, chain: string): string {
+  if (c.email || chain === "") return chain;
+  return chain
+    .split("@")
+    .map((n) => (n === "" || c.single(n) ? n : c.user(c.expand(n), n)))
+    .join("@");
 }
 
 // Like `text.replace(UPN, fn)`, but a match left as it is, followed by another `@` and not itself an

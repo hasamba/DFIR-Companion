@@ -1,0 +1,47 @@
+import type { AnonTokenCategory } from "./anonymize.js";
+import { exactValueRegExp, UNICODE_WORD } from "./anonPatterns.js";
+import { MAX_LITERAL } from "./anonChunkedMatch.js";
+import { escapeRegExp } from "./regexEscape.js";
+import { GLUED_TAIL_SOURCE } from "./anonAtScan.js";
+
+// #3093: a known internal domain or host with digits glued after it (`srv01.<domain>5550100123`, a log
+// field run into the next value) went out in clear: the exact-value matcher refuses any digit after a
+// value, which is right for a user name (`bob` is not `bob1`) but not for a value that ends in a
+// letters-only TLD. A TLD never holds a digit, so the digits are not part of it, as for a glued address
+// (#3050). Such a DOMAIN or HOST value may end before a number GLUED_EMAIL_RE reads after a TLD; a
+// number that goes on into another label (`<domain>5.other.example`) or a word keeps the strict guard.
+
+const GLUED_CATEGORIES: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"]);
+const LETTERS_TLD = /\.[A-Za-z]{2,}$/;
+const DIGIT = /[0-9]/;
+
+/** The matcher of a known or saved value: exactValueRegExp, or for a domain or host with a letters-only
+ * TLD the same match that may also end before a glued number (#3093). */
+export function knownValueRegExp(
+  value: string,
+  category: AnonTokenCategory,
+): ReturnType<typeof exactValueRegExp> {
+  if (!GLUED_CATEGORIES.has(category) || !LETTERS_TLD.test(value) || value.length > MAX_LITERAL)
+    return exactValueRegExp(value);
+  const tail = `(?:(?![${UNICODE_WORD}])|(?=${GLUED_TAIL_SOURCE}))`;
+  return new RegExp(`(?<![${UNICODE_WORD}])${escapeRegExp(value)}${tail}`, "giu");
+}
+
+/** A splice of text[at, end) as `result` (a token), before a glued digit (#3079 TokenEnds.gap). */
+export type GluedSplice = (result: string, value: string, at: number, end: number, text: string) => string;
+
+/**
+ * `result` as spliced for text[at, end): before a digit it goes through `gap`, so the number reads as
+ * standalone text to every later pass (the phone, card and national-ID passes mint it on its own) and
+ * the token gets its delimiter at the end of the call. Anywhere else it is `result`.
+ */
+export function spliceBeforeDigit(
+  gap: GluedSplice | undefined,
+  result: string,
+  value: string,
+  at: number,
+  end: number,
+  text: string,
+): string {
+  return gap && result !== value && DIGIT.test(text[end] ?? "") ? gap(result, value, at, end, text) : result;
+}

@@ -28,7 +28,7 @@ import { createNetbiosToken, sidUserToken } from "./anonNetbiosToken.js";
 import { replaceDoubledAccounts } from "./anonDoubledAccounts.js";
 import { createProfileRemnants } from "./anonProfileRemnant.js";
 import { carveProfileName, valuePasses } from "./anonProfileTail.js";
-import { replaceEmails, replaceGluedAddresses, UPN_EMAIL_SCAN, UPN_SCAN } from "./anonAtScan.js"; // #3055
+import { accountChain, replaceEmails, replaceGluedAddresses, upnScan } from "./anonAtScan.js"; // #3055
 import { findIpv6Literals, groupAsRead, type Ipv6Grade, type Ipv6Span } from "./anonIpv6Scan.js";
 import { createTailJoiner, gluedIpv4At, type ReservedLiteral as Reserved } from "./anonTailJoin.js";
 import {
@@ -422,8 +422,8 @@ export function createAnonymizer(
     let out = tokenQualifiedAccounts(t, { ...rules, email: policy.categories.EMAIL }, mint);
     out = replaceDoubledAccounts(replaceNetbiosAccounts(out, netbiosToken), netbiosToken, rules.fileUser);
     // Only UPNs on an internal domain are AD accounts → USER; others stay for the e-mail pass (#3060).
-    const upn = (m: string) => (isInternalDomain(m.split("@")[1] ?? "") ? accountToken(m) : m);
-    out = out.replace(policy.categories.EMAIL ? UPN_EMAIL_SCAN : UPN_SCAN, upn); // a chain: e-mail (#3076)
+    const upn = accountChain(isInternalDomain, accountToken, (u) => userToken(u)); // + a chain's names (#3093)
+    out = out.replace(upnScan(policy.categories.EMAIL), upn); // a chain: e-mail (#3076)
     return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends);
   }
   // Every learned username as a whole word, after HOST and DOMAIN have claimed their spans (so
@@ -590,7 +590,7 @@ export function createAnonymizer(
   function anonCustom(t: string, literals: readonly Reserved[]): string {
     const spans = growSpansToKnown(t, findCustomSpans(t, compiled), knownValues, kept); // #3058
     const mark = (c: AnonTokenCategory, m: string) => tails.mark(mintRaw(c, m), m); // #2995: joins late
-    const out = spans.length === 0 ? t : forcing(() => spliceSpans(t, spans, mark));
+    const out = spans.length === 0 ? t : forcing(() => spliceSpans(t, spans, mark, ends));
     return out.replace(IPV6_PLACEHOLDER_RE, (m, i: string, at: number, w: string) => {
       const e = literals[Number(i)]; // a group before a glued IPv4 is minted with it, late (#2995)
       if (!e?.category || gluedIpv4At(w, at + m.length)) return m;
@@ -659,7 +659,7 @@ export function createAnonymizer(
     if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends);
     if (policy.categories.PATH) t = anonUserPaths(t);
     if (policy.categories.REG) t = anonSids(t);
-    t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept);
+    t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept, ends.gap);
     if (policy.categories.USER) t = anonBareUsernames(t);
     t = tails.joinMarked(t); // a custom value that ends in an address head takes its intact tail (#2995)
     if (policy.categories.IP) {

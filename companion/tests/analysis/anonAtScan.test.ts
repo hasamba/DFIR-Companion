@@ -101,3 +101,43 @@ describe("apply() stays linear on long local-part runs (#3055)", () => {
     });
   }
 });
+
+describe("atAnchored defer (#3093)", () => {
+  // Only a match on the domain `DOM` is changed, as the account reader changes only internal accounts.
+  const fn = (m: string) => (m.endsWith(DOM) ? `[${m}]` : m);
+  const deferred = atAnchored(UPN_ACCT, 2, { lead: "chain", defer: true });
+  it("reads a match left as it is before another @ as the chain of the next match", () => {
+    for (const lead of [["bob"], ["al", "bob"]]) {
+      const chain = [...lead, "a.b15", DOM].join(AT);
+      expect(`x ${chain} y`.replace(deferred, fn)).toBe(`x [${chain}] y`);
+    }
+    const behind = ["bob", "a.b15", "cd", DOM].join(AT);
+    expect(`x ${behind} y`.replace(deferred, fn)).toBe(`x [${behind}] y`);
+  });
+  it("leaves a deferred match with no internal account after it as it is", () => {
+    for (const t of [`x bob${AT}a.b15${AT} y`, `x bob${AT}a.b15${AT}c.d y`, `x bob${AT}a.b15${AT}${AT}x`])
+      expect(t.replace(deferred, fn)).toBe(t);
+  });
+});
+
+describe("apply() stays linear on deferred account chains with EMAIL off (#3093)", () => {
+  const anonymizer = () =>
+    createAnonymizer(
+      { enabled: true, redactSecrets: true, maskPublicIps: true, categories: { ...ALL, EMAIL: false } },
+      { hosts: [], accounts: [], internalDomains: [DOM], usernames: ["jdoe"] },
+    );
+  const shapes: Array<[string, (n: number) => string]> = [
+    ["a run of dotted accounts glued by @", (n) => `${`a.b1${AT}`.repeat(n)}${DOM}`],
+    [
+      "dotted accounts with short names between them",
+      (n) => `${`a.b1${AT}a.b1${AT}ab${AT}`.repeat(n)}${DOM}`,
+    ],
+    ["a chain of local parts before an address", (n) => `${`ab${AT}`.repeat(n)}x15${AT}${DOM}`],
+  ];
+  for (const [label, bait] of shapes) {
+    it(label, () => {
+      const a = anonymizer();
+      expectLinearScan(`anonymizer ${label}`, (n) => a.apply(bait(n)), 1000);
+    });
+  }
+});
