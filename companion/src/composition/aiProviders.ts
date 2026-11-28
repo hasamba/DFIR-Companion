@@ -142,14 +142,14 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
   return registry.get(name);
 }
 
-export function buildProvider(): AnalyzeProvider | undefined {
+export function buildProvider(env: NodeJS.ProcessEnv = process.env): AnalyzeProvider | undefined {
   // Vision/screenshot model — DFIR_VISION_* (legacy DFIR_AI_* still honored via visionEnv).
   return buildProviderFrom({
-    provider: visionEnv(process.env, "PROVIDER"),
-    model: visionEnv(process.env, "MODEL"),
-    apiKey: resolveAiRoleSetting(process.env, "vision", "KEY"),
-    baseUrl: resolveAiRoleSetting(process.env, "vision", "BASE_URL"),
-    imageDetail: visionEnv(process.env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
+    provider: visionEnv(env, "PROVIDER"),
+    model: visionEnv(env, "MODEL"),
+    apiKey: resolveAiRoleSetting(env, "vision", "KEY"),
+    baseUrl: resolveAiRoleSetting(env, "vision", "BASE_URL"),
+    imageDetail: visionEnv(env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
   });
 }
 
