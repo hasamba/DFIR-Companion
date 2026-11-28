@@ -20,8 +20,8 @@ import { dottedPhoneLead } from "./anonDottedPhoneLead.js";
 /** An address set aside before the other passes: a plain address (null) or a custom group. */
 export type ReservedLiteral = { value: string; category: AnonTokenCategory | null } & SeparatorFlags;
 
-// A value whose last group can open a dotted IPv4 ("fd00::192" of "fd00::192.168.1.5").
-const CUT_OCTET = /:\d{1,3}$/;
+// A value whose last group can open a dotted IPv4 ("fd00::192", "fd00::a10" of "fd00::a10.0.0.5", #3097).
+const CUT_OCTET = /:[0-9a-f]*\d{1,3}$/i;
 const FIFTH_OCTET = /^\.\d/;
 // A saved value that already holds a whole dotted tail ("fd00::10.10.0.0", #3011).
 const DOTTED_V6 = /:\d{1,3}(?:\.\d{1,3}){3}$/;

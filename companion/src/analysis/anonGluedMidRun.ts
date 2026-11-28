@@ -13,13 +13,14 @@ import type { AnonTokenCategory } from "./anonymize.js";
 
 // Dotted numbers, not glued to a word, a token (or its delimiter), an address group or a set-aside
 // address: those are the word reader's and the dotted-tail steps' own. A seeded call may have masked a
-// saved address in the run already: its IP or EXTIP token is a part too, read as its value.
-const PART = String.raw`(?:\d+|ANON_(?:IP|EXTIP)_\d+)`;
+// saved address or dotted phone value in the run already: its IP, EXTIP or PHONE token is a part too,
+// read as its value (#3097).
+const PART = String.raw`(?:\d+|ANON_(?:IP|EXTIP|PHONE)_\d+)`;
 export const MID_RUN_RE = new RegExp(
   String.raw`(?<![\w.:\u00B7\uE000])${PART}(?:\.${PART})+(?![\w\u00B7]|\.\d)`,
   "g",
 );
-const TOKEN_PART = /ANON_(?:IP|EXTIP)_\d+/g;
+const TOKEN_PART = /ANON_(?:IP|EXTIP|PHONE)_\d+/g;
 const DOTTED = /^\d+(?:\.\d+)*$/;
 // A last part the glued reader takes: four or more digits, or three over 255.
 export const GLUED_LAST = /^(?:\d{4,}|25[6-9]|2[6-9]\d|[3-9]\d\d)$/;
@@ -47,7 +48,8 @@ function windows(parts: readonly string[]): Array<{ ip: string; glued: boolean }
  * The category a dotted run is masked under as one value, or null to leave it to the passes after:
  * only a run the glued reader would read in the middle (its first four numbers are neither a glued
  * reading nor an address the IPv4 pass masks, a later four are a glued reading), and only when one of
- * its readings is masked. A suppressed reading keeps it as is.
+ * its readings is masked. A suppressed reading keeps it as is. A first address masked only because
+ * public masking is on does not hand the run to the IPv4 pass (#3097).
  */
 export function readMidRun(
   run: string,
@@ -58,7 +60,13 @@ export function readMidRun(
   if (parts.some((p) => p.length >= LONG_PART)) return null;
   const reads = windows(parts);
   // A run whose first four numbers the IPv4 pass masks (or the glued reader reads) is that pass's.
-  if (reads[0].glued || category(reads[0].ip) || !reads.slice(1).some((w) => w.glued)) return null;
+  if (reads[0].glued || !reads.slice(1).some((w) => w.glued)) return null;
+  const first = category(reads[0].ip);
+  // A first address masked only because public masking is on: the run is read as masking off reads
+  // it, so turning masking on never masks less (#3097).
+  if (first === "EXTIP")
+    return readMidRun(run, (ip) => (category(ip) === "EXTIP" ? null : category(ip)), suppressed);
+  if (first) return null;
   const ips = reads.map((w) => w.ip).filter(Boolean);
   if (ips.some((ip) => suppressed.has(ip))) return null;
   const cats = ips.map(category).filter((c): c is AnonTokenCategory => c !== null);
