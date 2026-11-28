@@ -7,6 +7,7 @@ import {
   applyCliAiOverrides,
   buildCliAiRuntime,
   buildCliPipeline,
+  describeDestination,
 } from "../../src/composition/cliAiRuntime.js";
 import { TesseractOcrRunner, OcrRedactionError, type OcrRunner } from "../../src/analysis/ocrRedact.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -102,6 +103,18 @@ describe("buildCliAiRuntime — provider resolution and the OCR gate", () => {
     expect(rt.visionIsLocal).toBe(true);
   });
 
+  it("describes each role's destination without printing a full URL", () => {
+    expect(describeDestination({ provider: "ollama", model: "m", baseUrl: `${LOCAL_OLLAMA}` })).toBe(
+      "http://localhost:11434",
+    );
+    expect(describeDestination({ provider: "ollama", model: "m", baseUrl: "" })).toBe(
+      "provider default endpoint",
+    );
+    expect(describeDestination({ provider: "ollama", model: "m", baseUrl: "not a url" })).toBe(
+      "invalid base URL",
+    );
+  });
+
   it("returns no provider when none is configured", () => {
     expect(buildCliAiRuntime({}).provider).toBeUndefined();
   });
@@ -144,7 +157,7 @@ function capture(seq: number): CaptureMetadata {
   };
 }
 
-async function setup(runner: OcrRunner) {
+async function setup(runner: OcrRunner, opts: { reset?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-cliai-"));
   const store = new CaseStore(root);
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -163,6 +176,9 @@ async function setup(runner: OcrRunner) {
     },
   ];
   await stateStore.save(s);
+  // --reset: the CLI empties the state but hands the pre-reset state to the pipeline.
+  const priorState = opts.reset ? await stateStore.load("c1") : undefined;
+  if (opts.reset) await stateStore.save(emptyState("c1"));
   const original = (
     await sharp({ create: { width: 200, height: 60, channels: 3, background: { r: 255, g: 255, b: 255 } } })
       .png()
@@ -180,6 +196,7 @@ async function setup(runner: OcrRunner) {
     stateStore,
     runtime: { ...rt, provider, synthesisProvider: provider },
     imageLoader: async () => ({ base64: original, mimeType: "image/png" }),
+    priorState,
   });
   return { pipeline, provider, original };
 }
@@ -190,6 +207,16 @@ describe("buildCliPipeline — screenshot protection", () => {
       recognize: async () => [{ text: "TESTHOST01", bbox: { x: 10, y: 10, w: 120, h: 24 }, confidence: 92 }],
     };
     const { pipeline, provider, original } = await setup(runner);
+    await pipeline.analyzeWindow("c1", [capture(1)]);
+    expect(provider.calls).toHaveLength(1);
+    expect(provider.calls[0].images[0].base64).not.toBe(original);
+  });
+
+  it("after --reset, still redacts a host only the pre-reset timeline knew", async () => {
+    const runner: OcrRunner = {
+      recognize: async () => [{ text: "TESTHOST01", bbox: { x: 10, y: 10, w: 120, h: 24 }, confidence: 92 }],
+    };
+    const { pipeline, provider, original } = await setup(runner, { reset: true });
     await pipeline.analyzeWindow("c1", [capture(1)]);
     expect(provider.calls).toHaveLength(1);
     expect(provider.calls[0].images[0].base64).not.toBe(original);

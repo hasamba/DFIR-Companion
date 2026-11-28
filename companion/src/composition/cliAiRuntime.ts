@@ -12,6 +12,8 @@ import { buildProvider, buildSynthesisProvider, buildRuntimePipeline } from "./a
 import { visionAiIsLocal } from "../analysis/localAiProvider.js";
 import { TesseractOcrRunner, type OcrRunner } from "../analysis/ocrRedact.js";
 import { AI_ROLE_SOURCES, resolveAiRoleSetting, visionEnv } from "../config/aiEnv.js";
+import { deriveKnownEntities } from "../analysis/anonymize.js";
+import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { AIProvider } from "../providers/provider.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { StateStore } from "../analysis/stateStore.js";
@@ -55,6 +57,17 @@ export interface CliRoleSummary {
   provider: string | undefined;
   model: string | undefined;
   baseUrl: string | undefined;
+}
+
+/** Where a role sends, for the CLI banner: the base URL's origin, or the provider's own default. */
+export function describeDestination(role: CliRoleSummary): string {
+  const raw = role.baseUrl?.trim();
+  if (!raw) return "provider default endpoint";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "invalid base URL";
+  }
 }
 
 export interface CliAiRuntime {
@@ -104,6 +117,11 @@ export interface CliPipelineParams {
   runtime: Pick<CliAiRuntime, "provider" | "synthesisProvider" | "ocrRunner">;
   /** Test seam; defaults to the case's screenshot loader. */
   imageLoader?: Parameters<typeof buildRuntimePipeline>[0]["imageLoader"];
+  /**
+   * The case's state from before `--reset` emptied it. Its hosts and users stay masked while the
+   * rebuild runs, so OCR still redacts a name only the old timeline knew.
+   */
+  priorState?: InvestigationState;
 }
 
 /** The pipeline through the server's own wiring, with the runtime's OCR runner installed. */
@@ -115,5 +133,11 @@ export function buildCliPipeline(params: CliPipelineParams): AnalysisPipeline {
     store: params.store,
     imageLoader: params.imageLoader,
     ocrRunner: params.runtime.ocrRunner,
+    extraRawNames: params.priorState ? priorNames(params.priorState) : undefined,
   });
+}
+
+function priorNames(state: InvestigationState): { hosts: string[]; usernames: string[] } {
+  const known = deriveKnownEntities(state);
+  return { hosts: [...known.hosts], usernames: [...(known.usernames ?? [])] };
 }

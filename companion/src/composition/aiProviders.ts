@@ -362,6 +362,28 @@ export interface RuntimePipelineParams {
   evidenceAttestationStore?: ConstructorParameters<
     typeof AnalysisPipelineImpl
   >[0]["evidenceAttestationStore"];
+  // #3114: extra host / user names every AI call masks (the CLI's pre-reset state); unset on the server.
+  extraRawNames?: MaskNames;
+}
+
+type MaskNames = { readonly hosts: readonly string[]; readonly usernames: readonly string[] };
+
+// Names masked on top of the case's own (#3114: `reanalyze --reset` keeps masking what the pre-reset
+// state knew). No extra names → the source is returned as is.
+function withExtraNames(
+  inner: { load(caseId: string): Promise<MaskNames> },
+  extra: MaskNames | undefined,
+): { load(caseId: string): Promise<MaskNames> } {
+  if (!extra || (extra.hosts.length === 0 && extra.usernames.length === 0)) return inner;
+  return {
+    async load(caseId) {
+      const base = await inner.load(caseId);
+      return {
+        hosts: [...new Set([...base.hosts, ...extra.hosts])],
+        usernames: [...new Set([...base.usernames, ...extra.usernames])],
+      };
+    },
+  };
 }
 
 export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPipelineImpl {
@@ -398,10 +420,13 @@ export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPip
     discoveredStore: new DiscoveredEntitiesStore(params.store),
     anonMapStore: new AnonMapStore(params.store), // #2657
     // H3: Watson's roster, plus the linked client profile's name and domains in a hunt case (#2670).
-    rawNamesStore: new HuntProfileNames(
-      new WatsonRosterNames(new WatsonChatStore(params.store)),
-      new HuntClientLinkStore(params.store),
-      new ClientProfileStore(join(dirname(params.store.casesRoot), "client-profiles")),
+    rawNamesStore: withExtraNames(
+      new HuntProfileNames(
+        new WatsonRosterNames(new WatsonChatStore(params.store)),
+        new HuntClientLinkStore(params.store),
+        new ClientProfileStore(join(dirname(params.store.casesRoot), "client-profiles")),
+      ),
+      params.extraRawNames,
     ),
     synthMetaStore: new SynthMetaStore(params.store),
     findingSeverityRestoreStore: new FindingSeverityRestoreStore(params.store), // #1973

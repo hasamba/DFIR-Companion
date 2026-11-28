@@ -23,7 +23,12 @@ import { CaseStore } from "../src/storage/caseStore.js";
 import { expandHome } from "../src/storage/expandHome.js";
 import { StateStore } from "../src/analysis/stateStore.js";
 import { emptyState } from "../src/analysis/stateTypes.js";
-import { applyCliAiOverrides, buildCliAiRuntime, buildCliPipeline } from "../src/composition/cliAiRuntime.js";
+import {
+  applyCliAiOverrides,
+  buildCliAiRuntime,
+  buildCliPipeline,
+  describeDestination,
+} from "../src/composition/cliAiRuntime.js";
 import type { CaptureMetadata } from "../src/types.js";
 
 function flag(name: string): boolean {
@@ -70,8 +75,6 @@ async function main(): Promise<void> {
 
   const store = new CaseStore(casesRoot);
   const stateStore = new StateStore(store);
-  const pipeline = buildCliPipeline({ store, stateStore, runtime });
-
   const logText = await readFile(store.capturesLogPath(caseId), "utf8");
   const all: CaptureMetadata[] = logText
     .trim()
@@ -84,11 +87,20 @@ async function main(): Promise<void> {
     ? all.map((c) => ({ ...c, isDuplicate: false }))
     : all.filter((c) => !c.isDuplicate);
 
+  if (pool.length === 0) {
+    console.log(`Case "${caseId}" has no screenshots to re-analyze — nothing changed.`);
+    return;
+  }
+
   const windows = Math.ceil(pool.length / windowSize);
   const { vision, synthesis } = runtime;
+  const visionDest = describeDestination(vision);
+  const synthDest = describeDestination(synthesis);
   console.log(
-    `Case "${caseId}" — extraction: ${vision.provider}/${vision.model}` +
-      (runtime.twoTier ? `  |  synthesis: ${synthesis.provider}/${synthesis.model}` : ""),
+    `Case "${caseId}" — extraction: ${vision.provider}/${vision.model} (${visionDest})` +
+      (runtime.twoTier || synthDest !== visionDest
+        ? `  |  synthesis: ${synthesis.provider}/${synthesis.model} (${synthDest})`
+        : ""),
   );
   console.log(
     runtime.visionIsLocal
@@ -104,8 +116,10 @@ async function main(): Promise<void> {
 
   // Keep the prior state so a run where every window fails (e.g. OCR is unavailable) does not leave
   // the case emptied by --reset.
+  // Its hosts and users also stay masked during the rebuild, so OCR still redacts them.
   const priorState = reset ? await stateStore.load(caseId) : undefined;
   if (reset) await stateStore.save(emptyState(caseId));
+  const pipeline = buildCliPipeline({ store, stateStore, runtime, priorState });
 
   let ok = 0,
     failed = 0;
@@ -127,7 +141,8 @@ async function main(): Promise<void> {
 
   // Holistic synthesis: derive findings / MITRE / attacker path from the full
   // forensic timeline (each window only sees a few screenshots and can't do this).
-  if (pool.length > 0 && ok === 0) {
+  let synthesisFailed = false;
+  if (ok === 0) {
     if (priorState) {
       await stateStore.save(priorState);
       console.log(`\nEvery window failed — restored the state from before --reset.`);
@@ -138,13 +153,14 @@ async function main(): Promise<void> {
     try {
       await pipeline.synthesize(caseId);
     } catch (err) {
+      synthesisFailed = true;
       console.log(`  synthesis failed: ${(err as Error).message}`);
     }
   }
 
   const final = await stateStore.load(caseId);
   console.log(`\nDone. ${ok} window(s) ok, ${failed} failed.`);
-  if (failed > 0) process.exitCode = 1;
+  if (failed > 0 || synthesisFailed) process.exitCode = 1;
   console.log(
     `Final state: findings=${final.findings.length} iocs=${final.iocs.length} forensicEvents=${final.forensicTimeline.length} techniques=${final.mitreTechniques.length}`,
   );
