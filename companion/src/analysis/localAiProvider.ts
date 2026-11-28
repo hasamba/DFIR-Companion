@@ -8,6 +8,14 @@ import {
   type EnvSource,
 } from "../config/aiEnv.js";
 import { isLoopbackHost } from "../providers/urlValidation.js";
+import {
+  liteLlmLocality,
+  NO_LITELLM_LOCALITY,
+  normalizeProxyUrl,
+  type LiteLlmLocality,
+} from "./liteLlmLocality.js";
+
+export { liteLlmLocality, type LiteLlmLocality } from "./liteLlmLocality.js";
 
 // Providers that send their requests to the configured base URL. The CLI providers (claude-code,
 // codex) ignore it and talk to their own cloud service, so a stale loopback URL never makes them local.
@@ -35,37 +43,21 @@ function httpHostname(baseUrl: string): string | undefined {
 // A local Ollama daemon forwards those to Ollama Cloud, so a loopback URL alone does not keep them on-box.
 const CLOUD_MODEL_TAG = /:(?:[^:/]*-)?cloud$/i;
 
-// #3124: a LiteLLM base URL is the PROXY's address, not the model's — a proxy on loopback often
-// forwards to a hosted model. A LiteLLM model is local only when the analyst names it here.
-const LITELLM_LOCAL_MODELS_ENV = "DFIR_AI_LITELLM_LOCAL_MODELS";
-const NO_LOCAL_MODELS: ReadonlySet<string> = new Set();
-
-/**
- * The LiteLLM model names the analyst declared on-box (`DFIR_AI_LITELLM_LOCAL_MODELS`, comma list).
- * Exact names only, trimmed: no wildcard, so one setting can never mark every LiteLLM model local.
- */
-export function litellmLocalModels(env: EnvSource): ReadonlySet<string> {
-  const names = (env[LITELLM_LOCAL_MODELS_ENV] ?? "")
-    .split(",")
-    .map((n) => n.trim())
-    .filter((n) => n && n !== "*");
-  return names.length ? new Set(names) : NO_LOCAL_MODELS;
-}
-
 /**
  * Is the configured AI provider on-box (so screenshots sent to it don't leave the machine)?
  * Used to decide whether screenshots get OCR redaction and whether to warn that they are NOT
  * anonymized. Decided from the address the provider actually sends to: a missing base URL is
  * external for every provider (#3106 — ollama then targets hosted Ollama Cloud). A cloud-tagged
  * model is external even behind a loopback URL. A LiteLLM proxy is a gateway, so its loopback
- * address says nothing about where the model runs (#3124): it is local only for a model listed in
- * `localLiteLlmModels` (from `litellmLocalModels`). Left out, nothing is listed — fail closed.
+ * address says nothing about where the model runs (#3124): a LiteLLM provider, or any provider whose
+ * base URL is a LiteLLM proxy URL, is local only for a model the analyst listed (`liteLlmLocality`).
+ * Left out, nothing is listed — fail closed.
  */
 export function isLocalAiProvider(
   name: string | undefined,
   baseUrl: string | undefined,
   model?: string,
-  localLiteLlmModels: ReadonlySet<string> = NO_LOCAL_MODELS,
+  litellm: LiteLlmLocality = NO_LITELLM_LOCALITY,
 ): boolean {
   const provider = (name ?? "").trim().toLowerCase();
   if (!URL_PROVIDERS.has(provider)) return false;
@@ -75,7 +67,8 @@ export function isLocalAiProvider(
   if (!trimmed) return false;
   const host = httpHostname(trimmed);
   if (host === undefined || !isLoopbackHost(host)) return false;
-  return provider !== "litellm" || localLiteLlmModels.has(trimmedModel);
+  const viaLiteLlm = provider === "litellm" || litellm.proxyUrls.has(normalizeProxyUrl(trimmed) ?? "");
+  return !viaLiteLlm || litellm.models.has(trimmedModel);
 }
 
 /** Is the screenshot (vision) model on-box, judged by the base URL its provider is built with? */
@@ -84,7 +77,7 @@ export function visionAiIsLocal(env: EnvSource): boolean {
     visionEnv(env, "PROVIDER"),
     resolveAiRoleSetting(env, "vision", "BASE_URL"),
     visionEnv(env, "MODEL"),
-    litellmLocalModels(env),
+    liteLlmLocality(env),
   );
 }
 
@@ -175,8 +168,8 @@ export function externalAiRoles(
   destinations: readonly AiRoleDestination[],
   env: EnvSource,
 ): AiRoleDestination["role"][] {
-  const localLiteLlm = litellmLocalModels(env);
+  const litellm = liteLlmLocality(env);
   return destinations
-    .filter((d) => !isLocalAiProvider(d.provider, d.baseUrl, d.model, localLiteLlm))
+    .filter((d) => !isLocalAiProvider(d.provider, d.baseUrl, d.model, litellm))
     .map((d) => d.role);
 }

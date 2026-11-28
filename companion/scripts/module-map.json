@@ -208,6 +208,7 @@
     "anonUsernames.ts": "analysis/privacy",
     "anonPatterns.ts": "analysis/privacy",
     "anonymize.ts": "analysis/privacy",
+    "liteLlmLocality.ts": "analysis/privacy",
     "localAiProvider.ts": "analysis/privacy",
     "answerContradiction.ts": "analysis/ai",
     "applyDeobfuscation.ts": "analysis/privacy",

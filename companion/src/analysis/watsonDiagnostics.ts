@@ -1,4 +1,4 @@
-import { isLocalAiProvider, litellmLocalModels } from "./anonymize.js";
+import { isLocalAiProvider, liteLlmLocality } from "./anonymize.js";
 import { AI_ROLE_SOURCES, resolveAiRoleSetting, visionEnv, watsonRoleOff } from "../config/aiEnv.js";
 
 type EnvLike = Record<string, string | undefined>;
@@ -28,7 +28,7 @@ export function watsonDiagnostics(env: EnvLike): WatsonDiagnostics | null {
   return {
     provider,
     model,
-    local: isLocalAiProvider(provider, baseUrl, model ?? undefined, litellmLocalModels(env)),
+    local: isLocalAiProvider(provider, baseUrl, model ?? undefined, liteLlmLocality(env)),
   };
 }
 

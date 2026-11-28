@@ -130,6 +130,35 @@ describe("externalAiRoles", () => {
     expect(externalAiRoles(activeAiRoleDestinations(marked), marked)).toEqual([]);
   });
 
+  // #3124: a role on another provider that inherits the LiteLLM vision URL talks to that proxy, so
+  // the LiteLLM model check applies to it too.
+  it("judges a role that inherits a loopback LiteLLM vision URL by the LiteLLM model list", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "litellm",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_VISION_BASE_URL: "http://127.0.0.1:4000/v1",
+      DFIR_AI_LITELLM_LOCAL_MODELS: "llava",
+    };
+    // Synthesis runs on the vision model; VQL hunts default to openrouter + an unlisted model.
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["velociraptor"]);
+    const marked = { ...env, DFIR_AI_VELO_MODEL: "llava" };
+    expect(externalAiRoles(activeAiRoleDestinations(marked), marked)).toEqual([]);
+  });
+
+  it("judges a role whose base URL is the saved LiteLLM proxy URL as LiteLLM", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_AI_BASE_URL_OLLAMA: "http://127.0.0.1:11434/v1",
+      DFIR_AI_BASE_URL_LITELLM: "http://127.0.0.1:4000/v1",
+      DFIR_AI_LIGHT_PROVIDER: "openai",
+      DFIR_AI_LIGHT_MODEL: "small",
+      DFIR_AI_LIGHT_BASE_URL: "http://127.0.0.1:4000/v1/",
+      DFIR_AI_VELO_PROVIDER: "ollama",
+    };
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["light"]);
+  });
+
   it("uses a provider-saved base URL over the vision one", () => {
     const env = {
       DFIR_VISION_PROVIDER: "openai",

@@ -57,6 +57,18 @@ describe("Diagnostics AI view with Watson's own provider", () => {
     expect(ai.watson).toEqual({ provider: "litellm", model: "m", local: false });
   });
 
+  it("names Watson external when its own provider points at the loopback LiteLLM proxy (#3124)", () => {
+    const ai = buildAiDiagnostics({
+      ...LOCAL,
+      DFIR_AI_BASE_URL_LITELLM: "http://localhost:4000",
+      DFIR_AI_WATSON_PROVIDER: "openai",
+      DFIR_AI_WATSON_BASE_URL: "http://localhost:4000",
+      DFIR_AI_WATSON_MODEL: "m",
+    });
+    expect(ai.watson).toEqual({ provider: "openai", model: "m", local: false });
+    expect(ai.local).toBe(false);
+  });
+
   it("shows no Watson model when Watson is off (another provider, no model)", () => {
     const ai = buildAiDiagnostics({ ...LOCAL, DFIR_AI_WATSON_PROVIDER: "anthropic" });
     expect(ai.watson).toEqual({ provider: "anthropic", model: null, local: false });

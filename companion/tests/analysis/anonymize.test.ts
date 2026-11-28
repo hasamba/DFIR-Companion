@@ -9,7 +9,7 @@ import {
   isNoiseDomain,
   isNoiseAccount,
   isLocalAiProvider,
-  litellmLocalModels,
+  liteLlmLocality,
   visionAiIsLocal,
   isMaskableIpv4,
   isMaskableIpv6,
@@ -818,7 +818,7 @@ describe("isLocalAiProvider", () => {
   // model the analyst lists in DFIR_AI_LITELLM_LOCAL_MODELS.
   describe("litellm on a loopback proxy", () => {
     const proxy = "http://127.0.0.1:4000/v1";
-    const listed = litellmLocalModels({ DFIR_AI_LITELLM_LOCAL_MODELS: " llava , vision-prod,," });
+    const listed = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: " llava , vision-prod,," });
 
     it("is external for a model the analyst has not listed, whatever its name says", () => {
       expect(isLocalAiProvider("litellm", proxy, "gpt-4o")).toBe(false);
@@ -837,14 +837,14 @@ describe("isLocalAiProvider", () => {
     });
 
     it("keeps the other gates: a listed model on a hosted proxy or with a cloud tag stays external", () => {
-      const cloud = litellmLocalModels({ DFIR_AI_LITELLM_LOCAL_MODELS: "llava,glm-4.6:cloud" });
+      const cloud = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: "llava,glm-4.6:cloud" });
       expect(isLocalAiProvider("litellm", "https://proxy.example.com/v1", "llava", cloud)).toBe(false);
       expect(isLocalAiProvider("litellm", undefined, "llava", cloud)).toBe(false);
       expect(isLocalAiProvider("litellm", proxy, "glm-4.6:cloud", cloud)).toBe(false);
     });
 
     it("does not let the list mark another provider's model, nor a wildcard every model", () => {
-      const star = litellmLocalModels({ DFIR_AI_LITELLM_LOCAL_MODELS: "*" });
+      const star = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: "*" });
       expect(isLocalAiProvider("litellm", proxy, "gpt-4o", star)).toBe(false);
       expect(isLocalAiProvider("claude-code", proxy, "llava", listed)).toBe(false);
       expect(isLocalAiProvider("openai", "https://api.openai.com/v1", "llava", listed)).toBe(false);
