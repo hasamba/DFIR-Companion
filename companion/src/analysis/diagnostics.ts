@@ -4,7 +4,12 @@
 // classify, and REDACT them into a shareable report. Keeping the transforms pure makes the
 // whole surface unit-testable without spinning up a server or touching the filesystem.
 import type { ImportDebugSummary } from "./importDebugTypes.js";
-import { visionAiIsLocal } from "./anonymize.js";
+import {
+  activeAiRoleDestinations,
+  externalAiRoles,
+  visionAiIsLocal,
+  type AiRoleDestination,
+} from "./localAiProvider.js";
 import { visionEnv } from "../config/aiEnv.js";
 import type { DiskStats, DiskWarningLevel, DiskWarnThresholds } from "./diskWarn.js";
 import type { ImporterLoadError } from "./importerStore.js";
@@ -60,9 +65,27 @@ export interface AiDiagnostics {
   anonymizeDefault: boolean;
   // Watson's own connection when it differs from synthesis (U2); null when it uses synthesis's.
   watson: WatsonDiagnostics | null;
-  // True when the provider/base URL (and Watson's own) is local: nothing leaves the machine (OPSEC).
+  // #3115: true only when EVERY AI role that can send case data (vision, synthesis, Watson, VQL hunts
+  // and each opt-in role in use) is on this machine. False when no role is configured at all.
   local: boolean;
+  // The screenshot model's own locality — the "Provider" row's badge. Not the OPSEC answer; `local` is.
+  visionLocal: boolean;
+  // The roles that can send case data off this machine, in analyst words ("synthesis", "Watson", …).
+  externalRoles: string[];
 }
+
+// The analyst's name for each role in the Diagnostics view and the copy-to-clipboard text.
+const ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>> = {
+  vision: "screenshots",
+  synthesis: "synthesis",
+  "synthesis-fallback": "synthesis fallback",
+  watson: "Watson",
+  "second-opinion": "second opinion",
+  reconcile: "referee",
+  light: "light-task model",
+  velociraptor: "VQL hunts",
+  jev: "Jev decision model",
+};
 
 /** A small subset of process.env — only the readable, NON-secret AI config keys. */
 export type EnvLike = Record<string, string | undefined>;
@@ -94,12 +117,18 @@ function refereeModelLabel(env: NodeJS.ProcessEnv, modelA: string | null): strin
   return choice;
 }
 
-export function buildAiDiagnostics(env: EnvLike): AiDiagnostics {
+// `extraRoles`: roles resolved outside this layer (Jev — routes/diagnosticsReport.ts passes it in).
+export function buildAiDiagnostics(
+  env: EnvLike,
+  extraRoles: readonly AiRoleDestination[] = [],
+): AiDiagnostics {
   // Vision/screenshot config: DFIR_VISION_* (legacy DFIR_AI_* honored as a fallback via visionEnv).
   const provider = orNull(visionEnv(env, "PROVIDER"));
   const model = orNull(visionEnv(env, "MODEL"));
   const baseUrl = orNull(visionEnv(env, "BASE_URL"));
   const watson = watsonDiagnostics(env);
+  const destinations = [...activeAiRoleDestinations(env), ...extraRoles];
+  const external = externalAiRoles(destinations);
   return {
     configured: Boolean(provider && model),
     provider,
@@ -116,7 +145,9 @@ export function buildAiDiagnostics(env: EnvLike): AiDiagnostics {
     contextTokens: num(env.DFIR_AI_CONTEXT_TOKENS, 128_000),
     anonymizeDefault: (env.DFIR_ANONYMIZE ?? "on").toLowerCase() !== "off",
     watson,
-    local: visionAiIsLocal(env) && (watson?.local ?? true),
+    local: destinations.length > 0 && external.length === 0,
+    visionLocal: visionAiIsLocal(env),
+    externalRoles: external.map((role) => ROLE_LABELS[role]),
   };
 }
 
@@ -331,6 +362,13 @@ export interface DiagnosticsReport {
  * button. Inputs are already redacted (no keys / PII); this is purely a formatter, so the
  * copied text can never contain anything the JSON report didn't.
  */
+/** #3115: whether case data can leave this machine, and through which roles. Null when no role is set up. */
+function caseDataLine(ai: Pick<AiDiagnostics, "local" | "externalRoles">): string | null {
+  if (ai.local) return "  case data: stays on this machine";
+  if (!ai.externalRoles.length) return null;
+  return `  case data: can leave this machine — ${ai.externalRoles.join(", ")}`;
+}
+
 export function buildDiagnosticsText(r: DiagnosticsReport): string {
   const lines: string[] = [];
   lines.push("=== DFIR Companion — Diagnostics ===");
@@ -357,7 +395,7 @@ export function buildDiagnosticsText(r: DiagnosticsReport): string {
   if (!r.ai.configured) {
     lines.push("  not configured");
   } else {
-    lines.push(`  provider: ${r.ai.provider} (${r.ai.local ? "local" : "external"})`);
+    lines.push(`  provider: ${r.ai.provider} (${r.ai.visionLocal ? "local" : "external"})`);
     lines.push(`  model:    ${r.ai.model}`);
     if (r.ai.synthModel && r.ai.synthModel !== r.ai.model) lines.push(`  synth:    ${r.ai.synthModel}`);
     if (r.ai.secondOpinionModel) lines.push(`  2nd-op:   ${r.ai.secondOpinionModel}`);
@@ -372,6 +410,8 @@ export function buildDiagnosticsText(r: DiagnosticsReport): string {
     );
     lines.push(`  anonymize default: ${r.ai.anonymizeDefault ? "on" : "off"}`);
   }
+  const caseData = caseDataLine(r.ai);
+  if (caseData) lines.push(caseData);
   const counts = Object.entries(r.ai.errorCounts);
   if (counts.length) {
     lines.push(`  recent AI errors: ${counts.map(([k, n]) => `${k}=${n}`).join(", ")}`);

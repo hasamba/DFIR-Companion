@@ -78,7 +78,18 @@ describe("buildAiDiagnostics", () => {
       DFIR_VISION_MODEL: "m",
       DFIR_AI_BASE_URL_OLLAMA: "http://localhost:11434/v1",
     });
-    expect(d.local).toBe(true);
+    expect(d.visionLocal).toBe(true);
+    // #3115: VQL hunts still default to OpenRouter, so case data can leave until that role is local too.
+    expect(d.local).toBe(false);
+    expect(d.externalRoles).toEqual(["VQL hunts"]);
+    const allLocal = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_VISION_MODEL: "m",
+      DFIR_AI_VELO_PROVIDER: "ollama",
+    };
+    expect(
+      buildAiDiagnostics({ ...allLocal, DFIR_AI_BASE_URL_OLLAMA: "http://localhost:11434/v1" }).local,
+    ).toBe(true);
   });
 
   it("treats a cloud provider as non-local and falls synth model back to the main model", () => {
@@ -235,6 +246,8 @@ function sampleReport(): DiagnosticsReport {
       anonymizeDefault: true,
       watson: null,
       local: false,
+      visionLocal: false,
+      externalRoles: ["screenshots", "synthesis", "Watson", "VQL hunts"],
       recentErrors: [],
       errorCounts: { billing: 1 },
     },
@@ -348,6 +361,7 @@ describe("buildDiagnosticsText", () => {
     expect(text).toContain("512 GB free of 1.0 TB");
     expect(text).toContain("3 total (2 open, 1 closed)");
     expect(text).toContain("provider: anthropic (external)");
+    expect(text).toContain("case data: can leave this machine — screenshots, synthesis, Watson, VQL hunts"); // #3115
     expect(text).toContain("recent AI errors: billing=1");
     expect(text).toContain("language hunts:    claude-x (synthesis model)"); // #2593
     expect(text).toContain("VQL hunts:         anthropic/claude-haiku-4.5 (Velociraptor hunt model)");
@@ -399,5 +413,21 @@ describe("buildDiagnosticsText", () => {
     const text = buildDiagnosticsText(r);
     expect(text).toContain("not configured");
     expect(text).not.toContain("provider: anthropic");
+    // #3115: a role that can send case data is named even when the screenshot model is not set up.
+    expect(text).toContain("case data: can leave this machine");
+  });
+
+  it("says case data stays on this machine only when every role is local (#3115)", () => {
+    const r = sampleReport();
+    r.ai = { ...r.ai, local: true, visionLocal: true, externalRoles: [] };
+    const text = buildDiagnosticsText(r);
+    expect(text).toContain("provider: anthropic (local)");
+    expect(text).toContain("case data: stays on this machine");
+  });
+
+  it("prints no case-data line when no AI role is configured (#3115)", () => {
+    const r = sampleReport();
+    r.ai = { ...r.ai, configured: false, local: false, externalRoles: [], errorCounts: {} };
+    expect(buildDiagnosticsText(r)).not.toContain("case data:");
   });
 });
