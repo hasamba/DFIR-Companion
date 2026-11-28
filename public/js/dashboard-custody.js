@@ -52,19 +52,21 @@
           <td data-safe-style="padding:3px 8px;white-space:nowrap;color:var(--text-muted)">${esc(r.trigger)}</td>
         </tr>`).join("");
       rows.push(`<details data-safe-style="border-bottom:1px solid var(--border-color)">
-        <summary data-safe-style="padding:5px 8px;cursor:pointer;display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;font-size:12px">
-          <span title="${escAttr(path)}">${esc(name)}</span>
-          <span data-safe-style="color:var(--text-muted)">${chain.length} event(s)</span>
-          <span data-safe-style="display:inline-flex;gap:6px"><code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-256 ${escAttr(last.sha256)}">${esc(String(last.sha256).slice(0, 12))}&hellip;</code>${last.sha1 ? `<code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-1 ${escAttr(last.sha1)}">${esc(String(last.sha1).slice(0, 8))}&hellip;</code>` : ""}</span>
-          <span>${state}</span>
+        <summary class="custody-row-summary">
+          <span class="custody-name" title="${escAttr(path)}">${esc(name)}</span>
+          <span class="custody-count">${chain.length} event(s)</span>
+          <span class="custody-hashes"><code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-256 ${escAttr(last.sha256)}">${esc(String(last.sha256).slice(0, 12))}&hellip;</code>${last.sha1 ? `<code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-1 ${escAttr(last.sha1)}">${esc(String(last.sha1).slice(0, 8))}&hellip;</code>` : ""}</span>
+          <span class="custody-state">${state}</span>
         </summary>
         <div data-safe-style="padding:4px 8px 10px">
-          <div data-safe-style="font-size:11px;color:var(--text-muted);margin-bottom:4px">${esc(path)}</div>
+          <div data-safe-style="font-size:11px;color:var(--text-muted);margin-bottom:4px;word-break:break-all">${esc(path)}</div>
           <div data-safe-style="font-size:11px;color:var(--text-muted);margin-bottom:4px;word-break:break-all">SHA-256 <code>${esc(last.sha256)}</code>${last.sha1 ? ` &middot; SHA-1 <code>${esc(last.sha1)}</code>` : ""}</div>
+          <div class="custody-events">
           <table data-safe-style="width:100%;font-size:12px;border-collapse:collapse">
             <tr data-safe-style="color:var(--text-muted)"><td data-safe-style="padding:3px 8px">#</td><td data-safe-style="padding:3px 8px">Event</td><td data-safe-style="padding:3px 8px">When</td><td data-safe-style="padding:3px 8px">By</td><td data-safe-style="padding:3px 8px">Source</td><td data-safe-style="padding:3px 8px">Trigger</td></tr>
             ${events}
           </table>
+          </div>
         </div>
       </details>`);
     });
