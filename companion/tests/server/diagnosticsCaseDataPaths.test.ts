@@ -7,6 +7,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { McpServerStore } from "../../src/integrations/mcp/mcpServerStore.js";
 import { createApp } from "../../src/server.js";
 import { mcpDestination } from "../../src/routes/diagnosticsReport.js";
+import { getServerLogger } from "../../src/logging/serverLogger.js";
 
 // #3122: MCP investigations and a Presidio analyzer off this machine both send case data, so the
 // Diagnostics "Case data" verdict names them — in the report, the copy text and the support bundle —
@@ -64,8 +65,12 @@ describe("mcpDestination", () => {
   it("counts MCP investigations when the server list cannot be read, so it never reads as local", async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-diag-mcp-"));
     const file = join(root, "mcp-servers.json");
-    await writeFile(file, "{not json");
+    await writeFile(file, `[{id: ${SERVER_ID}}]`);
+    const warn = vi.spyOn(getServerLogger(), "warn").mockImplementation(() => undefined);
     const roles = (await mcpDestination(new McpServerStore(file))).map((d) => d.role);
     expect(roles).toEqual(["mcp"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(SERVER_ID);
+    warn.mockRestore();
   });
 });

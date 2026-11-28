@@ -49,9 +49,10 @@ export async function mcpDestination(store: McpServerStore | undefined): Promise
   };
   try {
     return (await store.load()).some((s) => s.enabled) ? [mcp] : [];
-  } catch (err) {
+  } catch {
+    // A fixed message: the parse error can quote the policy file's contents (server names).
     getServerLogger().warn(
-      `[diagnostics] MCP server list unreadable; counting MCP investigations as able to send case data: ${(err as Error).message}`,
+      "[diagnostics] MCP server list unreadable; counting MCP investigations as able to send case data",
     );
     return [mcp];
   }

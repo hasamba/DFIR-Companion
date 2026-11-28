@@ -991,7 +991,8 @@ Operator health view:
   address: screenshots, synthesis, Watson, VQL hunts, and the synthesis fallback, second opinion,
   referee, light-task model and Jev when you set them up. **MCP investigations** count whenever an MCP
   server is allowed (they run through the Claude Code CLI, which uses its cloud service), and
-  **Presidio** counts when its analyzer address is not on this machine. Otherwise it names the roles
+  **Presidio** counts when its analyzer address is not a loopback address (`localhost`, `127.x`, `::1`) —
+  the Compose name `presidio-analyzer` counts too. Otherwise it names the roles
   that can send case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
   all-local setup also needs that. The **(local)** badge beside the provider covers the screenshot model only.
 - Recent AI error counts by type

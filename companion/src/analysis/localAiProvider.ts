@@ -148,15 +148,15 @@ export const AI_ROLE_LABELS: Readonly<Record<AiRoleDestination["role"], string>>
   presidio: "Presidio",
 };
 
-// The docker-compose.yml analyzer service: the sibling container on this machine. Settings' Presidio
-// warning (public/js/dashboard-env-settings.js) treats it as local too.
-const COMPOSE_PRESIDIO_HOST = "presidio-analyzer";
-
-/** Is a Presidio analyzer URL on this machine? A malformed or non-http(s) URL is not (conservative). */
+/**
+ * Is a Presidio analyzer URL on this machine? Only a loopback host is (#3122: "non-loopback counts").
+ * The Compose service name `presidio-analyzer` is NOT exempt: on a native install that name can resolve
+ * to a shared LAN analyzer, and nothing here can tell the two apart. A malformed or non-http(s) URL is
+ * not local either (conservative).
+ */
 function presidioIsLocal(url: string | undefined): boolean {
   const host = httpHostname((url ?? "").trim());
-  if (host === undefined) return false;
-  return isLoopbackHost(host) || host.toLowerCase() === COMPOSE_PRESIDIO_HOST;
+  return host !== undefined && isLoopbackHost(host);
 }
 
 /**

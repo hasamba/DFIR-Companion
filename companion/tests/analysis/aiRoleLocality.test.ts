@@ -220,16 +220,16 @@ describe("presidioDestination — a Presidio analyzer off this machine (#3122)",
     expect(presidio("http://localhost@remote.example.invalid:5002")).toEqual(["presidio"]);
     expect(presidio("not a url")).toEqual(["presidio"]);
     expect(presidio("ftp://localhost:5002")).toEqual(["presidio"]);
+    // The Compose service name can resolve to a LAN analyzer on a native install, so it counts.
+    expect(presidio("http://presidio-analyzer:3000")).toEqual(["presidio"]);
   });
 
-  it("does not count an unset, loopback or same-machine Compose analyzer", () => {
+  it("does not count an unset or loopback analyzer", () => {
     expect(presidioDestination({})).toEqual([]);
     expect(presidio("   ")).toEqual([]);
     expect(presidio("http://localhost:5002")).toEqual([]);
     expect(presidio("http://127.0.0.2:5002")).toEqual([]);
     expect(presidio("http://[::1]:5002")).toEqual([]);
-    // The docker-compose.yml sibling container; Settings' Presidio warning treats it as local too.
-    expect(presidio("http://presidio-analyzer:3000")).toEqual([]);
   });
 
   it("never carries the analyzer URL into the role list", () => {
