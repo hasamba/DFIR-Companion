@@ -29,6 +29,7 @@ import {
   buildCliPipeline,
   describeDestination,
 } from "../src/composition/cliAiRuntime.js";
+import { cliCaseFleetInventory, describeCliFleetRead } from "../src/composition/cliFleetInventory.js";
 import type { CaptureMetadata } from "../src/types.js";
 
 function flag(name: string): boolean {
@@ -119,7 +120,10 @@ async function main(): Promise<void> {
   // Its hosts and users also stay masked during the rebuild, so OCR still redacts them.
   const priorState = reset ? await stateStore.load(caseId) : undefined;
   if (reset) await stateStore.save(emptyState(caseId));
-  const pipeline = buildCliPipeline({ store, stateStore, runtime, priorState });
+  // The case's Velociraptor client list, read as the server reads it (#3126), so the duplicate-host
+  // gate before synthesis links a short host name to its FQDN exactly as the dashboard does.
+  const fleet = cliCaseFleetInventory(casesRoot);
+  const pipeline = buildCliPipeline({ store, stateStore, runtime, priorState, fleet });
 
   let ok = 0,
     failed = 0;
@@ -156,6 +160,8 @@ async function main(): Promise<void> {
       synthesisFailed = true;
       console.log(`  synthesis failed: ${(err as Error).message}`);
     }
+    const fleetRead = fleet.lastRead();
+    if (fleetRead) console.log(`  ${describeCliFleetRead(fleetRead)}`);
   }
 
   const final = await stateStore.load(caseId);

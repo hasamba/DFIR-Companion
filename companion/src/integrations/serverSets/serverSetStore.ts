@@ -153,11 +153,8 @@ export class ServerSetStore {
     this.writeLinks({ ...links, cases: rest });
   }
 
-  // Own keys only: a case id such as "constructor" must not read Object.prototype.
   caseSetId(caseId: string): string | undefined {
-    const { cases } = this.readLinks();
-    const id = Object.hasOwn(cases, caseId) ? cases[caseId] : undefined;
-    return typeof id === "string" ? id : undefined;
+    return linkedSetId(this.readLinks(), caseId);
   }
 
   casesUsing(setId: string): string[] {
@@ -210,8 +207,7 @@ export class ServerSetStore {
   }
 
   private readLinks(): Links {
-    const l = readJson<Partial<Links>>(this.linksPath, {});
-    return { defaultId: l.defaultId, cases: l.cases && typeof l.cases === "object" ? l.cases : {} };
+    return readLinksFile(this.linksPath);
   }
 
   private writeSets(sets: ServerSet[]): void {
@@ -221,6 +217,26 @@ export class ServerSetStore {
   private writeLinks(links: Links): void {
     atomicWriteFileSync(this.linksPath, JSON.stringify(links, null, 2));
   }
+}
+
+/**
+ * The set a case is linked to, read from the store's links file alone (#3126). It opens no secret
+ * and creates nothing, so a command-line script can resolve a case's set without the instance
+ * secret. A missing store or links file means "not linked"; a malformed one throws, as the store does.
+ */
+export function readCaseSetId(dir: string, caseId: string): string | undefined {
+  return linkedSetId(readLinksFile(join(dir, "links.json")), caseId);
+}
+
+function readLinksFile(path: string): Links {
+  const l = readJson<Partial<Links>>(path, {});
+  return { defaultId: l.defaultId, cases: l.cases && typeof l.cases === "object" ? l.cases : {} };
+}
+
+// Own keys only: a case id such as "constructor" must not read Object.prototype.
+function linkedSetId(links: Links, caseId: string): string | undefined {
+  const id = Object.hasOwn(links.cases, caseId) ? links.cases[caseId] : undefined;
+  return typeof id === "string" ? id : undefined;
 }
 
 export function checkUrl(tool: string, url: string | undefined): void {
