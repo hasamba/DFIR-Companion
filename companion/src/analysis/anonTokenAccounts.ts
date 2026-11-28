@@ -5,6 +5,7 @@ import {
   PATH_DOMAINS,
   splitGluedSid,
 } from "./anonUsernames.js";
+import { gluedTailAt } from "./anonAtScan.js";
 
 // The custom pass mints a custom or saved value before the account pass runs, so on a later call
 // `CORP\bob` reached the account pass as `ANON_DOMAIN_1\bob` and `<user>@<internal domain>` as
@@ -51,6 +52,8 @@ export interface TokenAccountMint {
   whole: (category: "USER" | "EMAIL" | "REG", value: string) => string; // one token; tokens inside expand
   // A splice of text[at, end) before a glued digit (tokenEnds): the token gets its delimiter.
   ended: (result: string, value: string, at: number, end: number, text: string) => string;
+  // As `ended`, before a number that starts a PII shape: the later passes read it standalone (#3079).
+  gap: (result: string, value: string, at: number, end: number, text: string) => string;
 }
 type Ctx = TokenAccountRules &
   TokenAccountMint & { expand: (s: string) => string; single: (s: string) => boolean };
@@ -101,15 +104,21 @@ function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): st
   return out + text.slice(last);
 }
 
-// Digits glued after the TLD (`<user>@<domain>1`), as GLUED_EMAIL_RE reads the real text (#3050): a
-// saved qualifier minted first left `<user>@ANON_DOMAIN_1.local1`, which no reader took (#3069).
-const GLUED_TLD = /\.[A-Za-z]{2,}(\d{1,3})$/;
+// A number glued after the TLD (`<user>@<domain>1`), as GLUED_EMAIL_RE reads the real text (#3050): a
+// saved qualifier minted first left `<user>@ANON_DOMAIN_1.local1`, which no reader took (#3069). The
+// domain group swallows a longer or dashed number too, so the domain is cut at its last TLD (#3079).
+const GLUED_TLD = /^(.*\.[A-Za-z]{2,})\d/;
 function gluedUpn(c: Ctx, all: string, user: string, d: string, at: number, s: string): string {
-  const digits = GLUED_TLD.exec(d)?.[1];
-  if (!digits || /[_%+@]/.test(s[at + all.length] ?? "")) return all;
-  const head = all.slice(0, -digits.length);
-  const hit = upn(c, head, user, d.slice(0, -digits.length));
-  return hit === head ? all : c.ended(hit, head, at, at + head.length, s) + digits;
+  const cut = GLUED_TLD.exec(d)?.[1];
+  if (cut === undefined) return all;
+  const end = at + all.length - d.length + cut.length;
+  const how = gluedTailAt(s, end);
+  if (how === null) return all;
+  const head = all.slice(0, end - at);
+  const hit = upn(c, head, user, cut);
+  return hit === head
+    ? all
+    : (how === "gap" ? c.gap : c.ended)(hit, head, at, end, s) + all.slice(head.length);
 }
 
 // The longest prefix of `run` that ends where the fresh pattern may end (the run's end, or before a

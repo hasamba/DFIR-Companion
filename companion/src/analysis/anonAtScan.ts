@@ -18,8 +18,27 @@ import { UPN_ACCT } from "./anonUsernames.js";
 // (#3050). A TLD never holds a digit, so the digits are not part of the domain.
 export const EMAIL_RE =
   /\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(?:\.[A-Za-z]{2,}|\.xn--[A-Za-z0-9-]+)\b/g;
-export const GLUED_EMAIL_RE =
-  /\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+\.[A-Za-z]{2,}(?=\d{1,3}(?![A-Za-z0-9._%+@-])|(?<!ANON)_)/g;
+//
+// #3079: a longer number glued on is read too. A bare run of four or more digits keeps the strict
+// guard; a run that starts a PII shape (PII_TAIL) may end before a separator. A number that starts a
+// PII shape is spliced after the address token with a gap, not an alias, so the card, phone and
+// national-ID passes read it as they read it standalone: an alias would hide it from them.
+const PII_TAIL_SOURCE = String.raw`(?:\d{3}[-. ]\d{3}[-. ]\d{4}|0(?:5\d|[2-46-9])-?\d{7}|\d{4}(?:[ -]\d{4}){3}(?:[ -]\d{3})?|\d{4}[ -]\d{6}[ -]\d{5}|\d{13,19}|\d{9})(?![A-Za-z0-9_%+@]|[.-]\d)`;
+const GLUED_TAIL = new RegExp(
+  String.raw`(${PII_TAIL_SOURCE})|\d{1,3}(?![A-Za-z0-9._%+@-])|\d{4,}(?![A-Za-z0-9._%+@-])`,
+  "y",
+);
+/** How a number glued after a TLD at text[at] is spliced after the address token: "gap" when it starts
+ * a PII shape, "alias" for another number, null when GLUED_EMAIL_RE would not read it (#3079). */
+export function gluedTailAt(text: string, at: number): "gap" | "alias" | null {
+  GLUED_TAIL.lastIndex = at;
+  const m = GLUED_TAIL.exec(text);
+  return m ? (m[1] ? "gap" : "alias") : null;
+}
+export const GLUED_EMAIL_RE = new RegExp(
+  String.raw`\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+\.[A-Za-z]{2,}(?=\d{1,3}(?![A-Za-z0-9._%+@-])|${PII_TAIL_SOURCE}|\d{4,}(?![A-Za-z0-9._%+@-])|(?<!ANON)_)`,
+  "g",
+);
 
 const LOCAL = /[A-Za-z0-9._%+-]/;
 const WORD = /[A-Za-z0-9_]/;
@@ -72,6 +91,8 @@ export const UPN_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2);
 const EMAIL_SCAN = atAnchored(EMAIL_RE, 1);
 const GLUED_SCAN = atAnchored(GLUED_EMAIL_RE, 1);
 type Ended = (result: string, value: string, at: number, end: number, text: string) => string;
+/** The call's token ends: `gap` splices a token before a number that starts a PII shape (#3079). */
+export type GluedEnds = Readonly<{ ended: Ended; gap: Ended }>;
 
 /**
  * The e-mail pass: `mint(address, glued)` gives each address its replacement. A glued address is
@@ -81,15 +102,17 @@ type Ended = (result: string, value: string, at: number, end: number, text: stri
 export function replaceEmails(
   text: string,
   mint: (m: string, glued: boolean) => string,
-  ended: Ended,
+  ends: GluedEnds,
 ): string {
   const out = text.replace(EMAIL_SCAN, (m) => mint(m, false));
-  return replaceGluedAddresses(out, (m) => mint(m, true), ended);
+  return replaceGluedAddresses(out, (m) => mint(m, true), ends);
 }
 
 /** Each address with a number or `_` glued after its TLD (GLUED_EMAIL_RE), replaced with `mint(address)`. */
-export function replaceGluedAddresses(text: string, mint: (m: string) => string, ended: Ended): string {
-  return text.replace(GLUED_SCAN, (m, at, w) =>
-    /^\d/.test(m) ? m : ended(mint(m), m, at, at + m.length, w),
-  );
+export function replaceGluedAddresses(text: string, mint: (m: string) => string, ends: GluedEnds): string {
+  return text.replace(GLUED_SCAN, (m, at, w) => {
+    if (/^\d/.test(m)) return m;
+    const end = at + m.length;
+    return (gluedTailAt(w, end) === "gap" ? ends.gap : ends.ended)(mint(m), m, at, end, w);
+  });
 }

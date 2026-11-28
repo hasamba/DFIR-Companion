@@ -16,7 +16,8 @@ import { SECRET_PLACEHOLDER } from "./anonSecrets.js";
 import { redactSecretsWithCustom } from "./anonSecretCustom.js";
 import { createOneWayCheck, growGluedRemnants } from "./anonGluedSecret.js";
 import { learnRedactedEntities } from "./anonSecretEntities.js"; // a user inside a redacted value (#3039)
-import { NATID_RE, E164, PHONE_IL, PHONE_NANP, BEFORE_PHONE, replaceCards } from "./anonPiiPatterns.js";
+import { NATID_RE, PHONE_IL, PHONE_NANP, replaceCards } from "./anonPiiPatterns.js";
+import { replacePhones } from "./anonPhonePass.js";
 import { replaceEncodedCommands } from "./anonEncodedCmd.js";
 import { replaceGluedIpv4Runs } from "./anonGluedPairs.js"; // + the card reading master had (#3068)
 import { replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
@@ -417,13 +418,13 @@ export function createAnonymizer(
       assign(knownHosts.has(real.toLowerCase()) ? "HOST" : "DOMAIN", raw);
     const user = (real: string, raw: string) =>
       raw === real ? userToken(real) : (learn(real), guard("USER", raw));
-    const mint = { qualifier: qualify, user, whole: guard, ended: ends.ended };
+    const mint = { qualifier: qualify, user, whole: guard, ended: ends.ended, gap: ends.gap };
     let out = tokenQualifiedAccounts(t, { ...rules, email: policy.categories.EMAIL }, mint);
     out = replaceDoubledAccounts(replaceNetbiosAccounts(out, netbiosToken), netbiosToken, rules.fileUser);
     // Only UPNs on an internal domain are AD accounts → USER; others stay for the e-mail pass (#3060).
     const upn = (m: string) => (isInternalDomain(m.split("@")[1] ?? "") ? accountToken(m) : m);
     out = out.replace(UPN_SCAN, upn);
-    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends.ended);
+    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends);
   }
   // Every learned username as a whole word, after HOST and DOMAIN have claimed their spans (so
   // "jdoe-laptop" is a host first). Guarded words (admin, test, root, …) are never learned.
@@ -568,10 +569,7 @@ export function createAnonymizer(
   // E.164 runs first: it is the most specific, and an international number has no leading zero
   // for the Israeli pattern to latch onto.
   function anonPhones(t: string, glued = true): string {
-    const mint = (m: string) => assign("PHONE", m);
-    if (!glued) return t.replace(E164.plain, mint).replace(PHONE_IL, mint).replace(PHONE_NANP, mint);
-    const out = t.replace(E164.glued, mint).replace(BEFORE_PHONE.il, mint).replace(BEFORE_PHONE.nanp, mint);
-    return out.replace(E164.glued, mint); // again: a number glued after a phone token (review)
+    return replacePhones(t, (m) => assign("PHONE", m), glued, learned); // + after a learned name (#3079)
   }
 
   // KNOWN LIMITATION: roughly one in ten arbitrary nine-digit numbers passes the check digit, and
@@ -656,7 +654,7 @@ export function createAnonymizer(
     // UNC server names before accounts, or \\DC-QA-01\C$ reads as an account (#2073).
     if (policy.categories.HOST) t = replaceUncServers(t, (s) => assign("HOST", s));
     if (policy.categories.USER) t = anonAccounts(t);
-    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends.ended);
+    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends);
     if (policy.categories.PATH) t = anonUserPaths(t);
     if (policy.categories.REG) t = anonSids(t);
     t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept);
