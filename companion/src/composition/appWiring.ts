@@ -69,7 +69,7 @@ import { redactAiStatusEvent } from "./aiStatusRedact.js";
 import { createAiStatusHandler } from "./aiStatusHandler.js";
 import { caseJobRest } from "./aiStatusIdleGate.js";
 import { getServerLogger, warnLine } from "../logging/serverLogger.js";
-import { dirname, join } from "node:path";
+import { fleetInventoryDir } from "../analysis/velociraptorClientStore.js";
 import { suzakuRuleStore } from "./sigmaRules.js";
 
 export interface AppWiringDeps {
@@ -93,7 +93,7 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     caseIds: listCaseIdsSync(rt.store.casesRoot),
     storeDir: serverSetStoreDir(rt.store.casesRoot),
     log: warnLine, // both lines it can write are warnings: an unreadable store, a store gone empty
-    inventoryDir: join(dirname(rt.store.casesRoot), "velociraptor"),
+    inventoryDir: fleetInventoryDir(rt.store.casesRoot),
     markerPath: serverSetMigrationMarker(rt.store.casesRoot),
   });
   const {

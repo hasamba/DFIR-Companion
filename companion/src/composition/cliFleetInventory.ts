@@ -24,7 +24,8 @@ import { serverSetStoreDir } from "../integrations/serverSets/storePath.js";
 export type CliFleetRead =
   | { kind: "linked"; clients: number; truncated: boolean }
   | { kind: "unlinked" }
-  | { kind: "unavailable"; reason: string };
+  | { kind: "unavailable"; reason: string }
+  | { kind: "failed"; reason: string };
 
 export interface CliFleet {
   fleet: CaseFleetInventory;
@@ -58,7 +59,9 @@ export function cliCaseFleetInventory(casesRoot: string): CliFleet {
           last ??= { kind: "linked", clients: inv.clients.length, truncated: inv.truncated === true };
           return inv;
         } catch (err) {
-          last = { kind: "unavailable", reason: (err as Error).message };
+          // Thrown past the server's fail-open (e.g. a malformed set id in the link): the gate, and so
+          // synthesis, stops here — exactly as it does in the dashboard.
+          last = { kind: "failed", reason: (err as Error).message };
           throw err;
         }
       },
@@ -78,9 +81,15 @@ export function describeCliFleetRead(read: CliFleetRead): string {
         `Host names: the case's server-set link could not be read (${read.reason}); ` +
         `continued without the Velociraptor client list, as the dashboard does.`
       );
+    case "failed":
+      return `Host names: the case's Velociraptor client list could not be loaded (${read.reason}), so synthesis stopped.`;
     case "linked":
       if (read.clients === 0) {
-        return `Host names: the case's Velociraptor server set has no saved client list yet, so ${noList}.`;
+        // The store reads a missing and an unreadable file alike, so name both.
+        return (
+          `Host names: no Velociraptor client list could be read for the case's server set ` +
+          `(never refreshed, empty, or the file could not be read), so ${noList}.`
+        );
       }
       return (
         `Host names: matched with the case's Velociraptor client list (${read.clients} client(s)` +

@@ -155,6 +155,25 @@ describe("reanalyze CLI host resolution reads the case's fleet inventory (#3126)
     );
   });
 
+  it("reports a stopped synthesis, not a fail-open, when the linked set id is malformed", async () => {
+    await writeLinks({ c1: "../escape" });
+    const { pipeline, fleet } = cliPipeline();
+    const err = await pipeline.synthesize("c1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(analyze).not.toHaveBeenCalled();
+    const read = fleet.lastRead();
+    expect(read?.kind).toBe("failed");
+    expect(describeCliFleetRead(read!)).toMatch(/synthesis stopped/);
+  });
+
+  it("does not claim the list was never saved when the inventory file cannot be read", async () => {
+    await writeLinks({ c1: SET_A });
+    await mkdir(inventoryFile(SET_A), { recursive: true }); // a directory: the read fails
+    const { fleet } = cliPipeline();
+    await fleet.fleet.load("c1");
+    expect(describeCliFleetRead(fleet.lastRead()!)).toMatch(/could not be read/);
+  });
+
   it("ignores inherited keys in the link file", async () => {
     await writeLinks({});
     const { fleet } = cliPipeline();
@@ -173,7 +192,7 @@ describe("describeCliFleetRead", () => {
 
   it("says when the linked set has no saved list, or the case has no set", () => {
     expect(describeCliFleetRead({ kind: "linked", clients: 0, truncated: false })).toMatch(
-      /no saved client list/,
+      /no Velociraptor client list could be read/,
     );
     expect(describeCliFleetRead({ kind: "unlinked" })).toMatch(/not linked to a Velociraptor server set/);
   });
