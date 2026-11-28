@@ -168,21 +168,48 @@ export function replaceCards(text: string, mint: (m: string) => string): string 
 /** The card readings #3058 had (CARD_RE, then the glued 4-4-4-4 shape), with `mint`. */
 export function readCardsAsBefore(text: string, mint: (m: string) => string): string {
   const out = replaceEach(text, CARD_RE, (m) => readCardAt(m, mint));
-  return out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
+  const glued = out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
+  return replaceEach(glued, WORD_GLUED_CARD_RE, (m) => (wordGlued(m) ? readCardAt(m, mint) : null));
 }
+
+// A grouped card glued to a word or an underscore on either side (`svc<card>`, `<card>_svc`, #3108):
+// CARD_RE's \b failed there, so the whole card went out in clear. Only the grouped shapes, read by
+// readCardAt (the column rule and the 19-to-16 fallback hold). A word after a dash continues an
+// identifier (a GUID's last part), and a token's own number is never read.
+const WORD_GLUED_CARD_RE =
+  /(?<!\d|ANON_[A-Z]+_)(?:\d{4}(?:[ -]\d{4}){3}[ -]\d{3}|\d{4}(?:[ -]\d{4}){3}|\d{4}[ -]\d{6}[ -]\d{5})(?!\d|-\w)/g;
+const WORD_CHAR = /[A-Za-z_]/;
+const wordGlued = (m: RegExpExecArray) =>
+  WORD_CHAR.test(m.input[m.index - 1] ?? "") ||
+  (m.input[m.index - 1] !== "-" && WORD_CHAR.test(m.input[m.index + m[0].length] ?? ""));
 
 // A rejected CARD_RE window is tried again one character later (#3092): `String.replace` resumed after
 // it, so a window that started at a number group in front (`555 0123 <card>`) hid the real card. A
 // failed 4-4-4-4-3 grouping is read again as 4-4-4-4 at the same place. A window stays rejected inside
-// a column of 4-digit groups (event IDs, ports, years): a group of four on each side of a 4-4-4-4 window.
+// a column of 4-digit groups (event IDs, ports, years): six or more groups in a row, whichever window of
+// it is read (#3108, the owner's decision). Accepted cost: a card with two bare groups on one side
+// (`<card> 2024 1999`) stays in clear. Four- and five-group rows keep the card reading. A card window
+// with a second card window right before or after it is never a column: two cards side by side (the
+// owner's call on #3108) are both masked.
 const C19_GROUPED = /^\d{4}(?:[ -]\d{4}){3}[ -]\d{3}$/;
 const C16_GROUPED = /^\d{4}(?:[ -]\d{4}){3}$/;
+const GROUPS_BEFORE = [/(?<!\d)\d{4}[ -]$/, /(?<!\d)(?:\d{4}[ -]){2}$/];
+const GROUPS_AFTER = [/^[ -]\d{4}(?!\d)/, /^(?:[ -]\d{4}){2}(?!\d)/];
+const CARD_BEFORE = /(?<!\d)(\d{4}(?:[ -]\d{4}){3})[ -]$/;
+const CARD_AFTER = /^[ -](\d{4}(?:[ -]\d{4}){3})(?!\d)/;
+const isCardWindow = (hit: RegExpExecArray | null) => hit !== null && isCardNumber(hit[1]);
 function readCardAt(m: RegExpExecArray, mint: (m: string) => string): string | null {
   const end = m.index + m[0].length;
+  const before = (n: 1 | 2) =>
+    GROUPS_BEFORE[n - 1].test(m.input.slice(Math.max(0, m.index - 5 * n - 1), m.index));
+  const after = (to: number, n: 1 | 2) => GROUPS_AFTER[n - 1].test(m.input.slice(to, to + 5 * n + 1));
+  const besideCard = (to: number) =>
+    isCardWindow(CARD_BEFORE.exec(m.input.slice(Math.max(0, m.index - 21), m.index))) ||
+    isCardWindow(CARD_AFTER.exec(m.input.slice(to, to + 21)));
   const inColumn = (to: number) =>
     C16_GROUPED.test(m.input.slice(m.index, to)) &&
-    /(?<!\d)\d{4}[ -]$/.test(m.input.slice(Math.max(0, m.index - 6), m.index)) &&
-    /^[ -]\d{4}(?!\d)/.test(m.input.slice(to, to + 6));
+    ((before(1) && after(to, 1)) || before(2) || after(to, 2)) &&
+    !besideCard(to);
   if (isCardNumber(m[0])) return inColumn(end) ? null : mint(m[0]);
   const c16 = m[0].slice(0, 19);
   if (!C19_GROUPED.test(m[0]) || !isCardNumber(c16) || inColumn(m.index + 19)) return null;
