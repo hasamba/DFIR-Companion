@@ -109,12 +109,9 @@ describe("resolveRoleSetting — per-provider keys and base URLs", () => {
     expect(
       resolveRoleSetting({ DFIR_AI_PROVIDER: "openai", DFIR_AI_KEY: "legacy" }, "openai", "KEY", ""),
     ).toBe("legacy");
-    expect(resolveRoleSetting({ DFIR_AI_BASE_URL: "http://old" }, "gemini", "BASE_URL", undefined)).toBe(
-      "http://old",
-    );
-    expect(resolveRoleSetting({ DFIR_AI_BASE_URL: "http://old" }, "gemini", "BASE_URL", " ")).toBe(
-      "http://old",
-    );
+    const local = { DFIR_AI_BASE_URL: "http://127.0.0.1:4000" };
+    expect(resolveRoleSetting(local, "gemini", "BASE_URL", undefined)).toBe("http://127.0.0.1:4000");
+    expect(resolveRoleSetting(local, "gemini", "BASE_URL", " ")).toBe("http://127.0.0.1:4000");
   });
 
   it("never borrows the vision key for another provider or an unnamed vision provider", () => {

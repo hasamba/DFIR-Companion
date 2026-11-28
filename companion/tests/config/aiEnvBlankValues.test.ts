@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_ROLE_SOURCES,
+  cliSynthesisEnv,
   resolveAiRoleSetting,
   roleOwnSetting,
   visionEnv,
@@ -165,5 +166,86 @@ describe("a blank role key or base URL is unset all the way down (#3123)", () =>
     };
     expect(resolveAiRoleSetting(env, "watson", "KEY")).toBe("g-key");
     expect(resolveAiRoleSetting(env, "synthesis-fallback", "KEY")).toBe("g-key");
+  });
+});
+
+describe("a borrowed vision value stays with its provider and its network (#3123 review)", () => {
+  const loop = "http://127.0.0.1:11434/v1";
+
+  it("never borrows a hosted vision base URL for a role on another provider", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "openrouter",
+      DFIR_VISION_BASE_URL: "https://openrouter.ai/api/v1",
+      DFIR_AI_SYNTH_PROVIDER: "litellm",
+      DFIR_AI_KEY_LITELLM: "lite-key",
+      DFIR_AI_SYNTH_BASE_URL: "",
+    };
+    expect(resolveAiRoleSetting(env, "synthesis", "BASE_URL")).toBeUndefined();
+    expect(resolveAiRoleSetting(env, "synthesis", "KEY")).toBe("lite-key");
+  });
+
+  it("borrows a private-network vision base URL for a role on another provider", () => {
+    const env = { DFIR_VISION_PROVIDER: "openai", DFIR_VISION_BASE_URL: "http://10.1.2.3:8080/v1" };
+    expect(resolveAiRoleSetting({ ...env, DFIR_AI_SYNTH_PROVIDER: "ollama" }, "synthesis", "BASE_URL")).toBe(
+      "http://10.1.2.3:8080/v1",
+    );
+  });
+
+  it("never lends one provider's saved base URL to a role on another provider", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_AI_BASE_URL_OLLAMA: loop,
+      DFIR_AI_SYNTH_PROVIDER: "openai",
+    };
+    expect(
+      resolveAiRoleSetting({ ...env, DFIR_AI_SYNTH_BASE_URL: "" }, "synthesis", "BASE_URL"),
+    ).toBeUndefined();
+    expect(resolveAiRoleSetting(env, "vision", "BASE_URL")).toBe(loop);
+  });
+
+  it("ignores a stale legacy value that belongs to another provider", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_VISION_BASE_URL: "",
+      DFIR_VISION_KEY: "",
+      DFIR_AI_PROVIDER: "openrouter",
+      DFIR_AI_BASE_URL: "https://openrouter.ai/api/v1",
+      DFIR_AI_KEY: "or-key",
+      DFIR_AI_BASE_URL_OLLAMA: loop,
+      DFIR_AI_KEY_OLLAMA: "ollama-key",
+    };
+    expect(resolveAiRoleSetting(env, "vision", "BASE_URL")).toBe(loop);
+    expect(resolveAiRoleSetting(env, "vision", "KEY")).toBe("ollama-key");
+    const { DFIR_AI_BASE_URL_OLLAMA: _u, DFIR_AI_KEY_OLLAMA: _k, ...noSlots } = env;
+    expect(resolveAiRoleSetting(noSlots, "vision", "BASE_URL")).toBeUndefined();
+    expect(resolveAiRoleSetting(noSlots, "vision", "KEY")).toBeUndefined();
+  });
+
+  it("uses a legacy value that belongs to the vision provider", () => {
+    const env = { DFIR_VISION_PROVIDER: "Ollama", DFIR_AI_PROVIDER: "ollama", DFIR_AI_BASE_URL: loop };
+    expect(resolveAiRoleSetting({ ...env, DFIR_VISION_BASE_URL: "" }, "vision", "BASE_URL")).toBe(loop);
+  });
+});
+
+describe("cliSynthesisEnv (#3123)", () => {
+  it("lets a given flag stand in for the synthesis role's own value and keeps the rest", () => {
+    const env = {
+      DFIR_AI_SYNTH_KEY: "saved",
+      DFIR_AI_SYNTH_BASE_URL: "",
+      DFIR_VISION_BASE_URL: "http://localhost:1/v1",
+    };
+    const out = cliSynthesisEnv(env, { key: "flag-key", provider: undefined });
+    expect(out).toEqual({ ...env, DFIR_AI_SYNTH_KEY: "flag-key" });
+    expect(env.DFIR_AI_SYNTH_KEY).toBe("saved");
+    expect(resolveAiRoleSetting(out, "synthesis", "BASE_URL")).toBe("http://localhost:1/v1");
+  });
+
+  it("maps every flag onto its synthesis name", () => {
+    expect(cliSynthesisEnv({}, { provider: "ollama", model: "m", key: "k", baseUrl: "u" })).toEqual({
+      DFIR_AI_SYNTH_PROVIDER: "ollama",
+      DFIR_AI_SYNTH_MODEL: "m",
+      DFIR_AI_SYNTH_KEY: "k",
+      DFIR_AI_SYNTH_BASE_URL: "u",
+    });
   });
 });

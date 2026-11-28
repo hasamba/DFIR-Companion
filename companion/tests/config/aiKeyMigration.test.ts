@@ -167,9 +167,9 @@ describe("planAiKeyMigration", () => {
     expectNoModelChanged(env);
   });
 
-  it("refuses the move when a model on another provider borrows the vision base URL", () => {
-    // Synthesis runs on openai with no base URL of its own, so it sends the vision base URL. Clearing
-    // the vision base URL would send it to its provider's default instead.
+  it("refuses the move when a model on another provider borrows the local vision base URL", () => {
+    // Synthesis runs on openai with no base URL of its own, so it sends the local vision base URL.
+    // A provider slot is never lent to another provider, so moving it would change synthesis.
     const env = {
       DFIR_VISION_PROVIDER: "openrouter",
       DFIR_VISION_BASE_URL: "http://127.0.0.1:4000",
@@ -205,20 +205,16 @@ describe("planAiKeyMigration", () => {
     expectNoModelChanged(env);
   });
 
-  it("moves a legacy vision key that sits behind a blank new name (#3123)", () => {
+  it("leaves a legacy vision key behind a blank new name where it is (#3123)", () => {
+    // The vision role now sends that legacy key, but Jev reads it by name: moving it would empty Jev.
     const env = {
-      DFIR_VISION_PROVIDER: "openrouter",
+      DFIR_VISION_PROVIDER: "openai",
       DFIR_VISION_KEY: "",
-      DFIR_AI_KEY: "legacy-or-key",
+      DFIR_AI_KEY: "legacy-key",
       DFIR_AI_VELO_PROVIDER: "claude-code",
     };
-    expect(effectiveRoleSetting(env, "vision", "KEY")).toBe("legacy-or-key");
-    expect(planAiKeyMigration(env).updates).toEqual({
-      DFIR_AI_KEY_OPENROUTER: "legacy-or-key",
-      DFIR_VISION_KEY: "",
-      DFIR_AI_KEY: "",
-    });
-    expectNoModelChanged(env);
+    expect(effectiveRoleSetting(env, "vision", "KEY")).toBe("legacy-key");
+    expect(planAiKeyMigration(env).updates).toEqual({});
   });
 
   it("moves base URLs the same way, into the BASE_URL slot", () => {
