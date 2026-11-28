@@ -353,8 +353,10 @@ export interface DiagnosticsReport {
 /** #3115: whether case data can leave this machine, and through which roles. Null when no role is set up. */
 function caseDataLine(ai: Pick<AiDiagnostics, "local" | "externalRoles">): string | null {
   if (ai.local) return "  case data: stays on this machine";
-  if (!ai.externalRoles.length) return null;
-  return `  case data: can leave this machine — ${ai.externalRoles.join(", ")}`;
+  // A report assembled without the role list (an older or partial report) gets no case-data line.
+  const external: readonly string[] = Array.isArray(ai.externalRoles) ? ai.externalRoles : [];
+  if (!external.length) return null;
+  return `  case data: can leave this machine — ${external.join(", ")}`;
 }
 
 export function buildDiagnosticsText(r: DiagnosticsReport): string {
