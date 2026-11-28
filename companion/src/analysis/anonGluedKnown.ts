@@ -14,16 +14,20 @@ import { EMAIL_RE, GLUED_EMAIL_RE, GLUED_TAIL_SOURCE } from "./anonAtScan.js";
 const GLUED_CATEGORIES: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"]);
 const LETTERS_TLD = /\.[A-Za-z]{2,}$/;
 const DIGIT = /[0-9]/;
+// #3116: a known domain or host may also end before a glued ISO date (optional time), a glued dotted quad
+// (further dotted numbers come along, as #3078) or "_" (never part of a TLD, as GLUED_EMAIL_RE). A date or
+// quad that goes on into a label (`.x`, `-a`) keeps the strict guard, as `<domain>5.other.example` does.
+const EXTRA_TAIL = String.raw`\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?(?![A-Za-z0-9%+@]|[.-][A-Za-z0-9])|\d{1,3}(?:\.\d{1,3}){3}(?:\.\d+)*(?![A-Za-z0-9_%+@]|[.-][A-Za-z0-9])|_`;
 
 /** The matcher of a known or saved value: exactValueRegExp, or for a domain or host with a letters-only
- * TLD the same match that may also end before a glued number (#3093). */
+ * TLD the same match that may also end before a glued number (#3093), date, dotted quad or `_` (#3116). */
 export function knownValueRegExp(
   value: string,
   category: AnonTokenCategory,
 ): ReturnType<typeof exactValueRegExp> {
   if (!GLUED_CATEGORIES.has(category) || !LETTERS_TLD.test(value) || value.length > MAX_LITERAL)
     return exactValueRegExp(value);
-  const tail = `(?:(?![${UNICODE_WORD}])|(?=${GLUED_TAIL_SOURCE}))`;
+  const tail = `(?:(?![${UNICODE_WORD}])|(?=${GLUED_TAIL_SOURCE}|${EXTRA_TAIL}))`;
   return new RegExp(`(?<![${UNICODE_WORD}])${escapeRegExp(value)}${tail}`, "giu");
 }
 
