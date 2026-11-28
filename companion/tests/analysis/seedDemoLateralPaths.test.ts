@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { seedDemoCase } from "../../src/analysis/seedDemoCase.js";
 import { buildEvidenceGraph, buildLateralPaths } from "../../src/analysis/evidenceGraph.js";
 import { buildSharedHostLinks } from "../../src/analysis/sharedHostLinks.js";
+import { readHuntField } from "../../src/analysis/huntQueryFields.js";
+import { upgradeForensicEvent } from "../../src/analysis/canonicalEvent.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // #3024 gave the demo the evidence its PsExec story needs; #3085 changed what that evidence may
@@ -133,5 +135,15 @@ describe("seeded demo case — lateral movement paths (#3024, #3085)", () => {
       expect(s).toContain("WKSTN-JSMITH");
       expect(s).not.toMatch(/4648[^.;]*(?:on|recorded on) (?:DC01|FS01|WEB01)\b/);
     }
+  });
+
+  it("keeps DC01's inbound SMB event (e012) in a network hunt on port 445 (#3098)", () => {
+    const hits = state.forensicTimeline
+      .map(upgradeForensicEvent)
+      .filter(
+        (e) =>
+          readHuntField(e, "event.category") === "network" && readHuntField(e, "destination.port") === 445,
+      );
+    expect(hits.map((e) => e.id)).toContain("e012");
   });
 });

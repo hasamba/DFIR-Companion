@@ -818,7 +818,7 @@ export async function seedDemoCase(
       sourceScreenshots: [],
       asset: "DC01",
       sources: ["Velociraptor", "Chainsaw"],
-      processName: "System", // inbound SMB (445) is served by the kernel; PsExec.exe ran on the source
+      // Inbound SMB (445) as DC01 saw it: no client process here (PsExec.exe ran on the source), so it hunts as network.
       srcIp: "10.10.10.45",
       dstIp: "10.10.20.15",
       port: 445,
