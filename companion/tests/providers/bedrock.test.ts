@@ -200,6 +200,22 @@ describe("Bedrock errors through the real SDK", () => {
     expect(err.message).toMatch(/DFIR_AI_MAX_TOKENS/);
   });
 
+  it("never follows a redirect: a 307 is an error and nothing goes to its target (relates to #3158)", async () => {
+    const env = bedrockWith(
+      [
+        {
+          status: 307,
+          headers: { location: "https://elsewhere.example.com/model/x/converse" },
+          json: { message: "moved" },
+        },
+      ],
+      { apiKey: "dummy-bedrock-key", credentials: undefined },
+    );
+    await expect(env.provider.analyze(base)).rejects.toBeInstanceOf(ProviderError);
+    expect(env.requests).toHaveLength(1);
+    expect(env.requests[0].request.hostname).toBe("bedrock-runtime.us-east-1.amazonaws.com");
+  });
+
   it("never puts the API key in an error message", async () => {
     const env = bedrockWith([awsError(403, "AccessDeniedException", "denied")], {
       apiKey: "dummy-bedrock-key",
