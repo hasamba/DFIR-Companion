@@ -17,6 +17,7 @@ import type { SynthesisContext } from "./synthesis.js";
 import { authoredStrings, withGateProbe, withoutVisible } from "./presidioAuthoredText.js";
 import { anonRevision } from "../anonRevision.js";
 import { toReadableAiError } from "./aiReplyUnreadable.js";
+import type { PromptEntities } from "./maskRequest.js";
 
 // The synthesis model call and its answer parsing, moved out of synthesis.ts (#1734) when the
 // safety-stop fallback pushed that file past its size budget. synthesis.ts is the only caller.
@@ -75,6 +76,8 @@ export async function callSynthesisModel(
     signal?: AbortSignal;
     provider?: AIProvider;
     shownEventIds?: ReadonlySet<string>;
+    /** #3140: host names the prompt renders that the case state does not know; masked for this call. */
+    promptEntities?: PromptEntities;
   } & SynthThinkingInput,
 ): Promise<SynthesisCall> {
   const { tokens: thinkingTokens, source: thinkingSource } = resolveSynthThinking(
@@ -110,6 +113,7 @@ export async function callSynthesisModel(
           ...(thinkingTokens > 0 ? { thinkingTokens } : {}),
           rejectTruncated: true, // a cut-off synthesis is never merged; say why instead
           ...(opts.signal ? { signal: opts.signal } : {}),
+          ...(opts.promptEntities ? { promptEntities: opts.promptEntities } : {}),
         },
         "synthesis",
       ),

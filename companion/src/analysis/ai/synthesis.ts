@@ -33,6 +33,7 @@ import { filterFalsePositiveEvents, type FalsePositiveMarker } from "../falsePos
 import { diffFindings, type FindingsDiff } from "../findingsDiff.js";
 import { resolveHost, type HostAliasIndex } from "../hostAlias.js";
 import { loadDuplicateCheckHostNames, loadHostAliasIndex } from "../hostScopeLoad.js";
+import { aliasPromptEntities } from "./aliasPromptEntities.js";
 import { HostMergeDecisionRequired, pendingNearDuplicates } from "../hostDuplicateGate.js";
 import { autoGenerateHypotheses } from "./synthesisHypotheses.js";
 import type { PlaybookTask } from "../playbook.js";
@@ -649,6 +650,7 @@ async function synthesizeInScope(
   const call = await callSynthesisModel(ctx, caseId, state, synthProvider, prompt.userPrompt, {
     ...opts,
     shownEventIds: prompt.shownIds,
+    promptEntities: aliasPromptEntities(prompt.userPrompt, aliasIndex), // #3140: rendered FQDNs masked whole
   });
   const { delta } = call;
 

@@ -22,7 +22,10 @@ import { renderBuildTimeTag } from "./buildTimeWindow.js";
 import { renderCommandLineTag } from "./commandLineTag.js";
 import { canonicalFile, canonicalNetwork } from "./canonicalEvent.js";
 
-const MAX_TAG_VALUE = 48; // keep one field from bloating a line; hostnames/paths can be long
+const MAX_TAG_VALUE = 48; // keep one field from bloating a line; paths can be long
+// #3140: a host name is never cut. A clipped FQDN (`host-a.corp.example.co…`) matches no known name, so
+// masking would miss it and send part of the internal domain. 253 is the DNS name limit.
+const MAX_HOST_TAG_VALUE = 253;
 
 /** The file name at the end of a Windows or POSIX path. */
 function baseName(p: string): string {
@@ -30,11 +33,11 @@ function baseName(p: string): string {
   return cut >= 0 ? p.slice(cut + 1) : p;
 }
 
-function clip(v: string): string {
+function clip(v: string, max = MAX_TAG_VALUE): string {
   const s = String(v ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return s.length > MAX_TAG_VALUE ? s.slice(0, MAX_TAG_VALUE) + "…" : s;
+  return s.length > max ? s.slice(0, max) + "…" : s;
 }
 
 // Compact structured tags appended after an event's prose, e.g.
@@ -46,7 +49,8 @@ export function renderStructuredTags(e: ForensicEvent, aliasIndex?: HostAliasInd
   // Resolve at RENDER time only — the stored event keeps its original spelling. Without this the
   // model reads both spellings in the raw event stream and narrates two machines regardless of
   // what the derived context blocks say.
-  if (e.asset) tags.push(`<host:${clip(aliasIndex ? resolveHost(aliasIndex, e.asset) : e.asset)}>`);
+  if (e.asset)
+    tags.push(`<host:${clip(aliasIndex ? resolveHost(aliasIndex, e.asset) : e.asset, MAX_HOST_TAG_VALUE)}>`);
 
   // The flat fields lead; each missing one is filled from the canonical envelope, independently
   // (#1530). A Sysmon EID 3 row sets NEITHER — the mapper records a process name only for
