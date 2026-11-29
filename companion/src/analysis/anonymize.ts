@@ -312,7 +312,7 @@ export function createAnonymizer(
     (known.suppressed ?? []).map((s) => s.toLowerCase()).filter((s) => !hidden.has(s)),
   );
 
-  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps, policy.categories.CARD);
+  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps, policy.categories);
   let forceCustom = false; // true while a custom match mints: the explicit "hide this" beats a veto
   const ends = tokenEnds(TOKEN_RE.source, ALL_TOKEN_CATEGORIES); // a token a digit may follow gets a delimiter (#2992)
   const spelling = createInputSpelling(TOKEN_RE.source); // a composite keeps the input's spelling (#3058)

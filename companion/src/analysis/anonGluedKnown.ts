@@ -55,6 +55,27 @@ export function savedAddressEnd(
   return out;
 }
 
+const DOMAIN_CH = /[A-Za-z0-9.-]/;
+const INTO_LABEL = new RegExp(`(?:${GLUED_TAIL_SOURCE})[.-][A-Za-z0-9]`, "y");
+
+/** #3127: a saved domain or host at text[start, end) that ends before a glued number going on into a label
+ * (`<value>555-010-0123.<label>`), inside an address's domain (an "@" before it, past domain characters
+ * only): the e-mail pass reads that longer domain whole, so with EMAIL on the value yields to it. The walk
+ * never reaches back past `floor` (the previous match): there it answers `carry`. Linear. */
+export function yieldsToAddress(
+  text: string,
+  start: number,
+  end: number,
+  floor: number,
+  carry: boolean,
+): boolean {
+  INTO_LABEL.lastIndex = end;
+  if (!INTO_LABEL.test(text)) return false;
+  let r = start;
+  while (r > floor && DOMAIN_CH.test(text[r - 1])) r--;
+  return r > floor ? text[r - 1] === "@" : carry;
+}
+
 /** A splice of text[at, end) as `result` (a token), before a glued digit (#3079 TokenEnds.gap). */
 export type GluedSplice = (result: string, value: string, at: number, end: number, text: string) => string;
 

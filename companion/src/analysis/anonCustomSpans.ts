@@ -10,7 +10,13 @@ import {
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
 import { cutsCard } from "./anonCardEdges.js";
-import { knownValueRegExp, savedAddressEnd, spliceBeforeDigit, type GluedSplice } from "./anonGluedKnown.js";
+import {
+  knownValueRegExp,
+  savedAddressEnd,
+  spliceBeforeDigit,
+  yieldsToAddress,
+  type GluedSplice,
+} from "./anonGluedKnown.js";
 
 // One pass over the original text for every custom entity — exact values, wildcard patterns and
 // IPv4 ranges (#2946). Matching each kind in turn over already-tokenized text could tokenize a
@@ -33,6 +39,8 @@ export interface CompiledCustom {
   ranges: Array<{ block: BlockList; category: AnonTokenCategory }>;
   /** The CARD category on: a saved reading that cuts a grouped card is skipped there (#3092). */
   cards?: boolean;
+  /** The EMAIL category on: a saved domain inside a longer address domain yields to the e-mail pass (#3127). */
+  email?: boolean;
   /** The values that may claim a glued pair (#3081, #3105): see `PAIR_READINGS`. */
   own?: CompiledCustom;
   /** Exact IPv4 values and their categories: a value equal to a pair's part (#3105). */
@@ -53,13 +61,14 @@ export interface CustomSpan {
  * Compile the custom list once per anonymizer. An EXTIP entry is skipped when public IPs stay
  * visible (the redacted export): policy says adversary infrastructure stays readable there. A
  * stored pattern that fails validation (a hand-edited file) masks its literal spelling, which is
- * what it did before patterns existed; the dashboard flags it. `cards`: the CARD category is on.
+ * what it did before patterns existed; the dashboard flags it. `on`: the policy's categories.
  */
 export function compileCustomEntities(
   entities: readonly CustomEntity[],
   maskPublicIps: boolean,
-  cards = false,
+  on: Partial<Record<AnonTokenCategory, boolean>> = {},
 ): CompiledCustom {
+  const flags: Flags = { cards: on.CARD === true, email: on.EMAIL === true };
   const own = entities.filter((e) => e.analyst || !PAIR_READINGS.has(e.category));
   const values = new Map(
     own
@@ -68,8 +77,8 @@ export function compileCustomEntities(
       )
       .map((e) => [e.value.toLowerCase(), e.category] as const),
   );
-  const ownCompiled = { ...compileList(own, maskPublicIps, cards), values };
-  return { ...compileList(entities, maskPublicIps, cards), own: ownCompiled };
+  const ownCompiled = { ...compileList(own, maskPublicIps, flags), values };
+  return { ...compileList(entities, maskPublicIps, flags), own: ownCompiled };
 }
 
 /** What the glued-pair pass needs to let the custom values claim a pair (#3081, #3105). */
@@ -90,12 +99,14 @@ export function pairClaim(
   };
 }
 
+type Flags = Pick<CompiledCustom, "cards" | "email">;
+
 function compileList(
   entities: readonly CustomEntity[],
   maskPublicIps: boolean,
-  cards: boolean,
+  flags: Flags,
 ): CompiledCustom {
-  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [], cards };
+  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [], ...flags };
   for (const e of entities) {
     if (!e.value) continue;
     if (e.category === "EXTIP" && !maskPublicIps) continue;
@@ -150,15 +161,24 @@ function rangeCandidates(text: string, c: CompiledCustom): Candidate[] {
 // `<last>.lee`): with the CARD category on, such a value is skipped where it cuts a card, so the card
 // pass reads the card whole. It still matches anywhere else.
 const CARD_CUT_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "USER", "EMAIL"]);
+// #3127: with EMAIL on, a saved domain or host inside a longer address domain yields to the e-mail pass.
+const ADDRESS_YIELDS: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"]);
 
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
-  for (const { re, category } of c.exact)
+  for (const { re, category } of c.exact) {
+    const yields = c.email === true && ADDRESS_YIELDS.has(category);
+    let floor = 0;
+    let inAddress = false;
     for (const [start, cut] of matchSpans(re, text)) {
+      inAddress = yields && yieldsToAddress(text, start, cut, floor, inAddress);
+      floor = cut;
+      if (inAddress) continue; // the e-mail pass reads the longer domain whole (#3127)
       const end = savedAddressEnd(text, start, cut, category); // a saved cut address (#3100)
       if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
       out.push({ start, end, category, kind: 0 });
     }
+  }
   for (const { re, category } of c.wildcards)
     for (const m of text.matchAll(re)) {
       const span = wildcardMatchSpan(m);
