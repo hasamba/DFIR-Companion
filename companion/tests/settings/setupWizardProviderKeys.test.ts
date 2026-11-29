@@ -96,6 +96,18 @@ describe("setup wizard saves provider keys (#1870)", () => {
     expect(lite.updates.DFIR_AI_BASE_URL_LITELLM).toBe("http://localhost:4000");
   });
 
+  it("azure needs a key and a base URL; the base URL field shows for it (#3111)", async () => {
+    const w = await wizard();
+    const before = w.saves.length;
+    await w.saveVision("azure", "k-az", "");
+    expect(w.saves.length).toBe(before); // nothing saved without the resource address
+    await w.saveVision("azure", "", "https://example-res.openai.azure.com/openai/v1");
+    expect(w.saves.length).toBe(before); // nor without a key
+    const body = await w.saveVision("azure", "k-az", "https://example-res.openai.azure.com/openai/v1");
+    expect(body.updates.DFIR_AI_KEY_AZURE).toBe("k-az");
+    expect(body.updates.DFIR_AI_BASE_URL_AZURE).toBe("https://example-res.openai.azure.com/openai/v1");
+  });
+
   it("keeps the per-model names for a CLI provider, which has no provider slot", async () => {
     const w = await wizard();
     const body = await w.saveVision("claude-code", "");

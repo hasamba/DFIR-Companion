@@ -28,6 +28,7 @@ import { OpenAIProvider } from "../providers/openai.js";
 import { OpenRouterProvider } from "../providers/openrouter.js";
 import { OllamaCloudProvider } from "../providers/ollama.js";
 import { LiteLlmProvider } from "../providers/litellm.js";
+import { AzureOpenAIProvider } from "../providers/azure.js";
 import { GeminiProvider } from "../providers/gemini.js";
 import { AnthropicProvider } from "../providers/anthropic.js";
 import { ClaudeCodeProvider } from "../providers/claudeCode.js";
@@ -97,6 +98,8 @@ export interface ProviderParams {
   // (and any OpenAI-compatible local endpoint); each provider keeps its own default
   // when this is unset. Empty string is treated as unset.
   baseUrl?: string;
+  // #3111: DFIR_AI_AZURE_API_VERSION for the azure provider. Unset → read from process.env.
+  azureApiVersion?: string;
 }
 
 // Build a provider from explicit params (so callers can build more than one,
@@ -135,6 +138,19 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
   registry.register(
     new LiteLlmProvider({ apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens }),
   );
+  const apiVersion = params.azureApiVersion ?? process.env.DFIR_AI_AZURE_API_VERSION;
+  registry.register(
+    new AzureOpenAIProvider({
+      apiKey,
+      model,
+      baseUrl,
+      imageDetail,
+      timeoutMs,
+      maxTokens,
+      contextTokens,
+      apiVersion,
+    }),
+  );
   registry.register(new GeminiProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }));
   registry.register(new AnthropicProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }));
   registry.register(new ClaudeCodeProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CLAUDE_CODE_BIN }));
@@ -150,6 +166,7 @@ export function buildProvider(env: NodeJS.ProcessEnv = process.env): AnalyzeProv
     apiKey: resolveAiRoleSetting(env, "vision", "KEY"),
     baseUrl: resolveAiRoleSetting(env, "vision", "BASE_URL"),
     imageDetail: visionEnv(env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
+    azureApiVersion: env.DFIR_AI_AZURE_API_VERSION,
   });
 }
 
@@ -166,6 +183,7 @@ export function buildSynthesisProvider(
     apiKey: resolveAiRoleSetting(env, "synthesis", "KEY"),
     baseUrl: resolveAiRoleSetting(env, "synthesis", "BASE_URL"),
     imageDetail: visionEnv(env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
+    azureApiVersion: env.DFIR_AI_AZURE_API_VERSION,
   });
 }
 

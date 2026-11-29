@@ -25,6 +25,7 @@ const PROVIDERS = new Set<ModelCatalogProvider>([
   "litellm",
   "gemini",
   "anthropic",
+  "azure",
   "claude-code",
   "codex",
 ]);

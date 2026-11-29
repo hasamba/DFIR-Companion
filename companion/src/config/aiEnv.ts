@@ -65,6 +65,7 @@ export const PROVIDER_ENV_NAMES: Readonly<Record<string, string>> = {
   litellm: "LITELLM",
   gemini: "GEMINI",
   anthropic: "ANTHROPIC",
+  azure: "AZURE",
 };
 
 export type ProviderEnvSetting = "KEY" | "BASE_URL";

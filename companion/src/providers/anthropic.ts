@@ -13,6 +13,7 @@ import {
   safetyStopError,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
+import { isFoundryHost } from "./azureEndpoint.js";
 import {
   readBoundedJson,
   readBoundedText,
@@ -77,7 +78,7 @@ export class AnthropicProvider implements AIProvider {
   constructor(private readonly opts: AnthropicOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
-    this.baseUrl = opts.baseUrl ?? "https://api.anthropic.com/v1";
+    this.baseUrl = foundryMessagesBase((opts.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, ""));
     this.endpoint = safeEndpoint(this.baseUrl);
     const urlErr = validateBaseUrl(this.baseUrl);
     if (urlErr) throw new ProviderError(urlErr, "transport");
@@ -231,6 +232,14 @@ export class AnthropicProvider implements AIProvider {
     // return summarised or omitted thinking text, so a length estimate would mislead.
     if (json.stop_reason === "max_tokens") throw outputLimitError("Anthropic", maxTokens);
   }
+}
+
+// #3111: Anthropic's SDKs take the Foundry base URL as `https://<resource>.services.ai.azure.com/anthropic/`,
+// while the Messages endpoint is `…/anthropic/v1/messages`. An analyst pasting the SDK form gets the /v1.
+function foundryMessagesBase(baseUrl: string): string {
+  return isFoundryHost(baseUrl) && /\/anthropic$/i.test(new URL(baseUrl).pathname)
+    ? `${baseUrl}/v1`
+    : baseUrl;
 }
 
 interface SendOptions {
