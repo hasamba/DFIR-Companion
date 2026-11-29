@@ -121,6 +121,19 @@ describe("resolveRoleSetting — per-provider keys and base URLs", () => {
     expect(resolveRoleSetting({ DFIR_AI_KEY: "legacy" }, "openai", "KEY", undefined)).toBeUndefined();
   });
 
+  it("never lends another provider's LAN base URL to Bedrock (#3112)", () => {
+    const env = { DFIR_VISION_PROVIDER: "litellm", DFIR_VISION_BASE_URL: "http://192.168.1.20:4000/v1" };
+    expect(resolveRoleSetting(env, "bedrock", "BASE_URL", undefined)).toBeUndefined();
+    expect(resolveRoleSetting(env, "gemini", "BASE_URL", undefined)).toBe("http://192.168.1.20:4000/v1");
+    const own = {
+      ...env,
+      DFIR_AI_BASE_URL_BEDROCK: "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com",
+    };
+    expect(resolveRoleSetting(own, "bedrock", "BASE_URL", undefined)).toContain("vpce-1");
+    const visionBedrock = { DFIR_VISION_PROVIDER: "bedrock", DFIR_VISION_KEY: "bedrock-api-key" };
+    expect(resolveRoleSetting(visionBedrock, "bedrock", "KEY", undefined)).toBe("bedrock-api-key");
+  });
+
   it("gives CLI providers no provider value", () => {
     expect(providerEnv({ DFIR_AI_KEY_OPENAI: "k" }, "codex", "KEY")).toBeUndefined();
     expect(providerEnv({ DFIR_AI_KEY_OPENAI: "k" }, undefined, "KEY")).toBeUndefined();
@@ -129,6 +142,7 @@ describe("resolveRoleSetting — per-provider keys and base URLs", () => {
   it("names every API provider the model picker lists", () => {
     expect(Object.keys(PROVIDER_ENV_NAMES).sort()).toEqual([
       "anthropic",
+      "bedrock",
       "gemini",
       "litellm",
       "ollama",

@@ -294,7 +294,7 @@
     gemini: "Gemini",
     anthropic: "Anthropic",
     ollama: "Ollama Cloud",
-    litellm: "LiteLLM",
+    litellm: "LiteLLM", bedrock: "AWS Bedrock",
   };
   // The "Moved N settings" line. The reload after a move finds nothing left to move, and this keeps
   // the result on screen instead of hiding the notice under the analyst.

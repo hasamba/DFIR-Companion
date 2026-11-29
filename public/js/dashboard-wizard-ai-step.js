@@ -71,6 +71,7 @@
     litellm: "LITELLM",
     gemini: "GEMINI",
     anthropic: "ANTHROPIC",
+    bedrock: "BEDROCK",
   };
   const WIZ_CREDENTIAL_SETTINGS = ["KEY", "BASE_URL"];
   // What the last SUCCESSFUL vision save wrote, so the synthesis save can tell a shared key from a

@@ -65,7 +65,15 @@ export const PROVIDER_ENV_NAMES: Readonly<Record<string, string>> = {
   litellm: "LITELLM",
   gemini: "GEMINI",
   anthropic: "ANTHROPIC",
+  // #3112: the key slot holds an optional Bedrock API key (bearer); blank = the AWS credential chain.
+  // The base URL slot is an optional endpoint override (e.g. a VPC interface endpoint).
+  bedrock: "BEDROCK",
 };
+
+// Providers whose blank base URL means "the provider's own endpoint" and must never borrow the vision
+// role's address: a Bedrock request is signed with AWS credentials (or carries a Bedrock API key), so
+// a LAN proxy URL set for another provider must not receive it (#3112).
+const NO_BORROWED_BASE_URL: ReadonlySet<string> = new Set(["bedrock"]);
 
 export type ProviderEnvSetting = "KEY" | "BASE_URL";
 
@@ -119,6 +127,7 @@ export function resolveRoleSetting(
   if (slot !== undefined) return slot;
   const vision = roleOwnSetting(env, "vision", setting);
   if (vision === undefined || sameProvider(visionEnv(env, "PROVIDER"), provider)) return vision;
+  if (NO_BORROWED_BASE_URL.has((provider ?? "").trim().toLowerCase())) return undefined;
   return setting === "BASE_URL" && staysOnOperatorNetwork(vision) ? vision : undefined;
 }
 

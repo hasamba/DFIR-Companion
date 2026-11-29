@@ -20,11 +20,15 @@ import type { ToolCall, ToolTurn } from "./toolCalling.js";
 export type AnthropicBlock = { type: string; [key: string]: unknown };
 
 export interface AnthropicOpaque {
-  p: "anthropic"; // only this adapter echoes it; another provider's opaque value is ignored
+  // Only the adapter that wrote it echoes it; another provider's opaque value is ignored. Bedrock's
+  // Converse adapter stores Claude-shaped blocks too, under its own tag (#3112).
+  p: OpaqueTag;
   v: 1;
   prefixHash: string;
   blocks: AnthropicBlock[];
 }
+
+export type OpaqueTag = "anthropic" | "bedrock";
 
 export const TEXT_JOIN = "\n\n";
 
@@ -60,10 +64,10 @@ export function prefixFingerprint(
 }
 
 /** The opaque value, when it is one this adapter wrote. Anything else is ignored. */
-export function readOpaque(value: unknown): AnthropicOpaque | undefined {
+export function readOpaque(value: unknown, tag: OpaqueTag = "anthropic"): AnthropicOpaque | undefined {
   if (!value || typeof value !== "object") return undefined;
   const o = value as Partial<AnthropicOpaque>;
-  if (o.p !== "anthropic" || o.v !== 1 || typeof o.prefixHash !== "string" || !Array.isArray(o.blocks))
+  if (o.p !== tag || o.v !== 1 || typeof o.prefixHash !== "string" || !Array.isArray(o.blocks))
     return undefined;
   const valid = o.blocks.every((b) => !!b && typeof b === "object" && typeof b.type === "string");
   return valid ? (o as AnthropicOpaque) : undefined;
@@ -92,8 +96,9 @@ export function echoAssistantTurn(
   turn: AssistantTurn,
   prefixNow: string,
   withhold?: (text: string) => boolean,
+  tag: OpaqueTag = "anthropic",
 ): AnthropicBlock[] {
-  const op = readOpaque(turn.opaque);
+  const op = readOpaque(turn.opaque, tag);
   if (!op) return plainBlocks(turn);
   const origText = op.blocks.filter((b) => b.type === "text").map((b) => String(b.text ?? ""));
   const textSame = origText.join(TEXT_JOIN) === turn.text;
