@@ -1,6 +1,6 @@
 import type { AnonTokenCategory } from "./anonymize.js";
 import type { TokenEnds } from "./anonTokenLiterals.js";
-import { PHONE_IL, PHONE_NANP } from "./anonPiiPatterns.js";
+import { isCardNumber, PHONE_IL, PHONE_NANP } from "./anonPiiPatterns.js";
 
 // #3071: an IPv4 address glued right after a word ("ab" + address, "srv01" + address, "srv01_" +
 // address) went out in clear: IPV4_RE and the #3058 glued reader both need a word boundary before the
@@ -23,6 +23,8 @@ export interface WordGluedRules {
   readonly ends: Pick<TokenEnds, "aliasEnd">;
   /** Mint a phone number's `value` (its part after the address; `whole` as the phone pass reads it), or null: PHONE off. */
   readonly phone: ((value: string, whole: string) => string) | null;
+  /** The CARD category is on: a dotted number that opens a card is then left to the card pass. */
+  readonly card?: boolean;
 }
 
 // An optional word (not inside another word or a dotted run) ending in digits, then three more address
@@ -77,6 +79,18 @@ function phoneAt(text: string, m: RegExpExecArray): { kind: "cross" | "keep"; ph
   return null;
 }
 
+// Three more groups, the last of which may run on in up to three digits, as the glued card reader reads
+// it (its first group: four to seven digits).
+const CARD_AFTER_TAIL = /^[ -](\d{4})[ -](\d{4})[ -](\d{4})\d{0,3}(?!\d)/;
+/** The length of the match's last dotted number and its dot when that number runs on into the three
+ * groups of a grouped card (its last four digits open it), else 0. */
+function cardAfterTail(text: string, m: RegExpExecArray, tail: string): number {
+  const lastNum = /\.(\d{4,7})$/.exec(tail)?.[1]; // a longer first group the card pass never reads
+  const g = lastNum ? CARD_AFTER_TAIL.exec(text.slice(m.index + m[0].length)) : null;
+  if (!lastNum || !g || !isCardNumber(lastNum.slice(-4) + g[1] + g[2] + g[3])) return 0;
+  return lastNum.length + 1;
+}
+
 /** The first part: a one- to three-digit tail of `digits`. Internal wins, then masked public, then the longest. */
 function firstOctet(digits: string, rest: string, r: WordGluedRules): string | null {
   let best: { a: string; rank: number } | null = null;
@@ -108,14 +122,18 @@ function readAddress(text: string, m: RegExpExecArray, r: WordGluedRules): Step 
   if (tail && !OCTET.test(last)) return null; // digits glued on, then more numbers: no reading
   // Digits run on into a number group: they may open a card the card pass reads, as before.
   if (!OCTET.test(last) && CARD_GROUP_NEXT.test(text.slice(m.index + m[0].length))) return null;
-  const crossing = r.phone ? phoneAt(text, m) : null;
+  // A last dotted number that opens a card (`….5.6<card>`) stays out of the token, for the card pass:
+  // in it the card's other twelve digits went out in clear (regression of #3089).
+  const cut = r.card ? cardAfterTail(text, m, tail) : 0;
+  const crossing = r.phone && cut === 0 ? phoneAt(text, m) : null;
   if (crossing?.kind === "keep") return null;
   const a = firstOctet(digits, `${b}.${c}.${lastHead(last)}`, r);
   if (a === null) return null;
   const head = `${a}.${b}.${c}.${lastHead(last)}`;
   const start = bare ? from : digitsEnd - a.length;
-  const tok = r.mask(head, text.slice(start, m.index + m[0].length));
+  const tok = r.mask(head, text.slice(start, m.index + m[0].length - cut));
   const out = text.slice(m.index, start) + tok;
+  if (cut > 0) return { out, skip: -cut };
   if (!crossing || !r.phone) return { out, skip: 0 };
   const { gap, value, whole } = crossing.phone;
   return { out: out + gap + r.phone(value, whole), skip: gap.length + value.length };

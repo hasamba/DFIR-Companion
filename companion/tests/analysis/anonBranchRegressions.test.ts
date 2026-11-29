@@ -118,3 +118,18 @@ describe("R2: an address with a card and an address glued after its TLD", () => 
       hides(`x bob@${d}${CARD}10.0.0.5.212-555-0123 y`, [GROUP, "555-0123"]);
     });
 });
+
+describe("R3: a card glued after a dotted run (regression of #3089)", () => {
+  it("leaves the card to the card pass", () => {
+    hides(`x ab10.0.0.5.6${CARD} y`, [GROUP]);
+  });
+  it("keeps the address token over the card's first group with CARD off", () => {
+    hides(`x ab10.0.0.5.6${CARD} y`, ["10.0.0.5", ".6"], { card: false });
+  });
+});
+
+describe("R5: a dotted run after an IPv6 head with a glued public address (regression of #3073)", () => {
+  it("masks the internal address in front of the glued reading with public masking on", () => {
+    hides("x fd00::ab:12cd10.0.0.5.68.8.8.810.0.0.212-555-0123 y", ["10.0.0.5", "8.8.8.8"], {}, true);
+  });
+});

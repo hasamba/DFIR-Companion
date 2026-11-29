@@ -189,13 +189,18 @@ export function replaceGluedIpv4Runs(text: string, r: PairRules): string {
     return r.assign(cat, run);
   };
   const out = replaceGluedIpv4(text, mask, { cards: r.card });
-  if (r.word === false) return replaceGluedIpv4(out, mask, { midRun: true, cards: r.card });
+  const quadFrom = (t: string, at: number) => {
+    const k = t.lastIndexOf("ANON_", at);
+    return k >= 0 && r.ends.aliasEnd(t, k) === at; // a quad right after a spliced alias
+  };
+  const midRun = { midRun: true, cards: r.card, quadFrom };
+  if (r.word === false) return replaceGluedIpv4(out, mask, midRun);
   const phone = r.phone
     ? (value: string, whole: string) => (r.assign("PHONE", whole), r.assign("PHONE", value))
     : null;
   // A reading in the middle of a dotted run only after the word reader, which reads such a run whole (#3073).
-  const worded = replaceWordGluedIpv4(out, { category: r.category, mask, ends: r.ends, phone });
-  return replaceGluedIpv4(worded, mask, { midRun: true, cards: r.card });
+  const worded = replaceWordGluedIpv4(out, { category: r.category, mask, ends: r.ends, phone, card: r.card });
+  return replaceGluedIpv4(worded, mask, midRun);
 }
 
 /**

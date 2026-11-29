@@ -222,7 +222,10 @@ function readCardAt(m: RegExpExecArray, mint: (m: string) => string): string | n
 export interface GluedIpv4Reading {
   readonly midRun?: boolean;
   readonly cards?: boolean;
+  /** midRun: true when a dotted quad may start at text[at] right after a word (a spliced alias). */
+  readonly quadFrom?: (text: string, at: number) => boolean;
 }
+type GluedMask = (head: string, run: string) => string;
 const opensCard = (m: string, at: number, text: string) => opensCardAt(text, at + m.length);
 
 /** Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. */
@@ -231,9 +234,45 @@ export function replaceGluedIpv4(
   mask: (head: string, run: string) => string,
   how: GluedIpv4Reading = {},
 ): string {
-  return text.replace(how.midRun ? GLUED_IPV4_RE : GLUED_IPV4_START, (m, at: number, w: string) =>
+  if (how.midRun) return replaceMidRunGluedIpv4(text, mask, how);
+  return text.replace(GLUED_IPV4_START, (m, at: number, w: string) =>
     how.cards && opensCard(m, at, w) ? m : mask(gluedIpv4Head(m), m),
   );
+}
+
+// A masked reading in the middle of a run, with a dotted quad right before it: the first glued reading
+// used to read such a middle before the IPv4 pass, which then read the quad standing alone. The last
+// fallback reads it after that pass, so the quad is masked with it (regression of #3073).
+function replaceMidRunGluedIpv4(text: string, mask: GluedMask, how: GluedIpv4Reading): string {
+  let out = "";
+  let last = 0;
+  for (const g of text.matchAll(GLUED_IPV4_RE)) {
+    const [m, at] = [g[0], g.index];
+    const read = how.cards && opensCard(m, at, text) ? m : mask(gluedIpv4Head(m), m);
+    if (read === m) continue;
+    const q = quadBefore(text, at, last, how.quadFrom);
+    const quad = text.slice(q, at - 1);
+    out += text.slice(last, q < 0 ? at : q) + (q < 0 ? "" : `${mask(quad, quad)}.`) + read;
+    last = at + m.length;
+  }
+  return out + text.slice(last);
+}
+
+const QUAD_DOT = /^\d{1,3}(?:\.\d{1,3}){3}\.$/;
+const QUAD_EDGE = /[\w.]/;
+/** Where a dotted quad (and its dot) that ends at `at` starts, not before `last`, or -1 when none. It
+ * may not continue a word or a dotted run, except right after a spliced token alias (`quadFrom`). */
+function quadBefore(
+  text: string,
+  at: number,
+  last: number,
+  quadFrom?: (text: string, at: number) => boolean,
+) {
+  for (let s = Math.max(last, at - 16); s <= at - 8; s++) {
+    if (!QUAD_DOT.test(text.slice(s, at))) continue;
+    if (s === 0 || !QUAD_EDGE.test(text[s - 1]) || quadFrom?.(text, s)) return s;
+  }
+  return -1;
 }
 
 /** The glued IPv4 reading #3058 had: a public head only with five or more digits in its last part. */
