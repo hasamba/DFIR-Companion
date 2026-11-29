@@ -4,12 +4,22 @@ import { join } from "node:path";
 import { type CodexRunner, defaultCodexRunner } from "./codexRunner.js";
 import { validateBaseUrl } from "./urlValidation.js";
 import { isFoundryHost } from "./azureEndpoint.js";
+import { BEDROCK_CATALOG_NOTE, bedrockCatalog } from "./bedrockModels.js";
 import { readBoundedJson, RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "./boundedResponse.js";
 
 type FetchFn = typeof fetch;
 
 export type ModelCatalogProvider =
-  "openai" | "openrouter" | "ollama" | "litellm" | "gemini" | "anthropic" | "azure" | "claude-code" | "codex";
+  | "openai"
+  | "openrouter"
+  | "ollama"
+  | "litellm"
+  | "gemini"
+  | "anthropic"
+  | "azure"
+  | "bedrock"
+  | "claude-code"
+  | "codex";
 
 export interface ModelCatalogOptions {
   provider: ModelCatalogProvider;
@@ -39,7 +49,10 @@ export class ModelCatalogError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL: Record<Exclude<ModelCatalogProvider, "claude-code" | "codex" | "azure">, string> = {
+const DEFAULT_BASE_URL: Record<
+  Exclude<ModelCatalogProvider, "claude-code" | "codex" | "azure" | "bedrock">,
+  string
+> = {
   openai: "https://api.openai.com/v1",
   openrouter: "https://openrouter.ai/api/v1",
   ollama: "https://ollama.com/v1",
@@ -296,6 +309,10 @@ const FOUNDRY_DEPLOYMENT_NOTE =
   "Claude in Microsoft Foundry does not list models. Type your deployment name (keep the default name, the model ID).";
 
 export async function listProviderModels(opts: ModelCatalogOptions): Promise<ModelCatalogResult> {
+  if (opts.provider === "bedrock") {
+    // #3112: a static starting list — listing an account's models needs the control-plane API.
+    return { models: bedrockCatalog(opts.role), manualEntry: true, note: BEDROCK_CATALOG_NOTE };
+  }
   if (opts.provider === "azure") return { models: [], manualEntry: true, note: AZURE_DEPLOYMENT_NOTE };
   if (opts.provider === "anthropic" && opts.baseUrl && isFoundryHost(opts.baseUrl)) {
     return { models: [], manualEntry: true, note: FOUNDRY_DEPLOYMENT_NOTE };

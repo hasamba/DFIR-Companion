@@ -31,6 +31,7 @@ import { LiteLlmProvider } from "../providers/litellm.js";
 import { AzureOpenAIProvider } from "../providers/azure.js";
 import { GeminiProvider } from "../providers/gemini.js";
 import { AnthropicProvider } from "../providers/anthropic.js";
+import { BedrockProvider } from "../providers/bedrock.js";
 import { ClaudeCodeProvider } from "../providers/claudeCode.js";
 import { CodexProvider } from "../providers/codex.js";
 import { contextTokens as resolveContextTokens } from "../analysis/promptBudget.js";
@@ -137,6 +138,23 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
     azure: () => new AzureOpenAIProvider({ ...openAiOpts, apiVersion }),
     gemini: () => new GeminiProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
     anthropic: () => new AnthropicProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
+    // #3112: region and profile are machine-wide AWS settings; the key (a Bedrock API key) and base
+    // URL (an endpoint override) resolve per role like every other provider. Built lazily: no I/O.
+    bedrock: () =>
+      new BedrockProvider({
+        apiKey,
+        model,
+        baseUrl,
+        timeoutMs,
+        maxTokens,
+        // AWS CLI order: AWS_REGION, then AWS_DEFAULT_REGION (the JS SDK reads only the first), then the profile.
+        region:
+          process.env.DFIR_AI_BEDROCK_REGION?.trim() ||
+          process.env.AWS_REGION?.trim() ||
+          process.env.AWS_DEFAULT_REGION?.trim() ||
+          undefined,
+        profile: process.env.DFIR_AI_BEDROCK_PROFILE?.trim() || undefined,
+      }),
     "claude-code": () =>
       new ClaudeCodeProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CLAUDE_CODE_BIN }),
     codex: () => new CodexProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CODEX_BIN }),

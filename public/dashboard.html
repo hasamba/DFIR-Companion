@@ -1852,6 +1852,14 @@
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_ANTHROPIC">Anthropic base URL<span class="sfield-hint">DFIR_AI_BASE_URL_ANTHROPIC</span></label><input id="env-DFIR_AI_BASE_URL_ANTHROPIC" placeholder="(provider default)" /></div>
         </div>
         <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_AI_BEDROCK_REGION">AWS Bedrock region<span class="sfield-hint">DFIR_AI_BEDROCK_REGION — e.g. us-east-1. Blank = the AWS SDK's own region (AWS_REGION or the profile's region). Restart after changing</span></label><input id="env-DFIR_AI_BEDROCK_REGION" placeholder="(AWS SDK default)" /></div>
+          <div class="sfield"><label for="env-DFIR_AI_BEDROCK_PROFILE">AWS Bedrock profile (optional)<span class="sfield-hint">DFIR_AI_BEDROCK_PROFILE — a named profile from the AWS config files, SSO profiles included. Blank = the standard AWS credential chain (environment keys, AWS_PROFILE, instance or task role). Restart after changing</span></label><input id="env-DFIR_AI_BEDROCK_PROFILE" placeholder="(standard AWS credential chain)" /></div>
+        </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_AI_KEY_BEDROCK">AWS Bedrock API key (optional)<span class="sfield-hint">DFIR_AI_KEY_BEDROCK — only for teams that use Bedrock API keys instead of IAM. Blank = AWS credentials (role, profile or keys)</span></label><input id="env-DFIR_AI_KEY_BEDROCK" type="password" placeholder="(not set — AWS credentials)" autocomplete="new-password" /></div>
+          <div class="sfield"><label for="env-DFIR_AI_BASE_URL_BEDROCK">AWS Bedrock endpoint (optional)<span class="sfield-hint">DFIR_AI_BASE_URL_BEDROCK — e.g. a VPC interface endpoint. Blank = the regional Bedrock Runtime endpoint</span></label><input id="env-DFIR_AI_BASE_URL_BEDROCK" placeholder="(regional AWS endpoint)" /></div>
+        </div>
+        <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_OLLAMA">Ollama Cloud base URL<span class="sfield-hint">DFIR_AI_BASE_URL_OLLAMA</span></label><input id="env-DFIR_AI_BASE_URL_OLLAMA" placeholder="(provider default)" /></div>
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_LITELLM">LiteLLM base URL<span class="sfield-hint">DFIR_AI_BASE_URL_LITELLM</span></label><input id="env-DFIR_AI_BASE_URL_LITELLM" placeholder="(provider default)" /></div>
         </div>
@@ -1875,6 +1883,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
             </select>
           </div>
@@ -1973,6 +1982,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -1995,6 +2005,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2022,6 +2033,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2099,6 +2111,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2123,6 +2136,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2147,6 +2161,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2171,6 +2186,7 @@
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
+              <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>

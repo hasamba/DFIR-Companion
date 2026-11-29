@@ -78,6 +78,7 @@
     "package:choco": "node scripts/build-choco.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1161.0",
     "@aws-sdk/client-cloudtrail": "^3.1161.0",
     "@aws-sdk/client-ec2": "^3.1161.0",
     "@aws-sdk/client-guardduty": "^3.1161.0",
