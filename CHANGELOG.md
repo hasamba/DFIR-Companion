@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI Agent Forensics report section** — the case report lists each run launched in or filed into the case, with inventory, matched text, both hashes, Sigma coverage and the rules not run (closes #2721)
 
 ### Fixed
+- **LiteLLM counts as external** — a LiteLLM proxy on this machine no longer turns screenshot OCR redaction off; list on-box models in the new `DFIR_AI_LITELLM_LOCAL_MODELS` setting (closes #3124)
 - **Notifications** — fixed: drop-folder import notification has no event counts (closes #2982)
 - **Blank AI key or base URL fields count as unset** — a blank override now falls back to the provider's saved value, then the screenshot model's, so a blank field no longer sends a role to its provider's hosted default; a screenshot-model key is only reused by roles on the same provider, and its base URL by roles on another provider only when it is a local or private-network address (closes #3123)
 - **Anonymizer** — fixed: remaining cases where a dotted IPv4 tail after an IPv6 address goes in clear (closes #2995)

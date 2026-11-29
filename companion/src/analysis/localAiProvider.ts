@@ -8,6 +8,14 @@ import {
   type EnvSource,
 } from "../config/aiEnv.js";
 import { isLoopbackHost } from "../providers/urlValidation.js";
+import {
+  liteLlmLocality,
+  NO_LITELLM_LOCALITY,
+  normalizeProxyUrl,
+  type LiteLlmLocality,
+} from "./liteLlmLocality.js";
+
+export { liteLlmLocality, type LiteLlmLocality } from "./liteLlmLocality.js";
 
 // Providers that send their requests to the configured base URL. The CLI providers (claude-code,
 // codex) ignore it and talk to their own cloud service, so a stale loopback URL never makes them local.
@@ -39,21 +47,28 @@ const CLOUD_MODEL_TAG = /:(?:[^:/]*-)?cloud$/i;
  * Is the configured AI provider on-box (so screenshots sent to it don't leave the machine)?
  * Used to decide whether screenshots get OCR redaction and whether to warn that they are NOT
  * anonymized. Decided from the address the provider actually sends to: a missing base URL is
- * external for every provider (#3106 — ollama then targets hosted Ollama Cloud, and a LiteLLM proxy
- * on its default local port may still forward to a hosted model). A cloud-tagged model is external
- * even behind a loopback URL.
+ * external for every provider (#3106 — ollama then targets hosted Ollama Cloud). A cloud-tagged
+ * model is external even behind a loopback URL. A LiteLLM proxy is a gateway, so its loopback
+ * address says nothing about where the model runs (#3124): a LiteLLM provider, or any provider whose
+ * base URL is a LiteLLM proxy URL, is local only for a model the analyst listed (`liteLlmLocality`).
+ * Left out, nothing is listed — fail closed.
  */
 export function isLocalAiProvider(
   name: string | undefined,
   baseUrl: string | undefined,
   model?: string,
+  litellm: LiteLlmLocality = NO_LITELLM_LOCALITY,
 ): boolean {
-  if (!URL_PROVIDERS.has((name ?? "").trim().toLowerCase())) return false;
-  if (CLOUD_MODEL_TAG.test((model ?? "").trim())) return false;
+  const provider = (name ?? "").trim().toLowerCase();
+  if (!URL_PROVIDERS.has(provider)) return false;
+  const trimmedModel = (model ?? "").trim();
+  if (CLOUD_MODEL_TAG.test(trimmedModel)) return false;
   const trimmed = (baseUrl ?? "").trim();
   if (!trimmed) return false;
   const host = httpHostname(trimmed);
-  return host !== undefined && isLoopbackHost(host);
+  if (host === undefined || !isLoopbackHost(host)) return false;
+  const viaLiteLlm = provider === "litellm" || litellm.proxyUrls.has(normalizeProxyUrl(trimmed) ?? "");
+  return !viaLiteLlm || litellm.models.has(trimmedModel);
 }
 
 /** Is the screenshot (vision) model on-box, judged by the base URL its provider is built with? */
@@ -62,6 +77,7 @@ export function visionAiIsLocal(env: EnvSource): boolean {
     visionEnv(env, "PROVIDER"),
     resolveAiRoleSetting(env, "vision", "BASE_URL"),
     visionEnv(env, "MODEL"),
+    liteLlmLocality(env),
   );
 }
 
@@ -170,12 +186,20 @@ export function presidioDestination(env: EnvSource): AiRoleDestination[] {
   return [{ role: "presidio", provider: "presidio", baseUrl: url, model: undefined }];
 }
 
-function destinationIsLocal(d: AiRoleDestination): boolean {
+function destinationIsLocal(d: AiRoleDestination, litellm: LiteLlmLocality): boolean {
   if (d.role === "presidio") return presidioIsLocal(d.baseUrl);
-  return isLocalAiProvider(d.provider, d.baseUrl, d.model);
+  return isLocalAiProvider(d.provider, d.baseUrl, d.model, litellm);
 }
 
-/** The roles among `destinations` whose address is not on this machine, in the same order. */
-export function externalAiRoles(destinations: readonly AiRoleDestination[]): AiRoleDestination["role"][] {
-  return destinations.filter((d) => !destinationIsLocal(d)).map((d) => d.role);
+/**
+ * The roles among `destinations` whose address is not on this machine, in the same order. `env` is
+ * the settings in force: it holds the LiteLLM models declared local (#3124). A change to that list
+ * flags a pending restart (#3121), which already withholds the "local" verdict until the restart.
+ */
+export function externalAiRoles(
+  destinations: readonly AiRoleDestination[],
+  env: EnvSource,
+): AiRoleDestination["role"][] {
+  const litellm = liteLlmLocality(env);
+  return destinations.filter((d) => !destinationIsLocal(d, litellm)).map((d) => d.role);
 }

@@ -135,7 +135,7 @@ export function buildAiDiagnostics(
   const roles = restartPending ? liveAiRoleDestinations(startup, env) : activeAiRoleDestinations(env);
   const presidio = restartPending ? livePresidioDestinations(startup, env) : presidioDestination(env);
   const destinations = [...roles, ...extraRoles, ...presidio];
-  const external = externalAiRoles(destinations);
+  const external = externalAiRoles(destinations, env);
   return {
     configured: Boolean(provider && model),
     provider,

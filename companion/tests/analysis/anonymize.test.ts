@@ -9,6 +9,7 @@ import {
   isNoiseDomain,
   isNoiseAccount,
   isLocalAiProvider,
+  liteLlmLocality,
   visionAiIsLocal,
   isMaskableIpv4,
   isMaskableIpv6,
@@ -797,7 +798,6 @@ describe("deriveKnownEntities — noise filtering", () => {
 describe("isLocalAiProvider", () => {
   it("treats a loopback base URL as local", () => {
     expect(isLocalAiProvider("ollama", "http://localhost:11434/v1")).toBe(true);
-    expect(isLocalAiProvider("litellm", "http://127.0.0.1:4000/v1")).toBe(true);
     expect(isLocalAiProvider("openai", "http://127.0.0.2:1234/v1")).toBe(true);
     expect(isLocalAiProvider("openai", "http://[::1]:8080/v1")).toBe(true);
     expect(isLocalAiProvider("openrouter", "https://openrouter.ai/api/v1")).toBe(false);
@@ -812,6 +812,43 @@ describe("isLocalAiProvider", () => {
 
   it("keeps litellm with no base URL external: the proxy may forward to a hosted model", () => {
     expect(isLocalAiProvider("litellm", undefined)).toBe(false);
+  });
+
+  // #3124: the base URL is the proxy's address, not the model's. A loopback proxy is local only for a
+  // model the analyst lists in DFIR_AI_LITELLM_LOCAL_MODELS.
+  describe("litellm on a loopback proxy", () => {
+    const proxy = "http://127.0.0.1:4000/v1";
+    const listed = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: " llava , vision-prod,," });
+
+    it("is external for a model the analyst has not listed, whatever its name says", () => {
+      expect(isLocalAiProvider("litellm", proxy, "gpt-4o")).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, "ollama/llama3.1")).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, "gpt-4o", listed)).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, undefined, listed)).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, "  ", listed)).toBe(false);
+    });
+
+    it("is local for a listed model, matched exactly after trimming", () => {
+      expect(isLocalAiProvider("litellm", proxy, "llava", listed)).toBe(true);
+      expect(isLocalAiProvider("litellm", proxy, " vision-prod ", listed)).toBe(true);
+      expect(isLocalAiProvider("LiteLLM", proxy, "llava", listed)).toBe(true);
+      expect(isLocalAiProvider("litellm", proxy, "LLaVA", listed)).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, "llava2", listed)).toBe(false);
+    });
+
+    it("keeps the other gates: a listed model on a hosted proxy or with a cloud tag stays external", () => {
+      const cloud = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: "llava,glm-4.6:cloud" });
+      expect(isLocalAiProvider("litellm", "https://proxy.example.com/v1", "llava", cloud)).toBe(false);
+      expect(isLocalAiProvider("litellm", undefined, "llava", cloud)).toBe(false);
+      expect(isLocalAiProvider("litellm", proxy, "glm-4.6:cloud", cloud)).toBe(false);
+    });
+
+    it("does not let the list mark another provider's model, nor a wildcard every model", () => {
+      const star = liteLlmLocality({ DFIR_AI_LITELLM_LOCAL_MODELS: "*" });
+      expect(isLocalAiProvider("litellm", proxy, "gpt-4o", star)).toBe(false);
+      expect(isLocalAiProvider("claude-code", proxy, "llava", listed)).toBe(false);
+      expect(isLocalAiProvider("openai", "https://api.openai.com/v1", "llava", listed)).toBe(false);
+    });
   });
 
   it("decides from the host, not from 'localhost' text elsewhere in the URL", () => {
@@ -858,6 +895,15 @@ describe("visionAiIsLocal", () => {
   });
   it("is external for ollama with no base URL (hosted Ollama Cloud)", () => {
     expect(visionAiIsLocal({ DFIR_VISION_PROVIDER: "ollama" })).toBe(false);
+  });
+  it("is external for litellm on a loopback proxy unless the vision model is listed as local (#3124)", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "litellm",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_AI_BASE_URL_LITELLM: "http://localhost:4000/v1",
+    };
+    expect(visionAiIsLocal(env)).toBe(false);
+    expect(visionAiIsLocal({ ...env, DFIR_AI_LITELLM_LOCAL_MODELS: "llava" })).toBe(true);
   });
   it("lets an explicit remote vision URL win over a saved loopback provider URL", () => {
     expect(
