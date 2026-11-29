@@ -70,6 +70,9 @@ export const PROVIDER_ENV_NAMES: Readonly<Record<string, string>> = {
 
 export type ProviderEnvSetting = "KEY" | "BASE_URL";
 
+/** API providers with no built-in base URL: the analyst's own resource address is the only one. */
+const NO_DEFAULT_BASE_URL: ReadonlySet<string> = new Set(["azure"]);
+
 /** The saved setting for one provider, or undefined when none is set. A blank value counts as unset. */
 export function providerEnv(
   env: EnvSource,
@@ -120,6 +123,9 @@ export function resolveRoleSetting(
   if (slot !== undefined) return slot;
   const vision = roleOwnSetting(env, "vision", setting);
   if (vision === undefined || sameProvider(visionEnv(env, "PROVIDER"), provider)) return vision;
+  // #3111: a provider with no default address (azure) has no hosted default to protect against, so it
+  // never borrows another provider's local address — its key would go to that server.
+  if (NO_DEFAULT_BASE_URL.has((provider ?? "").trim().toLowerCase())) return undefined;
   return setting === "BASE_URL" && staysOnOperatorNetwork(vision) ? vision : undefined;
 }
 

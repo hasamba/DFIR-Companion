@@ -57,12 +57,67 @@ describe("buildProviderFrom — azure wiring", () => {
   });
 });
 
+describe("azure base URL problems never stop the server starting (#3111)", () => {
+  it("a typo (no https://) builds, and the call says what is wrong", async () => {
+    const p = buildProviderFrom({ provider: "azure", model: "dep", baseUrl: "example-res.openai.azure.com" });
+    await expect(p!.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toThrow(
+      /https:\/\//,
+    );
+  });
+
+  it("a cleartext http:// address to a public host is refused at call time", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(reply));
+    vi.stubGlobal("fetch", fetchFn);
+    const p = buildProviderFrom({
+      provider: "azure",
+      model: "dep",
+      baseUrl: "http://example-res.openai.azure.com/openai/v1",
+    });
+    await expect(p!.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toThrow(/cleartext/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("an unknown provider name still fails clearly", () => {
+    expect(() => buildProviderFrom({ provider: "nope", model: "m" })).toThrow(/unknown provider/);
+  });
+});
+
+describe("a pasted Target URI with a blank model field (#3111)", () => {
+  it("runs on, sends and records the deployment the URI names", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(reply));
+    vi.stubGlobal("fetch", fetchFn);
+    const p = buildProviderFrom({
+      provider: "azure",
+      model: "",
+      baseUrl:
+        "https://example-res.openai.azure.com/openai/deployments/gpt-dep/chat/completions?api-version=2024-10-21",
+    });
+    expect(p!.model).toBe("gpt-dep");
+    await p!.analyze({ systemPrompt: "s", userPrompt: "u", images: [] });
+    expect(JSON.parse(fetchFn.mock.calls[0][1]?.body as string).model).toBe("gpt-dep");
+  });
+});
+
 describe("azure provider key slots", () => {
   it("saves one key and base URL for azure, like the other API providers", () => {
     expect(PROVIDER_ENV_NAMES.azure).toBe("AZURE");
     const env = { DFIR_AI_SYNTH_PROVIDER: "azure", DFIR_AI_KEY_AZURE: "k-az", DFIR_AI_BASE_URL_AZURE: V1 };
     expect(resolveAiRoleSetting(env, "synthesis", "KEY")).toBe("k-az");
     expect(resolveAiRoleSetting(env, "synthesis", "BASE_URL")).toBe(V1);
+  });
+
+  it("never borrows another provider's LAN address for an azure role", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_VISION_BASE_URL: "http://192.168.1.20:11434/v1",
+      DFIR_AI_SYNTH_PROVIDER: "azure",
+      DFIR_AI_KEY_AZURE: "k-az",
+    };
+    expect(resolveAiRoleSetting(env, "synthesis", "BASE_URL")).toBeUndefined();
+    // Another provider still keeps its own local address (the existing rule is unchanged).
+    expect(resolveAiRoleSetting({ ...env, DFIR_AI_SYNTH_PROVIDER: "litellm" }, "synthesis", "BASE_URL")).toBe(
+      "http://192.168.1.20:11434/v1",
+    );
   });
 
   it("never lends the OpenAI key to an azure role", () => {

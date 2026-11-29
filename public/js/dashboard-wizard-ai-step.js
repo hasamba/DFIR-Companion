@@ -337,6 +337,9 @@
           wizEl("wizModel").value = c.textContent;
         };
       });
+      // A URL typed for one provider (an Azure resource) must not be saved for, or listed against,
+      // a provider picked afterwards whose field is hidden (#3111).
+      if (!BASE_URL_PROVIDERS.has(p)) wizEl("wizBaseUrl").value = "";
       wizEl("wizBaseUrlField").style.display = BASE_URL_PROVIDERS.has(p)
         ? ""
         : "none";

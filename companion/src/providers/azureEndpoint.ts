@@ -10,6 +10,7 @@
 // is shared by every role). Any path before /openai is kept, so a gateway route prefix survives. The host
 // is never checked: API Management gateways and custom domains are legitimate.
 import { ProviderError } from "./provider.js";
+import { validateBaseUrl } from "./urlValidation.js";
 
 export interface AzureEndpointInput {
   baseUrl: string | undefined;
@@ -44,10 +45,36 @@ function parseBaseUrl(raw: string | undefined): URL {
       "set the Azure base URL (DFIR_AI_BASE_URL_AZURE), for example https://<resource>.openai.azure.com/openai/v1.",
     );
   }
+  let url: URL;
   try {
-    return new URL(trimmed);
+    url = new URL(trimmed);
   } catch {
-    throw configError("the Azure base URL (DFIR_AI_BASE_URL_AZURE) is not a valid URL.");
+    throw configError(
+      "the Azure base URL (DFIR_AI_BASE_URL_AZURE) is not a valid URL. It starts with https://.",
+    );
+  }
+  // Checked here, at call time, not at construction: a typo must not stop the server starting.
+  const unsafe = validateBaseUrl(trimmed);
+  if (unsafe) throw configError(unsafe);
+  return url;
+}
+
+function decodedDeployment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw configError("the deployment name in the base URL is not valid.");
+  }
+}
+
+/** The deployment a pasted legacy Target URI names, or undefined (no URL, not parseable, no deployment). */
+export function azureDeploymentInUrl(baseUrl: string | undefined): string | undefined {
+  try {
+    const path = new URL(baseUrl?.trim() ?? "").pathname.replace(/\/+$/, "");
+    const m = /\/openai\/deployments\/([^/]+)(\/chat\/completions)?$/.exec(path);
+    return m ? decodeURIComponent(m[1]) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -85,7 +112,7 @@ export function resolveAzureEndpoint(input: AzureEndpointInput): AzureEndpoint {
   const version = url.searchParams.get("api-version")?.trim() || input.apiVersion?.trim() || "";
   const pasted = /^\/deployments\/([^/]+)(\/chat\/completions)?$/.exec(rest);
   if (pasted) {
-    const deployment = decodeURIComponent(pasted[1]);
+    const deployment = decodedDeployment(pasted[1]);
     if (model && model !== deployment) {
       throw configError(
         `the base URL names deployment "${deployment.slice(0, 64)}" but the model field is "${model.slice(0, 64)}". ` +

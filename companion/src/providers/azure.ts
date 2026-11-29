@@ -1,5 +1,6 @@
 import { OpenAIProvider, type OpenAIOptions } from "./openai.js";
-import { resolveAzureEndpoint } from "./azureEndpoint.js";
+import { azureDeploymentInUrl, resolveAzureEndpoint } from "./azureEndpoint.js";
+import { safeEndpoint } from "./urlValidation.js";
 
 export interface AzureOpenAIOptions extends OpenAIOptions {
   /** DFIR_AI_AZURE_API_VERSION: set it to use the dated deployment URLs instead of the v1 endpoint. */
@@ -14,15 +15,23 @@ export interface AzureOpenAIOptions extends OpenAIOptions {
 // Entra ID tokens are out of scope; API keys only.
 export class AzureOpenAIProvider extends OpenAIProvider {
   override readonly name = "azure";
+  override readonly endpoint: string;
   private readonly apiVersion: string | undefined;
+  private readonly rawBaseUrl: string | undefined;
   constructor(opts: AzureOpenAIOptions) {
-    super({ ...opts, baseUrl: opts.baseUrl ?? "" });
+    // The base URL is validated when a call is made (resolveAzureEndpoint), never here, so a typo in
+    // Settings cannot stop the server starting. A blank model with a pasted Target URI runs on the
+    // deployment that URI names, and that is the model the request body and run records carry.
+    const model = opts.model.trim() || azureDeploymentInUrl(opts.baseUrl) || opts.model;
+    super({ ...opts, model, baseUrl: "" });
+    this.rawBaseUrl = opts.baseUrl;
     this.apiVersion = opts.apiVersion;
+    this.endpoint = safeEndpoint(opts.baseUrl ?? "");
   }
 
   protected override chatUrl(): string {
     return resolveAzureEndpoint({
-      baseUrl: this.baseUrl,
+      baseUrl: this.rawBaseUrl,
       model: this.opts.model,
       apiVersion: this.apiVersion,
     }).url;

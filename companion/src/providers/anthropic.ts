@@ -74,12 +74,14 @@ export class AnthropicProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
+  private readonly foundry: boolean;
 
   constructor(private readonly opts: AnthropicOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.baseUrl = foundryMessagesBase((opts.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, ""));
     this.endpoint = safeEndpoint(this.baseUrl);
+    this.foundry = isFoundryHost(this.baseUrl);
     const urlErr = validateBaseUrl(this.baseUrl);
     if (urlErr) throw new ProviderError(urlErr, "transport");
   }
@@ -205,6 +207,8 @@ export class AnthropicProvider implements AIProvider {
         },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
+        // #3111: a Foundry redirect would carry the resource key and the evidence elsewhere: refuse it.
+        ...(this.foundry ? { redirect: "error" as const } : {}),
       });
     } catch (err) {
       const msg =
