@@ -16,8 +16,12 @@ const TOKEN = String.raw`ANON_[A-Z]+_\d+`;
 const HAS_TOKEN = new RegExp(TOKEN);
 const ONE_TOKEN = new RegExp(`^${TOKEN}$`);
 const ANY_TOKEN = new RegExp(TOKEN, "g");
+// Each run below has exactly one reading, so a failed match costs linear time, not 2^n (#3152). A
+// class that holds every token character already reads a token (the user halves); a class without
+// `_` reads one as TOKEN, which never hands a digit of its index back to the class (WHOLE_TOKEN).
+const WHOLE_TOKEN = String.raw`${TOKEN}(?!\d)`;
 const NETBIOS = new RegExp(
-  String.raw`(?<![\\/:.\w-])((?:${TOKEN}|[\p{L}\p{N}.-])+)\\((?:${TOKEN}|[\p{L}\p{N}._$-])+)(?![\\/\p{L}\p{N}_])`,
+  String.raw`(?<![\\/:.\w-])((?:${WHOLE_TOKEN}|[\p{L}\p{N}.-])+)\\([\p{L}\p{N}._$-]+)(?![\\/\p{L}\p{N}_])`,
   "gu",
 );
 // `<profile path>\dave élan\xC`: a call without the saved profile name reads `élan\xC` as an account.
@@ -25,10 +29,7 @@ const TAIL_ACCOUNT = new RegExp(
   String.raw`(?<=[\\/:.-])(${TOKEN})\\([\p{L}\p{N}._$-]+)(?![\\/\p{L}\p{N}_])`,
   "gu",
 );
-const UPN = new RegExp(
-  String.raw`(?<![\w.%+-])((?:${TOKEN}|[A-Za-z0-9._%+-])+)@((?:${TOKEN}|[A-Za-z0-9.-])+)`,
-  "g",
-);
+const UPN = new RegExp(String.raw`(?<![\w.%+-])([A-Za-z0-9._%+-]+)@((?:${WHOLE_TOKEN}|[A-Za-z0-9.-])+)`, "g");
 // The fresh account and email patterns (NETBIOS_ACCT, UPN_ACCT, EMAIL_RE), read on the real text.
 const NETBIOS_QUALIFIER = /^\p{L}[\p{L}\p{N}.-]{1,14}$/u;
 const NETBIOS_AFTER = /^[\p{L}\p{N}._$-]{2}$/u; // the first two characters of a NETBIOS user
