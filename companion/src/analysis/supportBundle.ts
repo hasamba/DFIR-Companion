@@ -16,6 +16,7 @@ export interface SupportBundleInput {
     configured: boolean;
     local: boolean;
     externalRoles?: readonly string[];
+    restartPending?: boolean;
     errorsByKind: Record<string, number>;
   };
   operational: OperationalDiagnostics | null;
@@ -35,6 +36,8 @@ export interface SupportBundle {
       local: boolean;
       // #3115: the AI roles that can send case data off this machine, by their fixed names.
       externalRoles: string[];
+      // #3121: a saved AI change waits for a restart — a boolean only, never a key, URL or model.
+      restartPending: boolean;
       errorsByKind: Partial<Record<AiErrorKind, number>>;
     };
   };
@@ -79,6 +82,7 @@ export function buildSupportBundle(input: SupportBundleInput): SupportBundle {
         configured: input.ai.configured,
         local: input.ai.local,
         externalRoles: (input.ai.externalRoles ?? []).filter((r) => KNOWN_ROLE_LABELS.has(r)),
+        restartPending: input.ai.restartPending === true,
         errorsByKind: safeErrorCounts(input.ai.errorsByKind),
       },
     },

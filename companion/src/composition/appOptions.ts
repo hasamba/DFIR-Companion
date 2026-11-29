@@ -18,6 +18,7 @@ import type { StateLock } from "../analysis/stateLock.js";
 import type { ImportLock } from "../analysis/importLock.js";
 import type { ImportMemoryGuard } from "../analysis/importMemoryGuard.js";
 import type { OperationalMetricsStore } from "../analysis/operationalMetrics.js";
+import type { AiStartupSnapshot } from "../analysis/aiRestartPending.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import type { ReportWriter } from "../reports/reportWriter.js";
 import type { OcrRunner } from "../analysis/ocrRedact.js";
@@ -695,6 +696,9 @@ export interface AppOptions {
   // gets the feature OFF and never touches the network or a timer.
   updateCheckStore?: UpdateCheckStore;
   appVersion?: string; // resolved once in startServer via getAppVersion()
+  // #3121: what the running AI pipeline was built from (hashes + destinations, never a key), so
+  // Diagnostics can say a saved AI change is waiting for a restart. Unset in a bare createApp.
+  aiStartup?: AiStartupSnapshot;
   updateRepo?: string; // default DEFAULT_UPDATE_REPO; override for forks
   updateCheckEnv?: string; // raw DFIR_UPDATE_CHECK (passed, not read globally, for testability)
   updateFetch?: typeof fetch; // injectable so tests never hit the network
