@@ -51,6 +51,7 @@ const VISA16 = withCheck("4" + "1".repeat(14));
 const CARD = VISA16.replace(/(\d{4})(?=\d)/g, "$1 ");
 const GROUP = "1111"; // every group of the card but its first and last: hidden whenever the card is
 const PHONE = ["555", "010", "0123"].join(" ");
+const B64 = ["SQBFAFgAIAAo", "AE4AZQB3AC0ATwBi"].join("");
 const TOKEN = /ANON_[A-Z]+_\d+/g;
 const clear = (out: string) => out.replace(TOKEN, "").replaceAll("·", " ");
 
@@ -131,5 +132,15 @@ describe("R3: a card glued after a dotted run (regression of #3089)", () => {
 describe("R5: a dotted run after an IPv6 head with a glued public address (regression of #3073)", () => {
   it("masks the internal address in front of the glued reading with public masking on", () => {
     hides("x fd00::ab:12cd10.0.0.5.68.8.8.810.0.0.212-555-0123 y", ["10.0.0.5", "8.8.8.8"], {}, true);
+  });
+});
+
+describe("R4: a number and an address glued after a padded encoded blob (regression of #3081)", () => {
+  it("masks the address", () => {
+    hides(`x -enc ${B64}==04${"1".repeat(14)}10.0.0.5 y`, ["10.0.0.5", "0.0.5"]);
+  });
+  it("still masks a card or a phone a reader takes before a dotted run", () => {
+    hides(`x -enc ${B64}==${VISA16}.0.0.5 y`, [VISA16]);
+    hides(`x -enc ${B64}==0501234567.0.0.5 y`, ["0501234567"]);
   });
 });

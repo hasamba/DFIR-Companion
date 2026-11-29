@@ -1,4 +1,4 @@
-import { ENC_CMD_RE, FROM_B64_RE, ipv4StartsAt } from "./anonPiiPatterns.js";
+import { ENC_CMD_RE, FROM_B64_RE, ipv4StartsAt, isCardNumber } from "./anonPiiPatterns.js";
 
 // The encoded-command pass of the anonymizer (moved out of anonymize.ts for #3067): the base64 blob
 // after -e/-enc/-EncodedCommand and inside FromBase64String('…') gets a CMD token, the cue stays.
@@ -19,6 +19,13 @@ const ENDS_IN_DIGIT = /\d$/;
 // A value a later reader needs a boundary for: a SID or a word (a letter), a "+" phone number, or a number of
 // three or more digits (a phone, a national ID, a card). A lone digit keeps the old token shape (#2992).
 const VALUE_AFTER_PAD = /[A-Za-z+]|\d{3}/y;
+// Not a run of seven or more digits glued before an IPv4 address (`==<digits>10.0.0.5`) that no number
+// reader takes: after a kept `=` nothing read it, where the token's delimiter lets the address pass read
+// the address (regression of #3081). A card, an Israeli phone or a nine-digit ID keeps the `=`, as does a
+// shorter run, which is read with the address after it.
+const RUN_BEFORE_QUAD = /(\d{7,})\.\d{1,3}\.\d{1,3}\.\d/y;
+const NUMBER_READ = (run: string) =>
+  (run.length >= 13 && run.length <= 19 && isCardNumber(run)) || /^0(?:5\d|[2-46-9])\d{7}$|^\d{9}$/.test(run);
 // A blob run that swallowed a decoder cue (`<blob>FromBase64String(`) hid the cue in its token, so the
 // FROM_B64 pass never saw the quoted payload after it (review). The payload is read right here.
 const CUE_END = /FromBase64String$/i;
@@ -26,7 +33,10 @@ const QUOTED = new RegExp(FROM_B64_RE.source.replace("FromBase64String", ""), "i
 
 function valueAfter(t: string, at: number): boolean {
   VALUE_AFTER_PAD.lastIndex = at;
-  return VALUE_AFTER_PAD.test(t);
+  if (!VALUE_AFTER_PAD.test(t)) return false;
+  RUN_BEFORE_QUAD.lastIndex = at;
+  const run = RUN_BEFORE_QUAD.exec(t)?.[1];
+  return run === undefined || NUMBER_READ(run);
 }
 
 /** The dotted tail after a blob that ends in a digit and has no padding, or "". */
