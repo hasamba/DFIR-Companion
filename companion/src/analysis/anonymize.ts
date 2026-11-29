@@ -530,7 +530,7 @@ export function createAnonymizer(
     const literals: Reserved[] = [];
     let out = "";
     let at = 0;
-    for (const s of groupAsRead(found, (read) => groupWithLiterals(text, compiled, read))) {
+    for (const s of groupAsRead(found, (r, shut) => groupWithLiterals(text, compiled, r, shut, ipv6Base))) {
       out += `${text.slice(at, s.start)}${IPV6_SENTINEL}IPV6:${literals.length}${IPV6_SENTINEL}`;
       literals.push({ value: text.slice(s.start, s.end), category: s.category, ...s.flags });
       at = s.end;

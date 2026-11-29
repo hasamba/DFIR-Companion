@@ -238,13 +238,18 @@ interface Piece {
  * join one group; a custom match that touches an address joins it too, because a match next to a
  * set-aside address is dropped later and would stay in clear. A group with no custom match, or one
  * address whose custom matches all lie inside it, keeps each address on its own (category null).
- * Any other group is one span with the category of its dominant custom match.
+ * Any other group is one span with the category of its dominant custom match. `shut` (fail-closed) and
+ * `base` (an address category, or null) tell whether an address is masked anyway: one that would stay
+ * in clear (public, masking off) is taken by a custom match that covers all of it (#3107).
  */
 export function groupWithLiterals(
   text: string,
   c: CompiledCustom,
   literals: ReadonlyArray<{ start: number; end: number }>,
+  shut: (a: { start: number; end: number }) => boolean = () => true,
+  base: (address: string) => unknown = () => true,
 ): ReservedSpan[] {
+  const masked = (a: Piece) => shut(a) || base(text.slice(a.start, a.end));
   const pieces: Piece[] = [
     ...literals.map((l) => ({ start: l.start, end: l.end, cand: null })),
     ...candidates(text, c)
@@ -258,23 +263,27 @@ export function groupWithLiterals(
   for (const p of pieces) {
     const touches = p.start === end && (endIsAddress || p.cand === null);
     if (p.start > end || (p.start === end && !touches)) {
-      out.push(...resolveGroup(group));
+      out.push(...resolveGroup(group, masked));
       group = [];
     }
     group.push(p);
     if (p.end > end) [end, endIsAddress] = [p.end, p.cand === null];
     else if (p.end === end && p.cand === null) endIsAddress = true;
   }
-  out.push(...resolveGroup(group));
+  out.push(...resolveGroup(group, masked));
   return out;
 }
 
-function resolveGroup(group: readonly Piece[]): ReservedSpan[] {
+function resolveGroup(group: readonly Piece[], masked: (a: Piece) => unknown): ReservedSpan[] {
   const addresses = group.filter((p) => p.cand === null);
   const custom = group.flatMap((p) => (p.cand ? [p.cand] : []));
   if (addresses.length === 0) return []; // custom only: the custom pass handles it
   const inside = (s: Candidate) => addresses.some((a) => a.start <= s.start && s.end <= a.end);
-  if (custom.length === 0 || (addresses.length === 1 && custom.every(inside)))
+  // #3107: an exact value (kind 0) that is the whole address; a range is masked in the address pass
+  const whole = (a: Piece) => custom.some((s) => s.kind === 0 && s.start === a.start && s.end === a.end);
+  const alone =
+    addresses.length === 1 && custom.every(inside) && (masked(addresses[0]) || !whole(addresses[0]));
+  if (custom.length === 0 || alone)
     return addresses.map((a) => ({ start: a.start, end: a.end, category: null }));
   const lead = custom.reduce((best, s) => (dominates(s, best) ? s : best));
   const start = Math.min(...group.map((p) => p.start));
