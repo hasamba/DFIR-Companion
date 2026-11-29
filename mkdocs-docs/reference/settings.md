@@ -172,7 +172,7 @@ identities, emergency access, and the one-writer deployment model.
 
 These Azure and Foundry request shapes were built and tested against Microsoft's and Anthropic's published documentation with simulated responses, not against a live Azure resource.
 
-**AWS Bedrock** — choose `aws bedrock` as a model's provider to call Bedrock directly over the Bedrock Runtime Converse API, with no LiteLLM proxy. It works for every AI role: screenshots, synthesis, the fallback, Watson (with tool lookups), the second opinion, the referee, the light-task model and VQL hunts. The model field takes a Bedrock model ID, an inference-profile ID such as `us.anthropic.claude-sonnet-4-6`, or an ARN. Some models can only be called through an inference profile. The model list offers common IDs, but your account's model access and region decide what works, so you can type any ID. Four settings, all in **Settings → AI** under the provider keys:
+**AWS Bedrock** — choose **aws bedrock** (`bedrock` in `.env`) as a model's provider to call Bedrock directly over the Bedrock Runtime Converse API, with no LiteLLM proxy. It works for every AI role: screenshots, synthesis, the fallback, Watson (with tool lookups), the second opinion, the referee, the light-task model and VQL hunts. The model field takes a Bedrock model ID, an inference-profile ID such as `us.anthropic.claude-sonnet-4-6`, or an ARN. Some models can only be called through an inference profile. The model list offers common IDs, but your account's model access and region decide what works, so you can type any ID. Four settings, all in **Settings → AI** under the provider keys:
 
 - `DFIR_AI_BEDROCK_REGION` — the AWS region, for example `us-east-1`. Blank means the AWS SDK's own region: `AWS_REGION`, or the region in the AWS profile.
 - `DFIR_AI_BEDROCK_PROFILE` — optional. A named profile from the AWS config files, SSO profiles included (run `aws sso login` first). Blank means the standard AWS credential chain: environment keys, `AWS_PROFILE`, an instance role or a task role.
@@ -207,18 +207,18 @@ Use this section when your organization has approved one cloud AI platform — A
 
 **Every route here counts as external.** Case data leaves the machine. When the case's anonymization is on, the text is masked and screenshots get OCR redaction first, and **Diagnostics** names each role as one that can send case data off the machine. See [AI Analysis → What the AI Sees](ai-analysis.md#what-the-ai-sees-anonymization).
 
-**Test status.** The project has not tested any of these routes against a live cloud account. The built-in providers were built from the vendors' published documentation and are covered by the project's tests with simulated responses. The routes through Claude Code and LiteLLM depend on those tools, not on this project, and the project has not tested them either. Check the first run on your own account with **Live AI test** before you rely on it.
+**Test status.** The project has not tested any of these routes against a live cloud account. The built-in providers were built from the vendors' published documentation and are covered by the project's tests with simulated responses. The routes through Claude Code and LiteLLM depend on those tools, not on this project, and the project has not tested them either. Before you rely on a route, run one synthetic case through the role you set up and check Diagnostics for where that role sends data. **Live AI test** checks only the screenshot (vision) model, with a short text prompt, so it does not prove that another role works.
 
-| Platform | Route | Watson lookups per question | Status |
+| Platform | Route | Watson lookups per question (see note) | Status |
 |---|---|---|---|
 | Azure OpenAI | Built-in `azure` provider | Several | Built from vendor documentation, not tested against a live account |
 | Claude in Microsoft Foundry | `anthropic` provider with the Foundry address | Several | Built from vendor documentation, not tested against a live account |
-| AWS Bedrock (any model) | Built-in `aws bedrock` provider | Several | Built from vendor documentation, not tested against a live account |
+| AWS Bedrock | Built-in `bedrock` provider (**aws bedrock** in the dropdown) | Several | Built from vendor documentation, not tested against a live account |
 | AWS Bedrock, Google Vertex AI | LiteLLM proxy | One | Not tested by the project |
 | Google Gemini (Gemini API, not Vertex) | `gemini` provider with a Gemini API key | Several | An existing provider; it calls the Gemini API, not Vertex AI |
 | Claude on Bedrock, Vertex or Foundry | `claude-code` provider with Claude Code's platform switch | One | Not tested by the project |
 
-A built-in Google Vertex AI provider does not exist yet; it is tracked in #3155.
+"Several" means up to the Watson lookup limit (`DFIR_AI_WATSON_MAX_TOOL_CALLS`), and only on a model that accepts tool calls; on a model that does not, Watson makes one lookup. The screenshot role needs a model that accepts images. A built-in Google Vertex AI provider does not exist yet; it is tracked in #3155.
 
 #### Azure OpenAI and Microsoft Foundry {#cloud-azure}
 
@@ -235,25 +235,25 @@ A built-in Google Vertex AI provider does not exist yet; it is tracked in #3155.
 
 #### AWS Bedrock {#cloud-bedrock}
 
-**What works today.** The built-in `aws bedrock` provider, for every AI role, over the Bedrock Converse API. Set it up as described in **AWS Bedrock** above: a region, then either the standard AWS credential chain (environment keys, an instance or task role), a named AWS profile (SSO profiles too, after `aws sso login`), or a Bedrock API key. The model field takes a Bedrock model ID, an inference-profile ID or an ARN. A LiteLLM proxy in front of Bedrock also works, if your organization already runs one; Watson then makes one lookup per question.
+**What works today.** The built-in Bedrock provider — `bedrock` in `.env`, **aws bedrock** in the Settings dropdown — for every AI role, over the Bedrock Converse API, on models that Converse supports. Set it up as described in **AWS Bedrock** above: a region, then either the standard AWS credential chain (environment keys, an instance or task role), a named AWS profile (SSO profiles too, after `aws sso login`), or a Bedrock API key. The model field takes a Bedrock model ID, an inference-profile ID or an ARN. A LiteLLM proxy in front of Bedrock also works, if your organization already runs one; Watson then makes one lookup per question.
 
 **What does not work.**
 
 - A dollar cost. Bedrock does not report one, so a Watson cost limit does not count Bedrock calls. Set the Watson token limit instead.
-- Prompt caching and streamed answers. Each call is sent whole and billed whole.
+- Prompt-cache points and streamed answers. The tool marks no part of the prompt for caching and waits for each whole answer. Some models may still cache on their own; check Bedrock's prompt-caching page for your model and its billing.
 - Very large thinking budgets. Deep reasoning on Claude models above about 21,000 output tokens is not verified.
 
 #### Google Vertex AI {#cloud-vertex}
 
-Google now also calls Vertex AI "Google Cloud's Agent Platform". There is no built-in Vertex AI provider yet; it is tracked in #3155. Vertex AI signs requests with short-lived Google sign-in tokens, which the `gemini` provider cannot use: it sends only a Gemini API key. Three routes work today:
+Google now also calls Vertex AI "Google Cloud's Agent Platform". There is no built-in Vertex AI provider yet; it is tracked in #3155. Standard Vertex AI signs requests with short-lived Google sign-in tokens, which the `gemini` provider cannot send: it sends only an API key. Vertex AI express mode, which takes an API key, is not tested with the `gemini` provider. Three routes work today:
 
-- **LiteLLM proxy.** Run a LiteLLM proxy whose model entries point at Vertex AI, sign the proxy host in to Google Cloud as LiteLLM's documentation describes, and choose the `litellm` provider with the proxy's model names. It works for every model your project can use on Vertex AI. Watson makes one lookup per question. Not tested by the project.
+- **LiteLLM proxy.** Run a LiteLLM proxy whose model entries point at Vertex AI, sign the proxy host in to Google Cloud as LiteLLM's documentation describes, and choose the `litellm` provider with the proxy's model names. Use chat models that answer in text; for the screenshot role, the model must also accept images. Watson makes one lookup per question. Not tested by the project.
 - **A Gemini API key with the `gemini` provider.** This calls the Gemini API, a separate Google service from Vertex AI, with different terms for how your data is handled. Use it only if your organization approved the Gemini API itself, not only Vertex AI.
 - **Claude models on Vertex AI through Claude Code.** See the next section. Not tested by the project.
 
 #### Claude on Bedrock, Vertex AI or Foundry through Claude Code {#cloud-claude-code}
 
-The `claude-code` provider runs the Claude Code program on this machine. Claude Code gets the server's whole environment, unchanged, so Claude Code's own platform switches apply to it. Set the variables in the environment the server starts in, or as extra lines in `companion/.env` (the server reads that file at start, and saving Settings keeps lines it does not know). Restart the server after you change them.
+The `claude-code` provider runs the Claude Code program on this machine. Claude Code gets the server's whole environment, unchanged, so Claude Code's own platform switches apply to it. Set the variables in the environment the server starts in, or as extra lines in the server's settings file: the path the server prints as `[DFIR] env file` when it starts (`companion/.env` in a source checkout; Docker and the Windows installer use another path, and `DFIR_ENV_FILE` can choose one). Saving Settings keeps lines it does not know. Restart the server after you change them. If the variable does not reach Claude Code, Claude Code uses its ordinary Claude sign-in instead of your cloud platform.
 
 | Platform | Variables (names from Claude Code's own documentation) |
 |---|---|
@@ -275,9 +275,11 @@ In each model field, type a model ID or deployment name that your account can us
 
 If case data must not leave the machine, use a local model instead of a cloud platform. See [AI Analysis → AI Providers](ai-analysis.md#ai-providers):
 
-- **Ollama** with a localhost base URL (`http://localhost:11434/v1`). Without a base URL the `ollama` provider goes to the hosted Ollama Cloud.
-- **LM Studio, vLLM or a llama.cpp server** through the `openai` provider with a loopback base URL. A role set up this way is judged on-box by its address alone.
-- **LiteLLM** counts as external until you list the model in **LiteLLM models on this machine** (`DFIR_AI_LITELLM_LOCAL_MODELS`), described above.
+- **Ollama** with a localhost base URL (`http://localhost:11434/v1`) and a model pulled to this machine. Without a base URL the `ollama` provider goes to the hosted Ollama Cloud, and a model with a `cloud` tag runs on Ollama's servers even through a localhost address; both count as external.
+- **LM Studio, vLLM or a llama.cpp server** through the `openai` provider with a loopback base URL. A role set up this way counts as on-box, unless its model has an Ollama `cloud` tag or its address is a LiteLLM proxy you also set up.
+- **LiteLLM** counts as external until you list the model in **LiteLLM models on this machine** (`DFIR_AI_LITELLM_LOCAL_MODELS`), described above. List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine: a listed model's screenshots are sent without OCR redaction, so a cloud fallback would receive them unredacted.
+
+Then open **Diagnostics** and check that no active role is named as one that can send case data off the machine.
 
 ---
 
