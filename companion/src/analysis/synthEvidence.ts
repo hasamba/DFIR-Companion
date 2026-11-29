@@ -128,14 +128,21 @@ export function renderStructuredTags(e: ForensicEvent, aliasIndex?: HostAliasInd
 // as CANDIDATES to verify (never asserted C2) and carrying BEACON_CAVEAT — legitimate software also
 // polls on a timer, and synthesis over-anchoring on a suggestive line is a known failure mode. "" when
 // there are no candidates, so it costs no tokens.
-export function buildBeaconDigest(beacons: readonly BeaconCandidate[], limit = 8): string {
+export function buildBeaconDigest(
+  beacons: readonly BeaconCandidate[],
+  limit = 8,
+  aliasIndex?: HostAliasIndex,
+): string {
   const list = (beacons ?? []).slice(0, Math.max(0, Math.floor(limit)));
   if (!list.length) return "";
   const lines = list.map((b) => {
     const port = b.destPort ? `:${b.destPort}` : "";
     const scope = b.external ? "external" : "internal";
     const cites = b.eventIds.slice(0, 3).join(", ");
-    return `- ${b.source} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${scope})${cites ? ` [${cites}]` : ""}`;
+    // The source host through the same index as the timeline's host tags (#3140 review), so a lead
+    // and the rows it cites name one machine once — masked, one token, not two.
+    const source = aliasIndex ? resolveHost(aliasIndex, b.source) : b.source;
+    return `- ${source} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${scope})${cites ? ` [${cites}]` : ""}`;
   });
   return (
     `PERIODIC BEACON CANDIDATES (statistical regularity — a hunting LEAD to verify, NOT confirmed C2; ` +

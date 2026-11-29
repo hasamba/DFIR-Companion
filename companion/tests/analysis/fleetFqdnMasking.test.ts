@@ -55,7 +55,11 @@ const fleet = (clients: { clientId: string; hostname: string; fqdn: string }[]):
   load: async () => ({ updatedAt: "2026-01-01T00:00:00Z", clients: clients }),
 });
 
-async function setup(clients: { clientId: string; hostname: string; fqdn: string }[], asset = "host-a") {
+async function setup(
+  clients: { clientId: string; hostname: string; fqdn: string }[],
+  asset = "host-a",
+  categories: Partial<Record<"HOST" | "DOMAIN", boolean>> = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "dfir-fleetmask-"));
   const cases = new CaseStore(root);
   await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -75,6 +79,8 @@ async function setup(clients: { clientId: string; hostname: string; fqdn: string
   ];
   await stateStore.save(s);
   const anonStore = new AnonControlStore(cases);
+  const control = await anonStore.load("c1");
+  await anonStore.save("c1", { ...control, categories: { ...control.categories, ...categories } });
   // The model echoes exactly what the event's host tag showed it, so the stored finding proves the
   // tag held one whole token and that the token restores to the full name.
   const provider = new CapturingProvider((p) => `exec on ${p.match(/<host:([^>]*)>/)?.[1] ?? "nothing"}`);
@@ -127,5 +133,26 @@ describe("fleet-resolved host names are masked whole (#3140)", () => {
     expect(prompt).not.toContain("department-of-very-long-names");
     expect(prompt).not.toContain("corp.example");
     expect((await stateStore.load("c1")).findings[0]?.title).toBe(`exec on ${long}`);
+  });
+
+  it("masks a fleet FQDN whose host label has an underscore", async () => {
+    const { pipeline, provider } = await setup(
+      [{ clientId: "C.1111", hostname: "HOSTNAME_1", fqdn: "HOSTNAME_1.lab.example.net" }],
+      "HOSTNAME_1",
+    );
+    await pipeline.synthesize("c1", { force: true });
+    const prompt = provider.prompts.join("\n").toLowerCase();
+    expect(prompt).not.toContain("lab.example.net");
+    expect(prompt).not.toContain("hostname_1");
+  });
+
+  it("masks the domain when the case masks internal domains but not host names", async () => {
+    const { pipeline, provider } = await setup(
+      [{ clientId: "C.1111", hostname: "host-a", fqdn: FQDN }],
+      "host-a",
+      { HOST: false },
+    );
+    await pipeline.synthesize("c1", { force: true });
+    expect(provider.prompts.join("\n").toLowerCase()).not.toContain("corp.example.com");
   });
 });

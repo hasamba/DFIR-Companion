@@ -20,6 +20,22 @@ describe("aliasPromptEntities (#3140)", () => {
     ]);
   });
 
+  it("adds each found FQDN's parent domain, so the internal-domain setting covers it", () => {
+    expect(aliasPromptEntities("<host:host-a.corp.example.com>", index).internalDomains).toEqual([
+      "corp.example.com",
+    ]);
+  });
+
+  it("finds a host label with an underscore", () => {
+    const u = buildHostAliasIndex(
+      [{ clientId: "C.3", hostname: "HOSTNAME_1", fqdn: "HOSTNAME_1.lab.example.net" }],
+      {},
+    );
+    expect(aliasPromptEntities("<host:hostname_1.lab.example.net>", u).hosts).toEqual([
+      "hostname_1.lab.example.net",
+    ]);
+  });
+
   it("ignores fleet names the prompt does not show, public domains, IPs and client ids", () => {
     const prompt = "two files recovered from evil.example.biz via 10.1.2.3, client C.1111";
     expect(aliasPromptEntities(prompt, index).hosts).toEqual([]);
