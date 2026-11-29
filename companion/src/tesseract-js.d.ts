@@ -42,3 +42,10 @@ declare module "tesseract.js" {
   const _default: { recognize: typeof recognize; createWorker: typeof createWorker };
   export default _default;
 }
+
+// tesseract.js's Node worker adapter. Imported only so ocrWorkerStartup.ts can capture the raw
+// worker thread before the worker is ready (#3125). CommonJS: the exports object is `default`.
+declare module "tesseract.js/src/worker/node/index.js" {
+  const impl: Record<string | symbol, unknown>;
+  export default impl;
+}
