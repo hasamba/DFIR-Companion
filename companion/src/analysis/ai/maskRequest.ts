@@ -6,6 +6,7 @@ import {
   type Anonymizer,
   type KnownEntities,
 } from "../anonymize.js";
+import { asAnalystEntities } from "../anonEntities.js";
 import { toAnonPolicy, type AnonControl } from "../anonControl.js";
 import type { InvestigationState } from "../stateTypes.js";
 import { splitAiSpans } from "./aiSpan.js";
@@ -122,7 +123,7 @@ export async function knownEntitiesFor(
   const disc = ctx.opts.discoveredStore
     ? await ctx.opts.discoveredStore.load(caseId)
     : { discovered: [], suppressed: [] };
-  known.custom = [...custom, ...disc.discovered];
+  known.custom = [...asAnalystEntities(custom), ...disc.discovered]; // #3105: the analyst's are flagged
   known.suppressed = disc.suppressed;
   return known;
 }

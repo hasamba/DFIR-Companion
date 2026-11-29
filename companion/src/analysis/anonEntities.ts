@@ -50,6 +50,11 @@ export function sanitizeCustomEntities(raw: unknown): CustomEntity[] {
   return out;
 }
 
+/** The analyst's own entries, flagged in memory where they join the saved discoveries (#3105): such an
+ * entry may claim a glued pair in every category. Never stored: sanitizeCustomEntities drops the flag. */
+export const asAnalystEntities = (list: readonly CustomEntity[]): CustomEntity[] =>
+  list.map((e) => ({ ...e, analyst: true as const }));
+
 // Per-case list of analyst-added entities to anonymize, persisted to state/anon-entities.json.
 //
 // The file carries a `version` (#1839): a counter bumped by EVERY save, including a save that

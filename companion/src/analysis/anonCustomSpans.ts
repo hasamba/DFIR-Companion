@@ -33,7 +33,15 @@ export interface CompiledCustom {
   ranges: Array<{ block: BlockList; category: AnonTokenCategory }>;
   /** The CARD category on: a saved reading that cuts a grouped card is skipped there (#3092). */
   cards?: boolean;
+  /** The values that may claim a glued pair (#3081, #3105): see `PAIR_READINGS`. */
+  own?: CompiledCustom;
+  /** Exact IPv4 values and their categories: a value equal to a pair's part (#3105). */
+  values?: ReadonlyMap<string, AnonTokenCategory>;
 }
+
+// The categories the detectors save as readings of a glued pair (#3058, #3062). A saved reading in one of
+// them does not claim the pair on a seeded call (it is split again); an analyst's own entry does (#3105).
+const PAIR_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "CARD", "PHONE", "REG", "CMD"]);
 
 export interface CustomSpan {
   start: number;
@@ -51,6 +59,41 @@ export function compileCustomEntities(
   entities: readonly CustomEntity[],
   maskPublicIps: boolean,
   cards = false,
+): CompiledCustom {
+  const own = entities.filter((e) => e.analyst || !PAIR_READINGS.has(e.category));
+  const values = new Map(
+    own
+      .filter(
+        (e) => isIP(e.value) === 4 && e.match !== "pattern" && (maskPublicIps || e.category !== "EXTIP"),
+      )
+      .map((e) => [e.value.toLowerCase(), e.category] as const),
+  );
+  const ownCompiled = { ...compileList(own, maskPublicIps, cards), values };
+  return { ...compileList(entities, maskPublicIps, cards), own: ownCompiled };
+}
+
+/** What the glued-pair pass needs to let the custom values claim a pair (#3081, #3105). */
+export function pairClaim(
+  c: CompiledCustom,
+  mint: (category: AnonTokenCategory, value: string) => string,
+): {
+  spans: (text: string) => CustomSpan[];
+  equal?: (value: string) => AnonTokenCategory | undefined;
+  mint: (category: AnonTokenCategory, value: string) => string;
+} {
+  const own = c.own ?? { exact: [], wildcards: [], ranges: [] };
+  const values = own.values?.size ? own.values : undefined; // none: the pass skips the pairs
+  return {
+    spans: (t) => findCustomSpans(t, own),
+    equal: values && ((v) => values.get(v.toLowerCase())),
+    mint,
+  };
+}
+
+function compileList(
+  entities: readonly CustomEntity[],
+  maskPublicIps: boolean,
+  cards: boolean,
 ): CompiledCustom {
   const out: CompiledCustom = { exact: [], wildcards: [], ranges: [], cards };
   for (const e of entities) {

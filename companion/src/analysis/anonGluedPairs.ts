@@ -1,5 +1,5 @@
 import type { AnonTokenCategory } from "./anonymize.js";
-import type { CustomSpan } from "./anonCustomSpans.js";
+import { pairClaim, type CompiledCustom, type CustomSpan } from "./anonCustomSpans.js";
 import { AMEX, C16, C19, type CardShape, cardOk, isCardNumber, replaceEach } from "./anonPiiPatterns.js";
 import { readCardsAsBefore, readGluedIpv4AsBefore, replaceGluedIpv4 } from "./anonPiiPatterns.js";
 import type { TokenEnds } from "./anonTokenLiterals.js";
@@ -35,12 +35,14 @@ export interface PairRules {
   /** False: no address glued after a word is split off. A profile name keeps its one token, as before. */
   readonly word?: boolean;
   /** The custom values: a value that crosses a pair claims it before the split (#3081). */
-  readonly claim?: PairClaim;
+  readonly claim?: { custom: CompiledCustom; mint: PairClaim["mint"] };
 }
 
 /** The custom values (#3081): where they match, and how the custom pass mints one. */
-export interface PairClaim {
+interface PairClaim {
   readonly spans: (text: string) => readonly CustomSpan[];
+  /** The category of a custom value equal to `value` (#3105), if any. */
+  readonly equal?: (value: string) => AnonTokenCategory | undefined;
   readonly mint: (category: AnonTokenCategory, value: string) => string;
 }
 
@@ -142,7 +144,7 @@ export function replaceGluedPairs(text: string, r: PairRules): string {
       ? r.ends.ended(first, value, at, at + value.length, m.input) + second
       : first + second;
   };
-  let out = r.claim ? claimCrossed(text, r, r.claim) : text;
+  let out = r.claim ? claimCrossed(text, r, pairClaim(r.claim.custom, r.claim.mint)) : text;
   if (r.card) {
     // First (#3072): the sixteen-digit shape would cut a shorter card's run at the wrong digit.
     out = replaceEach(out, BARE_RUN_RE, (m) => bareRunSplit(m, r, true));
@@ -299,9 +301,8 @@ const PHONE_REST = /^(?:[-. ]\d{3}[-. ]\d{4}|[-. ]\d{4}|-?\d{7})(?!\d)/;
 const NUMBER_TAIL = /^\d*(?:\.\d+)*/;
 const NUMBER_HEAD = /(?<![\d.])(?:\d+\.)*\d*(?:[-. ]\d{3}[-. ])?$/;
 const NEAR = 64; // how far the edges are widened
-// The categories the detectors save as readings of a pair (#3058, #3062): a seeded call splits the pair
-// again rather than claim it whole with such a reading.
-const READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "CARD", "PHONE", "REG", "CMD"]);
+// A saved IP, card or phone reading of a pair does not claim it (#3058, #3062): `PairClaim.spans` gives
+// only the values that may (anonCustomSpans `PAIR_READINGS`, #3105).
 
 /** Every glued pair the split passes could cut: its whole range and its two parts. */
 function pairParts(text: string, r: PairRules): Array<{ all: Range; parts: Range[] }> {
@@ -332,30 +333,98 @@ function widened(text: string, s: CustomSpan, [a, b]: Range): CustomSpan {
   const to = Math.max(s.end, b);
   const end = to + (NUMBER_TAIL.exec(text.slice(to, to + NEAR))?.[0].length ?? 0);
   const phone = PHONE_REST.exec(text.slice(end, end + NEAR))?.[0].length ?? 0;
-  return { start: from - before, end: end + phone, category: s.category };
+  // #3105: an edge never lands inside a word ("srv01-555-0123 …" cut to "srv"): drop that widening. An
+  // address glued after a word is read off it (#3071), so the widening may start there.
+  const edge = (i: number) => !cutsWord(text, i) || GLUED_V4.test(text.slice(i, i + 16));
+  const left = [from - before, from].find(edge) ?? wordEdge(text, from, -1);
+  // A number glued before a word ("…-555-0123someuser") ends there: the word is read on its own.
+  const after = (i: number) => !cutsWord(text, i) || (/\d/.test(text[i - 1]) && /\p{L}/u.test(text[i]));
+  const right = [end + phone, end, to].find(after) ?? wordEdge(text, to, 1);
+  return { start: left, end: right, category: s.category };
+}
+
+const WORD = /\w/;
+const GLUED_V4 = new RegExp(`^${V4}`);
+const cutsWord = (text: string, i: number) => WORD.test(text[i - 1] ?? "") && WORD.test(text[i] ?? "");
+/** The edge of the word `i` sits in, moving left (-1) or right (1). */
+function wordEdge(text: string, i: number, step: -1 | 1): number {
+  let at = i;
+  while (cutsWord(text, at)) at += step;
+  return at;
+}
+
+/** A claim over [start, end). `part`: only that part is the custom value, the rest is read on its own. */
+type Claimed = CustomSpan & { readonly part?: Range };
+
+/** How the rest of a run beside a claimed part reads: an address (null: kept in clear by policy), a card,
+ * or undefined when it reads as neither (the run is then left to the split). */
+function restCategory(r: PairRules, value: string): AnonTokenCategory | null | undefined {
+  if (WHOLE_V4.test(value) && validV4(value)) return r.category(value);
+  return r.card && isCardNumber(digitsOf(value)) ? "CARD" : undefined;
+}
+
+/** A run's first or last address that the split leaves in clear (a public address, masking off) and
+ * that equals a custom value (#3105). Every cut of the run is tried: a pair's join is ambiguous. The
+ * rest of the run must read whole as an address or a card, so no cut piece of it shows. */
+function clearParts(text: string, r: PairRules, claim: PairClaim, [a, b]: Range): Claimed[] {
+  if (!r.ip || !claim.equal) return [];
+  const clear = (part: Range, rest: Range): Claimed[] => {
+    const value = text.slice(...part);
+    const category = WHOLE_V4.test(value) && validV4(value) && !r.category(value) && claim.equal?.(value);
+    return category && restCategory(r, text.slice(...rest)) !== undefined
+      ? [{ start: a, end: b, category, part }]
+      : [];
+  };
+  for (let i = a + 7; i <= b - 7; i++) {
+    const found = [...clear([a, i], [i, b]), ...clear([i, b], [a, i])];
+    if (found.length > 0) return found.slice(0, 1);
+  }
+  return [];
+}
+const WHOLE_V4 = new RegExp(`^${V4}$`);
+
+/** A claimed part's custom token and the rest of the run's own token (or the address policy keeps in
+ * clear, spliced after the token as #2992 does). */
+function mintPart(text: string, r: PairRules, claim: PairClaim, h: Claimed, [x, y]: Range): string {
+  const own = (s: number, e: number) => claim.mint(h.category, text.slice(s, e));
+  const rest = (s: number, e: number) => {
+    const cat = restCategory(r, text.slice(s, e));
+    return cat ? r.assign(cat, text.slice(s, e)) : text.slice(s, e);
+  };
+  if (x !== h.start) return rest(h.start, x) + own(x, h.end);
+  const [first, second] = [own(x, y), rest(y, h.end)];
+  return /^\d/.test(second) ? r.ends.ended(first, text.slice(x, y), x, y, text) + second : first + second;
 }
 
 /** Each custom value that crosses a glued pair, minted with the pair as one custom token. */
 function claimCrossed(text: string, r: PairRules, claim: PairClaim): string {
-  const own = claim.spans(text).filter((s) => !READINGS.has(s.category));
-  if (own.length === 0) return text;
+  const own = claim.spans(text);
+  if (own.length === 0 && !claim.equal) return text;
   const pairs = pairParts(text, r);
   const inPart = (s: CustomSpan, parts: Range[]) => parts.some(([x, y]) => s.start >= x && s.end <= y);
-  const crossed = own.flatMap((s) =>
-    pairs
-      .filter(({ all: [a, b], parts }) => s.end > a && s.start < b && !inPart(s, parts))
-      .map(({ all }) => widened(text, s, all)),
-  );
-  const merged: CustomSpan[] = [];
+  const crossed: Claimed[] = [
+    ...own.flatMap((s) =>
+      pairs
+        .filter(({ all: [a, b], parts }) => s.end > a && s.start < b && !inPart(s, parts))
+        .map(({ all }) => widened(text, s, all)),
+    ),
+    ...pairs.flatMap(({ all }) => clearParts(text, r, claim, all)),
+  ];
+  if (crossed.length === 0) return text;
+  const merged: Claimed[] = [];
   for (const h of crossed.sort((x, y) => x.start - y.start)) {
     const last = merged[merged.length - 1];
-    if (last && h.start < last.end) merged[merged.length - 1] = { ...last, end: Math.max(last.end, h.end) };
+    if (last && h.start < last.end)
+      merged[merged.length - 1] = { ...last, end: Math.max(last.end, h.end), part: undefined };
     else merged.push(h);
   }
   let out = "";
   let at = 0;
   for (const h of merged) {
-    out += text.slice(at, h.start) + claim.mint(h.category, text.slice(h.start, h.end));
+    const value = text.slice(h.start, h.end);
+    out +=
+      text.slice(at, h.start) +
+      (h.part ? mintPart(text, r, claim, h, h.part) : claim.mint(h.category, value));
     at = h.end;
   }
   return out + text.slice(at);

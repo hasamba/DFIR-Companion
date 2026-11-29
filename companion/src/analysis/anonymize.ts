@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { InvestigationState } from "./stateTypes.js";
 import { learnableAccounts, FILE_EXT_USER } from "./assetGraph.js";
 import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
-import { anonPairKey } from "./anonPatterns.js";
+import { anonPairKey, tokenCategory as catOf } from "./anonPatterns.js";
 import { growSpansToKnown, replaceKnownValues, type KnownValue } from "./anonKnownValues.js";
 import {
   compileCustomEntities,
@@ -100,6 +100,7 @@ export interface CustomEntity {
   value: string;
   category: AnonTokenCategory;
   match?: "pattern"; // #2946: a wildcard (any category) or a CIDR range (IP/EXTIP); absent = exact
+  analyst?: true; // #3105: in memory only — the analyst entered it (not a saved discovery)
 }
 
 export interface AnonPolicy {
@@ -349,7 +350,6 @@ export function createAnonymizer(
     return out;
   }
 
-  const catOf = (token: string) => (/^ANON_([A-Z]+)_\d+$/.exec(token)?.[1] ?? "OTHER") as AnonTokenCategory;
   function pairs(): AnonPair[] {
     return [...toReal].map(([token, value]) => ({ token, value, category: catOf(token) }));
   }
@@ -564,7 +564,7 @@ export function createAnonymizer(
   }
   function pairRules(): PairRules {
     const { IP: ip, CARD: card, PHONE: phone, REG: reg } = policy.categories;
-    const claim = { spans: (t: string) => findCustomSpans(t, compiled), mint: mintCustom }; // #3081
+    const claim = { custom: compiled, mint: mintCustom }; // #3081, #3105
     return { ip, card, phone, reg, category: ipv4Category, internal: isInternalIp, assign, ends, claim };
   }
 

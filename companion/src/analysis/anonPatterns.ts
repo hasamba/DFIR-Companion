@@ -38,6 +38,10 @@ export function anonPairKey(category: string, value: string): string {
   return `${category}:${category === "CMD" ? value : value.toLowerCase()}`;
 }
 
+/** A minted token's category ("ANON_IP_3" -> IP); OTHER for anything else. */
+export const tokenCategory = (token: string): AnonTokenCategory =>
+  (/^ANON_([A-Z]+)_\d+$/.exec(token)?.[1] ?? "OTHER") as AnonTokenCategory;
+
 const IP_CATEGORIES: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP"]);
 const MIN_PATTERN_LITERAL = 3;
 // A longer pattern is refused: its literal part compiled as one regex overflowed the stack (#3009).

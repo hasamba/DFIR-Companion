@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import type { ReportWriter } from "./reportWriter.js";
-import type { CustomEntitiesStore } from "../analysis/anonEntities.js";
+import { asAnalystEntities, type CustomEntitiesStore } from "../analysis/anonEntities.js";
 import type { DiscoveredEntitiesStore } from "../analysis/anonDiscovered.js";
 import type { CustomerStore } from "../analysis/customerStore.js";
 import {
@@ -105,7 +105,7 @@ export async function buildRedactedExport(
     accounts: derived.accounts,
     usernames: derived.usernames,
     internalDomains: [...derived.internalDomains, ...targets.domains.map((d) => d.toLowerCase())],
-    custom: [...custom, ...disc.discovered, ...targetEmails, ...orgEntity],
+    custom: [...asAnalystEntities(custom), ...disc.discovered, ...targetEmails, ...orgEntity], // #3105
     suppressed: disc.suppressed,
   };
   // Roster names join hosts/usernames (never custom), with the export's attacker-domain rule.
