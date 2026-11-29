@@ -44,4 +44,17 @@ describe("HttpPresidioClient — redirects (#3136)", () => {
       expect(received).toEqual([]);
     },
   );
+
+  it("releases a redirect whose body never ends, well inside the scan budget", async () => {
+    let closed = false;
+    const analyzer = await listen((req, res) => {
+      req.socket.on("close", () => (closed = true));
+      res.writeHead(307, { location: "http://127.0.0.1:9/analyze" });
+      res.write("x"); // a body that never finishes
+    });
+    await expect(new HttpPresidioClient(analyzer, 60_000).analyze("masked text")).rejects.toThrow(
+      /redirect/i,
+    );
+    await expect.poll(() => closed, { timeout: 2_000 }).toBe(true);
+  });
 });
