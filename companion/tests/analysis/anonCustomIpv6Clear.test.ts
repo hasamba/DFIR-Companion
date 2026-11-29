@@ -95,3 +95,44 @@ describe("unchanged around #3107", () => {
     expect(call(`x ${v4} y`, policy(false), [{ value: v4, category: "HOST" }]).out).toBe("x ANON_HOST_1 y");
   });
 });
+
+// #3128: the scanner reads "<custom value>:10.0.0.5" as the address "<custom value>:10" with ".0.0.5"
+// cut off. The custom value was only a prefix of that reading, so with masking off it went back in
+// clear on a fresh call. It is the whole address before the ":", so it now gets its own token and the
+// IPv4 address after the ":" is masked by the IPv4 pass. Only rows that would otherwise stay in clear
+// change.
+describe("a custom IPv6 value read as the head of a longer address, public masking off (#3128)", () => {
+  const INNER = [10, 0, 0, 5].join(".");
+  const shapes = [`x ${V6}:${INNER} y`, `x ${V6}:${INNER}:443 y`, `[${V6}:${INNER}]:443`];
+  describe.each(["IP", "OTHER", "HOST"] as const)("custom category %s", (category) => {
+    it.each(shapes)("masks %s, fresh and seeded", (input) => {
+      for (const secrets of [false, true]) {
+        const [fresh, seeded] = both(input, policy(false, true, secrets), [{ value: V6, category }]);
+        for (const r of [fresh, seeded]) {
+          expect(r.out).not.toContain(V6);
+          expect(r.out).not.toContain(INNER);
+          expect(r.out).not.toContain("2001");
+          expect(r.back).toBe(input);
+        }
+        expect(fresh.out).toMatch(new RegExp(`ANON_${category}_\\d+:ANON_IP_\\d+`));
+      }
+    });
+  });
+  it("public masking on keeps the one EXTIP token", () => {
+    for (const r of both(`x ${V6}:${INNER} y`, policy(true), [{ value: V6, category: "HOST" }]))
+      expect(r.out).toBe("x ANON_EXTIP_1 y");
+  });
+  it("an internal address keeps its one IP token", () => {
+    const custom = [{ value: "fd00::1", category: "HOST" as const }];
+    for (const r of both(`x fd00::1:${INNER} y`, policy(false), custom)) expect(r.out).toBe("x ANON_IP_1 y");
+  });
+  it("with no custom value only the IPv4 address is masked, as before", () => {
+    expect(call(`x ${V6}:${INNER} y`, policy(false), []).out).toBe(`x ${V6}:ANON_IP_1 y`);
+  });
+  it.each([`x ${V6}:abcd y`, `x ${V6}:10 y`])(
+    "a custom value strictly inside a different public address is left as it was: %s",
+    (input) => {
+      expect(call(input, policy(false), [{ value: V6, category: "HOST" }]).out).toBe(input);
+    },
+  );
+});

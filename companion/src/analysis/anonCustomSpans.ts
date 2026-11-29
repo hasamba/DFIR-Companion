@@ -283,21 +283,23 @@ export function groupWithLiterals(
   for (const p of pieces) {
     const touches = p.start === end && (endIsAddress || p.cand === null);
     if (p.start > end || (p.start === end && !touches)) {
-      out.push(...resolveGroup(group, masked));
+      out.push(...resolveGroup(group, masked, text));
       group = [];
     }
     group.push(p);
     if (p.end > end) [end, endIsAddress] = [p.end, p.cand === null];
     else if (p.end === end && p.cand === null) endIsAddress = true;
   }
-  out.push(...resolveGroup(group, masked));
+  out.push(...resolveGroup(group, masked, text));
   return out;
 }
 
-function resolveGroup(group: readonly Piece[], masked: (a: Piece) => unknown): ReservedSpan[] {
+function resolveGroup(group: readonly Piece[], masked: (a: Piece) => unknown, text: string): ReservedSpan[] {
   const addresses = group.filter((p) => p.cand === null);
   const custom = group.flatMap((p) => (p.cand ? [p.cand] : []));
   if (addresses.length === 0) return []; // custom only: the custom pass handles it
+  const head = cutHead(addresses, custom, masked, text);
+  if (head) return [{ start: head.start, end: head.end, category: head.category }];
   const inside = (s: Candidate) => addresses.some((a) => a.start <= s.start && s.end <= a.end);
   // #3107: an exact value (kind 0) that is the whole address; a range is masked in the address pass
   const whole = (a: Piece) => custom.some((s) => s.kind === 0 && s.start === a.start && s.end === a.end);
@@ -308,4 +310,21 @@ function resolveGroup(group: readonly Piece[], masked: (a: Piece) => unknown): R
   const lead = custom.reduce((best, s) => (dominates(s, best) ? s : best));
   const start = Math.min(...group.map((p) => p.start));
   return [{ start, end: Math.max(...group.map((p) => p.end)), category: lead.category }];
+}
+
+/**
+ * #3128: one address read as "<custom value>:<n>" and cut from a dotted run ("<v6>:10.0.0.5" read as
+ * "<v6>:10"). The custom value is the whole address before the ":", so it is its own span and the run
+ * after it goes to the IPv4 pass. Only when the address would otherwise go back in clear.
+ */
+function cutHead(
+  addresses: readonly Piece[],
+  custom: readonly Candidate[],
+  masked: (a: Piece) => unknown,
+  text: string,
+): Candidate | undefined {
+  const a = addresses[0];
+  if (addresses.length !== 1 || !/^\.\d/.test(text.slice(a.end, a.end + 2))) return undefined;
+  if (custom.some((s) => s.end > a.end) || masked(a)) return undefined;
+  return custom.find((s) => s.kind === 0 && s.start === a.start && s.end < a.end && text[s.end] === ":");
 }

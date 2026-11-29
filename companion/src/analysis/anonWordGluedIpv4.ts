@@ -28,9 +28,9 @@ export interface WordGluedRules {
 // An optional word (not inside another word or a dotted run) ending in digits, then three more address
 // parts and any dotted numbers. The last part may run on in digits (masked whole, as #3058), and so may
 // any dotted number after it (".0100" of "….100.555.0100", #3089; a four-digit one in the middle, #3099):
-// refusing it left the address in clear. No word or ".digit" may follow.
+// refusing it left the address in clear. No digit, "_" or ".digit" may follow; letters may (#3128).
 const WORD_GLUED_V4 =
-  /(?<![\w.])((?:\w*[A-Za-z_])?)(\d+)\.(\d{1,3})\.(\d{1,3})\.(\d+)((?:\.\d+)*)(?!\w|\.\d)/g;
+  /(?<![\w.])((?:\w*[A-Za-z_])?)(\d+)\.(\d{1,3})\.(\d{1,3})\.(\d+)((?:\.\d+)*)(?![\d_]|\.\d)/g;
 const OCTET = /^(?:0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/;
 const TOKEN_TAIL = /ANON_[A-Z]+_\d*$/;
 const CARD_GROUP_NEXT = /^[ -]\d/;
