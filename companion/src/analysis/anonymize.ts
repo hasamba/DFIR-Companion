@@ -419,12 +419,12 @@ export function createAnonymizer(
     const user = (real: string, raw: string) =>
       raw === real ? userToken(real) : (learn(real), guard("USER", raw));
     const mint = { qualifier: qualify, user, whole: guard, ended: ends.ended, gap: ends.gap };
-    let out = tokenQualifiedAccounts(t, { ...rules, email: policy.categories.EMAIL }, mint);
+    let out = tokenQualifiedAccounts(t, { ...rules, categories: policy.categories }, mint);
     out = replaceDoubledAccounts(replaceNetbiosAccounts(out, netbiosToken), netbiosToken, rules.fileUser);
     // Only UPNs on an internal domain are AD accounts → USER; others stay for the e-mail pass (#3060).
     const upn = accountChain(isInternalDomain, accountToken, (u) => userToken(u)); // + a chain's names (#3093)
-    out = out.replace(upnScan(policy.categories.EMAIL), upn); // a chain: e-mail (#3076)
-    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends);
+    out = out.replace(upnScan(policy.categories.EMAIL, policy.categories), upn); // a chain: e-mail (#3076)
+    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends, policy.categories);
   }
   // Every learned username as a whole word, after HOST and DOMAIN have claimed their spans (so
   // "jdoe-laptop" is a host first). Guarded words (admin, test, root, …) are never learned.
@@ -656,7 +656,7 @@ export function createAnonymizer(
     // UNC server names before accounts, or \\DC-QA-01\C$ reads as an account (#2073).
     if (policy.categories.HOST) t = replaceUncServers(t, (s) => assign("HOST", s));
     if (policy.categories.USER) t = anonAccounts(t);
-    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends);
+    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends, policy.categories);
     if (policy.categories.PATH) t = anonUserPaths(t);
     if (policy.categories.REG) t = anonSids(t);
     t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept, ends.gap);

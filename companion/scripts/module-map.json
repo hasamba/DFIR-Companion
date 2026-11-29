@@ -208,6 +208,7 @@
     "anonSecrets.ts": "analysis/privacy",
     "anonTokenAccounts.ts": "analysis/privacy",
     "anonNetbiosToken.ts": "analysis/privacy",
+    "anonNumberLead.ts": "analysis/privacy",
     "anonDoubledAccounts.ts": "analysis/privacy",
     "anonEncodedCmd.ts": "analysis/privacy",
     "anonProfileRemnant.ts": "analysis/privacy",

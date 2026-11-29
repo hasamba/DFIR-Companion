@@ -13,6 +13,7 @@
 
 import { UPN_ACCT } from "./anonUsernames.js";
 import { localStartAfterCard } from "./anonCardEdges.js";
+import { startsInsideNumber, type NumberReaders } from "./anonNumberLead.js";
 
 // The e-mail pattern, and the same address with 1-3 digits glued after its TLD (`<user>@<domain>0|x`,
 // a log field run into the next value) when the digits cannot go on into another local part or an "@"
@@ -33,8 +34,12 @@ const GLUED_TAIL = new RegExp(GLUED_TAIL_SOURCE, "y");
 export function gluedTailAt(text: string, at: number): "gap" | "alias" | null {
   GLUED_TAIL.lastIndex = at;
   const m = GLUED_TAIL.exec(text);
-  return m ? (m[1] ? "gap" : "alias") : null;
+  if (!m) return null;
+  // A number that goes on in groups (`<domain>4111 1111 …`) may open a card or a phone the later passes
+  // read whole: an alias, glued to its first digit, left it in clear (regression of #3079).
+  return m[1] || NUMBER_GROUP_NEXT.test(text.slice(at + m[0].length, at + m[0].length + 2)) ? "gap" : "alias";
 }
+const NUMBER_GROUP_NEXT = /^[ \t]\d/;
 export const GLUED_EMAIL_RE = new RegExp(
   String.raw`\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+\.[A-Za-z]{2,}(?=\d{1,3}(?![A-Za-z0-9._%+@-])|${PII_TAIL_SOURCE}|\d{4,}(?![A-Za-z0-9._%+@-])|(?<!ANON)_)`,
   "g",
@@ -81,24 +86,30 @@ export interface AtLead {
    * (#3100): the e-mail pattern backtracks to a shorter domain where the glued one reads the address
    * whole. A digit-led match never yields, as that pass refuses those. One sticky attempt per match. */
   readonly longer?: readonly RegExp[];
+  /** The policy's CARD and PHONE switches: a chain never takes a part inside a number they read. */
+  readonly readers?: NumberReaders;
 }
 
 // The start of the chain of `<local>@` parts that ends at the "@" before `start`, or -1 when there is
 // none. Each local part opens at a word boundary, as the regex's own opener; leading `.`, `-` or `+`
 // stay outside, and the chain stops there. The walk never reaches back past `cursor`: linear (#3055).
-function chainStart(text: string, start: number, cursor: number): number {
+// It stops too before a part that starts inside a card or phone number the later passes read whole.
+function chainStart(text: string, start: number, cursor: number, inside: Inside): number {
   let q = -1;
   for (let s = start; s - 1 >= cursor && text[s - 1] === "@";) {
     let r = s - 1;
     while (r > cursor && LOCAL.test(text[r - 1])) r--;
     const b = firstBoundary(text, r, s - 2);
-    if (b < 0) break;
+    if (b < 0 || inside(text, b)) break;
     q = b;
     if (b !== r) break;
     s = r;
   }
   return q;
 }
+
+/** Whether a local part at text[from] starts inside a number a later pass reads (anonNumberLead.ts). */
+type Inside = (text: string, from: number) => boolean;
 
 // A match `defer` left as it is: where its chain starts, and the "@" right after it.
 type Pending = Readonly<{ from: number; at: number }>;
@@ -107,8 +118,10 @@ const NO_PENDING: Pending = { from: -1, at: -1 };
 // The start of the chain before a match whose local part starts at `start`, before the "@" at `at`, or
 // -1. Behind a deferred match it is that match's chain (#3093): the walk never reaches back past the
 // "@" after it, nor past `cursor`, so the scan stays linear (#3055).
-function leadStart(text: string, start: number, at: number, cursor: number, pend: Pending): number {
-  const q = chainStart(text, start, Math.max(cursor, pend.at + 1));
+function leadStart(
+  ...[text, start, at, cursor, pend, inside]: [string, number, number, number, Pending, Inside]
+): number {
+  const q = chainStart(text, start, Math.max(cursor, pend.at + 1), inside);
   if (pend.at < 0) return q;
   // Its domain, right after its "@", or a chain that reaches back to that "@": the deferred chain.
   return pend.at === at || start === pend.at + 1 || q === pend.at + 1 ? pend.from : q;
@@ -128,6 +141,7 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
   const unbounded = new RegExp(re.source.replace(/^\\b/, ""), sticky.flags); // read at a card cut (#3117)
   const deferTo = (opts.deferTo ?? []).map((d) => new RegExp(d.source, "y"));
   const longer = (opts.longer ?? []).map((d) => new RegExp(d.source, "y"));
+  const inside: Inside = (text, from) => startsInsideNumber(text, from, opts.readers);
   return {
     [Symbol.replace](text: string, fn: AtReplacer): string {
       let out = "";
@@ -147,7 +161,7 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
         const m = rx.exec(text);
         if (!m) continue;
         const end = p + m[0].length;
-        const q = opts.lead && p === start ? leadStart(text, start, at, cursor, pend) : -1;
+        const q = opts.lead && p === start ? leadStart(text, start, at, cursor, pend, inside) : -1;
         let from = q >= 0 && opts.lead === "chain" ? q : p;
         if (opts.plus && from > cursor && text[from - 1] === "+" && /\d/.test(text[from])) from--;
         const value = text.slice(from, end);
@@ -157,7 +171,7 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
             longer.some((r) => ((r.lastIndex = p), r.test(text) && r.lastIndex > end)));
         const result = skip ? value : fn(value, from, text);
         if (opts.defer && result === value && text[end] === "@") {
-          pend = { from, at: end };
+          pend = inside(text, from) ? NO_PENDING : { from, at: end }; // never a number's last group
           continue;
         }
         out += text.slice(cursor, from) + result;
@@ -170,13 +184,42 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
   };
 }
 
-/** UPN_ACCT (anonUsernames.ts) read by the scanner; its opener is `\b[A-Za-z0-9._%+-]{2,}@`. A `+`
- * before a digit-led account goes into it (#3076). */
-export const UPN_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2, { plus: true, lead: "chain", defer: true });
+/** The scanners of one policy's number readers (`readers`: its CARD and PHONE switches). */
+interface Scanners {
+  /** UPN_ACCT (anonUsernames.ts) read by the scanner; its opener is `\b[A-Za-z0-9._%+-]{2,}@`. A `+`
+   * before a digit-led account goes into it (#3076). */
+  readonly upn: AtAnchored;
+  /** `upn` with EMAIL on: an account behind a chain of local parts that an e-mail pattern reads is
+   * the e-mail pass's, which masks the chain with it (#3076). */
+  readonly upnEmail: AtAnchored;
+  readonly email: AtAnchored;
+  readonly gluedChain: AtAnchored;
+}
+const SCANNERS = new Map<string, Scanners>();
+function scanners(readers?: NumberReaders): Scanners {
+  const key = `${readers?.CARD === true}/${readers?.PHONE === true}`;
+  const hit = SCANNERS.get(key);
+  if (hit) return hit;
+  const r = { readers };
+  const made: Scanners = {
+    upn: atAnchored(UPN_ACCT, 2, { ...r, plus: true, lead: "chain", defer: true }),
+    upnEmail: atAnchored(UPN_ACCT, 2, {
+      ...r,
+      plus: true,
+      lead: "skip",
+      deferTo: [EMAIL_RE, GLUED_EMAIL_RE],
+    }),
+    email: atAnchored(EMAIL_RE, 1, { ...r, plus: true, lead: "chain", longer: [GLUED_EMAIL_RE] }),
+    gluedChain: atAnchored(GLUED_EMAIL_RE, 1, { ...r, plus: true, lead: "chain" }),
+  };
+  SCANNERS.set(key, made);
+  return made;
+}
 
-/** The account reader: UPN_EMAIL_SCAN with the EMAIL category on, else UPN_SCAN. */
-export function upnScan(email: boolean): AtAnchored {
-  return email ? UPN_EMAIL_SCAN : UPN_SCAN;
+/** The account reader: the e-mail-aware one with the EMAIL category on. */
+export function upnScan(email: boolean, readers?: NumberReaders): AtAnchored {
+  const s = scanners(readers);
+  return email ? s.upnEmail : s.upn;
 }
 
 /**
@@ -198,16 +241,6 @@ export function accountChain(
     return `${names.map((n) => user(n)).join("@")}@${tail}`;
   };
 }
-
-/** UPN_SCAN with EMAIL on: an account behind a chain of local parts that an e-mail pattern reads is
- * the e-mail pass's, which masks the chain with it (#3076). */
-export const UPN_EMAIL_SCAN: AtAnchored = atAnchored(UPN_ACCT, 2, {
-  ...{ plus: true, lead: "skip" },
-  deferTo: [EMAIL_RE, GLUED_EMAIL_RE],
-});
-
-const EMAIL_SCAN = atAnchored(EMAIL_RE, 1, { plus: true, lead: "chain", longer: [GLUED_EMAIL_RE] });
-const GLUED_CHAIN_SCAN = atAnchored(GLUED_EMAIL_RE, 1, { plus: true, lead: "chain" });
 const multiAt = (m: string) => m.indexOf("@") !== m.lastIndexOf("@");
 type Ended = (result: string, value: string, at: number, end: number, text: string) => string;
 /** The call's token ends: `gap` splices a token before a number that starts a PII shape (#3079). */
@@ -223,14 +256,21 @@ export function replaceEmails(
   text: string,
   mint: (m: string, glued: boolean) => string,
   ends: GluedEnds,
+  readers?: NumberReaders,
 ): string {
-  const out = text.replace(EMAIL_SCAN, (m) => mint(m, false));
-  return gluedAddresses(out, GLUED_CHAIN_SCAN, (m) => mint(m, !multiAt(m)), ends, numberTail);
+  const s = scanners(readers);
+  const out = text.replace(s.email, (m) => mint(m, false));
+  return gluedAddresses(out, s.gluedChain, (m) => mint(m, !multiAt(m)), ends, numberTail);
 }
 
 /** Each address with a number or `_` glued after its TLD (GLUED_EMAIL_RE), replaced with `mint(address)`. */
-export function replaceGluedAddresses(text: string, mint: (m: string) => string, ends: GluedEnds): string {
-  return gluedAddresses(text, GLUED_CHAIN_SCAN, mint, ends); // with its chain: accountChain splits it (#3093)
+export function replaceGluedAddresses(
+  text: string,
+  mint: (m: string) => string,
+  ends: GluedEnds,
+  readers?: NumberReaders,
+): string {
+  return gluedAddresses(text, scanners(readers).gluedChain, mint, ends); // accountChain splits it (#3093)
 }
 
 function gluedAddresses(

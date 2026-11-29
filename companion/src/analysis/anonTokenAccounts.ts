@@ -7,6 +7,7 @@ import {
 } from "./anonUsernames.js";
 import { gluedTailAt } from "./anonAtScan.js";
 import { localStartAfterCard } from "./anonCardEdges.js";
+import { startsInsideNumber, type NumberReaders } from "./anonNumberLead.js";
 
 // The custom pass mints a custom or saved value before the account pass runs, so on a later call
 // `CORP\bob` reached the account pass as `ANON_DOMAIN_1\bob` and `<user>@<internal domain>` as
@@ -44,7 +45,9 @@ export interface TokenAccountRules {
   suppressed: ReadonlySet<string>; // lowercased values the analyst left visible
   internal: (domain: string) => boolean;
   fileUser: RegExp; // a user half that is a file name (Folder\evil.exe) is not a person
-  email: boolean; // the EMAIL category is on
+  // The EMAIL category, and the CARD and PHONE switches: a user name never starts inside a number the
+  // card or phone pass reads whole, as the fresh readers leave it (anonNumberLead.ts).
+  categories: Readonly<{ EMAIL: boolean }> & NumberReaders;
 }
 export interface TokenAccountMint {
   // A qualifier or user half that holds a token is minted from its raw text: a custom value inside
@@ -58,7 +61,7 @@ export interface TokenAccountMint {
   gap: (result: string, value: string, at: number, end: number, text: string) => string;
 }
 type Ctx = TokenAccountRules &
-  TokenAccountMint & { expand: (s: string) => string; single: (s: string) => boolean };
+  TokenAccountMint & { expand: (s: string) => string; single: (s: string) => boolean; email: boolean };
 
 export function tokenQualifiedAccounts(
   text: string,
@@ -67,7 +70,7 @@ export function tokenQualifiedAccounts(
 ): string {
   const expand = (s: string) => s.replace(ANY_TOKEN, (t) => rules.tokens.get(t) ?? t);
   const single = (s: string) => ONE_TOKEN.test(s) && rules.tokens.has(s);
-  const c: Ctx = { ...rules, ...mint, expand, single };
+  const c: Ctx = { ...rules, ...mint, expand, single, email: rules.categories.EMAIL };
   const out = text
     .replace(TAIL_ACCOUNT, (all, tok: string, u: string, at: number, s: string) =>
       tailAccount(c, all, tok, u, s[at - 1] ?? ""),
@@ -77,8 +80,9 @@ export function tokenQualifiedAccounts(
   const behind = (s: string, end: number, d: string) =>
     s[end] === "\\" && NETBIOS_AFTER.test(s.slice(end + 1, end + 3)) && NETBIOS_QUALIFIER.test(expand(d));
   const email = (s: string) => c.email && EMAIL.test(expand(s)); // EMAIL off: a chain is read on (#3093)
-  return replaceUpns(out, email, (all, user, d, at, s, lead) => {
-    if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d)) return null;
+  const inside = (s: string, at: number) => startsInsideNumber(s, at, rules.categories);
+  return replaceUpns(out, { email, inside }, (all, user, d, at, s, lead) => {
+    if (!HAS_TOKEN.test(all) || behind(s, at + all.length, d) || inside(s, at)) return null;
     // #3100: with no chain in front, a domain the glued reading cuts longer is never read shorter.
     const hit = upn(c, all, user, d, lead === at ? gluedCut(d, at + all.length - d.length, s) : 0);
     // Behind another `@` the fresh email pattern masks the whole address, its chain included (#3074, #3076).
@@ -102,9 +106,10 @@ function leadNames(c: Ctx, chain: string): string {
 // address the email pass masks later, is read again from its first `@`: `<user>@<domain>N@ANON_DOMAIN_1`
 // holds the account `<domain>N@ANON_DOMAIN_1`, as the fresh email pattern reads it (#3074). `fn` gets
 // the start of the whole chain as `lead` and returns the replacement of text[lead, end), or null when
-// the match stays as it is (#3076).
+// the match stays as it is (#3076). A match inside a card or phone number (`inside`) is no chain's lead.
 type UpnFn = (all: string, user: string, d: string, at: number, s: string, lead: number) => string | null;
-function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): string {
+type UpnReads = Readonly<{ email: (s: string) => boolean; inside: (s: string, at: number) => boolean }>;
+function replaceUpns(text: string, { email, inside }: UpnReads, fn: UpnFn): string {
   const re = new RegExp(UPN.source, "g");
   let out = "";
   let last = 0;
@@ -117,8 +122,10 @@ function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): st
     const end = m.index + m[0].length;
     const hit = fn(m[0].slice(cut), m[1].slice(cut), m[2], at, text, from);
     if (hit === null) {
-      if (text[end] === "@" && !email(m[0]))
-        [lead, resume] = [from, (re.lastIndex = m.index + m[1].length + 1)];
+      if (text[end] === "@" && !email(m[0])) {
+        resume = re.lastIndex = m.index + m[1].length + 1;
+        lead = inside(text, from) ? resume : from;
+      }
       continue;
     }
     out += text.slice(last, from) + hit;
