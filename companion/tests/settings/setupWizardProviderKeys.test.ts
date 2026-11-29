@@ -21,6 +21,7 @@ type El = Record<string, unknown> & { value?: string };
 async function wizard(opts: { saveOk?: boolean } = {}) {
   const src = await read("dashboard-wizard-ai-step.js");
   const els: Record<string, El> = {};
+  const listeners: Record<string, (e: unknown) => void> = {};
   for (const id of [
     "wizProvider",
     "wizModel",
@@ -31,9 +32,15 @@ async function wizard(opts: { saveOk?: boolean } = {}) {
     "wizSynthKey",
     "wizSynthBaseUrl",
   ])
-    els[id] = { value: "", addEventListener: () => {}, dispatchEvent: () => {} };
+    els[id] = {
+      value: "",
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        listeners[`${id}:${type}`] = fn;
+      },
+      dispatchEvent: () => {},
+    };
   for (const id of ["wizResult", "wizSynthResult", "wizModelHint"])
-    els[id] = { style: {}, textContent: "", innerHTML: "" };
+    els[id] = { style: {}, textContent: "", innerHTML: "", querySelectorAll: () => [] };
   for (const id of ["wizTestSaveBtn", "wizSynthSaveBtn"]) els[id] = { disabled: false };
   els.wizBaseUrlField = { style: {} };
   const saves: Body[] = [];
@@ -68,7 +75,11 @@ async function wizard(opts: { saveOk?: boolean } = {}) {
   const synth = (provider: string, key: string, baseUrl = "") =>
     (win.wizAiSynthUpdates as (p: string, k: string, b: string) => Body)(provider, key, baseUrl);
   const reset = () => (win.wizResetAiStep as () => void)();
-  return { saveVision, synth, reset, saves };
+  const pickProvider = (provider: string) => {
+    els.wizProvider.value = provider;
+    listeners["wizProvider:change"]?.({ target: { value: provider } });
+  };
+  return { saveVision, synth, reset, saves, els, pickProvider };
 }
 
 describe("setup wizard saves provider keys (#1870)", () => {
@@ -94,6 +105,30 @@ describe("setup wizard saves provider keys (#1870)", () => {
     expect(body.unset).toEqual(["DFIR_VISION_KEY", "DFIR_VISION_BASE_URL"]);
     const lite = await w.saveVision("litellm", "", "http://localhost:4000");
     expect(lite.updates.DFIR_AI_BASE_URL_LITELLM).toBe("http://localhost:4000");
+  });
+
+  it("azure needs a key and a base URL; the base URL field shows for it (#3111)", async () => {
+    const w = await wizard();
+    const before = w.saves.length;
+    await w.saveVision("azure", "k-az", "");
+    expect(w.saves.length).toBe(before); // nothing saved without the resource address
+    await w.saveVision("azure", "", "https://example-res.openai.azure.com/openai/v1");
+    expect(w.saves.length).toBe(before); // nor without a key
+    const body = await w.saveVision("azure", "k-az", "https://example-res.openai.azure.com/openai/v1");
+    expect(body.updates.DFIR_AI_KEY_AZURE).toBe("k-az");
+    expect(body.updates.DFIR_AI_BASE_URL_AZURE).toBe("https://example-res.openai.azure.com/openai/v1");
+  });
+
+  it("switching away from azure drops the hidden Azure address (#3111)", async () => {
+    const w = await wizard();
+    w.pickProvider("azure");
+    w.els.wizBaseUrl.value = "https://example-res.openai.azure.com/openai/v1";
+    w.pickProvider("openai");
+    expect(w.els.wizBaseUrl.value).toBe("");
+    w.pickProvider("litellm");
+    w.els.wizBaseUrl.value = "http://localhost:4000";
+    w.pickProvider("azure");
+    expect(w.els.wizBaseUrl.value).toBe("http://localhost:4000"); // shown field: kept for the analyst to edit
   });
 
   it("keeps the per-model names for a CLI provider, which has no provider slot", async () => {

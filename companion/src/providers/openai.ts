@@ -73,6 +73,17 @@ function reasoningTokensOf(json: ChatCompletion): number | undefined {
   return typeof reasoning === "string" && reasoning.length > 0 ? estTokens(reasoning) : undefined;
 }
 
+/** Azure's prompt-side content filter: an error body whose parsed `error.code` is "content_filter". */
+export function isContentFilterRejection(body: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const error = (parsed as { error?: { code?: unknown } } | null)?.error;
+    return error?.code === "content_filter";
+  } catch {
+    return false;
+  }
+}
+
 /** The request fields the reasoning hook reads. A tool turn sends no thinking budget. */
 export type ReasoningRequest = Pick<AnalyzeRequest, "thinkingTokens">;
 
@@ -83,11 +94,12 @@ export class OpenAIProvider implements AIProvider {
   readonly supportsTools: boolean = true;
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
-  private readonly baseUrl: string;
-  constructor(private readonly opts: OpenAIOptions) {
+  protected readonly baseUrl: string;
+  constructor(protected readonly opts: OpenAIOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
-    this.baseUrl = opts.baseUrl ?? "https://api.openai.com/v1";
+    // #3111: a trailing slash (Azure documents `…/openai/v1/`) must not become `//chat/completions`.
+    this.baseUrl = (opts.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
     this.endpoint = safeEndpoint(this.baseUrl);
     const urlErr = validateBaseUrl(this.baseUrl);
     if (urlErr) throw new ProviderError(urlErr, "transport");
@@ -104,6 +116,8 @@ export class OpenAIProvider implements AIProvider {
         return "Ollama";
       case "litellm":
         return "LiteLLM";
+      case "azure":
+        return "Azure OpenAI";
       default:
         return "OpenAI";
     }
@@ -196,6 +210,20 @@ export class OpenAIProvider implements AIProvider {
     return maxTokens === undefined || maxTokens > room ? Math.max(MIN_OUTPUT, room) : maxTokens;
   }
 
+  // Where one chat-completions request goes, and how it authenticates. Azure (#3111) overrides both.
+  protected chatUrl(): string {
+    return `${this.baseUrl}/chat/completions`;
+  }
+
+  protected authHeaders(): Record<string, string> {
+    return { authorization: `Bearer ${this.opts.apiKey}` };
+  }
+
+  // Extra fetch options. Azure refuses redirects so its api-key header is never forwarded.
+  protected fetchOptions(): Pick<RequestInit, "redirect"> {
+    return {};
+  }
+
   // Ask OpenRouter for the exact per-call cost.
   private usageFlag(): Record<string, unknown> {
     return this.name === "openrouter" ? { usage: { include: true } } : {};
@@ -209,13 +237,15 @@ export class OpenAIProvider implements AIProvider {
     tools: boolean,
   ): Promise<ChatCompletion> {
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
+    const url = this.chatUrl(); // a configuration error surfaces here, before anything is sent
     let res: Response;
     try {
-      res = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
+      res = await this.fetchFn(url, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${this.opts.apiKey}` },
+        headers: { "content-type": "application/json", ...this.authHeaders() },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
+        ...this.fetchOptions(),
       });
     } catch (err) {
       const msg =
@@ -229,6 +259,14 @@ export class OpenAIProvider implements AIProvider {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: this.label,
       }).catch(() => "");
+      // #3111: Azure's prompt filter answers HTTP 400 with error.code "content_filter" — the safety filter,
+      // raised as safety_stop so the synthesis safety fallback runs, whichever provider points at Azure.
+      if (res.status === 400 && isContentFilterRejection(text)) {
+        throw safetyStopError(
+          `${this.label} (${this.opts.model})`,
+          "The prompt was blocked (error code content_filter).",
+        );
+      }
       const message = httpErrorMessage(this.label, res.status, text);
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
       throw new ProviderError(message, httpErrorKind(res.status));
