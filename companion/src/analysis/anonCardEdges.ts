@@ -75,6 +75,15 @@ export function cardEndAfter(text: string, end: number): number {
   return end;
 }
 
+/** Each index where a local part glued straight after a card starts (`<card>lee`, as localStartAfterCard
+ * cuts it): a saved user name there has no word boundary before it, yet the fresh readers mint it. */
+export function cardCutStarts(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/\d{4}(?=[A-Za-z])/g))
+    if (localStartAfterCard(text, m.index) === m.index + 4) out.push(m.index + 4);
+  return out;
+}
+
 /** True when a saved value matched at [start, end) cuts a grouped card at either edge. */
 export function cutsCard(text: string, start: number, end: number): boolean {
   // A stale value that runs on past a card's last group (`<last group>lee`, #3117) cuts it too.

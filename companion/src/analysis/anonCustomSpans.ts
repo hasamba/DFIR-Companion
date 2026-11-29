@@ -9,7 +9,7 @@ import {
 } from "./anonPatterns.js";
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
-import { cutsCard } from "./anonCardEdges.js";
+import { cardCutStarts, cutsCard } from "./anonCardEdges.js";
 import {
   knownValueRegExp,
   savedAddressEnd,
@@ -164,8 +164,24 @@ const CARD_CUT_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP"
 // #3127: with EMAIL on, a saved domain or host inside a longer address domain yields to the e-mail pass.
 const ADDRESS_YIELDS: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"]);
 
+// A saved user name glued straight after a card (`<card>lee@…`): a fresh call cuts the local part after
+// the card's last group and mints the name (#3117), but the value's word boundary refused it here, so a
+// seeded call left it in clear. It is read with the card's last digit set apart.
+type CardCuts = Readonly<{ starts: readonly number[]; apart: string }>;
+function cardCuts(text: string): CardCuts {
+  const starts = cardCutStarts(text);
+  return { starts, apart: starts.reduce((t, p) => `${t.slice(0, p - 1)} ${t.slice(p)}`, text) };
+}
+function afterCardCuts(cuts: CardCuts, re: RegExp | LongValueMatcher): Candidate[] {
+  if (cuts.starts.length === 0) return [];
+  return matchSpans(re, cuts.apart)
+    .filter(([start]) => cuts.starts.includes(start))
+    .map(([start, end]) => ({ start, end, category: "USER" as const, kind: 0 }));
+}
+
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
+  const cuts = cardCuts(text);
   for (const { re, category } of c.exact) {
     const yields = c.email === true && ADDRESS_YIELDS.has(category);
     let floor = 0;
@@ -178,6 +194,7 @@ function candidates(text: string, c: CompiledCustom): Candidate[] {
       if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
       out.push({ start, end, category, kind: 0 });
     }
+    if (category === "USER") out.push(...afterCardCuts(cuts, re));
   }
   for (const { re, category } of c.wildcards)
     for (const m of text.matchAll(re)) {

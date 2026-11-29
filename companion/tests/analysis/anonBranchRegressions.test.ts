@@ -144,3 +144,9 @@ describe("R4: a number and an address glued after a padded encoded blob (regress
     hides(`x -enc ${B64}==0501234567.0.0.5 y`, ["0501234567"]);
   });
 });
+
+describe("#3117 follow-up: a saved user name glued after a card", () => {
+  it("masks the name on a seeded call as on a fresh one", () => {
+    hides(`x ${CARD}lee@CORP\\bob y`, ["lee", "bob", GROUP]);
+  });
+});
