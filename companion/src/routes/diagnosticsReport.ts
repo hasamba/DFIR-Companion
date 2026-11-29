@@ -18,6 +18,8 @@ import {
 import { buildSupportBundle, type SupportBundle } from "../analysis/supportBundle.js";
 import { resolveJevSettings } from "../analysis/ai/jev/jevConfig.js";
 import type { AiRoleDestination } from "../analysis/localAiProvider.js";
+import type { McpServerStore } from "../integrations/mcp/mcpServerStore.js";
+import { getServerLogger } from "../logging/serverLogger.js";
 
 /**
  * #3115: Jev, when it is usable, is another AI role that sends case data. Its settings live in the
@@ -29,6 +31,31 @@ export function jevDestination(env: NodeJS.ProcessEnv): AiRoleDestination[] {
   return settings
     ? [{ role: "jev", provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }]
     : [];
+}
+
+/**
+ * #3122: an allowed MCP server makes MCP investigations possible. They run through the Claude Code CLI,
+ * which sends case data to its cloud service whatever the text-AI settings are, so they count. A server
+ * list that cannot be read counts too: the verdict must never read "stays on this machine" by accident.
+ * Carries no server name, path or address.
+ */
+export async function mcpDestination(store: McpServerStore | undefined): Promise<AiRoleDestination[]> {
+  if (!store) return [];
+  const mcp: AiRoleDestination = {
+    role: "mcp",
+    provider: "claude-code",
+    baseUrl: undefined,
+    model: undefined,
+  };
+  try {
+    return (await store.load()).some((s) => s.enabled) ? [mcp] : [];
+  } catch {
+    // A fixed message: the parse error can quote the policy file's contents (server names).
+    getServerLogger().warn(
+      "[diagnostics] MCP server list unreadable; counting MCP investigations as able to send case data",
+    );
+    return [mcp];
+  }
 }
 
 /**
@@ -124,7 +151,11 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
   );
 
   const now = Date.now();
-  const ai = buildAiDiagnostics(process.env, jevDestination(process.env), options.aiStartup);
+  const ai = buildAiDiagnostics(
+    process.env,
+    [...jevDestination(process.env), ...(await mcpDestination(options.mcpServerStore))],
+    options.aiStartup,
+  );
   const metrics = options.operationalMetrics;
   const databaseBytes = options.stateStore
     ? (

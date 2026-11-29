@@ -78,6 +78,19 @@ describe("aiRestartPending", () => {
     expect(buildAiDiagnostics(saved, [], startup).restartPending).toBe(false);
   });
 
+  it("is pending after a Presidio URL change, and keeps the startup remote analyzer listed (#3122)", () => {
+    const startup = snapshotAiStartup({
+      ...ALL_LOCAL,
+      DFIR_PRESIDIO_URL: "https://presidio.example.invalid",
+    });
+    expect(aiRestartPending(startup, { ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://127.0.0.1:5002" })).toBe(
+      true,
+    );
+    const ai = buildAiDiagnostics({ ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://127.0.0.1:5002" }, [], startup);
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles.length).toBeGreaterThan(0);
+  });
+
   it("ignores settings read on every call, such as the synthesis event cap", () => {
     const startup = snapshotAiStartup({ ...HOSTED, DFIR_AI_SYNTH_MAX_EVENTS: "50" });
     expect(aiRestartPending(startup, { ...HOSTED, DFIR_AI_SYNTH_MAX_EVENTS: "500" })).toBe(false);

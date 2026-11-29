@@ -13,9 +13,10 @@
 // so their saved settings are already the live ones and are left out of the comparison.
 import { createHash } from "node:crypto";
 import { VISION_ENV_SUFFIXES, legacyVisionAlias, visionEnv, type EnvSource } from "../config/aiEnv.js";
-import { activeAiRoleDestinations, type AiRoleDestination } from "./localAiProvider.js";
+import { activeAiRoleDestinations, presidioDestination, type AiRoleDestination } from "./localAiProvider.js";
 
-const AI_PREFIXES = ["DFIR_AI_", "DFIR_VISION_"] as const;
+// DFIR_PRESIDIO_: the Presidio client (#3122 counts it as a destination) is built at startup too.
+const AI_PREFIXES = ["DFIR_AI_", "DFIR_VISION_", "DFIR_PRESIDIO_"] as const;
 const LIVE_PREFIX = "DFIR_AI_WATSON_";
 // Read on every call, never captured at startup: a save is already live, so no restart is owed.
 const PER_CALL_KEYS: ReadonlySet<string> = new Set(["DFIR_AI_SYNTH_MAX_EVENTS", "DFIR_AI_DEBUG_USAGE"]);
@@ -25,6 +26,8 @@ export interface AiStartupSnapshot {
   readonly fingerprint: Readonly<Record<string, string>>;
   /** Where the startup-built (non-Watson) roles send case data. Never carries a key. */
   readonly pipelineDestinations: readonly AiRoleDestination[];
+  /** A remote Presidio analyzer the startup client sends to (#3122); empty when local or unset. */
+  readonly presidioDestinations: readonly AiRoleDestination[];
 }
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
@@ -63,6 +66,7 @@ export function snapshotAiStartup(env: EnvSource): AiStartupSnapshot {
   return Object.freeze({
     fingerprint: Object.freeze(fingerprintOf(env)),
     pipelineDestinations: Object.freeze(activeAiRoleDestinations(env).filter((d) => d.role !== "watson")),
+    presidioDestinations: Object.freeze(presidioDestination(env)),
   });
 }
 
@@ -86,4 +90,12 @@ export function liveAiRoleDestinations(
   const current = activeAiRoleDestinations(env);
   if (!startup) return current;
   return [...startup.pipelineDestinations, ...current.filter((d) => d.role === "watson")];
+}
+
+/** The Presidio analyzer that receives text now: the startup client's while a snapshot exists. */
+export function livePresidioDestinations(
+  startup: AiStartupSnapshot | undefined,
+  env: EnvSource,
+): AiRoleDestination[] {
+  return startup ? [...startup.presidioDestinations] : presidioDestination(env);
 }

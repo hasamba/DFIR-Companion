@@ -8,6 +8,7 @@ import {
   AI_ROLE_LABELS,
   activeAiRoleDestinations,
   externalAiRoles,
+  presidioDestination,
   visionAiIsLocal,
   type AiRoleDestination,
 } from "./localAiProvider.js";
@@ -18,7 +19,12 @@ import type { EvidenceIntegrityStatus } from "./custodyIntegrity.js";
 import type { OperationalDiagnostics } from "./operationalDiagnostics.js";
 import { smallTaskModels, type SmallTask } from "../config/smallTaskModels.js";
 import { watsonDiagnostics, watsonDiagnosticsLine, type WatsonDiagnostics } from "./watsonDiagnostics.js";
-import { aiRestartPending, liveAiRoleDestinations, type AiStartupSnapshot } from "./aiRestartPending.js";
+import {
+  aiRestartPending,
+  liveAiRoleDestinations,
+  livePresidioDestinations,
+  type AiStartupSnapshot,
+} from "./aiRestartPending.js";
 
 /** Human-readable byte size (binary units, 1 decimal place under 100). */
 export function formatBytes(bytes: number): string {
@@ -110,7 +116,8 @@ function refereeModelLabel(env: NodeJS.ProcessEnv, modelA: string | null): strin
   return choice;
 }
 
-// `extraRoles`: roles resolved outside this layer (Jev — routes/diagnosticsReport.ts passes it in).
+// `extraRoles`: roles resolved outside this layer (Jev, MCP investigations — routes/diagnosticsReport.ts
+// passes them in). #3122: a Presidio analyzer off this machine is counted here, from the env.
 // `startup`: what the running pipeline was built from (#3121); absent in a bare test app.
 export function buildAiDiagnostics(
   env: EnvLike,
@@ -122,9 +129,12 @@ export function buildAiDiagnostics(
   const model = orNull(visionEnv(env, "MODEL"));
   const baseUrl = orNull(visionEnv(env, "BASE_URL"));
   const watson = watsonDiagnostics(env);
+  // #3121: while a saved AI change waits for a restart, the startup-built roles (Presidio included —
+  // its client is built at startup too) are the ones that send; Watson is rebuilt per message.
   const restartPending = aiRestartPending(startup, env);
   const roles = restartPending ? liveAiRoleDestinations(startup, env) : activeAiRoleDestinations(env);
-  const destinations = [...roles, ...extraRoles];
+  const presidio = restartPending ? livePresidioDestinations(startup, env) : presidioDestination(env);
+  const destinations = [...roles, ...extraRoles, ...presidio];
   const external = externalAiRoles(destinations);
   return {
     configured: Boolean(provider && model),

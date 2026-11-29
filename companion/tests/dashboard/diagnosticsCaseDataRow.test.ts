@@ -98,6 +98,16 @@ describe("Diagnostics AI card — Case data row (#3115)", () => {
     expect(html).toContain("can leave this machine — synthesis");
   });
 
+  it("names MCP investigations and Presidio when no AI model is configured (#3122)", async () => {
+    const html = await render({
+      configured: false,
+      local: false,
+      visionLocal: false,
+      externalRoles: ["MCP investigations", "Presidio"],
+    });
+    expect(html).toContain("can leave this machine — MCP investigations, Presidio");
+  });
+
   it("shows no assurance for a server that predates the all-roles check (no externalRoles)", async () => {
     const html = await render({ local: true, visionLocal: true, externalRoles: undefined });
     expect(html).not.toContain("Case data");
