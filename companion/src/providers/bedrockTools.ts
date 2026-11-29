@@ -23,6 +23,15 @@ import {
 import type { ProviderUsage } from "./provider.js";
 import type { ConverseRequest, ConverseResult, ToolCall, ToolTurn } from "./toolCalling.js";
 import { syntheticId } from "./toolCalling.js";
+import { isBedrockNova } from "./bedrockModels.js";
+
+const NOVA_ROOT_KEYS = new Set(["type", "properties", "required"]);
+
+/** The tool's JSON Schema; Nova gets only the root fields it supports (Watson validates arguments itself). */
+function toolSchema(schema: Record<string, unknown>, model: string): Record<string, unknown> {
+  if (!isBedrockNova(model)) return schema;
+  return Object.fromEntries(Object.entries(schema).filter(([k]) => NOVA_ROOT_KEYS.has(k)));
+}
 
 /** A Converse content block, in the SDK's input/output shape (only the members this adapter uses). */
 export type ConverseBlock = {
@@ -152,7 +161,11 @@ export interface BedrockToolBody {
  */
 export function bedrockToolBody(req: ConverseRequest, model: string, binding: unknown): BedrockToolBody {
   const tools = req.tools.map((t) => ({
-    toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.parameters } },
+    toolSpec: {
+      name: t.name,
+      description: t.description,
+      inputSchema: { json: toolSchema(t.parameters, model) },
+    },
   }));
   const system = [{ text: req.systemPrompt }];
   const shaped: { role: "user" | "assistant"; content: AnthropicBlock[] }[] = [
@@ -167,15 +180,18 @@ export function bedrockToolBody(req: ConverseRequest, model: string, binding: un
         content: echoAssistantTurn(turn, fingerprint(), req.withhold, "bedrock"),
       });
   }
-  const prefixHash = fingerprint();
   const none = req.toolChoice === "none";
+  // "none": the instruction goes at the very end, so no earlier reasoning is unbound — inside the last
+  // tool result's text when the turn is tool results (some models refuse text beside toolResult
+  // blocks), else as text. It is part of the reply's fingerprint: a later send without it drops the
+  // reply's reasoning.
+  if (none) shaped[shaped.length - 1] = withNoToolsLine(shaped[shaped.length - 1]);
+  const prefixHash = fingerprint();
   const status = acceptsToolStatus(model);
   const messages: ConverseMessage[] = shaped.map((m) => ({
     role: m.role,
     content: m.content.map((b) => toConverse(b, status)).filter((b): b is ConverseBlock => !!b),
   }));
-  // "none": the instruction goes AFTER the last message's content, so no earlier reasoning is unbound.
-  if (none) messages[messages.length - 1].content.push({ text: NO_TOOLS_LINE });
   const hasToolBlocks = req.transcript.length > 0;
   const toolConfig = !none
     ? { tools, toolChoice: { auto: {} as Record<string, never> } }
@@ -183,6 +199,15 @@ export function bedrockToolBody(req: ConverseRequest, model: string, binding: un
       ? { tools }
       : undefined;
   return { system, messages, ...(toolConfig ? { toolConfig } : {}), prefixHash };
+}
+
+function withNoToolsLine(m: { role: "user" | "assistant"; content: AnthropicBlock[] }) {
+  const lastResult = m.content.map((b) => b.type).lastIndexOf("tool_result");
+  if (lastResult < 0) return { ...m, content: [...m.content, { type: "text", text: NO_TOOLS_LINE }] };
+  const content = m.content.map((b, i) =>
+    i === lastResult ? { ...b, content: `${String(b.content ?? "")}\n\n${NO_TOOLS_LINE}` } : b,
+  );
+  return { ...m, content };
 }
 
 /** The readable reasoning a built request echoes: what converse() would send, after every drop. */

@@ -147,7 +147,12 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
       baseUrl,
       timeoutMs,
       maxTokens,
-      region: process.env.DFIR_AI_BEDROCK_REGION?.trim() || undefined,
+      // AWS CLI order: AWS_REGION, then AWS_DEFAULT_REGION (the JS SDK reads only the first), then the profile.
+      region:
+        process.env.DFIR_AI_BEDROCK_REGION?.trim() ||
+        process.env.AWS_REGION?.trim() ||
+        process.env.AWS_DEFAULT_REGION?.trim() ||
+        undefined,
       profile: process.env.DFIR_AI_BEDROCK_PROFILE?.trim() || undefined,
     }),
   );

@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { awsError, bedrockWith, converse } from "./bedrockHelpers.js";
 import { ProviderError } from "../../src/providers/provider.js";
 import { BedrockProvider } from "../../src/providers/bedrock.js";
@@ -184,6 +187,19 @@ describe("Bedrock errors through the real SDK", () => {
     await expect(ctx.provider.analyze(base)).rejects.toMatchObject({ kind: "context" });
   });
 
+  it("maps a too-large output cap to a non-retryable model error that names the setting", async () => {
+    const env = bedrockWith([
+      awsError(
+        400,
+        "ValidationException",
+        "The maximum tokens you requested exceeds the model limit of 10000.",
+      ),
+    ]);
+    const err = (await env.provider.analyze(base).catch((e: unknown) => e)) as ProviderError;
+    expect(err.kind).toBe("model");
+    expect(err.message).toMatch(/DFIR_AI_MAX_TOKENS/);
+  });
+
   it("never puts the API key in an error message", async () => {
     const env = bedrockWith([awsError(403, "AccessDeniedException", "denied")], {
       apiKey: "dummy-bedrock-key",
@@ -201,6 +217,70 @@ describe("Bedrock errors through the real SDK", () => {
       .analyze({ ...base, signal: ctrl.signal })
       .catch((e: unknown) => e)) as Error;
     expect(err.name).toBe("AbortError");
+  });
+});
+
+describe("Bedrock profiles and endpoints", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bedrock-profile-"));
+  const config = join(dir, "config");
+  const creds = join(dir, "credentials");
+  writeFileSync(
+    config,
+    [
+      "[default]",
+      "region = us-east-1",
+      "endpoint_url = https://default-profile-endpoint.example.com",
+      "[profile ir]",
+      "region = eu-west-1",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    creds,
+    ["[ir]", "aws_access_key_id = AKIDPROFILE", "aws_secret_access_key = dummy", ""].join("\n"),
+  );
+  const saved = { ...process.env };
+  beforeAll(() => {
+    process.env.AWS_CONFIG_FILE = config;
+    process.env.AWS_SHARED_CREDENTIALS_FILE = creds;
+    delete process.env.AWS_REGION;
+    delete process.env.AWS_PROFILE;
+    delete process.env.AWS_ENDPOINT_URL;
+    delete process.env.AWS_ACCESS_KEY_ID;
+    delete process.env.AWS_SECRET_ACCESS_KEY;
+  });
+  afterAll(() => {
+    process.env = saved;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("signs with the chosen profile, in its region, and ignores endpoint_url from any profile", async () => {
+    const env = bedrockWith([converse([{ text: "x" }])], {
+      profile: "ir",
+      region: undefined,
+      credentials: undefined,
+    });
+    await env.provider.analyze(base);
+    const { request } = env.requests[0];
+    expect(request.hostname).toBe("bedrock-runtime.eu-west-1.amazonaws.com");
+    expect(request.headers.authorization).toMatch(/Credential=AKIDPROFILE\/\d+\/eu-west-1\//);
+  });
+
+  it("keeps the chosen profile's region when a Bedrock API key signs", async () => {
+    const env = bedrockWith([converse([{ text: "x" }])], {
+      profile: "ir",
+      region: undefined,
+      credentials: undefined,
+      apiKey: "dummy-bedrock-key",
+    });
+    await env.provider.analyze(base);
+    expect(env.requests[0].request.hostname).toBe("bedrock-runtime.eu-west-1.amazonaws.com");
+  });
+
+  it("fails with an auth error for a missing profile instead of falling through to another identity", async () => {
+    const env = bedrockWith([converse([{ text: "x" }])], { profile: "nope", credentials: undefined });
+    await expect(env.provider.analyze(base)).rejects.toMatchObject({ kind: "auth" });
+    expect(env.requests).toHaveLength(0);
   });
 });
 

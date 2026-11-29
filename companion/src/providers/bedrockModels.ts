@@ -26,6 +26,22 @@ export function bedrockThinkingMode(model: string): BedrockThinkingMode {
 
 export const bedrockHasXhigh = (model: string): boolean => !NO_XHIGH.test(model);
 
+// Published output-token ceilings for model families in the picker list; Bedrock rejects a larger
+// maxTokens with a ValidationException. Claude's ceilings are above the default cap. Unknown: none.
+const OUTPUT_CEILINGS: readonly [RegExp, number][] = [
+  [/amazon\.nova-(pro|lite|micro)/, 10_000],
+  [/amazon\.nova-premier/, 32_000],
+  [/meta\.llama/, 8_192],
+  [/mistral\.mistral-large/, 8_192],
+];
+
+export function bedrockMaxOutput(model: string): number | undefined {
+  return OUTPUT_CEILINGS.find(([re]) => re.test(model))?.[1];
+}
+
+/** Amazon Nova accepts only type, properties and required at a tool schema's root (AWS Nova guide). */
+export const isBedrockNova = (model: string): boolean => /amazon\.nova/.test(model);
+
 interface CatalogEntry {
   id: string;
   vision: boolean;

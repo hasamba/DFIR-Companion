@@ -8,7 +8,7 @@
 // call: buildProviderFrom constructs every provider on every build, so construction does no I/O and
 // never throws for a missing region or credentials — the call that needs them reports it.
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
-import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
+import { fromIni } from "@aws-sdk/credential-providers";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import {
   type AIProvider,
@@ -25,7 +25,7 @@ import {
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import type { ConverseRequest, ConverseResult } from "./toolCalling.js";
 import { bedrockError } from "./bedrockErrors.js";
-import { bedrockHasXhigh, bedrockThinkingMode } from "./bedrockModels.js";
+import { bedrockHasXhigh, bedrockMaxOutput, bedrockThinkingMode } from "./bedrockModels.js";
 import {
   type ConverseBlock,
   type ConverseUsageWire,
@@ -131,7 +131,7 @@ export class BedrockProvider implements AIProvider {
   // default, and their reasoning blocks are echoed back by bedrockToolBody.
   async converse(req: ConverseRequest): Promise<ConverseResult> {
     const { prefixHash, ...body } = bedrockToolBody(req, this.model, this.binding());
-    const maxTokens = this.opts.maxTokens;
+    const maxTokens = this.cap();
     const out = await this.send(
       { ...body, ...(maxTokens ? { inferenceConfig: { maxTokens } } : {}) },
       req.signal,
@@ -148,6 +148,13 @@ export class BedrockProvider implements AIProvider {
     return { ...turn, ...(usage ? { usage } : {}) };
   }
 
+  // DFIR_AI_MAX_TOKENS, lowered to the model's published output ceiling when it is known (Nova: 10K).
+  private cap(): number | undefined {
+    const ceiling = bedrockMaxOutput(this.model);
+    const cap = this.opts.maxTokens;
+    return cap && ceiling ? Math.min(cap, ceiling) : (cap ?? ceiling);
+  }
+
   private binding(): unknown {
     return { model: this.model };
   }
@@ -156,7 +163,7 @@ export class BedrockProvider implements AIProvider {
     inferenceConfig: { maxTokens?: number };
     additional?: Record<string, unknown>;
   } {
-    const cap = this.opts.maxTokens;
+    const cap = this.cap();
     const budget = thinkingTokens !== undefined && thinkingTokens >= MIN_THINKING_TOKENS ? thinkingTokens : 0;
     const mode = budget ? bedrockThinkingMode(this.model) : "none";
     if (mode === "budget") {
@@ -218,6 +225,9 @@ export class BedrockProvider implements AIProvider {
       ...(region ? { region } : {}),
       ...(baseUrl ? { endpoint: baseUrl } : {}),
       ...this.authConfig(),
+      // The endpoint is DFIR_AI_BASE_URL_BEDROCK or the regional AWS endpoint, nothing else: an
+      // endpoint_url in some AWS profile must not redirect signed case data (#3112 review).
+      ignoreConfiguredEndpointUrls: true,
       // Our retry layer decides retries (a paid inference is never re-sent behind its back).
       maxAttempts: 1,
       // HTTP/1.1 with no idle cap of its own: the request's abort signal is the only deadline, so a
@@ -231,15 +241,15 @@ export class BedrockProvider implements AIProvider {
   private authConfig(): Record<string, unknown> {
     const key = this.opts.apiKey?.trim();
     const profile = this.opts.profile?.trim() || undefined;
-    if (key) return { token: { token: key }, authSchemePreference: ["httpBearerAuth"] };
+    // The selected profile drives region resolution whatever signs the request.
+    const where = profile ? { profile } : {};
+    if (key) return { ...where, token: { token: key }, authSchemePreference: ["httpBearerAuth"] };
     // An explicit profile or test credentials sign with SigV4, even if AWS_BEARER_TOKEN_BEDROCK is set.
-    if (this.opts.credentials) return { credentials: this.opts.credentials, authSchemePreference: ["sigv4"] };
-    if (profile)
-      return {
-        profile,
-        credentials: fromNodeProviderChain({ profile }),
-        authSchemePreference: ["sigv4"],
-      };
+    if (this.opts.credentials)
+      return { ...where, credentials: this.opts.credentials, authSchemePreference: ["sigv4"] };
+    // An explicitly chosen profile signs with that profile or fails: never a silent fall-through to
+    // the instance or task role (fromNodeProviderChain would), which may be another account.
+    if (profile) return { profile, credentials: fromIni({ profile }), authSchemePreference: ["sigv4"] };
     return {};
   }
 

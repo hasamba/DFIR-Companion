@@ -73,7 +73,7 @@ describe("Bedrock converse request", () => {
     expect(acceptsToolStatus("us.amazon.nova-pro-v1:0")).toBe(true);
   });
 
-  it("'none' keeps the tools when the transcript has tool turns, adds no toolChoice, and asks for an answer last", async () => {
+  it("'none' keeps the tools, adds no toolChoice, and asks for an answer inside the last tool result", async () => {
     const env = bedrockWith([
       converse([use("tooluse_A1", { text: "a" })], "tool_use"),
       converse([{ text: "{}" }]),
@@ -83,14 +83,34 @@ describe("Bedrock converse request", () => {
     const body = env.requests[1].body;
     expect(body.toolConfig.toolChoice).toBeUndefined();
     expect(body.toolConfig.tools).toHaveLength(1);
-    expect(body.messages.at(-1).content.at(-1)).toEqual({ text: NO_TOOLS_LINE });
+    const last = body.messages.at(-1).content;
+    expect(last).toHaveLength(1);
+    expect(last[0].toolResult.content[0].text).toBe(`rows for tooluse_A1\n\n${NO_TOOLS_LINE}`);
     expect(body.system).toEqual([{ text: "You are Watson." }]);
   });
 
-  it("'none' with no tool turns sends no toolConfig", async () => {
+  it("'none' with no tool turns sends no toolConfig and the instruction as text", async () => {
     const env = bedrockWith([converse([{ text: "{}" }])]);
     await env.provider.converse(req({ toolChoice: "none" }));
     expect(env.requests[0].body.toolConfig).toBeUndefined();
+    expect(env.requests[0].body.messages[0].content.at(-1)).toEqual({ text: NO_TOOLS_LINE });
+  });
+
+  it("sends Nova only the tool-schema root fields it supports, and caps its output at 10K", async () => {
+    const tool = { ...TOOL, parameters: { ...TOOL.parameters, additionalProperties: false } };
+    const nova = bedrockWith([converse([{ text: "{}" }])], {
+      model: "us.amazon.nova-pro-v1:0",
+      maxTokens: 16000,
+    });
+    await nova.provider.converse(req({ tools: [tool] }));
+    expect(nova.requests[0].body.toolConfig.tools[0].toolSpec.inputSchema.json).toEqual(TOOL.parameters);
+    expect(nova.requests[0].body.inferenceConfig).toEqual({ maxTokens: 10000 });
+    const claude = bedrockWith([converse([{ text: "{}" }])], { maxTokens: 16000 });
+    await claude.provider.converse(req({ tools: [tool] }));
+    expect(claude.requests[0].body.toolConfig.tools[0].toolSpec.inputSchema.json.additionalProperties).toBe(
+      false,
+    );
+    expect(claude.requests[0].body.inferenceConfig).toEqual({ maxTokens: 16000 });
   });
 
   it("gives a call with a missing or unsafe id a wire-safe synthetic id", async () => {
@@ -121,6 +141,31 @@ describe("Bedrock reasoning echo", () => {
       { text: "Checking." },
       { toolUse: { toolUseId: "tooluse_A1", name: "forensic_lookup", input: { text: "a" } } },
     ]);
+  });
+
+  it("echoes empty-text signed reasoning (Claude 5 default display) unchanged", async () => {
+    const env = bedrockWith([
+      converse([reasoning("", "SIG0"), use("tooluse_A1", { text: "a" })], "tool_use"),
+      converse([{ text: "{}" }]),
+    ]);
+    const r1 = await env.provider.converse(req());
+    expect(r1.opaqueText).toBeUndefined();
+    await env.provider.converse(req({ transcript: [turnOf(r1), resultsFor(r1)] }));
+    expect(assistantBlocks(env.requests[1].body)[0]).toEqual(reasoning("", "SIG0"));
+  });
+
+  it("drops a 'none' reply's reasoning on a later send, which no longer carries the no-tools line", async () => {
+    const env = bedrockWith([
+      converse([use("tooluse_A1", { text: "a" })], "tool_use"),
+      converse([reasoning("r", "SIG2"), { text: "partial" }, use("tooluse_B1", { text: "b" })], "tool_use"),
+      converse([{ text: "{}" }]),
+    ]);
+    const r1 = await env.provider.converse(req());
+    const t1: ToolTurn[] = [turnOf(r1), resultsFor(r1)];
+    const r2 = await env.provider.converse(req({ transcript: t1, toolChoice: "none" }));
+    await env.provider.converse(req({ transcript: [...t1, turnOf(r2), resultsFor(r2)], toolChoice: "none" }));
+    const blocks = env.requests[2].body.messages[3].content;
+    expect(blocks.some((b: Body) => b.reasoningContent)).toBe(false);
   });
 
   it("round-trips redacted reasoning bytes", async () => {

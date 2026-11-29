@@ -32,6 +32,7 @@ const MODEL_ID =
   /model identifier is invalid|invalid model identifier|on-demand throughput isn.?t supported|inference profile|model.*(not found|does not exist|is not supported|end of its life|legacy)/i;
 const CONTEXT =
   /input is too long|too many (input )?tokens|context (length|window)|prompt is too long|exceeds the maximum/i;
+const MAX_TOKENS_TOO_HIGH = /max_?tokens|maximum tokens|maxTokens|max output tokens/i;
 const REGION_MISSING = /region is missing|could not load region|region.*(not|un)(set|defined|resolved)/i;
 
 const snippet = (text: string | undefined): string => {
@@ -62,6 +63,7 @@ function kindOf(name: string, status: number | undefined, message: string): Prov
     case "InternalServerException":
       return "transport";
     case "ValidationException":
+      if (MAX_TOKENS_TOO_HIGH.test(message)) return "model";
       if (CONTEXT.test(message)) return "context";
       if (MODEL_ID.test(message)) return "model";
       return "other";
@@ -80,6 +82,8 @@ function adviceFor(kind: ProviderErrorKind, name: string, model: string, message
     case "rate_limit":
       return "Bedrock is throttling this account (requests or tokens per minute). Wait and retry, slow imports, use a cross-region inference profile, or ask AWS for a quota increase.";
     case "model":
+      if (name === "ValidationException" && MAX_TOKENS_TOO_HIGH.test(message))
+        return `Model ${model} allows fewer output tokens than requested. Lower AI max tokens (DFIR_AI_MAX_TOKENS) in Settings and restart.`;
       if (name === "AccessDeniedException")
         return `The AWS account cannot use model ${model} in this region. Check that model access is granted for the account and region, any AWS Marketplace subscription the model needs, and that IAM allows bedrock:InvokeModel on it.`;
       return `Bedrock cannot run model ${model}. Check the model ID, that it is offered in this region, and use an inference-profile ID (for example one starting with "us." or "global.") for models that do not allow on-demand calls.`;
