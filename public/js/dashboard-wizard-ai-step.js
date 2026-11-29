@@ -27,8 +27,15 @@
       "Try <code>gemini-2.0-flash</code> (cheap) or <code>gemini-1.5-pro</code>.",
     anthropic:
       "Try <code>claude-haiku-4-5</code> (cheap) or <code>claude-sonnet-4-6</code>.",
+    azure:
+      "Type your Azure deployment name. Set the base URL below to https://&lt;resource&gt;.openai.azure.com/openai/v1.",
   };
   const LOCAL_PROVIDERS = new Set(["ollama", "litellm"]);
+  // Providers that show the base URL field (#3111). Azure has no default address, so it needs the
+  // field — but it still needs a key, so it is not in LOCAL_PROVIDERS (the keyless exemption).
+  const BASE_URL_PROVIDERS = new Set(["ollama", "litellm", "azure"]);
+  // Providers whose base URL must be filled in: there is no default to fall back to.
+  const BASE_URL_REQUIRED = new Set(["azure"]);
   // The wizard's two model combo boxes, driven by the SAME code as Settings → AI
   // (window.wireAiModelPicker, js/dashboard-env-settings.js). `role` is the server's fixed enum;
   // `elementKey` is the id suffix, so these two do not collide with the Settings pickers of the
@@ -71,6 +78,7 @@
     litellm: "LITELLM",
     gemini: "GEMINI",
     anthropic: "ANTHROPIC",
+    azure: "AZURE",
     bedrock: "BEDROCK",
   };
   const WIZ_CREDENTIAL_SETTINGS = ["KEY", "BASE_URL"];
@@ -170,6 +178,11 @@
     if (!key && !local) {
       result.style.color = "#ffb05a";
       result.textContent = "Enter an API key (or pick a local provider).";
+      return;
+    }
+    if (!baseUrl && BASE_URL_REQUIRED.has(provider)) {
+      result.style.color = "#ffb05a";
+      result.textContent = "Enter the base URL (your Azure resource address).";
       return;
     }
     const btn = wizEl("wizTestSaveBtn");
@@ -325,7 +338,10 @@
           wizEl("wizModel").value = c.textContent;
         };
       });
-      wizEl("wizBaseUrlField").style.display = LOCAL_PROVIDERS.has(p)
+      // A URL typed for one provider (an Azure resource) must not be saved for, or listed against,
+      // a provider picked afterwards whose field is hidden (#3111).
+      if (!BASE_URL_PROVIDERS.has(p)) wizEl("wizBaseUrl").value = "";
+      wizEl("wizBaseUrlField").style.display = BASE_URL_PROVIDERS.has(p)
         ? ""
         : "none";
     });

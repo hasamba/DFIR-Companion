@@ -1839,6 +1839,10 @@
           <div class="sfield" data-essential><label for="env-DFIR_AI_KEY_OLLAMA">Ollama Cloud key<span class="sfield-hint">DFIR_AI_KEY_OLLAMA</span></label><input id="env-DFIR_AI_KEY_OLLAMA" type="password" placeholder="(not set)" autocomplete="new-password" /></div>
           <div class="sfield" data-essential><label for="env-DFIR_AI_KEY_LITELLM">LiteLLM key<span class="sfield-hint">DFIR_AI_KEY_LITELLM</span></label><input id="env-DFIR_AI_KEY_LITELLM" type="password" placeholder="(not set)" autocomplete="new-password" /></div>
         </div>
+        <div class="sfield-row" data-essential>
+          <div class="sfield" data-essential><label for="env-DFIR_AI_KEY_AZURE">Azure OpenAI key<span class="sfield-hint">DFIR_AI_KEY_AZURE</span></label><input id="env-DFIR_AI_KEY_AZURE" type="password" placeholder="(not set)" autocomplete="new-password" /></div>
+          <div class="sfield" data-essential><label for="env-DFIR_AI_BASE_URL_AZURE">Azure OpenAI base URL<span class="sfield-hint">DFIR_AI_BASE_URL_AZURE</span></label><input id="env-DFIR_AI_BASE_URL_AZURE" placeholder="https://&lt;resource&gt;.openai.azure.com/openai/v1" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Required for the azure provider: your resource's v1 address, or the resource address with an API version below. Each model's name is its Azure deployment name. API keys only (no Entra ID). Reasoning (o-series) deployments are not supported yet.</div></div>
+        </div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_OPENAI">OpenAI base URL<span class="sfield-hint">DFIR_AI_BASE_URL_OPENAI</span></label><input id="env-DFIR_AI_BASE_URL_OPENAI" placeholder="(provider default)" /></div>
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_OPENROUTER">OpenRouter base URL<span class="sfield-hint">DFIR_AI_BASE_URL_OPENROUTER</span></label><input id="env-DFIR_AI_BASE_URL_OPENROUTER" placeholder="(provider default)" /></div>
@@ -1862,6 +1866,9 @@
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_AI_LITELLM_LOCAL_MODELS">LiteLLM models that run on this machine<span class="sfield-hint">DFIR_AI_LITELLM_LOCAL_MODELS</span></label><input id="env-DFIR_AI_LITELLM_LOCAL_MODELS" placeholder="(none — every LiteLLM model counts as external)" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Comma-separated LiteLLM model names, exactly as set in the model fields. A LiteLLM proxy on this machine can still forward to a hosted model, so an unlisted model counts as external: screenshots get OCR redaction when the case's anonymization is on, and Diagnostics names the role. This also applies to another provider pointed at the LiteLLM proxy address. List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine.</div></div>
         </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_AI_AZURE_API_VERSION">Azure OpenAI API version<span class="sfield-hint">DFIR_AI_AZURE_API_VERSION</span></label><input id="env-DFIR_AI_AZURE_API_VERSION" placeholder="(blank — use the v1 endpoint)" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Only for older Azure setups without the v1 endpoint, for example 2024-10-21. When set, the azure provider calls the deployment address with this API version. A base URL that ends in /openai/v1 always uses v1.</div></div>
+        </div>
         <div class="settings-group-head" data-essential>Screenshot model (vision)</div>
         <p class="rm-hint" data-essential data-safe-style="font-size:11px;color:var(--text-muted);margin:2px 0 8px">Screenshots only. Synthesis and imports use the <b>Text model — synthesis and imports</b> further down. When that is not set, they use this model too.</p>
         <div class="sfield-row" data-essential>
@@ -1875,6 +1882,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
             </select>
@@ -1973,6 +1981,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -1995,6 +2004,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -2022,6 +2032,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -2099,6 +2110,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -2123,6 +2135,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -2147,6 +2160,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -2171,6 +2185,7 @@
               <option value="litellm">litellm</option>
               <option value="gemini">gemini</option>
               <option value="anthropic">anthropic</option>
+              <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
@@ -3842,6 +3857,7 @@
                 <option value="litellm">LiteLLM (proxy)</option>
                 <option value="gemini">Gemini</option>
                 <option value="anthropic">Anthropic</option>
+                <option value="azure">Azure OpenAI</option>
                 <option value="claude-code">Claude Code (subscription, no key)</option>
               </select>
             </div>
@@ -3890,6 +3906,7 @@
                   <option value="litellm">LiteLLM (proxy)</option>
                   <option value="gemini">Gemini</option>
                   <option value="anthropic">Anthropic</option>
+                  <option value="azure">Azure OpenAI</option>
                   <option value="claude-code">Claude Code (subscription, no key)</option>
                   <option value="codex">Codex (text-only, no key)</option>
                 </select>

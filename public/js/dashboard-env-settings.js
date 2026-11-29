@@ -294,7 +294,7 @@
     gemini: "Gemini",
     anthropic: "Anthropic",
     ollama: "Ollama Cloud",
-    litellm: "LiteLLM", bedrock: "AWS Bedrock",
+    litellm: "LiteLLM", azure: "Azure OpenAI", bedrock: "AWS Bedrock", // one line: this file sits at the 800-line cap
   };
   // The "Moved N settings" line. The reload after a move finds nothing left to move, and this keeps
   // the result on screen instead of hiding the notice under the analyst.

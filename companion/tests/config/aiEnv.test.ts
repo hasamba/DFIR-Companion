@@ -142,6 +142,7 @@ describe("resolveRoleSetting — per-provider keys and base URLs", () => {
   it("names every API provider the model picker lists", () => {
     expect(Object.keys(PROVIDER_ENV_NAMES).sort()).toEqual([
       "anthropic",
+      "azure",
       "bedrock",
       "gemini",
       "litellm",

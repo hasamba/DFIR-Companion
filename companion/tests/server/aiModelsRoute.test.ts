@@ -47,6 +47,17 @@ describe("POST /settings/ai-models", () => {
     expect(res.body.error).toContain("provider");
   });
 
+  it("accepts the azure provider and asks the analyst to type the deployment name (#3111)", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse({ data: [] }));
+    vi.stubGlobal("fetch", fetchFn);
+    const app = await harness();
+    const res = await request(app).post("/settings/ai-models").send({ provider: "azure", role: "synthesis" });
+    expect(res.status).toBe(200);
+    expect(res.body.models).toEqual([]);
+    expect(res.body.note).toMatch(/deployment name/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("uses the saved role credential when the masked password field is left blank", async () => {
     process.env.DFIR_AI_SYNTH_KEY = "saved-synth-secret";
     const fetchFn = fetchMock(async () => jsonResponse({ data: [{ id: "gpt-4o" }] }));
