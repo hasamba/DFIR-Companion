@@ -167,21 +167,32 @@ const ADDRESS_YIELDS: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"
 // A saved user name glued straight after a card (`<card>lee@…`): a fresh call cuts the local part after
 // the card's last group and mints the name (#3117), but the value's word boundary refused it here, so a
 // seeded call left it in clear. It is read with the card's last digit set apart.
-type CardCuts = Readonly<{ starts: readonly number[]; apart: string }>;
+type CardCuts = Readonly<{ starts: ReadonlySet<number>; apart: string }>;
+// Built in one pass, only when a USER value is saved, and kept for the next call on the same text:
+// candidates() runs several times per apply, and rebuilding the text once per cut was quadratic.
+let lastCuts: Readonly<{ text: string; cuts: CardCuts }> | null = null;
 function cardCuts(text: string): CardCuts {
+  if (lastCuts?.text === text) return lastCuts.cuts;
   const starts = cardCutStarts(text);
-  return { starts, apart: starts.reduce((t, p) => `${t.slice(0, p - 1)} ${t.slice(p)}`, text) };
+  let apart = text;
+  if (starts.length > 0) {
+    const units = text.split(""); // UTF-16 code units, the coordinates cardCutStarts reports
+    for (const p of starts) units[p - 1] = " ";
+    apart = units.join("");
+  }
+  const cuts = { starts: new Set(starts), apart };
+  lastCuts = { text, cuts };
+  return cuts;
 }
 function afterCardCuts(cuts: CardCuts, re: RegExp | LongValueMatcher): Candidate[] {
-  if (cuts.starts.length === 0) return [];
+  if (cuts.starts.size === 0) return [];
   return matchSpans(re, cuts.apart)
-    .filter(([start]) => cuts.starts.includes(start))
+    .filter(([start]) => cuts.starts.has(start))
     .map(([start, end]) => ({ start, end, category: "USER" as const, kind: 0 }));
 }
 
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
-  const cuts = cardCuts(text);
   for (const { re, category } of c.exact) {
     const yields = c.email === true && ADDRESS_YIELDS.has(category);
     let floor = 0;
@@ -194,7 +205,7 @@ function candidates(text: string, c: CompiledCustom): Candidate[] {
       if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
       out.push({ start, end, category, kind: 0 });
     }
-    if (category === "USER") out.push(...afterCardCuts(cuts, re));
+    if (category === "USER") out.push(...afterCardCuts(cardCuts(text), re));
   }
   for (const { re, category } of c.wildcards)
     for (const m of text.matchAll(re)) {
