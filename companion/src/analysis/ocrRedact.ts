@@ -5,6 +5,13 @@ import { fileURLToPath } from "node:url";
 import { createAnonymizer } from "./anonymize.js";
 import type { AnonPolicy, KnownEntities, CustomEntity } from "./anonymize.js";
 import sharp from "sharp";
+import {
+  OCR_STARTUP_TIMEOUT_MS,
+  loadTesseractStarter,
+  startOcrWorkerWithin,
+  type OcrWorkerStarter,
+  type TesseractDataOptions,
+} from "./ocrWorkerStartup.js";
 
 export interface OcrWord {
   text: string;
@@ -137,55 +144,63 @@ export function tesseractDataOptions(
   return { cachePath: fallback };
 }
 
+/** Options for TesseractOcrRunner. All optional; tests inject a fake starter. */
+export interface TesseractOcrRunnerOptions {
+  /** How long a worker may take to become ready before the call fails closed (#3125). */
+  startupTimeoutMs?: number;
+  /** Where tesseract.js reads eng.traineddata. Defaults to `tesseractDataOptions()` per call. */
+  dataOptions?: TesseractDataOptions;
+  /** Loads the library and returns a worker starter. Defaults to the real tesseract.js. */
+  loadStarter?: (dataOptions: TesseractDataOptions) => Promise<OcrWorkerStarter>;
+}
+
 /**
  * Tesseract.js-backed OCR runner. The module is loaded via a dynamic import so the
  * heavy WASM payload is not pulled in at startup and tests can inject their own runner
  * without touching Tesseract at all.
+ *
+ * It uses the explicit worker lifecycle (create → recognize → terminate) with an `errorHandler`
+ * (see `loadTesseractStarter`), so a WASM abort on a malformed image rejects `recognize()` instead
+ * of throwing uncaught and killing the process. Worker start-up is time-bounded (#3125): a worker
+ * that reports a start-up error or never becomes ready is terminated and the call rejects, so the
+ * AI call fails closed with a reason instead of hanging.
  */
 export class TesseractOcrRunner implements OcrRunner {
+  private readonly startupTimeoutMs: number;
+  private readonly dataOptions: TesseractDataOptions | undefined;
+  private readonly loadStarter: (dataOptions: TesseractDataOptions) => Promise<OcrWorkerStarter>;
+
+  constructor(opts: TesseractOcrRunnerOptions = {}) {
+    this.startupTimeoutMs = opts.startupTimeoutMs ?? OCR_STARTUP_TIMEOUT_MS;
+    this.dataOptions = opts.dataOptions;
+    this.loadStarter = opts.loadStarter ?? loadTesseractStarter;
+  }
+
   async recognize(imageBuffer: Buffer): Promise<OcrWord[]> {
-    // tesseract.js is CommonJS: under ESM dynamic import `createWorker` is on the
-    // default export, not a top-level named binding. Fall back to the namespace
-    // in case a future ESM build hoists it.
-    const mod = await import("tesseract.js");
-    const createWorker = mod.default?.createWorker ?? mod.createWorker;
-    // Use the explicit worker lifecycle (create → recognize → terminate) instead of
-    // the top-level `recognize()` helper. The helper does NOT accept an `errorHandler`,
-    // so a WASM abort on a malformed image throws synchronously on the Worker message
-    // loop (`process.nextTick(() => { throw err; })`) — UNCAUGHT — and kills the whole
-    // DFIR-Companion process. Passing an `errorHandler` in the OPTIONS (3rd) arg — NOT
-    // the config (4th) arg, which is postMessaged to the worker and would DataCloneError
-    // on a function — keeps the failure inside the parent's message handler. The bad
-    // image's `recognize()` promise rejects, `pumpOcrQueue`'s try/catch contains it
-    // (skip + log), the `finally` terminates the worker, and the server keeps serving.
-    const worker = await createWorker("eng", 1, {
-      ...tesseractDataOptions(),
-      // Swallow the library's own throw; the recognize() call below rejects so the
-      // caller's try/catch handles it as a normal failed promise.
-      errorHandler: (_err: unknown) => {
-        /* contained — see comment above */
-      },
-    });
+    const worker = await startOcrWorkerWithin(
+      () => this.loadStarter(this.dataOptions ?? tesseractDataOptions()),
+      this.startupTimeoutMs,
+    );
     try {
       const { data } = await worker.recognize(imageBuffer);
-      return (data.words ?? []).map(
-        (w: {
-          text: string;
-          confidence: number;
-          bbox: { x0: number; y0: number; x1: number; y1: number };
-        }) => ({
-          text: w.text.trim(),
-          bbox: {
-            x: w.bbox.x0,
-            y: w.bbox.y0,
-            w: w.bbox.x1 - w.bbox.x0,
-            h: w.bbox.y1 - w.bbox.y0,
-          },
-          confidence: w.confidence,
-        }),
-      );
+      return ((data.words ?? []) as TesseractWord[]).map((w) => ({
+        text: w.text.trim(),
+        bbox: {
+          x: w.bbox.x0,
+          y: w.bbox.y0,
+          w: w.bbox.x1 - w.bbox.x0,
+          h: w.bbox.y1 - w.bbox.y0,
+        },
+        confidence: w.confidence,
+      }));
     } finally {
       await worker.terminate();
     }
   }
+}
+
+interface TesseractWord {
+  text: string;
+  confidence: number;
+  bbox: { x0: number; y0: number; x1: number; y1: number };
 }

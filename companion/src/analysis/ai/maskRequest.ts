@@ -55,6 +55,8 @@ export interface MaskedRequest {
 export interface PromptEntities {
   readonly hosts: readonly string[];
   readonly usernames: readonly string[];
+  /** #3140: parent domains of the hosts above, so the case's internal-domain setting covers them too. */
+  readonly internalDomains?: readonly string[];
 }
 
 /**
@@ -71,11 +73,16 @@ export type GatedAnalyzeRequest = AnalyzeRequest & {
 const byLenDesc = (a: string, b: string): number => b.length - a.length || a.localeCompare(b);
 
 export function withPromptEntities(known: KnownEntities, extra: PromptEntities | undefined): KnownEntities {
-  if (!extra || (extra.hosts.length === 0 && extra.usernames.length === 0)) return known;
+  const domains = extra?.internalDomains ?? [];
+  if (!extra || (extra.hosts.length === 0 && extra.usernames.length === 0 && domains.length === 0))
+    return known;
   return {
     ...known,
     hosts: [...new Set([...known.hosts, ...extra.hosts])].sort(byLenDesc),
     usernames: [...new Set([...(known.usernames ?? []), ...extra.usernames])].sort(byLenDesc),
+    ...(domains.length
+      ? { internalDomains: [...new Set([...known.internalDomains, ...domains])].sort(byLenDesc) }
+      : {}),
   };
 }
 

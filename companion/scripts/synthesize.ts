@@ -21,8 +21,8 @@ import { CustomEntitiesStore } from "../src/analysis/anonEntities.js";
 import { DiscoveredEntitiesStore } from "../src/analysis/anonDiscovered.js";
 import { SynthMetaStore } from "../src/analysis/synthMeta.js";
 import { HypothesisStore } from "../src/analysis/hypothesisStore.js";
-import { buildProviderFrom } from "../src/server.js";
-import { visionEnv } from "../src/config/aiEnv.js";
+import { buildSynthesisProvider } from "../src/server.js";
+import { cliSynthesisEnv, visionEnv } from "../src/config/aiEnv.js";
 
 function strOpt(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -36,14 +36,16 @@ async function main(): Promise<void> {
 
   // Synthesis prefers the dedicated synth model. Precedence: CLI flag >
   // DFIR_AI_SYNTH_* > the main extraction model in .env.
-  const provName =
-    strOpt("provider") ?? process.env.DFIR_AI_SYNTH_PROVIDER ?? visionEnv(process.env, "PROVIDER");
-  const model = strOpt("model") ?? process.env.DFIR_AI_SYNTH_MODEL ?? visionEnv(process.env, "MODEL");
-  const apiKey = strOpt("key") ?? process.env.DFIR_AI_SYNTH_KEY ?? visionEnv(process.env, "KEY");
-  const baseUrl =
-    strOpt("base-url") ?? process.env.DFIR_AI_SYNTH_BASE_URL ?? visionEnv(process.env, "BASE_URL");
-  const imageDetail = visionEnv(process.env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined;
-  const provider = buildProviderFrom({ provider: provName, model, apiKey, baseUrl, imageDetail });
+  // Same resolution chain as the server (#3123): a flag stands in for the synthesis role's own
+  // value, then the provider's saved value, then the vision value; a blank counts as unset.
+  const env = cliSynthesisEnv(process.env, {
+    provider: strOpt("provider"),
+    model: strOpt("model"),
+    key: strOpt("key"),
+    baseUrl: strOpt("base-url"),
+  });
+  const provider = buildSynthesisProvider(env);
+  const model = env.DFIR_AI_SYNTH_MODEL ?? visionEnv(env, "MODEL"); // for the log line only
   if (!provider) {
     console.error(
       "No AI provider configured (DFIR_AI_SYNTH_PROVIDER / DFIR_VISION_PROVIDER / --provider). Aborting.",

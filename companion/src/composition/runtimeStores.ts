@@ -93,7 +93,11 @@ import { HuntOutcomeStore } from "../analysis/huntOutcomeStore.js";
 import { HuntRunSnapshotStore } from "../analysis/huntRunSnapshotStore.js";
 import { VeloMonitorStore } from "../analysis/veloMonitorStore.js";
 import { PushTokenStore } from "../analysis/pushTokenStore.js";
-import { caseFleetInventory, setInventories } from "../analysis/velociraptorClientStore.js";
+import {
+  caseFleetInventory,
+  fleetInventoryDir,
+  setInventories,
+} from "../analysis/velociraptorClientStore.js";
 import { LiveHub } from "../live/hub.js";
 import { JobManager } from "../analysis/jobManager.js";
 import { JobLedgerStore } from "../analysis/jobLedgerStore.js";
@@ -382,7 +386,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   // The persisted Velociraptor client inventory (host ↔ client_id map, #70), one file per server set,
   // in its own subdir beside cases/ (Windows drive-root-safe, like bundles/nsrl). Host resolution
   // reads it per case through the case's set.
-  const clientInventoryFor = setInventories(join(dirname(casesRoot), "velociraptor"));
+  const clientInventoryFor = setInventories(fleetInventoryDir(casesRoot));
   const velociraptorClientStore = caseFleetInventory(
     (id) => serverSetStore.caseSetId(id),
     clientInventoryFor,

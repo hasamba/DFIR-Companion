@@ -164,6 +164,8 @@ identities, emergency access, and the one-writer deployment model.
 
 **Provider keys and base URLs** — `DFIR_AI_KEY_<PROVIDER>` and `DFIR_AI_BASE_URL_<PROVIDER>` (for `OPENAI`, `OPENROUTER`, `GEMINI`, `ANTHROPIC`, `OLLAMA`, `LITELLM`) save one key and one base URL per provider. Every model uses the settings of the provider it is set to, so you can switch a model to another provider without typing them again. Order for each model: its own `_KEY` / `_BASE_URL` field, then the provider setting, then `DFIR_VISION_KEY` / `DFIR_VISION_BASE_URL`. Leave a model's own fields blank to use the provider settings. The per-model key and base-URL fields are optional overrides and show only in the full (All) view. When saved per-model values can move into the provider fields without changing what any model uses, Settings → AI shows a notice with a **Move them** button. Values that differ between models on the same provider stay as overrides.
 
+**LiteLLM models on this machine** — `DFIR_AI_LITELLM_LOCAL_MODELS` lists the LiteLLM model names that run on this machine (comma-separated, exact names as in the model fields, no wildcard). A LiteLLM proxy on a loopback address can still forward to a hosted model, so every LiteLLM model counts as external until it is listed: screenshots sent to it get OCR redaction (when anonymization is on), and Diagnostics names its role as one that can send case data off the machine. A listed model counts as on-box only when the proxy address is a loopback address and the model has no Ollama `cloud` tag. The same check applies to a role on another provider that sends to the LiteLLM proxy address. List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine. The field is in **Settings → AI**, under the LiteLLM base URL.
+
 **Screenshot/vision provider** — `DFIR_VISION_PROVIDER`/`_MODEL`/`_KEY`/`_BASE_URL`/`_IMAGE_DETAIL` configure the screenshot-OCR-only model, renamed from `DFIR_AI_*` (legacy names still work as a fallback). Text-only AI features run off the synthesis provider and never need a vision provider configured.
 
 **Light-task model** — `DFIR_AI_LIGHT_MODEL`/`_PROVIDER`/`_KEY`/`_BASE_URL` choose a cheaper model for small, well-scoped calls: hunts in CrowdStrike CQL, KQL, ES|QL, SPL and the other copy-ready languages, and **query translation**. VQL hunts use the Velociraptor hunt model first, then the light-task model, then the synthesis model. Synthesis, deep passes, reports and imports always use the synthesis model. Leave `_MODEL` blank and these calls use the synthesis model, as before. The other three fall back to the vision provider settings when blank. A small model can write weaker queries in some languages, so review each query before you run it. The **Diagnostics** view names the model each of these tasks uses. Restart after you change these values.
@@ -989,9 +991,14 @@ Operator health view:
 - Redacted AI config (provider, model, timeout — **never the API key**)
 - **Case data** — says "stays on this machine" only when every AI role in use sends to an on-box
   address: screenshots, synthesis, Watson, VQL hunts, and the synthesis fallback, second opinion,
-  referee, light-task model and Jev when you set them up. Otherwise it names the roles that can send
-  case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
-  all-local setup also needs that. The **(local)** badge beside the provider covers the screenshot model only.
+  referee, light-task model and Jev when you set them up. **MCP investigations** count whenever an MCP
+  server is allowed (they run through the Claude Code CLI, which uses its cloud service), and
+  **Presidio** counts when its analyzer address is not a loopback address (`localhost`, `127.x`, `::1`) —
+  the Compose name `presidio-analyzer` counts too. Otherwise it names the roles
+  that can send case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
+  all-local setup also needs that. A LiteLLM model counts as on-box only when it is listed in
+  `DFIR_AI_LITELLM_LOCAL_MODELS`, because a proxy on this machine can still forward to a hosted model.
+  The **(local)** badge beside the provider covers the screenshot model only.
 - Recent AI error counts by type
 - **AI cost — this case** — calls, dollar cost, and token counts broken down by Vision / Synthesis /
   Other and by model, read from the provider's real per-call cost and token counts (never a guessed

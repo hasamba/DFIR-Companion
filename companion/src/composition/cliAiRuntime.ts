@@ -18,6 +18,7 @@ import type { AIProvider } from "../providers/provider.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import type { AnalysisPipeline } from "../analysis/pipeline.js";
+import { cliCaseFleetInventory, type CliFleet } from "./cliFleetInventory.js";
 
 /** Command-line overrides for the vision (screenshot) and synthesis models. Blank → not overridden. */
 export interface CliAiOverrides {
@@ -122,6 +123,11 @@ export interface CliPipelineParams {
    * rebuild runs, so OCR still redacts a name only the old timeline knew.
    */
   priorState?: InvestigationState;
+  /**
+   * The case's Velociraptor client list, read like the server reads it (#3126). Defaults to the
+   * read-only loader over `store.casesRoot`; pass one only to read back what the gate saw.
+   */
+  fleet?: CliFleet;
 }
 
 /** The pipeline through the server's own wiring, with the runtime's OCR runner installed. */
@@ -133,6 +139,7 @@ export function buildCliPipeline(params: CliPipelineParams): AnalysisPipeline {
     store: params.store,
     imageLoader: params.imageLoader,
     ocrRunner: params.runtime.ocrRunner,
+    velociraptorClientStore: (params.fleet ?? cliCaseFleetInventory(params.store.casesRoot)).fleet,
     extraRawNames: params.priorState ? priorNames(params.priorState) : undefined,
   });
 }

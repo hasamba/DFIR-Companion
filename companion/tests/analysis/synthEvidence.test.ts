@@ -5,6 +5,7 @@ import {
   buildAttackPhaseDigest,
 } from "../../src/analysis/synthEvidence.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { buildHostAliasIndex } from "../../src/analysis/hostAlias.js";
 import type { BeaconCandidate } from "../../src/analysis/beaconDetect.js";
 import type { AttackPhase } from "../../src/analysis/burstDetect.js";
 
@@ -139,6 +140,16 @@ describe("buildBeaconDigest", () => {
 
   it("returns '' when there are no beacons", () => {
     expect(buildBeaconDigest([])).toBe("");
+  });
+
+  it("names the source host through the alias index, as the timeline's host tags do (#3140)", () => {
+    const index = buildHostAliasIndex(
+      [{ clientId: "C.1", hostname: "ws04", fqdn: "ws04.corp.example.com" }],
+      {},
+    );
+    expect(buildBeaconDigest([beacon({ destPort: 443 })], 8, index)).toContain(
+      "ws04.corp.example.com → 203.0.113.7:443",
+    );
   });
 });
 

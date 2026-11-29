@@ -248,6 +248,7 @@ function sampleReport(): DiagnosticsReport {
       local: false,
       visionLocal: false,
       externalRoles: ["screenshots", "synthesis", "Watson", "VQL hunts"],
+      restartPending: false,
       recentErrors: [],
       errorCounts: { billing: 1 },
     },

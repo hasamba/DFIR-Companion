@@ -33,6 +33,18 @@
       // only — never show that as the all-roles assurance.
       if (!Array.isArray(ai.externalRoles)) return "";
       const external = ai.externalRoles;
+      // #3121: a saved AI change is waiting for a restart — the running pipeline still uses its
+      // startup settings, so never show the local assurance; name what can leave now.
+      if (ai.restartPending) {
+        const leaving = external.length
+          ? `; can leave this machine now — ${external.map((r) => esc(r)).join(", ")}`
+          : "";
+        return diagRow(
+          "Case data",
+          `restart pending — saved AI settings take effect after a restart${leaving}`,
+          "#ffb05a",
+        );
+      }
       if (ai.local) return diagRow("Case data", "stays on this machine", "#5ad17a");
       if (!external.length) return "";
       return diagRow(

@@ -1,4 +1,4 @@
-import { isLocalAiProvider } from "./anonymize.js";
+import { isLocalAiProvider, liteLlmLocality } from "./anonymize.js";
 import { AI_ROLE_SOURCES, resolveAiRoleSetting, visionEnv, watsonRoleOff } from "../config/aiEnv.js";
 
 type EnvLike = Record<string, string | undefined>;
@@ -25,7 +25,11 @@ export function watsonDiagnostics(env: EnvLike): WatsonDiagnostics | null {
   const synthModel = orNull(env.DFIR_AI_SYNTH_MODEL) ?? orNull(visionEnv(env, "MODEL"));
   const model = watsonRoleOff(env) ? null : (orNull(env.DFIR_AI_WATSON_MODEL) ?? synthModel);
   const baseUrl = resolveAiRoleSetting(env, "watson", "BASE_URL");
-  return { provider, model, local: isLocalAiProvider(provider, baseUrl, model ?? undefined) };
+  return {
+    provider,
+    model,
+    local: isLocalAiProvider(provider, baseUrl, model ?? undefined, liteLlmLocality(env)),
+  };
 }
 
 /** The Watson line of the copy-to-clipboard Diagnostics text. */

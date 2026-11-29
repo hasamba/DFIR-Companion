@@ -1,11 +1,5 @@
 import type { Express, Request, Response } from "express";
-import {
-  AI_ROLE_SOURCES,
-  type AiRoleId,
-  resolveAiRoleSetting,
-  resolveRoleSetting,
-  roleOwnSetting,
-} from "../config/aiEnv.js";
+import { AI_ROLE_SOURCES, type AiRoleId, resolveAiRoleSetting, resolveRoleSetting } from "../config/aiEnv.js";
 import {
   listProviderModels,
   ModelCatalogError,
@@ -95,7 +89,9 @@ function savedSetting(
   if (runsOn === provider) return resolveAiRoleSetting(process.env, role, setting);
   // Another provider: a role saved on a known provider keeps its own key for that provider only, so
   // the key is never sent to the provider the picker asked about. With no saved provider it is used.
-  const own = runsOn ? undefined : roleOwnSetting(process.env, role, setting);
+  // A legacy vision value behind a blank new name has no known provider either, so it is not used.
+  const ownName = AI_ROLE_SOURCES[role].ownNames(setting)[0];
+  const own = runsOn ? undefined : process.env[ownName]?.trim() || undefined;
   return resolveRoleSetting(process.env, provider, setting, own);
 }
 

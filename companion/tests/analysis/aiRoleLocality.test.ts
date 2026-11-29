@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildAiDiagnostics } from "../../src/analysis/diagnostics.js";
-import { activeAiRoleDestinations, externalAiRoles } from "../../src/analysis/localAiProvider.js";
+import {
+  activeAiRoleDestinations,
+  externalAiRoles,
+  presidioDestination,
+} from "../../src/analysis/localAiProvider.js";
 
 // #3115: Diagnostics' overall "local" covers every AI role that can send case data, not just the
 // screenshot model. Every role is pinned to an on-box address here so one change flips one role.
@@ -90,7 +94,7 @@ describe("activeAiRoleDestinations — which roles can send case data", () => {
 
 describe("externalAiRoles", () => {
   it("is empty when every role is on this machine", () => {
-    expect(externalAiRoles(activeAiRoleDestinations(ALL_LOCAL))).toEqual([]);
+    expect(externalAiRoles(activeAiRoleDestinations(ALL_LOCAL), ALL_LOCAL)).toEqual([]);
   });
 
   it("names a hosted synthesis and the Watson that inherits it (the issue's case)", () => {
@@ -100,17 +104,17 @@ describe("externalAiRoles", () => {
       DFIR_AI_SYNTH_MODEL: "claude",
       DFIR_AI_SYNTH_BASE_URL: "https://api.anthropic.com",
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["synthesis", "watson"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["synthesis", "watson"]);
   });
 
   it("names a cloud-tagged Watson model even on a local synthesis connection", () => {
     const env = { ...ALL_LOCAL, DFIR_AI_WATSON_MODEL: "gpt-oss:120b-cloud" };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["watson"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["watson"]);
   });
 
   it("names VQL hunts left on the OpenRouter default", () => {
     const { DFIR_AI_VELO_PROVIDER: _p, DFIR_AI_VELO_MODEL: _m, ...env } = ALL_LOCAL;
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["velociraptor"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["velociraptor"]);
   });
 
   it("lets a role on another provider inherit a loopback vision base URL, as its builder does", () => {
@@ -120,8 +124,43 @@ describe("externalAiRoles", () => {
       DFIR_VISION_BASE_URL: "http://127.0.0.1:1234/v1",
       DFIR_AI_LIGHT_PROVIDER: "litellm",
       DFIR_AI_LIGHT_MODEL: "small",
+      DFIR_AI_VELO_PROVIDER: "openai", // VQL hunts default to openrouter; keep them on the local URL
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual([]);
+    const light = activeAiRoleDestinations(env).find((d) => d.role === "light");
+    expect(light?.baseUrl).toBe("http://127.0.0.1:1234/v1");
+    // #3124: a loopback LiteLLM proxy may forward to a hosted model, so it is external until listed.
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["light"]);
+    const marked = { ...env, DFIR_AI_LITELLM_LOCAL_MODELS: "small" };
+    expect(externalAiRoles(activeAiRoleDestinations(marked), marked)).toEqual([]);
+  });
+
+  // #3124: a role on another provider that inherits the LiteLLM vision URL talks to that proxy, so
+  // the LiteLLM model check applies to it too.
+  it("judges a role that inherits a loopback LiteLLM vision URL by the LiteLLM model list", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "litellm",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_VISION_BASE_URL: "http://127.0.0.1:4000/v1",
+      DFIR_AI_LITELLM_LOCAL_MODELS: "llava",
+    };
+    // Synthesis runs on the vision model; VQL hunts default to openrouter + an unlisted model.
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["velociraptor"]);
+    const marked = { ...env, DFIR_AI_VELO_MODEL: "llava" };
+    expect(externalAiRoles(activeAiRoleDestinations(marked), marked)).toEqual([]);
+  });
+
+  it("judges a role whose base URL is the saved LiteLLM proxy URL as LiteLLM", () => {
+    const env = {
+      DFIR_VISION_PROVIDER: "ollama",
+      DFIR_VISION_MODEL: "llava",
+      DFIR_AI_BASE_URL_OLLAMA: "http://127.0.0.1:11434/v1",
+      DFIR_AI_BASE_URL_LITELLM: "http://127.0.0.1:4000/v1",
+      DFIR_AI_LIGHT_PROVIDER: "openai",
+      DFIR_AI_LIGHT_MODEL: "small",
+      DFIR_AI_LIGHT_BASE_URL: "http://127.0.0.1:4000/v1/",
+      DFIR_AI_VELO_PROVIDER: "ollama",
+    };
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["light"]);
   });
 
   it("uses a provider-saved base URL over the vision one", () => {
@@ -134,7 +173,7 @@ describe("externalAiRoles", () => {
       DFIR_AI_BASE_URL_OPENROUTER: "https://openrouter.ai/api/v1",
       DFIR_AI_VELO_PROVIDER: "openai", // VQL hunts default to openrouter, which this URL makes hosted too
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual(["second-opinion"]);
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual(["second-opinion"]);
   });
 
   it("names each opt-in role on a hosted address", () => {
@@ -152,7 +191,7 @@ describe("externalAiRoles", () => {
       DFIR_AI_RECONCILE_MODEL: "ref",
       DFIR_AI_RECONCILE_BASE_URL: hosted,
     };
-    expect(externalAiRoles(activeAiRoleDestinations(env))).toEqual([
+    expect(externalAiRoles(activeAiRoleDestinations(env), env)).toEqual([
       "synthesis-fallback",
       "reconcile",
       "light",
@@ -203,5 +242,62 @@ describe("buildAiDiagnostics — overall local status (#3115)", () => {
     expect(ai.configured).toBe(false);
     expect(ai.local).toBe(false);
     expect(ai.externalRoles).toContain("synthesis");
+  });
+});
+
+// #3122: a Presidio analyzer receives masked prompt text; one off this machine counts like a role.
+describe("presidioDestination — a Presidio analyzer off this machine (#3122)", () => {
+  const presidio = (url: string) => presidioDestination({ DFIR_PRESIDIO_URL: url }).map((d) => d.role);
+
+  it("counts a LAN, public or malformed analyzer address", () => {
+    expect(presidio("http://10.0.0.5:5002")).toEqual(["presidio"]);
+    expect(presidio("https://presidio.example.invalid")).toEqual(["presidio"]);
+    expect(presidio("http://localhost@remote.example.invalid:5002")).toEqual(["presidio"]);
+    expect(presidio("not a url")).toEqual(["presidio"]);
+    expect(presidio("ftp://localhost:5002")).toEqual(["presidio"]);
+    // The Compose service name can resolve to a LAN analyzer on a native install, so it counts.
+    expect(presidio("http://presidio-analyzer:3000")).toEqual(["presidio"]);
+  });
+
+  it("does not count an unset or loopback analyzer", () => {
+    expect(presidioDestination({})).toEqual([]);
+    expect(presidio("   ")).toEqual([]);
+    expect(presidio("http://localhost:5002")).toEqual([]);
+    expect(presidio("http://127.0.0.2:5002")).toEqual([]);
+    expect(presidio("http://[::1]:5002")).toEqual([]);
+  });
+
+  it("never carries the analyzer URL into the role list", () => {
+    const d = presidioDestination({ DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(externalAiRoles(d, {})).toEqual(["presidio"]);
+  });
+});
+
+describe("buildAiDiagnostics — Presidio and MCP investigations (#3122)", () => {
+  it("names a remote Presidio even when every AI role is local", () => {
+    const ai = buildAiDiagnostics({ ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["Presidio"]);
+    expect(JSON.stringify(ai.externalRoles)).not.toContain("10.0.0.5");
+  });
+
+  it("names a remote Presidio with no AI role configured", () => {
+    const ai = buildAiDiagnostics({ DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["Presidio"]);
+  });
+
+  it("gives no assurance from a loopback Presidio alone", () => {
+    const ai = buildAiDiagnostics({ DFIR_PRESIDIO_URL: "http://localhost:5002" });
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual([]);
+  });
+
+  it("names MCP investigations passed in by the caller, beside a remote Presidio", () => {
+    const ai = buildAiDiagnostics({ ...ALL_LOCAL, DFIR_PRESIDIO_URL: "http://10.0.0.5:5002" }, [
+      { role: "mcp", provider: "claude-code", baseUrl: undefined, model: undefined },
+    ]);
+    expect(ai.local).toBe(false);
+    expect(ai.externalRoles).toEqual(["MCP investigations", "Presidio"]);
   });
 });

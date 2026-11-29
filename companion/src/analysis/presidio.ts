@@ -207,7 +207,18 @@ export class HttpPresidioClient implements PresidioClient {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text, language: "en" }),
         signal: controller.signal,
+        // #3136: never follow a redirect. fetch's default re-sends this POST body on 307/308, which
+        // would carry masked prompt text to a host nobody configured (and Diagnostics would not know).
+        redirect: "manual",
       });
+      if (res.status >= 300 && res.status < 400) {
+        // Manual mode leaves the body with us: release the socket now, not when the redirect ends.
+        await res.body?.cancel().catch(() => undefined);
+        throw new Error(
+          `/analyze answered with a redirect (HTTP ${res.status}); redirects are not followed — ` +
+            `set DFIR_PRESIDIO_URL to the analyzer's final address`,
+        );
+      }
       if (!res.ok) throw new Error(`/analyze returned HTTP ${res.status}`);
       const raw: unknown = await res.json();
       if (!Array.isArray(raw)) throw new Error("/analyze returned a non-array response");
