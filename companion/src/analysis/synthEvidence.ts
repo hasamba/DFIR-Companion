@@ -22,7 +22,10 @@ import { renderBuildTimeTag } from "./buildTimeWindow.js";
 import { renderCommandLineTag } from "./commandLineTag.js";
 import { canonicalFile, canonicalNetwork } from "./canonicalEvent.js";
 
-const MAX_TAG_VALUE = 48; // keep one field from bloating a line; hostnames/paths can be long
+const MAX_TAG_VALUE = 48; // keep one field from bloating a line; paths can be long
+// #3140: a host name is never cut. A clipped FQDN (`host-a.corp.example.co…`) matches no known name, so
+// masking would miss it and send part of the internal domain. 253 is the DNS name limit.
+const MAX_HOST_TAG_VALUE = 253;
 
 /** The file name at the end of a Windows or POSIX path. */
 function baseName(p: string): string {
@@ -30,11 +33,11 @@ function baseName(p: string): string {
   return cut >= 0 ? p.slice(cut + 1) : p;
 }
 
-function clip(v: string): string {
+function clip(v: string, max = MAX_TAG_VALUE): string {
   const s = String(v ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return s.length > MAX_TAG_VALUE ? s.slice(0, MAX_TAG_VALUE) + "…" : s;
+  return s.length > max ? s.slice(0, max) + "…" : s;
 }
 
 // Compact structured tags appended after an event's prose, e.g.
@@ -46,7 +49,8 @@ export function renderStructuredTags(e: ForensicEvent, aliasIndex?: HostAliasInd
   // Resolve at RENDER time only — the stored event keeps its original spelling. Without this the
   // model reads both spellings in the raw event stream and narrates two machines regardless of
   // what the derived context blocks say.
-  if (e.asset) tags.push(`<host:${clip(aliasIndex ? resolveHost(aliasIndex, e.asset) : e.asset)}>`);
+  if (e.asset)
+    tags.push(`<host:${clip(aliasIndex ? resolveHost(aliasIndex, e.asset) : e.asset, MAX_HOST_TAG_VALUE)}>`);
 
   // The flat fields lead; each missing one is filled from the canonical envelope, independently
   // (#1530). A Sysmon EID 3 row sets NEITHER — the mapper records a process name only for
@@ -124,14 +128,21 @@ export function renderStructuredTags(e: ForensicEvent, aliasIndex?: HostAliasInd
 // as CANDIDATES to verify (never asserted C2) and carrying BEACON_CAVEAT — legitimate software also
 // polls on a timer, and synthesis over-anchoring on a suggestive line is a known failure mode. "" when
 // there are no candidates, so it costs no tokens.
-export function buildBeaconDigest(beacons: readonly BeaconCandidate[], limit = 8): string {
+export function buildBeaconDigest(
+  beacons: readonly BeaconCandidate[],
+  limit = 8,
+  aliasIndex?: HostAliasIndex,
+): string {
   const list = (beacons ?? []).slice(0, Math.max(0, Math.floor(limit)));
   if (!list.length) return "";
   const lines = list.map((b) => {
     const port = b.destPort ? `:${b.destPort}` : "";
     const scope = b.external ? "external" : "internal";
     const cites = b.eventIds.slice(0, 3).join(", ");
-    return `- ${b.source} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${scope})${cites ? ` [${cites}]` : ""}`;
+    // The source host through the same index as the timeline's host tags (#3140 review), so a lead
+    // and the rows it cites name one machine once — masked, one token, not two.
+    const source = aliasIndex ? resolveHost(aliasIndex, b.source) : b.source;
+    return `- ${source} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${scope})${cites ? ` [${cites}]` : ""}`;
   });
   return (
     `PERIODIC BEACON CANDIDATES (statistical regularity — a hunting LEAD to verify, NOT confirmed C2; ` +
