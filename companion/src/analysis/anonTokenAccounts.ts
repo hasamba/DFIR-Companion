@@ -6,6 +6,7 @@ import {
   splitGluedSid,
 } from "./anonUsernames.js";
 import { gluedTailAt } from "./anonAtScan.js";
+import { localStartAfterCard } from "./anonCardEdges.js";
 
 // The custom pass mints a custom or saved value before the account pass runs, so on a later call
 // `CORP\bob` reached the account pass as `ANON_DOMAIN_1\bob` and `<user>@<internal domain>` as
@@ -110,9 +111,11 @@ function replaceUpns(text: string, email: (s: string) => boolean, fn: UpnFn): st
   let resume = -1; // where a re-read starts, and the start of its chain
   let lead = -1;
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    const from = m.index === resume ? lead : m.index;
+    const cut = localStartAfterCard(text, m.index) - m.index; // never a card's last group (#3117)
+    const at = m.index + cut;
+    const from = m.index === resume ? lead : at;
     const end = m.index + m[0].length;
-    const hit = fn(m[0], m[1], m[2], m.index, text, from);
+    const hit = fn(m[0].slice(cut), m[1].slice(cut), m[2], at, text, from);
     if (hit === null) {
       if (text[end] === "@" && !email(m[0]))
         [lead, resume] = [from, (re.lastIndex = m.index + m[1].length + 1)];

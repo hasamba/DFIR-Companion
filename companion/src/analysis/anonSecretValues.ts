@@ -3,6 +3,8 @@
 // alternatives backtrack catastrophically, and case text is attacker-influenced. Every scan here
 // walks forward once, so the whole pass stays linear.
 
+import { cardEndAfter } from "./anonCardEdges.js";
+
 /** A half-open [start, end) range of text to replace with the secret placeholder. The optional
  *  flag marks a BARE (unquoted) value, which needs a quoted placeholder when it sits in JSON. */
 export type Span = [number, number, boolean?];
@@ -108,6 +110,7 @@ export function readBare(text: string, i: number, shell = false): Span | null {
   let j = i;
   while (j < text.length && !isSpace(text[j]) && !stop.has(text[j]) && !(j > i && isCommandCue(text, j)))
     j += 1;
+  if (j > i) j = cardEndAfter(text, j); // a card cut by the space after its first group (#3117)
   return j > i ? [i, j] : null;
 }
 

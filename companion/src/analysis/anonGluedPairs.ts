@@ -81,9 +81,14 @@ const FRONT: readonly Shape[] = [
   { src: String.raw`\d{5,7}[ -]\d{4}[ -]\d{4}[ -]\d{4}`, shape: C16, bare: false, alone: false, front: true },
   { src: String.raw`\d{5,7}[ -]\d{6}[ -]\d{5}`, shape: AMEX, bare: false, alone: false, front: true },
 ];
+// A grouped card may be glued to a word (`svc<card>10.0.0.5`), as the card pass reads it (#3108, #3117);
+// a bare 16-digit run and a front-glued card keep the word boundary.
+function cardOpener(s: Shape): string {
+  return s.bare || s.front ? String.raw`(?<![\w.])` : String.raw`(?<![\d.]|ANON_[A-Z]+_)`;
+}
 const CARD_FIRST = [...SHAPES, ...FRONT].map((s) => ({
   ...s,
-  re: new RegExp(String.raw`${SID_HEAD}(?<![\w.])(${s.src})(${V4})(?!\w|\.\d)`, "g"),
+  re: new RegExp(String.raw`${SID_HEAD}${cardOpener(s)}(${s.src})(${V4})(?!\w|\.\d)`, "g"),
 }));
 const IP_FIRST = SHAPES.map((s) => ({
   ...s,

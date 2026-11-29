@@ -125,6 +125,7 @@ function readsAt(res: readonly RegExp[], text: string, at: number): boolean {
  */
 export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtAnchored {
   const sticky = new RegExp(re.source, re.flags.replace(/[gy]/g, "") + "y");
+  const unbounded = new RegExp(re.source.replace(/^\\b/, ""), sticky.flags); // read at a card cut (#3117)
   const deferTo = (opts.deferTo ?? []).map((d) => new RegExp(d.source, "y"));
   const longer = (opts.longer ?? []).map((d) => new RegExp(d.source, "y"));
   return {
@@ -135,11 +136,15 @@ export function atAnchored(re: RegExp, minLocal: number, opts: AtLead = {}): AtA
       for (let at = text.indexOf("@", cursor); at !== -1; at = text.indexOf("@", at + 1)) {
         let start = at;
         while (start > cursor && LOCAL.test(text[start - 1])) start--;
-        start = localStartAfterCard(text, start); // never the last group of a card (#3092)
-        const p = firstBoundary(text, start, at - minLocal);
+        const cut = localStartAfterCard(text, start); // never the last group of a card (#3092)
+        // A local part glued to the card's last digit (#3117) starts at the cut, with no \b there.
+        const glued = cut > start && isWord(text[cut - 1]) && cut <= at - minLocal;
+        start = cut;
+        const p = glued ? cut : firstBoundary(text, start, at - minLocal);
         if (p < 0) continue;
-        sticky.lastIndex = p;
-        const m = sticky.exec(text);
+        const rx = glued ? unbounded : sticky;
+        rx.lastIndex = p;
+        const m = rx.exec(text);
         if (!m) continue;
         const end = p + m[0].length;
         const q = opts.lead && p === start ? leadStart(text, start, at, cursor, pend) : -1;

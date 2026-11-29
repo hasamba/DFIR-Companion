@@ -15,8 +15,13 @@ const REST_AFTER_FIRST = [
   /^[ -]\d{4}[ -]\d{4}[ -]\d{4}(?!\w)/,
   /^[ -]\d{6}[ -]\d{5}(?!\w|[ -]\d)/,
 ];
-const HEAD_BEFORE_LAST = /(?<!\w)\d{4}[ -]\d{4}[ -]\d{4}[ -]$/;
+// A word or underscore may sit before the card (`svc<card>`), as the card pass reads it (#3108, #3117).
+const HEAD_BEFORE_LAST = /(?<!\d|ANON_[A-Z]+_)\d{4}[ -]\d{4}[ -]\d{4}[ -]$/;
+// The head and room for a minted token's `ANON_<CATEGORY>_` before it, so the lookbehind can see it.
+const HEAD_SPAN = 32;
 const GROUP = /^\d{4}$/;
+const COLUMN_AFTER = /^(?:[ -]\d{4}){2}(?!\d)/;
+const LETTER = /[A-Za-z]/;
 const WORD = /\w/;
 
 /** True when the four digits ending at `end` open a grouped card that passes the card check. */
@@ -35,7 +40,7 @@ export function opensCardAt(text: string, end: number): boolean {
 export function closesCardAt(text: string, start: number): boolean {
   const last = text.slice(start, start + 4);
   if (!GROUP.test(last) || WORD.test(text[start + 4] ?? "")) return false; // as above, after the card
-  const head = HEAD_BEFORE_LAST.exec(text.slice(Math.max(0, start - 17), start));
+  const head = HEAD_BEFORE_LAST.exec(text.slice(Math.max(0, start - HEAD_SPAN), start));
   return head !== null && cardDigits((head[0] + last).replace(/[ -]/g, ""));
 }
 
@@ -44,10 +49,34 @@ export function closesCardAt(text: string, start: number): boolean {
  * it (`<card>.lee@…` reads `lee`), so the card pass reads the card whole. `start` otherwise.
  */
 export function localStartAfterCard(text: string, start: number): number {
-  return text[start + 4] === "." && closesCardAt(text, start) ? start + 5 : start;
+  if (text[start + 4] === "." && closesCardAt(text, start)) return start + 5;
+  // A local part glued straight after the card (`<card>lee@…`, #3117) starts after its last group.
+  const last = text.slice(start, start + 4);
+  if (!GROUP.test(last) || !LETTER.test(text[start + 4] ?? "")) return start;
+  const head = HEAD_BEFORE_LAST.exec(text.slice(Math.max(0, start - HEAD_SPAN), start));
+  return head !== null && cardDigits((head[0] + last).replace(/[ -]/g, "")) ? start + 4 : start;
+}
+
+/**
+ * Where a card opened by the last four digits of a value ending at `end` ends (a word may sit before
+ * them, #3117), or `end` when none does. A digit before them opens none.
+ */
+export function cardEndAfter(text: string, end: number): number {
+  const first = text.slice(end - 4, end);
+  if (!GROUP.test(first) || /\d/.test(text[end - 5] ?? "")) return end;
+  const after = text.slice(end, end + 20);
+  for (const re of REST_AFTER_FIRST) {
+    const rest = re.exec(after);
+    if (!rest || !cardDigits((first + rest[0]).replace(/[ -]/g, ""))) continue;
+    const to = end + rest[0].length;
+    // Two more groups after it: a column of numbers (event IDs), as the card pass reads it (#3108).
+    return COLUMN_AFTER.test(text.slice(to, to + 11)) ? end : to;
+  }
+  return end;
 }
 
 /** True when a saved value matched at [start, end) cuts a grouped card at either edge. */
 export function cutsCard(text: string, start: number, end: number): boolean {
-  return opensCardAt(text, end) || closesCardAt(text, start);
+  // A stale value that runs on past a card's last group (`<last group>lee`, #3117) cuts it too.
+  return opensCardAt(text, end) || closesCardAt(text, start) || localStartAfterCard(text, start) > start;
 }
