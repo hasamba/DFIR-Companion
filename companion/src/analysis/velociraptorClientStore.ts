@@ -65,6 +65,11 @@ const EMPTY_INVENTORY: VeloClientInventory = { updatedAt: "", clients: [] };
 // Set ids are generated UUIDs. Anything else never reaches a file name.
 const SET_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 
+/** Where the per-set client inventories live: `velociraptor/` beside the cases root. */
+export function fleetInventoryDir(casesRoot: string): string {
+  return join(dirname(casesRoot), "velociraptor");
+}
+
 /** One inventory store per server set, in `dir`/clients-<setId>.json. */
 export function setInventories(dir: string): (setId: string) => VelociraptorClientStore {
   const stores = new Map<string, VelociraptorClientStore>();

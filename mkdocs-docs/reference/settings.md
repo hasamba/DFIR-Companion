@@ -991,8 +991,11 @@ Operator health view:
 - Redacted AI config (provider, model, timeout — **never the API key**)
 - **Case data** — says "stays on this machine" only when every AI role in use sends to an on-box
   address: screenshots, synthesis, Watson, VQL hunts, and the synthesis fallback, second opinion,
-  referee, light-task model and Jev when you set them up. Otherwise it names the roles that can send
-  case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
+  referee, light-task model and Jev when you set them up. **MCP investigations** count whenever an MCP
+  server is allowed (they run through the Claude Code CLI, which uses its cloud service), and
+  **Presidio** counts when its analyzer address is not a loopback address (`localhost`, `127.x`, `::1`) —
+  the Compose name `presidio-analyzer` counts too. Otherwise it names the roles
+  that can send case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
   all-local setup also needs that. A LiteLLM model counts as on-box only when it is listed in
   `DFIR_AI_LITELLM_LOCAL_MODELS`, because a proxy on this machine can still forward to a hosted model.
   The **(local)** badge beside the provider covers the screenshot model only.
