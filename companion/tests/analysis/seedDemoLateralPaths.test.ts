@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { seedDemoCase } from "../../src/analysis/seedDemoCase.js";
 import { buildEvidenceGraph, buildLateralPaths } from "../../src/analysis/evidenceGraph.js";
 import { buildSharedHostLinks } from "../../src/analysis/sharedHostLinks.js";
+import { readHuntField } from "../../src/analysis/huntQueryFields.js";
+import { upgradeForensicEvent } from "../../src/analysis/canonicalEvent.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // #3024 gave the demo the evidence its PsExec story needs; #3085 changed what that evidence may
@@ -109,5 +111,39 @@ describe("seeded demo case — lateral movement paths (#3024, #3085)", () => {
     const lateral = buildEvidenceGraph(state).edges.filter((e) => e.type === "lateral_move");
     expect(lateral.some((e) => e.rule === "shared-hash")).toBe(true);
     expect(lateral.some((e) => e.rule === "shared-account")).toBe(true);
+  });
+
+  // #3098: PsExec.exe is the client and runs on the source; the target only runs PSEXESVC.exe.
+  it("runs PsExec.exe only on WKSTN-JSMITH, never on a target", () => {
+    const psexec = state.forensicTimeline.filter((e) => e.processName?.toLowerCase() === "psexec.exe");
+    expect(psexec.filter((e) => e.asset !== "WKSTN-JSMITH").map((e) => `${e.id}@${e.asset}`)).toEqual([]);
+  });
+
+  // #3096: Windows records a 4648 (explicit credential logon) on the SOURCE host and names the
+  // target in TargetServerName. Every 4648 the demo mentions must sit on WKSTN-JSMITH.
+  it("places every 4648 it mentions on WKSTN-JSMITH, never on a target", () => {
+    const strings: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk(state);
+    const mentions = strings.filter((s) => s.includes("4648"));
+    expect(mentions.length).toBeGreaterThanOrEqual(5); // e012, e017, e018, f004, ns003
+    for (const s of mentions) {
+      expect(s).toContain("WKSTN-JSMITH");
+      expect(s).not.toMatch(/4648[^.;]*(?:on|recorded on) (?:DC01|FS01|WEB01)\b/);
+    }
+  });
+
+  it("keeps DC01's inbound SMB event (e012) in a network hunt on port 445 (#3098)", () => {
+    const hits = state.forensicTimeline
+      .map(upgradeForensicEvent)
+      .filter(
+        (e) =>
+          readHuntField(e, "event.category") === "network" && readHuntField(e, "destination.port") === 445,
+      );
+    expect(hits.map((e) => e.id)).toContain("e012");
   });
 });

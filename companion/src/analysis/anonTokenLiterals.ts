@@ -149,6 +149,9 @@ export interface TokenEnds {
   finish(text: string, toReal: Map<string, string>): string;
   /** The end of the alias this call spliced at text[at], or -1: its number is no part of what follows (#3071). */
   aliasEnd(text: string, at: number): number;
+  /** As ended(), but a token before a digit gets the mark, not an alias, so every later pass reads the number
+   * after it as standalone text. Only for a number that is no part of the value before it (#3079). */
+  gap(result: string, value: string, at: number, end: number, text: string): string;
 }
 
 /**
@@ -163,6 +166,7 @@ export interface TokenEnds {
 export function tokenEnds(tokenSource: string, categories: readonly string[]): TokenEnds {
   let mark = "";
   let aliases = new Map<string, string>(); // alias -> token
+  let lengths: readonly number[] = []; // each alias length once, longest first: aliasEnd() looks up, never scans
   let input = "";
   let known: ReadonlyMap<string, string> = new Map();
   let before = 0; // toReal entries older than this call: never rewritten
@@ -177,26 +181,29 @@ export function tokenEnds(tokenSource: string, categories: readonly string[]): T
       const a = token.replace(LAST_TOKEN, `ANON_${code}_$2`);
       if (aliases.has(a) || !free(code, text)) continue;
       aliases.set(a, token);
+      if (!lengths.includes(a.length)) lengths = [...lengths, a.length].sort((x, y) => y - x);
       return a;
     }
     return null;
   }
+  const ended: TokenEnds["ended"] = (result, value, at, end, text) => {
+    const after = /^[0-9]/.test(result) && LAST_TOKEN.test(text.slice(Math.max(0, at - 64), at));
+    const head = after ? mark : "";
+    const last = result !== value && MAY_GLUE.test(text[end] ?? "") ? LAST_TOKEN.exec(result) : null;
+    const token = last ? last[0] : "";
+    const swapped = last ? alias(token, last[1].length, text) : null;
+    return head + (swapped ? result.slice(0, -token.length) + swapped : result);
+  };
   return {
     start: (text, toReal) => {
       mark = absentChar(text);
       aliases = new Map();
+      lengths = [];
       input = text;
       known = toReal;
       before = toReal.size;
     },
-    ended: (result, value, at, end, text) => {
-      const after = /^[0-9]/.test(result) && LAST_TOKEN.test(text.slice(Math.max(0, at - 64), at));
-      const head = after ? mark : "";
-      const last = result !== value && MAY_GLUE.test(text[end] ?? "") ? LAST_TOKEN.exec(result) : null;
-      const token = last ? last[0] : "";
-      const swapped = last ? alias(token, last[1].length, text) : null;
-      return head + (swapped ? result.slice(0, -token.length) + swapped : result);
-    },
+    ended,
     finish: (text, toReal) => {
       const names = [...aliases.keys()].sort((a, b) => b.length - a.length);
       const source = [...names, tokenSource].join("|");
@@ -209,14 +216,22 @@ export function tokenEnds(tokenSource: string, categories: readonly string[]): T
           return NEEDS_DELIMITER.test(w) ? token + TOKEN_DELIMITER : token;
         },
       );
-      for (const [tok, value] of [...toReal].slice(before))
+      for (const [tok, held] of [...toReal].slice(before)) {
+        const value = mark ? held.replaceAll(mark, "") : held; // a gap a later pass swallowed (#3079)
+        if (value !== held) toReal.set(tok, value);
         for (const [a, t] of aliases)
           if (value.includes(a)) toReal.set(tok, value.replaceAll(a, toReal.get(t) ?? t)); // #2991
+      }
       return mark ? out.replaceAll(mark, "") : out;
     },
+    gap: (result, value, at, end, text) =>
+      mark !== "" && result !== value && /^[0-9]/.test(text[end] ?? "") && LAST_TOKEN.test(result)
+        ? result + mark
+        : ended(result, value, at, end, text),
     aliasEnd: (text, at) => {
-      const hit = [...aliases.keys()].filter((a) => text.startsWith(a, at)); // longest first, as finish() reads
-      return hit.length ? at + Math.max(...hit.map((a) => a.length)) : -1;
+      // The longest alias spelled at `at`, as finish() reads; one lookup per distinct length.
+      const len = lengths.find((n) => at + n <= text.length && aliases.has(text.slice(at, at + n)));
+      return len === undefined ? -1 : at + len;
     },
   };
 }

@@ -2,7 +2,6 @@ import { isIP, type BlockList } from "node:net";
 import type { AnonTokenCategory, CustomEntity } from "./anonymize.js";
 import {
   cidrBlock,
-  exactValueRegExp,
   parseCidr,
   validatePatternEntity,
   wildcardMatchSpan,
@@ -10,6 +9,14 @@ import {
 } from "./anonPatterns.js";
 import { findIpv6Literals } from "./anonIpv6Scan.js";
 import { matchSpans, type LongValueMatcher } from "./anonChunkedMatch.js";
+import { cardCutStarts, cutsCard } from "./anonCardEdges.js";
+import {
+  knownValueRegExp,
+  savedAddressEnd,
+  spliceBeforeDigit,
+  yieldsToAddress,
+  type GluedSplice,
+} from "./anonGluedKnown.js";
 
 // One pass over the original text for every custom entity — exact values, wildcard patterns and
 // IPv4 ranges (#2946). Matching each kind in turn over already-tokenized text could tokenize a
@@ -30,7 +37,19 @@ export interface CompiledCustom {
   exact: Array<{ re: RegExp | LongValueMatcher; category: AnonTokenCategory }>;
   wildcards: Array<{ re: RegExp; category: AnonTokenCategory }>;
   ranges: Array<{ block: BlockList; category: AnonTokenCategory }>;
+  /** The CARD category on: a saved reading that cuts a grouped card is skipped there (#3092). */
+  cards?: boolean;
+  /** The EMAIL category on: a saved domain inside a longer address domain yields to the e-mail pass (#3127). */
+  email?: boolean;
+  /** The values that may claim a glued pair (#3081, #3105): see `PAIR_READINGS`. */
+  own?: CompiledCustom;
+  /** Exact IPv4 values and their categories: a value equal to a pair's part (#3105). */
+  values?: ReadonlyMap<string, AnonTokenCategory>;
 }
+
+// The categories the detectors save as readings of a glued pair (#3058, #3062). A saved reading in one of
+// them does not claim the pair on a seeded call (it is split again); an analyst's own entry does (#3105).
+const PAIR_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "CARD", "PHONE", "REG", "CMD"]);
 
 export interface CustomSpan {
   start: number;
@@ -42,18 +61,57 @@ export interface CustomSpan {
  * Compile the custom list once per anonymizer. An EXTIP entry is skipped when public IPs stay
  * visible (the redacted export): policy says adversary infrastructure stays readable there. A
  * stored pattern that fails validation (a hand-edited file) masks its literal spelling, which is
- * what it did before patterns existed; the dashboard flags it.
+ * what it did before patterns existed; the dashboard flags it. `on`: the policy's categories.
  */
 export function compileCustomEntities(
   entities: readonly CustomEntity[],
   maskPublicIps: boolean,
+  on: Partial<Record<AnonTokenCategory, boolean>> = {},
 ): CompiledCustom {
-  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [] };
+  const flags: Flags = { cards: on.CARD === true, email: on.EMAIL === true };
+  const own = entities.filter((e) => e.analyst || !PAIR_READINGS.has(e.category));
+  const values = new Map(
+    own
+      .filter(
+        (e) => isIP(e.value) === 4 && e.match !== "pattern" && (maskPublicIps || e.category !== "EXTIP"),
+      )
+      .map((e) => [e.value.toLowerCase(), e.category] as const),
+  );
+  const ownCompiled = { ...compileList(own, maskPublicIps, flags), values };
+  return { ...compileList(entities, maskPublicIps, flags), own: ownCompiled };
+}
+
+/** What the glued-pair pass needs to let the custom values claim a pair (#3081, #3105). */
+export function pairClaim(
+  c: CompiledCustom,
+  mint: (category: AnonTokenCategory, value: string) => string,
+): {
+  spans: (text: string) => CustomSpan[];
+  equal?: (value: string) => AnonTokenCategory | undefined;
+  mint: (category: AnonTokenCategory, value: string) => string;
+} {
+  const own = c.own ?? { exact: [], wildcards: [], ranges: [] };
+  const values = own.values?.size ? own.values : undefined; // none: the pass skips the pairs
+  return {
+    spans: (t) => findCustomSpans(t, own),
+    equal: values && ((v) => values.get(v.toLowerCase())),
+    mint,
+  };
+}
+
+type Flags = Pick<CompiledCustom, "cards" | "email">;
+
+function compileList(
+  entities: readonly CustomEntity[],
+  maskPublicIps: boolean,
+  flags: Flags,
+): CompiledCustom {
+  const out: CompiledCustom = { exact: [], wildcards: [], ranges: [], ...flags };
   for (const e of entities) {
     if (!e.value) continue;
     if (e.category === "EXTIP" && !maskPublicIps) continue;
     const valid = e.match === "pattern" && validatePatternEntity(e) === null;
-    if (!valid) out.exact.push({ re: exactValueRegExp(e.value), category: e.category });
+    if (!valid) out.exact.push({ re: knownValueRegExp(e.value, e.category), category: e.category });
     else if (e.category === "IP" || e.category === "EXTIP") {
       const cidr = parseCidr(e.value);
       if (typeof cidr !== "string") out.ranges.push({ block: cidrBlock(cidr), category: e.category });
@@ -99,10 +157,56 @@ function rangeCandidates(text: string, c: CompiledCustom): Candidate[] {
   return out;
 }
 
+// The readings a call before #3092 saved with a card's first or last group cut into them (`10.0.0.<first>`,
+// `<last>.lee`): with the CARD category on, such a value is skipped where it cuts a card, so the card
+// pass reads the card whole. It still matches anywhere else.
+const CARD_CUT_READINGS: ReadonlySet<AnonTokenCategory> = new Set(["IP", "EXTIP", "USER", "EMAIL"]);
+// #3127: with EMAIL on, a saved domain or host inside a longer address domain yields to the e-mail pass.
+const ADDRESS_YIELDS: ReadonlySet<AnonTokenCategory> = new Set(["DOMAIN", "HOST"]);
+
+// A saved user name glued straight after a card (`<card>lee@…`): a fresh call cuts the local part after
+// the card's last group and mints the name (#3117), but the value's word boundary refused it here, so a
+// seeded call left it in clear. It is read with the card's last digit set apart.
+type CardCuts = Readonly<{ starts: ReadonlySet<number>; apart: string }>;
+// Built in one pass, only when a USER value is saved, and kept for the next call on the same text:
+// candidates() runs several times per apply, and rebuilding the text once per cut was quadratic.
+let lastCuts: Readonly<{ text: string; cuts: CardCuts }> | null = null;
+function cardCuts(text: string): CardCuts {
+  if (lastCuts?.text === text) return lastCuts.cuts;
+  const starts = cardCutStarts(text);
+  let apart = text;
+  if (starts.length > 0) {
+    const units = text.split(""); // UTF-16 code units, the coordinates cardCutStarts reports
+    for (const p of starts) units[p - 1] = " ";
+    apart = units.join("");
+  }
+  const cuts = { starts: new Set(starts), apart };
+  lastCuts = { text, cuts };
+  return cuts;
+}
+function afterCardCuts(cuts: CardCuts, re: RegExp | LongValueMatcher): Candidate[] {
+  if (cuts.starts.size === 0) return [];
+  return matchSpans(re, cuts.apart)
+    .filter(([start]) => cuts.starts.has(start))
+    .map(([start, end]) => ({ start, end, category: "USER" as const, kind: 0 }));
+}
+
 function candidates(text: string, c: CompiledCustom): Candidate[] {
   const out: Candidate[] = [];
-  for (const { re, category } of c.exact)
-    for (const [start, end] of matchSpans(re, text)) out.push({ start, end, category, kind: 0 });
+  for (const { re, category } of c.exact) {
+    const yields = c.email === true && ADDRESS_YIELDS.has(category);
+    let floor = 0;
+    let inAddress = false;
+    for (const [start, cut] of matchSpans(re, text)) {
+      inAddress = yields && yieldsToAddress(text, start, cut, floor, inAddress);
+      floor = cut;
+      if (inAddress) continue; // the e-mail pass reads the longer domain whole (#3127)
+      const end = savedAddressEnd(text, start, cut, category); // a saved cut address (#3100)
+      if (c.cards && CARD_CUT_READINGS.has(category) && cutsCard(text, start, end)) continue;
+      out.push({ start, end, category, kind: 0 });
+    }
+    if (category === "USER") out.push(...afterCardCuts(cardCuts(text), re));
+  }
   for (const { re, category } of c.wildcards)
     for (const m of text.matchAll(re)) {
       const span = wildcardMatchSpan(m);
@@ -144,16 +248,21 @@ function dominates(a: Candidate, b: Candidate): boolean {
   return len > 0 || (len === 0 && (a.kind < b.kind || (a.kind === b.kind && a.start < b.start)));
 }
 
-/** Rewrite `text` once, replacing each span with what `mint` returns for its real value. */
+/** Rewrite `text` once, replacing each span with what `mint` returns for its real value. A saved domain
+ * or host may end before a glued number (#3093): its token is spliced there through `ends.gap`. */
 export function spliceSpans(
   text: string,
   spans: readonly CustomSpan[],
   mint: (category: AnonTokenCategory, real: string) => string,
+  ends?: { gap: GluedSplice },
 ): string {
   let out = "";
   let at = 0;
   for (const s of spans) {
-    out += text.slice(at, s.start) + mint(s.category, text.slice(s.start, s.end));
+    const real = text.slice(s.start, s.end);
+    out +=
+      text.slice(at, s.start) +
+      spliceBeforeDigit(ends?.gap, mint(s.category, real), real, s.start, s.end, text);
     at = s.end;
   }
   return out + text.slice(at);
@@ -177,13 +286,18 @@ interface Piece {
  * join one group; a custom match that touches an address joins it too, because a match next to a
  * set-aside address is dropped later and would stay in clear. A group with no custom match, or one
  * address whose custom matches all lie inside it, keeps each address on its own (category null).
- * Any other group is one span with the category of its dominant custom match.
+ * Any other group is one span with the category of its dominant custom match. `shut` (fail-closed) and
+ * `base` (an address category, or null) tell whether an address is masked anyway: one that would stay
+ * in clear (public, masking off) is taken by a custom match that covers all of it (#3107).
  */
 export function groupWithLiterals(
   text: string,
   c: CompiledCustom,
   literals: ReadonlyArray<{ start: number; end: number }>,
+  shut: (a: { start: number; end: number }) => boolean = () => true,
+  base: (address: string) => unknown = () => true,
 ): ReservedSpan[] {
+  const masked = (a: Piece) => shut(a) || base(text.slice(a.start, a.end));
   const pieces: Piece[] = [
     ...literals.map((l) => ({ start: l.start, end: l.end, cand: null })),
     ...candidates(text, c)
@@ -197,25 +311,48 @@ export function groupWithLiterals(
   for (const p of pieces) {
     const touches = p.start === end && (endIsAddress || p.cand === null);
     if (p.start > end || (p.start === end && !touches)) {
-      out.push(...resolveGroup(group));
+      out.push(...resolveGroup(group, masked, text));
       group = [];
     }
     group.push(p);
     if (p.end > end) [end, endIsAddress] = [p.end, p.cand === null];
     else if (p.end === end && p.cand === null) endIsAddress = true;
   }
-  out.push(...resolveGroup(group));
+  out.push(...resolveGroup(group, masked, text));
   return out;
 }
 
-function resolveGroup(group: readonly Piece[]): ReservedSpan[] {
+function resolveGroup(group: readonly Piece[], masked: (a: Piece) => unknown, text: string): ReservedSpan[] {
   const addresses = group.filter((p) => p.cand === null);
   const custom = group.flatMap((p) => (p.cand ? [p.cand] : []));
   if (addresses.length === 0) return []; // custom only: the custom pass handles it
+  const head = cutHead(addresses, custom, masked, text);
+  if (head) return [{ start: head.start, end: head.end, category: head.category }];
   const inside = (s: Candidate) => addresses.some((a) => a.start <= s.start && s.end <= a.end);
-  if (custom.length === 0 || (addresses.length === 1 && custom.every(inside)))
+  // #3107: an exact value (kind 0) that is the whole address; a range is masked in the address pass
+  const whole = (a: Piece) => custom.some((s) => s.kind === 0 && s.start === a.start && s.end === a.end);
+  const alone =
+    addresses.length === 1 && custom.every(inside) && (masked(addresses[0]) || !whole(addresses[0]));
+  if (custom.length === 0 || alone)
     return addresses.map((a) => ({ start: a.start, end: a.end, category: null }));
   const lead = custom.reduce((best, s) => (dominates(s, best) ? s : best));
   const start = Math.min(...group.map((p) => p.start));
   return [{ start, end: Math.max(...group.map((p) => p.end)), category: lead.category }];
+}
+
+/**
+ * #3128: one address read as "<custom value>:<n>" and cut from a dotted run ("<v6>:10.0.0.5" read as
+ * "<v6>:10"). The custom value is the whole address before the ":", so it is its own span and the run
+ * after it goes to the IPv4 pass. Only when the address would otherwise go back in clear.
+ */
+function cutHead(
+  addresses: readonly Piece[],
+  custom: readonly Candidate[],
+  masked: (a: Piece) => unknown,
+  text: string,
+): Candidate | undefined {
+  const a = addresses[0];
+  if (addresses.length !== 1 || !/^\.\d/.test(text.slice(a.end, a.end + 2))) return undefined;
+  if (custom.some((s) => s.end > a.end) || masked(a)) return undefined;
+  return custom.find((s) => s.kind === 0 && s.start === a.start && s.end < a.end && text[s.end] === ":");
 }

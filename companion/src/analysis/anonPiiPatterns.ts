@@ -1,4 +1,5 @@
 import { luhnValid } from "./anonChecksums.js";
+import { opensCardAt } from "./anonCardEdges.js";
 
 // The card, phone and national-id detectors of the anonymizer. Moved out of anonymize.ts so the
 // glued-remnant pass (anonGluedSecret.ts, #3028) can stop at the same matches. The glued card and
@@ -33,15 +34,27 @@ export const CARD_RE =
 // punctuation such as a label colon ("Tel:+972...") — so those are the only characters excluded.
 export const PHONE_E164 = /(?<![A-Za-z0-9._-])\+\d{7,15}\b/g;
 // The phone pass runs last, when an address, account or host before a glued "+<number>" is already a
-// token ending in a digit, which the guard above refuses (#3075). After an identity or custom token,
-// or an address left in clear (its category off), the "+" starts a phone number. Only the phone pass
+// token ending in a digit, which the guard above refuses (#3075). After an identity, custom or IP token
+// (#3079), or an address left in clear (its category off), the "+" starts a phone number. So it does after
+// such a token with a port (`ANON_IP_1:443`, `[ANON_IP_1]:443`), a bracketed IPv6 with a port, or a raw
+// dotted quad, with or without a port, that the policy leaves in clear (#3094): a four-part dotted quad
+// is read as an address, while a three-part version (`1.0.0+<build>`) keeps the guard. Only the phone pass
 // uses `glued`; raw-text readers, and the value passes over a profile name (the name's user token
 // already hides such a number, and carving it would show the separators), keep PHONE_E164. The "+"
 // is checked first and the lookbehinds are bounded, so a long run is never rescanned at every index.
 // A second run after the IL/NANP patterns reads a number glued after their phone token (review).
+const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const PORT = String.raw`(?::\d{1,5})?`;
+const GLUED_BEFORE = [
+  String.raw`ANON_(?:EMAIL|USER|DOMAIN|HOST|PERSON|OTHER|PHONE|IP|EXTIP)_\d{1,9}\]?${PORT}`,
+  // A raw dotted quad: not part of a longer dotted run (`1.2.3.4.5`).
+  String.raw`(?<![\d.])(?:${OCTET}\.){3}${OCTET}${PORT}`,
+  // A raw bracketed IPv6 with a port; the colon inside keeps `arr[10]:10` out.
+  String.raw`\[(?=[0-9A-Fa-f.]*:)[0-9A-Fa-f:.]{2,45}\]:\d{1,5}`,
+  String.raw`@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}`,
+].join("|");
 export const E164 = {
-  glued:
-    /(?=\+\d)(?:(?<![A-Za-z0-9._-])|(?<=ANON_(?:EMAIL|USER|DOMAIN|HOST|PERSON|OTHER|PHONE)_\d{1,9}|@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}))\+\d{7,15}\b/g,
+  glued: new RegExp(String.raw`(?=\+\d)(?:(?<![A-Za-z0-9._-])|(?<=${GLUED_BEFORE}))\+\d{7,15}\b`, "g"),
   plain: PHONE_E164,
 };
 export const PHONE_IL = /\b0(?:5\d|[2-46-9])-?\d{7}\b/g;
@@ -85,6 +98,8 @@ function gluedCardCore(m: string): string {
 // An IPv4 address whose last part is not an octet: digits glued on (4+ digits) or one digit too
 // many (over 255) (#3058). IPV4_RE's `\b` and the octet check left it in clear.
 const GLUED_IPV4_RE = /\b(?:\d{1,3}\.){3}(?:\d{4,}|25[6-9]|2[6-9]\d|[3-9]\d\d)\b/g;
+// The same reading only where a dotted run starts: one in the middle of a run is the whole run's (#3073).
+const GLUED_IPV4_START = new RegExp(`(?<!\\d\\.)${GLUED_IPV4_RE.source}`, "g");
 /** The address a GLUED_IPV4_RE match is read as: its last part cut to its longest octet. A public
  * one is masked only under public masking, where a four-part version can read as one (#3062). */
 function gluedIpv4Head(m: string): string {
@@ -152,13 +167,112 @@ export function replaceCards(text: string, mint: (m: string) => string): string 
 
 /** The card readings #3058 had (CARD_RE, then the glued 4-4-4-4 shape), with `mint`. */
 export function readCardsAsBefore(text: string, mint: (m: string) => string): string {
-  const out = text.replace(CARD_RE, (m) => (isCardNumber(m) ? mint(m) : m));
-  return out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
+  const out = replaceEach(text, CARD_RE, (m) => readCardAt(m, mint));
+  const glued = out.replace(GLUED_CARD_RE, (m) => (isCardNumber(gluedCardCore(m)) ? mint(m) : m));
+  return replaceEach(glued, WORD_GLUED_CARD_RE, (m) => (wordGlued(m) ? readCardAt(m, mint) : null));
 }
 
+// A grouped card glued to a word or an underscore on either side (`svc<card>`, `<card>_svc`, #3108):
+// CARD_RE's \b failed there, so the whole card went out in clear. Only the grouped shapes, read by
+// readCardAt (the column rule and the 19-to-16 fallback hold). A word after a dash continues an
+// identifier (a GUID's last part), and a token's own number is never read.
+const WORD_GLUED_CARD_RE =
+  /(?<!\d|ANON_[A-Z]+_)(?:\d{4}(?:[ -]\d{4}){3}[ -]\d{3}|\d{4}(?:[ -]\d{4}){3}|\d{4}[ -]\d{6}[ -]\d{5})(?!\d|-\w)/g;
+const WORD_CHAR = /[A-Za-z_]/;
+const wordGlued = (m: RegExpExecArray) =>
+  WORD_CHAR.test(m.input[m.index - 1] ?? "") ||
+  (m.input[m.index - 1] !== "-" && WORD_CHAR.test(m.input[m.index + m[0].length] ?? ""));
+
+// A rejected CARD_RE window is tried again one character later (#3092): `String.replace` resumed after
+// it, so a window that started at a number group in front (`555 0123 <card>`) hid the real card. A
+// failed 4-4-4-4-3 grouping is read again as 4-4-4-4 at the same place. A window stays rejected inside
+// a column of 4-digit groups (event IDs, ports, years): six or more groups in a row, whichever window of
+// it is read (#3108, the owner's decision). Accepted cost: a card with two bare groups on one side
+// (`<card> 2024 1999`) stays in clear. Four- and five-group rows keep the card reading. A card window
+// with a second card window right before or after it is never a column: two cards side by side (the
+// owner's call on #3108) are both masked.
+const C19_GROUPED = /^\d{4}(?:[ -]\d{4}){3}[ -]\d{3}$/;
+const C16_GROUPED = /^\d{4}(?:[ -]\d{4}){3}$/;
+const GROUPS_BEFORE = [/(?<!\d)\d{4}[ -]$/, /(?<!\d)(?:\d{4}[ -]){2}$/];
+const GROUPS_AFTER = [/^[ -]\d{4}(?!\d)/, /^(?:[ -]\d{4}){2}(?!\d)/];
+const CARD_BEFORE = /(?<!\d)(\d{4}(?:[ -]\d{4}){3})[ -]$/;
+const CARD_AFTER = /^[ -](\d{4}(?:[ -]\d{4}){3})(?!\d)/;
+const isCardWindow = (hit: RegExpExecArray | null) => hit !== null && isCardNumber(hit[1]);
+function readCardAt(m: RegExpExecArray, mint: (m: string) => string): string | null {
+  const end = m.index + m[0].length;
+  const before = (n: 1 | 2) =>
+    GROUPS_BEFORE[n - 1].test(m.input.slice(Math.max(0, m.index - 5 * n - 1), m.index));
+  const after = (to: number, n: 1 | 2) => GROUPS_AFTER[n - 1].test(m.input.slice(to, to + 5 * n + 1));
+  const besideCard = (to: number) =>
+    isCardWindow(CARD_BEFORE.exec(m.input.slice(Math.max(0, m.index - 21), m.index))) ||
+    isCardWindow(CARD_AFTER.exec(m.input.slice(to, to + 21)));
+  const inColumn = (to: number) =>
+    C16_GROUPED.test(m.input.slice(m.index, to)) &&
+    ((before(1) && after(to, 1)) || before(2) || after(to, 2)) &&
+    !besideCard(to);
+  if (isCardNumber(m[0])) return inColumn(end) ? null : mint(m[0]);
+  const c16 = m[0].slice(0, 19);
+  if (!C19_GROUPED.test(m[0]) || !isCardNumber(c16) || inColumn(m.index + 19)) return null;
+  return mint(c16) + m[0].slice(19);
+}
+
+/** How a glued IPv4 reader reads. `midRun`: also a reading in the middle of a dotted run, the last fallback
+ * for what the passes before left (#3073). `cards` (the CARD category on): a last part of four digits
+ * that opens a grouped card is the card's, which the card pass reads whole (#3092). */
+export interface GluedIpv4Reading {
+  readonly midRun?: boolean;
+  readonly cards?: boolean;
+  /** midRun: true when a dotted quad may start at text[at] right after a word (a spliced alias). */
+  readonly quadFrom?: (text: string, at: number) => boolean;
+}
+type GluedMask = (head: string, run: string) => string;
+const opensCard = (m: string, at: number, text: string) => opensCardAt(text, at + m.length);
+
 /** Mint each glued IPv4 run whole with `mask(head, run)`, its head as gluedIpv4Head reads it. */
-export function replaceGluedIpv4(text: string, mask: (head: string, run: string) => string): string {
-  return text.replace(GLUED_IPV4_RE, (m) => mask(gluedIpv4Head(m), m));
+export function replaceGluedIpv4(
+  text: string,
+  mask: (head: string, run: string) => string,
+  how: GluedIpv4Reading = {},
+): string {
+  if (how.midRun) return replaceMidRunGluedIpv4(text, mask, how);
+  return text.replace(GLUED_IPV4_START, (m, at: number, w: string) =>
+    how.cards && opensCard(m, at, w) ? m : mask(gluedIpv4Head(m), m),
+  );
+}
+
+// A masked reading in the middle of a run, with a dotted quad right before it: the first glued reading
+// used to read such a middle before the IPv4 pass, which then read the quad standing alone. The last
+// fallback reads it after that pass, so the quad is masked with it (regression of #3073).
+function replaceMidRunGluedIpv4(text: string, mask: GluedMask, how: GluedIpv4Reading): string {
+  let out = "";
+  let last = 0;
+  for (const g of text.matchAll(GLUED_IPV4_RE)) {
+    const [m, at] = [g[0], g.index];
+    const read = how.cards && opensCard(m, at, text) ? m : mask(gluedIpv4Head(m), m);
+    if (read === m) continue;
+    const q = quadBefore(text, at, last, how.quadFrom);
+    const quad = text.slice(q, at - 1);
+    out += text.slice(last, q < 0 ? at : q) + (q < 0 ? "" : `${mask(quad, quad)}.`) + read;
+    last = at + m.length;
+  }
+  return out + text.slice(last);
+}
+
+const QUAD_DOT = /^\d{1,3}(?:\.\d{1,3}){3}\.$/;
+const QUAD_EDGE = /[\w.]/;
+/** Where a dotted quad (and its dot) that ends at `at` starts, not before `last`, or -1 when none. It
+ * may not continue a word or a dotted run, except right after a spliced token alias (`quadFrom`). */
+function quadBefore(
+  text: string,
+  at: number,
+  last: number,
+  quadFrom?: (text: string, at: number) => boolean,
+) {
+  for (let s = Math.max(last, at - 16); s <= at - 8; s++) {
+    if (!QUAD_DOT.test(text.slice(s, at))) continue;
+    if (s === 0 || !QUAD_EDGE.test(text[s - 1]) || quadFrom?.(text, s)) return s;
+  }
+  return -1;
 }
 
 /** The glued IPv4 reading #3058 had: a public head only with five or more digits in its last part. */
@@ -166,9 +280,11 @@ export function readGluedIpv4AsBefore(
   text: string,
   internal: (ip: string) => boolean,
   mask: (head: string, run: string) => string,
+  cards = false,
 ): string {
-  return text.replace(GLUED_IPV4_RE, (m) => {
+  return text.replace(GLUED_IPV4_RE, (m, at: number, w: string) => {
     const head = gluedIpv4Head(m);
+    if (cards && opensCard(m, at, w)) return m;
     return internal(head) || m.length - m.lastIndexOf(".") > 5 ? mask(head, m) : m;
   });
 }
@@ -177,8 +293,12 @@ export function readGluedIpv4AsBefore(
 // FromBase64String('…') in one, doubled or JSON-escaped quotes (#3053). Tokenize ONLY the blob: the verb
 // and flag stay visible as tradecraft signal, the payload never reaches the wire. `=` padding is outside.
 // A cue may follow a number or a JSON `\n`; padding before a glued IPv4 stays out of the token (#3060).
+// A long cue (-enc, -EncodedCommand) may also follow a letter, as after a glued domain; the short -e
+// and -ec keep the word boundary, where a hyphenated word before a long token is plausible (#3095).
+// `-` is a base64 character, so a blob stops before a glued long cue with its own 16+ character blob
+// (`-enc <B1>-enc <B2>`): the second command gets its own token instead of going out in clear (#3110).
 export const ENC_CMD_RE =
-  /(?:(?<![A-Za-z])|(?<=(?<!\\)(?:\\\\)*\\[nrt]))(-(?:e|ec|enc|encodedcommand)\s+)([A-Za-z0-9+\/_-]{16,})(={0,2})/gi;
+  /(?:(?<![A-Za-z])(?=-ec?\s)|(?=-enc(?:odedcommand)?\s)|(?<=(?<!\\)(?:\\\\)*\\[nrt]))(-(?:e|ec|enc|encodedcommand)\s+)((?:(?!-enc(?:odedcommand)?\s+[A-Za-z0-9+\/_-]{16})[A-Za-z0-9+\/_-]){16,})(={0,2})/gi;
 export const FROM_B64_RE =
   /(FromBase64String\(\s*(?:''|""|\\"|["']))([A-Za-z0-9+\/_-]{16,}={0,2})(''|""|\\"|["'])/gi;
 const IPV4_AT = /\d{1,3}(?:\.\d{1,3}){3}/y;

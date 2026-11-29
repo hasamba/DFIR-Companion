@@ -2,6 +2,7 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { open, readdir } from "node:fs/promises";
 import { deriveKnownEntities, type CustomEntity, type KnownEntities } from "../analysis/anonymize.js";
+import { asAnalystEntities } from "../analysis/anonEntities.js";
 import { collectEnvSecrets, createSupportRedactor } from "../analysis/supportLogRedact.js";
 import { countNewlines, describeImportShape } from "../analysis/importShape.js";
 import {
@@ -143,7 +144,8 @@ async function loadVocabulary(
         known.internalDomains.push(...derived.internalDomains);
         known.custom!.push(...(derived.custom ?? []));
       }
-      if (deps.loadCustomEntities) known.custom!.push(...(await deps.loadCustomEntities(caseId)));
+      if (deps.loadCustomEntities)
+        known.custom!.push(...asAnalystEntities(await deps.loadCustomEntities(caseId)));
       if (deps.loadDiscovered) known.custom!.push(...(await deps.loadDiscovered(caseId)).discovered);
       const names = deps.loadRawNames ? await deps.loadRawNames(caseId) : undefined;
       if (names) {

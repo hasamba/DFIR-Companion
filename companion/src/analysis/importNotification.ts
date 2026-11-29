@@ -139,7 +139,8 @@ export function notifyImport(
   try {
     dispatch(importEvent(outcome, new Date().toISOString()));
   } catch (err) {
-    log?.(`[notify] import notification failed for ${outcome.caseId}: ${(err as Error).message}`);
+    const msg = err instanceof Error ? err.message : String(err);
+    log?.(`[notify] import notification failed for ${outcome.caseId}: ${msg}`);
   }
 }
 

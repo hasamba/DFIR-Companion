@@ -720,6 +720,23 @@
     .exec-assess{border-left:0;padding-left:0;border-top:1px solid var(--border-subtle);padding-top:14px}
   }
 
+/* #3080: Chain of Custody rows. A plain 1fr track cannot shrink below an unbreakable file name, so
+   at phone width the summary pushed the page 211px sideways. The name track may shrink and the
+   name wraps; below 640px the event count and hashes move to a second row. The expanded body's
+   event table scrolls inside its own box instead of widening the page. */
+#custodyPanel .custody-row-summary{padding:5px 8px;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;font-size:12px}
+#custodyPanel .custody-name{min-width:0;overflow-wrap:anywhere}
+#custodyPanel .custody-count{color:var(--text-muted);white-space:nowrap}
+#custodyPanel .custody-hashes{display:inline-flex;flex-wrap:wrap;gap:6px;min-width:0}
+#custodyPanel .custody-events{overflow-x:auto;max-width:100%}
+@media (max-width:640px){
+  #custodyPanel .custody-row-summary{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  #custodyPanel .custody-name{grid-column:1;grid-row:1}
+  #custodyPanel .custody-state{grid-column:2;grid-row:1}
+  #custodyPanel .custody-count{grid-column:1;grid-row:2}
+  #custodyPanel .custody-hashes{grid-column:2;grid-row:2;justify-self:end}
+}
+
 /* #2854: a hidden panel revealed after a case switch still holds the previous case's drawing until
    this case's load has painted (js/dashboard-panel-defer.js). Its content is hidden meanwhile and the
    attribute's text says why: loading, or that the load failed. */

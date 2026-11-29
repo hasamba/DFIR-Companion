@@ -78,5 +78,8 @@ describe("an e-mail address with a digit glued to its end (#3050)", () => {
       expect(out).not.toContain("123456782");
       expect(a.restore(out)).toBe(text);
     }
+    const out = make().apply(`zed${AT}${DOM}123456782|x`); // the address is masked too (#3079)
+    expect(out).not.toMatch(/zed/i);
+    expect(out.toLowerCase()).not.toContain(DOM);
   });
 });

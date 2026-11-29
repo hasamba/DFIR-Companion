@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { createCanonicalEvent, type CanonicalEventCategory } from "../../src/analysis/canonicalEvent.js";
 import { buildHostAliasIndex } from "../../src/analysis/hostAlias.js";
 import { resolveProxyHostIdentity } from "../../src/analysis/proxyWorkstationChain.js";
+import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const EMPTY_ALIAS = buildHostAliasIndex([], {});
@@ -606,5 +607,35 @@ describe("resolveProxyHostIdentity", () => {
       expect(envelope.network?.source?.address).toBe("10.0.0.5");
       expect(envelope.network?.source?.provenance).toBeUndefined();
     });
+  });
+});
+
+// #3096: a 4648 is recorded on the source host and its IpAddress is the TARGET's address. Imported
+// for real, it must never be "matched" to the host that address binds to: that is its own target.
+describe("resolveProxyHostIdentity — a 4648 never resolves to its own target (#3096)", () => {
+  it("returns no matched result for an imported 4648 whose target address is bound to a host", () => {
+    const binding = logonEvent({
+      sessionHost: "HOST-X",
+      clientName: "HOST-DST",
+      ip: "10.0.0.9",
+      ts: "2026-06-10T12:00:00Z",
+    });
+    const raw = {
+      "@timestamp": "2026-06-10T12:05:00Z",
+      log_name: "Security",
+      computer_name: "HOST-SRC",
+      event_id: 4648,
+      level: "Information",
+      event_data: {
+        SubjectUserName: "jdoe",
+        TargetUserName: "svc",
+        TargetServerName: "HOST-DST",
+        IpAddress: "10.0.0.9",
+      },
+    };
+    const mapped = parseSiemExport(JSON.stringify([raw])).events[0];
+    const explicit: ForensicEvent = { ...mapped, id: "e4648", relatedFindingIds: [], sourceScreenshots: [] };
+    const results = resolveProxyHostIdentity([binding, explicit], EMPTY_ALIAS, 21_600_000);
+    expect(results.filter((r) => r.eventId === "e4648" && r.outcome === "matched")).toEqual([]);
   });
 });

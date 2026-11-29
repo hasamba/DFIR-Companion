@@ -293,11 +293,14 @@ export type SeparatorFlags = Pick<Ipv6Span, "failClosed" | "separated">;
  */
 export function groupAsRead<G extends { start: number; end: number; category: unknown }>(
   found: readonly Ipv6Span[],
-  group: (read: Array<{ start: number; end: number }>) => G[],
+  group: (
+    read: Array<{ start: number; end: number }>,
+    shut: (a: { start: number; end: number }) => boolean, // a fail-closed span (#3107)
+  ) => G[],
 ): Array<{ start: number; end: number; category: G["category"]; flags?: SeparatorFlags }> {
   const key = (f: Ipv6Span) => `${asDetectorRead(f).start}:${f.end}`;
   const closed = new Map(found.filter((f) => f.failClosed).map((f) => [key(f), f]));
-  return group(found.map(asDetectorRead)).map((g) => {
+  return group(found.map(asDetectorRead), (a) => closed.has(`${a.start}:${a.end}`)).map((g) => {
     const f = g.category === null ? closed.get(`${g.start}:${g.end}`) : undefined;
     if (!f) return { start: g.start, end: g.end, category: g.category };
     const flags: SeparatorFlags = f.separated

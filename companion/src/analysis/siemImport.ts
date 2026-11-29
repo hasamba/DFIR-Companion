@@ -26,6 +26,7 @@ export { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc };
 import { MONTHS, parseBsdTime } from "./bsdTime.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import { winRoleBlocks } from "./winAccountRoles.js";
+import { windowsAddressKeys, eventDataFields } from "./winAddressFields.js";
 import {
   createCanonicalEvent,
   stampSourceArtifactHash,
@@ -830,14 +831,10 @@ export function mapWindows(
   const commandLine = def.kind === "process" ? str(getCI(ed, "CommandLine")) : "";
   const observedTimestamp = str(getCI(ed, "UtcTime")).trim() || firstStr(rec, TIME_KEYS);
   const normalizedTimestamp = pickTimestamp(rec, ed);
-  const sourceIp = cleanIp(firstStr(ed, eid === 5156 ? ["SourceAddress"] : ["IpAddress", "SourceIp"])); // #996
-  const destinationIp = cleanIp(firstStr(ed, eid === 5156 ? ["DestAddress"] : ["DestinationIp"]));
-  // Citation field names for rawFieldMap below, eid-aware for the same reason as the reads above:
-  // a 5156 row has no IpAddress/SourceIp/DestinationIp fields (#1213).
-  const sourceIpFields =
-    eid === 5156 ? ["EventData.SourceAddress"] : ["EventData.IpAddress", "EventData.SourceIp"];
-  const destIpFields = eid === 5156 ? ["EventData.DestAddress"] : ["EventData.DestinationIp"];
-  const destinationPort = Number(firstStr(ed, eid === 5156 ? ["DestPort"] : ["DestinationPort"]));
+  const addrKeys = windowsAddressKeys(eid); // #996 #1213 #3096: 5156 spellings; a 4648's IpAddress is its target
+  const sourceIp = cleanIp(firstStr(ed, [...addrKeys.source]));
+  const destinationIp = cleanIp(firstStr(ed, [...addrKeys.destination]));
+  const destinationPort = Number(firstStr(ed, [addrKeys.port]));
   const logonTypeRaw = str(getCI(ed, "LogonType")).trim();
   const logonType = logonTypeRaw && Number.isFinite(Number(logonTypeRaw)) ? Number(logonTypeRaw) : undefined;
   const isLogon = !isSysmon && (eid === 4624 || eid === 4625);
@@ -1026,8 +1023,8 @@ export function mapWindows(
       ...(roles.actorFields ? { "actor.name": roles.actorFields } : {}),
       ...(host ? { "target.name": ["Computer", "host.name"] } : {}),
       ...(logonType !== undefined ? { "authentication.logonType": ["EventData.LogonType"] } : {}),
-      ...(sourceIp ? { "network.source.address": sourceIpFields } : {}),
-      ...(destinationIp ? { "network.destination.address": destIpFields } : {}),
+      ...(sourceIp ? { "network.source.address": eventDataFields(addrKeys.source) } : {}),
+      ...(destinationIp ? { "network.destination.address": eventDataFields(addrKeys.destination) } : {}),
       ...(processName && !pa
         ? { "process.name": ["EventData.Image", "EventData.NewProcessName", "EventData.SourceImage"] }
         : {}),

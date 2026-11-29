@@ -318,3 +318,35 @@ test("narrow screen: the IOC filter menus open inside the viewport at 375px", as
   }
   expect(failures, `IOC menus past the edge at 375px:\n${failures.join("\n")}`).toEqual([]);
 });
+
+// #3080: the seeded demo case has a populated chain of custody (#3022), and its rows pushed the page
+// 211px sideways at phone width — an unbreakable file name in a 1fr grid track. The per-view test
+// above measures the rows closed; an opened row shows the full path and an event table, which a
+// phone user reaches by tapping the row, so every row is opened and the page measured again.
+test("narrow screen: opened Chain of Custody rows stay inside the viewport at 375px", async ({
+  page,
+  demoCase,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
+  await waitForCaseRendered(page, demoCase);
+  await page.locator("#dashViewBtn").click();
+  const viewMenu = page.locator("#dashViewMenu");
+  await expect(viewMenu).toBeVisible();
+  await viewMenu.locator('.dv-item[data-view="analyst"]').click();
+  await expect(viewMenu).toBeHidden();
+  await page.waitForLoadState("networkidle");
+
+  const rows = page.locator("#custodyPanel details");
+  // The demo case carries custody records, so an empty panel is a failure, not a skip.
+  await expect(rows.first()).toBeAttached({ timeout: 30_000 });
+  await rows.evaluateAll((els) => els.forEach((el) => ((el as HTMLDetailsElement).open = true)));
+  await expect(page.locator("#custodyPanel details[open] table").first()).toBeVisible();
+
+  const overflow = await measureOverflow(page);
+  expect(
+    overflow.amount,
+    `horizontal overflow of ${overflow.amount}px. Widest offenders: ${overflow.culprits.join(" | ")}`,
+  ).toBeLessThanOrEqual(1);
+});

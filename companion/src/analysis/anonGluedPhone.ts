@@ -53,5 +53,22 @@ export function splitGluedPhones(text: string, d: GluedPhoneDeps): string {
     out += text.slice(at, end) + c.gap + tok;
     at = end + c.len;
   }
-  return out + text.slice(at);
+  return splitCardHeads(out + text.slice(at), d);
+}
+
+// #3081: a North American number whose last group is a grouped card's first ("212.155 4111 1111 …").
+// The glued-pair pass (#3062) takes the card first, so the phone pass no longer read the number and its
+// first two groups went out in clear, where the phone token hid them before. They get an unsaved PHONE
+// token. Only a card glued to what follows it: a card standing alone took the number before too.
+const CARD_HEAD = /(?<![A-Za-z0-9_])\(?\d{3}\)?[-. ]\d{3}[-. ](?=ANON_CARD_\d+(?:ANON_|[.\d]))/g;
+const CARD_FIRST_GROUP = /^\d{4}(?!\d)/;
+const CARD_TOKEN = /^ANON_CARD_\d+/;
+function splitCardHeads(text: string, d: GluedPhoneDeps): string {
+  return text.replace(CARD_HEAD, (head: string, at: number) => {
+    const card = d.real(CARD_TOKEN.exec(text.slice(at + head.length))?.[0] ?? "");
+    if (!card || !CARD_FIRST_GROUP.test(card) || d.suppressed.has(head.trim().toLowerCase())) return head;
+    const tok = d.assign("PHONE", head);
+    d.unsaved(tok, head);
+    return tok;
+  });
 }

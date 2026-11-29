@@ -118,9 +118,10 @@ describe("an IPv4 address glued after a word (#3071)", () => {
     expect(a.restore(out)).toBe(`x 99${INNER} y`);
   });
 
-  it("leaves a word after the address and the IP category off as they were", () => {
+  it("masks an address with letters after it (#3128); leaves a short run and the IP category off", () => {
     const a = createAnonymizer(policy(false), NONE);
-    for (const text of [`x ab${INNER}x`, `x ab${dotted(1, 2, 3)}`]) expect(a.apply(text)).toBe(text);
+    expect(a.apply(`x ab${INNER}x`)).toBe("x abANON_IP_1x");
+    expect(a.apply(`x ab${dotted(1, 2, 3)}`)).toBe(`x ab${dotted(1, 2, 3)}`);
     const off = createAnonymizer(policy(true, false), NONE);
     expect(off.apply(`x ab${INNER}`)).toBe(`x ab${INNER}`);
   });

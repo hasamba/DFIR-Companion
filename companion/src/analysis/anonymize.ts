@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { InvestigationState } from "./stateTypes.js";
 import { learnableAccounts, FILE_EXT_USER } from "./assetGraph.js";
 import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
-import { anonPairKey } from "./anonPatterns.js";
+import { anonPairKey, tokenCategory as catOf } from "./anonPatterns.js";
 import { growSpansToKnown, replaceKnownValues, type KnownValue } from "./anonKnownValues.js";
 import {
   compileCustomEntities,
@@ -16,10 +16,11 @@ import { SECRET_PLACEHOLDER } from "./anonSecrets.js";
 import { redactSecretsWithCustom } from "./anonSecretCustom.js";
 import { createOneWayCheck, growGluedRemnants } from "./anonGluedSecret.js";
 import { learnRedactedEntities } from "./anonSecretEntities.js"; // a user inside a redacted value (#3039)
-import { NATID_RE, E164, PHONE_IL, PHONE_NANP, BEFORE_PHONE, replaceCards } from "./anonPiiPatterns.js";
+import { NATID_RE, PHONE_IL, PHONE_NANP, replaceCards } from "./anonPiiPatterns.js";
+import { replacePhones } from "./anonPhonePass.js";
 import { replaceEncodedCommands } from "./anonEncodedCmd.js";
 import { replaceGluedIpv4Runs } from "./anonGluedPairs.js"; // + the card reading master had (#3068)
-import { replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
+import { keepWordGlued, replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
 import { scanTokenLiterals, tokenEnds, tokenReaders } from "./anonTokenLiterals.js";
 import { createInputSpelling, literalEscapes } from "./anonTokenLiterals.js";
 import { tokenQualifiedAccounts } from "./anonTokenAccounts.js";
@@ -27,7 +28,7 @@ import { createNetbiosToken, sidUserToken } from "./anonNetbiosToken.js";
 import { replaceDoubledAccounts } from "./anonDoubledAccounts.js";
 import { createProfileRemnants } from "./anonProfileRemnant.js";
 import { carveProfileName, valuePasses } from "./anonProfileTail.js";
-import { replaceEmails, replaceGluedAddresses, UPN_SCAN } from "./anonAtScan.js"; // linear on long runs (#3055)
+import { accountChain, replaceEmails, replaceGluedAddresses, upnScan } from "./anonAtScan.js"; // #3055
 import { findIpv6Literals, groupAsRead, type Ipv6Grade, type Ipv6Span } from "./anonIpv6Scan.js";
 import { createTailJoiner, gluedIpv4At, type ReservedLiteral as Reserved } from "./anonTailJoin.js";
 import {
@@ -99,6 +100,7 @@ export interface CustomEntity {
   value: string;
   category: AnonTokenCategory;
   match?: "pattern"; // #2946: a wildcard (any category) or a CIDR range (IP/EXTIP); absent = exact
+  analyst?: true; // #3105: in memory only — the analyst entered it (not a saved discovery)
 }
 
 export interface AnonPolicy {
@@ -310,7 +312,7 @@ export function createAnonymizer(
     (known.suppressed ?? []).map((s) => s.toLowerCase()).filter((s) => !hidden.has(s)),
   );
 
-  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps);
+  const compiled = compileCustomEntities(known.custom ?? [], policy.maskPublicIps, policy.categories);
   let forceCustom = false; // true while a custom match mints: the explicit "hide this" beats a veto
   const ends = tokenEnds(TOKEN_RE.source, ALL_TOKEN_CATEGORIES); // a token a digit may follow gets a delimiter (#2992)
   const spelling = createInputSpelling(TOKEN_RE.source); // a composite keeps the input's spelling (#3058)
@@ -348,7 +350,6 @@ export function createAnonymizer(
     return out;
   }
 
-  const catOf = (token: string) => (/^ANON_([A-Z]+)_\d+$/.exec(token)?.[1] ?? "OTHER") as AnonTokenCategory;
   function pairs(): AnonPair[] {
     return [...toReal].map(([token, value]) => ({ token, value, category: catOf(token) }));
   }
@@ -417,13 +418,13 @@ export function createAnonymizer(
       assign(knownHosts.has(real.toLowerCase()) ? "HOST" : "DOMAIN", raw);
     const user = (real: string, raw: string) =>
       raw === real ? userToken(real) : (learn(real), guard("USER", raw));
-    const mint = { qualifier: qualify, user, whole: guard, ended: ends.ended };
-    let out = tokenQualifiedAccounts(t, { ...rules, email: policy.categories.EMAIL }, mint);
+    const mint = { qualifier: qualify, user, whole: guard, ended: ends.ended, gap: ends.gap };
+    let out = tokenQualifiedAccounts(t, { ...rules, categories: policy.categories }, mint);
     out = replaceDoubledAccounts(replaceNetbiosAccounts(out, netbiosToken), netbiosToken, rules.fileUser);
     // Only UPNs on an internal domain are AD accounts → USER; others stay for the e-mail pass (#3060).
-    const upn = (m: string) => (isInternalDomain(m.split("@")[1] ?? "") ? accountToken(m) : m);
-    out = out.replace(UPN_SCAN, upn);
-    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends.ended);
+    const upn = accountChain(isInternalDomain, accountToken, (u) => userToken(u)); // + a chain's names (#3093)
+    out = out.replace(upnScan(policy.categories.EMAIL, policy.categories), upn); // a chain: e-mail (#3076)
+    return policy.categories.EMAIL ? out : replaceGluedAddresses(out, upn, ends, policy.categories);
   }
   // Every learned username as a whole word, after HOST and DOMAIN have claimed their spans (so
   // "jdoe-laptop" is a host first). Guarded words (admin, test, root, …) are never learned.
@@ -448,6 +449,7 @@ export function createAnonymizer(
       const out = carveProfileName(name, valuesIn, {
         real: (tok) => toReal.get(tok),
         cut: (p) => userToken(p, false),
+        aliasEnd: ends.aliasEnd,
       });
       return (out !== null && saved && userToken(name), out); // the whole old name stays saved (#3047)
     };
@@ -528,7 +530,7 @@ export function createAnonymizer(
     const literals: Reserved[] = [];
     let out = "";
     let at = 0;
-    for (const s of groupAsRead(found, (read) => groupWithLiterals(text, compiled, read))) {
+    for (const s of groupAsRead(found, (r, shut) => groupWithLiterals(text, compiled, r, shut, ipv6Base))) {
       out += `${text.slice(at, s.start)}${IPV6_SENTINEL}IPV6:${literals.length}${IPV6_SENTINEL}`;
       literals.push({ value: text.slice(s.start, s.end), category: s.category, ...s.flags });
       at = s.end;
@@ -539,7 +541,7 @@ export function createAnonymizer(
   // The dotted IPv4 tail after an address, cut or glued, joins late (#2990, #2995): anonTailJoin.ts.
   const tails = createTailJoiner({
     ...{ assign, forcing, mintCustom, ended: ends.ended, real: (tok) => toReal.get(tok), ipv4Category },
-    ...{ suppressed, base: ipv6Base },
+    ...{ suppressed, base: ipv6Base, cards: policy.categories.CARD },
     crossers: () => (policy.categories.PHONE ? [PHONE_IL, PHONE_NANP] : []),
     range: (read) => rangeCategory(compiled, read), // #2946: a custom range names it
   });
@@ -553,7 +555,7 @@ export function createAnonymizer(
 
   function anonIpv4(t: string, word = true): string {
     const mask = (ip: string, m: string, cat = ipv4Category(ip)) => (cat ? assign(cat, m) : m);
-    const plain = tails.gluedRaw(t).replace(IPV4_RE, (ip) => mask(ip, ip));
+    const plain = tails.gluedRaw(t, word).replace(IPV4_RE, keepWordGlued(word && ipv4Category, mask));
     return tails.gluedRun(replaceGluedIpv4Runs(plain, { ...pairRules(), word })); // #3058, #3066, #3071
   }
 
@@ -562,16 +564,14 @@ export function createAnonymizer(
   }
   function pairRules(): PairRules {
     const { IP: ip, CARD: card, PHONE: phone, REG: reg } = policy.categories;
-    return { ip, card, phone, reg, category: ipv4Category, internal: isInternalIp, assign, ends };
+    const claim = { custom: compiled, mint: mintCustom }; // #3081, #3105
+    return { ip, card, phone, reg, category: ipv4Category, internal: isInternalIp, assign, ends, claim };
   }
 
   // E.164 runs first: it is the most specific, and an international number has no leading zero
   // for the Israeli pattern to latch onto.
   function anonPhones(t: string, glued = true): string {
-    const mint = (m: string) => assign("PHONE", m);
-    if (!glued) return t.replace(E164.plain, mint).replace(PHONE_IL, mint).replace(PHONE_NANP, mint);
-    const out = t.replace(E164.glued, mint).replace(BEFORE_PHONE.il, mint).replace(BEFORE_PHONE.nanp, mint);
-    return out.replace(E164.glued, mint); // again: a number glued after a phone token (review)
+    return replacePhones(t, (m) => assign("PHONE", m), glued, learned); // + after a learned name (#3079)
   }
 
   // KNOWN LIMITATION: roughly one in ten arbitrary nine-digit numbers passes the check digit, and
@@ -590,7 +590,7 @@ export function createAnonymizer(
   function anonCustom(t: string, literals: readonly Reserved[]): string {
     const spans = growSpansToKnown(t, findCustomSpans(t, compiled), knownValues, kept); // #3058
     const mark = (c: AnonTokenCategory, m: string) => tails.mark(mintRaw(c, m), m); // #2995: joins late
-    const out = spans.length === 0 ? t : forcing(() => spliceSpans(t, spans, mark));
+    const out = spans.length === 0 ? t : forcing(() => spliceSpans(t, spans, mark, ends));
     return out.replace(IPV6_PLACEHOLDER_RE, (m, i: string, at: number, w: string) => {
       const e = literals[Number(i)]; // a group before a glued IPv4 is minted with it, late (#2995)
       if (!e?.category || gluedIpv4At(w, at + m.length)) return m;
@@ -656,10 +656,10 @@ export function createAnonymizer(
     // UNC server names before accounts, or \\DC-QA-01\C$ reads as an account (#2073).
     if (policy.categories.HOST) t = replaceUncServers(t, (s) => assign("HOST", s));
     if (policy.categories.USER) t = anonAccounts(t);
-    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends.ended);
+    if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends, policy.categories);
     if (policy.categories.PATH) t = anonUserPaths(t);
     if (policy.categories.REG) t = anonSids(t);
-    t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept);
+    t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept, ends.gap);
     if (policy.categories.USER) t = anonBareUsernames(t);
     t = tails.joinMarked(t); // a custom value that ends in an address head takes its intact tail (#2995)
     if (policy.categories.IP) {
