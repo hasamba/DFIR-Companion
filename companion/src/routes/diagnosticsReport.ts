@@ -151,10 +151,11 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
   );
 
   const now = Date.now();
-  const ai = buildAiDiagnostics(process.env, [
-    ...jevDestination(process.env),
-    ...(await mcpDestination(options.mcpServerStore)),
-  ]);
+  const ai = buildAiDiagnostics(
+    process.env,
+    [...jevDestination(process.env), ...(await mcpDestination(options.mcpServerStore))],
+    options.aiStartup,
+  );
   const metrics = options.operationalMetrics;
   const databaseBytes = options.stateStore
     ? (
@@ -274,6 +275,7 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
       configured: ai.configured,
       local: ai.local,
       externalRoles: ai.externalRoles,
+      restartPending: ai.restartPending,
       errorsByKind: report.ai.errorCounts,
     },
     operational,

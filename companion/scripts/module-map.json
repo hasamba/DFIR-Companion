@@ -486,6 +486,7 @@
     "destinationFacts.ts": "analysis/timeline",
     "detectionStackPaths.ts": "analysis/detect",
     "diagnostics.ts": "analysis/case",
+    "aiRestartPending.ts": "analysis/case",
     "watsonDiagnostics.ts": "analysis/case",
     "diskWarn.ts": "analysis/case",
     "dnsRecord.ts": "analysis/ingest",

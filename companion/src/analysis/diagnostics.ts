@@ -19,6 +19,12 @@ import type { EvidenceIntegrityStatus } from "./custodyIntegrity.js";
 import type { OperationalDiagnostics } from "./operationalDiagnostics.js";
 import { smallTaskModels, type SmallTask } from "../config/smallTaskModels.js";
 import { watsonDiagnostics, watsonDiagnosticsLine, type WatsonDiagnostics } from "./watsonDiagnostics.js";
+import {
+  aiRestartPending,
+  liveAiRoleDestinations,
+  livePresidioDestinations,
+  type AiStartupSnapshot,
+} from "./aiRestartPending.js";
 
 /** Human-readable byte size (binary units, 1 decimal place under 100). */
 export function formatBytes(bytes: number): string {
@@ -73,7 +79,11 @@ export interface AiDiagnostics {
   // The screenshot model's own locality — the "Provider" row's badge. Not the OPSEC answer; `local` is.
   visionLocal: boolean;
   // The roles that can send case data off this machine, in analyst words ("synthesis", "Watson", …).
+  // While a restart is pending (#3121) these are the roles sending off-box NOW: the startup pipeline's.
   externalRoles: string[];
+  // #3121: saved AI settings differ from the ones the running pipeline was built with. While true,
+  // `local` is false — the "stays on this machine" assurance waits for a restart.
+  restartPending: boolean;
 }
 
 /** A small subset of process.env — only the readable, NON-secret AI config keys. */
@@ -108,16 +118,23 @@ function refereeModelLabel(env: NodeJS.ProcessEnv, modelA: string | null): strin
 
 // `extraRoles`: roles resolved outside this layer (Jev, MCP investigations — routes/diagnosticsReport.ts
 // passes them in). #3122: a Presidio analyzer off this machine is counted here, from the env.
+// `startup`: what the running pipeline was built from (#3121); absent in a bare test app.
 export function buildAiDiagnostics(
   env: EnvLike,
   extraRoles: readonly AiRoleDestination[] = [],
+  startup?: AiStartupSnapshot,
 ): AiDiagnostics {
   // Vision/screenshot config: DFIR_VISION_* (legacy DFIR_AI_* honored as a fallback via visionEnv).
   const provider = orNull(visionEnv(env, "PROVIDER"));
   const model = orNull(visionEnv(env, "MODEL"));
   const baseUrl = orNull(visionEnv(env, "BASE_URL"));
   const watson = watsonDiagnostics(env);
-  const destinations = [...activeAiRoleDestinations(env), ...extraRoles, ...presidioDestination(env)];
+  // #3121: while a saved AI change waits for a restart, the startup-built roles (Presidio included —
+  // its client is built at startup too) are the ones that send; Watson is rebuilt per message.
+  const restartPending = aiRestartPending(startup, env);
+  const roles = restartPending ? liveAiRoleDestinations(startup, env) : activeAiRoleDestinations(env);
+  const presidio = restartPending ? livePresidioDestinations(startup, env) : presidioDestination(env);
+  const destinations = [...roles, ...extraRoles, ...presidio];
   const external = externalAiRoles(destinations);
   return {
     configured: Boolean(provider && model),
@@ -135,9 +152,10 @@ export function buildAiDiagnostics(
     contextTokens: num(env.DFIR_AI_CONTEXT_TOKENS, 128_000),
     anonymizeDefault: (env.DFIR_ANONYMIZE ?? "on").toLowerCase() !== "off",
     watson,
-    local: destinations.length > 0 && external.length === 0,
+    local: !restartPending && destinations.length > 0 && external.length === 0,
     visionLocal: visionAiIsLocal(env),
     externalRoles: external.map((role) => AI_ROLE_LABELS[role]),
+    restartPending,
   };
 }
 
@@ -353,10 +371,17 @@ export interface DiagnosticsReport {
  * copied text can never contain anything the JSON report didn't.
  */
 /** #3115: whether case data can leave this machine, and through which roles. Null when no role is set up. */
-function caseDataLine(ai: Pick<AiDiagnostics, "local" | "externalRoles">): string | null {
-  if (ai.local) return "  case data: stays on this machine";
+function caseDataLine(
+  ai: Pick<AiDiagnostics, "local" | "externalRoles"> & Partial<Pick<AiDiagnostics, "restartPending">>,
+): string | null {
   // A report assembled without the role list (an older or partial report) gets no case-data line.
   const external: readonly string[] = Array.isArray(ai.externalRoles) ? ai.externalRoles : [];
+  // #3121: the running pipeline still holds its startup settings — never the local assurance then.
+  if (ai.restartPending) {
+    const leaving = external.length ? `; can leave this machine now — ${external.join(", ")}` : "";
+    return `  case data: restart pending — saved AI settings take effect after a restart${leaving}`;
+  }
+  if (ai.local) return "  case data: stays on this machine";
   if (!external.length) return null;
   return `  case data: can leave this machine — ${external.join(", ")}`;
 }

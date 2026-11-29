@@ -122,3 +122,22 @@ describe("Diagnostics AI card — Case data row (#3115)", () => {
     ).not.toContain("Case data");
   });
 });
+
+describe("Diagnostics AI card — restart pending (#3121)", () => {
+  it("never shows the local assurance while a saved AI change waits for a restart", async () => {
+    const html = await render({ local: false, restartPending: true, visionLocal: true, externalRoles: [] });
+    expect(html).toContain("restart pending");
+    expect(html).not.toContain("stays on this machine");
+  });
+
+  it("names the roles the running pipeline still sends off-box", async () => {
+    const html = await render({
+      local: false,
+      restartPending: true,
+      visionLocal: true,
+      externalRoles: ["synthesis", "<i>x</i>"],
+    });
+    expect(html).toContain("restart pending");
+    expect(html).toContain("can leave this machine now — synthesis, &lt;i&gt;x");
+  });
+});
