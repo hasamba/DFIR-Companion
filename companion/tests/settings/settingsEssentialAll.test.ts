@@ -32,6 +32,10 @@ const ESSENTIAL_ENV_KEYS: Record<string, string[]> = {
     "DFIR_AI_KEY_ANTHROPIC",
     "DFIR_AI_KEY_OLLAMA",
     "DFIR_AI_KEY_LITELLM",
+    // #3111: Azure has no default address, so its base URL is a credential-like must-have, unlike
+    // the other providers' base URLs. Its API version defaults (v1) and stays All-only.
+    "DFIR_AI_KEY_AZURE",
+    "DFIR_AI_BASE_URL_AZURE",
     "DFIR_VISION_PROVIDER",
     "DFIR_VISION_MODEL",
     "DFIR_AI_SYNTH_PROVIDER",

@@ -21,13 +21,14 @@ import { VeloHuntStore } from "../analysis/veloHuntStore.js";
 import { StateStore as StateStoreImpl } from "../analysis/stateStore.js";
 import { AnalysisPipeline as AnalysisPipelineImpl } from "../analysis/pipeline.js";
 import { makeImageLoader } from "../analysis/imageLoader.js";
-import { ProviderRegistry } from "../providers/provider.js";
+import { ProviderError } from "../providers/provider.js";
 import type { AIProvider as AnalyzeProvider } from "../providers/provider.js";
 import { AI_ROLE_SOURCES, DEFAULT_VELO_MODEL, resolveAiRoleSetting, visionEnv } from "../config/aiEnv.js";
 import { OpenAIProvider } from "../providers/openai.js";
 import { OpenRouterProvider } from "../providers/openrouter.js";
 import { OllamaCloudProvider } from "../providers/ollama.js";
 import { LiteLlmProvider } from "../providers/litellm.js";
+import { AzureOpenAIProvider } from "../providers/azure.js";
 import { GeminiProvider } from "../providers/gemini.js";
 import { AnthropicProvider } from "../providers/anthropic.js";
 import { ClaudeCodeProvider } from "../providers/claudeCode.js";
@@ -97,6 +98,8 @@ export interface ProviderParams {
   // (and any OpenAI-compatible local endpoint); each provider keeps its own default
   // when this is unset. Empty string is treated as unset.
   baseUrl?: string;
+  // #3111: DFIR_AI_AZURE_API_VERSION for the azure provider. Unset → read from process.env.
+  azureApiVersion?: string;
 }
 
 // Build a provider from explicit params (so callers can build more than one,
@@ -122,24 +125,25 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
   // Context window for the pre-flight guard — same default the pipeline budgets against, so
   // a too-big prompt is trimmed by the pipeline and, as a backstop, caught here before the API.
   const contextTokens = params.contextTokens ?? resolveContextTokens();
-  const registry = new ProviderRegistry();
-  registry.register(
-    new OpenAIProvider({ apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens }),
-  );
-  registry.register(
-    new OpenRouterProvider({ apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens }),
-  );
-  registry.register(
-    new OllamaCloudProvider({ apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens }),
-  );
-  registry.register(
-    new LiteLlmProvider({ apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens }),
-  );
-  registry.register(new GeminiProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }));
-  registry.register(new AnthropicProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }));
-  registry.register(new ClaudeCodeProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CLAUDE_CODE_BIN }));
-  registry.register(new CodexProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CODEX_BIN }));
-  return registry.get(name);
+  const openAiOpts = { apiKey, model, baseUrl, imageDetail, timeoutMs, maxTokens, contextTokens };
+  const apiVersion = params.azureApiVersion ?? process.env.DFIR_AI_AZURE_API_VERSION;
+  // #3111: only the selected provider is built. Building every provider with the selected role's base
+  // URL let one provider's constructor reject a URL meant for another, and stop the server starting.
+  const factories: Record<string, () => AnalyzeProvider> = {
+    openai: () => new OpenAIProvider(openAiOpts),
+    openrouter: () => new OpenRouterProvider(openAiOpts),
+    ollama: () => new OllamaCloudProvider(openAiOpts),
+    litellm: () => new LiteLlmProvider(openAiOpts),
+    azure: () => new AzureOpenAIProvider({ ...openAiOpts, apiVersion }),
+    gemini: () => new GeminiProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
+    anthropic: () => new AnthropicProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
+    "claude-code": () =>
+      new ClaudeCodeProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CLAUDE_CODE_BIN }),
+    codex: () => new CodexProvider({ model, timeoutMs, bin: process.env.DFIR_AI_CODEX_BIN }),
+  };
+  const factory = Object.hasOwn(factories, name) ? factories[name] : undefined;
+  if (!factory) throw new ProviderError(`unknown provider: ${name}`, "other");
+  return factory();
 }
 
 export function buildProvider(env: NodeJS.ProcessEnv = process.env): AnalyzeProvider | undefined {
@@ -150,6 +154,7 @@ export function buildProvider(env: NodeJS.ProcessEnv = process.env): AnalyzeProv
     apiKey: resolveAiRoleSetting(env, "vision", "KEY"),
     baseUrl: resolveAiRoleSetting(env, "vision", "BASE_URL"),
     imageDetail: visionEnv(env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
+    azureApiVersion: env.DFIR_AI_AZURE_API_VERSION,
   });
 }
 
@@ -166,6 +171,7 @@ export function buildSynthesisProvider(
     apiKey: resolveAiRoleSetting(env, "synthesis", "KEY"),
     baseUrl: resolveAiRoleSetting(env, "synthesis", "BASE_URL"),
     imageDetail: visionEnv(env, "IMAGE_DETAIL") as "high" | "low" | "auto" | undefined,
+    azureApiVersion: env.DFIR_AI_AZURE_API_VERSION,
   });
 }
 
