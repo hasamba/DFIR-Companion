@@ -184,6 +184,8 @@ DFIR Companion supports multiple AI backends:
 !!! note "LiteLLM: local proxy, external model"
     A LiteLLM proxy on this machine can still forward to a hosted model, so the proxy address does not show where the model runs. Every LiteLLM model therefore counts as **external**: screenshots get OCR redaction (when the case's anonymization is on), and Diagnostics names the role as one that can send case data off the machine. To mark a model as on-box, add its name, exactly as it is in the model field, to `DFIR_AI_LITELLM_LOCAL_MODELS` (comma list, no wildcard; Settings → AI, under the LiteLLM base URL). List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine. A listed model still counts as external when the proxy address is not a loopback address, or when the model has an Ollama `cloud` tag. Another provider pointed at the LiteLLM proxy address (the saved LiteLLM base URL, or the base URL of any role on LiteLLM, including one it inherits) is judged the same way. A proxy you never configured as LiteLLM, set up only as provider `openai` with a loopback base URL, is judged by the address alone.
 
+Organization uses Azure OpenAI, Microsoft Foundry, AWS Bedrock or Google Vertex AI? See [Settings → Cloud AI platforms](settings.md#cloud-ai-platforms) for which route works on each, how to set it up and what does not work.
+
 Configure via the Setup Wizard or in `.env`. All AI calls are made server-side — API keys never go to the browser. (The screenshot/vision vars were renamed from `DFIR_AI_*` to `DFIR_VISION_*`; the legacy `DFIR_AI_*` names still work as a deprecated fallback.)
 
 !!! tip "Using a local model?"
