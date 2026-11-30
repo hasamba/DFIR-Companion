@@ -24,6 +24,20 @@ export class OcrStartupError extends Error {
   }
 }
 
+/**
+ * Generous: a large screenshot on a slow machine can take minutes to read (#3145). Without a
+ * bound, a stalled recognize hung the AI call, the anonymized export and an OCR-index slot.
+ */
+export const OCR_RECOGNIZE_TIMEOUT_MS = 300_000;
+
+/** The worker started but did not finish reading the screenshot in time; it was terminated. */
+export class OcrTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`OCR did not finish reading the screenshot within ${formatDuration(timeoutMs)}`);
+    this.name = "OcrTimeoutError";
+  }
+}
+
 /** A started worker's recognize/terminate surface (tesseract.js Worker, loosely typed). */
 export interface OcrWorker {
   recognize(image: Buffer): Promise<{ data: { words?: unknown[] } }>;
@@ -105,6 +119,44 @@ export function startOcrWorkerWithin(
   });
 }
 
+type RecognizeResult = Awaited<ReturnType<OcrWorker["recognize"]>>;
+
+/**
+ * Run `worker.recognize` within `timeoutMs` (#3145). On the deadline the worker is terminated
+ * (not awaited: tesseract kills the busy thread directly) and the call rejects with an
+ * `OcrTimeoutError`. A recognize that settles after the deadline is ignored. On the normal path
+ * the caller still owns terminating the worker.
+ */
+export function recognizeWithin(
+  worker: OcrWorker,
+  image: Buffer,
+  timeoutMs: number,
+): Promise<RecognizeResult> {
+  return new Promise<RecognizeResult>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      worker.terminate().catch(() => {});
+      reject(new OcrTimeoutError(timeoutMs));
+    }, timeoutMs);
+    worker.recognize(image).then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (e: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(describe(e)));
+      },
+    );
+  });
+}
+
 // ── The real tesseract.js binding ────────────────────────────────────────────────────────────────
 
 /** Where tesseract.js reads its language data — see `tesseractDataOptions` in ocrRedact.ts. */
@@ -117,18 +169,29 @@ interface SpawnCapture {
 
 const capture: SpawnCapture = { armed: false, thread: undefined };
 const CAPTURE_MARK = Symbol.for("dfir.ocr.spawnCapture");
+let captureWarned = false;
 
 /**
  * tesseract.js gives no handle to the thread until the worker is ready. Its createWorker module
  * takes `spawnWorker` from `./worker/node` when it first loads and calls it synchronously, before
  * its first await. Wrapping that export (before tesseract.js loads) lets the starter read the
  * spawned thread right after calling createWorker. If tesseract.js was loaded first the wrap
- * misses; start-up is still bounded and fails closed, only the thread is not reaped.
+ * misses; start-up is still bounded and fails closed, only the thread is not reaped. The same holds
+ * when the private adapter module cannot be loaded at all (a tesseract.js upgrade moved it, #3153):
+ * capture is best-effort, so OCR keeps working and a warning says the thread will not be reaped.
  */
 async function installSpawnCapture(): Promise<void> {
-  const ns = (await import("tesseract.js/src/worker/node/index.js")) as {
-    default?: Record<string | symbol, unknown>;
-  } & Record<string | symbol, unknown>;
+  let ns: { default?: Record<string | symbol, unknown> } & Record<string | symbol, unknown>;
+  try {
+    ns = await import("tesseract.js/src/worker/node/index.js");
+  } catch (e: unknown) {
+    if (captureWarned) return; // runs on every start-up: say it once per process
+    captureWarned = true;
+    console.warn(
+      `[ocr] thread capture unavailable (${describe(e)}); OCR still runs, but a worker that fails to start is not reaped.`,
+    );
+    return;
+  }
   const impl = ns.default ?? ns;
   if (impl[CAPTURE_MARK] || typeof impl.spawnWorker !== "function") return;
   const original = impl.spawnWorker as (o: unknown) => OcrThread;

@@ -23,7 +23,7 @@ DFIR Companion never makes "one big AI call". The work is split into separate ru
 
 **When to use it.** Never manually — it runs by itself, locally (Tesseract), after every capture. Nothing leaves the machine and no AI provider is involved. To backfill an older case: `npm run ocr-index -- <caseId>`.
 
-**If OCR cannot read a screenshot.** The screenshot is not sent, and the analysis stops with an error. To continue, fix OCR, point vision at a local vision model, or turn anonymisation off for the case.
+**If OCR cannot read a screenshot.** The screenshot is not sent, and the analysis stops with an error. This also happens when the OCR engine does not start within 2 minutes, or does not finish reading one screenshot within 5 minutes. The error message gives the reason. To continue, fix OCR, point vision at a local vision model, or turn anonymisation off for the case.
 
 **Settings.** `DFIR_OCR_SEARCH` (full-text search, on by default; set to `off` to disable), `DFIR_OCR_DEBUG` / `DFIR_OCR_DEBUG_DIR` (log each redaction and dump the redacted copies for inspection). The redaction half only runs when an external provider is configured, and follows your anonymization settings (`DFIR_ANONYMIZE`).
 

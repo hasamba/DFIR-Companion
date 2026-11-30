@@ -6,8 +6,11 @@ import { createAnonymizer } from "./anonymize.js";
 import type { AnonPolicy, KnownEntities, CustomEntity } from "./anonymize.js";
 import sharp from "sharp";
 import {
+  OCR_RECOGNIZE_TIMEOUT_MS,
   OCR_STARTUP_TIMEOUT_MS,
+  OcrTimeoutError,
   loadTesseractStarter,
+  recognizeWithin,
   startOcrWorkerWithin,
   type OcrWorkerStarter,
   type TesseractDataOptions,
@@ -148,6 +151,8 @@ export function tesseractDataOptions(
 export interface TesseractOcrRunnerOptions {
   /** How long a worker may take to become ready before the call fails closed (#3125). */
   startupTimeoutMs?: number;
+  /** How long a started worker may take to read one screenshot before it is killed (#3145). */
+  recognizeTimeoutMs?: number;
   /** Where tesseract.js reads eng.traineddata. Defaults to `tesseractDataOptions()` per call. */
   dataOptions?: TesseractDataOptions;
   /** Loads the library and returns a worker starter. Defaults to the real tesseract.js. */
@@ -163,15 +168,18 @@ export interface TesseractOcrRunnerOptions {
  * (see `loadTesseractStarter`), so a WASM abort on a malformed image rejects `recognize()` instead
  * of throwing uncaught and killing the process. Worker start-up is time-bounded (#3125): a worker
  * that reports a start-up error or never becomes ready is terminated and the call rejects, so the
- * AI call fails closed with a reason instead of hanging.
+ * AI call fails closed with a reason instead of hanging. Recognition is bounded too (#3145): a read
+ * that does not finish in time terminates the worker and rejects with an `OcrTimeoutError`.
  */
 export class TesseractOcrRunner implements OcrRunner {
   private readonly startupTimeoutMs: number;
+  private readonly recognizeTimeoutMs: number;
   private readonly dataOptions: TesseractDataOptions | undefined;
   private readonly loadStarter: (dataOptions: TesseractDataOptions) => Promise<OcrWorkerStarter>;
 
   constructor(opts: TesseractOcrRunnerOptions = {}) {
     this.startupTimeoutMs = opts.startupTimeoutMs ?? OCR_STARTUP_TIMEOUT_MS;
+    this.recognizeTimeoutMs = opts.recognizeTimeoutMs ?? OCR_RECOGNIZE_TIMEOUT_MS;
     this.dataOptions = opts.dataOptions;
     this.loadStarter = opts.loadStarter ?? loadTesseractStarter;
   }
@@ -181,8 +189,9 @@ export class TesseractOcrRunner implements OcrRunner {
       () => this.loadStarter(this.dataOptions ?? tesseractDataOptions()),
       this.startupTimeoutMs,
     );
+    let timedOut = false;
     try {
-      const { data } = await worker.recognize(imageBuffer);
+      const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs);
       return ((data.words ?? []) as TesseractWord[]).map((w) => ({
         text: w.text.trim(),
         bbox: {
@@ -193,8 +202,11 @@ export class TesseractOcrRunner implements OcrRunner {
         },
         confidence: w.confidence,
       }));
+    } catch (e: unknown) {
+      timedOut = e instanceof OcrTimeoutError; // recognizeWithin already terminated the worker
+      throw e;
     } finally {
-      await worker.terminate();
+      if (!timedOut) await worker.terminate();
     }
   }
 }
