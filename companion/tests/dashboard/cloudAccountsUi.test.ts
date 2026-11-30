@@ -20,7 +20,7 @@ const ACCOUNT = {
   otherCases: 1,
 };
 
-function load(routes: Record<string, Route>, caseId = "c1") {
+function load(routes: Record<string, Route>, caseId = "c1", extraGlobals: Record<string, unknown> = {}) {
   const doc = new FakeDocument();
   doc.add("div", "cloudAccountsPanel", "cloudAccountsHead", "cloudAccountsList", "cloudAccountsAll");
   doc.add("div", "cloudAccountsAllList");
@@ -41,6 +41,7 @@ function load(routes: Record<string, Route>, caseId = "c1") {
   const api = loadDashboardModule<CloudApi>("dashboard-cloud-accounts.js", [], {
     document: doc,
     fetch: net.fetch,
+    ...extraGlobals,
   });
   return { api, net, el: (id: string) => doc.getElementById(id) as FakeEl };
 }
@@ -243,5 +244,97 @@ describe("Check access from the held list, and a stale check panel", () => {
     buttonIn(el("cloudAccountsList"), "Check access").click();
     await api.loadCloudAccounts();
     expect(el("cloudCheckPanel").hidden).toBe(false);
+  });
+});
+
+// #3103: the Cloud Collection panel kept saying "no cloud account is attached" after an account
+// was added in Settings, because no Settings change re-rendered it.
+describe("a Settings change refreshes the Cloud Collection panel", () => {
+  const LIST = { body: { keyState: "present", accounts: [ACCOUNT] } };
+
+  function loadWithSpy(routes: Record<string, Route>, withSpy = true) {
+    const refreshed: string[] = [];
+    const globals: Record<string, unknown> = { confirm: () => true, alert: () => {} };
+    if (withSpy) globals.loadCloudCollect = (caseId: string) => refreshed.push(caseId);
+    const loaded = load(
+      { "GET /cases/c1/cloud-accounts": LIST, "GET /cloud-accounts": { status: 403, body: {} }, ...routes },
+      "c1",
+      globals,
+    );
+    // The fake form has no reset(); the real one clears its fields.
+    Object.assign(loaded.el("cloudAccountForm"), { reset: () => {} });
+    return { ...loaded, refreshed };
+  }
+
+  async function submitForm(el: (id: string) => FakeEl) {
+    el("cloudAccountAddBtn").click();
+    el("caName").value = "Example account";
+    el("cloudAccountForm").fire("submit");
+    await flush();
+  }
+
+  it("does not refresh it when Settings only loads the list", async () => {
+    const { api, refreshed } = loadWithSpy({});
+    api.initCloudAccounts();
+    await flush();
+    await api.loadCloudAccounts();
+    expect(refreshed).toEqual([]);
+  });
+
+  it("refreshes it for the open case after a new account is saved", async () => {
+    const { api, el, refreshed } = loadWithSpy({ "POST /cases/c1/cloud-accounts": { body: { id: "a1" } } });
+    api.initCloudAccounts();
+    await flush();
+    await submitForm(el);
+    expect(refreshed).toEqual(["c1"]);
+  });
+
+  it("does not refresh it when the save is refused", async () => {
+    const { api, el, refreshed } = loadWithSpy({
+      "POST /cases/c1/cloud-accounts": { status: 400, body: { error: "name is required" } },
+    });
+    api.initCloudAccounts();
+    await flush();
+    await submitForm(el);
+    expect(refreshed).toEqual([]);
+    expect(el("cloudAccountsMsg").textContent).toBe("name is required");
+  });
+
+  it("refreshes it after an account is detached from the case", async () => {
+    const { api, el, refreshed } = loadWithSpy({ "POST /cases/c1/cloud-accounts/a1/detach": { body: {} } });
+    api.initCloudAccounts();
+    await flush();
+    buttonIn(el("cloudAccountsList"), "Detach").click();
+    await flush();
+    expect(refreshed).toEqual(["c1"]);
+  });
+
+  it("refreshes it after an account is deleted, and not after a failed delete", async () => {
+    const admin = { body: { keyState: "present", admin: true, accounts: [ACCOUNT] } };
+    const ok = loadWithSpy({ "GET /cloud-accounts": admin, "DELETE /cloud-accounts/a1": { status: 204 } });
+    ok.api.initCloudAccounts();
+    await flush();
+    buttonIn(ok.el("cloudAccountsAllList"), "Delete").click();
+    await flush();
+    expect(ok.refreshed).toEqual(["c1"]);
+
+    const bad = loadWithSpy({
+      "GET /cloud-accounts": admin,
+      "DELETE /cloud-accounts/a1": { status: 500, body: {} },
+    });
+    bad.api.initCloudAccounts();
+    await flush();
+    buttonIn(bad.el("cloudAccountsAllList"), "Delete").click();
+    await flush();
+    expect(bad.refreshed).toEqual([]);
+  });
+
+  it("saves without error when the Cloud Collection panel is not loaded", async () => {
+    const { api, el, net } = loadWithSpy({ "POST /cases/c1/cloud-accounts": { body: { id: "a1" } } }, false);
+    api.initCloudAccounts();
+    await flush();
+    await submitForm(el);
+    expect(net.calls.some((c) => c.method === "POST" && c.url === "/cases/c1/cloud-accounts")).toBe(true);
+    expect(el("cloudAccountForm").hidden).toBe(true);
   });
 });
