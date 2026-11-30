@@ -103,6 +103,8 @@ export function runWatsonRound(
     ...(input.actor ? { actor: input.actor } : {}),
     ...(input.admitted ? { admitted: input.admitted } : {}),
   });
+  // #3142: queued work keeps the provider it was given, so Diagnostics counts it from now until it ends.
+  const release = ctx.holdDestination?.();
   announce(ctx, caseId); // a failing notifier never leaks the run: it cannot throw here
   const runCtx = handle ? { ...ctx, signal: handle.signal } : ctx;
   let limit: ReturnType<typeof setTimeout> | undefined;
@@ -121,6 +123,7 @@ export function runWatsonRound(
     .finally(() => {
       if (limit) clearTimeout(limit);
       handle?.end();
+      release?.();
       announce(ctx, caseId);
     });
   const tail = run.catch(() => undefined);

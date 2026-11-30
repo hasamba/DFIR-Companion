@@ -1095,6 +1095,9 @@ Operator health view:
   that can send case data off the machine. VQL hunts use OpenRouter unless you set `DFIR_AI_VELO_PROVIDER`, so an
   all-local setup also needs that. A LiteLLM model counts as on-box only when it is listed in
   `DFIR_AI_LITELLM_LOCAL_MODELS`, because a proxy on this machine can still forward to a hosted model.
+  A Watson question that is waiting or running, and a Jev review or containment check that is
+  running, keep the model they started with. If you change Watson or Jev in Settings while one is
+  in progress, Diagnostics still names that role until the work finishes or is stopped.
   The **(local)** badge beside the provider covers the screenshot model only.
 - Recent AI error counts by type
 - **AI cost — this case** — calls, dollar cost, and token counts broken down by Vision / Synthesis /

@@ -44,6 +44,8 @@ export interface WatsonRoundDeps {
   runs?: WatsonRunRegistry;
   /** Tells the dashboard a round started or ended on the case. */
   onRunChange?(caseId: string): void;
+  /** #3142: holds the round's destination for Diagnostics while it is queued or running. */
+  holdDestination?(): () => void;
 }
 
 /** The arguments of AnalysisPipeline.watsonRound. */

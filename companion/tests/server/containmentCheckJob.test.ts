@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import request from "supertest";
 import { JobManager } from "../../src/analysis/jobManager.js";
+import { inFlightAiDestinations } from "../../src/analysis/inFlightAiDestinations.js";
 import { isHeldJob } from "../../src/analysis/jobRegistry.js";
 import { resetLimiters } from "../../src/http/rateLimiter.js";
 import { pollFor } from "../helpers/poll.js";
@@ -44,6 +45,12 @@ describe("POST /cases/:id/findings/:findingId/containment-check runs as a job (#
       checkJob(jm)?.status === status ? checkJob(jm) : undefined,
     );
 
+  // The route releases in its finally, after the answer is sent and the job settled.
+  const released = () =>
+    pollFor("the Jev destination to be released", async () =>
+      inFlightAiDestinations.list().length === 0 ? true : undefined,
+    );
+
   it("a check that answers ends succeeded, not cancellable, carrying the Jev model", async () => {
     const jobManager = new JobManager();
     const { app } = await jevJobCase({ jobManager });
@@ -75,6 +82,7 @@ describe("POST /cases/:id/findings/:findingId/containment-check runs as a job (#
     expect(res.status).toBe(502);
     const job = await settled(jobManager, "failed");
     expect(job?.failure?.code).toBe("containment_check_failed");
+    await released(); // #3142: released on failure too
   });
 
   it("a Presidio approval hold holds the job instead of failing it", async () => {
@@ -99,10 +107,13 @@ describe("POST /cases/:id/findings/:findingId/containment-check runs as a job (#
       .then((r) => ((answered = true), r));
     await settled(jobManager, "queued");
     expect(answered).toBe(false);
+    // #3142: a queued Jev job keeps the endpoint it captured, so Diagnostics counts it from now.
+    expect(inFlightAiDestinations.list().map((d) => d.role)).toEqual(["jev"]);
 
     await jobManager.finish(busy.jobId);
     const res = await pending;
     expect(res.status).toBe(200);
     await settled(jobManager, "succeeded");
+    await released();
   });
 });

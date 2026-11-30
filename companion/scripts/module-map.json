@@ -219,6 +219,7 @@
     "anonymize.ts": "analysis/privacy",
     "liteLlmLocality.ts": "analysis/privacy",
     "localAiProvider.ts": "analysis/privacy",
+    "inFlightAiDestinations.ts": "analysis/privacy",
     "answerContradiction.ts": "analysis/ai",
     "applyDeobfuscation.ts": "analysis/privacy",
     "artifactBundleStore.ts": "analysis/ingest",

@@ -10,7 +10,9 @@
 // The startup snapshot holds a hash of every AI setting the pipeline was built from (keys included,
 // so a rotated key or a new timeout also counts) and the places those roles send case data. It
 // never holds a plaintext key. Watson (DFIR_AI_WATSON_*) and Jev (DFIR_JEV_*) are built per request,
-// so their saved settings are already the live ones and are left out of the comparison.
+// so their saved settings apply to the next request and are left out of the comparison. A round or
+// review already queued or running keeps the provider it started with; it is counted separately while
+// it lasts (inFlightAiDestinations.ts, #3142).
 import { createHash } from "node:crypto";
 import { VISION_ENV_SUFFIXES, legacyVisionAlias, visionEnv, type EnvSource } from "../config/aiEnv.js";
 import { activeAiRoleDestinations, presidioDestination, type AiRoleDestination } from "./localAiProvider.js";
