@@ -30,6 +30,7 @@ import {
   describeDestination,
 } from "../src/composition/cliAiRuntime.js";
 import { cliCaseFleetInventory, describeCliFleetRead } from "../src/composition/cliFleetInventory.js";
+import { installResetGuard, type ResetGuard } from "../src/composition/cliResetGuard.js";
 import type { CaptureMetadata } from "../src/types.js";
 
 function flag(name: string): boolean {
@@ -119,7 +120,12 @@ async function main(): Promise<void> {
   // the case emptied by --reset.
   // Its hosts and users also stay masked during the rebuild, so OCR still redacts them.
   const priorState = reset ? await stateStore.load(caseId) : undefined;
-  if (reset) await stateStore.save(emptyState(caseId));
+  // An interrupted --reset run (Ctrl-C, SIGTERM, SIGHUP) puts that prior state back too (#3146).
+  const guard: ResetGuard | undefined = priorState
+    ? installResetGuard({ restore: () => stateStore.save(priorState), log: (m) => console.log(m) })
+    : undefined;
+  const guarded = <T>(work: () => Promise<T>): Promise<T> => (guard ? guard.run(work) : work());
+  if (reset) await guarded(() => stateStore.save(emptyState(caseId)));
   // The case's Velociraptor client list, read as the server reads it (#3126), so the duplicate-host
   // gate before synthesis links a short host name to its FQDN exactly as the dashboard does.
   const fleet = cliCaseFleetInventory(casesRoot);
@@ -127,11 +133,11 @@ async function main(): Promise<void> {
 
   let ok = 0,
     failed = 0;
-  for (let i = 0; i < pool.length; i += windowSize) {
+  for (let i = 0; i < pool.length && !guard?.aborting; i += windowSize) {
     const win = pool.slice(i, i + windowSize);
     const n = Math.floor(i / windowSize) + 1;
     try {
-      const state = await pipeline.analyzeWindow(caseId, win);
+      const state = await guarded(() => pipeline.analyzeWindow(caseId, win));
       ok++;
       console.log(
         `  window ${n}/${windows} ✓  findings=${state.findings.length} timeline=${state.timeline.length} iocs=${state.iocs.length}`,
@@ -143,19 +149,22 @@ async function main(): Promise<void> {
     await new Promise((r) => setTimeout(r, 400)); // gentle pacing for rate limits
   }
 
+  // Interrupted: the guard is restoring the prior state and will exit with the signal's code.
+  if (guard?.aborting) return;
+
   // Holistic synthesis: derive findings / MITRE / attacker path from the full
   // forensic timeline (each window only sees a few screenshots and can't do this).
   let synthesisFailed = false;
   if (ok === 0) {
     if (priorState) {
-      await stateStore.save(priorState);
+      await guarded(() => stateStore.save(priorState));
       console.log(`\nEvery window failed — restored the state from before --reset.`);
     }
     console.log(`Skipping synthesis: no window was analyzed.`);
   } else if (!flag("no-synthesis")) {
     console.log(`\nSynthesizing conclusions from the full forensic timeline…`);
     try {
-      await pipeline.synthesize(caseId);
+      await guarded(() => pipeline.synthesize(caseId));
     } catch (err) {
       synthesisFailed = true;
       console.log(`  synthesis failed: ${(err as Error).message}`);
@@ -164,6 +173,9 @@ async function main(): Promise<void> {
     if (fleetRead) console.log(`  ${describeCliFleetRead(fleetRead)}`);
   }
 
+  if (guard?.aborting) return; // interrupted during synthesis: the guard owns the exit
+  // The run finished: the rebuilt state is now the intended one.
+  guard?.dispose();
   const final = await stateStore.load(caseId);
   console.log(`\nDone. ${ok} window(s) ok, ${failed} failed.`);
   if (failed > 0 || synthesisFailed) process.exitCode = 1;

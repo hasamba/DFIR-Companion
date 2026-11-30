@@ -163,6 +163,12 @@ Examples:
 
 > `reanalyze` uses your API quota (~1 call per `--window` screenshots).
 
+> With `--reset`, the case's earlier state is put back if every window fails, or if you stop the
+> run with Ctrl-C (or it receives SIGTERM / SIGHUP). On a stop signal it waits for the current
+> window to finish, restores the earlier state, and exits; the windows already rebuilt are
+> discarded. A second Ctrl-C during the restore is ignored. A forced kill (SIGKILL) or a power
+> loss cannot be caught and can still leave the state emptied.
+
 > **`npm audit` advisories:** the 5 advisories `npm audit` reports are all in the `vitest`
 > **dev** toolchain (test-only, not shipped) and are tracked + deferred deliberately — the only
 > fix is a breaking major `vitest` upgrade and the exploit preconditions don't occur in this
