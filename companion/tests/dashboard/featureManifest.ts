@@ -1249,6 +1249,7 @@ export const FEATURES: Feature[] = [
       "adoptCaseUnlock",
       "beginCaseSwitch",
       "isCurrentCaseSwitch",
+      "dfirOn401",
     ],
     // The case-switch generation (#2442): only beginCaseSwitch and a cancel may move it.
     private: ["switchGen"],
