@@ -65,7 +65,9 @@ when a name is configured under Settings.
 The existing **Analyst**, **Lead**, **Executive**, **Triage**, **Report**, **Deep-Dive**, and
 **Hunt Prep** views remain available from the dashboard-view picker, with **Threat Hunt** for a
 proactive hunt case (its report template is the Threat hunt summary). **Analyst** includes Now above
-the full workspace; the focused **Now** view shows only the cockpit.
+the full workspace; the focused **Now** view shows only the cockpit. The picker's menu always opens
+inside the window: when the toolbar wraps (for example after generated report links appear) and the
+view button lands near the left edge, the menu opens to the right of the button instead.
 
 ---
 

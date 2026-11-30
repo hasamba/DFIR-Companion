@@ -137,6 +137,9 @@ h2:hover { color: var(--text-primary); }
 .dv-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 210px;
   background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0,0,0,.4); padding: 5px; font-size: 13px; }
+/* Opens to the right of the button instead, when the right-edge anchor would put it past the left
+   edge of the window (a wrapped toolbar leaves the button at the start of a row, #3149). */
+.dv-menu.dv-menu-left { left: 0; right: auto; }
 /* The entries are <button>s so they are focusable and activate on Enter/Space without scripting
    it (#879). These declarations strip the native button chrome so the row renders as it did when
    it was a <div>. */
