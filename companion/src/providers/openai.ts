@@ -10,6 +10,7 @@ import {
   outputLimitError,
   requestSignal,
   safetyStopError,
+  transportDetail,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { readBoundedJson, readBoundedText, RESPONSE_SIZE_LIMITS } from "./boundedResponse.js";
@@ -221,9 +222,10 @@ export class OpenAIProvider implements AIProvider {
     return { authorization: `Bearer ${this.opts.apiKey}` };
   }
 
-  // Extra fetch options. Azure refuses redirects so its api-key header is never forwarded.
+  // Extra fetch options. #3158: every provider refuses redirects, so neither a key header nor the
+  // evidence body is ever forwarded to a host the analyst did not configure.
   protected fetchOptions(): Pick<RequestInit, "redirect"> {
-    return {};
+    return { redirect: "error" };
   }
 
   // Ask OpenRouter for the exact per-call cost.
@@ -254,7 +256,7 @@ export class OpenAIProvider implements AIProvider {
       const msg =
         (err as Error).name === "TimeoutError"
           ? `${this.label} request timed out after ${timeoutMs}ms`
-          : `${this.label} transport error: ${(err as Error).message}`;
+          : `${this.label} transport error: ${transportDetail(err)}`;
       throw new ProviderError(msg, "transport");
     }
     if (!res.ok) {

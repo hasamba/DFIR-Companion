@@ -180,6 +180,22 @@ export function httpErrorMessage(provider: string, status: number, body?: string
   }
 }
 
+// #3158: every AI provider request is sent with `redirect: "error"` — a cross-origin 307/308 would
+// carry a custom key header (x-api-key, x-goog-api-key) and the evidence body to a host the analyst
+// did not configure. Undici reports a refused redirect as "fetch failed" with cause "unexpected
+// redirect"; this turns that into a message the analyst can act on.
+export const REFUSED_REDIRECT_MESSAGE =
+  "the provider answered with a redirect, which is not followed; check the base URL";
+
+export function isRefusedRedirect(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  return cause instanceof Error && cause.message === "unexpected redirect";
+}
+
+export function transportDetail(err: unknown): string {
+  return isRefusedRedirect(err) ? REFUSED_REDIRECT_MESSAGE : (err as Error).message;
+}
+
 // Build the AbortSignal for a provider request: the per-request timeout, combined with an optional
 // external cancel signal (#225) via AbortSignal.any so EITHER firing aborts the fetch. When the
 // caller passes no external signal this is just the timeout (unchanged behavior).

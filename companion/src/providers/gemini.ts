@@ -10,6 +10,7 @@ import {
   outputLimitError,
   requestSignal,
   safetyStopError,
+  transportDetail,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { readBoundedJson, readBoundedText, RESPONSE_SIZE_LIMITS } from "./boundedResponse.js";
@@ -110,12 +111,13 @@ export class GeminiProvider implements AIProvider {
         headers: { "content-type": "application/json", "x-goog-api-key": this.opts.apiKey },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
+        redirect: "error", // #3158: a redirect would carry the key and the evidence elsewhere
       });
     } catch (err) {
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Gemini request timed out after ${timeoutMs}ms`
-          : `Gemini transport error: ${(err as Error).message}`;
+          : `Gemini transport error: ${transportDetail(err)}`;
       throw new ProviderError(msg, "transport");
     }
     if (!res.ok) {

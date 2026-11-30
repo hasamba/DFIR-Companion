@@ -11,6 +11,7 @@ import {
   outputLimitError,
   requestSignal,
   safetyStopError,
+  transportDetail,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { isFoundryHost } from "./azureEndpoint.js";
@@ -75,14 +76,12 @@ export class AnthropicProvider implements AIProvider {
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
   private readonly baseUrlError: string | null;
-  private readonly foundry: boolean;
 
   constructor(private readonly opts: AnthropicOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.baseUrl = foundryMessagesBase((opts.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, ""));
     this.endpoint = safeEndpoint(this.baseUrl);
-    this.foundry = isFoundryHost(this.baseUrl);
     // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
     // cannot stop the server starting (startup builds every AI role's provider).
     this.baseUrlError = validateBaseUrl(this.baseUrl);
@@ -211,14 +210,14 @@ export class AnthropicProvider implements AIProvider {
         },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
-        // #3111: a Foundry redirect would carry the resource key and the evidence elsewhere: refuse it.
-        ...(this.foundry ? { redirect: "error" as const } : {}),
+        // #3111/#3158: a redirect would carry the key and the evidence elsewhere: refuse it.
+        redirect: "error",
       });
     } catch (err) {
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Anthropic request timed out after ${timeoutMs}ms`
-          : `Anthropic transport error: ${(err as Error).message}`;
+          : `Anthropic transport error: ${transportDetail(err)}`;
       throw new ProviderError(msg, "transport");
     }
   }
