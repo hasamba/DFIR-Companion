@@ -7,6 +7,8 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { AssetOverridesStore } from "../../src/analysis/assetOverrides.js";
+import { AnonMapStore } from "../../src/analysis/anonMap.js";
+import { DiscoveredEntitiesStore } from "../../src/analysis/anonDiscovered.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import type { Finding } from "../../src/analysis/stateTypes.js";
 import type { CaseFleetInventory } from "../../src/analysis/velociraptorClientStore.js";
@@ -95,7 +97,7 @@ async function setup(
     velociraptorClientStore: fleet(clients),
     imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
   });
-  return { pipeline, provider, stateStore };
+  return { pipeline, provider, stateStore, cases, anonStore };
 }
 
 const FQDN = "host-a.corp.example.com";
@@ -188,5 +190,39 @@ describe("fleet-resolved host names are masked whole (#3140)", () => {
     expect(prompt).toContain("said: seen seen");
     expect(prompt).not.toContain("host-a");
     expect(prompt).not.toContain("corp.ex");
+  });
+
+  it("never sends the domain of a restored name once the client list no longer holds it (#3150)", async () => {
+    // Run 1 restores the FQDN into a saved finding. Run 2 has no client list (a refreshed fleet, or a
+    // CLI run): the masker knows only the short name, and the echoed finding must still go out whole.
+    const first = await setup([{ clientId: "C.1111", hostname: "host-a", fqdn: FQDN }]);
+    const stores = (c: CaseStore) => ({
+      anonMapStore: new AnonMapStore(c),
+      discoveredStore: new DiscoveredEntitiesStore(c),
+    });
+    const run1 = new AnalysisPipeline({
+      provider: first.provider,
+      stateStore: first.stateStore,
+      anonStore: first.anonStore,
+      velociraptorClientStore: fleet([{ clientId: "C.1111", hostname: "host-a", fqdn: FQDN }]),
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+      ...stores(first.cases),
+    });
+    await run1.synthesize("c1", { force: true });
+    expect((await first.stateStore.load("c1")).findings[0]?.title).toBe(`exec on ${FQDN}`);
+
+    const provider = new CapturingProvider(() => "again");
+    const run2 = new AnalysisPipeline({
+      provider,
+      stateStore: first.stateStore,
+      anonStore: first.anonStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+      ...stores(first.cases),
+    });
+    await run2.synthesize("c1", { force: true });
+    const prompt = provider.prompts.join("\n").toLowerCase();
+    expect(prompt).toContain("exec on anon_host_");
+    expect(prompt).not.toContain("corp.example.com");
+    expect(prompt).not.toContain("host-a");
   });
 });

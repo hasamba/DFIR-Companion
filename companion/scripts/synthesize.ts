@@ -22,6 +22,8 @@ import { DiscoveredEntitiesStore } from "../src/analysis/anonDiscovered.js";
 import { SynthMetaStore } from "../src/analysis/synthMeta.js";
 import { HypothesisStore } from "../src/analysis/hypothesisStore.js";
 import { buildSynthesisProvider } from "../src/server.js";
+import { caseMaskingStores } from "../src/composition/caseMaskingStores.js";
+import { cliCaseFleetInventory } from "../src/composition/cliFleetInventory.js";
 import { cliSynthesisEnv, visionEnv } from "../src/config/aiEnv.js";
 
 function strOpt(name: string): string | undefined {
@@ -69,6 +71,10 @@ async function main(): Promise<void> {
     discoveredStore: new DiscoveredEntitiesStore(store),
     synthMetaStore: new SynthMetaStore(store),
     hypothesisStore: new HypothesisStore(store),
+    // #3150: the masker's stores, as the server wires them: the client list (a fleet FQDN is known
+    // whole), the saved masking map (stable tokens), asset overrides and the roster names.
+    ...caseMaskingStores(store),
+    velociraptorClientStore: cliCaseFleetInventory(casesRoot).fleet,
   });
 
   const before = await stateStore.load(caseId);

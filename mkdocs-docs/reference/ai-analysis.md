@@ -218,6 +218,8 @@ By default, the Companion **tokenizes identifying information** before sending a
 
 This anonymization is applied transparently. The timeline and findings shown to you use the real values (the mapping is maintained per-case).
 
+**A known short host name with a domain after it is masked whole.** `host-a.corp.example.com` is sent as one host token, and its domain part gets its own domain token, also when the case knows only the short name `host-a`. This happens, for example, when synthesis wrote a client-list name into a finding and the client list no longer has that host, or in a `npm run synthesize` or `npm run deep-pass` run. A file name that starts with a host name (`backup.ps1.bak`, `host-a.log`) is left alone. In the redacted export, only a domain with an internal ending (`.local`, `.corp`) is joined to the host name, so an attacker domain stays readable there.
+
 **A shortened line never keeps part of a name.** A long event description, command line or earlier finding is shortened to its start and its end, joined by ` … `, before it goes to the AI. When the cut falls inside a host name, domain, account or file name, that whole name is left out of the shortened line, so the AI never gets a piece of a host or domain name (such as `corp.ex` from `host-a.corp.example.com`) that masking cannot recognize. The cut stops at `@`, `\` and spaces, so in `user@corp.example.com` only the part the cut passes through is left out. A run of more than 253 letters, digits, dots, dashes and underscores cannot be a host name (for example an encoded blob) and is cut as before.
 
 ### Custom entities: exact values, patterns and IP ranges
