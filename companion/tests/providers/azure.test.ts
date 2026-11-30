@@ -195,6 +195,30 @@ describe("AzureOpenAIProvider (#3111)", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  // #3167: a blank key is a setup error, named before any request leaves the machine.
+  it.each([
+    ["empty", ""],
+    ["whitespace", "   "],
+  ])("refuses a call with an %s API key, naming the setting, and sends nothing", async (_label, apiKey) => {
+    const fetchFn = fetchMock(async () => jsonResponse({}));
+    const provider = new AzureOpenAIProvider({ apiKey, model: "dep", baseUrl: V1, fetchFn });
+    const err = await provider.analyze(analyzeReq).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect(err).toMatchObject({ kind: "auth", message: /DFIR_AI_KEY_AZURE/ });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Watson tool turn with no API key too, without sending", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse({}));
+    const provider = new AzureOpenAIProvider({ apiKey: "", model: "dep", baseUrl: V1, fetchFn });
+    await expect(provider.converse(req())).rejects.toThrow(/DFIR_AI_KEY_AZURE/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("does not throw at construction with a blank API key", () => {
+    expect(() => new AzureOpenAIProvider({ apiKey: "", model: "dep", baseUrl: V1 })).not.toThrow();
+  });
+
   it("runs a Watson tool turn against the same endpoint", async () => {
     const fetchFn = fetchMock(async () =>
       jsonResponse({

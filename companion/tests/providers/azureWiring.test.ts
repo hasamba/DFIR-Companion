@@ -89,6 +89,7 @@ describe("a pasted Target URI with a blank model field (#3111)", () => {
     const p = buildProviderFrom({
       provider: "azure",
       model: "",
+      apiKey: "azure-test-key",
       baseUrl:
         "https://example-res.openai.azure.com/openai/deployments/gpt-dep/chat/completions?api-version=2024-10-21",
     });
