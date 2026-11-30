@@ -4,6 +4,7 @@ import {
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
+  ProviderConfigError,
   ProviderError,
   httpErrorKind,
   httpErrorMessage,
@@ -264,7 +265,7 @@ export class OpenAIProvider implements AIProvider {
     signal: AbortSignal | undefined,
     tools: boolean,
   ): Promise<ChatCompletion> {
-    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
+    if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     const url = this.chatUrl(); // a configuration error surfaces here, before anything is sent
     let res: Response;

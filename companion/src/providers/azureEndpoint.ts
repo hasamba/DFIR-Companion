@@ -9,7 +9,7 @@
 // An explicit /openai/v1 path always means v1, even when DFIR_AI_AZURE_API_VERSION is set (that setting
 // is shared by every role). Any path before /openai is kept, so a gateway route prefix survives. The host
 // is never checked: API Management gateways and custom domains are legitimate.
-import { ProviderError } from "./provider.js";
+import { ProviderConfigError, type ProviderError } from "./provider.js";
 import { validateBaseUrl } from "./urlValidation.js";
 
 export interface AzureEndpointInput {
@@ -35,7 +35,7 @@ export function isFoundryHost(baseUrl: string): boolean {
 const API_VERSION = /^\d{4}-\d{2}-\d{2}(-preview)?$/;
 
 function configError(message: string): ProviderError {
-  return new ProviderError(`Azure OpenAI: ${message}`, "other");
+  return new ProviderConfigError(`Azure OpenAI: ${message}`, "other");
 }
 
 function parseBaseUrl(raw: string | undefined): URL {

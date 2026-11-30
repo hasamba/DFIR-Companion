@@ -5,6 +5,7 @@ import {
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
+  ProviderConfigError,
   ProviderError,
   httpErrorKind,
   httpErrorMessage,
@@ -198,7 +199,7 @@ export class AnthropicProvider implements AIProvider {
 
   private async post(body: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Response> {
     // Before the try below, so the message is not rewrapped as a transport error.
-    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
+    if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     try {
       return await this.fetchFn(`${this.baseUrl}/messages`, {

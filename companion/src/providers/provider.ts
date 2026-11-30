@@ -122,6 +122,16 @@ export class ProviderError extends Error {
   }
 }
 
+/** #3170: a call refused for its configuration (a bad or cleartext base URL, an Azure endpoint that
+ *  does not resolve) before anything is sent. It fails the same way on every attempt, so the retry
+ *  classifier never retries it. Keeps the caller's kind, so metrics and messages do not change. */
+export class ProviderConfigError extends ProviderError {
+  constructor(message: string, kind: ProviderErrorKind) {
+    super(message, kind);
+    this.name = "ProviderConfigError";
+  }
+}
+
 /** #2779: the CLI run was killed because the caller's signal aborted (an analyst Stop), not by the
  *  timeout. Named "AbortError" so retry skips it and the pipeline logs it as a cancel. */
 export function cancelledError(label: string): Error {

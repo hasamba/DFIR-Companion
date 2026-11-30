@@ -4,6 +4,7 @@ import {
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
+  ProviderConfigError,
   ProviderError,
   httpErrorKind,
   httpErrorMessage,
@@ -101,7 +102,7 @@ export class GeminiProvider implements AIProvider {
     signal: AbortSignal | undefined,
     tools: boolean,
   ): Promise<GeminiResponse> {
-    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
+    if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const url = `${this.baseUrl}/models/${this.opts.model}:generateContent`;
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     let res: Response;

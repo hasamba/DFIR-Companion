@@ -1,4 +1,4 @@
-import { ProviderError, type ProviderErrorKind } from "../../providers/provider.js";
+import { ProviderConfigError, ProviderError, type ProviderErrorKind } from "../../providers/provider.js";
 import {
   ThinkingBindingError,
   ToolsUnsupportedError,
@@ -66,6 +66,8 @@ export function isRetryableError(err: unknown): boolean {
   if (err instanceof ThinkingBindingError) return false;
   // A transcript refused for its signatures or turn order (Gemini) fails the same way too.
   if (err instanceof TurnBindingError) return false;
+  // A bad or cleartext base URL is refused before sending, the same way every time (#3170).
+  if (err instanceof ProviderConfigError) return false;
   return !(err instanceof ProviderError && NON_RETRYABLE_KINDS.has(err.kind));
 }
 
