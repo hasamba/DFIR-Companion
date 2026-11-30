@@ -148,7 +148,7 @@ Synthesis and the deep pass never read the super-timeline.
 
 ## Several lookups for one question
 
-When Watson runs on an API provider (OpenAI, OpenRouter, Gemini, Anthropic or Ollama) it can make several lookups before it answers one question. It asks for each lookup with a native tool call. There are four lookups:
+When Watson runs on an API provider (OpenAI, OpenRouter, Gemini, Anthropic, Ollama, Azure OpenAI or AWS Bedrock) and the model accepts tool calls, it can make several lookups before it answers one question. For Azure, Bedrock and the other cloud routes, see [Settings → Cloud AI platforms](settings.md#cloud-ai-platforms). It asks for each lookup with a native tool call. There are four lookups:
 
 - the forensic timeline
 - the super-timeline

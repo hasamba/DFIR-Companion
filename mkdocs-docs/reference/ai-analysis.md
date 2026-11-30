@@ -175,11 +175,15 @@ DFIR Companion supports multiple AI backends:
 | Provider | Setting |
 |----------|---------|
 | **OpenAI** | `DFIR_VISION_PROVIDER=openai` |
-| **Anthropic (Claude)** | `DFIR_VISION_PROVIDER=openai` with `DFIR_VISION_BASE_URL=https://api.anthropic.com/v1` |
+| **Anthropic (Claude)** | `DFIR_VISION_PROVIDER=anthropic`, key in `DFIR_AI_KEY_ANTHROPIC`. Claude in Microsoft Foundry uses the same provider with the Foundry address — see [Cloud AI platforms](settings.md#cloud-azure) |
 | **OpenRouter** | `DFIR_VISION_PROVIDER=openrouter` |
 | **Google Gemini** | `DFIR_VISION_PROVIDER=gemini` |
 | **Ollama** (local) | `DFIR_VISION_PROVIDER=ollama`, `DFIR_VISION_BASE_URL=http://localhost:11434/v1` |
 | **LiteLLM** (proxy) | `DFIR_VISION_PROVIDER=litellm` — counts as external unless the model is listed in `DFIR_AI_LITELLM_LOCAL_MODELS` (see below) |
+| **Azure OpenAI** | `DFIR_VISION_PROVIDER=azure` — the Azure **deployment name** goes in the model field. See [Cloud AI platforms](settings.md#cloud-azure) |
+| **AWS Bedrock** | `DFIR_VISION_PROVIDER=bedrock` — signs in with your AWS credentials, no key needed. See [Cloud AI platforms](settings.md#cloud-bedrock) |
+| **Claude Code CLI** | `DFIR_VISION_PROVIDER=claude-code` — uses your `claude` subscription login, no key |
+| **Codex CLI** | `DFIR_AI_SYNTH_PROVIDER=codex` (or the Velociraptor or second-opinion provider) — text-only, so never `DFIR_VISION_PROVIDER` |
 
 !!! note "LiteLLM: local proxy, external model"
     A LiteLLM proxy on this machine can still forward to a hosted model, so the proxy address does not show where the model runs. Every LiteLLM model therefore counts as **external**: screenshots get OCR redaction (when the case's anonymization is on), and Diagnostics names the role as one that can send case data off the machine. To mark a model as on-box, add its name, exactly as it is in the model field, to `DFIR_AI_LITELLM_LOCAL_MODELS` (comma list, no wildcard; Settings → AI, under the LiteLLM base URL). List a model only when every route the proxy can pick for it, fallbacks included, runs on this machine. A listed model still counts as external when the proxy address is not a loopback address, or when the model has an Ollama `cloud` tag. Another provider pointed at the LiteLLM proxy address (the saved LiteLLM base URL, or the base URL of any role on LiteLLM, including one it inherits) is judged the same way. A proxy you never configured as LiteLLM, set up only as provider `openai` with a loopback base URL, is judged by the address alone.

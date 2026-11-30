@@ -126,7 +126,7 @@ When you open the dashboard for the first time with no AI provider configured, a
 
 | Step | What you configure |
 |------|--------------------|
-| **AI analysis** | Provider (OpenAI, Anthropic/Claude, OpenRouter, Gemini, Ollama, LiteLLM, Azure OpenAI, AWS Bedrock, Claude Code), model name, API key. Ollama, LiteLLM, Claude Code and AWS Bedrock need no key — Bedrock signs in with your AWS credentials (set its region and profile in Settings → AI). A "Save & test" button confirms the key works before you proceed. |
+| **AI analysis** | Provider (OpenAI, Anthropic/Claude, OpenRouter, Gemini, Ollama, LiteLLM, Azure OpenAI, AWS Bedrock, Claude Code; for synthesis also Codex, which is text-only), model name, API key. Ollama, LiteLLM, Claude Code, Codex and AWS Bedrock need no key — Bedrock signs in with your AWS credentials (set its region and profile in Settings → AI). A "Save & test" button confirms the key works before you proceed. |
 | **Presidio PII scan** | Optional analyzer URL, confidence floor and timeout for the extra PII detector in front of the AI. Save, then restart — these keys are read at startup. |
 | **Velociraptor** | API config path for hunt-and-collect integration. The path and GUI URL go into the default [server set](reference/settings.md#server-sets); the binary path stays global. |
 | **DFIR-IRIS** | URL + key for bidirectional case sync. Saved to the default [server set](reference/settings.md#server-sets). |
