@@ -119,6 +119,26 @@ describe("setup wizard saves provider keys (#1870)", () => {
     expect(body.updates.DFIR_AI_BASE_URL_AZURE).toBe("https://example-res.openai.azure.com/openai/v1");
   });
 
+  it("bedrock saves with no key: the AWS credential chain signs in (#3166)", async () => {
+    const w = await wizard();
+    const body = await w.saveVision("bedrock", "");
+    expect(body.updates).toEqual({ DFIR_VISION_PROVIDER: "bedrock", DFIR_VISION_MODEL: "some-model" });
+    expect(body.unset).toEqual(["DFIR_VISION_KEY", "DFIR_VISION_BASE_URL"]);
+    // A typed Bedrock API key still goes to the provider slot.
+    const keyed = await w.saveVision("bedrock", "k-bedrock-test");
+    expect(keyed.updates.DFIR_AI_KEY_BEDROCK).toBe("k-bedrock-test");
+  });
+
+  it("bedrock keeps the base URL field hidden and hints at the AWS credential chain (#3166)", async () => {
+    const w = await wizard();
+    w.pickProvider("bedrock");
+    expect(w.els.wizBaseUrlField.style).toMatchObject({ display: "none" });
+    const hint = String(w.els.wizModelHint.innerHTML);
+    expect(hint).toContain("us.anthropic.");
+    expect(hint).toMatch(/AWS_PROFILE/);
+    expect(hint).toMatch(/Settings → AI/);
+  });
+
   it("switching away from azure drops the hidden Azure address (#3111)", async () => {
     const w = await wizard();
     w.pickProvider("azure");

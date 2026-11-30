@@ -29,8 +29,14 @@
       "Try <code>claude-haiku-4-5</code> (cheap) or <code>claude-sonnet-4-6</code>.",
     azure:
       "Type your Azure deployment name. Set the base URL below to https://&lt;resource&gt;.openai.azure.com/openai/v1.",
+    bedrock:
+      "Try <code>us.anthropic.claude-haiku-4-5-20251001-v1:0</code> (an inference profile ID). No key needed with AWS credentials (environment keys, AWS_PROFILE, SSO, instance or task role); set the region and profile in Settings → AI. The key field is only for a Bedrock API key.",
   };
   const LOCAL_PROVIDERS = new Set(["ollama", "litellm"]);
+  // Hosted providers that sign in without an API key (#3166): claude-code uses the locally
+  // signed-in CLI, bedrock the standard AWS credential chain. They still count as external, so
+  // they are kept apart from LOCAL_PROVIDERS.
+  const KEYLESS_PROVIDERS = new Set(["claude-code", "bedrock"]);
   // Providers that show the base URL field (#3111). Azure has no default address, so it needs the
   // field — but it still needs a key, so it is not in LOCAL_PROVIDERS (the keyless exemption).
   const BASE_URL_PROVIDERS = new Set(["ollama", "litellm", "azure"]);
@@ -161,10 +167,10 @@
       model = wizEl("wizModel").value.trim();
     const key = wizEl("wizKey").value.trim(),
       baseUrl = wizEl("wizBaseUrl").value.trim();
-    // claude-code needs no API key (it shells out to the locally-signed-in Claude Code CLI), same
-    // as the LOCAL_PROVIDERS (ollama/litellm) exemption below.
+    // The local providers (ollama/litellm) and the keyless hosted ones (claude-code, bedrock) save
+    // without an API key.
     const result = wizEl("wizResult"),
-      local = LOCAL_PROVIDERS.has(provider) || provider === "claude-code";
+      local = LOCAL_PROVIDERS.has(provider) || KEYLESS_PROVIDERS.has(provider);
     if (!provider) {
       result.style.color = "#ffb05a";
       result.textContent = "Pick a provider first.";
