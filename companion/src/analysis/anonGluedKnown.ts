@@ -17,6 +17,7 @@ const DIGIT = /[0-9]/;
 // #3116: a known domain or host may also end before a glued ISO date (optional time), a glued dotted quad
 // (further dotted numbers come along, as #3078) or "_" (never part of a TLD, as GLUED_EMAIL_RE). A date or
 // quad that goes on into a label (`.x`, `-a`) keeps the strict guard, as `<domain>5.other.example` does.
+const LEAD_WORD = String.raw`\p{L}\p{N}`;
 const EXTRA_TAIL = String.raw`\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?(?![A-Za-z0-9%+@]|[.-][A-Za-z0-9])|\d{1,3}(?:\.\d{1,3}){3}(?:\.\d+)*(?![A-Za-z0-9_%+@]|[.-][A-Za-z0-9])|_`;
 
 /** The matcher of a known or saved value: exactValueRegExp, or for a domain or host with a letters-only
@@ -28,7 +29,9 @@ export function knownValueRegExp(
   if (!GLUED_CATEGORIES.has(category) || !LETTERS_TLD.test(value) || value.length > MAX_LITERAL)
     return exactValueRegExp(value);
   const tail = `(?:(?![${UNICODE_WORD}])|(?=${GLUED_TAIL_SOURCE}|${EXTRA_TAIL}))`;
-  return new RegExp(`(?<![${UNICODE_WORD}])${escapeRegExp(value)}${tail}`, "giu");
+  // #3127: a "_" before the value is a separator too (PingCastle `ad_hc_<domain>.xml`, `<HOST>_<domain>.zip`):
+  // no hostname label holds one. A letter or digit still blocks it (`big<domain>` is not `<domain>`).
+  return new RegExp(`(?<![${LEAD_WORD}])${escapeRegExp(value)}${tail}`, "giu");
 }
 
 // #3100: a call before the fix saved the cut reading of an address with a 3+ label domain and a glued
