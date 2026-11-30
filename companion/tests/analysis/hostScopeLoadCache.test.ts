@@ -90,17 +90,33 @@ describe("loadHostEvidence (#1881)", () => {
     expect(scans).toBe(2);
   });
 
+  // Feeds `count` synthetic spellings from memory through the real store's memo and content
+  // version. Writing 20,001 rows to SQLite only to read them back took 10-23 s and neared the
+  // timeout under CI load (#3171); the cap is decided on the scanned rows, not on how they are stored.
+  function inMemorySpellings(count: number): void {
+    const rows = Array.from({ length: count }, (_, i) => ev(`x${i}`, `H-${i}`));
+    source.eventBatches = async function* () {
+      scans += 1;
+      for (let i = 0; i < rows.length; i += 1000) yield rows.slice(i, i + 1000);
+    };
+  }
+
   it("does not keep a collection with more spellings than a real case has", async () => {
-    const many = Array.from({ length: MAX_CACHED_HOST_EVIDENCE_ENTRIES + 1 }, (_, i) =>
-      ev(`x${i}`, `H-${i}`),
-    );
-    for (let i = 0; i < many.length; i += 5000) await store.append("c1", many.slice(i, i + 5000));
+    inMemorySpellings(MAX_CACHED_HOST_EVIDENCE_ENTRIES + 1);
     const index = buildHostAliasIndex([], {});
     await loadHostEvidence(source, "c1", index);
     await loadHostEvidence(source, "c1", index);
     expect(scans).toBe(2);
-    // ~7 s alone on Linux against the 15 s default, and it timed out once under load (#2262).
-  }, 30_000);
+  });
+
+  it("keeps a collection with exactly as many spellings as the cap allows", async () => {
+    inMemorySpellings(MAX_CACHED_HOST_EVIDENCE_ENTRIES);
+    const index = buildHostAliasIndex([], {});
+    const first = await loadHostEvidence(source, "c1", index);
+    await loadHostEvidence(source, "c1", index);
+    expect(first.size).toBe(MAX_CACHED_HOST_EVIDENCE_ENTRIES);
+    expect(scans).toBe(1);
+  });
 
   it("a caller's changes to the result never reach the next load", async () => {
     const index = buildHostAliasIndex([], {});
