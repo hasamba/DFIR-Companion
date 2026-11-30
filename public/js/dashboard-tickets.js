@@ -91,6 +91,25 @@
   }
   function dialogBusy(overlay) { return overlay.getAttribute("aria-busy") === "true"; }
 
+  // The Import-case chooser's "From DFIR-IRIS" choice: shown only while the default set has IRIS.
+  function setIrisImportVisible(on) {
+    const btn = document.getElementById("importCaseIris");
+    if (btn) btn.style.display = on ? "" : "none";
+  }
+
+  /**
+   * Re-reads /iris/status and shows or hides "From DFIR-IRIS". Called after a server set is saved
+   * or made the default (js/dashboard-server-sets.js, #3143), so the chooser follows the change
+   * without a page reload. A failed read leaves the chooser as it was and throws, so the caller
+   * can say so on its own message line.
+   */
+  async function refreshIrisImportOption() {
+    const res = await fetch("/iris/status");
+    if (!res.ok) throw new Error(`IRIS status: HTTP ${res.status}`);
+    const s = await res.json();
+    setIrisImportVisible(!!(s && s.configured));
+  }
+
   function initTicketIntegrations() {
     if (initialised) return;
     // ── Push to an external platform (DFIR-IRIS / Timesketch / MISP) ──────────
@@ -106,7 +125,7 @@
     }
     // Reveal the "From DFIR-IRIS" choice in the Import-case chooser (only when IRIS is configured).
     function addIrisImportOption() {
-      document.getElementById("importCaseIris").style.display = "";
+      setIrisImportVisible(true);
     }
     // These two status checks read the DEFAULT server set. With a case open, its own set decides
     // the IRIS and Timesketch push options (js/dashboard-case-servers.js), so a default-set answer
@@ -536,4 +555,5 @@
   window.pushFindingToTicket = pushFindingToTicket;
   window.bulkPushFindingsToTicket = bulkPushFindingsToTicket;
   window.initTicketIntegrations = initTicketIntegrations;
+  window.refreshIrisImportOption = refreshIrisImportOption;
 })();

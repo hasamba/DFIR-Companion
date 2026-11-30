@@ -376,7 +376,9 @@ servers. You do not enter keys again when you move between cases.
 
 - **The list.** Settings → Integrations → **Server sets** shows every set. Each row shows the
   tools the set uses and **Used by *n* cases**. Use **+ Add server set**, **Edit**, **Make
-  default** and **Delete** to manage the sets. A change applies at once, with no restart.
+  default** and **Delete** to manage the sets. A change applies at once, with no restart. When
+  you save a set or make one the default, the **Push** menu and the **Import case → From
+  DFIR-IRIS** choice update at once. You do not have to reconnect the case or reload the page.
 - **The default set.** One set has the **default** badge. New cases use it, and so do actions that
   run with no case open, such as the client list on the Velociraptor tab. Those actions show
   **Using server set: *name*** next to them. When a case is open, the client list, **↻ Refresh
