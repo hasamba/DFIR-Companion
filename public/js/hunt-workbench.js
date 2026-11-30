@@ -378,7 +378,7 @@ function initialize() {
       const body = await jsonRequest(endpoint("/validate"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: query.value }),
+        body: JSON.stringify({ query: query.value, parameters: parseParameters() }),
       });
       if (ticket === statusSeq) setStatus(body.explanation);
     } catch (error) {
@@ -596,6 +596,11 @@ function initialize() {
     renderSuggestions();
     clearTimeout(validationTimer);
     statusSeq += 1; // an edit makes any in-flight validate reply stale
+    validationTimer = setTimeout(validate, 350);
+  });
+  parameters.addEventListener("input", () => {
+    clearTimeout(validationTimer);
+    statusSeq += 1; // new parameter values make any in-flight validate reply stale (#3130)
     validationTimer = setTimeout(validate, 350);
   });
   suggestions.addEventListener("click", (event) => {

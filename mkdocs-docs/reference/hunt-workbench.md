@@ -59,7 +59,9 @@ AND timestamp during $window
 
 Enter its values in **Parameters** as `account=jdoe, window=last 24h`. Parameter values are stored
 with a saved hunt and each execution-history record. They are values, not query fragments, so they
-cannot change the grammar.
+cannot change the grammar. The live check under the Query box uses the Parameters field too: until
+every `$parameter` has a value it reads "Missing required parameter $account", and it checks again
+as you type in Parameters.
 
 ## Grammar
 

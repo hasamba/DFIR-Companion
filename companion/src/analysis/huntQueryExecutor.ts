@@ -161,6 +161,13 @@ function resolveValue(
   return parameters[value.name];
 }
 
+/** Throw the typed missing_parameter error for any $parameter the query names but no value covers. */
+export function assertHuntParameters(parsed: ParsedHuntQuery, parameters: HuntParameters): void {
+  for (const name of parsed.parameters) {
+    resolveValue({ kind: "parameter", name }, parameters);
+  }
+}
+
 function durationMs(text: string): number | null {
   const match = /^(?:last|past)\s+(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w)$/i.exec(text.trim());
   if (!match) return null;
@@ -598,9 +605,7 @@ async function executeRaw(
 export async function executeHuntQuery(input: HuntExecutionOptions): Promise<HuntExecutionResult> {
   const startedAt = Date.now();
   const parameters = input.parameters ?? {};
-  for (const name of input.parsed.parameters) {
-    resolveValue({ kind: "parameter", name }, parameters);
-  }
+  assertHuntParameters(input.parsed, parameters);
   const queryFingerprint = huntCursorFingerprint(input.parsed, input.dataset, parameters);
   let decoded: HuntCursorState | null = null;
   try {
