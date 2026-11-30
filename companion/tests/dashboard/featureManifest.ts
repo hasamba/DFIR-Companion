@@ -226,7 +226,6 @@ export const FEATURES: Feature[] = [
       "refreshIrisImportOption",
     ],
     private: [
-      "setIrisImportVisible",
       // The re-entry latch this PR added. It was missing from the first version of this list, and
       // moving it out to shared global scope passed every test in the file — the same lesson the
       // geoTileUrl note above records, one tier later.
@@ -1299,7 +1298,7 @@ export const FEATURES: Feature[] = [
       "repaintServerSetLabels",
       "openServerSetEditor",
     ],
-    private: ["lastList", "editing", "editorOpts", "refreshIntegrationState"],
+    private: ["lastList", "editing", "editorOpts"],
   },
   {
     // Settings → Cloud accounts (#2307): the vault-backed account list and its form.
