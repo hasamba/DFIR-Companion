@@ -26,6 +26,7 @@ class FakeEl {
   disabled = false;
   textContent = "";
   classList = { toggle: () => true, contains: () => false, remove: () => {} };
+  addEventListener() {}
   setAttribute() {}
 }
 

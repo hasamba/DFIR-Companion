@@ -1969,6 +1969,8 @@ export const FEATURES: Feature[] = [
       "watsonMarkReportSlots",
       "watsonJump",
       "watsonSectionRefused",
+      // Citation [n] clicks in the panel, which sits outside <main> (#3137).
+      "watsonCitationClick",
     ],
     private: [
       "SECTION",
@@ -1979,6 +1981,7 @@ export const FEATURES: Feature[] = [
       "signature",
       "lastReportMeta",
       "FLASH_MS",
+      "EVENT_MISSING",
     ],
   },
   {

@@ -369,6 +369,7 @@
   function initWatson() {
     const panel = document.getElementById("watsonPanel");
     if (panel) panel.innerHTML = watsonPanelHtml();
+    if (panel) panel.addEventListener("click", (e) => watsonCitationClick(e, () => panelState() === "full" && setWatsonPanelState("open"))); // citations [n] (#3137)
     applyPanel();
     if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function") DfirPanelDefer.onReset(onWatsonReset);
     if (typeof watsonWatchHeader === "function") watsonWatchHeader();

@@ -142,13 +142,36 @@
   }
 
   const FLASH_MS = 1800;
-  // "Wrote:" link: reveal the section, scroll to the item, flash it. A row that is not drawn (a
-  // filtered or paged timeline) leaves the section itself in view.
+  const EVENT_MISSING = "That event is not in the forensic timeline any more.";
+  // A forensic-timeline row goes through the dashboard's shared jumpToEvent (dashboard-hunts-jumps.js):
+  // it pages the timeline to the row, clears a search, and flashes it (#3137).
+  function jumpEvent(id) {
+    if (typeof jumpToEvent !== "function" || !id) return false;
+    jumpToEvent(String(id), EVENT_MISSING);
+    return true;
+  }
+
+  // A citation [n] in a Watson answer is an .ev-jump anchor. #watsonPanel sits outside <main>, so the
+  // main-scoped .ev-jump handler never sees the click (#3137). leaveFull runs first: the full view
+  // covers the sections. True when the click was a citation.
+  function watsonCitationClick(e, leaveFull) {
+    const t = e && e.target;
+    const link = t && typeof t.closest === "function" ? t.closest(".ev-jump[data-evid]") : null;
+    if (!link) return false;
+    e.preventDefault();
+    if (typeof leaveFull === "function") leaveFull();
+    jumpEvent(link.getAttribute("data-evid"));
+    return true;
+  }
+
+  // "Wrote:" link: reveal the section, scroll to the item, flash it. An event pages the timeline to
+  // its row; for the other kinds an item that is not drawn leaves the section itself in view.
   function watsonJump(el) {
     const kind = el.dataset.wKind;
     const id = el.dataset.wId;
     const sec = SECTION[kind];
     if (!sec) return;
+    if (kind === "event" && jumpEvent(id)) return;
     if (typeof revealSection === "function") revealSection(sec);
     const mark = Array.from(document.querySelectorAll("[data-w-mark]")).find((m) => m.dataset.wMark === kind + ":" + id);
     const target = (mark && (mark.closest(".finding, .step-row, .ev-row, label") || mark)) || document.getElementById(sec);
@@ -163,5 +186,6 @@
   window.watsonUndoTarget = watsonUndoTarget;
   window.watsonMarkReportSlots = watsonMarkReportSlots;
   window.watsonJump = watsonJump;
+  window.watsonCitationClick = watsonCitationClick;
   window.watsonSectionRefused = watsonSectionRefused;
 })();

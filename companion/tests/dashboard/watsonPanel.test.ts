@@ -31,6 +31,10 @@ class FakeEl {
     },
     contains: (c: string) => this.cls.has(c),
   };
+  listeners: Record<string, ((e: unknown) => void)[]> = {};
+  addEventListener(t: string, cb: (e: unknown) => void) {
+    (this.listeners[t] ||= []).push(cb);
+  }
   setAttribute() {}
 }
 
@@ -274,6 +278,28 @@ describe("rail, open and full", () => {
     expect(written[KEY]).toBe("rail");
     api.setWatsonPanelState("bogus");
     expect(written[KEY]).toBe("rail");
+  });
+
+  // #3137: the panel is outside <main>, so it handles its own citation clicks.
+  it("a citation click in the panel leaves the full view and jumps to the timeline row", () => {
+    const { api, panel, body } = setup();
+    const jumped: string[] = [];
+    (api as unknown as { jumpToEvent: (id: string) => void }).jumpToEvent = (id) => jumped.push(id);
+    api.initWatson();
+    api.setWatsonPanelState("full");
+    let prevented = false;
+    const link = { getAttribute: () => "e002" };
+    const click = {
+      target: { closest: (sel: string) => (sel.includes(".ev-jump") ? link : null) },
+      preventDefault: () => (prevented = true),
+    };
+    (panel.listeners.click || []).forEach((cb) => cb(click));
+    expect(prevented).toBe(true);
+    expect(jumped).toEqual(["e002"]);
+    expect(states(panel, body)).toMatchObject({ full: false, bodyOpen: true });
+    api.setWatsonPanelState("open");
+    (panel.listeners.click || []).forEach((cb) => cb(click));
+    expect(states(panel, body)).toMatchObject({ full: false, bodyOpen: true });
   });
 
   it("restores the stored state, and falls back to the rail for an unknown value", () => {
