@@ -8,6 +8,7 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { AssetOverridesStore } from "../../src/analysis/assetOverrides.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
+import type { Finding } from "../../src/analysis/stateTypes.js";
 import type { CaseFleetInventory } from "../../src/analysis/velociraptorClientStore.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
 
@@ -59,6 +60,7 @@ async function setup(
   clients: { clientId: string; hostname: string; fqdn: string }[],
   asset = "host-a",
   categories: Partial<Record<"HOST" | "DOMAIN", boolean>> = {},
+  priorFindings: Finding[] = [],
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-fleetmask-"));
   const cases = new CaseStore(root);
@@ -77,6 +79,7 @@ async function setup(
       asset,
     },
   ];
+  s.findings = priorFindings;
   await stateStore.save(s);
   const anonStore = new AnonControlStore(cases);
   const control = await anonStore.load("c1");
@@ -154,5 +157,36 @@ describe("fleet-resolved host names are masked whole (#3140)", () => {
     );
     await pipeline.synthesize("c1", { force: true });
     expect(provider.prompts.join("\n").toLowerCase()).not.toContain("corp.example.com");
+  });
+
+  it("never sends a piece of the domain when a long finding is cut across the name (#3151)", async () => {
+    // The echo keeps 257 head characters; the FQDN spans 243..266, so a raw cut kept
+    // "host-a.corp.ex": the short name was masked and "corp.ex" went in clear.
+    const said =
+      "seen ".repeat(48) + "on " + FQDN + " then " + "moved laterally across the estate ".repeat(3);
+    const prior: Finding = {
+      id: "f0",
+      severity: "High",
+      title: "lateral movement",
+      description: said,
+      relatedIocs: [],
+      mitreTechniques: [],
+      status: "open",
+      relatedEventIds: ["e1"],
+      sourceScreenshots: [],
+      firstSeen: "2026-01-01T00:00:00Z",
+      lastUpdated: "2026-01-01T00:00:00Z",
+    };
+    const { pipeline, provider } = await setup(
+      [{ clientId: "C.1111", hostname: "host-a", fqdn: FQDN }],
+      "host-a",
+      {},
+      [prior],
+    );
+    await pipeline.synthesize("c1", { force: true });
+    const prompt = provider.prompts.join("\n").toLowerCase();
+    expect(prompt).toContain("said: seen seen");
+    expect(prompt).not.toContain("host-a");
+    expect(prompt).not.toContain("corp.ex");
   });
 });

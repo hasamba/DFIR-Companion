@@ -22,15 +22,40 @@ export const PROMPT_DESCRIPTION_WIDE_MAX = 300;
 /** Long enough for a 17-char digest tail (`#` + 16 hex) plus the ~20 characters before it. */
 export const PROMPT_DESCRIPTION_TAIL = 40;
 const ELLIPSIS = " … ";
-// The head never shrinks below this, even when long notes squeeze the base budget.
+// The head budget never shrinks below this, even when long notes squeeze the base budget (a name
+// dropped whole at the cut can still leave less, #3151).
 const HEAD_MIN = 40;
+
+// #3151: masking runs later, on the whole assembled prompt, and matches a host, domain or account
+// name literally. A cut through `host-a.corp.example.com` kept `corp.ex`, which no detector knows,
+// so it went to the provider in clear. The cut never lands inside a run of name characters (the set
+// aliasPromptEntities' DOTTED_NAME_RE uses): such a name is dropped whole. A run longer than the
+// longest DNS name cannot be a host name (a base64 blob), so it keeps the plain cut.
+const NAME_CHAR = /[A-Za-z0-9._-]/;
+const MAX_NAME_RUN = 253;
+
+const isNameChar = (text: string, i: number): boolean =>
+  i >= 0 && i < text.length && NAME_CHAR.test(text.charAt(i));
+
+/** The [start, end) of the name run that `at` cuts through, or null when the cut is on a boundary. */
+function runAcross(text: string, at: number): [number, number] | null {
+  if (!isNameChar(text, at - 1) || !isNameChar(text, at)) return null;
+  let start = at - 1;
+  while (start > 0 && isNameChar(text, start - 1) && at - start <= MAX_NAME_RUN) start--;
+  let end = at;
+  while (isNameChar(text, end) && end - start <= MAX_NAME_RUN) end++;
+  return end - start > MAX_NAME_RUN ? null : [start, end];
+}
 
 /** `head … tail` inside `max` characters; the text itself when it already fits. */
 export function headAndTail(text: string, max: number): string {
   if (text.length <= max) return text;
   const tail = Math.min(PROMPT_DESCRIPTION_TAIL, Math.max(0, max - HEAD_MIN - ELLIPSIS.length));
   const head = Math.max(HEAD_MIN, max - tail - ELLIPSIS.length);
-  return `${text.slice(0, head).trimEnd()}${ELLIPSIS}${text.slice(text.length - tail).trimStart()}`;
+  const headEnd = runAcross(text, head)?.[0] ?? head;
+  const tailStart = runAcross(text, text.length - tail)?.[1] ?? text.length - tail;
+  // A dropped name can empty the head or the tail; no space is left dangling at either end.
+  return `${text.slice(0, headEnd).trimEnd()}${ELLIPSIS}${text.slice(tailStart).trimStart()}`.trim();
 }
 
 /**

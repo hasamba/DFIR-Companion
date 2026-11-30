@@ -218,6 +218,8 @@ By default, the Companion **tokenizes identifying information** before sending a
 
 This anonymization is applied transparently. The timeline and findings shown to you use the real values (the mapping is maintained per-case).
 
+**A shortened line never keeps part of a name.** A long event description, command line or earlier finding is shortened to its start and its end, joined by ` … `, before it goes to the AI. When the cut falls inside a host name, domain, account or file name, that whole name is left out of the shortened line, so the AI never gets a piece of a host or domain name (such as `corp.ex` from `host-a.corp.example.com`) that masking cannot recognize. The cut stops at `@`, `\` and spaces, so in `user@corp.example.com` only the part the cut passes through is left out. A run of more than 253 letters, digits, dots, dashes and underscores cannot be a host name (for example an encoded blob) and is cut as before.
+
 ### Custom entities: exact values, patterns and IP ranges
 
 The **Custom entities** list in the Anonymization panel hides anything the detectors miss. Each entry is one of three kinds:
