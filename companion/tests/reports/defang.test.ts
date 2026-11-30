@@ -10,12 +10,49 @@ describe("defangIndicators", () => {
     expect(defangIndicators("https://a.b.co.uk/x")).toBe("hxxps://a[.]b[.]co[.]uk/x");
   });
 
-  it("leaves the path, query and fragment of a URL untouched", () => {
-    // Mirrors iocValue.authorityEnd: only the part a click acts on is neutralised. Rewriting the
-    // path would change a string that correlation and retrieval depend on matching exactly.
+  it("leaves the non-indicator text of a URL's path, query and fragment untouched", () => {
+    // Only the authority and indicator-shaped tokens are neutralised. Rewriting other path text
+    // would change a string that correlation and retrieval depend on matching exactly.
     expect(defangIndicators("http://host.example/a.b/c?q=x.y#z.w")).toBe(
       "hxxp://host[.]example/a.b/c?q=x.y#z.w",
     );
+  });
+
+  // #3118 — a VirusTotal lookup screenshot records the IOC in the URL path. Left live there, the
+  // report's own evidence-safety check flagged it as an exporter defect.
+  it("defangs an IPv4 address in a URL path", () => {
+    expect(defangIndicators("| https://www.virustotal.com/gui/ip-address/203.0.113.47 |")).toBe(
+      "| hxxps://www[.]virustotal[.]com/gui/ip-address/203[.]0[.]113[.]47 |",
+    );
+  });
+
+  it("defangs a case-known domain in a URL path, and leaves unknown dotted names alone", () => {
+    expect(defangIndicators("https://www.virustotal.com/gui/domain/evil.example", ["evil.example"])).toBe(
+      "hxxps://www[.]virustotal[.]com/gui/domain/evil[.]example",
+    );
+    expect(defangIndicators("https://www.virustotal.com/gui/domain/other.example", ["evil.example"])).toBe(
+      "hxxps://www[.]virustotal[.]com/gui/domain/other.example",
+    );
+  });
+
+  it("defangs IPv4 and case-known domains in a URL query and fragment", () => {
+    expect(
+      defangIndicators("http://h.example/s?ip=10.0.0.1&d=evil.example#evil.example", ["evil.example"]),
+    ).toBe("hxxp://h[.]example/s?ip=10[.]0[.]0[.]1&d=evil[.]example#evil[.]example");
+  });
+
+  it("does not partly rewrite a longer dotted run or a name that only contains the IOC", () => {
+    const url = "http://h.example/v1.2.3.4.5/1.2.3.4.5/sub.evil.example/evil.example.php";
+    expect(defangIndicators(url, ["evil.example"])).toBe(
+      "hxxp://h[.]example/v1.2.3.4.5/1.2.3.4.5/sub.evil.example/evil.example.php",
+    );
+  });
+
+  it("is idempotent on a URL whose path was defanged", () => {
+    const once = defangIndicators("https://www.virustotal.com/gui/ip-address/203.0.113.47?d=evil.example", [
+      "evil.example",
+    ]);
+    expect(defangIndicators(once, ["evil.example"])).toBe(once);
   });
 
   it("defangs a bare IPv4 address", () => {

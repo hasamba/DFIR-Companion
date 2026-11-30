@@ -23,7 +23,10 @@ carries one inside — a signed record of every artifact's chain of custody. See
 
 Every human-readable export — the HTML, Markdown and Word reports, the interactive HTML report and
 the presentation deck — renders indicators inert (`hxxp://evil[.]example`, `203[.]0[.]113[.]9`) so a
-reader cannot click through to attacker infrastructure. Machine exports (CSV, STIX, JSON, the IOC
+reader cannot click through to attacker infrastructure. Inside a link, an IP address or a case
+domain in the path or query is defanged too — for example the looked-up IP in a VirusTotal
+screenshot's address (`hxxps://www[.]virustotal[.]com/gui/ip-address/203[.]0[.]113[.]9`). The rest
+of the path, such as file names, is left as it was. Machine exports (CSV, STIX, JSON, the IOC
 block-list, case archives) keep the live values because the tools that read them match on them.
 
 The Word report only makes a link clickable when it points to a full `http://`, `https://` or
