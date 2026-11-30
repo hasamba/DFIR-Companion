@@ -55,6 +55,30 @@ function link(index: HostAliasIndex, alias: string, canonical: string): void {
   index.aliasesOf.set(canonical, set);
 }
 
+// The canonical name each fleet row stands for: its FQDN, or its short name when it has none.
+function fleetCanonical(client: FleetClient): { hostname: string; canonical: string } {
+  const fqdn = canonicalHostName(client.fqdn ?? "");
+  const hostname = canonicalHostName(client.hostname ?? "");
+  return { hostname, canonical: fqdn || hostname };
+}
+
+// Short names the fleet gives to more than one machine (#3141). Two clients called "web" in two
+// domains say nothing about which machine a bare "web" in the evidence is, so such a name links to
+// neither: it stays itself and findNearDuplicates reports it against both FQDNs. The same rule as
+// huntHostKey.ts's "a name two clients share is dropped". One machine enrolled under two client ids
+// keeps one canonical name, so its short name still links.
+function ambiguousHostnames(clients: readonly FleetClient[]): Set<string> {
+  const targets = new Map<string, Set<string>>();
+  for (const client of clients) {
+    const { hostname, canonical } = fleetCanonical(client);
+    if (!hostname || !canonical) continue;
+    const set = targets.get(hostname) ?? new Set<string>();
+    set.add(canonical);
+    targets.set(hostname, set);
+  }
+  return new Set([...targets].filter(([, set]) => set.size > 1).map(([hostname]) => hostname));
+}
+
 // The fleet snapshot supplies hostname↔fqdn↔clientId; analyst merges override it (they are an
 // explicit human decision about identity, so they win).
 export function buildHostAliasIndex(
@@ -62,14 +86,13 @@ export function buildHostAliasIndex(
   merges: Record<string, string>,
 ): HostAliasIndex {
   const index: HostAliasIndex = { canonicalOf: new Map(), aliasesOf: new Map() };
+  const ambiguous = ambiguousHostnames(clients);
 
   for (const client of clients) {
-    const fqdn = canonicalHostName(client.fqdn ?? "");
-    const hostname = canonicalHostName(client.hostname ?? "");
-    const canonical = fqdn || hostname;
+    const { hostname, canonical } = fleetCanonical(client);
     if (!canonical) continue;
     link(index, canonical, canonical);
-    if (hostname) link(index, hostname, canonical);
+    if (hostname && !ambiguous.has(hostname)) link(index, hostname, canonical);
     if (client.clientId) link(index, canonicalHostName(client.clientId), canonical);
   }
 

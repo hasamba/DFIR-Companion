@@ -1515,7 +1515,11 @@ inside the window. It reports these facts:
 
 - The host spellings it read, for example `WS-042` and `ws-042.corp.local`. It reads only
   spellings that the case holds. It reads a short name only when no other host shares it, or when
-  a fleet record links the names.
+  a fleet record links the names. A short name that two fleet clients give to two different
+  machines (for example `web` for `web.a.example.com` and `web.b.example.com`) links to neither:
+  its evidence stays under the short name as a host of its own. When the case also holds evidence
+  under a full name, Duplicate Hosts lists the short name against each full name until you merge
+  or dismiss the pair.
 - Each row that named the artifact. For each row, the check shows the match type:
     - `exact`.
     - `weak`. This applies to a path that matches on the file name only, to an account with no
