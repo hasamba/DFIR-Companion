@@ -290,7 +290,9 @@ starts the job.
   not shipped yet (#2313 AWS, #2314 GCP, #2315 Microsoft) is listed as not available, and the panel
   says so instead of offering its sources. Accounts are added in Settings → Cloud accounts.
 - **Progress** — each collection shows its pages and records per source while it runs, and the
-  number of pages imported. The same job is in the Background jobs menu.
+  number of pages imported. The same job is in the Background jobs menu. Straight after you start or
+  resume a collection, its job can wait for a free slot before it records anything. The panel keeps
+  checking for up to two minutes, so the row appears without a reload.
 - **Result** — *complete*, *partial* or *failed*. A partial collection lists every missing window
   with its reason, and every quarantined file with its SHA-256.
 - **Resume** — shown for an interrupted, failed or partial collection. It opens the account's

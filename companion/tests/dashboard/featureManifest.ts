@@ -1312,7 +1312,7 @@ export const FEATURES: Feature[] = [
     // No `initializer`: initCaseConnect() runs initCloudCollect(), not the inline script.
     file: "dashboard-cloud-collect.js",
     publish: ["initCloudCollect", "loadCloudCollect"],
-    private: ["pollTimer", "pollCase", "renderGen", "rowsBox", "renderedCase"],
+    private: ["pollTimer", "pollCase", "pending", "renderGen", "rowsBox", "renderedCase"],
   },
   {
     // The AI Agent Forensics panel, its sweep overlay and its toolbar button (#2690).

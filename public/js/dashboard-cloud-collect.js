@@ -33,6 +33,8 @@
   "use strict";
 
   const POLL_MS = 3000;
+  // #3104: how many polls to wait for a just-started or just-resumed collection to show up (2 min).
+  const START_WAIT_POLLS = 40;
   const RESUMABLE = new Set(["interrupted", "failed", "partial"]);
   const STATUS_TEXT = {
     running: "running",
@@ -44,6 +46,8 @@
 
   let pollTimer = null;
   let pollCase = "";
+  // The collection the analyst just started or resumed, until the server reports it (#3104).
+  let pending = null;
   // Each full render bumps renderGen; a poll answer from an older render is dropped. rowsBox is the
   // current render's collection list, the only thing a poll replaces.
   let renderGen = 0;
@@ -330,7 +334,10 @@
         confirm.disabled = false;
         if (caseId !== caseNow()) return; // the analyst moved to another case meanwhile
         setMsg(res.ok ? "Collection started — progress below and in Background jobs." : res.body.error || `Start failed (HTTP ${res.status})`, !res.ok);
-        if (res.ok) loadCloudCollect(caseId);
+        if (res.ok) {
+          expectStart(caseId, res.body.collectionId, null);
+          loadCloudCollect(caseId);
+        }
       });
     });
     return form;
@@ -422,6 +429,7 @@
         const res = await post(`${base(caseId)}/${encodeURIComponent(cp.collectionId)}/resume`);
         if (caseId !== caseNow()) return; // the analyst moved to another case meanwhile
         setMsg(res.ok ? "Resuming — the account's credential was opened again." : res.body.error || `Resume failed (HTTP ${res.status})`, !res.ok);
+        if (res.ok) expectStart(caseId, cp.collectionId, cp.updatedAt || "");
         loadCloudCollect(caseId);
       });
       row.appendChild(resume);
@@ -430,6 +438,28 @@
   }
 
   const isRunning = (collections) => collections.some((c) => c.checkpoint.status === "running");
+
+  // #3104: Start and Resume answer 202 before the background job writes the checkpoint, so the
+  // first list can miss the new run. `baseline` is null for a Start (listed = reported) and the
+  // row's updatedAt at click time for a Resume (reported once it runs or its checkpoint changes).
+  function expectStart(caseId, collectionId, baseline) {
+    pending = collectionId ? { caseId, collectionId, baseline, polls: START_WAIT_POLLS } : null;
+  }
+
+  // True while the run the analyst just started or resumed in this case is not yet reported and
+  // the bounded wait has polls left. Clears the wait once it is reported or runs out.
+  function awaitingStart(caseId, collections) {
+    if (!pending || pending.caseId !== caseId) return false;
+    const found = collections.find((c) => c.checkpoint.collectionId === pending.collectionId);
+    const cp = found && found.checkpoint;
+    const reported = cp && (pending.baseline === null || cp.status === "running" || (cp.updatedAt || "") !== pending.baseline);
+    if (reported || pending.polls <= 0) {
+      pending = null;
+      return false;
+    }
+    pending = { ...pending, polls: pending.polls - 1 };
+    return true;
+  }
 
   function hideForDemo(list) {
     if (!(list.status === 403 && list.body.demo)) return false;
@@ -472,7 +502,7 @@
     }
     const collections = list.body.collections || [];
     fillRows(rowsBox, caseId, collections);
-    if (isRunning(collections)) schedulePoll(caseId);
+    if (awaitingStart(caseId, collections) || isRunning(collections)) schedulePoll(caseId);
   }
 
   // The full render: on open, on a case switch, and after the analyst's own Start or Resume.
@@ -520,7 +550,7 @@
     fillRows(rows, id, collections);
     box.appendChild(rows);
     rowsBox = rows;
-    if (isRunning(collections)) schedulePoll(id);
+    if (awaitingStart(id, collections) || isRunning(collections)) schedulePoll(id);
   }
 
   function initCloudCollect() {

@@ -272,6 +272,149 @@ describe("the Cloud Collection progress poll (#2379)", () => {
   });
 });
 
+// #3104: the start (and resume) route answers 202 before the background job writes the checkpoint,
+// so the first list after Start can miss the new collection. The panel keeps polling, for a bounded
+// number of ticks, until the server reports the collection it just started or resumed.
+describe("polling right after Start or Resume (#3104)", () => {
+  const withUpdated = (c: ReturnType<typeof collection>, updatedAt: string) => ({
+    ...c,
+    checkpoint: { ...c.checkpoint, updatedAt },
+  });
+
+  async function startCollection(h: ReturnType<typeof load>) {
+    await h.api.loadCloudCollect("c1");
+    await flush();
+    h.q(".cc-form").fire("submit");
+    await flush();
+    h.q(".cc-precheck")
+      .querySelectorAll("button")
+      .find((b) => b.textContent === "Confirm and start")!
+      .click();
+    await flush();
+  }
+
+  it("polls after a Start whose first list is empty, until the new collection shows and runs", async () => {
+    const list = changing(listOf());
+    const h = load({ "GET /cases/c1/cloud-collect": list.route });
+    await startCollection(h);
+    expect(h.q(".cc-list").textContent).toContain("No collections yet.");
+    expect(h.timers.count()).toBe(1);
+    await h.timers.tick(); // still not on disk
+    expect(h.timers.count()).toBe(1);
+    list.set(listOf(collection("cc-x", "running", 2)));
+    await h.timers.tick();
+    expect(h.q(".cc-row").textContent).toContain("2 page(s) saved");
+    expect(h.timers.count()).toBe(1); // running → keeps polling
+    list.set(listOf(collection("cc-x", "complete", 5)));
+    await h.timers.tick();
+    expect(h.timers.count()).toBe(0);
+  });
+
+  it("polls past older finished collections until the new one is listed", async () => {
+    const list = changing(listOf(collection("cc-old", "complete", 3)));
+    const h = load({ "GET /cases/c1/cloud-collect": list.route });
+    await startCollection(h);
+    expect(h.timers.count()).toBe(1);
+    await h.timers.tick();
+    expect(h.timers.count()).toBe(1);
+    list.set(listOf(collection("cc-old", "complete", 3), collection("cc-x", "running", 1)));
+    await h.timers.tick();
+    expect(h.qa(".cc-row").length).toBe(2);
+    expect(h.timers.count()).toBe(1);
+  });
+
+  it("stops polling when the started collection is already complete on the first list", async () => {
+    const list = changing(listOf());
+    const h2 = load({ "GET /cases/c1/cloud-collect": list.route });
+    await h2.api.loadCloudCollect("c1");
+    await flush();
+    h2.q(".cc-form").fire("submit");
+    await flush();
+    list.set(listOf(collection("cc-x", "complete", 4)));
+    h2.q(".cc-precheck")
+      .querySelectorAll("button")
+      .find((b) => b.textContent === "Confirm and start")!
+      .click();
+    await flush();
+    expect(h2.q(".cc-row").textContent).toContain("4 page(s) saved");
+    expect(h2.timers.count()).toBe(0);
+  });
+
+  it("polls after a Resume while the list still shows the collection as interrupted", async () => {
+    const list = changing(listOf(withUpdated(collection("cc-r", "interrupted", 1), "t1")));
+    const h = load({
+      "GET /cases/c1/cloud-collect": list.route,
+      "POST /cases/c1/cloud-collect/cc-r/resume": {
+        status: 202,
+        body: { collectionId: "cc-r", jobId: "j2" },
+      },
+    });
+    await h.api.loadCloudCollect("c1");
+    await flush();
+    expect(h.timers.count()).toBe(0);
+    h.q(".cc-row")
+      .querySelectorAll("button")
+      .find((b) => b.textContent === "Resume")!
+      .click();
+    await flush();
+    expect(h.timers.count()).toBe(1);
+    await h.timers.tick(); // still interrupted, same updatedAt
+    expect(h.timers.count()).toBe(1);
+    list.set(listOf(withUpdated(collection("cc-r", "running", 2), "t2")));
+    await h.timers.tick();
+    expect(h.q(".cc-row").textContent).toContain("running");
+    expect(h.timers.count()).toBe(1);
+  });
+
+  it("settles a Resume that failed at once (now failed, updatedAt moved) and stops polling", async () => {
+    const list = changing(listOf(withUpdated(collection("cc-r", "interrupted", 1), "t1")));
+    const h = load({
+      "GET /cases/c1/cloud-collect": list.route,
+      "POST /cases/c1/cloud-collect/cc-r/resume": {
+        status: 202,
+        body: { collectionId: "cc-r", jobId: "j2" },
+      },
+    });
+    await h.api.loadCloudCollect("c1");
+    await flush();
+    h.q(".cc-row")
+      .querySelectorAll("button")
+      .find((b) => b.textContent === "Resume")!
+      .click();
+    await flush();
+    list.set(listOf(withUpdated(collection("cc-r", "failed", 1), "t2")));
+    await h.timers.tick();
+    expect(h.timers.count()).toBe(0);
+  });
+
+  it("stops waiting at the deadline when the server never reports the start", async () => {
+    const h = load({ "GET /cases/c1/cloud-collect": listOf() });
+    await startCollection(h);
+    let ticks = 0;
+    while (h.timers.count() > 0 && ticks < 200) {
+      await h.timers.tick();
+      ticks++;
+    }
+    expect(h.timers.count()).toBe(0);
+    expect(ticks).toBeGreaterThan(10);
+    expect(ticks).toBeLessThan(200);
+  });
+
+  it("a pending start of the old case never polls the new case", async () => {
+    const h = load({
+      "GET /cases/c1/cloud-collect": listOf(),
+      "GET /cases/c2/cloud-collect": listOf(collection("cc-9", "complete", 4)),
+    });
+    await startCollection(h);
+    expect(h.timers.count()).toBe(1);
+    h.switchCase("c2");
+    await h.api.loadCloudCollect("c2");
+    await flush();
+    expect(h.timers.count()).toBe(0);
+    expect(h.count("GET", "/cases/c1/cloud-collect")).toBe(2);
+  });
+});
+
 describe("the region checkbox layout (#2379)", () => {
   const css = readFileSync(new URL("../../../public/css/dashboard-panels.css", import.meta.url), "utf8");
   const rule = (sel: string) => {

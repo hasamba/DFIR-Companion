@@ -66,6 +66,9 @@ function load(routes: Record<string, Route | RouteFn>) {
   const api = loadDashboardModule<CollectApi>("dashboard-cloud-collect.js", [], {
     document: doc,
     fetch: net.fetch,
+    // A Start arms the progress poll (#3104); these tests never run it.
+    setTimeout: () => 0,
+    clearTimeout: () => {},
   });
   const box = () => doc.getElementById("cloudCollect") as FakeEl;
   const q = (sel: string) => box().querySelector(sel) as FakeEl;
