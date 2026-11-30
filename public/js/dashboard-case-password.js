@@ -62,7 +62,11 @@
       }
       closeCasePassword();
       loadCaseList();
-      alert("Case password set.");
+      // Setting a password does not unlock the browser that set it (cases.md), and the server has
+      // just dropped this case's live connection — so ask for it now rather than leave the next
+      // panel fetch to find the lock (#3129).
+      if (typeof promptCaseUnlock === "function") promptCaseUnlock(caseId);
+      alert("Case password set. Enter it to keep working on this case.");
     } catch (e) {
       msg.textContent = "error: " + e.message;
     }

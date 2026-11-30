@@ -138,8 +138,8 @@
         }
         options.credentials = sameOrigin ? 'same-origin' : options.credentials;
         var response = await nativeFetch(input, options);
-        if (sameOrigin && response.status === 401 && !url.pathname.startsWith('/auth/')) {
-          location.assign('/login?returnTo=' + encodeURIComponent(location.pathname + location.search));
+        if (sameOrigin && response.status === 401 && !url.pathname.startsWith('/auth/') && window.dfirOn401) {
+          await window.dfirOn401(response, url, authReady); // js/dashboard-case-unlock.js (#3129)
         }
         return response;
       };

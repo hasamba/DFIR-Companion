@@ -208,6 +208,14 @@
     async function getJson(url) {
       const res = await fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store" });
       if (res.status === 401) {
+        // A case password answers 401 as {error:"locked"} (#3129): not a sign-in, and without
+        // team auth there is no /login page to send it to.
+        let body = {};
+        try { body = (await res.json()) || {}; } catch {}
+        if (body.error === "locked") {
+          const err = new Error("This case is password-protected — unlock it in the dashboard first.");
+          err.status = 401; throw err;
+        }
         redirectToLogin();
         const err = new Error("Signing in again…"); err.status = 401; throw err;
       }

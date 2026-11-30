@@ -290,9 +290,16 @@
     fetch(url).then(function (r) {
       // Expired team session → sign in and come back (#2260). "Is the server running?" is kept for a
       // server error or no answer at all; any other status is reported as itself.
+      // A case password answers 401 too, as {error:"locked"} (#3129) — that is not a sign-in, and
+      // without team auth there is no /login page to send it to.
       if (r.status === 401) {
-        location.assign("/login?returnTo=" + encodeURIComponent(location.pathname + location.search + location.hash));
-        throw new Error("Signing in again…");
+        return r.json().catch(function () { return {}; }).then(function (b) {
+          if (b && b.error === "locked") {
+            throw new Error("This case is password-protected — unlock it in the dashboard first.");
+          }
+          location.assign("/login?returnTo=" + encodeURIComponent(location.pathname + location.search + location.hash));
+          throw new Error("Signing in again…");
+        });
       }
       if (r.status >= 500) throw new Error("HTTP " + r.status + " — is the companion server running?");
       if (!r.ok) throw new Error("HTTP " + r.status);

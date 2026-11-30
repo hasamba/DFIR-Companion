@@ -156,7 +156,7 @@ Customise the report's cover page, accent color, and section order in **Settings
 ## Step 10 — Hand off
 
 - **Present mode** (`▶ Present` toolbar button) — a slide deck for executive briefings. Navigate with arrow keys or use fullscreen.
-- **Export encrypted case archive** — a password-protected .dfircase file containing the ENTIRE case (evidence and screenshots included) you can share with another analyst.
+- **Export encrypted case archive** (**☰ Case lifecycle → Archive (encrypted)…**) — a password-protected .dfircase file containing the ENTIRE case (evidence and screenshots included) you can share with another analyst.
 - **Push to DFIR-IRIS / Timesketch / Notion / ClickUp** — export to integrated platforms.
 
 ---
