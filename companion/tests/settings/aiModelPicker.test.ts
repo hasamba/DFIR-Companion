@@ -111,13 +111,14 @@ describe("Settings AI model pickers", () => {
     };
     const api = loadDashboardModule<{ initEnvSettings(): void; fetchEnvSettings(): Promise<void> }>(
       "dashboard-env-settings.js",
-      [],
+      ["dashboard-ai-picker-resolve.js"],
       {
         document: {
           getElementById: element,
           createElement: () => element(`created-${elements.size}`),
         },
         fetch: fetchStub,
+        URL,
       },
     );
     api.initEnvSettings();

@@ -266,6 +266,8 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-custom-importers.js": "application/javascript; charset=utf-8",
   // Dashboard view presets (#142) — the saved panel layouts, and applying one to the page.
   "/js/dashboard-view-presets.js": "application/javascript; charset=utf-8",
+  // Settings → AI model pickers: which typed key and base URL a model-list request sends (#3132).
+  "/js/dashboard-ai-picker-resolve.js": "application/javascript; charset=utf-8",
   // The .env settings form — read, test Presidio, and save only the groups that changed.
   "/js/dashboard-env-settings.js": "application/javascript; charset=utf-8",
   // Settings → the Clear control beside a set secret (#2465).

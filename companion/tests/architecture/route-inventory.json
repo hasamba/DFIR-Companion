@@ -844,6 +844,7 @@
     "ROUTE GET /js/dashboard-ai-status.js",
     "ROUTE GET /js/dashboard-custom-importers.js",
     "ROUTE GET /js/dashboard-view-presets.js",
+    "ROUTE GET /js/dashboard-ai-picker-resolve.js",
     "ROUTE GET /js/dashboard-env-settings.js",
     "ROUTE GET /js/dashboard-env-secret-clear.js",
     "ROUTE GET /js/dashboard-env-empty-lines.js",

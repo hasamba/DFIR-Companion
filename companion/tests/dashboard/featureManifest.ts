@@ -1115,6 +1115,13 @@ export const FEATURES: Feature[] = [
     private: ["RT_FRIENDLY"],
   },
   {
+    // Settings → AI model pickers: the server's key / base-URL chain, copied for the model-list
+    // request (#3132). Pure functions over the form's values; holds no state of its own.
+    file: "dashboard-ai-picker-resolve.js",
+    publish: ["aiPickerOperatorHost", "aiPickerProvider", "aiPickerSetting", "aiPickerBaseUrlOwners"],
+    private: ["NEVER_BORROWS_BASE_URL", "VISION_FIELDS"],
+  },
+  {
     // The .env settings form. loadedEnvValues is why the IIFE matters: it is the snapshot that
     // decides which integration groups get rebuilt on save (#178).
     // wireAiModelPicker is published so the setup wizard's AI step drives the SAME model combo
