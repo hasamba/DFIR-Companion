@@ -65,10 +65,13 @@ export interface WatsonCaseEvents {
 const STARS_LISTED = 5;
 const NOTEBOOK_EDITED = "Analyst edited the notebook";
 
-function starredIds(tags: readonly Tag[]): Set<string> {
-  return new Set(
-    tags.filter((t) => t.targetType === "event" && t.label === STARRED_LABEL).map((t) => t.targetId),
-  );
+function starredTags(tags: readonly Tag[]): Tag[] {
+  return tags.filter((t) => t.targetType === "event" && t.label === STARRED_LABEL);
+}
+
+/** Starred since `since` (ms): an unreadable `createdAt` is treated as old, so it never wakes Watson. */
+function starredSince(stars: readonly Tag[], since: number): string[] {
+  return [...new Set(stars.filter((t) => Date.parse(t.createdAt) >= since).map((t) => t.targetId))];
 }
 
 function starText(ids: readonly string[]): string {
@@ -82,14 +85,18 @@ function starText(ids: readonly string[]): string {
  * built without one) an event is only noted, as in phase 1.
  *
  * Stars: onTags carries only the case id, so the set of starred event ids is compared with the last
- * set seen for the case (kept in memory). The first sight of a case records its stars without waking
- * Watson. The content tagger never adds the reserved star, so its tag writes never wake Watson.
+ * set seen for the case (kept in memory). On the first sight of a case (after every server start) only
+ * stars added since this server started wake Watson; older ones are recorded silently. The star click
+ * itself is often that first sight, so a plain baseline would swallow it (#3138). The content tagger
+ * never adds the reserved star, so its tag writes never wake Watson.
  */
 export function createWatsonCaseEvents(
   chatStore: WatsonEventChatStore,
   tagsStore?: { load(caseId: string): Promise<Tag[]> },
   aiControl?: { load(caseId: string): Promise<{ includeNotebook?: boolean }> },
+  opts: { now?: () => number } = {},
 ): WatsonCaseEvents {
+  const startedAt = (opts.now ?? Date.now)();
   let sink: WatsonCaseEventSink | undefined;
   const seenStars = new Map<string, Set<string>>();
   const tagChains = new Map<string, Promise<void>>();
@@ -100,10 +107,11 @@ export function createWatsonCaseEvents(
   };
 
   async function diffStars(caseId: string): Promise<void> {
-    const now = starredIds(tagsStore ? await tagsStore.load(caseId) : []);
+    const stars = starredTags(tagsStore ? await tagsStore.load(caseId) : []);
+    const now = new Set(stars.map((t) => t.targetId));
     const before = seenStars.get(caseId);
     seenStars.set(caseId, now);
-    const fresh = before ? [...now].filter((id) => !before.has(id)) : [];
+    const fresh = before ? [...now].filter((id) => !before.has(id)) : starredSince(stars, startedAt);
     if (fresh.length) note(caseId, { kind: "star", text: starText(fresh) });
     else noteWatsonCaseEvent(chatStore, caseId, { kind: "other", text: "Event tags or stars changed" });
   }
