@@ -130,6 +130,7 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
   const apiVersion = params.azureApiVersion ?? process.env.DFIR_AI_AZURE_API_VERSION;
   // #3111: only the selected provider is built. Building every provider with the selected role's base
   // URL let one provider's constructor reject a URL meant for another, and stop the server starting.
+  // #3159: no constructor rejects a base URL now; each provider refuses a bad one when a call is made.
   const factories: Record<string, () => AnalyzeProvider> = {
     openai: () => new OpenAIProvider(openAiOpts),
     openrouter: () => new OpenRouterProvider(openAiOpts),

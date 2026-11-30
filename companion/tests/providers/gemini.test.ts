@@ -1,20 +1,39 @@
 import { describe, it, expect } from "vitest";
 import { GeminiProvider } from "../../src/providers/gemini.js";
 import { ProviderError, type AnalyzeResult } from "../../src/providers/provider.js";
-import { jsonResponse } from "../helpers/fetchMock.js";
+import { fetchMock, jsonResponse } from "../helpers/fetchMock.js";
 
 describe("GeminiProvider — base URL validation (#246)", () => {
   // validateBaseUrl() has its own unit tests (urlValidation.test.ts); these confirm it's actually
-  // WIRED into the real constructor, not just written and left uncalled.
-  it("throws constructing with an http:// base URL to a non-loopback host", () => {
-    expect(
-      () =>
-        new GeminiProvider({
-          apiKey: "k",
-          model: "gemini-1.5-pro",
-          baseUrl: "http://attacker.example.com/v1",
-        }),
-    ).toThrow(ProviderError);
+  // WIRED into the real request path, not just written and left uncalled.
+  // #3159: a bad base URL is refused when a call is made, never at construction, so a typo saved in
+  // Settings cannot stop the server starting. Nothing is ever sent to the bad URL.
+  it("builds with an http:// base URL to a public host, then refuses the call without sending", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse({}));
+    const p = new GeminiProvider({
+      apiKey: "k",
+      model: "gemini-1.5-pro",
+      baseUrl: "http://attacker.example.com/v1",
+      fetchFn,
+    });
+    const call = p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] });
+    await expect(call).rejects.toThrow(ProviderError);
+    await expect(call).rejects.toThrow(/cleartext/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("builds with a base URL missing its scheme, then refuses the call without sending", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse({}));
+    const p = new GeminiProvider({
+      apiKey: "k",
+      model: "gemini-1.5-pro",
+      baseUrl: "example-gateway.test/v1",
+      fetchFn,
+    });
+    await expect(p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toThrow(
+      /not a valid URL/,
+    );
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it("allows http:// to a loopback host", () => {

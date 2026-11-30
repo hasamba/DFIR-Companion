@@ -95,14 +95,16 @@ export class OpenAIProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   protected readonly baseUrl: string;
+  private readonly baseUrlError: string | null;
   constructor(protected readonly opts: OpenAIOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     // #3111: a trailing slash (Azure documents `…/openai/v1/`) must not become `//chat/completions`.
     this.baseUrl = (opts.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
     this.endpoint = safeEndpoint(this.baseUrl);
-    const urlErr = validateBaseUrl(this.baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
+    // cannot stop the server starting (startup builds every AI role's provider).
+    this.baseUrlError = validateBaseUrl(this.baseUrl);
   }
 
   // Human-friendly name for error messages — subclasses share this OpenAI-compatible
@@ -236,6 +238,7 @@ export class OpenAIProvider implements AIProvider {
     signal: AbortSignal | undefined,
     tools: boolean,
   ): Promise<ChatCompletion> {
+    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     const url = this.chatUrl(); // a configuration error surfaces here, before anything is sent
     let res: Response;

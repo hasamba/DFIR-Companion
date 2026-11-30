@@ -74,6 +74,7 @@ export class AnthropicProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
+  private readonly baseUrlError: string | null;
   private readonly foundry: boolean;
 
   constructor(private readonly opts: AnthropicOptions) {
@@ -82,8 +83,9 @@ export class AnthropicProvider implements AIProvider {
     this.baseUrl = foundryMessagesBase((opts.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, ""));
     this.endpoint = safeEndpoint(this.baseUrl);
     this.foundry = isFoundryHost(this.baseUrl);
-    const urlErr = validateBaseUrl(this.baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
+    // cannot stop the server starting (startup builds every AI role's provider).
+    this.baseUrlError = validateBaseUrl(this.baseUrl);
   }
 
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
@@ -196,6 +198,8 @@ export class AnthropicProvider implements AIProvider {
   }
 
   private async post(body: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Response> {
+    // Before the try below, so the message is not rewrapped as a transport error.
+    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     try {
       return await this.fetchFn(`${this.baseUrl}/messages`, {

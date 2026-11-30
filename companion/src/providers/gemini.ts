@@ -41,13 +41,15 @@ export class GeminiProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
+  private readonly baseUrlError: string | null;
   constructor(private readonly opts: GeminiOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.baseUrl = opts.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta";
     this.endpoint = safeEndpoint(this.baseUrl);
-    const urlErr = validateBaseUrl(this.baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
+    // cannot stop the server starting (startup builds every AI role's provider).
+    this.baseUrlError = validateBaseUrl(this.baseUrl);
   }
 
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
@@ -98,6 +100,7 @@ export class GeminiProvider implements AIProvider {
     signal: AbortSignal | undefined,
     tools: boolean,
   ): Promise<GeminiResponse> {
+    if (this.baseUrlError) throw new ProviderError(this.baseUrlError, "transport");
     const url = `${this.baseUrl}/models/${this.opts.model}:generateContent`;
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     let res: Response;

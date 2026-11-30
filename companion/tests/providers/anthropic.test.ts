@@ -9,16 +9,36 @@ const OK = { content: [{ type: "text", text: '{"summary":"done"}' }] };
 describe("AnthropicProvider — base URL validation (#246)", () => {
   // #262 wired validateBaseUrl() into OpenAIProvider and GeminiProvider but NOT AnthropicProvider
   // — a real gap, since this is a Claude-oriented tool where Anthropic is a very plausible default
-  // provider. These confirm the constructor actually enforces it, not just the standalone function.
-  it("throws constructing with an http:// base URL to a non-loopback host", () => {
-    expect(
-      () =>
-        new AnthropicProvider({
-          apiKey: "k",
-          model: "claude-haiku-4-5-20251001",
-          baseUrl: "http://attacker.example.com/v1",
-        }),
-    ).toThrow(ProviderError);
+  // provider. These confirm the request path actually enforces it, not just the standalone function.
+  // #3159: a bad base URL is refused when a call is made, never at construction, so a typo saved in
+  // Settings cannot stop the server starting. Nothing is ever sent to the bad URL, and the message is
+  // the validation message, not a rewrapped "transport error".
+  it("builds with an http:// base URL to a public host, then refuses the call without sending", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(OK));
+    const p = new AnthropicProvider({
+      apiKey: "k",
+      model: "claude-haiku-4-5-20251001",
+      baseUrl: "http://attacker.example.com/v1",
+      fetchFn,
+    });
+    const call = p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] });
+    await expect(call).rejects.toThrow(ProviderError);
+    await expect(call).rejects.toThrow(/^base URL .*cleartext/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("builds with a base URL missing its scheme, then refuses the call without sending", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(OK));
+    const p = new AnthropicProvider({
+      apiKey: "k",
+      model: "claude-haiku-4-5-20251001",
+      baseUrl: "example-gateway.test/v1",
+      fetchFn,
+    });
+    await expect(p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toThrow(
+      /^base URL is not a valid URL$/,
+    );
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it("allows http:// to a loopback host", () => {
