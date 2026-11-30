@@ -82,9 +82,25 @@
   }
   function closeDashViewMenu() {
     const m = document.getElementById("dashViewMenu");
-    if (m) m.style.display = "none";
+    if (m) {
+      m.style.display = "none";
+      m.classList.remove("dv-menu-left");
+    }
     const b = document.getElementById("dashViewBtn");
     if (b) b.setAttribute("aria-expanded", "false");
+  }
+  // The menu is anchored to the button's right edge. When the toolbar wraps and the button lands at
+  // the start of a row, that anchor pushes the menu past the left edge of the window (#3149). Measure
+  // once it is displayed (a display:none element has no box) and open it to the right instead,
+  // unless that would overflow the right edge, in which case the original anchor stays. A class flip
+  // rather than px values, so text-size zoom cannot skew it. closeDashViewMenu() removes the class,
+  // so every open measures afresh.
+  function keepDashViewMenuOnScreen(m) {
+    const margin = 8;
+    if (m.getBoundingClientRect().left >= margin) return;
+    m.classList.add("dv-menu-left");
+    if (m.getBoundingClientRect().right > window.innerWidth - margin)
+      m.classList.remove("dv-menu-left");
   }
   // Opening with the keyboard has to land focus INSIDE the menu: the key handler below is attached
   // to the menu, so while focus sits on the trigger the arrow keys never reach it. Prefers the
@@ -311,6 +327,7 @@
           }
           renderDashViewMenu();
           menu.style.display = "block";
+          keepDashViewMenuOnScreen(menu);
           btn.setAttribute("aria-expanded", "true");
           focusFirstDashViewItem();
         });

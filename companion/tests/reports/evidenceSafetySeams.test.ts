@@ -108,6 +108,20 @@ describe("today's exporters pass the check", () => {
   });
 });
 
+describe("an IOC inside a lookup URL's path (#3118)", () => {
+  it("Markdown + HTML: an IP and a domain IOC in VirusTotal lookup URLs raise no finding", async () => {
+    const state = hostileState();
+    state.forensicTimeline[0].description =
+      "looked up https://www.virustotal.com/gui/ip-address/203.0.113.9 and https://www.virustotal.com/gui/domain/evil.example";
+    await stateStore.save(state);
+    const paths = await writer.writeAll("c1");
+    expect(paths.evidenceSafety).toEqual([]);
+    const md = await readFile(paths.markdown, "utf8");
+    expect(md).toContain("gui/ip-address/203[.]0[.]113[.]9");
+    expect(md).toContain("gui/domain/evil[.]example");
+  });
+});
+
 describe("when the check reports", () => {
   it("the HTML and Markdown report carry the banner, the response carries the lines, the activity log has one entry", async () => {
     check.mockReturnValue(PLANTED);

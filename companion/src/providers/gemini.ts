@@ -4,12 +4,14 @@ import {
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
+  ProviderConfigError,
   ProviderError,
   httpErrorKind,
   httpErrorMessage,
   outputLimitError,
   requestSignal,
   safetyStopError,
+  transportDetail,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { readBoundedJson, readBoundedText, RESPONSE_SIZE_LIMITS } from "./boundedResponse.js";
@@ -41,13 +43,15 @@ export class GeminiProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
+  private readonly baseUrlError: string | null;
   constructor(private readonly opts: GeminiOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.baseUrl = opts.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta";
     this.endpoint = safeEndpoint(this.baseUrl);
-    const urlErr = validateBaseUrl(this.baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
+    // cannot stop the server starting (startup builds every AI role's provider).
+    this.baseUrlError = validateBaseUrl(this.baseUrl);
   }
 
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
@@ -98,6 +102,7 @@ export class GeminiProvider implements AIProvider {
     signal: AbortSignal | undefined,
     tools: boolean,
   ): Promise<GeminiResponse> {
+    if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const url = `${this.baseUrl}/models/${this.opts.model}:generateContent`;
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     let res: Response;
@@ -107,12 +112,13 @@ export class GeminiProvider implements AIProvider {
         headers: { "content-type": "application/json", "x-goog-api-key": this.opts.apiKey },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
+        redirect: "error", // #3158: a redirect would carry the key and the evidence elsewhere
       });
     } catch (err) {
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Gemini request timed out after ${timeoutMs}ms`
-          : `Gemini transport error: ${(err as Error).message}`;
+          : `Gemini transport error: ${transportDetail(err)}`;
       throw new ProviderError(msg, "transport");
     }
     if (!res.ok) {

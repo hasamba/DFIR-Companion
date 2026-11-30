@@ -218,7 +218,13 @@ export const FEATURES: Feature[] = [
     // INSIDE that function, so it is not on this list — the exact-globals check below would
     // otherwise fail, which is the honest signal that it appears later rather than at load.
     file: "dashboard-tickets.js",
-    publish: ["pushFindingToTicket", "bulkPushFindingsToTicket", "initTicketIntegrations"],
+    // refreshIrisImportOption is called by js/dashboard-server-sets.js after a set save (#3143).
+    publish: [
+      "pushFindingToTicket",
+      "bulkPushFindingsToTicket",
+      "initTicketIntegrations",
+      "refreshIrisImportOption",
+    ],
     private: [
       // The re-entry latch this PR added. It was missing from the first version of this list, and
       // moving it out to shared global scope passed every test in the file — the same lesson the
@@ -1115,6 +1121,13 @@ export const FEATURES: Feature[] = [
     private: ["RT_FRIENDLY"],
   },
   {
+    // Settings → AI model pickers: the server's key / base-URL chain, copied for the model-list
+    // request (#3132). Pure functions over the form's values; holds no state of its own.
+    file: "dashboard-ai-picker-resolve.js",
+    publish: ["aiPickerOperatorHost", "aiPickerProvider", "aiPickerSetting", "aiPickerBaseUrlOwners"],
+    private: ["NEVER_BORROWS_BASE_URL", "VISION_FIELDS"],
+  },
+  {
     // The .env settings form. loadedEnvValues is why the IIFE matters: it is the snapshot that
     // decides which integration groups get rebuilt on save (#178).
     // wireAiModelPicker is published so the setup wizard's AI step drives the SAME model combo
@@ -1235,6 +1248,7 @@ export const FEATURES: Feature[] = [
       "adoptCaseUnlock",
       "beginCaseSwitch",
       "isCurrentCaseSwitch",
+      "dfirOn401",
     ],
     // The case-switch generation (#2442): only beginCaseSwitch and a cancel may move it.
     private: ["switchGen"],
@@ -1298,7 +1312,7 @@ export const FEATURES: Feature[] = [
     // No `initializer`: initCaseConnect() runs initCloudCollect(), not the inline script.
     file: "dashboard-cloud-collect.js",
     publish: ["initCloudCollect", "loadCloudCollect"],
-    private: ["pollTimer", "pollCase", "renderGen", "rowsBox", "renderedCase"],
+    private: ["pollTimer", "pollCase", "pending", "renderGen", "rowsBox", "renderedCase"],
   },
   {
     // The AI Agent Forensics panel, its sweep overlay and its toolbar button (#2690).
@@ -1962,6 +1976,8 @@ export const FEATURES: Feature[] = [
       "watsonMarkReportSlots",
       "watsonJump",
       "watsonSectionRefused",
+      // Citation [n] clicks in the panel, which sits outside <main> (#3137).
+      "watsonCitationClick",
     ],
     private: [
       "SECTION",
@@ -1972,6 +1988,7 @@ export const FEATURES: Feature[] = [
       "signature",
       "lastReportMeta",
       "FLASH_MS",
+      "EVENT_MISSING",
     ],
   },
   {

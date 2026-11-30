@@ -5,12 +5,14 @@ import {
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
+  ProviderConfigError,
   ProviderError,
   httpErrorKind,
   httpErrorMessage,
   outputLimitError,
   requestSignal,
   safetyStopError,
+  transportDetail,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { isFoundryHost } from "./azureEndpoint.js";
@@ -74,16 +76,16 @@ export class AnthropicProvider implements AIProvider {
   readonly endpoint: string;
   private readonly fetchFn: FetchFn;
   private readonly baseUrl: string;
-  private readonly foundry: boolean;
+  private readonly baseUrlError: string | null;
 
   constructor(private readonly opts: AnthropicOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
     this.baseUrl = foundryMessagesBase((opts.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/+$/, ""));
     this.endpoint = safeEndpoint(this.baseUrl);
-    this.foundry = isFoundryHost(this.baseUrl);
-    const urlErr = validateBaseUrl(this.baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    // #3159: a bad base URL is refused when a call is made, never here, so a typo saved in Settings
+    // cannot stop the server starting (startup builds every AI role's provider).
+    this.baseUrlError = validateBaseUrl(this.baseUrl);
   }
 
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
@@ -196,6 +198,8 @@ export class AnthropicProvider implements AIProvider {
   }
 
   private async post(body: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Response> {
+    // Before the try below, so the message is not rewrapped as a transport error.
+    if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     try {
       return await this.fetchFn(`${this.baseUrl}/messages`, {
@@ -207,14 +211,14 @@ export class AnthropicProvider implements AIProvider {
         },
         body: JSON.stringify(body),
         signal: requestSignal(timeoutMs, signal),
-        // #3111: a Foundry redirect would carry the resource key and the evidence elsewhere: refuse it.
-        ...(this.foundry ? { redirect: "error" as const } : {}),
+        // #3111/#3158: a redirect would carry the key and the evidence elsewhere: refuse it.
+        redirect: "error",
       });
     } catch (err) {
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Anthropic request timed out after ${timeoutMs}ms`
-          : `Anthropic transport error: ${(err as Error).message}`;
+          : `Anthropic transport error: ${transportDetail(err)}`;
       throw new ProviderError(msg, "transport");
     }
   }

@@ -89,6 +89,11 @@ export type WatsonRoundContext = AiCallContext & {
   runs?: WatsonRunRegistry;
   /** Tells the dashboard a round started or ended on the case. */
   onRunChange?(caseId: string): void;
+  /**
+   * #3142: holds where this round sends case data for Diagnostics, from queue time until it ends; the
+   * returned function releases it. Absent: nothing is held.
+   */
+  holdDestination?(): () => void;
 };
 
 /** The stop note. No class name in it: system turns may reach later prompts. */

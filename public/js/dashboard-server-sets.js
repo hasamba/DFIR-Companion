@@ -156,6 +156,29 @@
     if (!list.editable) setMsg("serverSetsMsg", "Only an administrator can change server sets.");
   }
 
+  /**
+   * After a set is saved or made the default (#3143): re-reads which tools the dashboard offers,
+   * so the Push menu and the Import-case chooser follow the change without a reconnect or reload.
+   * With a case open, its own set decides (refreshCaseServers); with none, the /health flags of the
+   * default set do. The helpers live in js/dashboard-case-servers.js and js/dashboard-tickets.js.
+   */
+  async function refreshIntegrationState() {
+    const field = byId("caseId");
+    const caseId = field ? field.value.trim() : "";
+    try {
+      if (caseId) {
+        if (typeof refreshCaseServers === "function") await refreshCaseServers(caseId);
+      } else if (typeof setDefaultServerTools === "function") {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setDefaultServerTools(await readJson(res));
+      }
+      if (typeof refreshIrisImportOption === "function") await refreshIrisImportOption();
+    } catch (e) {
+      setMsg("serverSetsMsg", `Saved, but the dashboard could not refresh its tools: ${e.message}`, true);
+    }
+  }
+
   async function makeDefault(set) {
     const res = await fetch(`/server-sets/${encodeURIComponent(set.id)}/default`, { method: "POST" });
     if (!res.ok) {
@@ -165,6 +188,7 @@
     }
     setMsg("serverSetsMsg", "");
     await loadServerSets();
+    await refreshIntegrationState();
   }
 
   async function deleteSet(set) {
@@ -290,6 +314,7 @@
     await loadServerSets();
     if (typeof onSaved === "function") await onSaved(saved);
     if (closeOnSave) closeEditor();
+    await refreshIntegrationState();
   }
 
   /** POSTs the editor's values as they stand to the test route; `tools` limits the tools run. */

@@ -102,6 +102,35 @@ describe("hunt workbench routes", () => {
     });
   });
 
+  it("a missing $parameter is the typed missing_parameter error, never a 500 (#3130)", async () => {
+    const validate = (body: Record<string, unknown>) =>
+      request(app).post("/cases/c1/hunt-query/validate").send(body);
+
+    const missing = await validate({ query: "description contains $tool" });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toMatchObject({
+      code: "missing_parameter",
+      message: "Missing required parameter $tool",
+    });
+
+    const supplied = await validate({ query: "description contains $tool", parameters: { tool: "sample" } });
+    expect(supplied.status).toBe(200);
+    expect(supplied.body.valid).toBe(true);
+
+    // The check does not depend on query shape: an OR branch is not in the plan, but still needs it.
+    const orBranch = await validate({ query: "description contains $tool OR host.name = x" });
+    expect(orBranch.status).toBe(400);
+    expect(orBranch.body.error.code).toBe("missing_parameter");
+
+    const planned = await validate({ query: "host.name = $h", parameters: { h: "DC01" } });
+    expect(planned.status).toBe(200);
+    expect(planned.body.explanation).toContain("host index");
+
+    // A half-typed value is still a valid query: it just does not narrow the plan.
+    const partial = await validate({ query: "timestamp during $window", parameters: { window: "la" } });
+    expect(partial.status).toBe(200);
+  });
+
   it("executes each explicitly selected dataset with an opaque cursor", async () => {
     const forensic = await request(app).post("/cases/c1/hunt-query/execute").send({
       query: "host.name=DC01",

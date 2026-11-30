@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  headAndTail,
   promptDescription,
   PROMPT_DESCRIPTION_MAX,
   PROMPT_DESCRIPTION_TAIL,
@@ -80,6 +81,67 @@ describe("promptDescription", () => {
     const out = promptDescription(text);
     expect(out.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
     expect(out.endsWith("[risk: high]")).toBe(true); // it is just the tail, kept as tail
+  });
+});
+
+// #3151: masking runs on the whole assembled prompt and matches a name literally, so a cut that
+// keeps half a host name or domain sends that half in clear. The cut drops a name whole instead.
+describe("the head-and-tail cut never splits a name (#3151)", () => {
+  const FQDN = "host-a.corp.example.com";
+  const NON_NAME = /[^A-Za-z0-9._-]+/;
+  const words = (n: number): string => "seen ".repeat(Math.ceil(n / 5)).slice(0, n);
+
+  it("drops a name that straddles the head cut whole", () => {
+    // head ends at 240 - 40 - 3 = 197; the FQDN spans 190..213
+    const text = words(190) + FQDN + " " + words(120);
+    const out = promptDescription(text);
+    expect(out.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    expect(out).not.toMatch(/example|corp|host-a/);
+    expect(out).toContain(" … ");
+  });
+
+  it("drops a name that straddles the tail start whole", () => {
+    // tail starts 40 characters from the end; the FQDN begins 48 from the end
+    const text = words(300) + FQDN + " " + words(24);
+    const out = promptDescription(text);
+    expect(out.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    expect(out).not.toMatch(/example|corp|host-a/);
+    expect(out.endsWith("seen")).toBe(true);
+  });
+
+  it("keeps a name that sits wholly inside the head or the tail", () => {
+    const text = FQDN + words(300) + " to " + FQDN;
+    const out = promptDescription(text);
+    expect(out.startsWith(FQDN)).toBe(true);
+    expect(out.endsWith(FQDN)).toBe(true);
+  });
+
+  it("leaves no dangling space when a name at the very start is dropped", () => {
+    const text = FQDN + "." + "x".repeat(190) + " " + words(60);
+    const out = headAndTail(text, PROMPT_DESCRIPTION_MAX);
+    expect(out.startsWith("…")).toBe(true);
+    expect(out).not.toContain("host-a");
+  });
+
+  it("keeps the plain cut inside a run longer than any DNS name", () => {
+    const blob = "A".repeat(600);
+    const out = headAndTail(blob, PROMPT_DESCRIPTION_MAX);
+    expect(out.length).toBe(PROMPT_DESCRIPTION_MAX);
+    expect(out.startsWith("AAAA")).toBe(true);
+    expect(out.endsWith("A".repeat(PROMPT_DESCRIPTION_TAIL))).toBe(true);
+  });
+
+  it("stays inside the budget at every cut position", () => {
+    for (let at = 150; at <= 340; at++) {
+      const text = words(at) + FQDN + " " + words(340 - at);
+      const whole = new Set(text.split(NON_NAME));
+      for (const max of [PROMPT_DESCRIPTION_MAX, 300]) {
+        const out = promptDescription(text, max);
+        expect(out.length).toBeLessThanOrEqual(max);
+        const pieces = out.split(NON_NAME).filter((p) => p && !whole.has(p));
+        expect(pieces, `cut at ${at}/${max}`).toEqual([]);
+      }
+    }
   });
 });
 

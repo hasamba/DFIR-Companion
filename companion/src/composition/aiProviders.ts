@@ -10,11 +10,7 @@
  * Re-exported from server.ts, because scripts/{reanalyze,synthesize,deep-pass,verify-ai}.ts and the
  * provider wiring tests import them from `src/server.js`.
  */
-import { dirname, join } from "node:path";
-import { HuntProfileNames } from "../analysis/huntMaskNames.js";
-import { HuntClientLinkStore } from "../analysis/huntClientLink.js";
 import { HuntInventoryStore } from "../analysis/huntInventoryStore.js";
-import { ClientProfileStore } from "../analysis/clientProfileStore.js";
 import { IocAttributionStore } from "../analysis/iocAttributionStore.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { VeloHuntStore } from "../analysis/veloHuntStore.js";
@@ -36,16 +32,12 @@ import { ClaudeCodeProvider } from "../providers/claudeCode.js";
 import { CodexProvider } from "../providers/codex.js";
 import { contextTokens as resolveContextTokens } from "../analysis/promptBudget.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
-import { AssetOverridesStore } from "../analysis/assetOverrides.js";
 import { HostDuplicateDismissalStore } from "../analysis/hostDuplicateDismissals.js";
 import { EvidenceAttestationStore } from "../analysis/evidenceAttestationStore.js";
 import { ScopeStore } from "../analysis/scope.js";
 import { AnonControlStore } from "../analysis/anonControl.js";
 import { CustomEntitiesStore } from "../analysis/anonEntities.js";
 import { DiscoveredEntitiesStore } from "../analysis/anonDiscovered.js";
-import { AnonMapStore } from "../analysis/anonMap.js";
-import { WatsonChatStore } from "../analysis/ai/watson/chatStore.js";
-import { WatsonRosterNames } from "../analysis/ai/watson/rosterNames.js";
 import { PresidioPendingStore } from "../analysis/presidioPending.js";
 import { AiAuthoredTextStore } from "../analysis/aiAuthoredText.js";
 import { SynthMetaStore } from "../analysis/synthMeta.js";
@@ -72,6 +64,7 @@ import { AuthObservationStore } from "../analysis/authObservationStore.js";
 import { CloudStateStore } from "../analysis/cloudStateStore.js";
 import { CloudRecordStore } from "../analysis/cloudRecordStore.js";
 import { sigmaGrader } from "./sigmaRules.js";
+import { caseMaskingStores, type MaskNames } from "./caseMaskingStores.js";
 import { IocAliasStore } from "../analysis/iocAlias.js";
 import type { KevStore } from "../analysis/kevStore.js";
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
@@ -130,6 +123,7 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
   const apiVersion = params.azureApiVersion ?? process.env.DFIR_AI_AZURE_API_VERSION;
   // #3111: only the selected provider is built. Building every provider with the selected role's base
   // URL let one provider's constructor reject a URL meant for another, and stop the server starting.
+  // #3159: no constructor rejects a base URL now; each provider refuses a bad one when a call is made.
   const factories: Record<string, () => AnalyzeProvider> = {
     openai: () => new OpenAIProvider(openAiOpts),
     openrouter: () => new OpenRouterProvider(openAiOpts),
@@ -390,26 +384,6 @@ export interface RuntimePipelineParams {
   extraRawNames?: MaskNames;
 }
 
-type MaskNames = { readonly hosts: readonly string[]; readonly usernames: readonly string[] };
-
-// Names masked on top of the case's own (#3114: `reanalyze --reset` keeps masking what the pre-reset
-// state knew). No extra names → the source is returned as is.
-function withExtraNames(
-  inner: { load(caseId: string): Promise<MaskNames> },
-  extra: MaskNames | undefined,
-): { load(caseId: string): Promise<MaskNames> } {
-  if (!extra || (extra.hosts.length === 0 && extra.usernames.length === 0)) return inner;
-  return {
-    async load(caseId) {
-      const base = await inner.load(caseId);
-      return {
-        hosts: [...new Set([...base.hosts, ...extra.hosts])],
-        usernames: [...new Set([...base.usernames, ...extra.usernames])],
-      };
-    },
-  };
-}
-
 export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPipelineImpl {
   return new AnalysisPipelineImpl({
     provider: params.provider,
@@ -429,7 +403,6 @@ export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPip
     sigmaGrader: sigmaGrader(), // #2202/#2204 import-time Sigma rules (installed or bundled release)
     falsePositiveStore: new FalsePositiveStore(params.store),
     scopeStore: new ScopeStore(params.store),
-    assetOverridesStore: new AssetOverridesStore(params.store),
     velociraptorClientStore: params.velociraptorClientStore,
     hostDuplicateDismissalStore:
       params.hostDuplicateDismissalStore ?? new HostDuplicateDismissalStore(params.store),
@@ -442,16 +415,7 @@ export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPip
     anonStore: new AnonControlStore(params.store),
     customEntitiesStore: new CustomEntitiesStore(params.store),
     discoveredStore: new DiscoveredEntitiesStore(params.store),
-    anonMapStore: new AnonMapStore(params.store), // #2657
-    // H3: Watson's roster, plus the linked client profile's name and domains in a hunt case (#2670).
-    rawNamesStore: withExtraNames(
-      new HuntProfileNames(
-        new WatsonRosterNames(new WatsonChatStore(params.store)),
-        new HuntClientLinkStore(params.store),
-        new ClientProfileStore(join(dirname(params.store.casesRoot), "client-profiles")),
-      ),
-      params.extraRawNames,
-    ),
+    ...caseMaskingStores(params.store, params.extraRawNames), // asset overrides, saved map, roster names
     synthMetaStore: new SynthMetaStore(params.store),
     findingSeverityRestoreStore: new FindingSeverityRestoreStore(params.store), // #1973
     veloHuntStore: new VeloHuntStore(params.store), // #1588 collection inventory

@@ -138,8 +138,8 @@
         }
         options.credentials = sameOrigin ? 'same-origin' : options.credentials;
         var response = await nativeFetch(input, options);
-        if (sameOrigin && response.status === 401 && !url.pathname.startsWith('/auth/')) {
-          location.assign('/login?returnTo=' + encodeURIComponent(location.pathname + location.search));
+        if (sameOrigin && response.status === 401 && !url.pathname.startsWith('/auth/') && window.dfirOn401) {
+          await window.dfirOn401(response, url, authReady); // js/dashboard-case-unlock.js (#3129)
         }
         return response;
       };
@@ -374,6 +374,7 @@
   <!-- Dashboard view presets (#142). initViewPresets() wires and loads them. -->
   <script src="/js/dashboard-view-presets.js"></script>
   <!-- The .env settings form. initEnvSettings() wires the Presidio test controls. -->
+  <script src="/js/dashboard-ai-picker-resolve.js"></script>
   <script src="/js/dashboard-env-settings.js"></script>
   <script src="/js/dashboard-env-secret-clear.js"></script>
   <script src="/js/dashboard-env-empty-lines.js"></script>
@@ -1841,7 +1842,7 @@
         </div>
         <div class="sfield-row" data-essential>
           <div class="sfield" data-essential><label for="env-DFIR_AI_KEY_AZURE">Azure OpenAI key<span class="sfield-hint">DFIR_AI_KEY_AZURE</span></label><input id="env-DFIR_AI_KEY_AZURE" type="password" placeholder="(not set)" autocomplete="new-password" /></div>
-          <div class="sfield" data-essential><label for="env-DFIR_AI_BASE_URL_AZURE">Azure OpenAI base URL<span class="sfield-hint">DFIR_AI_BASE_URL_AZURE</span></label><input id="env-DFIR_AI_BASE_URL_AZURE" placeholder="https://&lt;resource&gt;.openai.azure.com/openai/v1" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Required for the azure provider: your resource's v1 address, or the resource address with an API version below. Each model's name is its Azure deployment name. API keys only (no Entra ID). Reasoning (o-series) deployments are not supported yet.</div></div>
+          <div class="sfield" data-essential><label for="env-DFIR_AI_BASE_URL_AZURE">Azure OpenAI base URL<span class="sfield-hint">DFIR_AI_BASE_URL_AZURE</span></label><input id="env-DFIR_AI_BASE_URL_AZURE" placeholder="https://&lt;resource&gt;.openai.azure.com/openai/v1" /><div class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin-top:2px">Required for the azure provider: your resource's v1 address, or the resource address with an API version below. Each model's name is its Azure deployment name. API keys only (no Entra ID).</div></div>
         </div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_OPENAI">OpenAI base URL<span class="sfield-hint">DFIR_AI_BASE_URL_OPENAI</span></label><input id="env-DFIR_AI_BASE_URL_OPENAI" placeholder="(provider default)" /></div>
@@ -3858,6 +3859,7 @@
                 <option value="gemini">Gemini</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="azure">Azure OpenAI</option>
+                <option value="bedrock">AWS Bedrock</option>
                 <option value="claude-code">Claude Code (subscription, no key)</option>
               </select>
             </div>
@@ -3907,6 +3909,7 @@
                   <option value="gemini">Gemini</option>
                   <option value="anthropic">Anthropic</option>
                   <option value="azure">Azure OpenAI</option>
+                  <option value="bedrock">AWS Bedrock</option>
                   <option value="claude-code">Claude Code (subscription, no key)</option>
                   <option value="codex">Codex (text-only, no key)</option>
                 </select>

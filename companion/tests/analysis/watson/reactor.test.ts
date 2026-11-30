@@ -403,6 +403,45 @@ describe("star detection (createWatsonCaseEvents)", () => {
     expect(s.rounds).toEqual([{ text: "", reaction: true, allowWrites: true }]);
   });
 
+  describe("the first sight of a case after a server start (#3138)", () => {
+    const STARTED = Date.parse("2026-11-10T12:00:00Z");
+    const starAt = (id: string, createdAt: string): Tag => ({ ...star(id), createdAt });
+    const build = (s: Setup, tags: Tag[]) => {
+      const events = createWatsonCaseEvents(s.chats, { load: async () => tags }, undefined, {
+        now: () => STARTED,
+      });
+      events.attach(s.reactor);
+      return events;
+    };
+
+    it("a star added since the start wakes Watson on the first sight", async () => {
+      const s = setup();
+      build(s, [starAt("e9", "2026-11-10T12:00:05Z")]).tagsChanged(CASE);
+      await advance(s, DELAY);
+      expect(s.rounds).toEqual([{ text: "", reaction: true, allowWrites: true }]);
+    });
+
+    it("stars that predate the start are recorded silently", async () => {
+      const s = setup();
+      build(s, [starAt("e1", "2026-11-10T11:59:59Z")]).tagsChanged(CASE);
+      await advance(s, DELAY);
+      expect(s.rounds).toHaveLength(0);
+      expect(s.chats.chat.pendingCaseEvents).toMatchObject([
+        { kind: "other", text: "Event tags or stars changed" },
+      ]);
+    });
+
+    it("a mixed first sight names only the star added since the start", async () => {
+      const s = setup();
+      const events = build(s, [starAt("e1", "2026-11-01T00:00:00Z"), starAt("e9", "2026-11-10T12:01:00Z")]);
+      const noted = vi.spyOn(s.reactor, "note");
+      events.tagsChanged(CASE);
+      await advance(s, DELAY);
+      expect(noted).toHaveBeenCalledWith(CASE, { kind: "star", text: "Analyst starred 1 event: e9" });
+      expect(s.rounds).toHaveLength(1);
+    });
+  });
+
   it("an import wakes Watson; an import undo or redo is only noted and never wakes it", async () => {
     const s = setup();
     const events = createWatsonCaseEvents(s.chats);

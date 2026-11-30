@@ -98,6 +98,8 @@ Watson replaced the **Ask the LLM** panel. Type any question about the case in t
 - the answer, with clickable citations to the forensic events it is based on;
 - a pointer: where to look or what to collect next when the case cannot settle it yet.
 
+Click a citation number to go to that event in the forensic timeline. The timeline opens the page that holds the row and flashes it, and the full-screen view closes so you can see it. A **Wrote:** line under an answer does the same for an event that Watson promoted. The jump clears a timeline search and the timeline filters. When the dashboard view's severity floor or the corroboration lens hides the event, the jump does not change them: a message tells you which one to change.
+
 Choose **Add to open questions** to put the question on the Key Questions board. Your click is the approval: the question is added at once, and you can choose **Undo** like any applied proposal. When your question is already on the board, even in other words, the card names that key question instead of offering the button, and an add of a question already on the board is refused with a message on the card. Choose **New thread** to start a fresh conversation; Watson's memory of the case stays.
 
 On a case with no forensic-timeline events and no findings, the chat says so: an answer would have nothing to read until you import evidence.
@@ -146,7 +148,7 @@ Synthesis and the deep pass never read the super-timeline.
 
 ## Several lookups for one question
 
-When Watson runs on an API provider (OpenAI, OpenRouter, Gemini, Anthropic or Ollama) it can make several lookups before it answers one question. It asks for each lookup with a native tool call. There are four lookups:
+When Watson runs on an API provider (OpenAI, OpenRouter, Gemini, Anthropic, Ollama, Azure OpenAI or AWS Bedrock) and the model accepts tool calls, it can make several lookups before it answers one question. For Azure, Bedrock and the other cloud routes, see [Settings → Cloud AI platforms](settings.md#cloud-ai-platforms). It asks for each lookup with a native tool call. There are four lookups:
 
 - the forensic timeline
 - the super-timeline

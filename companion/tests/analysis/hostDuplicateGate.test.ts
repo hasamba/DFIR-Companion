@@ -80,6 +80,30 @@ describe("pendingNearDuplicates", () => {
   it("returns nothing when there is only one spelling", () => {
     expect(pendingNearDuplicates(["WIN11", "DC01"], EMPTY_INDEX, [])).toEqual([]);
   });
+
+  // #3141: two fleet clients sharing a short name must not pick one machine for the evidence.
+  describe("two fleet clients sharing a short name", () => {
+    const clients = [
+      { clientId: "C.a", hostname: "web", fqdn: "web.a.example.com" },
+      { clientId: "C.b", hostname: "web", fqdn: "web.b.example.com" },
+    ];
+    const hosts = ["web", "web.a.example.com", "web.b.example.com"];
+
+    it("returns both pairs, in either row order", () => {
+      for (const rows of [clients, [...clients].reverse()]) {
+        const pending = pendingNearDuplicates(hosts, buildHostAliasIndex(rows, {}), []);
+        expect(pending.map((p) => [p.canonical, p.other]).sort()).toEqual([
+          ["web.a.example.com", "web"],
+          ["web.b.example.com", "web"],
+        ]);
+      }
+    });
+
+    it("returns nothing pending once the analyst merges the short name into one machine", () => {
+      const index = buildHostAliasIndex(clients, { web: "web.a.example.com" });
+      expect(pendingNearDuplicates(hosts, index, [])).toEqual([]);
+    });
+  });
 });
 
 // Windows 4624 fixture matching hostBinding.ts's own directionality: recorded ON the file server

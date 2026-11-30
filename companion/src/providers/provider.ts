@@ -122,6 +122,16 @@ export class ProviderError extends Error {
   }
 }
 
+/** #3170: a call refused for its configuration (a bad or cleartext base URL, an Azure endpoint that
+ *  does not resolve) before anything is sent. It fails the same way on every attempt, so the retry
+ *  classifier never retries it. Keeps the caller's kind, so metrics and messages do not change. */
+export class ProviderConfigError extends ProviderError {
+  constructor(message: string, kind: ProviderErrorKind) {
+    super(message, kind);
+    this.name = "ProviderConfigError";
+  }
+}
+
 /** #2779: the CLI run was killed because the caller's signal aborted (an analyst Stop), not by the
  *  timeout. Named "AbortError" so retry skips it and the pipeline logs it as a cancel. */
 export function cancelledError(label: string): Error {
@@ -178,6 +188,22 @@ export function httpErrorMessage(provider: string, status: number, body?: string
     default:
       return `${provider} HTTP ${status}${snippet}`;
   }
+}
+
+// #3158: every AI provider request is sent with `redirect: "error"` — a cross-origin 307/308 would
+// carry a custom key header (x-api-key, x-goog-api-key) and the evidence body to a host the analyst
+// did not configure. Undici reports a refused redirect as "fetch failed" with cause "unexpected
+// redirect"; this turns that into a message the analyst can act on.
+export const REFUSED_REDIRECT_MESSAGE =
+  "the provider answered with a redirect, which is not followed; check the base URL";
+
+export function isRefusedRedirect(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  return cause instanceof Error && cause.message === "unexpected redirect";
+}
+
+export function transportDetail(err: unknown): string {
+  return isRefusedRedirect(err) ? REFUSED_REDIRECT_MESSAGE : (err as Error).message;
 }
 
 // Build the AbortSignal for a provider request: the per-request timeout, combined with an optional

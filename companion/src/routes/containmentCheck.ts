@@ -10,6 +10,7 @@ import { findingFingerprint } from "../analysis/ai/jev/containmentState.js";
 import { containmentDuplicate, type ContainmentAnswer } from "../analysis/playbookContainment.js";
 import type { PlaybookTask } from "../analysis/playbook.js";
 import { getServerLogger } from "../logging/serverLogger.js";
+import { inFlightAiDestinations, jevInFlightDestination } from "../analysis/inFlightAiDestinations.js";
 import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 import {
   ContainmentCheckRecords,
@@ -66,6 +67,8 @@ export function registerContainmentCheckRoutes(app: Express, ctx: RouteContext):
       label: `containment check (finding ${findingId})`,
       model: { model: settings.model, provider: "jev" },
     };
+    // #3142: the check sends to this captured endpoint, so Diagnostics counts it until it ends.
+    const releaseDestination = inFlightAiDestinations.hold(jevInFlightDestination(settings));
     try {
       return await runAsRouteJob(
         options.jobManager,
@@ -164,6 +167,7 @@ export function registerContainmentCheckRoutes(app: Express, ctx: RouteContext):
         },
       );
     } finally {
+      releaseDestination();
       running.delete(caseId, findingId);
     }
   });

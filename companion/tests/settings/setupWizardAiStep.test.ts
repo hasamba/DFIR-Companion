@@ -41,6 +41,9 @@ describe("setup wizard, AI step", () => {
       expect(vision, `vision provider list is missing ${provider}`).toContain(`value="${provider}"`);
       expect(synth, `synth provider list is missing ${provider}`).toContain(`value="${provider}"`);
     }
+    // AWS Bedrock is a shipped provider for every AI role (#3112), so onboarding must offer it (#3166).
+    expect(vision).toMatch(/<option value="bedrock">AWS Bedrock<\/option>/);
+    expect(synth).toMatch(/<option value="bedrock">AWS Bedrock<\/option>/);
     // Blank means "reuse the vision provider", so it must say which one it reuses.
     expect(synth).toMatch(/<option value="">— same as the vision provider —<\/option>/);
   });

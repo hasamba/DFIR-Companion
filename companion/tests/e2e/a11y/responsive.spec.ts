@@ -350,3 +350,58 @@ test("narrow screen: opened Chain of Custody rows stay inside the viewport at 37
     `horizontal overflow of ${overflow.amount}px. Widest offenders: ${overflow.culprits.join(" | ")}`,
   ).toBeLessThanOrEqual(1);
 });
+
+// #3149: generated report links sit right before the View group, so they can wrap the toolbar and
+// leave the view button at the start of a row. The menu was pinned to the button's right edge, so it
+// opened ~170px past the left edge of the window and hid the first view names. Forcing the wrap the
+// way the links do (a full row before the View group) puts the button at the left; the open menu
+// must still be inside the viewport, and the next open must measure again rather than keep a stale side.
+test("wrapped toolbar: the view menu opens inside the viewport when the button starts a row", async ({
+  page,
+  demoCase,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
+  await waitForCaseRendered(page, demoCase);
+  await page.waitForLoadState("networkidle");
+
+  const btn = page.locator("#dashViewBtn");
+  const menu = page.locator("#dashViewMenu");
+  const openAndMeasure = async (label: string) => {
+    await btn.click();
+    await expect(menu).toBeVisible();
+    const box = await menu.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left,
+        right: r.right,
+        vw: document.documentElement.clientWidth,
+        flipped: el.classList.contains("dv-menu-left"),
+      };
+    });
+    expect(box.left, `${label}: menu past the left edge`).toBeGreaterThanOrEqual(-1);
+    expect(box.right, `${label}: menu past the right edge`).toBeLessThanOrEqual(box.vw + 1);
+    await btn.click();
+    await expect(menu).toBeHidden();
+    return box;
+  };
+  const setWrap = (on: boolean) =>
+    page.evaluate((wrap) => {
+      const links = document.getElementById("reportLinks");
+      if (links) links.style.flexBasis = wrap ? "100%" : "";
+    }, on);
+
+  await openAndMeasure("unwrapped");
+
+  await setWrap(true);
+  const btnBox = await btn.boundingBox();
+  expect(btnBox, "view button not laid out").not.toBeNull();
+  expect(btnBox!.x + btnBox!.width, "the wrap did not move the view button near the left edge").toBeLessThan(
+    200,
+  );
+  expect((await openAndMeasure("wrapped")).flipped).toBe(true);
+
+  // Undo the wrap: the next open measures afresh and goes back to the right-edge anchor.
+  await setWrap(false);
+  expect((await openAndMeasure("unwrapped again")).flipped).toBe(false);
+});

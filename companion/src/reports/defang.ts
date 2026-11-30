@@ -6,11 +6,14 @@
 // Rendering them as `hxxp://evil[.]example` also stops the Markdown renderer autolinking them,
 // so the same pass removes both the live text and the anchor it would have become. #883.
 //
-// This is the inverse of analysis/iocValue.refangIocValue, and deliberately mirrors its rule about
-// scope: only the scheme and authority are rewritten, because that is the part a click acts on. The
-// path, query and fragment are left exactly as found — they may legitimately contain the same
-// character sequences, and rewriting them would change a string that correlation and retrieval
-// depend on matching. A defanged value round-trips back through refangIocValue.
+// This is the inverse of analysis/iocValue.refangIocValue. The scheme and authority are always
+// rewritten, because that is the part a click acts on. In the path, query and fragment only
+// indicator tokens are rewritten: a dotted IPv4 quad, and a name the case records as a domain IOC —
+// a VirusTotal lookup URL carries the looked-up IOC in its path, and the evidence-safety check
+// rightly flags it there (#3118). Every other character of the path is left exactly as found, since
+// filenames and version strings share the shape and correlation depends on matching them. A URL
+// with no indicator in its path round-trips back through refangIocValue, which refangs only the
+// authority; one with an indicator in its path does not round-trip exactly.
 //
 // Applies to the human-readable report only. The machine-consumed exports (CSV, STIX, the ATT&CK
 // Navigator layer, the JSON state) keep live values, because the tools that ingest them match on
@@ -18,7 +21,8 @@
 
 // One combined pattern so each indicator is rewritten exactly once, and text between matches is
 // never touched. Order matters: a URL is tried before the email, bare-IPv4 and bare-domain forms,
-// so a host inside a URL is handled by the URL branch — which leaves the path alone — rather than
+// so a host inside a URL is handled by the URL branch — which rewrites only indicator tokens in the
+// path — rather than
 // being matched again by the domain branch further along the same span.
 import type { InvestigationState } from "../analysis/stateTypes.js";
 
@@ -76,6 +80,13 @@ const INDICATOR_RE = new RegExp(
 
 const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
+// A whole dotted token inside a URL's path, query or fragment (#3118). The boundaries are the
+// evidence-safety check's (evidenceSafety.boundedPattern): a token never starts inside a longer
+// run and never stops before `-`, a word character or `.word`, so `1.2.3.4.5` and `sub.evil.example`
+// are taken whole and left alone rather than partly rewritten. The leading lookbehind also keeps
+// the scan linear: an attempt cannot start inside a run.
+const TAIL_TOKEN_RE = new RegExp(`(?<![\\w.@-])${DOTTED_NAME}(?![\\w-]|\\.\\w)`, "g");
+
 // Punctuation that ends a sentence rather than the indicator, so it is put back untouched. Found
 // with a backwards walk, not a `[…]+$` regex: that regex restarts at every character of a long
 // punctuation run inside the match and is quadratic on it (#1907).
@@ -91,7 +102,19 @@ function defangHost(host: string): string {
   return host.replace(/\./g, "[.]");
 }
 
-function defangUrl(url: string): string {
+// A dotted token counts as a known domain as-is or without a Markdown emphasis wrapper of `_`.
+function isKnownDomain(token: string, known: ReadonlySet<string>): boolean {
+  const lower = token.toLowerCase();
+  return known.has(lower) || known.has(trimEdges(lower, (c) => c === "_"));
+}
+
+function defangTail(tail: string, known: ReadonlySet<string>): string {
+  return tail.replace(TAIL_TOKEN_RE, (token) =>
+    IPV4_RE.test(token) || isKnownDomain(token, known) ? defangHost(token) : token,
+  );
+}
+
+function defangUrl(url: string, known: ReadonlySet<string>): string {
   const scheme = /^(https?)(:\/\/)/i.exec(url);
   if (!scheme) return url;
   // http -> hxxp, https -> hxxps, preserving the case the report already used.
@@ -100,7 +123,7 @@ function defangUrl(url: string): string {
   const pathStart = rest.search(/[/?#]/);
   const authority = pathStart === -1 ? rest : rest.slice(0, pathStart);
   const tail = pathStart === -1 ? "" : rest.slice(pathStart);
-  return `${neutered}${scheme[2]}${defangHost(authority)}${tail}`;
+  return `${neutered}${scheme[2]}${defangHost(authority)}${defangTail(tail, known)}`;
 }
 
 function defangEmail(email: string): string {
@@ -122,7 +145,7 @@ export function defangIndicators(text: string, knownDomains: Iterable<string> = 
     const cut = trailingPunctuationStart(match);
     const trailing = match.slice(cut);
     const indicator = match.slice(0, cut);
-    if (/^https?:\/\//i.test(indicator)) return defangUrl(indicator) + trailing;
+    if (/^https?:\/\//i.test(indicator)) return defangUrl(indicator, known) + trailing;
     if (indicator.includes("@")) return defangEmail(indicator) + trailing;
     if (IPV4_RE.test(indicator)) return defangHost(indicator) + trailing;
     // A bare dotted token is only a domain when we can say so without guessing. Two cases qualify:

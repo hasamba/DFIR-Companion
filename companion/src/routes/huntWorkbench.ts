@@ -4,6 +4,7 @@ import { z } from "zod";
 import { logActivity } from "../analysis/activityLog.js";
 import { HUNT_FIELD_CATALOGUE } from "../analysis/huntQueryFields.js";
 import {
+  assertHuntParameters,
   buildHuntIndexedPlan,
   executeHuntQuery,
   explainHuntIndexedPlan,
@@ -22,7 +23,7 @@ const datasetSchema = z.enum(["forensic", "super"]);
 const querySchema = z.string().min(1).max(20_000);
 const authorSchema = z.string().max(200).default("anonymous");
 
-const validateBodySchema = z.object({ query: querySchema });
+const validateBodySchema = z.object({ query: querySchema, parameters: parametersSchema });
 const executeBodySchema = z.object({
   query: querySchema,
   dataset: datasetSchema,
@@ -128,7 +129,10 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
     }
     try {
       const parsed = parseHuntQuery(body.data.query);
-      const plan = buildHuntIndexedPlan(parsed);
+      // Every named $parameter is checked up front, as execute does, so the result never depends
+      // on whether the parameter sits in an indexed AND branch (#3130).
+      assertHuntParameters(parsed, body.data.parameters);
+      const plan = buildHuntIndexedPlan(parsed, body.data.parameters);
       return res.status(200).json({
         valid: true,
         explanation: `${explainHuntQuery(parsed)} ${explainHuntIndexedPlan(plan)}`,
@@ -138,6 +142,11 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
     } catch (error) {
       if (error instanceof HuntQuerySyntaxError) {
         return res.status(400).json(syntaxResponse(error));
+      }
+      if (error instanceof HuntQueryExecutionError) {
+        return res.status(executionHttpStatus(error)).json({
+          error: { code: error.code, message: error.message },
+        });
       }
       throw error;
     }

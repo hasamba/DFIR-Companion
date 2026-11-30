@@ -1,5 +1,6 @@
 import { OpenAIProvider, type OpenAIOptions } from "./openai.js";
 import { azureDeploymentInUrl, resolveAzureEndpoint } from "./azureEndpoint.js";
+import { ProviderError } from "./provider.js";
 import { safeEndpoint } from "./urlValidation.js";
 
 export interface AzureOpenAIOptions extends OpenAIOptions {
@@ -29,12 +30,21 @@ export class AzureOpenAIProvider extends OpenAIProvider {
     this.endpoint = safeEndpoint(opts.baseUrl ?? "");
   }
 
+  // send() calls this before fetch, so setup errors are raised before anything leaves the machine:
+  // the endpoint first, then (#3167) a blank key. "auth" is what Azure's 401 maps to, minus the trip.
   protected override chatUrl(): string {
-    return resolveAzureEndpoint({
+    const { url } = resolveAzureEndpoint({
       baseUrl: this.rawBaseUrl,
       model: this.opts.model,
       apiVersion: this.apiVersion,
-    }).url;
+    });
+    if (!this.opts.apiKey?.trim()) {
+      throw new ProviderError(
+        "Azure OpenAI: set DFIR_AI_KEY_AZURE (or the model's own key field) to the resource key. API-key sign-in only; Entra ID is not supported yet.",
+        "auth",
+      );
+    }
+    return url;
   }
 
   protected override authHeaders(): Record<string, string> {

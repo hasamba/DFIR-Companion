@@ -353,6 +353,71 @@ describe("the Wrote: line", () => {
   });
 });
 
+// #3137: a "Wrote:" link to a promoted event and a citation [n] in an answer both page the forensic
+// timeline to the row (the shared jumpToEvent), not just scroll to the section.
+describe("watsonJump and citation clicks reach the timeline row", () => {
+  interface Jumps {
+    watsonJump(el: unknown): void;
+    watsonCitationClick(e: unknown, leaveFull?: () => void): boolean;
+  }
+  function jumps() {
+    const calls = { jumped: [] as [string, string][], revealed: [] as string[], flashed: [] as string[] };
+    const findingRow = {
+      scrollIntoView: () => {},
+      classList: { add: (c: string) => calls.flashed.push(c), remove: () => {} },
+    };
+    const mark = { dataset: { wMark: "finding:f1" }, closest: () => findingRow };
+    const api = loadDashboardModule<Jumps>("dashboard-watson-marks.js", ["dashboard-escape.js"], {
+      ...globals,
+      document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [mark] },
+      jumpToEvent: (id: string, missing: string) => calls.jumped.push([id, missing]),
+      revealSection: (sec: string) => calls.revealed.push(sec),
+      setTimeout: () => 0,
+    });
+    return { api, calls };
+  }
+
+  it("a Wrote link to an event pages the timeline through jumpToEvent, even with no row drawn", () => {
+    const { api, calls } = jumps();
+    api.watsonJump({ dataset: { wKind: "event", wId: "e002" } });
+    expect(calls.jumped.map((c) => c[0])).toEqual(["e002"]);
+    expect(calls.jumped[0][1]).toMatch(/forensic timeline/);
+  });
+
+  it("a Wrote link to a finding still uses the drawn mark", () => {
+    const { api, calls } = jumps();
+    api.watsonJump({ dataset: { wKind: "finding", wId: "f1" } });
+    expect(calls.jumped).toEqual([]);
+    expect(calls.revealed).toEqual(["sec-findings"]);
+    expect(calls.flashed).toEqual(["watson-flash"]);
+  });
+
+  it("a citation click stops the hash change, leaves the full view first, then jumps", () => {
+    const { api, calls } = jumps();
+    const order: string[] = [];
+    let prevented = false;
+    const link = { getAttribute: (a: string) => (a === "data-evid" ? "e002" : null) };
+    const e = {
+      target: { closest: (sel: string) => (sel.includes(".ev-jump") ? link : null) },
+      preventDefault: () => (prevented = true),
+    };
+    expect(api.watsonCitationClick(e, () => order.push(`leave:${calls.jumped.length}`))).toBe(true);
+    expect(prevented).toBe(true);
+    expect(order).toEqual(["leave:0"]);
+    expect(calls.jumped.map((c) => c[0])).toEqual(["e002"]);
+  });
+
+  it("ignores a click that is not on a citation", () => {
+    const { api, calls } = jumps();
+    let prevented = false;
+    const e = { target: { closest: () => null }, preventDefault: () => (prevented = true) };
+    expect(api.watsonCitationClick(e, () => {})).toBe(false);
+    expect(api.watsonCitationClick({ target: null, preventDefault: () => {} })).toBe(false);
+    expect(prevented).toBe(false);
+    expect(calls.jumped).toEqual([]);
+  });
+});
+
 describe("super-timeline search and promotion cards", () => {
   const cards = () =>
     loadDashboardModule<Cards>("dashboard-watson-cards.js", ["dashboard-escape.js"], globals);

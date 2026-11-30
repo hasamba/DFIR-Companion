@@ -133,3 +133,59 @@ describe("findNearDuplicates", () => {
     expect(findNearDuplicates(index, ["ws-099", "ws-099.corp.local"])).toEqual([]);
   });
 });
+
+// #3141: a short name two fleet rows give to two different machines is not evidence for either.
+// The builder used to link it to whichever row came last, so short-name evidence silently landed
+// on one machine and the near-duplicate gate never fired. Same rule as huntHostKey.ts.
+describe("buildHostAliasIndex — a short name two clients share", () => {
+  const A = { clientId: "C.a", hostname: "web", fqdn: "web.a.example.com" };
+  const B = { clientId: "C.b", hostname: "web", fqdn: "web.b.example.com" };
+
+  it("leaves the short name unresolved, whatever the row order", () => {
+    for (const rows of [
+      [A, B],
+      [B, A],
+    ]) {
+      const index = buildHostAliasIndex(rows, {});
+      expect(resolveHost(index, "WEB")).toBe("web");
+      expect(index.aliasesOf.get("web.a.example.com")?.has("web")).toBe(false);
+      expect(index.aliasesOf.get("web.b.example.com")?.has("web")).toBe(false);
+    }
+  });
+
+  it("still resolves each client id and FQDN to its own machine", () => {
+    const index = buildHostAliasIndex([A, B], {});
+    expect(resolveHost(index, "C.a")).toBe("web.a.example.com");
+    expect(resolveHost(index, "C.b")).toBe("web.b.example.com");
+    expect(resolveHost(index, "web.a.example.com")).toBe("web.a.example.com");
+  });
+
+  it("treats a hostname-only row next to an FQDN row with the same short name as ambiguous", () => {
+    for (const rows of [
+      [{ clientId: "C.x", hostname: "web" }, A],
+      [A, { clientId: "C.x", hostname: "web" }],
+    ]) {
+      const index = buildHostAliasIndex(rows, {});
+      expect(resolveHost(index, "web")).toBe("web");
+      expect(resolveHost(index, "C.x")).toBe("web");
+    }
+  });
+
+  it("keeps the link when one machine is enrolled under two client ids with the same FQDN", () => {
+    const index = buildHostAliasIndex([A, { ...A, clientId: "C.a2" }], {});
+    expect(resolveHost(index, "web")).toBe("web.a.example.com");
+    expect(resolveHost(index, "C.a2")).toBe("web.a.example.com");
+  });
+
+  it("lets an analyst merge resolve the ambiguous short name", () => {
+    const index = buildHostAliasIndex([A, B], { web: "web.a.example.com" });
+    expect(resolveHost(index, "web")).toBe("web.a.example.com");
+    expect(resolveHost(index, "C.b")).toBe("web.b.example.com");
+  });
+
+  it("reports both pairs as near-duplicates", () => {
+    const index = buildHostAliasIndex([A, B], {});
+    const pairs = findNearDuplicates(index, ["web", "web.a.example.com", "web.b.example.com"]);
+    expect(pairs.map((p) => p.canonical).sort()).toEqual(["web.a.example.com", "web.b.example.com"]);
+  });
+});

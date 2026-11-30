@@ -335,7 +335,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 ### AI analysis
 - **Guided AI setup** - the Setup wizard's first step picks provider → model (cheap/strong suggestions) → key → optional base URL, then runs a live connectivity test before you leave
 - **Two-phase** - cheap per-window vision (extraction) + strong text-only synthesis (findings/IOCs/MITRE/attacker path)
-- **Providers** - OpenAI, OpenRouter, Ollama, LiteLLM, Gemini, Anthropic, Claude Code CLI, Codex CLI; optional two-tier (cheap extract + strong synth) with context budgeting
+- **Providers** - OpenAI, OpenRouter, Ollama, LiteLLM, Gemini, Anthropic, Azure OpenAI, AWS Bedrock, Claude Code CLI, Codex CLI; optional two-tier (cheap extract + strong synth) with context budgeting
 - **Per-provider keys** - one API key and base URL per provider; every model uses its provider's values, so switching a model to another provider needs nothing new. Per-model keys become optional overrides
 - **Safety-stop fallback** - synthesis, deep pass, the referee, Explain event and view summaries stopped by a model's safety filter (any API provider or Codex) are retried, then run once on a fallback model you pick, naming the model that answered; opt-in `DFIR_AI_CAPTURE_SAFETY_STOPS` saves the refused prompt for replay
 - **EDR/SIEM consoles as evidence** - detections extracted; analyst navigation filtered (real detections never dropped)

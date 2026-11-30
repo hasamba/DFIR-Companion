@@ -271,6 +271,7 @@
     if (!ok) return;
     const res = await send("/cloud-accounts/delete", "POST", { ids: picked.map((a) => a.id) });
     await loadCloudAccounts(); // clears the message line, so the outcome is written after it
+    if (res.ok) refreshCollectPanel();
     setMsg(
       res.ok ? `Deleted ${Number(res.body.deleted) || 0} cloud account(s).` : res.body.error || `Delete failed (HTTP ${res.status})`,
       !res.ok,
@@ -542,6 +543,7 @@
     setMsg(out.notice || "Saved.", false);
     if (out.notice) alert(out.notice);
     loadCloudAccounts();
+    refreshCollectPanel();
   }
 
   async function deleteAccount(a, url) {
@@ -553,6 +555,7 @@
     const res = await send(url, "DELETE");
     setMsg(res.ok ? "Deleted." : res.body.error || `Delete failed (HTTP ${res.status})`, !res.ok);
     loadCloudAccounts();
+    if (res.ok) refreshCollectPanel();
   }
 
   async function detachAccount(a, url, caseId) {
@@ -560,12 +563,14 @@
     const res = await send(`${url}/detach`, "POST");
     setMsg(res.ok ? "Detached from this case." : res.body.error || `Detach failed (HTTP ${res.status})`, !res.ok);
     loadCloudAccounts();
+    if (res.ok) refreshCollectPanel();
   }
 
   async function attachTo(a, attachUrl, caseId) {
     const res = await send(attachUrl, "POST", { caseId });
     setMsg(res.ok ? `'${a.name}' attached to case ${caseId}.` : res.body.error || `Attach failed (HTTP ${res.status})`, !res.ok);
     loadCloudAccounts();
+    if (res.ok) refreshCollectPanel();
   }
 
   function shareAccount(a, url) {
@@ -588,6 +593,15 @@
     if (!res.ok) setMsg(out.error || `Reset failed (HTTP ${res.status})`, true);
     else setMsg(`Vault reset: ${Number(out.removed) || 0} accounts deleted.`, false);
     loadCloudAccounts();
+    if (res.ok) refreshCollectPanel();
+  }
+
+  // #3103: a Settings change to the open case's accounts re-renders the Cloud Collection panel, so
+  // an account just added is in its Account list. Only after a successful change: a refresh on
+  // every list load would clear a half-filled Start form in that panel.
+  function refreshCollectPanel() {
+    const caseId = currentCaseId();
+    if (caseId && typeof window.loadCloudCollect === "function") window.loadCloudCollect(caseId);
   }
 
   function initCloudAccounts() {

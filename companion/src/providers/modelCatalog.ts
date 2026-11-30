@@ -6,6 +6,7 @@ import { validateBaseUrl } from "./urlValidation.js";
 import { isFoundryHost } from "./azureEndpoint.js";
 import { BEDROCK_CATALOG_NOTE, bedrockCatalog } from "./bedrockModels.js";
 import { readBoundedJson, RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "./boundedResponse.js";
+import { isRefusedRedirect, REFUSED_REDIRECT_MESSAGE } from "./provider.js";
 
 type FetchFn = typeof fetch;
 
@@ -146,8 +147,12 @@ async function fetchJson(
     response = await (opts.fetchFn ?? fetch)(url, {
       headers,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
+      redirect: "error", // #3158: a redirect would carry the key header elsewhere
     });
   } catch (error) {
+    if (isRefusedRedirect(error)) {
+      throw new ModelCatalogError(`Provider model list failed: ${REFUSED_REDIRECT_MESSAGE}.`, "upstream");
+    }
     const detail =
       error instanceof Error && error.name === "TimeoutError" ? "timed out" : "could not be reached";
     throw new ModelCatalogError(`Provider model list ${detail}.`, "upstream");

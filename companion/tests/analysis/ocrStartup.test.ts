@@ -10,7 +10,9 @@ import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { OcrRedactionError, TesseractOcrRunner } from "../../src/analysis/ocrRedact.js";
 import {
+  OCR_RECOGNIZE_TIMEOUT_MS,
   OcrStartupError,
+  OcrTimeoutError,
   type OcrThread,
   type OcrWorker,
   type OcrWorkerStarter,
@@ -56,8 +58,26 @@ function stuckStarter(thread: FakeThread, reportError?: unknown): OcrWorkerStart
   };
 }
 
-const runnerWith = (starter: OcrWorkerStarter, startupTimeoutMs = 10_000) =>
-  new TesseractOcrRunner({ startupTimeoutMs, loadStarter: async () => starter });
+const runnerWith = (starter: OcrWorkerStarter, startupTimeoutMs = 10_000, recognizeTimeoutMs?: number) =>
+  new TesseractOcrRunner({ startupTimeoutMs, recognizeTimeoutMs, loadStarter: async () => starter });
+
+/** A ready worker whose recognize() never settles until `settle` is called (a stalled WASM read). */
+function stalledWorker(): OcrWorker & { terminated: number; settle: () => void } {
+  let finish: (v: { data: { words?: unknown[] } }) => void = () => {};
+  const w = {
+    terminated: 0,
+    recognize: () => new Promise<{ data: { words?: unknown[] } }>((r) => (finish = r)),
+    terminate: async () => {
+      w.terminated += 1;
+    },
+    settle: () => finish({ data: { words: [] } }),
+  };
+  return w;
+}
+
+const readyStarter =
+  (worker: OcrWorker): OcrWorkerStarter =>
+  () => ({ ready: Promise.resolve(worker), thread: fakeThread() });
 
 describe("TesseractOcrRunner start-up bound (#3125)", () => {
   afterEach(() => vi.useRealTimers());
@@ -159,6 +179,77 @@ describe("TesseractOcrRunner start-up bound (#3125)", () => {
   });
 });
 
+describe("TesseractOcrRunner recognize bound (#3145)", () => {
+  it("defaults the recognize deadline to 300 seconds", () => {
+    expect(OCR_RECOGNIZE_TIMEOUT_MS).toBe(300_000);
+  });
+
+  it("rejects with OcrTimeoutError and terminates the worker when recognize never settles", async () => {
+    const worker = stalledWorker();
+    const started = Date.now();
+    const err = await runnerWith(readyStarter(worker), 10_000, 50)
+      .recognize(Buffer.from("png"))
+      .catch((e: unknown) => e);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(err).toBeInstanceOf(OcrTimeoutError);
+    expect(err).not.toBeInstanceOf(OcrStartupError);
+    expect((err as Error).name).toBe("OcrTimeoutError");
+    expect((err as Error).message).toMatch(/OCR did not finish reading the screenshot within 50ms/);
+    expect(worker.terminated).toBe(1);
+  });
+
+  it("ignores a recognize that settles after the deadline", async () => {
+    const worker = stalledWorker();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown): void => {
+      unhandled.push(e);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      await expect(
+        runnerWith(readyStarter(worker), 10_000, 20).recognize(Buffer.from("png")),
+      ).rejects.toBeInstanceOf(OcrTimeoutError);
+      worker.settle();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(worker.terminated).toBe(1); // not terminated a second time
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("a normal recognize still returns the words and terminates the worker once", async () => {
+    const worker = {
+      terminated: 0,
+      recognize: async () => ({
+        data: { words: [{ text: " test-key ", confidence: 91, bbox: { x0: 1, y0: 2, x1: 11, y1: 7 } }] },
+      }),
+      terminate: async () => {
+        worker.terminated += 1;
+      },
+    };
+    const words = await runnerWith(readyStarter(worker), 10_000, 1_000).recognize(Buffer.from("png"));
+    expect(words).toEqual([{ text: "test-key", confidence: 91, bbox: { x: 1, y: 2, w: 10, h: 5 } }]);
+    expect(worker.terminated).toBe(1);
+  });
+
+  it("a recognize that rejects on its own still terminates the worker once", async () => {
+    const worker = {
+      terminated: 0,
+      recognize: async () => {
+        throw new Error("Aborted()");
+      },
+      terminate: async () => {
+        worker.terminated += 1;
+      },
+    };
+    await expect(
+      runnerWith(readyStarter(worker), 10_000, 1_000).recognize(Buffer.from("png")),
+    ).rejects.toThrow(/Aborted/);
+    expect(worker.terminated).toBe(1);
+  });
+});
+
 // ── Through the AI call: the call fails closed and says why, nothing reaches the model ──────────
 
 class CapturingProvider implements AIProvider {
@@ -220,6 +311,44 @@ describe("analyzeWindow with an OCR engine that cannot start (#3125)", () => {
     expect((err as OcrRedactionError).failedCount).toBe(1);
     expect((err as Error).message).toMatch(/not sent/i);
     expect((err as Error).message).toMatch(/OCR engine did not start within/);
+    expect(provider.calls).toBe(0);
+  });
+});
+
+describe("analyzeWindow with an OCR read that never finishes (#3145)", () => {
+  it("rejects with the OCR message instead of hanging, and sends nothing", async () => {
+    const png = (
+      await sharp({ create: { width: 40, height: 20, channels: 3, background: "#fff" } })
+        .png()
+        .toBuffer()
+    ).toString("base64");
+    const root = await mkdtemp(join(tmpdir(), "dfir-ocrread-"));
+    const cases = new CaseStore(root);
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const stateStore = new StateStore(cases);
+    await stateStore.save(emptyState("c1"));
+    const provider = new CapturingProvider();
+
+    // First screenshot reads fine; the second one's recognize never settles.
+    let n = 0;
+    const starter: OcrWorkerStarter = () => {
+      n += 1;
+      const worker = n === 1 ? readyWorker() : stalledWorker();
+      return { ready: Promise.resolve(worker), thread: fakeThread() };
+    };
+    const pipeline = new AnalysisPipeline({
+      provider,
+      stateStore,
+      anonStore: new AnonControlStore(cases),
+      ocrRunner: runnerWith(starter, 10_000, 50),
+      imageLoader: async () => ({ base64: png, mimeType: "image/png" }),
+    });
+
+    const err = await pipeline.analyzeWindow("c1", [capture(1), capture(2)]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OcrRedactionError);
+    expect((err as OcrRedactionError).failedCount).toBe(1);
+    expect((err as Error).message).toMatch(/not sent/i);
+    expect((err as Error).message).toMatch(/OCR did not finish reading the screenshot within/);
     expect(provider.calls).toBe(0);
   });
 });

@@ -10,6 +10,8 @@ import { watsonCsSearchDeps } from "./watsonCsSearch.js";
 import { isFrozenCase } from "./importCaseGuard.js";
 import { WATSON_MAX_TOOL_CALLS_CEILING } from "../analysis/ai/watson/toolMode.js";
 import { watsonRuns } from "../analysis/ai/watson/runRegistry.js";
+import { activeAiRoleDestinations } from "../analysis/localAiProvider.js";
+import { inFlightAiDestinations } from "../analysis/inFlightAiDestinations.js";
 
 /** A positive finite number from a setting, else undefined: blank, junk, zero and negatives mean "no limit". */
 export function positiveLimit(raw: string | undefined): number | undefined {
@@ -125,6 +127,8 @@ export function watsonRoundDeps(ctx: RouteContext): WatsonRoundDeps | undefined 
   const { options, store } = ctx;
   const provider = options.watsonProvider?.();
   if (!options.watsonChatStore || !provider) return undefined;
+  // #3142: read from the same env as the provider, in the same step, so the two cannot disagree.
+  const destination = activeAiRoleDestinations(process.env).find((d) => d.role === "watson");
   const auto = watsonAutoDeps(ctx);
   const rawSearch = watsonRawSearchDeps(ctx);
   return {
@@ -145,5 +149,6 @@ export function watsonRoundDeps(ctx: RouteContext): WatsonRoundDeps | undefined 
     ...(rawSearch ? { rawSearch } : {}),
     runs: watsonRuns, // the stop and "Watson is working" (routes/watsonMessage.ts)
     onRunChange: (id) => options.onWatson?.(id),
+    ...(destination ? { holdDestination: () => inFlightAiDestinations.hold(destination) } : {}),
   };
 }

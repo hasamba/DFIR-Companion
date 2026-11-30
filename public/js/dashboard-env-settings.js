@@ -15,6 +15,8 @@
     const id = (field) => `env-DFIR_AI_${prefix}_${field}`;
     return { role, providerId: id("PROVIDER"), modelId: id("MODEL"), keyId: id("KEY"), baseUrlId: id("BASE_URL") };
   }
+  // Which form values a request borrows, and when, is js/dashboard-ai-picker-resolve.js (#3132).
+  const SYNTHESIS_PICKER = rolePicker("synthesis", "SYNTH");
   const AI_MODEL_PICKERS = [
     {
       role: "vision",
@@ -27,36 +29,16 @@
       fallbackKeyId: "",
       fallbackBaseUrlId: "",
     },
-    {
-      role: "synthesis",
-      providerId: "env-DFIR_AI_SYNTH_PROVIDER",
-      modelId: "env-DFIR_AI_SYNTH_MODEL",
-      keyId: "env-DFIR_AI_SYNTH_KEY",
-      baseUrlId: "env-DFIR_AI_SYNTH_BASE_URL",
-    },
-    {
-      // #1734: blank fields borrow from synthesis, not vision — the same order the server uses.
-      role: "synthesis-fallback",
-      providerId: "env-DFIR_AI_SYNTH_FALLBACK_PROVIDER",
-      modelId: "env-DFIR_AI_SYNTH_FALLBACK_MODEL",
-      keyId: "env-DFIR_AI_SYNTH_FALLBACK_KEY",
-      baseUrlId: "env-DFIR_AI_SYNTH_FALLBACK_BASE_URL",
-      fallbackProviderId: "env-DFIR_AI_SYNTH_PROVIDER",
-      fallbackKeyId: "env-DFIR_AI_SYNTH_KEY",
-      fallbackBaseUrlId: "env-DFIR_AI_SYNTH_BASE_URL",
-    },
+    SYNTHESIS_PICKER,
+    // #1734 / U2: while their own provider box is blank these send what synthesis sends; with a
+    // provider of their own they borrow from vision like any role, the same order as the server.
+    { ...rolePicker("synthesis-fallback", "SYNTH_FALLBACK"), inheritsFrom: SYNTHESIS_PICKER },
     // Roles whose blank provider / key / base URL use the main (vision) settings — the default fallback.
     rolePicker("velociraptor", "VELO"),
     rolePicker("light", "LIGHT"), // #2593 light-task model
     rolePicker("second-opinion", "SECOND_OPINION"),
     rolePicker("reconcile", "RECONCILE"),
-    // Watson's blank provider / key / base URL use synthesis's, the same order the server uses.
-    {
-      ...rolePicker("watson", "WATSON"),
-      fallbackProviderId: "env-DFIR_AI_SYNTH_PROVIDER",
-      fallbackKeyId: "env-DFIR_AI_SYNTH_KEY",
-      fallbackBaseUrlId: "env-DFIR_AI_SYNTH_BASE_URL",
-    },
+    { ...rolePicker("watson", "WATSON"), inheritsFrom: SYNTHESIS_PICKER },
   ];
 
   function fieldValue(id) {
@@ -70,31 +52,18 @@
     return picker.elementKey || picker.role;
   }
 
-  // Where a role looks when its OWN provider/key/base-URL field is blank. Named per picker rather
-  // than hard-coded to the Settings ids, because the setup wizard drives the same code against
-  // wizProvider / wizKey / wizBaseUrl. "" means "no fallback — this role IS the fallback".
-  function fallbackId(picker, field, settingsDefault) {
-    return picker[field] === undefined ? settingsDefault : picker[field];
-  }
-
-  function resolvedModelProvider(picker) {
-    const selected = fieldValue(picker.providerId);
-    if (selected) return selected;
-    if (picker.role === "velociraptor") return "openrouter";
-    const id = fallbackId(picker, "fallbackProviderId", "env-DFIR_VISION_PROVIDER");
-    return id ? fieldValue(id) : "";
-  }
-
-  function requestBaseUrl(picker, provider) {
-    const value = fieldValue(picker.baseUrlId);
+  // The base URL a model-list request sends: the one the form decides (the server's chain, copied in
+  // js/dashboard-ai-picker-resolve.js), else "" when a saved base URL the role reads was cleared —
+  // the provider default the server resolves after Save — else undefined: the server's saved value.
+  // A picker may name its own fallback fields: the setup wizard uses wizProvider / wizKey / wizBaseUrl.
+  function requestBaseUrl(picker) {
+    const value = window.aiPickerSetting(picker, "BASE_URL", fieldValue);
     if (value) return value;
-    // Same order as the server: the role's own URL, then the provider's URL, then the main URL.
-    const providerUrl = fieldValue("env-DFIR_AI_BASE_URL_" + provider.toUpperCase());
-    if (providerUrl) return providerUrl;
-    const key = picker.envBaseUrlKey || picker.baseUrlId.replace(/^env-/, "");
-    if (loadedEnvValues[key]) return "";
-    const id = fallbackId(picker, "fallbackBaseUrlId", "env-DFIR_VISION_BASE_URL");
-    return (id && fieldValue(id)) || undefined;
+    const cleared = window.aiPickerBaseUrlOwners(picker, fieldValue).some((owner) => {
+      const key = owner.envBaseUrlKey || owner.baseUrlId.replace(/^env-/, "");
+      return Boolean(loadedEnvValues[key]) && !fieldValue(owner.baseUrlId);
+    });
+    return cleared ? "" : undefined;
   }
 
   function modelOption(value, label, disabled = false) {
@@ -166,7 +135,7 @@
   }
 
   async function refreshAiModels(picker) {
-    const provider = resolvedModelProvider(picker);
+    const provider = window.aiPickerProvider(picker, fieldValue);
     const status = document.getElementById("ai-model-status-" + pickerKey(picker));
     if (!provider) {
       replaceModelOptions(picker, []);
@@ -177,14 +146,11 @@
     modelRequestVersions.set(pickerKey(picker), version);
     showModelPickerLoading(picker);
     if (status) status.textContent = "Loading available models…";
-    const roleKey = fieldValue(picker.keyId);
-    const keyFallback = fallbackId(picker, "fallbackKeyId", "env-DFIR_VISION_KEY");
-    const mainKey = keyFallback ? fieldValue(keyFallback) : "";
-    // Same order the server uses: the role's own key, then the provider's key, then the main key.
-    // A key typed but not yet saved only exists here, so the browser must pick it the same way.
-    const providerKey = fieldValue("env-DFIR_AI_KEY_" + provider.toUpperCase());
-    const body = { provider, role: picker.role, apiKey: roleKey || providerKey || mainKey };
-    const baseUrl = requestBaseUrl(picker, provider);
+    // A key typed but not yet saved only exists here, so the browser picks it the server's way and
+    // never sends another provider's key; "" lets the server's provider-safe saved key apply.
+    const apiKey = window.aiPickerSetting(picker, "KEY", fieldValue);
+    const body = { provider, role: picker.role, apiKey };
+    const baseUrl = requestBaseUrl(picker);
     if (baseUrl !== undefined) body.baseUrl = baseUrl;
     try {
       const response = await fetch("/settings/ai-models", {

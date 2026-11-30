@@ -65,7 +65,9 @@ when a name is configured under Settings.
 The existing **Analyst**, **Lead**, **Executive**, **Triage**, **Report**, **Deep-Dive**, and
 **Hunt Prep** views remain available from the dashboard-view picker, with **Threat Hunt** for a
 proactive hunt case (its report template is the Threat hunt summary). **Analyst** includes Now above
-the full workspace; the focused **Now** view shows only the cockpit.
+the full workspace; the focused **Now** view shows only the cockpit. The picker's menu always opens
+inside the window: when the toolbar wraps (for example after generated report links appear) and the
+view button lands near the left edge, the menu opens to the right of the button instead.
 
 ---
 
@@ -290,7 +292,9 @@ starts the job.
   not shipped yet (#2313 AWS, #2314 GCP, #2315 Microsoft) is listed as not available, and the panel
   says so instead of offering its sources. Accounts are added in Settings → Cloud accounts.
 - **Progress** — each collection shows its pages and records per source while it runs, and the
-  number of pages imported. The same job is in the Background jobs menu.
+  number of pages imported. The same job is in the Background jobs menu. Straight after you start or
+  resume a collection, its job can wait for a free slot before it records anything. The panel keeps
+  checking for up to two minutes, so the row appears without a reload.
 - **Result** — *complete*, *partial* or *failed*. A partial collection lists every missing window
   with its reason, and every quarantined file with its SHA-256.
 - **Resume** — shown for an interrupted, failed or partial collection. It opens the account's
@@ -1515,7 +1519,11 @@ inside the window. It reports these facts:
 
 - The host spellings it read, for example `WS-042` and `ws-042.corp.local`. It reads only
   spellings that the case holds. It reads a short name only when no other host shares it, or when
-  a fleet record links the names.
+  a fleet record links the names. A short name that two fleet clients give to two different
+  machines (for example `web` for `web.a.example.com` and `web.b.example.com`) links to neither:
+  its evidence stays under the short name as a host of its own. When the case also holds evidence
+  under a full name, Duplicate Hosts lists the short name against each full name until you merge
+  or dismiss the pair.
 - Each row that named the artifact. For each row, the check shows the match type:
     - `exact`.
     - `weak`. This applies to a path that matches on the file name only, to an account with no

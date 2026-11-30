@@ -26,7 +26,7 @@ is on. Typing a name that matches no case creates a case with that text as its i
 
 The **Incident type** dropdown on the New case dialog pre-configures the investigation for a
 recurring incident pattern, so the first thirty minutes are not spent rebuilding the same checklist
-under pressure. Eight types ship built in:
+under pressure. Nine types ship built in:
 
 | Type | Type |
 |---|---|
@@ -34,6 +34,7 @@ under pressure. Eight types ship built in:
 | BEC / Email Compromise | Cloud Compromise |
 | Data Exfiltration | Web App Intrusion |
 | Network Intrusion | Malware Outbreak |
+| Threat hunt (proactive) | |
 
 Picking one seeds the case with:
 
@@ -147,7 +148,9 @@ the extension retries waiting screenshots on its own about once a minute, and at
 you do not have to take another capture. A
 wrong password is tried only once, so the extension cannot lock you out of your own case. Webhooks
 that use a push key keep working on a locked case. Setting or changing a password does not auto-unlock the browser that set it;
-you're prompted the same as anyone else. Leaving a case you unlocked without "remember" forgets the unlock in this browser only. To shut out every browser that has unlocked the case, including one that saved a copy of the unlock, change the password. Dashboards that already have the case open are disconnected at once. **Remove password** is only available when the case is
+you're prompted for it straight away, the same as anyone else. A dashboard or present/mobile view that
+meets a locked case asks for the password (or says the case is password-protected); it never sends
+you to a sign-in page. Leaving a case you unlocked without "remember" forgets the unlock in this browser only. To shut out every browser that has unlocked the case, including one that saved a copy of the unlock, change the password. Dashboards that already have the case open are disconnected at once. **Remove password** is only available when the case is
 currently unlocked and has a password set.
 
 !!! warning "A damaged case file is not a locked case"
@@ -209,7 +212,7 @@ The import keeps the portable name. The `.dfircase` import does the same.
 
 ## Encrypted Case Archive (Export / Import)
 
-**Export archive:** toolbar → **Export → Export encrypted case archive (.dfircase)**. Enter a password (min 8 characters). Produces a single `.dfircase` file containing the ENTIRE case — findings, timeline, IOCs, MITRE, playbook, analyst notes, tags, AND screenshots/raw evidence — encrypted with AES-256-GCM. Only openable via another DFIR Companion's Import.
+**Export archive:** toolbar → **☰ Case lifecycle → Archive (encrypted)…** (or the prompt that follows **Close case**). Enter a password (min 8 characters). Produces a single `.dfircase` file containing the ENTIRE case — findings, timeline, IOCs, MITRE, playbook, analyst notes, tags, AND screenshots/raw evidence — encrypted with AES-256-GCM. Only openable via another DFIR Companion's Import.
 
 You can export an open case. If you also select **Remove this case from the active list**, that is an
 archive, so the case must be closed first.

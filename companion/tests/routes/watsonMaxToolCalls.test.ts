@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { inFlightAiDestinations } from "../../src/analysis/inFlightAiDestinations.js";
 import { watsonMaxToolCalls, watsonRoundDeps } from "../../src/routes/watsonDeps.js";
 import type { RouteContext } from "../../src/routes/context.js";
 
@@ -48,6 +49,25 @@ describe("watsonRoundDeps carries the tool cap and the stop check", () => {
     expect(await watsonRoundDeps(ctxOf({ enabled: false }))?.canContinue?.("c1")).toBe("off");
     expect(await watsonRoundDeps(ctxOf({ status: "closed" }))?.canContinue?.("c1")).toBe("frozen");
     expect(await watsonRoundDeps(ctxOf({ status: "archived" }))?.canContinue?.("c1")).toBe("frozen");
+  });
+});
+
+describe("watsonRoundDeps captures the Watson destination with the provider (#3142)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("holds the destination read in the same step, and releases it", () => {
+    vi.stubEnv("DFIR_AI_WATSON_PROVIDER", "openai");
+    vi.stubEnv("DFIR_AI_WATSON_MODEL", "test-model");
+    vi.stubEnv("DFIR_AI_WATSON_BASE_URL", "https://api.example.com/v1");
+    const deps = watsonRoundDeps(ctxOf());
+    // A later Settings change does not move what the captured round holds.
+    vi.stubEnv("DFIR_AI_WATSON_BASE_URL", "http://127.0.0.1:11434/v1");
+    const release = deps?.holdDestination?.();
+    expect(inFlightAiDestinations.list()).toEqual([
+      { role: "watson", provider: "openai", baseUrl: "https://api.example.com/v1", model: "test-model" },
+    ]);
+    release?.();
+    expect(inFlightAiDestinations.list()).toEqual([]);
   });
 });
 

@@ -104,6 +104,17 @@ describe("public/mobile.html — getJson on an expired session (#2260)", () => {
     expect(assigned).toEqual(["/login?returnTo=" + encodeURIComponent("/mobile#/case/c1")]);
   });
 
+  it("a password-locked case is reported as such, not sent to /login (#3129)", async () => {
+    const { getJson, assigned } = loadGetJson(
+      response({ ok: false, status: 401, json: async () => ({ error: "locked", caseId: "c1" }) }),
+    );
+    await expect(getJson("/cases/c1/state")).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringMatching(/password-protected/),
+    });
+    expect(assigned).toEqual([]);
+  });
+
   it("does not redirect on any other failure", async () => {
     const { getJson, assigned } = loadGetJson(response({ ok: false, status: 500 }));
     await expect(getJson("/cases")).rejects.toMatchObject({ status: 500 });
@@ -120,6 +131,14 @@ describe("public/present.html — load() on an expired session (#2260)", () => {
     expect(load).toContain(
       'location.assign("/login?returnTo=" + encodeURIComponent(location.pathname + location.search + location.hash))',
     );
+  });
+
+  it("does not send a password-locked case to /login (#3129)", () => {
+    const lockedAt = load.indexOf('"locked"');
+    const redirectAt = load.indexOf('location.assign("/login');
+    expect(lockedAt, "the locked check must run before the /login redirect").toBeGreaterThan(-1);
+    expect(lockedAt).toBeLessThan(redirectAt);
+    expect(load).toMatch(/password-protected/);
   });
 
   it("keeps 'is the server running?' for server errors and network failures only", () => {

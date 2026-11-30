@@ -18,6 +18,7 @@ import {
   billedChecks,
   cancelledError,
   outputLimitError,
+  ProviderConfigError,
   ProviderError,
   requestSignal,
   safetyStopError,
@@ -214,7 +215,7 @@ export class BedrockProvider implements AIProvider {
     if (this.client) return this.client;
     const baseUrl = this.opts.baseUrl?.trim() || undefined;
     const urlErr = validateBaseUrl(baseUrl);
-    if (urlErr) throw new ProviderError(urlErr, "transport");
+    if (urlErr) throw new ProviderConfigError(urlErr, "transport");
     const region = this.opts.region?.trim() || undefined;
     if (region && !AWS_REGION_PATTERN.test(region))
       throw new ProviderError(

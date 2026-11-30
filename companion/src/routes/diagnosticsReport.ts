@@ -18,6 +18,7 @@ import {
 import { buildSupportBundle, type SupportBundle } from "../analysis/supportBundle.js";
 import { resolveJevSettings } from "../analysis/ai/jev/jevConfig.js";
 import type { AiRoleDestination } from "../analysis/localAiProvider.js";
+import { inFlightAiDestinations } from "../analysis/inFlightAiDestinations.js";
 import type { McpServerStore } from "../integrations/mcp/mcpServerStore.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 
@@ -151,9 +152,15 @@ export async function buildDiagnosticsPayload(ctx: RouteContext): Promise<Diagno
   );
 
   const now = Date.now();
+  // #3142: a queued/running Watson round or Jev job keeps the provider it started with, so it counts
+  // as well as the saved settings until it ends.
   const ai = buildAiDiagnostics(
     process.env,
-    [...jevDestination(process.env), ...(await mcpDestination(options.mcpServerStore))],
+    [
+      ...jevDestination(process.env),
+      ...(await mcpDestination(options.mcpServerStore)),
+      ...inFlightAiDestinations.list(),
+    ],
     options.aiStartup,
   );
   const metrics = options.operationalMetrics;

@@ -157,7 +157,7 @@ describe("anthropic provider on Claude in Microsoft Foundry (#3111)", () => {
     expect(fetchFn.mock.calls[0][0]).toBe(`${FOUNDRY}/messages`);
   });
 
-  it("refuses redirects on Foundry for analysis and Watson tool calls; other hosts unchanged", async () => {
+  it("refuses redirects on Foundry for analysis and Watson tool calls, and on other hosts (#3158)", async () => {
     const fetchFn = fetchMock(async () => jsonResponse(reply));
     const p = new AnthropicProvider({ apiKey: "k", model: "claude-sonnet-5", baseUrl: FOUNDRY, fetchFn });
     await p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] });
@@ -165,7 +165,7 @@ describe("anthropic provider on Claude in Microsoft Foundry (#3111)", () => {
     expect(fetchFn.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error"]);
     const direct = new AnthropicProvider({ apiKey: "k", model: "claude-sonnet-5", fetchFn });
     await direct.analyze({ systemPrompt: "s", userPrompt: "u", images: [] });
-    expect(fetchFn.mock.calls[2][1]?.redirect).toBeUndefined();
+    expect(fetchFn.mock.calls[2][1]?.redirect).toBe("error");
   });
 
   it("leaves a non-Azure base URL ending in /anthropic alone", async () => {

@@ -98,6 +98,14 @@ interface Harness {
 const HUNTS = [
   { id: "h1", name: "delrace", dataset: "forensic", query: "severity>=High", author: "a", parameters: {} },
   { id: "h2", name: "other", dataset: "forensic", query: "host.name=x", author: "a", parameters: {} },
+  {
+    id: "hp",
+    name: "parameterized",
+    dataset: "forensic",
+    query: "description contains $tool",
+    author: "a",
+    parameters: { tool: "sample" },
+  },
 ];
 
 async function mount(): Promise<Harness> {
@@ -365,5 +373,33 @@ describe("hunt workbench — a late validate reply (#1777)", () => {
     await click(h, "hqSave");
 
     expect(h.el("hqStatus").className).not.toMatch(/hq-error/);
+  });
+});
+
+describe("hunt workbench — the live check sends the Parameters field (#3130)", () => {
+  it("selecting a saved parameterized hunt validates with its parameters", async () => {
+    const h = await mount();
+    await selectHunt(h, "hp");
+
+    const validates = h.calls.filter((c) => c.url.endsWith("/validate"));
+    expect(validates.at(-1)?.body).toEqual({
+      query: "description contains $tool",
+      parameters: { tool: "sample" },
+    });
+  });
+
+  it("editing the Parameters field re-runs the check with the new values", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = await mount();
+    h.el("hqQuery").value = "description contains $tool";
+    h.el("hqParameters").value = "tool=sample";
+    await h.el("hqParameters").fire("input");
+    vi.advanceTimersByTime(400);
+    await h.settle();
+
+    const validates = h.calls.filter((c) => c.url.endsWith("/validate"));
+    expect(validates.map((c) => c.body)).toEqual([
+      { query: "description contains $tool", parameters: { tool: "sample" } },
+    ]);
   });
 });

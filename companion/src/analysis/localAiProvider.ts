@@ -192,7 +192,8 @@ function destinationIsLocal(d: AiRoleDestination, litellm: LiteLlmLocality): boo
 }
 
 /**
- * The roles among `destinations` whose address is not on this machine, in the same order. `env` is
+ * The roles among `destinations` whose address is not on this machine, in the same order, each named
+ * once (#3142: a saved and an in-flight Watson can both be external). `env` is
  * the settings in force: it holds the LiteLLM models declared local (#3124). A change to that list
  * flags a pending restart (#3121), which already withholds the "local" verdict until the restart.
  */
@@ -201,5 +202,6 @@ export function externalAiRoles(
   env: EnvSource,
 ): AiRoleDestination["role"][] {
   const litellm = liteLlmLocality(env);
-  return destinations.filter((d) => !destinationIsLocal(d, litellm)).map((d) => d.role);
+  const roles = destinations.filter((d) => !destinationIsLocal(d, litellm)).map((d) => d.role);
+  return [...new Set(roles)];
 }

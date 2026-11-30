@@ -8,6 +8,7 @@ import { gradeEvents, reviewBatchStates, type JevReviewSpend } from "../analysis
 import { createDecisionModelCatalog } from "../analysis/ai/jev/decisionModels.js";
 import { JevGradeStore } from "../analysis/ai/jev/jevGradeRecord.js";
 import { getServerLogger } from "../logging/serverLogger.js";
+import { inFlightAiDestinations, jevInFlightDestination } from "../analysis/inFlightAiDestinations.js";
 import { markAiBudgetUnspent } from "../http/rateLimiter.js";
 import type { RouteContext } from "./context.js";
 import { jevMasking } from "./jevMasking.js";
@@ -95,6 +96,8 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
     // #2425: a job — in the Jobs panel, "busy", and in the case's one-job slot. Not cancellable.
     const settings = resolved.settings;
     const job = { caseId, kind: "jev-review" as const, label: "missed-evidence review" };
+    // #3142: every batch goes to this captured endpoint, so Diagnostics counts it until the review ends.
+    const releaseDestination = inFlightAiDestinations.hold(jevInFlightDestination(settings));
     try {
       return await runAsRouteJob(
         options.jobManager,
@@ -104,6 +107,7 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
         (recordFailure) => review(req, res, caseId, settings, recordFailure),
       );
     } finally {
+      releaseDestination();
       running.delete(caseId);
     }
   });

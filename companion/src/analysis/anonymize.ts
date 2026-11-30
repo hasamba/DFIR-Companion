@@ -5,6 +5,7 @@ import { learnableAccounts, FILE_EXT_USER } from "./assetGraph.js";
 import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
 import { anonPairKey, tokenCategory as catOf } from "./anonPatterns.js";
 import { growSpansToKnown, replaceKnownValues, type KnownValue } from "./anonKnownValues.js";
+import { knownFqdnScanner } from "./anonKnownFqdn.js"; // a known short host + its domain, whole (#3150)
 import {
   compileCustomEntities,
   findCustomSpans,
@@ -188,8 +189,7 @@ export function isMaskableIpv4(ip: string): boolean {
 // prefixes, so "64:ff9b::c000:201" parses as a perfectly well-formed literal whose first group
 // is 0x0064 — outside 2000::/3 — and both isMaskableIpv6() and isInternalIpv6() said "no",
 // leaving the address completely untouched. 64:ff9b::/96 is a real, allocated, routable prefix
-// that appears wherever an IPv6-only network reaches IPv4, so "mask every IP on the wire" has to
-// cover it.
+// that appears wherever an IPv6-only network reaches IPv4, so "mask every IP on the wire" has to cover it.
 //
 // The embedded IPv4 is the last 32 bits, i.e. groups[6] and groups[7] — verified against
 // expandIpv6Groups(), which zero-fills "::" in the middle: "64:ff9b::c000:201" expands to
@@ -199,8 +199,7 @@ export function isMaskableIpv4(ip: string): boolean {
 // /32…/64, where the embedded IPv4 straddles the u-octet at bits 64-71 and its position depends
 // on a prefix length that is not recoverable from the address text, and RFC 8215 reserves
 // 64:ff9b:1::/48 for local use with the same ambiguity. Guessing there would mint garbage
-// tokens; those addresses fall through to the normal 2000::/3 test (which rejects them), same
-// as before.
+// tokens; those addresses fall through to the normal 2000::/3 test (which rejects them), same as before.
 function nat64EmbeddedIpv4(groups: number[]): string | null {
   if (groups[0] !== 0x0064 || groups[1] !== 0xff9b) return null;
   if (groups[2] !== 0 || groups[3] !== 0 || groups[4] !== 0 || groups[5] !== 0) return null;
@@ -343,7 +342,7 @@ export function createAnonymizer(
       const cat = catOf(token);
       const key = anonPairKey(cat, real);
       if (seen.has(key) || tails.unsaved(key)) continue; // a cut phone number is never saved (#2995)
-      if (cutUsers.has(token) && !savedUsers.has(token)) continue; // a cut profile name or joined run (#3000)
+      if ((cutUsers.has(token) && !savedUsers.has(token)) || withFqdns.unsaved(real)) continue; // #3000, #3150
       seen.add(key);
       out.push({ value: real, category: cat });
     }
@@ -483,6 +482,7 @@ export function createAnonymizer(
     ...knownOf(policy.categories.DOMAIN, known.internalDomains, "DOMAIN"),
   ];
   const kept = (v: string) => suppressed.has(v.toLowerCase());
+  const withFqdns = knownFqdnScanner(known, policy, INTERNAL_TLDS, knownValues);
   function joinKnown(span: KnownValue, parts: KnownValue[]): string {
     for (const p of parts) assign(p.category, p.value); // the values it joined are saved, the run is not
     const lower = span.value.toLowerCase(); // ...unless the run is itself a known or already-minted value
@@ -588,7 +588,7 @@ export function createAnonymizer(
   // infrastructure visible, so a screenshot-discovered public IP must not be re-hidden by value.
   // A custom group set aside with an IPv6 address (#2950) is minted here too: the custom pass's place.
   function anonCustom(t: string, literals: readonly Reserved[]): string {
-    const spans = growSpansToKnown(t, findCustomSpans(t, compiled), knownValues, kept); // #3058
+    const spans = growSpansToKnown(t, findCustomSpans(t, compiled), withFqdns(t), kept); // #3058
     const mark = (c: AnonTokenCategory, m: string) => tails.mark(mintRaw(c, m), m); // #2995: joins late
     const out = spans.length === 0 ? t : forcing(() => spliceSpans(t, spans, mark, ends));
     return out.replace(IPV6_PLACEHOLDER_RE, (m, i: string, at: number, w: string) => {
@@ -659,7 +659,7 @@ export function createAnonymizer(
     if (policy.categories.EMAIL) t = replaceEmails(t, mintEmail, ends, policy.categories);
     if (policy.categories.PATH) t = anonUserPaths(t);
     if (policy.categories.REG) t = anonSids(t);
-    t = replaceKnownValues(t, knownValues, (v) => assign(v.category, v.value), joinKnown, kept, ends.gap);
+    t = replaceKnownValues(t, withFqdns(t), (v) => assign(v.category, v.value), joinKnown, kept, ends.gap);
     if (policy.categories.USER) t = anonBareUsernames(t);
     t = tails.joinMarked(t); // a custom value that ends in an address head takes its intact tail (#2995)
     if (policy.categories.IP) {
