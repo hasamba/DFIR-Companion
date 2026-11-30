@@ -227,4 +227,30 @@ describe("AzureOpenAIProvider (#3111)", () => {
       message: /Azure OpenAI/,
     });
   });
+
+  it("recovers a reasoning deployment that refuses max_tokens (#3157)", async () => {
+    const fetchFn = fetchMock(async (_url, init) => {
+      const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+      return "max_tokens" in body
+        ? jsonResponse(
+            { error: { message: "Unsupported parameter: 'max_tokens'", param: "max_tokens" } },
+            400,
+          )
+        : jsonResponse({ choices: [{ message: { content: '{"summary":"ok"}' }, finish_reason: "stop" }] });
+    });
+    const provider = new AzureOpenAIProvider({
+      apiKey: "azure-test-key",
+      model: "o-reasoning-dep",
+      baseUrl: V1,
+      fetchFn,
+      maxTokens: 8192,
+    });
+    const result = await provider.analyze(analyzeReq);
+    expect(result.rawText).toBe('{"summary":"ok"}');
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchFn.mock.calls[1];
+    expect(url).toBe(`${V1}/chat/completions`);
+    expect((init?.headers as Record<string, string>)["api-key"]).toBe("azure-test-key");
+    expect(JSON.parse(init?.body as string)).toMatchObject({ max_completion_tokens: 8192 });
+  });
 });

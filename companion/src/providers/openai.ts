@@ -85,6 +85,22 @@ export function isContentFilterRejection(body: string): boolean {
   }
 }
 
+/**
+ * #3157: a reasoning (o-series) model's refusal of `max_tokens` — an error body whose parsed
+ * `error.param` is "max_tokens", or whose message names both `max_tokens` and `max_completion_tokens`.
+ */
+export function isMaxTokensRejection(body: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const error = (parsed as { error?: { param?: unknown; message?: unknown } } | null)?.error;
+    if (error?.param === "max_tokens") return true;
+    const message = typeof error?.message === "string" ? error.message : "";
+    return message.includes("max_tokens") && message.includes("max_completion_tokens");
+  } catch {
+    return false;
+  }
+}
+
 /** The request fields the reasoning hook reads. A tool turn sends no thinking budget. */
 export type ReasoningRequest = Pick<AnalyzeRequest, "thinkingTokens">;
 
@@ -97,6 +113,8 @@ export class OpenAIProvider implements AIProvider {
   private readonly fetchFn: FetchFn;
   protected readonly baseUrl: string;
   private readonly baseUrlError: string | null;
+  // #3157: set once the endpoint refused `max_tokens`; later calls send `max_completion_tokens`.
+  private useMaxCompletionTokens = false;
   constructor(protected readonly opts: OpenAIOptions) {
     this.model = opts.model;
     this.fetchFn = opts.fetchFn ?? fetch;
@@ -149,7 +167,7 @@ export class OpenAIProvider implements AIProvider {
     const body = {
       model: this.opts.model,
       response_format: { type: "json_object" },
-      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...this.tokenCap(maxTokens),
       ...this.reasoningBody(req), // Chain-of-Thought hook (#121) — no-op unless a subclass adds it
       ...this.usageFlag(),
       messages: [
@@ -176,7 +194,7 @@ export class OpenAIProvider implements AIProvider {
     const extras = { model: this.opts.model, ...this.reasoningBody({}), ...this.usageFlag() };
     const draft = openAiToolBody(req, extras, this.name);
     const maxTokens = this.fitContext(estTokens(JSON.stringify([draft.messages, draft.tools])));
-    const body = maxTokens ? { ...draft, max_tokens: maxTokens } : draft;
+    const body = { ...draft, ...this.tokenCap(maxTokens) };
     const json = await this.send(body, req.signal, true);
     const choice = json.choices?.[0];
     const usage = this.usageOf(json.usage);
@@ -211,6 +229,12 @@ export class OpenAIProvider implements AIProvider {
     }
     const room = ctx - promptTokens - margin; // shrink reserved output to fit if needed
     return maxTokens === undefined || maxTokens > room ? Math.max(MIN_OUTPUT, room) : maxTokens;
+  }
+
+  // The output cap under the key this endpoint accepts (#3157); {} when no cap is set.
+  private tokenCap(maxTokens: number | undefined): Record<string, number> {
+    if (!maxTokens) return {};
+    return this.useMaxCompletionTokens ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens };
   }
 
   // Where one chat-completions request goes, and how it authenticates. Azure (#3111) overrides both.
@@ -271,6 +295,13 @@ export class OpenAIProvider implements AIProvider {
           `${this.label} (${this.opts.model})`,
           "The prompt was blocked (error code content_filter).",
         );
+      }
+      // #3157: a reasoning model refuses max_tokens. Resend once with the same value under
+      // max_completion_tokens and remember it; the resent body has no max_tokens, so this cannot loop.
+      if (res.status === 400 && "max_tokens" in body && isMaxTokensRejection(text)) {
+        this.useMaxCompletionTokens = true;
+        const { max_tokens: cap, ...rest } = body;
+        return this.send({ ...rest, max_completion_tokens: cap }, signal, tools);
       }
       const message = httpErrorMessage(this.label, res.status, text);
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
