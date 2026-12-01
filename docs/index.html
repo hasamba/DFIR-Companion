@@ -497,7 +497,7 @@
       <div class="hero-text">
         <div class="hero-badge animate">
           <span class="pulse"></span>
-          v0.47.0 — open source, AGPL-3.0 · Second pair of (A)eyes
+          v0.48.0 — open source, AGPL-3.0 · Second pair of (A)eyes
         </div>
         <h1 class="animate animate-d1">
           Second pair of<br>
@@ -522,7 +522,7 @@
           <div class="terminal-body">
             <span class="comment"># Start the companion</span><br>
             <span class="prompt">$</span> <span class="cmd">cd</span> companion && <span class="cmd">npm</span> run dev<br><br>
-            <span class="output">[DFIR] companion v0.47.0 — localhost only</span><br>
+            <span class="output">[DFIR] companion v0.48.0 — localhost only</span><br>
             <span class="output">[DFIR] cases root: ./cases</span><br>
             <span class="success">[DFIR] listening on http://127.0.0.1:4773</span><br>
             <span class="success">[DFIR] dashboard: http://127.0.0.1:4773/dashboard</span><br><br>
@@ -990,6 +990,18 @@
           <h3>Run Hunts in Next-Gen SIEM</h3>
           <p>Run a CQL hunt on CrowdStrike Next-Gen SIEM straight from its card and the rows import as evidence. Carbon Black, Wazuh, SentinelOne, Cortex XDR and QRadar cases now get hunts, playbook queries and translations in their own query language.</p>
           <span class="tag">v0.47.0 — hunts in ten query languages</span>
+        </div>
+        <div class="feature-card animate">
+          <div class="feature-icon green">🎯</div>
+          <h3>Threat-Hunt Mode</h3>
+          <p>Open a case as a threat hunt instead of an incident. Findings are graded by how many hosts show the same item ("seen on 2 of 340 hosts"), each client keeps an approved baseline, and a later hunt flags only what is new. A hunt summary report closes it out, and Convert to incident turns a real hit into a full case.</p>
+          <span class="tag">v0.48.0 — hunt the fleet, not one host</span>
+        </div>
+        <div class="feature-card animate">
+          <div class="feature-icon purple">🤖</div>
+          <h3>AI Agent Forensics</h3>
+          <p>Check endpoints for tampered AI coding agents: poisoned instruction files, rogue MCP servers and malicious hooks. The ai-dfir-toolkit YARA and Sigma rules run through Velociraptor, every matched file is kept with its hashes, and the matched text never reaches the AI.</p>
+          <span class="tag">v0.48.0 — your AI coding agents are attack surface</span>
         </div>
       </div>
     </div>

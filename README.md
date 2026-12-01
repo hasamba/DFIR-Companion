@@ -240,7 +240,7 @@ list of known compromised hosts and users.
 - **Permanently delete a case** - 🗑️ Delete… in the case lifecycle menu removes a case's directory for good, with an optional ZIP/encrypted archive taken first; refuses to touch a directory that isn't a real case and won't delete an already-archived case's live folder out from under its archive
 - **Import screenshots** - multi-select PNG/JPEG/WebP; single **Import** button auto-detects artifact format (CSV/JSON/log)
 - **"Which host did this file come from?"** - a log export that names no collector asks for its host; old names fold in as former names
-- **Evidence drop folder** - files copied into a case's `drop/` folder import in the background, move to `_processed/` or `_failed/`, and log to `drop-log.txt`; an `asset=<HOST>` subfolder names the host
+- **Evidence drop folder** - files copied into a case's `drop/` folder import in the background, move to `_processed/` or `_failed/`, and log to `drop-log.txt`; an `asset=<HOST>` subfolder names the host; a Velociraptor hunt export imports one copy per artifact, and oversized results wait in `_held/` for Import anyway / Skip
 - **External tool runner** (Settings → Tools) - run your own Hayabusa, Chainsaw, Velociraptor CLI, Suricata, Snort, YARA or custom tools on raw evidence and import their output; raw `.evtx` kept byte-for-byte, parser version and exit code in custody, fail-closed, off by default
 - **MCP through Claude Code** (Settings → Tools) - send case evidence to the MCP servers you configured in Claude Code (SIFT, REMnux, windows-triage); needs Claude Code on the host. A server with a command runner means command execution there - read [Using your MCP servers](#using-your-mcp-servers) first
 - **Import undo/redo** - roll back/forward to exact pre-import state (no re-synthesis); multi-level per-case stack
@@ -358,7 +358,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Detection rule pack** - the curated tagger rules publish as their own `rules-*` release; check, install and roll back a newer pack without an app update, keeping your own edits
 - **Light-task AI model** - an optional cheaper model for CQL/KQL/ES|QL/SPL hunts and query translation (`DFIR_AI_LIGHT_*`); blank keeps the synthesis model
 - **Preview what the AI will see** - see the exact first request any AI action would send, clear and masked side by side as a diff; nothing is sent or spent
-- **AI-input anonymization** - reversibly tokenizes IPs, users, hosts, domains, emails, paths, card/phone/national-ID numbers, encoded commands and SIDs; one-way-redacts secrets (vendor API keys, tokens, CLI password flags, secret-named fields). Optional **[Presidio](mkdocs-docs/reference/presidio.md)** catches names, with an approval gate and a Docker Compose profile
+- **AI-input anonymization** - reversibly tokenizes IPs, users, hosts, domains, emails, paths, card/phone/national-ID numbers, encoded commands and SIDs; one-way-redacts secrets (vendor API keys, tokens, CLI password flags, secret-named fields). Optional **[Presidio](mkdocs-docs/reference/presidio.md)** catches names, with an approval gate and a Docker Compose profile; custom entities take wildcards (`prod-*`) and CIDR ranges
 
 ### Live cloud collection
 - **Cloud account vault** (Settings → Cloud Accounts) - add AWS accounts, Microsoft tenants and GCP projects; secrets are sealed with a separate key file (`DFIR_CLOUD_VAULT_KEY_FILE`) and never appear in responses, logs or exports; credentials end with the case
@@ -384,6 +384,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Explain This Event** - 💡 per-row AI button explains any forensic event in context: what happened, why it matters, normal-vs-suspicious, ATT&CK mapping, 1–3 runnable pivot queries (VQL/KQL/SPL), evidence for/against; ephemeral overlay
 - **Watson case chat (GraphRAG)** - free-form questions answered from the timeline + deterministic evidence-chain graph and your own decisions, with a status, a collection pointer and cited events; replaces "Ask the LLM"
 - **Watson case agent** - per-case chat pinned to the dashboard with a Key Questions board; writes findings, next steps and report text (each with Apply and Undo), runs Velociraptor collections and CrowdStrike Next-Gen SIEM searches, and searches the super-timeline with evidence-first promotion; Approve or Auto mode per case
+- **Threat-hunt mode** - a threat-hunt case type: hunt framing for the AI, "seen on N of M hosts" prevalence grading, admin-only client baselines with approvals, "new since last hunt", a hunt summary report and Convert to incident
 - **Prompt caching for Watson** - the forensic timeline goes first and is cached, and one masking map per case keeps masked tokens stable across calls; savings show in Diagnostics and on each reply
 - **Hypothesis-driven mode** - status-tracked hypotheses with evidence links and ACH-style ranking; open ones steer synthesis, and they survive synthesis and archives
 - **On-demand hypothesis falsification review** - a "Review" button runs a focused for/against pass over open hypotheses without re-running full synthesis
@@ -433,6 +434,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Query Translator** - plain English → runnable queries (NL: "PowerShell downloading then executing") across all enabled platforms; one-click-deploy VQL hunts
 - **Internal Hunt Workbench** - typed field queries with Boolean logic, ranges, regex, grouping, saved hunts and entity pivots over the forensic or super-timeline; each saved hunt lists its past runs; raw hits stay out of AI until promoted
 - **Velociraptor triage bundles** - browse artifacts, save bundles (built-ins include **Hayabusa Full**), run them as hunts, and auto-collect + import the results
+- **AI Agent Forensics** - check chosen endpoints for tampered AI coding agents (poisoned instruction files, rogue MCP servers, hooks) with the ai-dfir-toolkit YARA/Sigma rules through Velociraptor; run status cards, findings filters, matched text kept away from the AI, and a report section
 - **AI-suggested fleet hunts** - AI proposes proactive fleet-sweep hunts grounded in the causal evidence graph (spawn chains, file lineage, lateral movement), so hunts target the relationship, not just the leaf indicator
 - **AI-suggested playbook hunts** - AI proposes hunts per endpoint-related task (single-endpoint collection or fleet hunt)
 - **Hunting feedback loop** - records each deployed hunt's outcome (new evidence + counts) per case; suggestions skip an already-run query and pivot on what hit, with a *Hunting Profile* of hunted/hit/missed
@@ -499,9 +501,9 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Timesketch push** - find-or-create sketch; push or download either the Forensic Timeline or the full Super Timeline (raw host-triage artifacts included), each into its own timeline within the same sketch so neither clobbers the other; export JSONL
 - **Notion export** - managed page block; your notes outside it untouched
 - **ClickUp export** - Response Playbook as tasks; re-push updates in place
-- **Notifications** - Slack/MS Teams/Mattermost/Discord/Telegram/SMTP for findings/playbook/milestones; per-channel threshold + toggles
+- **Notifications** - Slack/MS Teams/Mattermost/Discord/Telegram/SMTP for findings/playbook/milestones and finished imports (events added, High/Critical count, failed files); per-channel threshold + toggles
 - **Audit-log export to a SIEM** - forward each case's activity log (who did what, when, and whether it worked) to Splunk HEC, Elasticsearch or RFC 5424 syslog for SOC 2 / ISO 27001 evidence; opt-in per destination, remembers how far it got per case, and re-sends rather than skips after an outage
-- **War-room slash-command bot** - two-way Slack/Teams/Telegram: `/dfir findings`, `/dfir iocs malicious`, `/dfir ask …` (asks Watson in the shared case chat) from the incident channel; bind a channel to a case, allowlist who can spend AI budget (#235)
+- **War-room slash-command bot** - two-way Slack/Teams/Telegram: `/dfir findings`, `/dfir iocs malicious`, `/dfir ask …` (asks Watson in the shared case chat) from the incident channel; bind a channel to a case, allowlist who can spend AI budget (#235); `/dfir mirror on` mirrors Watson's case chat to Telegram, with Apply / Reject buttons for its proposals
 - **Report templates** - global branded layouts (accent, header/footer, section order); pick per case. A section disabled here skips its AI generation (executive summary, narrative) to save tokens (#168)
 - **Mobile companion** - read-only PWA (`/mobile`) for findings/timeline/IOCs with verdicts; offline app-shell
 - **Presentation / timeline-replay mode** - read-only, step-through slide deck (`/cases/:id/present`) for handoff briefings & executive walkthroughs: big cards, keyboard nav, auto-advance, severity filter, report-template branding; export a self-contained offline HTML deck (#177)
