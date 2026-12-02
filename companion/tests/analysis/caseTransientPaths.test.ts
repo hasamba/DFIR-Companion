@@ -44,14 +44,14 @@ describe("isTransientCasePath — SQLite worker temporaries", () => {
   // straight back to dying mid-write, which is how this reached an analyst the first time.
   it("knows every temp name the worker actually writes", async () => {
     const source = await workerSourceText();
-    const verbs = [
-      ...new Set([...source.matchAll(/\.(\w+)-["']\s*\+\s*randomUUID\(\)/g)].map((m) => m[1])),
-    ].sort();
-    // No temp name may slip past that pattern: every string glued to a randomUUID() in the worker's
-    // source (fragments included) must be a recognised ".<verb>-" suffix.
-    const glued = [...source.matchAll(/(["'][^"'\n]*["'])\s*\+\s*randomUUID\(\)/g)].map((m) => m[1]);
+    // Every "<db>.<verb>-" + <suffix> temp in the worker's source, whatever builds the suffix, so a temp
+    // made with something other than randomUUID() is still listed (and must then be in the list).
+    const verbs = [...new Set([...source.matchAll(/(["'])\.(\w+)-\1\s*\+/g)].map((m) => m[2]))].sort();
+    // And no temp name may be glued to randomUUID() in any other shape: each such literal must be
+    // exactly ".<verb>-" with matching quotes.
+    const glued = [...source.matchAll(/((["'])[^"'\n]*\2)\s*\+\s*randomUUID\(\)/g)].map((m) => m[1]);
     for (const piece of glued) {
-      expect(piece, `unrecognised temp name ${piece} + randomUUID()`).toMatch(/^["']\.\w+-["']$/);
+      expect(piece, `unrecognised temp name ${piece} + randomUUID()`).toMatch(/^(["'])\.\w+-\1$/);
     }
 
     // Both directions. A verb the worker writes but the list omits lets a temp file break the
