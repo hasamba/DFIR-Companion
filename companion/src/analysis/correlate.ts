@@ -32,7 +32,7 @@ import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
-import { recordReadersOf } from "./correlateLineage.js";
+import { lineageAnchor, lineageRecordId, recordReadersOf } from "./correlateLineage.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -318,8 +318,16 @@ function mergeGroup(
     (acc, e) => combineMarkings(acc, e.sharingMarking),
     undefined,
   );
-  const { buildTime: _primaryBuildTime, recordReaders: _primaryReaders, ...primaryFields } = primary;
-  const recordReaders = recordReadersOf(primary, events, windowMs); // which tools read THAT record (#3203)
+  const {
+    buildTime: _primaryBuildTime,
+    recordReaders: _primaryReaders,
+    recordReadersRecordId: _primaryLineageId,
+    ...primaryFields
+  } = primary;
+  // Which tools read THAT record (#3203), anchored on a record-bearing member when the primary has none (#3260).
+  const anchor = lineageAnchor(primary, events);
+  const recordReaders = recordReadersOf(anchor, events, windowMs);
+  const lineageId = recordReaders ? lineageRecordId(anchor) : undefined;
   const merged: ForensicEvent = {
     ...primaryFields,
     ...(buildTime ? { buildTime } : {}),
@@ -355,6 +363,7 @@ function mergeGroup(
     // would let a later import correlate onto a record this row never came from.
     sourceRecordId: primary.sourceRecordId,
     ...(recordReaders ? { recordReaders } : {}),
+    ...(lineageId && lineageId !== primary.sourceRecordId ? { recordReadersRecordId: lineageId } : {}),
     // The name the record wrote (#1495) follows the shown row, else the first member that kept it
     // for the SAME asset — a legacy row re-imported beside its own re-read must not lose the
     // provenance a later rename recomputes from; a member on another asset never lends it.

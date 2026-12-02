@@ -152,11 +152,13 @@ describe("correlate records which tools read the row's own record", () => {
     expect(ground(staged).confidence).toBe(90);
   });
 
-  it("an EDR primary keeps no record id, so the merged row carries no readers", () => {
+  it("an EDR primary keeps no record id, but the lineage of the Hayabusa member survives (#3260)", () => {
     const out = correlateEvents([hayabusa, edr]);
     expect(out).toHaveLength(1);
     expect(out[0].sourceRecordId).toBeUndefined();
-    expect(out[0].recordReaders).toBeUndefined();
+    expect(out[0].recordReaders).toEqual(["Hayabusa"]);
+    expect(out[0].recordReadersRecordId).toBe(REC);
+    expect(independentToolCount(out).independent).toBe(2);
   });
 
   it("a member on another record is not a reader, and no stale list rides on the primary", () => {
@@ -289,5 +291,76 @@ describe("intel retirement: one record read twice does not stand on its own (#32
     expect(r.items[0].recommendation).toContain(
       "(2 tools (1 independent), 1 host) does not stand on its own",
     );
+  });
+});
+
+describe("an EDR row that becomes primary keeps the record lineage (#3260)", () => {
+  const FQ = "ws-a.example.test";
+  const h = { ...hayabusa, asset: FQ };
+  const c = { ...chainsaw, asset: FQ };
+  const x = { ...edr, asset: FQ };
+
+  function expectLineage(out: ForensicEvent[]): void {
+    expect(out).toHaveLength(1);
+    expect(out[0].id).toBe("x"); // the EDR text is shown
+    expect(out[0].sourceRecordId).toBeUndefined(); // never borrowed
+    expect(out[0].recordReaders).toEqual(["Chainsaw", "Hayabusa"]);
+    expect(out[0].recordReadersRecordId).toBe(REC);
+    expect(independentToolCount(out)).toEqual({ independent: 2, readings: 3 });
+  }
+
+  it("staged: Hayabusa+Chainsaw merged first, then the EDR → 2 independent, not 3", () => {
+    expectLineage(correlateEvents([...correlateEvents([h, c]), x]));
+  });
+
+  it("the same three rows in one call → the same result", () => {
+    expectLineage(correlateEvents([h, c, x]));
+  });
+
+  it("correlating the result again changes nothing", () => {
+    const once = correlateEvents([...correlateEvents([h, c]), x]);
+    expect(correlateEvents(once)).toEqual(once);
+  });
+
+  it("an EDR primary with no record-bearing member carries no lineage", () => {
+    const other = { ...x, id: "x2", description: "CrowdStrike: child process", sources: ["Defender"] };
+    const out = correlateEvents([x, other]);
+    expect(out).toHaveLength(1);
+    expect(out[0].recordReaders).toBeUndefined();
+    expect(out[0].recordReadersRecordId).toBeUndefined();
+  });
+
+  it("the lineage survives a second merge with another EDR alert on the same pid", () => {
+    const merged = correlateEvents([...correlateEvents([h, c]), x]);
+    const alert = { ...x, id: "x2", description: "Defender: suspicious process", sources: ["Defender"] };
+    const out = correlateEvents([...merged, alert]);
+    expect(out).toHaveLength(1);
+    expect(out[0].recordReaders).toEqual(["Chainsaw", "Hayabusa"]);
+    expect(out[0].recordReadersRecordId).toBe(REC);
+    expect(out[0].sourceRecordId).toBeUndefined();
+    expect(independentToolCount(out).independent).toBe(3);
+  });
+
+  it("a third parser's reading of the record does not join through the record step", () => {
+    const merged = correlateEvents([...correlateEvents([h, c]), x]);
+    const third = ev({
+      id: "e",
+      description: "EvtxECmd: 4688 process created",
+      sources: ["EvtxECmd"],
+      sourceRecordId: REC,
+      asset: FQ,
+    }); // no pid: only the record id could join it
+    const out = correlateEvents([...merged, third]);
+    expect(out).toHaveLength(2);
+    expect(out.find((e) => e.id === "e")?.sourceRecordId).toBe(REC);
+  });
+
+  it("a primary with its own record id keeps today's lineage and no borrowed field", () => {
+    const crit = { ...h, severity: "Critical" as const };
+    const out = correlateEvents([crit, c, x]);
+    expect(out).toHaveLength(1);
+    expect(out[0].sourceRecordId).toBe(REC);
+    expect(out[0].recordReaders).toEqual(["Chainsaw", "Hayabusa"]);
+    expect(out[0].recordReadersRecordId).toBeUndefined();
   });
 });

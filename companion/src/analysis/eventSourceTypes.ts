@@ -27,3 +27,14 @@ export interface EventTimeBasisFields {
 export interface FileIdentityFields {
   fileIdentity?: FileIdentity;
 }
+
+/** Which tools read the ONE log record behind a row (#3203); set only by correlate (correlateLineage.ts). */
+export interface RecordLineageFields {
+  recordReaders?: string[]; // sources that read THAT record here, at its time
+  // The record `recordReaders` describes, set only when it is not this row's own `sourceRecordId`: an
+  // EDR row shown over a merged record reading (#3260). Read by the lineage only, never by correlation.
+  recordReadersRecordId?: string;
+}
+
+/** Every optional field group above, as one ForensicEvent extends it. */
+export interface EventSourceFields extends EventTimeBasisFields, FileIdentityFields, RecordLineageFields {}
