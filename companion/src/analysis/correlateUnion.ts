@@ -39,6 +39,8 @@
 
 /** The facts a merged row must never contradict, read once per event by the caller. */
 export interface UnionFacts {
+  /** The FQDN the row's asset names; two domains' same-short-name hosts are two machines (#3202). */
+  fqdn?: string;
   path?: string;
   exec?: string;
   record?: string;
@@ -86,7 +88,7 @@ export function networkPeerFacts(e: NetworkPeerSource): Pick<UnionFacts, "dstAdd
 }
 
 /** How many facts a component carries — the length of every `facts()` tuple. */
-const FACT_KEYS = ["path", "exec", "record", "act", "dstAddr", "dstPort", "proto"] as const;
+const FACT_KEYS = ["path", "exec", "record", "act", "dstAddr", "dstPort", "proto", "fqdn"] as const;
 const FACT_COUNT = FACT_KEYS.length;
 type Facts = string[];
 

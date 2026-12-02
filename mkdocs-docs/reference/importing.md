@@ -1501,6 +1501,12 @@ the file never ran. Hayabusa's Defender rows carry no typed block and form no ep
 own; when a Hayabusa row and the Windows importer's row describe the same record they merge and
 the episode still forms.
 
+**Same short name, different domains.** Rows from two machines that share a short name in
+different domains (`ws01.east.example.test` and `ws01.west.example.test`) stay separate rows. A row
+that records only the short name (`ws01`) joins a full name only when the rows it matches come from
+one machine with that short name; the merged row then shows the full name. When the matching rows
+come from two domains, the short-name row stays on its own.
+
 ### Cloud remote execution (AWS Systems Manager, Azure Run Command)
 
 A cloud identity can run commands on a machine without ever logging on to it. Those calls now

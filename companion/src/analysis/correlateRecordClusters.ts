@@ -45,7 +45,7 @@ export function unionRecordCluster(
   evs: readonly ForensicEvent[],
   timeOf: (i: number) => number,
   windowMs: number,
-  union: (a: number, b: number) => void,
+  union: (a: number, b: number) => boolean,
 ): void {
   if (idxs.length < 2) return;
   const anchor = idxs[0];
@@ -55,7 +55,7 @@ export function unionRecordCluster(
     const mine = realSources([evs[i]]);
     if (mine.some((src) => claimed.has(src))) continue; // same parser → a second finding, not a duplicate
     if (Math.abs(timeOf(i) - anchorTime) > windowMs) continue;
-    union(anchor, i);
+    if (!union(anchor, i)) continue; // refused by the guard → this parser is still unclaimed
     for (const src of mine) claimed.add(src);
   }
 }

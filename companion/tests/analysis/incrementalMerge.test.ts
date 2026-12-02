@@ -694,3 +694,19 @@ describe("incremental importer merge — Run-key value then its start (#2082)", 
     expect(find(state, "p0")).toBeUndefined();
   });
 });
+
+describe("same short host in two domains — incremental equals full (#3202)", () => {
+  it("keeps ws01.east and ws01.west apart on both paths, with a bare ws01 arriving between", async () => {
+    const at = day(3, 12);
+    const rec = { sourceRecordId: "evtx:security:783", timestamp: at };
+    await importBoth(delta(batch("a", 5)));
+    await importBoth(delta([{ id: "east", asset: "ws01.east.example.test", sources: ["Hayabusa"], ...rec }]));
+    await expectSame();
+    await importBoth(delta([{ id: "bare", asset: "ws01", sources: ["EDR"], ...rec }]));
+    await expectSame();
+    await importBoth(delta([{ id: "west", asset: "ws01.west.example.test", sources: ["Chainsaw"], ...rec }]));
+    const state = await expectSame();
+    const onRecord = state.forensicTimeline.filter((e) => e.sourceRecordId === "evtx:security:783");
+    expect(onRecord.map((e) => e.asset).sort()).toEqual(["ws01.east.example.test", "ws01.west.example.test"]);
+  });
+});
