@@ -472,10 +472,21 @@ first request that action would send:
   (for example `WS-FIN-07 → ANON_HOST_1`). The same value is the same token everywhere in the request.
 - The **summary line** above the panes counts what was replaced, by kind — for example "14 values
   replaced in 9 lines: 4 hosts, 3 users, 5 IP addresses, 2 custom terms".
-- **Amber** marks text on the masked side that *looks like* an IP address, an email address, a domain
-  or a host name and was sent as it is. The tip reads "looks like … — not masked". It is a guess from
-  the text's shape, not a finding: an attacker's public domain is often meant to stay visible. Check
-  each one, and add a custom value in the Anon dialog if it should be hidden.
+- **Amber** marks text on the masked side that *looks like* an IP address, an email address, a domain,
+  a host name, a card number, a phone number or a national ID number and was sent as it is. The tip
+  names the masking category behind it — for example "looks like a phone number (PHONE masking is on)
+  — not masked". It is a guess from the text's shape, not a finding: an attacker's public domain is
+  often meant to stay visible. Check each one, and add a custom value in the Anon dialog if it should
+  be hidden.
+  - A kind is marked **only when its masking category is on** for the case. Turn a category off and
+    its values are meant to go out in clear, so they get no amber mark. (Earlier versions marked IP,
+    email, domain and host values even with that category off.)
+  - Card, phone and national ID marks use the masking's own detectors, so they mark the formats the
+    masking reads: a card number that passes the card check digit, a phone number written as `+` and
+    digits, a dashed or dotted US-style number, or an Israeli number, and a nine-digit ID that passes
+    its check digit. A value the masking would not read is not marked either.
+  - User names, file paths, commands and registry values are not marked: the masking finds them from
+    the case's known names and their context, not from a shape the preview can check.
 - **Show only changed lines** (off by default) hides the unchanged lines and keeps every changed or
   amber line with its line numbers; a bar shows how many unchanged lines were hidden between them.
 - A secret (a password, a key, a token) is removed one way and has no token to pair with: it is

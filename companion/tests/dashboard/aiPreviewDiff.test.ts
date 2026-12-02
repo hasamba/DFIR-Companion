@@ -95,8 +95,15 @@ describe("AI preview diff — rendering (#2531)", () => {
     expect(out).toContain("2 unchanged lines hidden");
     expect(out).toContain("3 unchanged lines hidden");
     expect(out).toContain(`class="aip-warn"`);
-    expect(out).toContain("looks like an IP address — not masked (a guess: check it)");
+    expect(out).toContain("looks like an IP address (IP masking is on) — not masked (a guess: check it)");
     expect((out.match(/class="aip-row aip-(chg|warned)/g) ?? []).length).toBe(2);
+  });
+
+  it("names the masking category of a phone, card or national-ID mark (#3213)", () => {
+    const { html } = load();
+    const c = { ...call("x"), maskedPrompt: "call 555-010-0123" };
+    const out = html({ ...c, diff: { ...c.diff, warnings: [{ m: [5, 17], looksLike: "phone" }] } }, false);
+    expect(out).toContain("looks like a phone number (PHONE masking is on) — not masked (a guess: check it)");
   });
 
   it("a secret spanning clear lines sits on one row, numbered as a range", () => {

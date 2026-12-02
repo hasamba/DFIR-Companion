@@ -10,6 +10,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { CustomEntitiesStore } from "../../src/analysis/anonEntities.js";
 import { DiscoveredEntitiesStore } from "../../src/analysis/anonDiscovered.js";
+import { AnonMapStore } from "../../src/analysis/anonMap.js";
 import { PresidioPendingStore } from "../../src/analysis/presidioPending.js";
 import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { SecondOpinionStore } from "../../src/analysis/secondOpinionStore.js";
@@ -101,7 +102,8 @@ function seedState(caseId: string): InvestigationState {
   };
 }
 
-async function harness(extra: Record<string, unknown> = {}) {
+type Extra = Record<string, unknown>;
+async function harness(extra: Extra | ((cases: CaseStore) => Extra) = {}) {
   const caseId = "c1";
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-"));
   const cases = new CaseStore(root);
@@ -166,7 +168,7 @@ async function harness(extra: Record<string, unknown> = {}) {
     backoffMs: 0,
     imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
     logger,
-    ...extra,
+    ...(typeof extra === "function" ? extra(cases) : extra),
   });
   const options = {
     pipeline,
@@ -364,5 +366,72 @@ describe("AI preview — Watson tool mode (phase 5)", () => {
     expect(call.maskedPrompt).toBe(sent[0].userPrompt);
     expect(call.systemPrompt).toBe(sent[0].systemPrompt);
     expect(call.maskedPrompt).not.toContain(HOST);
+  });
+});
+
+// #3213: a phone the analyst chose to leave visible goes out in clear; with PHONE masking on the
+// preview marks exactly it, in the same text the provider receives. A synthetic reserved number.
+describe("AI preview — possible-leak marks follow the masking policy (#3213)", () => {
+  const PHONE = "555-010-0123";
+
+  async function withPhone(opts: { leaveVisible: boolean; phoneOn: boolean }) {
+    const h = await harness((cases) => ({ anonMapStore: new AnonMapStore(cases) }));
+    const stateStore = new StateStore(h.cases);
+    const state = await stateStore.load(h.caseId);
+    const phoneEvent = ev("e9", "2026-01-03T10:02:00Z", {
+      description: `vishing call from ${PHONE} to ${HOST}`,
+    });
+    await stateStore.save({ ...state, forensicTimeline: [...state.forensicTimeline, phoneEvent] });
+    if (opts.leaveVisible) await new DiscoveredEntitiesStore(h.cases).suppress(h.caseId, PHONE);
+    if (!opts.phoneOn) {
+      const anon = new AnonControlStore(h.cases);
+      const control = await anon.load(h.caseId);
+      await anon.save(h.caseId, { ...control, categories: { ...control.categories, PHONE: false } });
+    }
+    return h;
+  }
+
+  const phoneRanges = (call: AiPreviewCapture) =>
+    call.diff!.warnings.filter((w) => w.looksLike === "phone").map((w) => w.m);
+  const phoneMarks = (call: AiPreviewCapture) =>
+    call
+      .diff!.warnings.filter((w) => w.looksLike === "phone")
+      .map((w) => call.maskedPrompt.slice(w.m[0], w.m[1]));
+
+  it("marks a left-visible phone in the exact text the provider receives, fresh and saved mapping", async () => {
+    const h = await withPhone({ leaveVisible: true, phoneOn: true });
+    const first = ((await previewSynthesis(h)) as { call: AiPreviewCapture }).call;
+    const real = await AI_PREVIEW_ACTIONS.synthesis.prepare(h.pipeline, h.options, h.caseId, {});
+    await (real as () => Promise<unknown>)().catch(() => undefined);
+    const sent = await firstSent(h.provider, h.secondProvider);
+    expect(first.maskedPrompt).toBe(sent!.userPrompt);
+    expect(first.maskedPrompt).toContain(PHONE);
+    expect(phoneMarks(first).length).toBeGreaterThan(0);
+    expect(new Set(phoneMarks(first))).toEqual(new Set([PHONE]));
+    // The send saved its tokens; the next preview reuses them and marks the same ranges.
+    const saved = await new AnonMapStore(h.cases).load(h.caseId);
+    expect(saved.pairs.length).toBeGreaterThan(0);
+    const again = ((await previewSynthesis(h)) as { call: AiPreviewCapture }).call;
+    for (const p of saved.pairs)
+      if (first.maskedPrompt.includes(p.token)) expect(again.maskedPrompt).toContain(p.token);
+    expect(again.maskedPrompt).toBe(first.maskedPrompt);
+    expect(phoneRanges(again)).toEqual(phoneRanges(first));
+  });
+
+  it("no mark when the phone was masked, or when PHONE masking is off", async () => {
+    const masked = (
+      (await previewSynthesis(await withPhone({ leaveVisible: false, phoneOn: true }))) as {
+        call: AiPreviewCapture;
+      }
+    ).call;
+    expect(masked.maskedPrompt).not.toContain(PHONE);
+    expect(phoneMarks(masked)).toEqual([]);
+    const off = (
+      (await previewSynthesis(await withPhone({ leaveVisible: false, phoneOn: false }))) as {
+        call: AiPreviewCapture;
+      }
+    ).call;
+    expect(off.maskedPrompt).toContain(PHONE);
+    expect(phoneMarks(off)).toEqual([]);
   });
 });

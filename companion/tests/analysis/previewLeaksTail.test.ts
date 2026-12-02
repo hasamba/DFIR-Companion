@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { possibleLeaks } from "../../src/analysis/ai/previewLeaks.js";
+import type { AnonPolicy } from "../../src/analysis/anonymize.js";
 
 // #2995 case 4: the preview's leak hint covers an IPv6 address with its whole dotted IPv4 tail, and
 // flags octets left in clear right after a token. Synthetic values only.
@@ -8,8 +9,15 @@ import { possibleLeaks } from "../../src/analysis/ai/previewLeaks.js";
 const tok = (cat: string) => ["ANON", cat, "1"].join("_");
 const TAIL = [".0", "0", "5"].join(".");
 
+const ALL_ON = Object.fromEntries(
+  ["IP", "EMAIL", "USER", "HOST", "DOMAIN", "PATH", "CMD", "REG", "CARD", "PHONE", "NATID"].map((c) => [
+    c,
+    true,
+  ]),
+) as AnonPolicy["categories"];
+
 const hints = (masked: string, maskPublicIps: boolean) =>
-  possibleLeaks(masked, { maskPublicIps }).map((w) => masked.slice(w.m[0], w.m[1]));
+  possibleLeaks(masked, { maskPublicIps, categories: ALL_ON }).map((w) => masked.slice(w.m[0], w.m[1]));
 
 describe.each([true, false])("possible leaks around a dotted IPv4 tail, maskPublicIps=%s", (mask) => {
   it("flags the whole address, not only its head", () => {
