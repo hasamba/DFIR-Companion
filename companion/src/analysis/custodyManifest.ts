@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { CaseStore } from "../storage/caseStore.js";
 import {
   isVirtualCustodyEvent,
+  SENT_PATH_PREFIX,
   toCaseRelative,
   type CustodyStore,
   type CustodyRecord,
@@ -20,7 +21,10 @@ export interface CustodyManifestArtifact {
   sha256: string;
   /** SHA-1 from the same record (version 2 manifests; absent when the record had none). */
   sha1?: string;
-  /** `false` when every event is a receipt: the bytes arrived but were not stored (#2111). */
+  /**
+   * `false` when the case holds no bytes for it: every event is a receipt (#2111), or the bytes were
+   * sent out and never stored — a `sent:` SO-CRATES upload (#3256).
+   */
   stored?: false;
   /** Every custody event for this artifact, in log order. */
   chain: CustodyRecord[];
@@ -110,7 +114,9 @@ export function assembleCustodyManifest(input: {
     path: (input.caseDir ? toCaseRelative(input.caseDir, artifactPath) : null) ?? artifactPath,
     sha256: chain[chain.length - 1].sha256,
     ...(chain[chain.length - 1].sha1 ? { sha1: chain[chain.length - 1].sha1 } : {}),
-    ...(chain.every((r) => isVirtualCustodyEvent(r.event)) ? { stored: false as const } : {}),
+    ...(artifactPath.startsWith(SENT_PATH_PREFIX) || chain.every((r) => isVirtualCustodyEvent(r.event))
+      ? { stored: false as const }
+      : {}),
     chain,
   }));
 

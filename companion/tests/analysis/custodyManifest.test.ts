@@ -191,6 +191,24 @@ describe("sent: artifacts in the manifest (#3242)", () => {
 
     expect(manifest.artifacts.map((a) => a.path)).toContain(sent);
   });
+
+  it("marks a sent: artifact as not stored, and leaves a stored artifact unmarked (#3256)", async () => {
+    await collect(one, "first\n");
+    const sent = `sent:socrates/sample.exe@${sha("sample").slice(0, 12)}`;
+    await custody.recordTransfer("c1", {
+      artifactPaths: [sent, one],
+      knownSha256: { [sent]: sha("sample") },
+      transferredBy: "companion",
+      destination: "SO-CRATES",
+    });
+
+    const manifest = await build();
+
+    expect(manifest.artifacts.find((a) => a.path === sent)?.stored).toBe(false);
+    const stored = manifest.artifacts.find((a) => a.path.endsWith("one.csv"));
+    expect(stored && "stored" in stored).toBe(false);
+    expect(verifyCustodyManifest(manifest, SECRET)).toBe(true);
+  });
 });
 
 describe("one consistent snapshot of the log (#3181)", () => {

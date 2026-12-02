@@ -4,6 +4,12 @@ import { SECRET_PLACEHOLDER } from "./anonymize.js";
 import type { ZipEntry } from "./zipArchive.js";
 import { portableZipSegment } from "../storage/portableFilename.js";
 import { CUSTODY_MANIFEST_FILENAME, type CustodyManifest } from "./custodyManifest.js";
+import {
+  CREDENTIAL_PATH_PREFIX,
+  RECEIVED_PATH_PREFIX,
+  SENT_PATH_PREFIX,
+  TRUSTED_SOURCE_PATH_PREFIX,
+} from "./custody.js";
 
 // Pure logic for the Redacted case export (#54): a shareable ZIP for external parties with internal
 // IPs / hosts / usernames / emails / paths tokenized, secrets one-way redacted, screenshot metadata
@@ -135,10 +141,30 @@ export function redactCustodyRecords<T extends object>(
   return records.map((record) => {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(record as Record<string, unknown>)) {
-      out[key] = CUSTODY_PRESERVED_FIELDS.has(key) ? value : applyAnonDeep(value, redact);
+      out[key] = CUSTODY_PRESERVED_FIELDS.has(key)
+        ? value
+        : key === "artifactPath" && typeof value === "string"
+          ? redactCustodyPath(value, redact)
+          : applyAnonDeep(value, redact);
     }
     return out as T;
   });
+}
+
+const VIRTUAL_PATH_PREFIXES = [
+  RECEIVED_PATH_PREFIX,
+  SENT_PATH_PREFIX,
+  CREDENTIAL_PATH_PREFIX,
+  TRUSTED_SOURCE_PATH_PREFIX,
+];
+
+/**
+ * A virtual path's prefix (`sent:`, `received:`, …) is a fixed marker, not case data, and it is what
+ * tells the manifest and the appendix that no bytes are stored (#3256). Keep it; redact the rest.
+ */
+function redactCustodyPath(path: string, redact: (s: string) => string): string {
+  const prefix = VIRTUAL_PATH_PREFIXES.find((p) => path.startsWith(p));
+  return prefix ? prefix + redact(path.slice(prefix.length)) : redact(path);
 }
 
 export interface RedactionSummary {

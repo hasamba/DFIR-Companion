@@ -32,7 +32,7 @@ Recording is hooked onto the case store's evidence-writing functions, not onto t
 
 An artifact that is **missing**, **refused** by the path guard, or **unreadable** (a permission or disk error) when the export runs gets no `exported` entry, because nothing about it can be attested. The export itself still completes, and the server log names each such artifact and the reason: a warning for refused or unreadable files, an info line for missing ones.
 
-**Uploading a file to SO-CRATES** adds one `transferred` entry for that file (one per entry of an uploaded archive): its name, the SHA-256 of the bytes sent and the SO-CRATES address. The uploaded bytes are not stored in the case, so the entry carries a `sent:` marker instead of a path, verification does not re-hash it, and the panel shows it as **sent — not stored**. Cases that used SO-CRATES before this change keep the `exported` entries those uploads wrote for every artifact; the log is append-only and they are not rewritten.
+**Uploading a file to SO-CRATES** adds one `transferred` entry for that file (one per entry of an uploaded archive): its name, the SHA-256 of the bytes sent and the SO-CRATES address. The uploaded bytes are not stored in the case, so the entry carries a `sent:` marker instead of a path, verification does not re-hash it, and the panel and the report appendix show it as **sent — not stored**. The signed custody manifest marks it `stored: false`, as it does a receipt-only file. Cases that used SO-CRATES before this change keep the `exported` entries those uploads wrote for every artifact; the log is append-only and they are not rewritten.
 
 Report, STIX, IRIS and ClickUp exports carry conclusions rather than evidence, so they are left to the Activity Log.
 

@@ -166,6 +166,19 @@ describe("chain of custody appendix", () => {
     expect(both).not.toContain("detached from this case, no file");
   });
 
+  it("labels a SO-CRATES upload as sent and not stored (#3256)", () => {
+    const sent = record({
+      artifactPath: `sent:socrates/sample.exe@${"b".repeat(12)}`,
+      event: "transferred",
+      source: "SO-CRATES",
+      trigger: "uploaded to SO-CRATES",
+    });
+    const text = render([sent]);
+    expect(text).toContain("- Status: sent — not stored");
+    expect(text).not.toContain("received — not stored");
+    expect(render([record()])).not.toContain("not stored");
+  });
+
   it("does not break a report rendered without any custody data at all", () => {
     expect(() => render(undefined)).not.toThrow();
   });

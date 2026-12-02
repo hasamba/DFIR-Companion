@@ -1,4 +1,4 @@
-import type { CustodyRecord } from "../analysis/custody.js";
+import { SENT_PATH_PREFIX, type CustodyRecord } from "../analysis/custody.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import { detectionRulesMarkdown } from "./detectionRules.js";
 import { cellMd, codeSpanMd, oneLineMd } from "./mdText.js";
@@ -55,6 +55,8 @@ function custodyRecords(records: CustodyRecord[], lines: string[]): void {
     if (last.sha1) lines.push(`- SHA-1: ${codeSpanMd(last.sha1)}`);
     // A receipt-only artifact arrived and was hashed but its bytes were not kept (#2111).
     if (chain.every((r) => r.event === "received")) lines.push("- Status: received — not stored");
+    // Bytes sent out (a SO-CRATES upload) that the case never stored (#3242, #3256).
+    if (artifactPath.startsWith(SENT_PATH_PREFIX)) lines.push("- Status: sent — not stored");
     // A cloud credential (#2347) has no file; its status is what happened to it last.
     if (last.event === "credential-deleted") lines.push("- Status: cloud credential — deleted, no file");
     if (last.event === "credential-detached")
