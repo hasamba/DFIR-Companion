@@ -25,8 +25,9 @@ jobs:
   windows-exe:
     name: Build Windows EXE (Node SEA)
     runs-on: windows-latest
-    # ~9 min observed — Windows runners are the slowest and most variable here.
-    timeout-minutes: 30
+    # ~9 min observed — Windows runners are the slowest and most variable here — plus up to 13 for
+    # the OCR smoke test's worst case (#3257).
+    timeout-minutes: 45
     outputs:
       # SHA256 of the portable zip, consumed by the `chocolatey` job so its package embeds the
       # exact checksum of the same artifact the release publishes.
@@ -76,6 +77,41 @@ jobs:
           "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      # OCR smoke test (#3257): launch the FINISHED artifact and prove screenshot OCR works in it.
+      # #3197 broke portable OCR with every check green because nothing ever ran the packaged binary.
+      # The model is pinned by SHA-256 and fetched from two CDNs with retries; the cache below only
+      # spares re-runs of the same tag (GitHub scopes caches to the ref), so a CDN blip is absorbed
+      # by the mirror + retry, and a model that cannot be fetched fails the job, never passes it.
+      - name: Restore OCR model cache
+        id: ocr-model-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: companion/.ocr-model
+          key: ocr-model-eng-4.0.0_best_int-1.0.0
+
+      - name: Fetch OCR model (pinned SHA-256)
+        working-directory: companion
+        run: node scripts/releaseOcrSmoke.mjs --prefetch-model .ocr-model
+
+      - name: Save OCR model cache
+        if: steps.ocr-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: companion/.ocr-model
+          key: ocr-model-eng-4.0.0_best_int-1.0.0
+
+      # Run the EXE from the exact zip being published, extracted outside the checkout, so a file
+      # missing from the package cannot be found in companion/node_modules instead. A failure
+      # withholds the Windows download; the release job still publishes what passed and names it.
+      - name: OCR smoke test (extracted release zip)
+        working-directory: companion
+        shell: pwsh
+        timeout-minutes: 13
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "ocr-smoke-exe"
+          Expand-Archive -Path $env:ZIP_NAME -DestinationPath $dir -Force
+          node scripts/releaseOcrSmoke.mjs --model .ocr-model -- (Join-Path $dir "dfir-companion.exe")
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -86,7 +122,8 @@ jobs:
   linux-appimage:
     name: Build Linux AppImage (Node SEA)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 min for the build, plus up to 13 for the OCR smoke test's worst case (#3257).
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -125,6 +162,36 @@ jobs:
           mv dist-appimage/DFIR-Companion-x86_64.AppImage "dist-appimage/${OUT}"
           sha256sum "dist-appimage/${OUT}"
           echo "APPIMAGE_NAME=${OUT}" >> "$GITHUB_ENV"
+
+      # OCR smoke test (#3257): launch the FINISHED artifact and prove screenshot OCR works in it.
+      # #3197 broke portable OCR with every check green because nothing ever ran the packaged binary.
+      # The model is pinned by SHA-256 and fetched from two CDNs with retries; the cache below only
+      # spares re-runs of the same tag (GitHub scopes caches to the ref), so a CDN blip is absorbed
+      # by the mirror + retry, and a model that cannot be fetched fails the job, never passes it.
+      - name: Restore OCR model cache
+        id: ocr-model-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: companion/.ocr-model
+          key: ocr-model-eng-4.0.0_best_int-1.0.0
+
+      - name: Fetch OCR model (pinned SHA-256)
+        working-directory: companion
+        run: node scripts/releaseOcrSmoke.mjs --prefetch-model .ocr-model
+
+      - name: Save OCR model cache
+        if: steps.ocr-model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: companion/.ocr-model
+          key: ocr-model-eng-4.0.0_best_int-1.0.0
+
+      # The finished AppImage itself; runners have no FUSE, so it self-extracts (into the smoke's
+      # own temp dir, outside the checkout). A failure withholds the AppImage, as on Windows.
+      - name: OCR smoke test (finished AppImage)
+        working-directory: companion
+        timeout-minutes: 13
+        run: node scripts/releaseOcrSmoke.mjs --model .ocr-model -- "dist-appimage/${APPIMAGE_NAME}" --appimage-extract-and-run
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
