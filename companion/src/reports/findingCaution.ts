@@ -40,3 +40,30 @@ export function findingCautionLine(f: Finding): string {
   if (f.corroboration) return `- Corroboration: ${corroborationLabel(f)}`;
   return "";
 }
+
+const TAMPER_TIMING_LABELS: Record<string, string> = {
+  "date-unknown": "date unknown",
+  "before-incident": "before the incident",
+  "engine-boot": "Defender start-up policy load",
+  "protection-on": "protection turned on",
+};
+
+/**
+ * A short label for the same caution, for one-line surfaces such as the Executive Incident Brief
+ * (#3216). Same precedence as findingCautionLine; "" when nothing qualifies the finding.
+ */
+export function findingCautionLabel(f: Finding): string {
+  if (f.ungrounded) return "no cited evidence — hypothesis";
+  if (severityRestoredLine(f)) return "severity restored by analyst";
+  if (f.buildBaseline) return "build baseline";
+  if (findingIsLabSetup(f)) return "lab setup";
+  if (f.decoyBinary) return "renamed shell, not the named tool";
+  if (f.selfDisclaimed) return "subject not in evidence";
+  if (f.contentMismatch) return "citation mismatch";
+  if (f.lateralUnconfirmed) return "unconfirmed lateral movement";
+  const tamperTiming = findingTamperTiming(f);
+  if (tamperTiming) return TAMPER_TIMING_LABELS[tamperTiming] ?? "";
+  const c = f.corroboration;
+  if (c && c.distinctTools <= 1 && c.distinctHosts <= 1 && c.intelSources === 0) return "single source";
+  return "";
+}

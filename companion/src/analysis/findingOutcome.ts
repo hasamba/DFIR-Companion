@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { deriveSemanticKey } from "./semanticKey.js";
 import {
@@ -44,7 +45,7 @@ export const findingOutcomeSchema = z.object({
   updatedBy: z.string().default("").catch(""),
 });
 export type FindingOutcome = z.infer<typeof findingOutcomeSchema>;
-const findingOutcomesSchema = z.array(findingOutcomeSchema).catch([]);
+const findingOutcomesSchema = lenientRows(findingOutcomeSchema);
 
 // Fields an analyst may PATCH. An absent field is left unchanged; a present field (including null
 // on an axis or an empty note) is applied, so each can be explicitly cleared.
@@ -77,6 +78,7 @@ export class FindingOutcomeStore {
   }
 
   private async save(caseId: string, records: FindingOutcome[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), findingOutcomeSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(records, null, 2));
   }
 

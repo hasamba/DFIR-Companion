@@ -2,7 +2,6 @@ import type { Express, Request, Response } from "express";
 import { withStalledLaunches } from "../analysis/ai/watson/velo/launchResolve.js";
 import { requestAuthentication } from "../auth/types.js";
 import { WATSON_TURN_TEXT_MAX } from "../analysis/ai/watson/chatStore.js";
-import { WATSON_PASTE_MAX_BYTES } from "../analysis/ai/watson/pasteSearch.js";
 import { addAnswerAsQuestion } from "../analysis/ai/watson/addQuestion.js";
 import { startNewThread } from "../analysis/ai/watson/thread.js";
 import {
@@ -23,6 +22,7 @@ import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { caseVeloConnected, watsonProposalDeps, watsonRoundDeps } from "./watsonDeps.js";
 import { ingestWatsonPaste } from "./watsonPasteIngest.js";
+import { isPasteRefusal, readPasteBody, type PasteBody } from "./watsonPasteBody.js";
 import {
   registerWatsonMessageRoutes,
   watsonRunOrRefuse,
@@ -176,14 +176,9 @@ export function registerWatsonRoutes(app: Express, ctx: RouteContext): void {
 
   app.post("/cases/:id/watson/paste", async (req: Request, res: Response) => {
     const caseId = req.params.id;
-    const text = stringOrEmpty(req.body?.text);
-    if (!text.trim()) return res.status(400).json({ error: "text is required" });
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > WATSON_PASTE_MAX_BYTES) {
-      return res
-        .status(413)
-        .json({ error: `The pasted text is larger than ${WATSON_PASTE_MAX_BYTES} bytes.` });
-    }
+    // Typed text, or an attached file's bytes kept as the evidence (#3243).
+    const body = readPasteBody(req.body);
+    if (isPasteRefusal(body)) return res.status(body.status).json({ error: body.error });
     const run = await refuseBeforeWork(res, caseId);
     if (!run) return res;
     // One line: the name is printed in Watson's prompt and in the chat.
@@ -197,7 +192,7 @@ export function registerWatsonRoutes(app: Express, ctx: RouteContext): void {
       .slice(0, WATSON_TURN_TEXT_MAX - 200);
     const actor = actorName(req);
     try {
-      const { paste, heldIds } = await storePaste(caseId, filename, text, bytes, actor);
+      const { paste, heldIds } = await storePaste(caseId, filename, body, actor);
       res.setHeader(PASTE_STORED_HEADER, "1");
       await ctx.markConclusionsOutOfDate(caseId, "Watson paste stored");
       const lead = `Pasted ${paste.filename} (${paste.lines} lines, ${paste.bytes} bytes).`;
@@ -221,26 +216,24 @@ export function registerWatsonRoutes(app: Express, ctx: RouteContext): void {
   });
 
   /**
-   * Save the text as case evidence (imports/ + custody), parse it into rows when a built-in importer
+   * Save the text as case evidence (imports/ + custody) — an attached file as its original bytes,
+   * so the custody hash matches the analyst's copy (#3243) — parse it into rows when a built-in importer
    * reads its format (routes/watsonPasteIngest.ts), log the import with the parsed row count, then
    * record the paste on the chat with what parsing did: one update, before the round runs.
    */
   async function storePaste(
     caseId: string,
     filename: string,
-    text: string,
-    bytes: number,
+    { text, bytes, original }: PasteBody,
     actor: string,
   ): Promise<{ paste: WatsonPaste; heldIds: string[] }> {
     const seq = await store.nextImportSeq(caseId);
     const safeName = filename.replace(/[^\w.-]+/g, "_").slice(0, 80) || DEFAULT_PASTE_NAME;
     const storedName = `${String(seq).padStart(4, "0")}_${safeName}`;
     const at = new Date().toISOString();
-    await store.saveImport(caseId, storedName, text, {
-      source: "watson-chat",
-      trigger: "watson-paste",
-      collectedBy: actor,
-    });
+    const provenance = { source: "watson-chat", trigger: "watson-paste", collectedBy: actor };
+    if (original) await store.saveRawImport(caseId, storedName, original, provenance);
+    else await store.saveImport(caseId, storedName, text, provenance);
     const paste: WatsonPaste = {
       id: newWatsonId("wf"),
       storedName,

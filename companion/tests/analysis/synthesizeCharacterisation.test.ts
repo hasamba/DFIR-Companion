@@ -744,6 +744,8 @@ describe("synthesize — a model may not mint a deterministic finding id (#787)"
   });
 });
 
+const PAIR_HASH = "4813e753f6f9bfa5c5de0edbb8dd3cc7f1fa51714097d3144d44e5e89dbd33ef";
+
 describe("synthesize — skip-when-unchanged", () => {
   async function seedOneEvent(): Promise<void> {
     const seeded = emptyState("c1");
@@ -859,6 +861,54 @@ describe("synthesize — skip-when-unchanged", () => {
 
     await pipeline.synthesize("c1");
     expect(analyze).toHaveBeenCalledTimes(1); // … and the next run still skips
+  });
+
+  it("re-synthesizes when only a structured field the prompt shows changes (#3214)", async () => {
+    // The prompt row carries host, process←parent, the network tuple and the source count as tags.
+    // A field rewritten with the description untouched is still a change the model reads.
+    const seeded = emptyState("c1");
+    const rich = { asset: "WS-A", processName: "powershell.exe", parentName: "excel.exe" };
+    const net = { srcIp: "198.51.100.10", dstIp: "198.51.100.20", port: 443 };
+    seeded.forensicTimeline.push(
+      event("e1", "2026-01-01T00:00:00.000Z", "process start", "Medium", { ...rich, sources: ["a", "b"] }),
+      event("e2", "2026-01-01T00:05:00.000Z", "outbound connection", "Medium", { ...rich, ...net }),
+      // A correlating pair: synthesis folds m1 into t1, and the fold must persist (#3205's
+      // three-way merge must see the untouched store rows as unchanged) for run 2 to skip.
+      event("m1", "2026-01-01T00:10:00.000Z", `Downloaded file evil.exe flagged, sha256 ${PAIR_HASH}`),
+      event(
+        "t1",
+        "2026-01-01T00:10:00.000Z",
+        "THOR Alert: Malware file found C:\\Tools\\evil.exe",
+        "Critical",
+        {
+          sha256: PAIR_HASH,
+        },
+      ),
+    );
+    await stateStore.save(seeded);
+    const provider = new MockProvider("mock", delta());
+    const analyze = vi.spyOn(provider, "analyze");
+    const pipeline = new AnalysisPipeline({
+      provider,
+      stateStore,
+      imageLoader: async () => ({ base64: "A", mimeType: "image/webp" }),
+    });
+
+    await pipeline.synthesize("c1");
+    const afterFirst: InvestigationState = await stateStore.load("c1");
+    expect(afterFirst.forensicTimeline.map((e) => e.id).sort()).toEqual(["e1", "e2", "t1"]);
+    expect(afterFirst.eventAliases?.m1).toBe("t1");
+    await pipeline.synthesize("c1");
+    expect(analyze).toHaveBeenCalledTimes(1); // a second identical run still skips
+
+    const rewritten: InvestigationState = await stateStore.load("c1");
+    rewritten.forensicTimeline = rewritten.forensicTimeline.map((e) =>
+      e.id === "e1" ? { ...e, parentName: "winword.exe" } : e,
+    );
+    await stateStore.save(rewritten);
+
+    await pipeline.synthesize("c1");
+    expect(analyze).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -589,9 +589,9 @@ above). Every indicator extracted from all evidence:
 - File paths
 - Process names
 
-**Filters:** by type (ip/domain/url/hash/file/process/other), by flagged-only, text search, corroboration lens (see below), a **risk score** filter lens (see below), plus three composable noise-reduction toggles (default on, per-browser): **Hide FP/no-intel** (drops IOCs marked false-positive or with no enrichment result), **Hide OS system paths** (drops `file` IOCs under well-known system-binary directories), and **🎯 Signal only** (narrows to flagged, corroborated, or enriched IOCs).
+**Filters:** by type (ip/domain/url/hash/file/process/other), by flagged-only, text search, corroboration lens (see below), a **risk score** filter lens (see below), plus three composable noise-reduction toggles (default on, per-browser): **Hide FP/no-intel** (drops IOCs marked false-positive or with no enrichment result), **Hide OS system paths** (drops `file` IOCs under well-known system-binary directories), and **🎯 Signal only** (narrows to flagged, corroborated, or enriched IOCs; corroborated means seen by 2+ tools independently, so one log record read by two parsers counts as one tool).
 
-**Composite risk score** — every indicator gets one `critical` / `high` / `medium` / `low` / `benign` tier from a transparent weighted rubric (verdict, corroborating source count, CISA-KEV, an own-infrastructure guard, NSRL/whitelist status), shown as a colour-keyed badge, a risk filter lens, and a Risk column in the CSV/markdown reports.
+**Composite risk score** — every indicator gets one `critical` / `high` / `medium` / `low` / `benign` tier from a transparent weighted rubric (verdict, corroborating source count — two parsers reading the same log record count as one tool, and do not make the value a cross-tool synthesis anchor — CISA-KEV, an own-infrastructure guard, NSRL/whitelist status), shown as a colour-keyed badge, a risk filter lens, and a Risk column in the CSV/markdown reports.
 
 **Intel origins, not providers** — the verdict factor counts the *origins* the intel records name, not the providers that answered. VirusTotal and AbuseIPDB sum other parties' answers and count as one origin each; Hunting.ch's four abuse.ch back-ends are one; MISP, OpenCTI and YETI *relay* records other parties created, so a MISP event created by abuse.ch beside a ThreatFox hit reads as "2 hits, 1 origin", not two. A relayed record that names no creator reads "lineage not recorded" and counts as no origin — it never becomes a second confirmation (re-check with force to record the creator). Two named origins read "independence not established": only a Medium+ event in this case carrying the value earns "corroborated". The badge on a relayed hit says "created by …" or "origin not recorded".
 
@@ -721,7 +721,7 @@ Two routes back it, scoped the same way (both 404 while `DFIR_CROSS_CASE` is uns
 
 ## Corroboration Filter (Lens)
 
-**Forensic Timeline**, **IOCs**, and **Findings** each have an independent corroboration lens in their title bar: show only items observed by **2+** or **3+** distinct tools, cutting single-source noise (internet scanners, benign per-tool telemetry) so the multi-source attack path stands out.
+**Forensic Timeline**, **IOCs**, and **Findings** each have an independent corroboration lens in their title bar: show only items observed by **2+** or **3+** distinct tools, cutting single-source noise (internet scanners, benign per-tool telemetry) so the multi-source attack path stands out. On the IOC panel the count is of tools that saw the value independently: one log record read by two parsers counts as one tool, while the source badge still names both.
 
 It's a **lens, not a gate** — nothing is dropped from state. Single-source evidence (a Sysmon-only process, a syslog-only logon) still shows at the default "any" setting. Each section's choice is remembered independently.
 
@@ -872,6 +872,7 @@ results. Event, IOC, finding, and asset rows expose a one-click pivot into it.
 Results can be viewed as a table, timeline, or chart, exported as formula-safe CSV, added to the
 notebook, or attached to a finding. Super-timeline results remain analyst-only: notebook and
 finding-evidence actions stay disabled until the analyst promotes the individual rows.
+Switching case clears the result on screen; run the hunt again in the new case.
 
 See [Hunt Workbench and Query Language](hunt-workbench.md) for the full grammar, typed field
 catalogue, error codes, safety limits, and examples.
@@ -1111,8 +1112,8 @@ in View Artifacts → Windows.Triage.Targets → Parameters).
   carrying the rule, the file and the time. The matched text appears only in this panel and in its
   report downloads. Inventory and credential-store rows go to the super-timeline only.
 - **Outside a case**, each run is kept as a hidden sweep (the newest 20; older ones are removed
-  from the Companion, never from Velociraptor). **Add to case…** files a sweep's results into a real
-  case, as if the run had been made there.
+  from the Companion, never from Velociraptor, and each removal is written to the server log).
+  **Add to case…** files a sweep's results into a real case, as if the run had been made there.
 - **The case's activity log** records each run (endpoint count, hunt, rule version, scopes) and each
   **Add to case** (in the target case and in the sweep, with the events and IOCs added).
 - **Rules not run** lists every toolkit rule this run cannot use and why: it needs LLM application
@@ -1220,7 +1221,7 @@ Status-tracked investigation hypotheses:
 
 Each hypothesis has a status: **Open / Supported / Refuted / Unknown**. Open hypotheses are fed into synthesis to steer the AI's analysis. Hypotheses with evidence links survive re-synthesis.
 
-**ACH-style tracking** — hypotheses also track contradicting evidence, a discriminating host+artifact that would settle the question, and an "exhausted" flag (set once enough linked hunts come back empty). The list is ranked fewest-contradictions-first, the classic Analysis-of-Competing-Hypotheses fix for a red herring winning unopposed.
+**ACH-style tracking** — hypotheses also track contradicting evidence, a discriminating host+artifact that would settle the question, and an "exhausted" flag (set once enough linked hunts come back empty; a hunt is linked when it was deployed for that hypothesis, or when it shares at least two of the hypothesis's techniques, or its only one; the reason names up to three of those hunts). The list is ranked fewest-contradictions-first, the classic Analysis-of-Competing-Hypotheses fix for a red herring winning unopposed.
 
 **🎯 test via hunt** — links the next Velociraptor hunt you deploy to that hypothesis, so an empty result counts against it. The link belongs to the case you pressed it in: opening another case cancels it, and a hunt deployed in another case is never linked to it.
 
@@ -1241,7 +1242,7 @@ A trackable checklist of response tasks:
 
 Each task has: status, assignee, due date, notes.
 
-**What a finding task looks like.** After each synthesis the AI writes one task per Critical/High finding from that finding's own cited events: an imperative title that names the host, tool or account ("Confirm secretsdump.exe ran on WS-042 and scope the credential theft"), one to four numbered steps that name the artifact, path and time window to look at, a **Done when** line, and a one-line **Why** taken from the finding. A finding the AI has not written a task for yet — an older case, a finding added by a deterministic backfill, or a provider outage — gets a deterministic task instead: confirm the activity on the cited hosts around the finding's time, collect the tactic's usual artifact, the tactic's investigation focus, and (Critical only) containment. Re-run synthesis to get AI-written tasks on an older case. A next step that points at a finding folds into that finding's task as an extra numbered step (or becomes its title when the AI wrote no task). `DFIR_FINDING_TASKS_MAX` caps how many findings the pass writes for per run (default 25).
+**What a finding task looks like.** After each synthesis the AI writes one task per Critical/High finding from that finding's own cited events: an imperative title that names the host, tool or account ("Confirm secretsdump.exe ran on WS-042 and scope the credential theft"), one to four numbered steps that name the artifact, path and time window to look at, a **Done when** line, and a one-line **Why** taken from the finding. A finding the AI has not written a task for yet — an older case, a finding added by a deterministic backfill, or a provider outage — gets a deterministic task instead: confirm the activity on the cited hosts around the finding's time, collect the tactic's usual artifact, the tactic's investigation focus, and (Critical only) containment. Re-run synthesis to get AI-written tasks on an older case. A synthesis that changes a finding's severity, title or wording, or adds evidence to it, rewrites that finding's task; otherwise the task is kept. A next step that points at a finding folds into that finding's task as an extra numbered step (or becomes its title when the AI wrote no task). `DFIR_FINDING_TASKS_MAX` caps how many findings the pass writes for per run (default 25).
 
 **IR Templates mode** (Settings → Velociraptor → IR Templates): expands each Critical/High finding into phase-based steps (Critical → Contain / Investigate / Eradicate / Recover; High → Investigate / Contain). The Investigate step is tailored to the finding's dominant ATT&CK tactic.
 
@@ -1254,6 +1255,9 @@ Push the playbook to **ClickUp** with one click (toolbar → Export → Push pla
 Free-text notes. Supports Markdown. Notes are per-case and survive re-synthesis. Notes can be promoted to Hypotheses.
 A third entry type, **Handoff**, is the outgoing analyst's shift-change note — written from the
 [Handoff Brief](#handoff-brief) panel or here, shown with its own badge, and read by the brief.
+Text you have not saved yet is kept for its case while the page stays open: switch to another case
+and back, and it is put back in the box (the other case never sees it). It is held in memory only,
+not stored in the browser, so reloading or closing the page asks you first.
 
 ---
 

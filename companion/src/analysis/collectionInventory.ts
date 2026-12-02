@@ -1,5 +1,6 @@
 import { cleanRereadReason } from "./veloRereadReason.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
+import { launchedInTime, launchedOn, launchNote, latestPerHost, type ReachedAt } from "./huntSettleTime.js";
 import {
   DETECTION_FEED_RE,
   eventEvidenceClasses,
@@ -114,6 +115,8 @@ export interface HuntArtifactLine {
    * without error and that run this artifact's OS (#1625). [] on every other line.
    */
   reached: string[];
+  /** Per reached host, the latest launch of the hunts that reached it (#3204). {} on every other line. */
+  reachedAt: ReachedAt;
 }
 
 export interface CollectionInventory {
@@ -396,7 +399,8 @@ function reachedDetail(reached: readonly string[], note: string, hunts: number):
 function mergeLines(a: HuntArtifactLine, b: HuntArtifactLine, hunts: number): HuntArtifactLine {
   if (!(a.state === "empty" && canSettle(a) && canSettle(b))) return preferred(a, b);
   const reached = [...new Set([...a.reached, ...b.reached])].sort();
-  return { ...a, reached, detail: reachedDetail(reached, "", hunts) };
+  const reachedAt = latestPerHost(a.reachedAt, b.reachedAt);
+  return { ...a, reached, reachedAt, detail: reachedDetail(reached, launchNote(reachedAt), hunts) };
 }
 
 /** An empty artifact's line: bounded silence, or silence on the hosts the hunt finished on (#1625). */
@@ -409,12 +413,15 @@ function emptyLine(job: VeloHuntJob, artifact: string, aliasIndex?: HostAliasInd
     detail: `returned no rows — ${why}; silence outside those bounds is not absence`,
     bounded: true,
     reached: [] as string[],
+    reachedAt: {} as ReachedAt,
   });
   if (bound) return bounded(bound);
   const clients = (reachedClientsOf(job) ?? []).filter((c) => runsOn(artifact, c.os));
   const reached = [...new Set(clients.flatMap((c) => clientHosts(c, aliasIndex)))].sort();
   if (!reached.length) return bounded("the hunt finished cleanly on no client that runs this artifact");
-  return { detail: reachedDetail(reached, countsNote(job), 1), bounded: false, reached };
+  const reachedAt = launchedOn(reached, job.launchedAt);
+  const note = `${countsNote(job)}${launchNote(reachedAt)}`;
+  return { detail: reachedDetail(reached, note, 1), bounded: false, reached, reachedAt };
 }
 
 /**
@@ -505,9 +512,10 @@ function huntLines(
       detail: string,
       bounded = false,
       reached: string[] = [],
+      reachedAt: ReachedAt = {},
     ) => {
       const key = `${artifact}|${state}`;
-      const line = { artifact, state, detail, fleetWide, bounded, reached };
+      const line = { artifact, state, detail, fleetWide, bounded, reached, reachedAt };
       const prev = out.get(key);
       const settling = canSettle(line) ? 1 : 0;
       hunts.set(key, (hunts.get(key) ?? 0) + settling);
@@ -535,7 +543,7 @@ function huntLines(
         continue; // nothing was read: no empty, truncated or archive line
       else if (empty.has(a)) {
         const e = emptyLine(job, a, aliasIndex);
-        put(a, "empty", e.detail, e.bounded, e.reached);
+        put(a, "empty", e.detail, e.bounded, e.reached, e.reachedAt);
       } else if (t || capped.has(a)) {
         // Both, when both apply (#1982 review): a big MFT read is usually cut at collection too.
         if (t) put(a, "truncated", partialDetail(t));
@@ -614,7 +622,7 @@ export function coveredOnAll(inv: CollectionInventory, hosts: readonly string[])
  * Windows.EventLogs.Evtx is deliberately absent: it collects whichever channels its parameters named,
  * and the metadata does not say which, so its silence cannot settle execution, file or network.
  */
-const CLASS_SETTLING_ARTIFACTS: Record<EvidenceClass, readonly string[]> = {
+export const CLASS_SETTLING_ARTIFACTS: Record<EvidenceClass, readonly string[]> = {
   execution: ["Windows.Forensics.Prefetch"],
   "file-activity": ["Windows.Search.FileFinder", "Windows.NTFS.MFT"],
   network: [],
@@ -626,13 +634,21 @@ const CLASS_SETTLING_ARTIFACTS: Record<EvidenceClass, readonly string[]> = {
  * re-collecting would only repeat. A label-filtered hunt names no hosts, so it settles nothing; a
  * time-scoped or result-filtered empty is bounded silence, so it settles nothing either (#1604). An
  * empty speaks only for the hosts whose flow finished without error (#1625): a client that never
- * checked in was never scheduled, so the hunt says nothing about it.
+ * checked in was never scheduled, so the hunt says nothing about it. With a case window end, only a
+ * hunt launched at or after it speaks for the window (#3204).
  */
-export function emptySettledClasses(inv: CollectionInventory, host: string): Set<EvidenceClass> {
+export function emptySettledClasses(
+  inv: CollectionInventory,
+  host: string,
+  windowEnd?: string,
+): Set<EvidenceClass> {
   const h = canonicalHostName(host);
+  const reaches = (l: HuntArtifactLine): boolean => !!h && l.reached.includes(h);
   const empty = new Set(
     inv.hunts
-      .filter((l) => l.state === "empty" && canSettle(l) && !!h && l.reached.includes(h))
+      .filter(
+        (l) => l.state === "empty" && canSettle(l) && reaches(l) && launchedInTime(l.reachedAt, h, windowEnd),
+      )
       .map((l) => l.artifact),
   );
   return new Set(EVIDENCE_CLASSES.filter((c) => CLASS_SETTLING_ARTIFACTS[c].some((a) => empty.has(a))));
@@ -693,6 +709,8 @@ export function inventorySignature(hunts: readonly VeloHuntJob[]): string {
       ...((j.skippedArtifacts ?? []).some((s) => s.notImported)
         ? [(j.skippedArtifacts ?? []).map((s) => `${s.name}:${s.notImported ?? ""}`).sort()]
         : []),
+      // Appended only for a job with an empty (#3204): only an empty's settlement reads the launch time.
+      ...(j.emptyArtifacts?.length && typeof j.launchedAt === "string" ? [`l${j.launchedAt}`] : []),
     ]);
   return hunts.map(one).sort().join("\n");
 }

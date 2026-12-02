@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { canonicalHostName } from "./hostAlias.js";
+import { fqdnOf, shortHost } from "./correlateHost.js";
 
 // Pairs the analyst has judged to be genuinely DIFFERENT machines, so the merge gate stops asking
 // about them. This is the only piece of the gate that is persisted: the pending list itself is
@@ -22,7 +24,7 @@ const dismissalSchema = z.object({
   dismissedBy: z.string(),
 });
 
-const dismissalsSchema = z.array(dismissalSchema).catch([]);
+const dismissalsSchema = lenientRows(dismissalSchema);
 
 export type HostDuplicateDismissal = z.infer<typeof dismissalSchema>;
 
@@ -30,6 +32,47 @@ export type HostDuplicateDismissal = z.infer<typeof dismissalSchema>;
 // findNearDuplicates emits always puts the FQDN in `canonical`.
 export function dismissalKey(canonical: string, other: string): string {
   return `${canonicalHostName(canonical)}|${canonicalHostName(other)}`;
+}
+
+// The bare names correlation must keep apart from an FQDN of that name (#3248): every dismissal
+// whose one side is a bare, non-address name and whose other side is an FQDN with that first label.
+// "Two different machines" then means a short-name row never joins the full-name row. Pairs with
+// different labels (renames) or an IP never share a correlation bucket, so they add nothing.
+export function distinctBareHostsFrom(dismissals: readonly HostDuplicateDismissal[]): Set<string> {
+  const out = new Set<string>();
+  for (const d of dismissals) {
+    const sides = [d.canonical, d.other];
+    const fqdn = sides.map((s) => fqdnOf(s)).find(Boolean);
+    const bare = sides.find((s) => !fqdnOf(s) && !canonicalHostName(s).includes("."));
+    if (!fqdn || bare === undefined) continue;
+    const short = shortHost(bare);
+    if (short && !short.includes(":") && shortHost(fqdn) === short) out.add(short);
+  }
+  return out;
+}
+
+/**
+ * `ctx` with the case's dismissed bare names attached (#3248), loaded once per merge so the
+ * correlate, the stability check and the merge-index stamp all read one set. No store, or no such
+ * dismissal → `ctx` unchanged.
+ */
+export async function withDistinctBareHosts<C extends { distinctBareHosts?: ReadonlySet<string> }>(
+  store: Pick<HostDuplicateDismissalStore, "load"> | undefined,
+  caseId: string,
+  ctx: C,
+): Promise<C> {
+  const distinct = await loadDistinctBareHosts(store, caseId);
+  return distinct ? { ...ctx, distinctBareHosts: distinct } : ctx;
+}
+
+/** The case's dismissed bare names (#3248); undefined with no store or no such dismissal. */
+export async function loadDistinctBareHosts(
+  store: Pick<HostDuplicateDismissalStore, "load"> | undefined,
+  caseId: string,
+): Promise<Set<string> | undefined> {
+  if (!store) return undefined;
+  const distinct = distinctBareHostsFrom(await store.load(caseId));
+  return distinct.size ? distinct : undefined;
 }
 
 // Serializes a case's load->modify->save section on host-duplicate-dismissals.json (follow-up to
@@ -44,6 +87,12 @@ export class HostDuplicateDismissalStore {
 
   private path(caseId: string): string {
     return join(this.cases.stateDir(caseId), "host-duplicate-dismissals.json");
+  }
+
+  // A damaged file (bad JSON included, which load() reads as none) is copied aside first (#3188).
+  private async save(caseId: string, next: HostDuplicateDismissal[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), dismissalSchema);
+    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
   }
 
   async load(caseId: string): Promise<HostDuplicateDismissal[]> {
@@ -68,7 +117,7 @@ export class HostDuplicateDismissalStore {
       const key = dismissalKey(normalized.canonical, normalized.other);
       if (existing.some((e) => dismissalKey(e.canonical, e.other) === key)) return existing;
       const next = [...existing, normalized];
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await this.save(caseId, next);
       return next;
     });
   }
@@ -84,7 +133,7 @@ export class HostDuplicateDismissalStore {
       const key = dismissalKey(canonical, other);
       const next = existing.filter((e) => dismissalKey(e.canonical, e.other) !== key);
       if (next.length === existing.length) return false;
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await this.save(caseId, next);
       return true;
     });
   }

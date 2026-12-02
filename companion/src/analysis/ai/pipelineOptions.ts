@@ -25,6 +25,7 @@ import type { CaseMainSourceStore } from "../caseMainSourceStore.js";
 import type { FalsePositiveStore } from "../falsePositive.js";
 import type { FindingsDiff } from "../findingsDiff.js";
 import type { HuntOutcomeStore } from "../huntOutcomeStore.js";
+import type { HuntFingerprintIndex } from "./hunts.js";
 import type { HypothesisStore } from "../hypothesisStore.js";
 import type { FindingTaskStore } from "../findingTaskStore.js";
 import type { ImportMetaStore } from "../importMeta.js";
@@ -95,6 +96,10 @@ export interface PipelineOptions {
   // whose VQL already ran and (b) feed a "PRIOR HUNTS" context block so the model pivots on what hit.
   // Server-only (absent in scripts/* like the other Velociraptor features) → loop simply off.
   huntOutcomeStore?: HuntOutcomeStore;
+  // #3208: the case's uncapped deploy index (huntFingerprintStore.ts). The ledger above is capped, so
+  // after DFIR_HUNT_OUTCOME_MAX deploys an early hunt could be re-proposed; the exclusion also reads
+  // this. Server-only (absent in scripts/*) → the ledger alone.
+  huntFingerprintIndex?: HuntFingerprintIndex;
   // Per-case super-timeline store (the raw imported host-triage events not in InvestigationState).
   // When set, explainEvent falls back to it so an event that was only imported into the super-timeline
   // (never promoted into the forensic timeline) can still be explained. Server-only (absent in scripts/*).

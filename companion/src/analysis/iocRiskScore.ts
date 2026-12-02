@@ -25,7 +25,7 @@ import {
   shortHost,
   type VerdictClass,
 } from "./iocAnchors.js";
-import { deriveIocSources } from "./iocCorroboration.js";
+import { deriveIocIndependentTools, deriveIocSources } from "./iocCorroboration.js";
 import { intelOrigins, originsFactor } from "./intelLineage.js";
 import { deriveIocSeverityRank } from "./iocProvenance.js";
 import { extractCveIds, type KevCatalog } from "./kev.js";
@@ -46,6 +46,10 @@ export interface IocRisk {
   // Both stay searchable; only the count / panel / export should treat them differently. Set by
   // scoreIocs (which has the IOC's enrichments); a bare scoreIoc call leaves it undefined.
   role?: IocRole;
+  // How many tools observed the value INDEPENDENTLY (#3259): one record read by two parsers counts
+  // once (#3244). The dashboard's Signal-only and corroboration lenses test it. Set by scoreIocs
+  // only when some sourced event carries the value; absent means unknown.
+  independentTools?: number;
 }
 
 export type IocRole = "indicator" | "observation";
@@ -57,6 +61,9 @@ export interface IocRiskSignals {
   // folded, which have no recorded lineage. scoreIocs fills it; a bare scoreIoc call gets a generic line.
   intelFactor?: string;
   distinctTools: number; // deriveIocSources[id].length — how many tools observed the value
+  // How many observed it INDEPENDENTLY — one record read by two parsers counts once (#3244). The 2+
+  // rule reads this; a caller that builds signals by hand and leaves it out gets distinctTools.
+  independentTools?: number;
   maxSeverityRank: number; // max SEVERITY_RANK of an event referencing it (-1 = none)
   kevMatch: boolean; // references a CISA-KEV (actively-exploited) CVE
   nsrlKnownGood: boolean; // NSRL known-good hash
@@ -153,8 +160,9 @@ export function scoreIoc(s: IocRiskSignals): IocRisk {
   // IOC (#1474): two importers that parsed the same script are not two observations. Worded
   // "referenced in events from N tools", not "mentioned by N tools" — a canonical event's sources
   // are a union, and one description does not prove each tool mentioned the value on its own.
-  if (s.distinctTools >= 2) {
-    const n = s.distinctTools;
+  // One record read by two parsers is one observation too (#3244), so the count is the independent one.
+  const n = s.independentTools ?? s.distinctTools;
+  if (n >= 2) {
     if (mentioned) factors.push(`referenced in events from ${n} tools`);
     else {
       points += n >= 3 ? 2 : 1;
@@ -201,6 +209,7 @@ export function scoreIocs(
   ctx: ScoreIocsContext,
 ): Record<string, IocRisk> {
   const sources = deriveIocSources(iocs, events);
+  const independent = deriveIocIndependentTools(iocs, events);
   const sevRank = deriveIocSeverityRank(iocs, events);
   const out: Record<string, IocRisk> = {};
   for (const ioc of iocs) {
@@ -225,6 +234,7 @@ export function scoreIocs(
       verdictClass,
       ...(intelFactor ? { intelFactor } : {}),
       distinctTools: sources[ioc.id]?.length ?? 0,
+      independentTools: independent[ioc.id] ?? 0,
       maxSeverityRank: sevRank[ioc.id] ?? -1,
       kevMatch,
       nsrlKnownGood,
@@ -234,8 +244,12 @@ export function scoreIocs(
       ...(mentionedHash ? { mentionedHash } : {}),
       ...(mentionedNetwork ? { mentionedNetwork } : {}),
     });
-    risk.role = iocRole(ioc, risk.score);
-    out[ioc.id] = risk;
+    const seenIndependently = independent[ioc.id];
+    out[ioc.id] = {
+      ...risk,
+      role: iocRole(ioc, risk.score),
+      ...(seenIndependently !== undefined ? { independentTools: seenIndependently } : {}),
+    };
   }
   return out;
 }

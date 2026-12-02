@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { deriveSemanticKey } from "./semanticKey.js";
 import { SEVERITY_RANK, type Finding, type InvestigationState, type Severity } from "./stateTypes.js";
@@ -115,7 +116,7 @@ export const severityRestoreRecordSchema = z.object({
   restoredAt: z.string().default("").catch(""),
 });
 export type SeverityRestoreRecord = z.infer<typeof severityRestoreRecordSchema>;
-const recordsSchema = z.array(severityRestoreRecordSchema).catch([]);
+const recordsSchema = lenientRows(severityRestoreRecordSchema);
 
 // Serializes load→modify→save per case: the file is rewritten whole on every change.
 const restoreLock = new StateLock();
@@ -173,6 +174,7 @@ export class FindingSeverityRestoreStore {
   }
 
   private async save(caseId: string, records: SeverityRestoreRecord[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), severityRestoreRecordSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(records, null, 2));
   }
 }

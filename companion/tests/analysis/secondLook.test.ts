@@ -109,7 +109,7 @@ describe("buildSecondLookRequests", () => {
         answer: "",
         pointer: "",
         collect: {
-          host: "FS01.corp.local",
+          host: "FS01.corp.example.test",
           artifact: "Windows.EventLogs.Evtx",
           logSource: "proxy access logs",
           expectedOutcome: "large POST to megaupload",
@@ -120,7 +120,8 @@ describe("buildSecondLookRequests", () => {
     const requests = buildSecondLookRequests({ keyQuestions: questions });
     expect(requests).toHaveLength(1);
     expect(requests[0].source).toBe("question");
-    expect(requests[0].host).toBe("fs01"); // shortHost of FS01.corp.local (lowercased)
+    // Kept whole (lowercased), not shortened: a restriction to one FQDN must not pull another domain's fs01 (#3245).
+    expect(requests[0].host).toBe("fs01.corp.example.test");
     expect(requests[0].keywords).toEqual(expect.arrayContaining(["megaupload"]));
   });
 

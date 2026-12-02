@@ -36,6 +36,7 @@ import { mergeHostRenameRecords } from "./hostRenameRecord.js";
 import { mergePrincipalNames } from "./principalNames.js";
 import { byEventTime } from "./forensicSort.js";
 import { correlateEventsTracked } from "./correlate.js";
+import { fqdnOf, sameMachine } from "./correlateHost.js";
 import { runTimelineChain } from "./timelineChain.js";
 import { mergedSeverity, nextRevisions, revisionSource } from "./eventRevision.js";
 
@@ -53,6 +54,11 @@ function cleanCollect(raw: CollectDirective | undefined): CollectDirective | und
   if (logSource) out.logSource = logSource;
   if (expectedOutcome) out.expectedOutcome = expectedOutcome;
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Whether `existing` is the FQDN of the bare name `incoming` gives — the more specific spelling stays. */
+function keepsFqdn(existing: string | undefined, incoming: string): boolean {
+  return !!fqdnOf(existing) && !fqdnOf(incoming) && sameMachine(existing, incoming);
 }
 
 function uniq(values: string[]): string[] {
@@ -82,6 +88,9 @@ export interface WindowContext {
   knownEventIds?: ReadonlySet<string>;
   // Who made this merge's changes, for a row's revision record (#2141) when no import label says so.
   changeSource?: string;
+  // Bare names the analyst dismissed as different machines from an FQDN of that name (#3248,
+  // hostDuplicateDismissals.ts distinctBareHostsFrom): correlation keeps the two spellings apart.
+  distinctBareHosts?: ReadonlySet<string>;
 }
 
 // The IOC stage of mergeDelta (#1874: its own module so the incremental merge runs the SAME code over
@@ -266,7 +275,8 @@ export function upsertForensicEvents(
       if (incoming.sha256) existing.sha256 = incoming.sha256;
       if (incoming.md5) existing.md5 = incoming.md5;
       if (incoming.path) existing.path = incoming.path;
-      if (incoming.asset) existing.asset = incoming.asset;
+      // A bare name never overwrites the FQDN a merged row took for it (#3202/#3245).
+      if (incoming.asset && !keepsFqdn(existing.asset, incoming.asset)) existing.asset = incoming.asset;
       if (incoming.assetRecord) existing.assetRecord = incoming.assetRecord; // #1495: a re-read backfills the provenance
       if (incoming.sources?.length)
         existing.sources = uniq([...(existing.sources ?? []), ...incoming.sources]);
@@ -345,11 +355,15 @@ export function upsertForensicEvents(
 }
 
 /** Fold correlated events and sort by event time; every folded-away id maps to its survivor. */
-export function correlateAndSort(events: readonly ForensicEvent[]): {
+export function correlateAndSort(
+  events: readonly ForensicEvent[],
+  ctx: Pick<WindowContext, "distinctBareHosts"> = {},
+): {
   events: ForensicEvent[];
   absorbedInto: Map<string, string>;
 } {
-  const { events: folded, absorbedInto } = correlateEventsTracked(events);
+  const opts = ctx.distinctBareHosts?.size ? { distinctBareHosts: ctx.distinctBareHosts } : {};
+  const { events: folded, absorbedInto } = correlateEventsTracked(events, opts);
   return { events: folded.sort(byEventTime), absorbedInto };
 }
 
@@ -397,7 +411,15 @@ export function mergeDelta(
   // fold correlated events and keep sorted by real time (stateMergeEvents.ts).
   const forensicTimeline = copyTimeline(state.forensicTimeline);
   upsertForensicEvents(forensicTimeline, delta, ctx);
-  const { events, absorbedInto } = correlateAndSort(runTimelineChain(forensicTimeline, iocs, ctx.timestamp));
+  const chained = runTimelineChain(
+    forensicTimeline,
+    iocs,
+    ctx.timestamp,
+    undefined,
+    true,
+    ctx.distinctBareHosts,
+  );
+  const { events, absorbedInto } = correlateAndSort(chained, ctx);
   return assembleMerge(state, delta, ctx, {
     iocs,
     remapIocRefs,

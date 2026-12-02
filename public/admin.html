@@ -6,6 +6,7 @@
   <title>Account &amp; team — DFIR Companion</title>
   <link rel="icon" href="/favicon-32.png" />
   <script src="/js/safe-dom.js"></script>
+  <script src="/js/mobile-cache-signout.js"></script>
   <style nonce="__CSP_NONCE__" id="dfir-runtime-styles">
     html[data-safe-dom] body { visibility:hidden; }
     html[data-safe-dom].dfir-styles-ready body { visibility:visible; }
@@ -276,7 +277,7 @@
         api('/auth/sessions/others', {method:'DELETE'}).then(load).then(function () { say('Other sessions signed out', true); }).catch(function (e) { say(e.message); });
       });
       document.getElementById('logout').addEventListener('click', function () {
-        api('/auth/logout', {method:'POST'}).then(function () { location.assign('/login'); }).catch(function (e) { say(e.message); });
+        api('/auth/logout', {method:'POST'}).then(function () { if (typeof clearMobileCaseCache === 'function') clearMobileCaseCache(); location.assign('/login'); }).catch(function (e) { say(e.message); });
       });
       // Return to the case the dashboard had open (?return=<caseId>); the id is validated and encoded.
       (function () {

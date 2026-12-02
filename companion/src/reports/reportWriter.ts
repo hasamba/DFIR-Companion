@@ -27,6 +27,7 @@ import { buildAssetGraph, type AssetGraph, type TimeWindow } from "../analysis/a
 import { buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
 import { evidenceGraphRead, type EvidenceGraphRead } from "../analysis/sharedHostLinks.js";
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
+import type { HostDuplicateDismissalStore } from "../analysis/hostDuplicateDismissals.js";
 import { buildAttackPhases, DEFAULT_GAP_SECONDS, type AttackPhase } from "../analysis/burstDetect.js";
 import { detectBeacons, beaconEnvOptions, type BeaconCandidate } from "../analysis/beaconDetect.js";
 import type { TimelineGap } from "../analysis/gapDetect.js";
@@ -154,6 +155,7 @@ export interface ReportWriterOptions {
   analysisRuns?: AnalysisRunStore; // #377 reproducible analysis manifests + report pinning
   complianceControl?: ComplianceControlStore; // #336 discovery date + framework filter
   clockSkew?: ClockSkewStore; // #228 per-host clock offsets + the alignment toggle
+  hostDuplicateDismissals?: HostDuplicateDismissalStore; // #3250: alignment keeps those names apart
   custodyStore?: CustodyStore; // #231 chain-of-custody appendix
   /** Signs the custody manifest that travels with a redacted package. Without it, none is produced. */
   instanceSecret?: Buffer;
@@ -176,6 +178,7 @@ export class ReportWriter {
   private readonly hypothesisStore?: HypothesisStore;
   private readonly synthMeta?: SynthMetaStore;
   private readonly clockSkew?: ClockSkewStore;
+  private readonly hostDuplicateDismissals?: HostDuplicateDismissalStore;
   private readonly lateralPathDismissals?: LateralPathDismissStore;
   private readonly reportVersions?: ReportVersionStore;
   private readonly analysisRuns?: AnalysisRunStore;
@@ -212,6 +215,7 @@ export class ReportWriter {
     this.analysisRuns = opts.analysisRuns;
     this.complianceControl = opts.complianceControl;
     this.clockSkew = opts.clockSkew;
+    this.hostDuplicateDismissals = opts.hostDuplicateDismissals;
   }
 
   // Second-look collection leads (investigation-guidance #11, deferred): requests the raw re-query made
@@ -263,9 +267,9 @@ export class ReportWriter {
   // so every export agrees even before AI re-synthesis. Concurrent calls share a load and slim ones are
   // cached (reportLiteCache.ts); `signal` ends only this caller's wait, never a shared load (#1915).
   private loadFilteredState(caseId: string, slim = false, signal?: AbortSignal): Promise<InvestigationState> {
-    const { state, cases, clockSkew, scope, falsePositives } = this;
+    const { state, cases, clockSkew, scope, falsePositives, hostDuplicateDismissals: dismissals } = this;
     const read = () =>
-      loadFilteredState({ state, cases, clockSkew, scope, falsePositives }, caseId, { slim });
+      loadFilteredState({ state, cases, clockSkew, scope, falsePositives, dismissals }, caseId, { slim });
     return (slim ? this.filteredLiteLoads : this.filteredLoads).load(caseId, read, signal);
   }
 
@@ -548,7 +552,8 @@ export class ReportWriter {
   ): Promise<string | StixBundle | BlocklistSummary> {
     const state = await this.loadFilteredState(caseId, true, signal);
     const caseMeta = await this.cases.getCaseMeta(caseId);
-    return buildIocBlocklist(format, state, { ...opts, caseName: opts.caseName ?? caseMeta?.name });
+    const { caseName = caseMeta?.name, caseCreatedAt = caseMeta?.createdAt } = opts; // #3198
+    return buildIocBlocklist(format, state, { ...opts, caseName, caseCreatedAt });
   }
 
   // Build a STIX 2.1 bundle for the case (same scope/legitimate filtering as the report) — the
@@ -561,6 +566,7 @@ export class ReportWriter {
       organization: meta.organization,
       producer: meta.companyName,
       incidentId: meta.incidentId,
+      caseCreatedAt: (await this.cases.getCaseMeta(caseId))?.createdAt, // #3198
     });
   }
 
@@ -777,23 +783,21 @@ export class ReportWriter {
     );
     // The control carries no case data (a date and a framework list), so it needs no redaction.
     const complianceControl = this.complianceControl ? await this.complianceControl.load(caseId) : {};
-    // Custody records (custody.jsonl) never passed through applyAnonDeep(state): redacting them here
-    // keeps real hostnames, analyst names and paths out of an external party's appendix (#231). Field
-    // by field, so the artifact hashes survive and the recipient can check the chain (#362).
-    const custody = this.custodyStore
-      ? redactCustodyRecords(await this.custodyStore.load(caseId), redact)
-      : undefined;
+    // Custody records skip applyAnonDeep: redact field by field (names out #231, hashes kept #362), from
+    // one snapshot so the signed head below matches the records the appendix lists (#3181).
+    const custodySnap = this.custodyStore ? await this.custodyStore.snapshot(caseId) : undefined;
+    const custody = custodySnap ? redactCustodyRecords(custodySnap.records, redact) : undefined;
     // A manifest describing the REDACTED appendix, signed so this installation can later prove what
     // it sent. Built from the redacted records, never the store's: handing the real ones to an
     // external party is precisely what this export exists to prevent (#362 follow-up). The chain head
     // and any breaks come from the real log — hashes, line numbers and an enum carry no case data.
     const custodyManifest =
-      this.custodyStore && this.instanceSecret && custody
+      custodySnap && this.instanceSecret && custody
         ? assembleCustodyManifest({
             caseId,
             records: custody,
-            head: await this.custodyStore.chainHead(caseId),
-            breaks: await this.custodyStore.verifyChain(caseId),
+            head: custodySnap.head,
+            breaks: custodySnap.breaks,
             secret: this.instanceSecret,
           })
         : undefined;

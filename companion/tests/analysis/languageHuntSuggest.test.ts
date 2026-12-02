@@ -55,6 +55,17 @@ describe("sanitizeLanguageHunts (#2559)", () => {
     expect(out[0]).not.toHaveProperty("vql");
   });
 
+  // #3207: an over-cap answer is dropped, never cut; a long hash list under the cap stays whole.
+  it("keeps an 80-hash KQL query whole and drops one over 20,000 characters", () => {
+    const hashes = Array.from({ length: 80 }, (_, i) => `"${i.toString(16).padStart(64, "a")}"`);
+    const query = `DeviceProcessEvents | where SHA256 in (${hashes.join(", ")})`;
+    expect(query.length).toBeGreaterThan(5400);
+    const kept = sanitizeLanguageHunts(raw({ query }), "kql-device", {});
+    expect(kept[0].query).toBe(query);
+    const long = `DeviceProcessEvents | where FileName == "${"x".repeat(20000)}"`;
+    expect(sanitizeLanguageHunts(raw({ query: long }), "kql-device", {})).toEqual([]);
+  });
+
   it("drops empty, wrong-language and wrong-platform answers", () => {
     expect(sanitizeLanguageHunts(raw({ query: "" }), "spl", {})).toEqual([]);
     expect(sanitizeLanguageHunts(raw({ query: "SELECT * FROM pslist()" }), "spl", {})).toEqual([]);

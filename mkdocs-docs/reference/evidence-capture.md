@@ -18,9 +18,12 @@ extension controls.
 | **One-off screenshot** | Click the extension icon → select case → **Capture this tab once**. Uses temporary tab access; no site grant is retained. |
 | **Ongoing screenshots** | Approve the console origin → select case → **Start**. Timer/navigation/tab-switch capture is limited to approved origins. |
 | **Hotkey** | `Ctrl+Shift+S` toggles ongoing capture; an unapproved site fails closed and tells you to use the popup. |
-| **Floating push button** | Injected only into an approved, recognised DFIR console; a click sends the current rows. |
+| **Floating push button** | Injected only into an approved, recognised DFIR console; a click sends the rows of the result now on screen. On Velociraptor, an empty result clears the previous rows, so the button says there are none and Push sends nothing. Moving to another Velociraptor page clears them too, and a slow response from an earlier query never replaces a newer one. |
 
 Browser-internal pages, local files, data URLs, and private/incognito tabs cannot be captured.
+
+If the tab changes or navigates while a screenshot is being taken, that screenshot is discarded, so a
+stored screenshot always carries the URL of the page it shows.
 
 !!! warning "Companion unreachable over https"
     In team mode the Companion uses HTTPS with its own certificate. If the browser does not trust

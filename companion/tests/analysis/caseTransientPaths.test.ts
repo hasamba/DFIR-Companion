@@ -8,14 +8,34 @@ import {
 } from "../../src/analysis/caseTransientPaths.js";
 import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 
-const WORKER_SOURCE_FILE = join(
-  import.meta.dirname,
-  "..",
-  "..",
-  "src",
-  "analysis",
-  "caseSqliteWorker.js",
-).replace(/\.js$/, ".ts");
+const ANALYSIS_SRC = join(import.meta.dirname, "..", "..", "src", "analysis");
+const WORKER_SOURCE_FILE = join(ANALYSIS_SRC, "caseSqliteWorker.ts");
+
+/**
+ * The worker's whole source: caseSqliteWorker.ts plus every `*_WORKER_SOURCE` fragment it splices in,
+ * followed through nested fragments (caseSqliteWorkerFacts.ts splices ltHash.ts), so a temp written by
+ * any fragment is seen here (#3186 moved the ".migrating-" temp into caseSqliteWorkerMigrate.ts).
+ */
+async function workerSourceText(): Promise<string> {
+  const fragmentImport = /import \{ \w+_WORKER_SOURCE \} from "\.\/([\w.]+)\.js";/g;
+  const seen = new Set<string>([WORKER_SOURCE_FILE]);
+  const texts: string[] = [];
+  const queue = [WORKER_SOURCE_FILE];
+  while (queue.length > 0) {
+    const text = await readFile(queue.shift() as string, "utf8");
+    texts.push(text);
+    for (const m of text.matchAll(fragmentImport)) {
+      const file = join(ANALYSIS_SRC, `${m[1]}.ts`);
+      if (!seen.has(file)) {
+        seen.add(file);
+        queue.push(file);
+      }
+    }
+  }
+  expect(seen.size, "caseSqliteWorker.ts splices in its worker fragments").toBeGreaterThan(1);
+  expect(seen.has(join(ANALYSIS_SRC, "ltHash.ts")), "nested fragments are followed").toBe(true);
+  return texts.join("\n");
+}
 
 describe("isTransientCasePath — SQLite worker temporaries", () => {
   // The verbs live inside caseSqliteWorker's String.raw source, which cannot import anything, so
@@ -23,10 +43,21 @@ describe("isTransientCasePath — SQLite worker temporaries", () => {
   // "<db>.<verb>-<uuid>" temp added to the worker without being listed there would put the export
   // straight back to dying mid-write, which is how this reached an analyst the first time.
   it("knows every temp name the worker actually writes", async () => {
-    const source = await readFile(WORKER_SOURCE_FILE, "utf8");
-    const verbs = [
-      ...new Set([...source.matchAll(/\.(\w+)-"\s*\+\s*randomUUID\(\)/g)].map((m) => m[1])),
-    ].sort();
+    const source = await workerSourceText();
+    // Every "<db>.<verb>-" + <suffix> temp in the worker's source, whatever builds the suffix. Each
+    // must use randomUUID(): isTransientCasePath only recognises "<verb>-<uuid>", so a temp made with
+    // anything else would not be skipped by the export even if its verb were listed.
+    const temps = [...source.matchAll(/(["'])\.(\w+)-\1\s*\+\s*([\w.]+\(?\)?)/g)];
+    for (const m of temps) {
+      expect(m[3], `the ".${m[2]}-" temp must end in randomUUID()`).toBe("randomUUID()");
+    }
+    const verbs = [...new Set(temps.map((m) => m[2]))].sort();
+    // And no temp name may be glued to randomUUID() in any other shape: each such literal must be
+    // exactly ".<verb>-" with matching quotes.
+    const glued = [...source.matchAll(/((["'])[^"'\n]*\2)\s*\+\s*randomUUID\(\)/g)].map((m) => m[1]);
+    for (const piece of glued) {
+      expect(piece, `unrecognised temp name ${piece} + randomUUID()`).toMatch(/^(["'])\.\w+-\1$/);
+    }
 
     // Both directions. A verb the worker writes but the list omits lets a temp file break the
     // export; a verb the list keeps after the worker drops it is dead code that hides the next

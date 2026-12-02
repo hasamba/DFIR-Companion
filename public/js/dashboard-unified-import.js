@@ -111,11 +111,25 @@
             ? "squid_combined"
             : "";
 
-        // Data files → the unified /import endpoint (server auto-detects + routes).
-        // Files over 32 MB (the server's streaming threshold) go to /import-upload as the raw body
-        // instead of being read in the tab and sent as JSON: an 80 MB CSV read via FileReader ran the
-        // server out of memory at 1 GB heap. Every .gz goes there too; capped by DFIR_MAX_UPLOAD_MB (#2336).
+        // Data files → /import-upload as the raw request body (server auto-detects + routes). Every
+        // file goes as its bytes (#3223), so the custody receipt and the stored copy are the
+        // analyst's original — a BOM or UTF-16 export included — not the text the tab decoded.
+        // LARGE_FILE_MB only decides whether the tab reads the file at all, to probe it for a bare
+        // Windows export: an 80 MB CSV read via FileReader ran the server out of memory at 1 GB
+        // heap, so files over it (and every .gz) are never read here. Capped by DFIR_MAX_UPLOAD_MB (#2336).
         const LARGE_FILE_MB = 32;
+        // The File itself as the body — the browser streams it from disk, the server spools it and
+        // imports it the way Import-from-path does. No path on the server is needed.
+        const uploadRaw = (f, assetHost) => {
+          const params = [["filename", f.name], ["minSeverity", minSeverity], ["webLogFormat", webLogFormat]];
+          if (assetHost) params.push(["assetHost", assetHost]);
+          const q = params.map(([k, v]) => `${k}=${encodeURIComponent(v || "")}`).join("&");
+          return fetch(`/cases/${encodeURIComponent(caseId)}/import-upload?${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream" },
+            body: f,
+          });
+        };
         const kinds = {};
         let dataFail = 0,
           aiOffSkipped = 0;
@@ -138,17 +152,8 @@
             // decompresses it while it streams — the browser would read its bytes as text.
             const gz = /\.gz$/i.test(f.name);
             if (f.size > LARGE_FILE_MB * 1024 * 1024 || gz) {
-              // Sent as the raw request body (#2336): the browser streams the File from disk, the
-              // server spools it and imports it the way Import-from-path does. Nothing is read into
-              // a string here, and no path on the server is needed.
-              const q = [["filename", f.name], ["minSeverity", minSeverity], ["webLogFormat", webLogFormat]]
-                .map(([k, v]) => `${k}=${encodeURIComponent(v || "")}`)
-                .join("&");
-              r = await fetch(`/cases/${encodeURIComponent(caseId)}/import-upload?${q}`, {
-                method: "POST",
-                headers: { "content-type": "application/octet-stream" },
-                body: f,
-              });
+              // Sent as the raw request body (#2336) without being read into a string here.
+              r = await uploadRaw(f, "");
             } else if (looksLikeBinaryImportName(f.name)) {
               // A binary plist (macOS login items, #1301): sent as bytes — reading it as text would
               // corrupt it. Same base64-in-JSON envelope the tool run-upload path uses.
@@ -160,7 +165,8 @@
                 body: JSON.stringify({ filename: f.name, dataBase64 }),
               });
             } else {
-              // Small file: read in browser with progress (0→40%), then upload (bar holds at 40% until server N/M).
+              // Small file: read in browser with progress (0→40%) only to probe for a bare Windows
+              // export, then uploaded as its bytes (#3223) — the text read here is never sent.
               const text = await readFileTextWithProgress(f);
               // A Windows log export that names no collector (#1496): ask which host THIS file came
               // from — per file, never carried to the next one. Blank keeps the record names; the
@@ -184,11 +190,7 @@
                 assetHost = ans;
               }
               showImportProgress(40);
-              r = await fetch(`/cases/${caseId}/import`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ filename: f.name, text, minSeverity, webLogFormat, ...(assetHost ? { assetHost } : {}) }),
-              });
+              r = await uploadRaw(f, assetHost);
             }
             const jr = await r.json().catch(() => ({}));
             // The server refused THIS file with a sentence about it — a binary plist that needs the

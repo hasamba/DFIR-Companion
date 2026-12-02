@@ -81,6 +81,7 @@ describe("groundAndScoreFindings", () => {
     expect(out[0].relatedEventIds).toEqual(["e1"]);
     expect(out[0].corroboration).toEqual({
       distinctTools: 2,
+      independentTools: 2, // #3203: two tools on a row with no record lineage stay independent
       distinctHosts: 1,
       intelSources: 0,
       graphLinked: false,

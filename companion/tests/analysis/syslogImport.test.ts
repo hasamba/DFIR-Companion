@@ -38,6 +38,20 @@ describe("looksLikeSyslog", () => {
     expect(looksLikeSyslog("app started ok\nprocessing batch 12\nERROR could not connect to db")).toBe(false);
     expect(looksLikeSyslog("")).toBe(false);
   });
+  // #3263 — a one- or two-line excerpt is still syslog, but every line must match.
+  const ONE3164 =
+    "Jan  1 10:00:00 host-a sshd[123]: Accepted password for alice from 198.51.100.7 port 22 ssh2";
+  const TWO3164 =
+    "Jan  1 10:00:05 host-a sshd[124]: Failed password for alice from 198.51.100.8 port 22 ssh2";
+  it("matches a single RFC 3164 or RFC 5424 line (#3263)", () => {
+    expect(looksLikeSyslog(ONE3164)).toBe(true);
+    expect(looksLikeSyslog(`${ONE3164}\n${TWO3164}`)).toBe(true);
+    expect(looksLikeSyslog(SLACK)).toBe(true);
+  });
+  it("short files need every line to match (#3263)", () => {
+    expect(looksLikeSyslog(`${ONE3164}\nsome free text note`)).toBe(false);
+    expect(looksLikeSyslog("app started ok")).toBe(false);
+  });
 });
 
 describe("parseSyslogLine", () => {

@@ -88,6 +88,21 @@ describe("CustomToolStore", () => {
     await expect(s.add({ name: "x", binary: "" })).rejects.toThrow(/binary path is required/i);
   });
 
+  // #3177 — a template the tokenizer cannot split correctly is refused at save time (the route turns
+  // the throw into a 400 carrying this message), not discovered as a confusing tool error later.
+  it("rejects a run or update template with an escaped quote inside a quoted value", async () => {
+    const s = await store();
+    await expect(s.add({ name: "Q", binary: "q", runArgs: '--q "a \\"b\\""' })).rejects.toThrow(
+      /escaped quotes/i,
+    );
+    await expect(s.add({ name: "Q", binary: "q", updateCommand: 'q --u "a \\"b\\""' })).rejects.toThrow(
+      /escaped quotes/i,
+    );
+    await s.add({ name: "Q", binary: "q", runArgs: '-o "C:\\out dir\\" -f <target>' });
+    await expect(s.update("custom-q", { runArgs: '--q "a \\"b\\""' })).rejects.toThrow(/escaped quotes/i);
+    expect((await s.load())[0].runArgs).toBe('-o "C:\\out dir\\" -f <target>');
+  });
+
   it("re-adding the same name replaces (no duplicate)", async () => {
     const s = await store();
     await s.add({ name: "Tool A", binary: "a1" });

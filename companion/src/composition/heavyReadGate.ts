@@ -20,12 +20,14 @@
  * HEAVY_READ_ABANDONED_MAX_HOLD_MS, so a hung load cannot leak it. The handlers stop early on their
  * own (http/requestAbort.ts).
  *
- * NORMAL USE NEVER SEES A 503. One case open fires 33 of these reads (#2119, #2121, #2127); the caps hold
- * two such fan-outs together (tests/composition/heavyReadGate.test.ts pins it). The numbers are
- * constants, not settings, for the same reason as READ_WORKER_COUNT: they size the server, not the
- * analyst's workflow.
+ * NORMAL USE NEVER SEES A 503. One case open fires 37 of these reads (#2119, #2121, #2127, #3195,
+ * #3267); the caps hold two such fan-outs together (tests/composition/heavyReadGate.test.ts pins it,
+ * with 2 places to spare: one more case-open gated path means HEAVY_READ_QUEUE_LIMIT has to move).
+ * The numbers are constants, not settings, for the same reason as READ_WORKER_COUNT: they size the
+ * server, not the analyst's workflow.
  *
- * MOUNTED PER-EXACT-PATH like composition/aiRateLimit.ts, and only over GET/HEAD: every write, and
+ * MOUNTED PER-EXACT-PATH like composition/aiRateLimit.ts (plus HEAVY_READ_PATTERNS for a path that
+ * carries an id, #3195), and only over GET/HEAD: every write, and
  * every light read, passes straight through. /health is never covered. Left out on purpose:
  * report/:file (a pre-generated file read from disk, no case load), and the super-timeline (a paged
  * worker-pool query with its own count ceiling, #2069; if gated, an analyst's search would queue behind
@@ -33,7 +35,12 @@
  * case-open panel load that streams every super-timeline row, not an analyst's interactive search
  * (#2121). /ioc-provenance(-chain) are gated by path only: their scan is shared per case (#1447), and
  * one caller leaving must never cancel it. Panels on the overview load (no forensic rows) are left out
- * too: /compliance, /handoff, /intel-retirement (#2127).
+ * too: /compliance, /handoff, /intel-retirement (#2127), and /second-opinion (#3267). So is
+ * /ioc-exclude: it reads the overview load for one small array, and gating it would make the exclude
+ * menu wait behind a case-open fan-out.
+ * GET /custody/verify is not gated either: a re-hash of a large disk image can run for minutes and
+ * would hold a slot the case-open reads need, so its route runs one verify per case at a time and
+ * every concurrent caller shares that run's answer (#3195).
  *
  * A MEMORY BUDGET (#2846). The count cap bounds how many reads run, not how much memory they take;
  * on a large case four of them took a server past what the machine could give. With a budget
@@ -63,7 +70,7 @@ import { HeavyReadCoalescer, relPathOf } from "./heavyReadCoalescer.js";
 /** Heavy reads running at once, across every case. Two read workers, plus room for cheap cache hits. */
 export const HEAVY_READ_CONCURRENCY = 4;
 /** Heavy reads waiting for a slot before the next one is refused with 503. */
-export const HEAVY_READ_QUEUE_LIMIT = 68;
+export const HEAVY_READ_QUEUE_LIMIT = 72;
 /** What a refused client is told to wait, in seconds. */
 export const HEAVY_READ_RETRY_AFTER_SECONDS = 2;
 /** Safety net: the longest a disconnected request's slot waits for its abandoned work to settle. */
@@ -123,7 +130,32 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   "/login-graph",
   // #2206: the Sigma re-grade preview re-parses the stored import files and scans the super-timeline.
   "/sigma/regrade",
+  // #3195: the remaining whole-case loads. /trusted-activity and /attribution-gap-leads are case-open
+  // panel reads; the two cross-upload matchers scan the super-timeline; the rest are on demand.
+  "/stats",
+  "/trusted-activity",
+  "/proxy-host-identity-matches",
+  "/resolver-endpoint-matches",
+  "/dns-connection-cross-upload-matches",
+  "/endpoint-dns-connection-cross-upload-matches",
+  "/mobile-permission-chains",
+  "/attribution-gap-leads",
+  "/anon-entities",
+  // #3267: whole-case loads through a route-local helper. /main-source and /remediation are case-open
+  // panel reads; the two coach reads are API-only.
+  "/main-source",
+  "/coach/next-actions",
+  "/coach/next-action",
+  "/remediation",
 ]);
+
+/** Covered GETs whose path carries an id, matched on the lowercased relative path (#3195). */
+export const HEAVY_READ_PATTERNS: readonly RegExp[] = [/^\/hunt-requirements\/[^/]+\/checklist$/];
+
+/** True when a GET to this path (relative to /cases/:id, as relPathOf gives it) is gated. */
+export function isHeavyReadPath(path: string): boolean {
+  return HEAVY_READ_PATHS.has(path) || HEAVY_READ_PATTERNS.some((pattern) => pattern.test(path));
+}
 
 export interface HeavyReadLimits {
   concurrency: number;
@@ -346,7 +378,7 @@ export function mountHeavyReadGate(
   app.use("/cases/:id", function heavyReadGate(req: Request, res: Response, next: NextFunction) {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     const path = relPathOf(req);
-    if (!HEAVY_READ_PATHS.has(path)) return next();
+    if (!isHeavyReadPath(path)) return next();
     const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id);
     if (!coalescer) return admit(next);
     coalescer.handle(req, res, path, next, admit);

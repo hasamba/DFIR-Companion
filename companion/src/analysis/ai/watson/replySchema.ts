@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getServerLogger } from "../../../logging/serverLogger.js";
 import { questionStatusSchema } from "../../responseSchema.js";
 import type { QuestionStatus } from "../../stateTypes.js";
 import { MAX_VQL_BYTES } from "../../vqlInput.js";
@@ -29,6 +30,7 @@ const MAX_NEW_QUESTIONS = 3;
 export const MAX_SEARCH_TERMS = 8;
 export const MAX_TERM_CHARS = 200;
 const MAX_MEMORY_CHARS = 4000;
+// A copy-ready query card over this cap is dropped, never cut into a broken query (#3207).
 const MAX_QUERY_CHARS = 20000;
 const MAX_ANSWER_EVENTS = 20;
 // Kept whole well past MAX_VQL_BYTES so checkLaunch sees the real size and refuses it: never cut a query
@@ -142,13 +144,35 @@ export interface WatsonReply {
 
 const MAX_CS_TIME = 40;
 
+/** A copy-ready query card, or null when the query is over the cap (#3207: dropped, never cut). */
+function queryCard(language: string, query: string, why: string): WatsonRequest | null {
+  return query.length > MAX_QUERY_CHARS ? null : { kind: "query", language, query, why };
+}
+
+// #3266: a withheld card is never silent — the reply says so and the server logs it once.
+const WITHHELD_QUERY_NOTE = "a query longer than 20,000 characters was withheld — ask for a narrower one";
+
+/** The reply text cut to the turn cap, with room kept at its end for the withheld-card note. */
+function messageWithNote(message: string, withheld: boolean): string {
+  if (!withheld) return message.slice(0, WATSON_TURN_TEXT_MAX);
+  const room = WATSON_TURN_TEXT_MAX - WITHHELD_QUERY_NOTE.length - 2;
+  const base = message.slice(0, room).trimEnd();
+  return base ? `${base}\n\n${WITHHELD_QUERY_NOTE}` : WITHHELD_QUERY_NOTE;
+}
+
+/** The length of the query a card was built from (never its text: it is model output). */
+function requestQueryLength(req: WatsonRequest): number {
+  if (req.kind === "velociraptor") return req.vql.length;
+  return req.kind === "import" ? 0 : req.query.length;
+}
+
 /** #2666: a CrowdStrike search; with no SIEM client set up, the same CQL is a copy-ready query. */
 function sanitizeCsRequest(
   req: Extract<WatsonRequest, { kind: "crowdstrike_search" }>,
   csOn: boolean,
-): WatsonRequest {
+): WatsonRequest | null {
   const why = req.why.slice(0, MAX_VELO_WHY);
-  if (!csOn) return { kind: "query", language: "cql", query: req.query.slice(0, MAX_QUERY_CHARS), why };
+  if (!csOn) return queryCard("cql", req.query, why);
   const start = req.start?.trim().slice(0, MAX_CS_TIME);
   const end = req.end?.trim().slice(0, MAX_CS_TIME);
   return {
@@ -173,8 +197,7 @@ function sanitizeRequest(
   if (req.kind === "velociraptor") {
     const why = req.why.slice(0, MAX_VELO_WHY);
     // No Velociraptor on the case: the same VQL is a copy-ready query for the analyst to run.
-    if (!veloConnected)
-      return { kind: "query", language: "vql", query: req.vql.slice(0, MAX_QUERY_CHARS), why };
+    if (!veloConnected) return queryCard("vql", req.vql, why);
     const host = req.hostname?.trim().slice(0, MAX_VELO_HOST);
     return {
       kind: "velociraptor",
@@ -186,11 +209,7 @@ function sanitizeRequest(
     };
   }
   const lang = req.language.trim().toLowerCase();
-  return {
-    ...req,
-    language: LANGUAGES.includes(lang) ? lang : "other",
-    query: req.query.slice(0, MAX_QUERY_CHARS),
-  };
+  return queryCard(LANGUAGES.includes(lang) ? lang : "other", req.query, req.why);
 }
 
 /**
@@ -243,14 +262,22 @@ export function sanitizeWatsonReply(
     search && reply.lookup
       ? { ok: false, why: "Watson can do only one search or lookup in each round" }
       : (reply.lookup ?? null);
+  const request = sanitizeRequest(reply.request, veloConnected, csOn);
+  // Only the query-card cap turns a non-null request into null.
+  const withheld = reply.request !== null && request === null;
+  if (withheld && reply.request) {
+    getServerLogger().warn(
+      `[watson] a ${reply.request.kind} query card of ${requestQueryLength(reply.request)} characters was withheld (over ${MAX_QUERY_CHARS})`,
+    );
+  }
   return {
     ...reply,
     lookup,
-    message: reply.message.slice(0, WATSON_TURN_TEXT_MAX),
+    message: messageWithNote(reply.message, withheld),
     memory: reply.memory.slice(0, MAX_MEMORY_CHARS),
     questionUpdates: reply.questionUpdates.filter((u) => knownQuestionIds.has(u.questionId)),
     newQuestions: reply.newQuestions.filter((q) => q.question.trim() !== "").slice(0, MAX_NEW_QUESTIONS),
-    request: sanitizeRequest(reply.request, veloConnected, csOn),
+    request,
     search,
     answer: sanitizeAnswer(reply.answer, knownEventIds, knownQuestionIds),
     writes: sanitizeWrites(reply.writes, knownEventIds, citations),

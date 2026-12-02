@@ -244,3 +244,25 @@ describe("single-user mode never closes a live socket on a re-check (#2449)", ()
     expect(client.isClosed()).toBe(false);
   });
 });
+
+// #3193: the capture/import pings name a case. In team mode they reach only the dashboards of
+// users who hold a role on that case, as the manual's team-authentication page promises.
+describe("cross-case ingest pings respect case roles (#3193)", () => {
+  it("sends capture_ingest for case B only to the socket whose user can read B", async () => {
+    await cases.createCase({ caseId: "c2", name: "n", investigator: "i", aiProvider: null });
+    const colleague = await authStore.createLocalIdentity(
+      { username: "bob", password: PASSWORD, displayName: "Bob" },
+      admin,
+    );
+    authStore.setCaseRole("c1", colleague.id, "reader", admin);
+    authStore.setCaseRole("c2", colleague.id, "reader", admin);
+    const onlyA = await openClient(sessionCookie(member).cookie);
+    const both = await openClient(sessionCookie(colleague).cookie);
+
+    hub.broadcastCaseSignal("c2", { type: "capture_ingest", caseId: "c2" });
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(both.received.some((m) => m.includes('"capture_ingest"'))).toBe(true);
+    expect(onlyA.received.some((m) => m.includes('"capture_ingest"'))).toBe(false);
+  });
+});

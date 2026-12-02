@@ -36,9 +36,10 @@ export async function runTimelineChainYielding(
   at: string,
   clamp: (events: readonly ForensicEvent[]) => ForensicEvent[] = clampOutlierYears,
   metadataCoverage = true,
+  distinctBareHosts?: ReadonlySet<string>, // #3250, as runTimelineChain
 ): Promise<ForensicEvent[]> {
   let events = forensicTimeline as ForensicEvent[];
-  for (const pass of timelinePasses(iocs, at, clamp, metadataCoverage)) {
+  for (const pass of timelinePasses(iocs, at, clamp, metadataCoverage, distinctBareHosts)) {
     events = pass(events);
     await yieldToEventLoop();
   }
@@ -56,8 +57,15 @@ export async function mergeDeltaYielding(
   const forensicTimeline = copyTimeline(state.forensicTimeline);
   upsertForensicEvents(forensicTimeline, delta, ctx);
   await yieldToEventLoop();
-  const chained = await runTimelineChainYielding(forensicTimeline, iocs, ctx.timestamp);
-  const { events, absorbedInto } = correlateAndSort(chained);
+  const chained = await runTimelineChainYielding(
+    forensicTimeline,
+    iocs,
+    ctx.timestamp,
+    undefined,
+    undefined,
+    ctx.distinctBareHosts,
+  );
+  const { events, absorbedInto } = correlateAndSort(chained, ctx);
   await yieldToEventLoop();
   return assembleMerge(state, delta, ctx, {
     iocs,
@@ -69,7 +77,12 @@ export async function mergeDeltaYielding(
 }
 
 /** fixedPoints, with the chain yielding between passes and the per-row check run in slices. */
-export async function fixedPointsYielding(values: readonly ForensicEvent[], at: string): Promise<boolean[]> {
-  const chained = byIdLastWins(await runTimelineChainYielding(values, [], at, FIXED_POINT_CLAMP, false));
+export async function fixedPointsYielding(
+  values: readonly ForensicEvent[],
+  at: string,
+  distinctBareHosts?: ReadonlySet<string>,
+): Promise<boolean[]> {
+  const chain = await runTimelineChainYielding(values, [], at, FIXED_POINT_CLAMP, false, distinctBareHosts);
+  const chained = byIdLastWins(chain);
   return mapYielding(values, (v) => isFixedPoint(chained, v));
 }

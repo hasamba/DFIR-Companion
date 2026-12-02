@@ -217,7 +217,7 @@
           err.status = 401; throw err;
         }
         redirectToLogin();
-        const err = new Error("Signing in again…"); err.status = 401; throw err;
+        const err = new Error("Signing in again…"); err.status = 401; err.sessionExpired = true; throw err;
       }
       if (!res.ok) {
         let msg = "HTTP " + res.status;
@@ -225,6 +225,37 @@
         const err = new Error(msg); err.status = res.status; throw err;
       }
       return res.json();
+    }
+
+    // The offline copy stands in only when the companion cannot be reached: a network failure (no
+    // status) or a 5xx from a proxy in front of a stopped companion. A 401/403/404 is the server
+    // refusing the case, and the cache must not override it (#3224).
+    function isConnectionFailure(err) {
+      const status = err && err.status;
+      return typeof status !== "number" || status >= 500;
+    }
+    // Literal prefix: these helpers sit next to getJson, above the LS_* constants. The tab
+    // preference ("dfir-mobile:tab") is not case data and always stays.
+    function cachedCaseKeys() {
+      const keys = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k === "dfir-mobile:cases" || (k && k.indexOf("dfir-mobile:summary:") === 0)) keys.push(k);
+        }
+      } catch {}
+      return keys;
+    }
+    function lsRemove(k) { try { localStorage.removeItem(k); } catch {} }
+    // With an id: drop that case's cached summary. Without: drop the list and every cached summary.
+    function clearMobileCache(id) {
+      if (id !== undefined) { lsRemove("dfir-mobile:summary:" + id); return; }
+      cachedCaseKeys().forEach(lsRemove);
+    }
+    // After a fresh case list: a case no longer listed (deleted, or no longer visible) is dropped.
+    function pruneCachedSummaries(ids) {
+      const keep = new Set((ids || []).map((id) => "dfir-mobile:summary:" + id));
+      cachedCaseKeys().forEach((k) => { if (k !== "dfir-mobile:cases" && !keep.has(k)) lsRemove(k); });
     }
 
     function setHeader(title, sub, showBack) {
@@ -260,11 +291,18 @@
       try {
         const cases = await getJson("/cases");
         lsSet(LS_CASES, cases);
+        pruneCachedSummaries((cases || []).map((c) => c && c.caseId));
         renderCaseList(cases, "");
       } catch (e) {
-        const cached = lsGet(LS_CASES);
-        if (cached) renderCaseList(cached, banner("offline", "Offline — showing the last loaded case list."));
-        else { setHeader("DFIR Companion", "Mobile · read-only", false); main.innerHTML = banner("error", "Could not reach the companion: " + e.message) + footer(); }
+        const offline = isConnectionFailure(e);
+        if (offline) {
+          const cached = lsGet(LS_CASES);
+          if (cached) { renderCaseList(cached, banner("offline", "Offline — showing the last loaded case list.")); return; }
+        } else if (e.status === 401 || e.status === 403) {
+          clearMobileCache(); // signed out or refused: no case data stays on the device
+        }
+        setHeader("DFIR Companion", "Mobile · read-only", false);
+        main.innerHTML = banner("error", (offline ? "Could not reach the companion: " : "Could not load cases: ") + e.message) + footer();
       }
     }
 
@@ -378,9 +416,16 @@
         lsSet(LS_SUMMARY(id), { at: Date.now(), data: s });
         renderCase(s, "");
       } catch (e) {
-        const cached = lsGet(LS_SUMMARY(id));
-        if (cached && cached.data) renderCase(cached.data, banner("offline", "Offline — showing cached data from " + relTime(new Date(cached.at).toISOString()) + "."));
-        else { setHeader("DFIR Companion", "Mobile · read-only", true); main.innerHTML = banner("error", "Could not load case: " + e.message) + footer(); }
+        if (isConnectionFailure(e)) {
+          const cached = lsGet(LS_SUMMARY(id));
+          if (cached && cached.data) { renderCase(cached.data, banner("offline", "Offline — showing cached data from " + relTime(new Date(cached.at).toISOString()) + ".")); return; }
+        } else if (e.sessionExpired) {
+          clearMobileCache(); // signed out: no case data stays on the device
+        } else if (e.status === 401 || e.status === 403 || e.status === 404) {
+          clearMobileCache(id); // locked, refused or gone: show the server's reason, not the old copy
+        }
+        setHeader("DFIR Companion", "Mobile · read-only", true);
+        main.innerHTML = banner("error", "Could not load case: " + e.message) + footer();
       }
     }
 

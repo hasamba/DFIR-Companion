@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Investigator comments attached to any case entity (a forensic event, finding, IOC, key
@@ -22,7 +23,7 @@ export const commentSchema = z.object({
 });
 
 export type Comment = z.infer<typeof commentSchema>;
-const commentsSchema = z.array(commentSchema).catch([]);
+const commentsSchema = lenientRows(commentSchema);
 
 // Pull `@name` tokens out of comment text (letters/digits/./_/- , 1-64 chars — matches typical
 // investigator handles/usernames). Case-insensitive de-dup, first-seen casing kept, in order of
@@ -79,6 +80,7 @@ export class CommentsStore {
   }
 
   private async save(caseId: string, comments: Comment[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), commentSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(comments, null, 2));
   }
 

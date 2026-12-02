@@ -10,11 +10,11 @@
  * optional members instead of a required config — the optionality IS the test seam.
  *
  * BROADCAST SCOPE IS DELIBERATE per callback. Most are `broadcastTo(caseId, …)` — only the
- * dashboards viewing that case care. Three are `broadcastAll`. Two are capture and import ingest, so a
+ * dashboards viewing that case care. Capture and import ingest are `broadcastCaseSignal`, so a
  * dashboard viewing a DIFFERENT case can warn that evidence is arriving for another one (the
- * capture extension pointed at a case the analyst is not looking at). The third is the case
- * lifecycle push (#2443): every dashboard's case list shows every case's status, so all of them
- * re-read it. It is BARE — no case id, no status — so a team-mode socket learns nothing about a
+ * capture extension pointed at a case the analyst is not looking at); in team mode only users with
+ * a role on that case receive it (#3193). The case lifecycle push is `broadcastAll` (#2443): every
+ * dashboard's case list shows every case's status, so all of them re-read it. It is BARE — no case id, no status — so a team-mode socket learns nothing about a
  * case it cannot read; each dashboard re-reads GET /cases under its own access rules.
  */
 import { createStateBroadcaster } from "./stateBroadcast.js";
@@ -387,10 +387,11 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
       // #2406: "idle" reaches the dashboard only once the case has no job running.
       jobs: { jobsAtRest: (caseId) => caseJobRest(jobManager.list(caseId)), subscribeJobs: onJobChange },
     }),
-    // Broadcast to ALL dashboards so one viewing a different case can warn that captures are
-    // arriving here (the capture extension is pointed at a case the analyst isn't looking at).
-    onCapture: (caseId) => hub.broadcastAll({ type: "capture_ingest", caseId }),
-    onImport: (caseId) => hub.broadcastAll({ type: "import_ingest", caseId }),
+    // Broadcast to every dashboard whose user can read the case, so one viewing a different case
+    // can warn that captures are arriving here (the capture extension is pointed at a case the
+    // analyst isn't looking at). Team-mode users with no role on the case never see it (#3193).
+    onCapture: (caseId) => hub.broadcastCaseSignal(caseId, { type: "capture_ingest", caseId }),
+    onImport: (caseId) => hub.broadcastCaseSignal(caseId, { type: "import_ingest", caseId }),
     onState: (s) => hub.broadcast(s),
     onStateChanged: createStateBroadcaster({
       notify: (caseId) => hub.notifyStateChanged(caseId),

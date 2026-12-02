@@ -124,8 +124,13 @@ export async function correlationClosure(
  * then every pass is per-row, so one chain run over the batch answers for each row. The year clamp is
  * left out: the merge reads every row it would move.
  */
-export function fixedPoints(values: readonly ForensicEvent[], at: string): boolean[] {
-  const chained = byIdLastWins(runTimelineChain(values, [], at, FIXED_POINT_CLAMP, false));
+export function fixedPoints(
+  values: readonly ForensicEvent[],
+  at: string,
+  distinctBareHosts?: ReadonlySet<string>, // the merge's dismissed bare names (#3250)
+): boolean[] {
+  const chain = runTimelineChain(values, [], at, FIXED_POINT_CLAMP, false, distinctBareHosts);
+  const chained = byIdLastWins(chain);
   return values.map((v) => isFixedPoint(chained, v));
 }
 
@@ -158,11 +163,12 @@ export async function foldsNextTime(
   extraKeys: Iterable<string>,
   heldRowIds: ReadonlySet<number>,
   limit: number,
+  distinctBareHosts?: ReadonlySet<string>,
 ): Promise<boolean | null> {
   const keys = new Set<string>(extraKeys);
   for (const e of outputs) for (const k of correlationKeys(e)) keys.add(k);
   const around = await correlationClosure(store, caseId, keys, heldRowIds, limit);
   if (!around) return null;
-  const groups = correlationGroups([...around.map(eventOf), ...outputs]);
+  const groups = correlationGroups([...around.map(eventOf), ...outputs], { distinctBareHosts }); // #3248
   return groups.some((g) => g.length > 1);
 }

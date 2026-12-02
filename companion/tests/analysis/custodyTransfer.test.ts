@@ -227,3 +227,43 @@ describe("CustodyStore.recordTransfer", () => {
     expect((await store.load("c1"))[1].artifactPath).toBe(one);
   });
 });
+
+describe("bytes sent out that were never stored (#3242)", () => {
+  const sent = `sent:socrates/sample.exe@${sha("sample").slice(0, 12)}`;
+
+  it("records a sent: path from the known hash, and verification never re-hashes it", async () => {
+    await collect(one, "first\n");
+
+    const [written] = await store.recordTransfer("c1", {
+      artifactPaths: [sent],
+      knownSha256: { [sent]: sha("sample") },
+      transferredBy: "companion",
+      destination: "SO-CRATES analysis at http://198.51.100.7:8080",
+      trigger: "socrates-upload",
+    });
+
+    expect(written).toMatchObject({ artifactPath: sent, sha256: sha("sample"), event: "transferred" });
+    expect(await store.verifyIntegrity("c1")).toEqual([]);
+    expect(await store.verifyChain("c1")).toEqual([]);
+  });
+
+  it("is left out of a later case export, which has nothing of it to re-hash", async () => {
+    await collect(one, "first\n");
+    await store.recordTransfer("c1", {
+      artifactPaths: [sent],
+      knownSha256: { [sent]: sha("sample") },
+      transferredBy: "companion",
+      destination: "SO-CRATES",
+    });
+    const skipped: string[] = [];
+
+    const written = await store.recordExport("c1", {
+      exportedBy: "alice",
+      destination: "zip",
+      onSkipped: (s) => skipped.push(s.artifactPath),
+    });
+
+    expect(written.map((r) => r.artifactPath)).toEqual([one]);
+    expect(skipped).toEqual([]);
+  });
+});

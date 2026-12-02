@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lenientRows } from "../storage/lenientRows.js";
 import {
   normalizeExhaustion,
   resetExhaustion,
@@ -103,10 +104,8 @@ export const hypothesisSchema = z.object({
   // `.catch()` sits OUTSIDE `.optional()` deliberately: a genuinely ABSENT field still parses to
   // `undefined` (optional succeeds, catch never fires), but a MALFORMED one (wrong shape, an
   // unrecognized `kind`) degrades to "unknown" for just this one record. Without this, one bad
-  // stored value fails this object's own parse, which bubbles up through hypothesesSchema's own
-  // `.catch([])` at the ARRAY level — silently discarding every OTHER analyst's hypothesis in the
-  // same file (Codex code review finding #1110-H2, reproduced: one malformed record turned a
-  // two-item stored array into `[]`).
+  // stored value fails this object's own parse and the whole hypothesis is dropped on load (the
+  // array is read per row since #3188; before that, it turned a two-item array into `[]`, #1110-H2).
   subjectScope: resolvedSubjectScopeSchema.optional().catch(UNKNOWN_SCOPE),
   exhausted: z.boolean().default(false).catch(false),
   exhaustedReason: z.string().default("").catch(""),
@@ -147,7 +146,7 @@ export const hypothesisSchema = z.object({
 });
 
 export type Hypothesis = z.infer<typeof hypothesisSchema>;
-export const hypothesesSchema = z.array(hypothesisSchema).catch([]);
+export const hypothesesSchema = lenientRows(hypothesisSchema);
 
 // One auto-generated hypothesis distilled from a synthesis response, after sanitization. Carries the
 // stable sourceKey so re-synthesis refreshes the matching stored hypothesis instead of duplicating.
@@ -732,8 +731,8 @@ export function sanitizeHypothesisReviews(
 // diagnosticity across the set, which this module must not import (the type flows the other way).
 
 // One hunting signal against a hypothesis (investigation-guidance #14): a collected hunt either tied to
-// the hypothesis explicitly (`relatedHypothesisId`) or matched to it by shared ATT&CK technique, and
-// whether it MISSED (returned no evidence for the thing the hypothesis predicted).
+// the hypothesis explicitly (`relatedHypothesisId`) or matched to it by at least two shared ATT&CK
+// techniques (or the hypothesis's only one, #3209), and whether it MISSED (found no evidence).
 export interface HypothesisHuntSignal {
   relatedHypothesisId?: string;
   techniques: string[];
@@ -749,7 +748,8 @@ export interface MarkExhaustedResult {
 
 // Mark a hypothesis `exhausted` once enough hunts that tested it came back EMPTY (investigation-guidance
 // #14): its `expectedOutcome` has been hunted for and not found. A hunt matches a hypothesis by an
-// explicit `relatedHypothesisId`, else by shared ATT&CK technique. Only OPEN hypotheses are exhausted
+// explicit `relatedHypothesisId`, else by at least two shared techniques (or the hypothesis's only one)
+// (#3209). The reason names up to 3 of those hunts. Only OPEN hypotheses are exhausted
 // (a supported/refuted one is already resolved). `exhausted` is an orthogonal flag, NOT a status change,
 // so it respects the analyst-freeze contract while still feeding the negative-knowledge synthesis block.
 // Pure + idempotent — re-running with the same signals is a no-op.
@@ -764,20 +764,25 @@ export function markExhaustedHypotheses(
   const next = hypotheses.map((h) => {
     if (h.status !== "open" || h.exhausted) return h;
     const techniqueSet = new Set(h.relatedTechniques);
+    const need = Math.min(2, techniqueSet.size); // 0 → never matched by technique
     let misses = 0;
+    const titles: string[] = [];
     for (const s of signals) {
       if (!s.missed || !signalCountsAfterReset(h, s.at)) continue;
       const matches = s.relatedHypothesisId
         ? s.relatedHypothesisId === h.id
-        : s.techniques.some((t) => techniqueSet.has(t));
-      if (matches) misses += 1;
+        : need > 0 && [...new Set(s.techniques)].filter((t) => techniqueSet.has(t)).length >= need;
+      if (!matches) continue;
+      misses += 1;
+      const title = s.title?.replace(/\s+/g, " ").trim(); // AI-written: one line, capped
+      if (title) titles.push(title.slice(0, 80));
     }
     if (misses < threshold) return h;
     changed = true;
     return {
       ...h,
       exhausted: true,
-      exhaustedReason: `${misses} hunt(s) for its expected outcome came back empty — no supporting evidence found`,
+      exhaustedReason: `${misses} hunt(s) for its expected outcome came back empty — no supporting evidence found${titles.length ? ` (${titles.slice(0, 3).join("; ")})` : ""}`,
       updatedAt: now,
     };
   });

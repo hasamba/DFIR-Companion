@@ -15,6 +15,7 @@ import { textMentionsFindingId } from "../fpCascade.js";
 import { buildGraphContext, DEFAULT_MAX_GRAPH_EDGES } from "../graphContext.js";
 import type { HostAliasIndex } from "../hostAlias.js";
 import type { LearnedPatternStore } from "../learnedPatternStore.js";
+import { loadDistinctBareHosts, type HostDuplicateDismissalStore } from "../hostDuplicateDismissals.js";
 import { buildLearnedPatternsBlock } from "../learnedPatterns.js";
 import { buildHostSpikeBlock } from "../hostSpikeLeads.js";
 import { hasScope, type ScopeWindow } from "../scope.js";
@@ -52,7 +53,10 @@ import {
 
 /** What the block builders need: the KEV catalog, the learned-pattern store, and the gap blocks. */
 export interface SynthesisPromptContext extends PromptBlockContext {
-  readonly opts: PromptBlockContext["opts"] & { learnedPatternStore?: LearnedPatternStore };
+  readonly opts: PromptBlockContext["opts"] & {
+    learnedPatternStore?: LearnedPatternStore;
+    hostDuplicateDismissalStore?: Pick<HostDuplicateDismissalStore, "load">; // #3250
+  };
 }
 
 /** Every block, in the order they are concatenated. Field order here IS the prompt order. */
@@ -131,7 +135,8 @@ export async function buildSynthesisBlocks(
   // while the rest of the run reflects the earlier snapshot — and a load failure would now surface
   // after the KEV work rather than instead of it.
   const learnedPatternsBlock = await buildLearnedPatterns(ctx, caseId);
-  const satisfied = buildSatisfiedBlock(state, scopedEvents);
+  const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
+  const satisfied = buildSatisfiedBlock(state, scopedEvents, distinct);
   return {
     ...preloaded,
     scopeNote: buildScopeNote(scope),
@@ -320,8 +325,9 @@ async function buildLearnedPatterns(ctx: SynthesisPromptContext, caseId: string)
 function buildSatisfiedBlock(
   state: InvestigationState,
   scopedEvents: ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed as different machines (#3250)
 ): { block: string; questionIds: Set<string> } {
-  const satisfied = detectSatisfiedCollections(state, scopedEvents);
+  const satisfied = detectSatisfiedCollections(state, scopedEvents, 3, distinctBareHosts);
   return {
     block: buildSatisfiedCollectionsBlock(satisfied),
     questionIds: new Set(satisfied.filter((s) => s.target.from === "question").map((s) => s.target.refId)),

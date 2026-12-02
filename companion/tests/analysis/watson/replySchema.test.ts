@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sanitizeWatsonReply, watsonReplySchema } from "../../../src/analysis/ai/watson/replySchema.js";
 import { WATSON_TURN_TEXT_MAX } from "../../../src/analysis/ai/watson/chatStore.js";
+import { getServerLogger } from "../../../src/logging/serverLogger.js";
 
 const parse = (v: unknown) => watsonReplySchema.parse(v);
 const qs = new Set(["q1"]);
@@ -96,13 +97,57 @@ describe("sanitizeWatsonReply", () => {
       message: "m".repeat(WATSON_TURN_TEXT_MAX + 50),
       memory: "m".repeat(5000),
       newQuestions: Array.from({ length: 5 }, (_, i) => ({ question: `q${i}`, why: "w" })),
-      request: { kind: "query", language: "vql", query: "q".repeat(30000), why: "w" },
+      request: { kind: "query", language: "vql", query: "q".repeat(20000), why: "w" },
     });
     const out = sanitizeWatsonReply(r, qs, ps, new Set());
     expect(out.message).toHaveLength(WATSON_TURN_TEXT_MAX);
     expect(out.memory).toHaveLength(4000);
     expect(out.newQuestions).toHaveLength(3);
     expect(out.request?.kind === "query" && out.request.query.length).toBe(20000);
+  });
+  // #3207: a copy-ready query card over the cap is dropped, never cut into a broken query.
+  it("drops a copy-ready query card over 20,000 characters instead of cutting it", () => {
+    const long = "q".repeat(20001);
+    const mk = (request: unknown) => sanitizeWatsonReply(parse({ request }), qs, ps, new Set()).request;
+    expect(mk({ kind: "query", language: "kql", query: long, why: "w" })).toBeNull();
+    // No Velociraptor on the case: the VQL becomes a card, so the same rule applies.
+    expect(mk({ kind: "velociraptor", mode: "hunt", title: "t", vql: long, why: "w" })).toBeNull();
+    // No SIEM client: the CQL becomes a card, so the same rule applies.
+    expect(mk({ kind: "crowdstrike_search", title: "t", query: long, why: "w" })).toBeNull();
+  });
+  // #3266: the withheld card is not silent — the reply says so and the server logs it once.
+  it("notes a withheld over-length query card in the reply and logs it once", () => {
+    const warn = vi.spyOn(getServerLogger(), "warn").mockImplementation(() => undefined);
+    const note = "a query longer than 20,000 characters was withheld — ask for a narrower one";
+    const long = "q".repeat(20001);
+    const run = (request: unknown, message = "Here is the hunt.") =>
+      sanitizeWatsonReply(parse({ message, request }), qs, ps, new Set());
+    for (const request of [
+      { kind: "query", language: "kql", query: long, why: "w" },
+      { kind: "velociraptor", mode: "hunt", title: "t", vql: long, why: "w" },
+      { kind: "crowdstrike_search", title: "t", query: long, why: "w" },
+    ]) {
+      warn.mockClear();
+      const out = run(request);
+      expect(out.request).toBeNull();
+      expect(out.message.startsWith("Here is the hunt.")).toBe(true);
+      expect(out.message).toContain(note);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).not.toContain("qqqq");
+    }
+    // A full-length message still fits under the cap with the note at its end.
+    const full = run(
+      { kind: "query", language: "kql", query: long, why: "w" },
+      "m".repeat(WATSON_TURN_TEXT_MAX),
+    );
+    expect(full.message.length).toBeLessThanOrEqual(WATSON_TURN_TEXT_MAX);
+    expect(full.message.endsWith(note)).toBe(true);
+    // A card within the cap adds no note and no log line.
+    warn.mockClear();
+    const ok = run({ kind: "query", language: "kql", query: "q".repeat(20000), why: "w" });
+    expect(ok.message).toBe("Here is the hunt.");
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
   it("normalizes request language", () => {
     const mk = (language: string) =>

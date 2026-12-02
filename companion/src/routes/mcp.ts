@@ -8,7 +8,7 @@ import { runMcpTool } from "../integrations/mcp/mcpRun.js";
 import { compactBytes, compactDuration } from "../integrations/mcp/mcpFormat.js";
 import { runMcpAgent, DEFAULT_AGENT_TIMEOUT_MS } from "../integrations/mcp/mcpAgentRunner.js";
 import { McpReportStore, type McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
-import { mergeDelta } from "../analysis/stateMerge.js";
+import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
 import { deltaSchema, type AnalysisDelta } from "../analysis/responseSchema.js";
 import type { McpServer } from "../integrations/mcp/mcpServerStore.js";
 import { resolveContainedPath } from "../integrations/tools/runToolImport.js";
@@ -21,6 +21,7 @@ import * as detect from "./mcpPreviewDetection.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { mcpDeliverySource, mcpTransferRecorder } from "./mcpDeliveryWiring.js";
 import { refuseUnmaskedMcp } from "./mcpUnmaskedAck.js";
+import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
 
 /**
  * MCP policy + run routes (#296).
@@ -157,12 +158,15 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
     const before = await options.stateStore.load(caseId);
     const beforeFindingIds = new Set(before.findings.map((finding) => finding.id));
     const beforeEventIds = new Set(before.forensicTimeline.map((event) => event.id));
-    const merged = mergeDelta(before, delta, {
+    // The analyst's "different hosts" decisions refuse their joins here too (#3248).
+    const window: WindowContext = {
       windowSequence: 0,
       timestamp: new Date().toISOString(),
       sourceScreenshots: [],
       changeSource: `MCP agent: ${serverLabel}`,
-    });
+    };
+    const ctx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
+    const merged = mergeDelta(before, delta, ctx);
     await options.stateStore.save(merged);
     const counts = {
       addedFindings: merged.findings.length - before.findings.length,

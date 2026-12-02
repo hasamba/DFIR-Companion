@@ -641,7 +641,10 @@ it refuses and saves nothing.
 **Custom tools** — beyond the five built-ins, add your own: a name, the binary path, a run command
 (`<target>` = input file, `<output>` = output file, omit for stdout), an optional update command, and
 the file extensions it handles. The output is auto-detected and routed to the right importer. Add as
-many as you like; each appears in the Import/drop banners for its extensions.
+many as you like; each appears in the Import/drop banners for its extensions. In a command, quotes
+group a value with spaces into one argument. An escaped quote inside a quoted value (`"a \"b\""`) is
+not supported and the save is refused with a message — wrap the value in the other quote kind
+instead (`'a "b"'`). A Windows folder path that ends in a backslash (`"C:\out dir\"`) works as is.
 
 Per tool: binary path (blank = off), run-args template (`<target>`/`<output>`/`<rules>` placeholders),
 rules path (Snort/YARA), a separate **Update rules** command + button, an **auto-run on drop** toggle,
@@ -1035,8 +1038,9 @@ on.
 ### After an outage
 
 The export remembers how far it got in each case, per destination, and writes that position only
-after a send is accepted — and for Elasticsearch, only when the cluster's reply actually accounts for
-every record sent. A collector that is down holds the position where it was, so the next action
+after a send is accepted — for Splunk, only when the collector answers with HEC success (code 0); for
+Elasticsearch, only when the cluster's reply accounts for every record sent, one result each. A proxy
+that answers "OK" with an error page does not count. A collector that is down holds the position where it was, so the next action
 re-sends from there rather than skipping, and the companion also drains everything still pending once
 at startup. That second part matters for a case that has gone quiet or been closed: it will never see
 another action to trigger a send of its own. Splunk and Elasticsearch
@@ -1156,7 +1160,14 @@ comparing releases.
   axis — affecting the Forensic Timeline, correlation windows, the evidence graph, and reports while
   it's on. Alignment never rewrites recorded evidence: each row keeps its original timestamp for
   display, alongside the corrected one. An analyst can manually override any host's offset; an
-  explicit `0` pins that host's clock as already correct.
+  explicit `0` pins that host's clock as already correct. Machines with the same short name in
+  different domains are measured and aligned separately. A short name shares a row with a full name
+  only when the case has one machine by that name, and when you have not dismissed the two as
+  different hosts in Duplicate Hosts. An offset saved under the short name applies to that one
+  machine; once the case has two full names with that short name, it applies only to the rows that
+  carry the short name. Offsets saved before this version are not converted. The panel shows such
+  a short-name entry on its machine's row ("saved under …") instead of as a host of its own, and the
+  row's offset and the "would shift" count are the ones alignment applies.
 
     A **large** offset — beyond about two days — is measured and flagged but never applied on its
     own. A VM restored from an old snapshot can be months out, and a fictional offset that size

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lenientRows } from "../storage/lenientRows.js";
 import type {
   CollectDirective,
   Finding,
@@ -59,7 +60,7 @@ export const playbookTaskSchema = z.object({
   notes: z.string().optional(),
   dependsOn: z.array(z.string()).optional(), // ids of tasks that must be "done" first (issue #81)
   // #1925: set on a task added from a Jev containment check. A damaged entry is dropped on load
-  // instead of failing the task, so one bad field can never wipe the list via playbookSchema.catch.
+  // instead of failing the task, so one bad field never drops the whole task.
   containmentCheck: containmentAttributionSchema.optional().catch(undefined),
   order: z.number().catch(0),
   createdAt: z.string(),
@@ -67,7 +68,7 @@ export const playbookTaskSchema = z.object({
 });
 
 export type PlaybookTask = z.infer<typeof playbookTaskSchema>;
-export const playbookSchema = z.array(playbookTaskSchema).catch([]);
+export const playbookSchema = lenientRows(playbookTaskSchema);
 
 // A candidate task derived from case state (before it's merged into the stored list).
 export interface DerivedTaskSeed {

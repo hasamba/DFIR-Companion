@@ -392,10 +392,21 @@
     const align = document.getElementById("clockSkewAlign");
     if (align) align.checked = j.alignEnabled === true;
     const warnings = timelineIntegrityWarnings(j);
-    // A host can carry an override with no detection behind it, so union the two key sets.
+    // A host can carry an override with no detection behind it, so union the two key sets. A
+    // bare-name entry the server folded into the one FQDN of its name is not a machine of its own
+    // (#3274): it shows on that FQDN's row, which also lists a machine known only by the fold.
+    const folded = j.foldedInto || {};
+    const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
     const keys = [
-      ...new Set([...results.map((r) => r.hostKey), ...Object.keys(overrides)]),
-    ].sort();
+      ...new Set([
+        ...results.map((r) => r.hostKey),
+        ...Object.keys(overrides),
+        ...Object.values(folded),
+      ]),
+    ]
+      .filter((k) => !hasOwn(folded, k))
+      .sort();
+    const bareOf = (key) => Object.keys(folded).find((b) => folded[b] === key);
     if (!keys.length) {
       el.innerHTML =
         warnings +
@@ -407,16 +418,36 @@
     const byKey = new Map(results.map((r) => [r.hostKey, r]));
     const rows = keys
       .map((key) => {
-        const r = byKey.get(key);
-        const ov = Object.prototype.hasOwnProperty.call(overrides, key)
-          ? overrides[key]
-          : null;
-        const effective = ov !== null ? ov : r && r.alignable ? r.offsetMs : 0;
+        const bare = bareOf(key);
+        const own = byKey.get(key);
+        // The stored entry alignment applies to this row (#3274): its own, or its bare name's.
+        const from = (j.appliedFrom || {})[key];
+        const viaBare = !!(bare && from === bare);
+        const bareOvApplies = viaBare && hasOwn(overrides, bare);
+        // Show the measurement that applies; with none applying, the row's own (else its bare name's).
+        const r =
+          viaBare && !bareOvApplies && byKey.get(bare)
+            ? byKey.get(bare)
+            : own || (bare ? byKey.get(bare) : undefined);
+        // An inherited bare-name override is edited (and cleared) where it is stored.
+        const inputKey = bareOvApplies ? bare : key;
+        const ov = hasOwn(overrides, inputKey) ? overrides[inputKey] : null;
+        // The server's number is the one alignment applies (bare-name fallback included, #3274).
+        const effective = hasOwn(j.effective || {}, key)
+          ? j.effective[key]
+          : ov !== null
+            ? ov
+            : r && r.alignable
+              ? r.offsetMs
+              : 0;
         const flagged = Math.abs(effective) > alertMs;
-        const name = esc(r ? r.host : key);
+        const name = esc(own ? own.host : key);
         const measured = r
-          ? `${skewOffsetLabel(r.offsetMs)} · ${r.anchorCount} anchor${r.anchorCount === 1 ? "" : "s"} · ±${skewOffsetLabel(r.dispersionMs)} · ${esc(r.confidence)}`
+          ? `${skewOffsetLabel(r.offsetMs)} · ${r.anchorCount} anchor${r.anchorCount === 1 ? "" : "s"} · ±${skewOffsetLabel(r.dispersionMs)} · ${esc(r.confidence)}${r === own ? "" : ` · saved under ${bare}`}`
           : "not measured";
+        const savedBare = bareOvApplies
+          ? `<div data-safe-style="color:#7e8aa0;font-size:11px">manual offset saved under ${esc(bare)} — this field edits it; empty clears it</div>`
+          : "";
         // Three distinct reasons a host is not aligned, and they are not interchangeable: too little
         // evidence, evidence that disagrees, or a sound measurement too large to apply unattended
         // (#740). The last one is the only one the analyst can act on, so it says how.
@@ -434,10 +465,10 @@
         <div data-safe-style="min-width:0">
           <div data-safe-style="font-weight:600;color:${flagged ? "#ffcf8f" : "#cbd3df"}">${flagged ? "⚠ " : ""}${name}
             <span data-safe-style="font-weight:400;color:#7e8aa0">${esc(measured)}</span></div>
-          ${why}${src}
+          ${why}${savedBare}${src}
         </div>
         <div data-safe-style="display:flex;gap:5px;align-items:center;white-space:nowrap">
-          <input type="number" step="1" class="clock-skew-override" data-host="${esc(r ? r.host : key)}"
+          <input type="number" step="1" class="clock-skew-override" data-host="${esc(inputKey)}"
             value="${ov === null ? "" : ov / 1000}" placeholder="${r ? (r.offsetMs / 1000).toFixed(0) : "0"}"
             title="Manual offset in seconds. Overrides the measurement; 0 pins this clock as correct; empty clears it."
             data-safe-style="width:74px;text-align:right" />
@@ -447,9 +478,8 @@
       })
       .join("");
     const shifted = keys.filter((k) => {
-      const ov = Object.prototype.hasOwnProperty.call(overrides, k)
-        ? overrides[k]
-        : null;
+      if (hasOwn(j.effective || {}, k)) return j.effective[k] !== 0;
+      const ov = hasOwn(overrides, k) ? overrides[k] : null;
       const r = byKey.get(k);
       return ov !== null ? ov !== 0 : !!(r && r.alignable && r.offsetMs !== 0);
     }).length;

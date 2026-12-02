@@ -16,9 +16,10 @@ import { retiredFindingIds } from "../analysis/intelRetirement.js";
 //   malware       — one per distinct family/classification tag from threat-intel enrichment
 //   relationship  — indicator →indicates→ attack-pattern (from findings) and → malware
 //
-// Every object id is a deterministic UUIDv5 (namespace + case id + content), and every
-// created/modified timestamp is the case's `updatedAt`, so re-exporting an unchanged case
-// produces a byte-identical bundle (stable diffs, safe to re-share).
+// Every object id is a deterministic UUIDv5 (namespace + case id + content). `created` is the
+// case's creation time and `modified` the case's `updatedAt` (never earlier than `created`), so a
+// re-export after an edit keeps each object's `created` as STIX 2.1 §3.2 requires (#3198), and
+// re-exporting an unchanged case produces a byte-identical bundle (stable diffs, safe to re-share).
 
 // ---------------------------------------------------------------------------
 // STIX object shapes (the subset we emit). Each SDO/SRO carries the common
@@ -43,6 +44,7 @@ export interface StixExportOptions {
   organization?: string; // victim/customer org → an `identity` SDO (omitted when blank)
   producer?: string; // creating org name (the investigating firm); default "DFIR Companion"
   incidentId?: string; // optional human incident id, folded into the report name
+  caseCreatedAt?: string; // the case's creation time → every object's `created` (#3198)
 }
 
 // Fixed v5 namespace for DFIR Companion STIX ids. Any 16 bytes work as a namespace; this one is
@@ -66,6 +68,27 @@ function stixTime(value: string | undefined, fallback: string): string {
     if (!Number.isNaN(t.getTime())) return t.toISOString();
   }
   return fallback;
+}
+
+/** The `created` / `modified` pair every exported object carries, plus the `updatedAt` base. */
+export interface StixTimestamps {
+  created: string;
+  modified: string;
+  updatedAt: string;
+}
+
+/**
+ * `created` is the case's creation time (falls back to `updatedAt` when absent or unparseable);
+ * `modified` is `updatedAt`, raised to `created` so it is never earlier (STIX forbids that).
+ * Both are normalised ISO-8601 UTC strings, so a string compare orders them (#3198).
+ */
+export function stixTimestamps(
+  updatedAt: string | undefined,
+  caseCreatedAt: string | undefined,
+): StixTimestamps {
+  const base = stixTime(updatedAt, new Date(0).toISOString());
+  const created = stixTime(caseCreatedAt, base);
+  return { created, modified: created > base ? created : base, updatedAt: base };
 }
 
 // A technique ("T1059") or sub-technique ("T1059.001") id — anchored so a tactic id or free text
@@ -181,7 +204,7 @@ function enrichmentSummary(ioc: IOC): string {
  * bundle matches the report.
  */
 export function buildStixBundle(state: InvestigationState, opts: StixExportOptions = {}): StixBundle {
-  const now = stixTime(state.updatedAt, new Date(0).toISOString());
+  const { created, modified, updatedAt: now } = stixTimestamps(state.updatedAt, opts.caseCreatedAt);
   const objects: StixObject[] = [];
 
   // Stable id helper: UUIDv5 over (case id + a content key) so ids are reproducible and unique
@@ -197,8 +220,8 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     type,
     spec_version: "2.1",
     id,
-    created: now,
-    modified: now,
+    created,
+    modified,
     ...(owner ? { created_by_ref: producerId } : {}),
     ...props,
   });

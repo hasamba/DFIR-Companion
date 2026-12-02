@@ -251,6 +251,7 @@ export async function dualWriteAndTagPaged(
   const relinkCandidates: SuperRelinkCandidate[] = [];
   const superStore = deps.superTimelineStore;
   if (!superStore) return { retained, relinkCandidates, gradedIds };
+  const failed = { rows: 0, pages: 0, lastError: "" };
   for (let i = 0; i < addedIds.length; i += SCAN_PAGE_ROWS) {
     const pageIds = addedIds.slice(i, i + SCAN_PAGE_ROWS);
     const page = await deps.runStateExclusive(caseId, () =>
@@ -269,11 +270,19 @@ export async function dualWriteAndTagPaged(
         retained += await superStore.append(caseId, events);
       }
       deps.onSuperTimeline?.(caseId);
-    } catch {
-      /* non-fatal — see above */
+    } catch (err) {
+      // Non-fatal — see above. #3183: counted here, reported once after the loop.
+      failed.rows += events.length;
+      failed.pages += 1;
+      failed.lastError = err instanceof Error ? err.message : String(err);
     }
     gradedIds.push(...(await tagByMode(deps, caseId, events, held)));
   }
+  if (failed.rows)
+    getServerLogger().warn(
+      `[import] ${caseId}: super-timeline append failed for ${failed.rows} row(s) in ${failed.pages} page(s) — the raw record is missing them until the next demote captures them: ${failed.lastError}`,
+      { caseId },
+    );
   return { retained, relinkCandidates, gradedIds, ...(evicted ? { evicted } : {}) };
 }
 

@@ -6,6 +6,7 @@ import {
   CaptureGate, captureThroughGate, isAutomaticTrigger, isCaptureRateLimitError, type SnapshotOutcome,
 } from "./captureGate.js";
 import { startCaptureBlockReason } from "./captureToggle.js";
+import { capturedTabStillMatches } from "./captureTabCheck.js";
 import { clampIntervalSeconds } from "./popupSettings.js";
 import { setActionIcon } from "./actionIcon.js";
 import { buildArtifactFilename } from "./adapters/artifactName.js";
@@ -139,8 +140,20 @@ async function captureActiveTabNow(
     }
     return result(recordBlockedCapture(trigger, "the browser denied screenshot access; click the extension and try again"));
   }
+  // The capture took whatever tab the window shows NOW; keep it only if that is still the tab whose
+  // URL and title we are about to store (#3217). Not an access block: no blocked record, no badge.
+  let after: { id?: number; url?: string; title?: string } | undefined;
+  try {
+    [after] = await browserApi.tabs.query({ active: true, windowId: tab.windowId });
+  } catch {
+    after = undefined;
+  }
+  if (!capturedTabStillMatches(tab, after)) {
+    return result({ ok: false, error: "the page changed while the screenshot was taken; try again" });
+  }
   const imageBase64 = dataUrl.replace(/^data:image\/\w+;base64,/, "");
-  return { snapshot: { settings, caseId: settings.caseId, url: tab.url, tabTitle: tab.title ?? "", imageBase64 } };
+  const tabTitle = after?.title ?? tab.title ?? "";
+  return { snapshot: { settings, caseId: settings.caseId, url: tab.url, tabTitle, imageBase64 } };
 }
 
 function ensureDrainAlarm(): Promise<void> {

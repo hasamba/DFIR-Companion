@@ -209,9 +209,17 @@ starts (for example, a case with no indexed store) is not a run, so it adds no r
 Results can be:
 
 - viewed as a table, chronological timeline, or chart;
-- cursor-paged without changing the query's relative-time anchor;
-- exported as formula-safe CSV;
-- added to the analyst notebook with selected event links;
+- cursor-paged without changing the query's relative-time anchor. **Next page** continues the
+  query that produced the results on screen, not the current text of the query box;
+- exported as formula-safe CSV. **Export CSV** writes the results on screen, and the file name and
+  status line say what that covers. A complete result is `<case>-hunt-results.csv`. A paged result
+  is named by page, for example `<case>-hunt-results-page2.csv`; use **Next page** and export each
+  page to get all matches. A sorted or grouped result with more than 100 rows exports its first 100,
+  named for example `<case>-hunt-results-first100.csv`;
+- added to the analyst notebook with selected event links. The note records the query, dataset
+  and parameters of the run on screen, even if you edited the query box afterwards. For a paged
+  result it also says which page it is and whether more pages exist, because the match count then
+  covers that page only;
 - attached as evidence to an existing finding; or
 - opened from one-click pivot buttons on event, IOC, finding, and asset rows.
 

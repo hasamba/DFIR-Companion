@@ -36,6 +36,9 @@ export function buildAiCallOpts(opts: PipelineOptions) {
     get huntOutcomeStore() {
       return opts.huntOutcomeStore;
     },
+    get huntFingerprintIndex() {
+      return opts.huntFingerprintIndex;
+    },
     get importMetaStore() {
       return opts.importMetaStore;
     },

@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { projectAlignment } from "../analysis/clockSkew.js";
+import { loadDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
 import { techniqueNamesFor } from "../analysis/attackTechniqueNames.js";
 import { withoutEventAliases } from "../analysis/eventAliases.js";
 import { withoutGradePending } from "../analysis/gradeMark.js";
@@ -63,8 +64,18 @@ export function registerCaseStateRoutes(app: Express, ctx: RouteContext): void {
       // while state/state.json keeps the evidence exactly as imported.
       const skew = options.clockSkewStore ? await options.clockSkewStore.load(req.params.id) : undefined;
       // #2918: the grade mark is server bookkeeping (analysis/gradeMark.ts) — a new object per marked row.
+      // A page is part of the case: hosts are keyed over the whole case's spellings (#3247).
+      const scope = skew?.alignEnabled
+        ? {
+            hosts: await options.stateStore.forensicHosts(req.params.id),
+            distinctBareHosts: await loadDistinctBareHosts(
+              options.hostDuplicateDismissalStore,
+              req.params.id,
+            ),
+          }
+        : {};
       const forensicTimeline = withoutRejectedEventTags(
-        projectAlignment(skew, timeline.entities),
+        projectAlignment(skew, timeline.entities, scope),
         state.rejectedTechniques,
       ).map(withoutGradePending);
       // The automatic tagger's labels for THIS page's rows (#2059) — the tag list no longer carries them.

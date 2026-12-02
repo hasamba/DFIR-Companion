@@ -306,6 +306,43 @@ describe("velociraptor.extractRows", () => {
   });
 });
 
+// #3218: an empty results grid must be told apart from "not a result" and from an empty UI table.
+describe("velociraptor.isEmptyResult", () => {
+  const isEmpty = (url: string, body: unknown) => velociraptorAdapter.isEmptyResult!(url, body);
+
+  it("is true for a results envelope with zero rows", () => {
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: [] })).toBe(true);
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"] })).toBe(true);
+    expect(isEmpty("/api/v1/GetHuntResults", { columns: ["Name", "Pid"], rows: [] })).toBe(true);
+  });
+
+  it("is false when there are rows, or the body is not a results envelope", () => {
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: [{ cell: ["x"] }] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", {})).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { rows: [] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { columns: [], rows: [] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", [])).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", null)).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: "x" })).toBe(false);
+  });
+
+  it.each([
+    [["State", "FlowId", "Artifacts"]],
+    [["_Flow", "Name"]],
+    [["_ArtifactsWithResults"]],
+    [["HuntId", "artifacts"]],
+    [["NotebookId", "Name"]],
+    [["Name", "Collaborators"]],
+    [["value", "idx", "c"]],
+  ])("is false for an empty GUI-internal table %j", (columns) => {
+    expect(isEmpty("/api/v1/GetTable", { columns, rows: [] })).toBe(false);
+  });
+
+  it("is false for the flow list endpoint", () => {
+    expect(isEmpty("/api/v1/GetClientFlows/C.123", { columns: ["Name"], rows: [] })).toBe(false);
+  });
+});
+
 // A forged DFIR_CAPTURE_MSG can name columns whatever the attacker likes. zipColumnsRows /
 // unflattenDotted must never let a "__proto__"/"constructor"/"prototype" column (or dotted segment)
 // reach a global/object prototype (CWE-1321); benign dotted columns must still nest exactly as before.
@@ -687,5 +724,21 @@ describe("volwebSourceLabel", () => {
   });
   it("is wired onto the adapter", () => {
     expect(typeof volwebAdapter.sourceLabel).toBe("function");
+  });
+});
+
+// #3249: the view part of a Velociraptor page address; a change clears the captured rows.
+describe("velociraptorAdapter.routeKey", () => {
+  const base = "https://velociraptor.lab.test/app/index.html";
+  it("returns the hash route without its query", () => {
+    expect(velociraptorAdapter.routeKey?.(`${base}#/collected/C.1/F.1/results`)).toBe("#/collected/C.1/F.1/results");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/notebooks/N.ABC`)).toBe("#/notebooks/N.ABC");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/host`)).toBe("#/host");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/collected/C.1/F.1/results?page=2`)).toBe(
+      "#/collected/C.1/F.1/results",
+    );
+  });
+  it("returns an empty key for an address it cannot read", () => {
+    expect(velociraptorAdapter.routeKey?.("not a url")).toBe("");
   });
 });

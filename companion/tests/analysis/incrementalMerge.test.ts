@@ -694,3 +694,63 @@ describe("incremental importer merge — Run-key value then its start (#2082)", 
     expect(find(state, "p0")).toBeUndefined();
   });
 });
+
+describe("same short host in two domains — incremental equals full (#3202)", () => {
+  it("keeps ws01.east and ws01.west apart on both paths, with a bare ws01 arriving between", async () => {
+    const at = day(3, 12);
+    const rec = { sourceRecordId: "evtx:security:783", timestamp: at };
+    await importBoth(delta(batch("a", 5)));
+    await importBoth(delta([{ id: "east", asset: "ws01.east.example.test", sources: ["Hayabusa"], ...rec }]));
+    await expectSame();
+    await importBoth(delta([{ id: "bare", asset: "ws01", sources: ["EDR"], ...rec }]));
+    await expectSame();
+    await importBoth(delta([{ id: "west", asset: "ws01.west.example.test", sources: ["Chainsaw"], ...rec }]));
+    const state = await expectSame();
+    const onRecord = state.forensicTimeline.filter((e) => e.sourceRecordId === "evtx:security:783");
+    expect(onRecord.map((e) => e.asset).sort()).toEqual(["ws01.east.example.test", "ws01.west.example.test"]);
+  });
+});
+
+describe("record lineage survives a save and a load (#3203)", () => {
+  it("stores recordReaders on the merged row, on the full and the incremental path", async () => {
+    const rec = { sourceRecordId: "evtx:security:5000", timestamp: day(4, 9), asset: "WS-A" };
+    await importBoth(delta(batch("a", 5)));
+    await importBoth(delta([{ id: "hay", sources: ["Hayabusa"], description: "Hayabusa: logon", ...rec }]));
+    await importBoth(delta([{ id: "chs", sources: ["Chainsaw"], description: "Sigma - logon", ...rec }]));
+    const state = await expectSame();
+    for (const caseId of ["full", "inc"]) {
+      const rows = (await store.load(caseId)).forensicTimeline.filter(
+        (e) => e.sourceRecordId === rec.sourceRecordId,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].recordReaders).toEqual(["Chainsaw", "Hayabusa"]);
+    }
+    expect(state.forensicTimeline.some((e) => e.recordReaders)).toBe(true);
+  });
+
+  it("stores a finding's independentTools", async () => {
+    const s = await store.load("full");
+    s.findings.push({
+      id: "f-keep",
+      severity: "High",
+      title: "t",
+      description: "d",
+      relatedIocs: [],
+      sourceScreenshots: [],
+      mitreTechniques: [],
+      firstSeen: "",
+      lastUpdated: "",
+      status: "open",
+      corroboration: {
+        distinctTools: 2,
+        independentTools: 1,
+        distinctHosts: 1,
+        intelSources: 0,
+        graphLinked: false,
+      },
+    });
+    await store.save(s);
+    const back = (await store.load("full")).findings.find((f) => f.id === "f-keep");
+    expect(back?.corroboration?.independentTools).toBe(1);
+  });
+});

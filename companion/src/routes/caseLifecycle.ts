@@ -48,6 +48,7 @@ import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/cus
 import { getImporterPrompt } from "../analysis/pipeline.js";
 import { registerVelociraptorSettingsRoutes } from "./velociraptorSettings.js";
 import { answerArchiveFailure } from "./archiveFailure.js";
+import { logExportSkip } from "./exportSkipLog.js"; // #3180
 import {
   getEnvForSettings,
   updateEnv as updateEnvFile,
@@ -299,12 +300,12 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         `[archive] done case=${id} files=${result.manifest.totalFiles} bytes=${result.manifest.totalBytes} path=${result.archivePath}`,
       );
       // Evidence just left the instance, so every artifact under custody gets an `exported` event
-      // (#231). Recorded only after the archive exists — a failed export must never log one that
-      // happened — and before removeFromList, though either order works: custody paths are stored
-      // relative to the case dir, so the move to _archived/ does not disturb them.
+      // (#231), after the archive exists (a failed export must never log one that happened) and
+      // before removeFromList: custody paths are case-relative, so the move to _archived/ is fine.
       await options.custodyStore?.recordExport(id, {
         exportedBy: meta.investigator || "analyst",
         destination: `zip archive: ${result.archivePath}`,
+        onSkipped: logExportSkip(ctx, id),
       });
       const outcome = removeFromList
         ? await removeCaseFromActiveListBestEffort(id, "[archive]", req)
@@ -561,6 +562,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       await options.custodyStore?.recordExport(id, {
         exportedBy: meta?.investigator || "analyst",
         destination: `encrypted archive: ${filename}`,
+        onSkipped: logExportSkip(ctx, id),
       });
       const outcome = removeFromList
         ? await removeCaseFromActiveListBestEffort(id, "[export]", req)

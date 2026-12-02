@@ -193,7 +193,7 @@ describe("detectClockSkew", () => {
   it("treats FQDN and short hostnames as one clock", () => {
     const events = [0, 1, 2].flatMap((i) => {
       const at = Date.parse("2026-05-20T14:00:00Z") + i * 600_000;
-      const asset = i === 0 ? "FILE-BO-01" : "FILE-BO-01.northstar.local";
+      const asset = i === 0 ? "FILE-BO-01" : "FILE-BO-01.northstar.example.test";
       return [
         ev(`h-${i}`, new Date(at + 120_000).toISOString(), {
           asset,
@@ -208,8 +208,10 @@ describe("detectClockSkew", () => {
       ];
     });
     const results = detectClockSkew(groupsOf(events)).results;
-    expect(results.map((r) => r.hostKey).sort()).toEqual(["dc01", "file-bo-01"]);
-    expect(results.find((r) => r.hostKey === "file-bo-01")!.anchorCount).toBe(3);
+    // One clock, keyed by the one FQDN the bare name maps onto (#3247).
+    const fqdn = "file-bo-01.northstar.example.test";
+    expect(results.map((r) => r.hostKey).sort()).toEqual(["dc01", fqdn]);
+    expect(results.find((r) => r.hostKey === fqdn)!.anchorCount).toBe(3);
   });
 
   // The cap is a sanity bound on "these two records describe one real-world event", not a bound on
@@ -288,7 +290,10 @@ describe("effectiveOffsets", () => {
   });
 
   it("lets an analyst set an offset the detector never found", () => {
-    expect(effectiveOffsets([], { "HOST-C.corp.local": -7_000 }).get("host-c")).toBe(-7_000);
+    // Keyed by the full host (#3247), so it cannot move another domain's host-c.
+    expect(effectiveOffsets([], { "HOST-C.corp.example.test": -7_000 }).get("host-c.corp.example.test")).toBe(
+      -7_000,
+    );
   });
 
   it("treats an explicit zero override as 'this clock is correct'", () => {
@@ -441,8 +446,9 @@ describe("hostKey on IP-literal assets", () => {
     expect(hostKey("::ffff:10.0.0.1")).toBe("::ffff:10.0.0.1");
   });
 
-  it("still folds an FQDN onto its short hostname", () => {
-    expect(hostKey("FILE-BO-01.corp.local")).toBe("file-bo-01");
+  // #3247: the stored key is the full host; a bare row reaches it through skewKeyer.
+  it("keys an FQDN by its full name, normalised", () => {
+    expect(hostKey("FILE-BO-01.Corp.Example.Test.")).toBe("file-bo-01.corp.example.test");
     expect(hostKey("  WS-01  ")).toBe("ws-01");
   });
 

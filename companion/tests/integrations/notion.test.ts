@@ -105,6 +105,18 @@ describe("notionBlocks", () => {
     expect((crit?.callout as { color: string }).color).toBe("red_background");
   });
 
+  it("#3199: a dismissed Critical gets the Info badge but keeps its original grade in the text", () => {
+    const state = {
+      ...sampleState(),
+      findings: [{ ...finding(1, "Critical"), status: "dismissed" as const }],
+    };
+    const blocks = buildCompanionBlocks(state, emptyReportMeta(), { caseId: "c1", exportedAt: AT });
+    const crit = blocks.find((b) => b.type === "callout" && plainTextOf(b)?.startsWith("[Critical]"));
+    const body = crit?.callout as { color: string; icon: { emoji: string } };
+    expect(body.color).toBe("gray_background");
+    expect(body.icon.emoji).toBe("⚪");
+  });
+
   it("packs blocks into ≤100-weight batches; a 90-row table is one batch", () => {
     const batched = batchBlocks(Array.from({ length: 150 }, () => paragraph("x")));
     expect(batched).toHaveLength(2);

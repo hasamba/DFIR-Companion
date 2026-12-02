@@ -1,3 +1,6 @@
+import { dirname, join } from "node:path";
+import { isSeaRuntime } from "../serverAssets.js";
+
 /**
  * Time-bounded Tesseract worker start-up (#3125).
  *
@@ -38,6 +41,45 @@ export class OcrTimeoutError extends Error {
   }
 }
 
+/** The worker thread died mid-life (crash, abort, exit) — tesseract.js never settles its job (#3258). */
+export class OcrWorkerCrashError extends Error {
+  constructor(cause: string) {
+    super(`OCR engine stopped while reading the screenshot: ${cause}`);
+    this.name = "OcrWorkerCrashError";
+  }
+}
+
+/**
+ * Records that a started worker's thread died (#3258). Never a rejecting promise, so a crash with
+ * no read in flight is not an unhandled rejection. Our own terminate makes the thread emit "exit"
+ * too, so every deliberate stop marks the latch `stopping` first and later events are ignored.
+ */
+export class OcrCrashLatch {
+  private crash: Error | undefined;
+  private stopping = false;
+  private readonly listeners = new Set<(e: Error) => void>();
+
+  crashed(): Error | undefined {
+    return this.crash;
+  }
+
+  markStopping(): void {
+    this.stopping = true;
+  }
+
+  record(e: Error): void {
+    if (this.stopping || this.crash) return;
+    this.crash = e;
+    for (const listener of [...this.listeners]) listener(e);
+  }
+
+  /** Subscribe to the crash; returns the unsubscribe. */
+  onCrash(listener: (e: Error) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+}
+
 /** A started worker's recognize/terminate surface (tesseract.js Worker, loosely typed). */
 export interface OcrWorker {
   recognize(image: Buffer): Promise<{ data: { words?: unknown[] } }>;
@@ -47,6 +89,16 @@ export interface OcrWorker {
 /** The raw worker thread, available before the worker is ready. */
 export interface OcrThread {
   terminate(): unknown;
+  /**
+   * A node Worker emits "error" when its script cannot load or it throws; unheard, that kills the
+   * process. It emits "exit" (with no "error") when it dies by process.exit/abort or is terminated.
+   */
+  on?(event: "error" | "exit", listener: (arg: unknown) => void): unknown;
+}
+
+/** A ready worker plus the latch that records its thread dying (#3258). */
+export interface LatchedOcrWorker extends OcrWorker {
+  readonly crash: OcrCrashLatch;
 }
 
 /** One start-up attempt: the readiness promise plus the thread it spawned, if it was captured. */
@@ -68,6 +120,22 @@ function formatDuration(ms: number): string {
   return ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${ms}ms`;
 }
 
+function exitReason(code: unknown): string {
+  return `worker thread exited with code ${String(code ?? "unknown")}`;
+}
+
+/** Wrap the ready worker so a deliberate terminate marks the latch stopping first. */
+function latched(worker: OcrWorker, crash: OcrCrashLatch): LatchedOcrWorker {
+  return {
+    crash,
+    recognize: (image) => worker.recognize(image),
+    terminate: () => {
+      crash.markStopping();
+      return worker.terminate();
+    },
+  };
+}
+
 function terminateQuietly(thread: OcrThread | undefined): void {
   try {
     const result = thread?.terminate();
@@ -85,14 +153,16 @@ function terminateQuietly(thread: OcrThread | undefined): void {
 export function startOcrWorkerWithin(
   loadStarter: () => Promise<OcrWorkerStarter>,
   timeoutMs: number,
-): Promise<OcrWorker> {
-  return new Promise<OcrWorker>((resolve, reject) => {
+): Promise<LatchedOcrWorker> {
+  return new Promise<LatchedOcrWorker>((resolve, reject) => {
     let settled = false;
     let started: StartedOcrWorker | undefined;
+    const crash = new OcrCrashLatch();
     const fail = (reason: string): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      crash.markStopping();
       terminateQuietly(started?.thread);
       reject(new OcrStartupError(reason));
     };
@@ -101,6 +171,15 @@ export function startOcrWorkerWithin(
       (starter) => {
         if (settled) return; // deadline passed while loading: never spawn a thread nobody awaits
         started = starter((d) => fail(`: ${describe(d)}`)); // no-op once ready: recognize() rejects itself
+        // #3197: a thread that cannot start (missing worker script) emits "error". Listen for the
+        // thread's whole life so it fails closed here, and a later error is never uncaught.
+        // #3258: after ready, an "error" or "exit" is a crash: the latch fails the in-flight read.
+        const onDeath = (reason: string): void => {
+          if (settled) crash.record(new Error(reason));
+          else fail(`: ${reason}`);
+        };
+        started.thread?.on?.("error", (e) => onDeath(describe(e)));
+        started.thread?.on?.("exit", (code) => onDeath(exitReason(code)));
         started.ready.then(
           (worker) => {
             if (settled) {
@@ -109,7 +188,7 @@ export function startOcrWorkerWithin(
             }
             settled = true;
             clearTimeout(timer);
-            resolve(worker);
+            resolve(latched(worker, crash));
           },
           (e: unknown) => fail(`: ${describe(e)}`),
         );
@@ -124,34 +203,51 @@ type RecognizeResult = Awaited<ReturnType<OcrWorker["recognize"]>>;
 /**
  * Run `worker.recognize` within `timeoutMs` (#3145). On the deadline the worker is terminated
  * (not awaited: tesseract kills the busy thread directly) and the call rejects with an
- * `OcrTimeoutError`. A recognize that settles after the deadline is ignored. On the normal path
- * the caller still owns terminating the worker.
+ * `OcrTimeoutError`. A recognize that settles after the deadline is ignored. When `crash` records
+ * the thread dying (#3258), before or during the read, the worker is terminated the same way and
+ * the call rejects at once with an `OcrWorkerCrashError`. On the normal path the caller still owns
+ * terminating the worker.
  */
 export function recognizeWithin(
   worker: OcrWorker,
   image: Buffer,
   timeoutMs: number,
+  crash?: OcrCrashLatch,
 ): Promise<RecognizeResult> {
   return new Promise<RecognizeResult>((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
+    const stopWith = (error: Error): void => {
+      crash?.markStopping();
       worker.terminate().catch(() => {});
-      reject(new OcrTimeoutError(timeoutMs));
+      reject(error);
+    };
+    const already = crash?.crashed();
+    if (already) {
+      stopWith(new OcrWorkerCrashError(already.message));
+      return;
+    }
+    let settled = false;
+    let unsubscribe: () => void = () => {};
+    const settle = (): boolean => {
+      if (settled) return false;
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      return true;
+    };
+    const timer = setTimeout(() => {
+      if (settle()) stopWith(new OcrTimeoutError(timeoutMs));
     }, timeoutMs);
+    if (crash) {
+      unsubscribe = crash.onCrash((e) => {
+        if (settle()) stopWith(new OcrWorkerCrashError(e.message));
+      });
+    }
     worker.recognize(image).then(
       (result) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
+        if (settle()) resolve(result);
       },
       (e: unknown) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(e instanceof Error ? e : new Error(describe(e)));
+        if (settle()) reject(e instanceof Error ? e : new Error(describe(e)));
       },
     );
   });
@@ -203,9 +299,24 @@ async function installSpawnCapture(): Promise<void> {
   impl[CAPTURE_MARK] = true;
 }
 
+/**
+ * In the portable (SEA) build tesseract.js's main-thread code is bundled, so its default worker
+ * path (relative to `__dirname`) points nowhere. build-sea.mjs stages the worker tree into
+ * `node_modules` next to the EXE; point the worker there (#3197). Elsewhere, keep the default.
+ */
+export function tesseractWorkerOptions(
+  sea: boolean = isSeaRuntime(),
+  execPath: string = process.execPath,
+): { workerPath?: string } {
+  if (!sea) return {};
+  const workerTree = ["node_modules", "tesseract.js", "src", "worker-script", "node", "index.js"];
+  return { workerPath: join(dirname(execPath), ...workerTree) };
+}
+
 /** Load tesseract.js and return a starter for `eng` workers reading from `dataOptions`. */
 export async function loadTesseractStarter(dataOptions: TesseractDataOptions): Promise<OcrWorkerStarter> {
   await installSpawnCapture();
+  const workerOptions = tesseractWorkerOptions();
   // tesseract.js is CommonJS: under ESM dynamic import `createWorker` is on the default export.
   const mod = await import("tesseract.js");
   const createWorker = mod.default?.createWorker ?? mod.createWorker;
@@ -215,7 +326,8 @@ export async function loadTesseractStarter(dataOptions: TesseractDataOptions): P
     try {
       // errorHandler goes in the OPTIONS (3rd) arg, not config (4th, postMessaged → DataCloneError).
       // Without it a worker-side abort throws uncaught on the message loop and kills the server.
-      const ready = createWorker("eng", 1, { ...dataOptions, errorHandler: onStartupError });
+      const options = { ...dataOptions, ...workerOptions, errorHandler: onStartupError };
+      const ready = createWorker("eng", 1, options);
       return { ready: ready, thread: capture.thread };
     } finally {
       capture.armed = false;

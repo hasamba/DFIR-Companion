@@ -77,7 +77,7 @@
     const value = input ? String(input.value || "").trim() : "";
     const label = sel ? sel.value : "";
     if (!value) {
-      if (typeof showToast === "function") showToast("Type an IP, an AWS access key id or an ARN first", "error");
+      if (typeof showToast === "function") showToast("Type an IP, an AWS access key id or an ARN first", "warn");
       return Promise.resolve();
     }
     if (typeof setIocAttribution !== "function") return Promise.resolve();

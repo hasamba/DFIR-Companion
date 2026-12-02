@@ -20,6 +20,7 @@ import { resolveTranslatePlatforms } from "./aiActionArgs.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { PRESIDIO_CLEARED_REASON, presidioHeldSynthesis } from "../analysis/aiState.js";
 import type { RouteContext } from "./context.js";
+import { logExportSkip } from "./exportSkipLog.js";
 
 /**
  * Anonymization domain: per-case anonymization control (the AI-input tokenization toggle +
@@ -446,6 +447,7 @@ export function registerAnonymizationRoutes(app: Express, ctx: RouteContext): vo
       await options.custodyStore?.recordExport(req.params.id, {
         exportedBy: "analyst",
         destination: "redacted export package",
+        onSkipped: logExportSkip(ctx, req.params.id),
       });
       res.type("application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="${redactedExportFilename(req.params.id)}"`);

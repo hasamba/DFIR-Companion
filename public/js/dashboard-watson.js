@@ -259,24 +259,23 @@
     });
   }
 
-  function isTextFile(f) {
-    const name = String(f.name || "").toLowerCase(), type = String(f.type || "");
-    return type.startsWith("text/") || TEXT_TYPES.includes(type) || TEXT_EXTS.some((x) => name.endsWith(x));
-  }
+  const isTextFile = ({ name = "", type = "" }) =>
+    String(type).startsWith("text/") || TEXT_TYPES.includes(String(type)) || TEXT_EXTS.some((x) => String(name).toLowerCase().endsWith(x));
   async function attach(el) {
     const f = el.files && el.files[0];
     el.value = "";
     if (!f) return;
     const caseId = currentCase(), ok = act(caseId); // before the file is read: the paste goes to this case; its answer paints only in this visit
-    const refuse = !isTextFile(f)
-      ? "Watson reads only text files (text, JSON, XML, CSV, TSV or log). Choose a different file."
+    const refuse = !isTextFile(f) ? "Watson reads only text files (text, JSON, XML, CSV, TSV or log). Choose a different file."
       : f.size > PASTE_LIMIT_BYTES ? "That file is larger than 50 MB. Use a smaller file." : "";
-    if (refuse) {
-      wNotice = { text: refuse };
+    // The bytes, not decoded text (#3243): the server hashes them as they are and decodes a BOM or UTF-16 file itself.
+    const fileBase64 = refuse ? "" : await fileToBase64(f).catch(() => "");
+    if (!fileBase64) {
+      if (!refuse && !ok()) return; // a failed read is shown only while this case is still open
+      wNotice = { text: refuse || "Watson could not read that file." };
       return renderWatson();
     }
-    const text = await f.text();
-    return post(caseId, "/paste", { text, filename: f.name }, "paste", undefined, ok);
+    return post(caseId, "/paste", { fileBase64, filename: f.name }, "paste", undefined, ok);
   }
 
   // A write that answers { chat, state?: { keyQuestions } } (a proposal decision, an added answer).

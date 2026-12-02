@@ -105,6 +105,51 @@ describe("hunt query executor", () => {
     expect(ids).toEqual(rows.filter((_, index) => index % 2 === 0).map((item) => item.id));
   });
 
+  // Export CSV could not tell a cut result from a complete one (#3220). `truncated` says that more
+  // matches exist than this response carries, for paged and for sorted or grouped results.
+  describe("truncated flag (#3220)", () => {
+    const run = (query: string, rows: readonly ForensicEvent[], cursor?: string) =>
+      executeHuntQuery({
+        caseId: "c1",
+        dataset: "forensic",
+        parsed: parseHuntQuery(query),
+        source: sourceFor(rows).source,
+        limit: 2,
+        cursor,
+      });
+    const rows = Array.from({ length: 5 }, (_, index) => event(`e${index}`, { asset: `WS-${index}` }));
+
+    it("is true for a paged query with more pages and false on the last page", async () => {
+      const first = await run("severity=Low", rows);
+      expect(first.nextCursor).not.toBeNull();
+      expect(first.truncated).toBe(true);
+      let page = first;
+      while (page.nextCursor) page = await run("severity=Low", rows, page.nextCursor);
+      expect(page.truncated).toBe(false);
+    });
+
+    it("is false for a paged query that fits on one page", async () => {
+      expect((await run("severity=Low", rows.slice(0, 2))).truncated).toBe(false);
+    });
+
+    it("is true for a sort over more matches than the limit, false when they fit", async () => {
+      const sorted = await run("severity=Low | sort timestamp desc", rows);
+      expect(sorted.events).toHaveLength(2);
+      expect(sorted.matched).toBe(5);
+      expect(sorted.truncated).toBe(true);
+      expect((await run("severity=Low | sort timestamp desc", rows.slice(0, 2))).truncated).toBe(false);
+    });
+
+    it("is true for a group by with more groups than the limit, false when they fit", async () => {
+      const grouped = await run("severity=Low | group by host.name | count", rows);
+      expect(grouped.rows).toHaveLength(2);
+      expect(grouped.truncated).toBe(true);
+      expect((await run("severity=Low | group by host.name | count", rows.slice(0, 2))).truncated).toBe(
+        false,
+      );
+    });
+  });
+
   it("evaluates severity ordering and relative time windows deterministically", async () => {
     const { source } = sourceFor([
       event("old", { timestamp: "2026-07-31T07:59:59.000Z", severity: "Critical" }),

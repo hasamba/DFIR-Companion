@@ -21,9 +21,9 @@ import type { AnalysisRunStore } from "../analysisRunStore.js";
 import { toAnonPolicy, type AnonControlStore } from "../anonControl.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
 import type { CaseFleetInventory } from "../velociraptorClientStore.js";
-import type { HostDuplicateDismissalStore } from "../hostDuplicateDismissals.js";
+import { type HostDuplicateDismissalStore, loadDistinctBareHosts } from "../hostDuplicateDismissals.js";
 import type { EvidenceAttestationStore } from "../evidenceAttestationStore.js";
-import { alignedEpoch, detectClockSkew, detectHostTimeGaps, effectiveOffsets } from "../clockSkew.js";
+import { alignedEpochOf, detectClockSkew, detectHostTimeGaps } from "../clockSkew.js";
 import type { ClockSkewStore } from "../clockSkewStore.js";
 import { correlateEventsTracked, correlationGroups, type CorrelateOptions } from "../correlate.js";
 import { remapAbsorbedEventIds } from "../absorbedCitations.js";
@@ -172,7 +172,8 @@ async function detectSkew(
     // Measured offsets need a second clock; the gap warning does not (#740). Compute it from the
     // same PRE-merge timeline so a host whose clock is months out is reported even when the case has
     // no cross-host anchor at all — the silence that let INC-2026-020 through.
-    record = await store.recordDetection(caseId, { ...report, timeGaps: detectHostTimeGaps(preMerge) });
+    const timeGaps = detectHostTimeGaps(preMerge, { distinctBareHosts: opts.distinctBareHosts });
+    record = await store.recordDetection(caseId, { ...report, timeGaps });
   } catch {
     try {
       record = await store.load(caseId);
@@ -180,10 +181,8 @@ async function detectSkew(
       return undefined;
     }
   }
-  if (!record.alignEnabled) return undefined;
-  const offsets = effectiveOffsets(record.results, record.overrides);
-  if (offsets.size === 0) return undefined;
-  return (e: ForensicEvent) => alignedEpoch(e, offsets);
+  // Keyed by machine (#3247): every spelling resolved over the whole pre-merge timeline, once.
+  return alignedEpochOf(record, preMerge, opts.distinctBareHosts);
 }
 
 interface PreparedRun {
@@ -273,6 +272,7 @@ async function prepareSynthesisRun(
       // The main source (#2559) changes the backstop's step text, so an override change re-runs too.
       inventory: `${renderCollectionInventory(inventory)}\n${inventorySignature(hunts)}\nmain-source:${mainSource.effective}`,
       trusted,
+      aliasIndex,
     }),
   };
 }
@@ -521,13 +521,22 @@ async function correlateForSynthesis(
   const windowSeconds = Number.isFinite(envWindow) ? envWindow : (corrProfile?.windowSeconds ?? 2);
   const trustOverrides = ctx.opts.sourceTrustStore ? await ctx.opts.sourceTrustStore.load(caseId) : undefined;
   const sourceTrust = effectiveTrustMap(trustOverrides);
-  const skew = await detectSkew(ctx, caseId, loaded.forensicTimeline, { windowSeconds, sourceTrust });
+  // The analyst's "different hosts" decisions refuse their joins here too (#3248), and keep the two
+  // names' clocks apart (#3250). detectSkew's cross-host anchor pairing ignores them.
+  const distinctBareHosts = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
+  const distinct = distinctBareHosts ? { distinctBareHosts } : {};
+  const skew = await detectSkew(ctx, caseId, loaded.forensicTimeline, {
+    windowSeconds,
+    sourceTrust,
+    ...distinct,
+  });
   // The case's own window and clock-skew alignment can fold rows the import did not; every citation
   // of a folded-away id follows it to the survivor before grading reads it (#1714).
   const { events, absorbedInto } = correlateEventsTracked(loaded.forensicTimeline, {
     windowSeconds,
     sourceTrust,
     epochOf: skew,
+    ...distinct,
   });
   const correlated = remapAbsorbedEventIds({ ...loaded, forensicTimeline: events }, absorbedInto);
   // Correlation merges rows, and this timeline is persisted (#1698). A repair, not the import-time cap:
@@ -679,6 +688,7 @@ async function synthesizeInScope(
     inventory: run.inventory,
     cloudOnly,
     mainSource: run.mainSource,
+    ...(scope.end ? { windowEnd: scope.end } : {}), // #3204
     hostOf: (raw) => resolveHost(aliasIndex, raw),
     membersOf: prompt.membersOf,
     promptEventIds: new Set(prompt.promptEvents.map((e) => e.id)),

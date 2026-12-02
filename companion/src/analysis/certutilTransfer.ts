@@ -25,7 +25,7 @@
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { commandCandidates } from "./commandNormalize.js";
-import { shortHost } from "./correlate.js";
+import { sameMachine, shortHost } from "./correlateHost.js";
 import { appendDerivedNote } from "./derivedNote.js";
 
 /** The marker this pass appends. Stripped by correlate.ts before a duplicate key is taken. */
@@ -127,7 +127,7 @@ function sameProcess(a: ForensicEvent, b: ForensicEvent): boolean {
 export function transferLegs(
   command: ForensicEvent,
   events: readonly ForensicEvent[],
-  opts: { windowMs?: number } = {},
+  opts: { windowMs?: number; distinctBareHosts?: ReadonlySet<string> } = {},
 ): TransferLegs {
   const windowMs = opts.windowMs ?? DEFAULT_WINDOW_MS;
   const host = shortHost(command.asset) || command.asset || "";
@@ -147,7 +147,8 @@ export function transferLegs(
   for (const e of events) {
     if (e.id === command.id) continue;
     const eHost = shortHost(e.asset) || e.asset || "";
-    if (host && eHost && host !== eHost) continue;
+    // Same short name in two domains is two machines (#3245).
+    if (host && eHost && !sameMachine(command.asset, e.asset, opts.distinctBareHosts)) continue;
 
     // An outbound connection needs a DESTINATION ADDRESS. Matching the words "connection" or
     // "network" in prose swept in share access, type-3 logons, promiscuous-mode notices and SRUM
@@ -236,7 +237,10 @@ export function explainTransfer(legs: TransferLegs): string {
  * Only ever raises, and only when a leg was actually established — an explanation that says
  * "nothing was collected" is worth attaching, but it is not grounds to raise a severity.
  */
-export function explainCertutilTransfers(events: readonly ForensicEvent[]): ForensicEvent[] {
+export function explainCertutilTransfers(
+  events: readonly ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>,
+): ForensicEvent[] {
   const commands = events.filter((e) => {
     const text = e.commandLine ?? e.description ?? "";
     if (!isCertutilTransfer(e.processName ?? "", text)) return false;
@@ -255,7 +259,7 @@ export function explainCertutilTransfers(events: readonly ForensicEvent[]): Fore
   const byId = new Map<string, string>();
   const raise = new Set<string>();
   for (const c of commands) {
-    const legs = transferLegs(c, events);
+    const legs = transferLegs(c, events, { distinctBareHosts });
     byId.set(c.id, explainTransfer(legs));
     // A corroborated leg is what turns "a suspicious command" into "a transfer that happened".
     if (legs.connection || legs.fileWritten) raise.add(c.id);

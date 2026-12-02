@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { StateLock } from "../analysis/stateLock.js";
 import { atomicWrite } from "./atomicWrite.js";
+import { keepDamagedCopy } from "./lenientRows.js";
 
 /**
  * Every case id this cases root has ever issued (#561, #2858).
@@ -31,15 +32,40 @@ export class UsedCaseIds {
     return join(this.root, USED_IDS_FILENAME);
   }
 
-  // A missing or corrupt ledger reads as empty rather than throwing: not knowing which numbers are
-  // used must never be able to block creating a case.
+  // A missing or unreadable ledger reads as empty rather than throwing: not knowing which numbers
+  // are used must never be able to block creating a case. Damaged content is salvaged (#3190).
   async list(): Promise<string[]> {
     try {
-      const parsed: unknown = JSON.parse(await readFile(this.path(), "utf8"));
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((id): id is string => typeof id === "string" && this.isValidCaseId(id)).sort();
+      return this.parse(await readFile(this.path(), "utf8")).ids;
     } catch {
       return [];
+    }
+  }
+
+  // The ledger is our own pretty-printed array of quoted ids, so a stray byte, a truncated tail or
+  // a sync-conflict splice still leaves every intact id as a quoted token: salvage those.
+  private parse(text: string): { ids: string[]; damaged: boolean } {
+    const keep = (values: unknown[]): string[] =>
+      [
+        ...new Set(values.filter((id): id is string => typeof id === "string" && this.isValidCaseId(id))),
+      ].sort();
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) return { ids: keep(parsed), damaged: false };
+    } catch {
+      /* salvaged below */
+    }
+    return { ids: keep([...text.matchAll(/"([^"\\]{1,200})"/g)].map((m) => m[1])), damaged: true };
+  }
+
+  // ENOENT reads as empty. Any other read error is thrown, so nothing is written over a ledger
+  // that could not be read.
+  private async readForWrite(): Promise<{ ids: string[]; damaged: boolean }> {
+    try {
+      return this.parse(await readFile(this.path(), "utf8"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ids: [], damaged: false };
+      throw err;
     }
   }
 
@@ -47,8 +73,11 @@ export class UsedCaseIds {
     const invalid = caseIds.find((id) => !this.isValidCaseId(id));
     if (invalid !== undefined) throw new Error(`refusing to record invalid caseId "${invalid}"`);
     await this.lock.runExclusive(USED_IDS_FILENAME, async () => {
-      const known = new Set(await this.list());
-      if (caseIds.every((id) => known.has(id))) return;
+      const { ids, damaged } = await this.readForWrite();
+      const known = new Set(ids);
+      if (!damaged && caseIds.every((id) => known.has(id))) return;
+      // A damaged ledger is kept aside first; the write then holds every id salvaged from it.
+      if (damaged) await keepDamagedCopy(this.path());
       const next = [...new Set([...known, ...caseIds])].sort();
       await atomicWrite(this.path(), JSON.stringify(next, null, 2));
     });

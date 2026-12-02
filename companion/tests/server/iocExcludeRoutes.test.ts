@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,5 +128,25 @@ describe("IOC exclude refuses a regex that can match an empty string (#1900)", (
     expect(res.body.error).toMatch(/empty string/i);
     expect((await stateStore.load("c1")).iocs).toHaveLength(1);
     expect((await request(app).get("/cases/c1/ioc-exclude")).body).toEqual([]);
+  });
+});
+
+// #3195: the list is one small array, so the GET reads the overview load (no forensic rows) rather
+// than the whole case. It is deliberately not behind the heavy-read gate.
+describe("GET /cases/:id/ioc-exclude reads the overview (#3195)", () => {
+  it("returns the rules without a whole-case load", async () => {
+    const { app, stateStore } = await harness();
+    const rule = {
+      id: "r1",
+      match: "suffix" as const,
+      pattern: ".example.test",
+      addedAt: "2026-01-01T00:00:00Z",
+    };
+    await stateStore.save({ ...emptyState("c1"), iocExcludeRules: [rule] });
+    const whole = vi.spyOn(stateStore, "load").mockRejectedValue(new Error("whole-case load"));
+    const res = await request(app).get("/cases/c1/ioc-exclude");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([rule]);
+    expect(whole).not.toHaveBeenCalled();
   });
 });

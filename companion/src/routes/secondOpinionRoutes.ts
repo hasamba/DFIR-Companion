@@ -124,7 +124,10 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
     if (!options.secondOpinionStore) return res.status(200).json(null);
     try {
       const record = await options.secondOpinionStore.load(req.params.id);
-      return res.status(200).json(await marked(req.params.id, record));
+      // #3267 — a case-open panel read: only the findings are needed, so the overview load (no
+      // forensic rows) keeps it out of the heavy-read gate.
+      const findings = record ? (await options.stateStore?.loadOverview(req.params.id))?.findings : undefined;
+      return res.status(200).json(await marked(req.params.id, record, findings));
     } catch (err) {
       return sendPipelineError(res, err);
     }

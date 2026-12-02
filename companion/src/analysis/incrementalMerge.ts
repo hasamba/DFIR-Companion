@@ -77,7 +77,12 @@ import {
 // 9: role assumptions, S3 object records and the bulk-read pass's own rows are LOAD rows; the AWS
 //    bit (#2544). Rows indexed under 8 lack them, so a stored summary would not be held and a
 //    re-emitted one would be inserted beside it.
-export const MERGE_INDEX_VERSION = 9;
+// 10: every row carries the hash of its own exact key, and a merged row the hashes of the readings it
+//    hides (#3261). Rows indexed under 9 lack them, so a re-imported hidden reading would not be held
+//    beside the row that hides it.
+// 11: JVM rows and JVM children (the JNDI join's input) are LOAD rows (#3273). Rows indexed under 10
+//    lack that bit, so a stored lookup would not be held when its shell child arrives.
+export const MERGE_INDEX_VERSION = 11;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };
@@ -129,7 +134,7 @@ export async function mergeIncrementally(
   const rows = chained.coverageDue ? await placeCoverage(store, caseId, held, chained.rows) : chained.rows;
   if (typeof rows === "string") return fallback(rows);
   const limit = Math.max(5000, Math.floor(snap.rowCount / 2));
-  const corr = await correlateHeld(store, caseId, snap, held, rows, limit);
+  const corr = await correlateHeld(store, caseId, snap, held, rows, limit, ctx.distinctBareHosts);
   if (typeof corr === "string") return fallback(corr);
 
   const iocPart = await mergeIocPart(store, caseId, delta, ctx, overview, [...corr.absorbedInto.keys()]);
@@ -144,7 +149,7 @@ export async function mergeIncrementally(
     },
   );
 
-  const writes = await describeWrites(store, caseId, corr, held, limit, ctx.timestamp);
+  const writes = await describeWrites(store, caseId, corr, held, limit, ctx);
   if (typeof writes === "string") return fallback(writes);
   const applied = await applyOrExplain(store, caseId, {
     generation: snap.generation,
@@ -297,6 +302,7 @@ function chainHeld(
     ctx.timestamp,
     (events) => clampToYear(events, year),
     false,
+    ctx.distinctBareHosts,
   );
   // Rows are matched back to held rows in order; only the bulk-read pass may move its own rows (#2544).
   const rows = placeBulkTail(working, chained);
@@ -352,6 +358,7 @@ async function correlateHeld(
   held: ReadonlyMap<number, MergeStoredRow>,
   rows: readonly HeldRow[],
   limit: number,
+  distinctBareHosts?: ReadonlySet<string>,
 ): Promise<Correlated | string> {
   const seed = new Set<string>(snap.dirtyKeys);
   for (const h of rows) for (const k of correlationKeys(h.event)) seed.add(k);
@@ -369,7 +376,10 @@ async function correlateHeld(
   const counts = await store.mergeIdCounts(caseId, storedIds);
   if (storedIds.some((id) => counts[id] !== 1)) return "an event id is stored more than once";
 
-  const { events: folded, absorbedInto } = correlateEventsTracked(input.map((h) => h.event));
+  const { events: folded, absorbedInto } = correlateEventsTracked(
+    input.map((h) => h.event),
+    distinctBareHosts?.size ? { distinctBareHosts } : {},
+  );
   const preOf = new Map(input.map((h) => [h.event.id, h.pre]));
   const firstPre = new Map<string, number>();
   for (const [from, to] of absorbedInto) {
@@ -399,16 +409,25 @@ async function describeWrites(
   corr: Correlated,
   held: ReadonlyMap<number, MergeStoredRow>,
   limit: number,
-  at: string,
+  ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
 ): Promise<{ placed: MergePlacedRow[]; folds: boolean } | string> {
+  const at = ctx.timestamp;
   const stored = corr.outputs.map((o) => storedForm(o.event));
   // As the next merge will read each row back: its stored form, parsed and upgraded.
   const values = stored.map((s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent));
-  const clean = fixedPoints(values, at);
+  const clean = fixedPoints(values, at, ctx.distinctBareHosts);
   const oldKeys = new Set<string>(corr.seed);
   for (const r of corr.deletes) for (const k of r.index?.keys ?? correlationKeys(eventOf(r))) oldKeys.add(k);
   const inputRowIds = new Set(corr.input.filter((h) => h.stored).map((h) => h.stored!.rowId));
-  const folds = await foldsNextTime(store, caseId, values, oldKeys, inputRowIds, limit);
+  const folds = await foldsNextTime(
+    store,
+    caseId,
+    values,
+    oldKeys,
+    inputRowIds,
+    limit,
+    ctx.distinctBareHosts,
+  );
   if (folds === null) return "a correlation bucket spans most of the case, or a row changed";
   const placed = corr.outputs.map((o, i): MergePlacedRow => {
     const row = corr.storedOf.get(o.event.id);

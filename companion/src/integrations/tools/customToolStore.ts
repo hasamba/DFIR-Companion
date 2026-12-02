@@ -6,6 +6,7 @@ import { z } from "zod";
 import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
 import type { ToolConfig } from "./toolConfig.js";
+import { tokenizeArgs } from "./toolRunner.js";
 
 // User-defined external tools (#211) — the extensible counterpart to the built-in Hayabusa/Velociraptor
 // CLI/Suricata/Snort/YARA. The analyst adds their OWN tool (name, binary, run command, optional update
@@ -93,17 +94,23 @@ export function customToolToConfig(t: CustomTool): ToolConfig {
 }
 
 function fromInput(input: CustomToolInput, id: string): CustomTool {
+  const runArgs = String(input.runArgs ?? "").trim() || "<target>";
+  const updateCommand =
+    input.updateCommand && String(input.updateCommand).trim()
+      ? String(input.updateCommand).trim()
+      : undefined;
+  // Refuse at save time a template the tokenizer would split into mangled argv (#3177); the route
+  // turns the throw into a 400 with the message. An already-saved bad template fails at run time.
+  tokenizeArgs(runArgs);
+  if (updateCommand) tokenizeArgs(updateCommand);
   return {
     id,
     name: String(input.name ?? "")
       .trim()
       .slice(0, 120),
     binary: String(input.binary ?? "").trim(),
-    runArgs: String(input.runArgs ?? "").trim() || "<target>",
-    updateCommand:
-      input.updateCommand && String(input.updateCommand).trim()
-        ? String(input.updateCommand).trim()
-        : undefined,
+    runArgs,
+    updateCommand,
     extensions: normalizeExts(input.extensions),
     autoRun: input.autoRun === true,
     timeoutMs: Number(input.timeoutMs) > 0 ? Number(input.timeoutMs) : 300_000,

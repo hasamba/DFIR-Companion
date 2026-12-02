@@ -8,7 +8,7 @@ import {
   type IocEnrichment,
   type Severity,
 } from "../analysis/stateTypes.js";
-import { iocToStixPattern } from "./stix.js";
+import { iocToStixPattern, stixTimestamps } from "./stix.js";
 import { FRIENDLY_ATTRIBUTIONS } from "../analysis/iocAttribution.js";
 import type { StixBundle, StixObject } from "./stix.js";
 
@@ -46,6 +46,8 @@ export interface IocBlocklistOptions {
   caseName?: string;
   /** ISO timestamp for the "Generated:" header line. Defaults to current time when absent. */
   generatedAt?: string;
+  /** The case's creation time → each indicator's STIX `created`, as in the full bundle (#3198). */
+  caseCreatedAt?: string;
 }
 
 // ── Severity helpers ──────────────────────────────────────────────────────────
@@ -353,7 +355,7 @@ const INDICATOR_TYPE: Record<IocEnrichment["verdict"], string> = {
  */
 export function buildIocBlocklistStix(state: InvestigationState, opts: IocBlocklistOptions = {}): StixBundle {
   const filtered = filterBlocklistIocs(state.iocs, withRetired(state, opts));
-  const now = stixTime(state.updatedAt, new Date(0).toISOString());
+  const { created, modified, updatedAt: now } = stixTimestamps(state.updatedAt, opts.caseCreatedAt);
   const idFor = (type: string, key: string): string => `${type}--${uuidv5(`${state.caseId}|${type}|${key}`)}`;
 
   const objects: StixObject[] = [];
@@ -366,8 +368,8 @@ export function buildIocBlocklistStix(state: InvestigationState, opts: IocBlockl
       type: "indicator",
       spec_version: "2.1",
       id: idFor("indicator", `${ioc.type}|${ioc.value}`),
-      created: now,
-      modified: now,
+      created,
+      modified,
       name: ioc.value,
       pattern,
       pattern_type: "stix",

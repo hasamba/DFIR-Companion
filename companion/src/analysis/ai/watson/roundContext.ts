@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { AIProvider } from "../../../providers/provider.js";
 import type { CaseStore } from "../../../storage/caseStore.js";
+import { decodeImportedText } from "../../../ingest/decodeText.js";
 import type { AiCostStore } from "../../aiCost.js";
 import type { AnonControlStore } from "../../anonControl.js";
 import type { AssetOverridesStore } from "../../assetOverrides.js";
@@ -324,5 +325,7 @@ export async function readPasteText(cases: CaseStore, caseId: string, paste: Wat
   const info = await stat(path);
   if (info.size > WATSON_PASTE_MAX_BYTES)
     throw new Error("The pasted text is too large. Watson cannot read it.");
-  return readFile(path, "utf8");
+  // An attached file is stored as its original bytes (#3243): decode a UTF-8 or UTF-16 BOM the
+  // way the import routes do. A typed paste is stored as UTF-8 and reads back unchanged.
+  return decodeImportedText(await readFile(path));
 }

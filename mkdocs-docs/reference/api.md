@@ -448,6 +448,10 @@ curl -s -o report.md   http://127.0.0.1:4773/cases/IR-2026-001/report/report.md
 curl -s -o report.docx http://127.0.0.1:4773/cases/IR-2026-001/report.docx
 ```
 
+In the STIX bundle and the STIX block-list, each object's `created` is the time the case was
+created and `modified` is the case's last change. A re-export after an edit keeps the object ids
+and `created`, so a TIP sees a new version of the same object.
+
 The report template is a case setting, not a query parameter:
 `PUT /cases/<id>/report-template` with `{"templateId": "standard"}`.
 

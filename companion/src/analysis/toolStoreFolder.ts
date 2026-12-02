@@ -28,6 +28,7 @@ import { SEVERITY_RANK, worstSeverity, type ForensicEvent } from "./stateTypes.j
 import { appendDerivedNote } from "./derivedNote.js";
 import { filePath } from "./downloadExecution.js";
 import { excerpt, hostOf, ms, neutral } from "./downloadCorroborationShared.js";
+import { fqdnOf, machineKeyer } from "./correlateHost.js";
 import { isStagedPath, isVendorRootPath } from "./stagingPaths.js";
 import { AD_RECON_TOOLS, DUAL_USE, OFFENSIVE_TOOLS } from "./attackToolNames.js";
 import { TRANSFER_TOOL_NAMES } from "./transferToolStaging.js";
@@ -118,16 +119,18 @@ interface Row {
   time: number;
 }
 
-function rowOf(e: ForensicEvent): Row | null {
+function rowOf(e: ForensicEvent, keyOf: (asset: string | undefined) => string = shortKey): Row | null {
   if (!e.path) return null;
   const tool = toolFamilyOf(e.path);
-  const host = hostOf(e);
+  const host = hostOf(e) && keyOf(e.asset);
   // A Win32 device prefix (`\\.\C:\…`, `\\?\C:\…`) names the same folder as the plain path.
   const file = filePath(e.path.replace(DEVICE_PREFIX, ""));
   if (!tool || !host || !file || !userWritable(file.relative)) return null;
   const folder = file.relative.slice(0, Math.max(0, file.relative.lastIndexOf("\\")));
   return { event: e, host, tool, folder, time: ms(e.timestamp) ?? Number.MAX_SAFE_INTEGER };
 }
+
+const shortKey = (asset: string | undefined): string => hostOf({ asset });
 
 /** Whether a row names a listed tool in a user-writable folder on a named host. */
 export function isToolStoreRow(e: ForensicEvent): boolean {
@@ -180,9 +183,19 @@ function findStores(rows: readonly Row[]): Map<ForensicEvent, string> {
  * TOOL_STORE_MIN_TOOLS or more different attack tools. Only ever raises; recomputes its own notes on
  * every merge.
  */
-export function linkToolStoreFolders(events: ForensicEvent[]): ForensicEvent[] {
-  const rows = events.map(rowOf).filter((r): r is Row => r !== null);
-  if (!rows.length) return events;
+export function linkToolStoreFolders(
+  events: ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed in Duplicate Hosts (#3250)
+): ForensicEvent[] {
+  const candidates = events.filter((e) => rowOf(e) !== null);
+  if (!candidates.length) return events;
+  // One machine per FQDN (#3272, as #3245): keyed from the candidate rows only — every one of them is
+  // a LOAD row, so the incremental merge keys exactly as the full merge does.
+  const keyOf = machineKeyer(
+    candidates.map((e) => e.asset),
+    distinctBareHosts,
+  );
+  const rows = candidates.map((e) => rowOf(e, keyOf)).filter((r): r is Row => r !== null);
   const found = findStores(rows);
   const tool = new Set(rows.map((r) => r.event));
   return events.map((e): ForensicEvent => {
@@ -236,16 +249,18 @@ export function createToolStoreCollector(): ToolStoreCollector {
           tools = new Map<string, Row>();
           folders.set(key, tools);
         }
-        const cur = tools.get(r.tool);
+        // A lead per tool per FQDN: the short-host bucket may hold two machines, which release() splits (#3272).
+        const slot = `${r.tool}|${fqdnOf(e.asset) ?? ""}`;
+        const cur = tools.get(slot);
         if (cur && !better(r, cur)) continue;
         if (cur) written.delete(cur.event);
-        tools.set(r.tool, r);
+        tools.set(slot, r);
         if (kept.has(e)) written.add(e);
       }
     },
     release() {
       const held = [...folders.values()]
-        .filter((tools) => tools.size >= TOOL_STORE_MIN_TOOLS)
+        .filter((tools) => new Set([...tools.values()].map((r) => r.tool)).size >= TOOL_STORE_MIN_TOOLS)
         .flatMap((tools) => [...tools.values()].map((r) => r.event));
       const raised = linkToolStoreFolders(held);
       return raised.filter((e, i) => e !== held[i] && !written.has(held[i]));

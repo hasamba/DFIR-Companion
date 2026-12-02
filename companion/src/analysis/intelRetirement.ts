@@ -6,6 +6,7 @@
 // recorded recommendation: the STIX bundle and the block-list stop asserting that finding's
 // intel-derived relationships, and the report labels it.
 
+import { toolsFor } from "./findingGrounding.js";
 import type {
   Finding,
   IntelRetirementDecision,
@@ -35,6 +36,7 @@ export interface RetirementItem {
   /** What else corroborates the finding, from its stored rollup, when one exists. */
   otherCorroboration: {
     distinctTools: number;
+    independentTools: number;
     distinctHosts: number;
     graphLinked: boolean;
     kevLinked: boolean;
@@ -81,12 +83,13 @@ export function intelRetirementReview(
     const other = c
       ? {
           distinctTools: c.distinctTools,
+          independentTools: toolsFor(c), // one record read twice is one observation (#3203)
           distinctHosts: c.distinctHosts,
           graphLinked: c.graphLinked,
           kevLinked: c.kevLinked ?? false,
         }
       : null;
-    const stands = other ? other.distinctTools >= 2 || other.graphLinked || other.kevLinked : false;
+    const stands = other ? other.independentTools >= 2 || other.graphLinked || other.kevLinked : false;
     const assertions = known.slice(0, ASSERTIONS_PER_ITEM_MAX).map(({ ioc, e }) => ({
       iocId: ioc.id,
       iocValue: ioc.value,
@@ -106,7 +109,7 @@ export function intelRetirementReview(
       recommendation:
         `review: the intel this finding rested on is no longer actionable (${assertions.length} assertion${assertions.length === 1 ? "" : "s"}${known.length > assertions.length ? ` of ${known.length}` : ""}: ${summarizeStatuses(assertions)}); ` +
         (other
-          ? `the finding's other corroboration (${other.distinctTools} tool${other.distinctTools === 1 ? "" : "s"}, ${other.distinctHosts} host${other.distinctHosts === 1 ? "" : "s"}${other.graphLinked ? ", graph-linked" : ""}${other.kevLinked ? ", KEV-linked" : ""}) ${stands ? "stands" : "does not stand on its own"}`
+          ? `the finding's other corroboration (${other.distinctTools} tool${other.distinctTools === 1 ? "" : "s"}${other.independentTools < other.distinctTools ? ` (${other.independentTools} independent)` : ""}, ${other.distinctHosts} host${other.distinctHosts === 1 ? "" : "s"}${other.graphLinked ? ", graph-linked" : ""}${other.kevLinked ? ", KEV-linked" : ""}) ${stands ? "stands" : "does not stand on its own"}`
           : "no corroboration rollup is on file for this finding") +
         "; nothing changes until you decide",
       ...(decisions.has(f.id) ? { decision: decisions.get(f.id) } : {}),

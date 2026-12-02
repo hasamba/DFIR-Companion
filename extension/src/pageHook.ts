@@ -35,9 +35,11 @@
     return false;
   };
 
-  const forward = (url: string, body: string): void => {
+  // startedAt is when the request STARTED (#3249): the content script uses it to drop a slow
+  // response to an older query that completes after a newer one. Both worlds share one clock.
+  const forward = (url: string, body: string, startedAt: number): void => {
     if (!body || body.length > MAX_BODY) return;
-    try { window.postMessage({ source: DFIR_CAPTURE_MSG, url, body }, "*"); } catch { /* ignore */ }
+    try { window.postMessage({ source: DFIR_CAPTURE_MSG, url, body, startedAt }, "*"); } catch { /* ignore */ }
   };
 
   window.addEventListener("message", (ev: MessageEvent) => {
@@ -53,6 +55,7 @@
   const origFetch = window.fetch;
   if (typeof origFetch === "function") {
     window.fetch = function (this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
+      const startedAt = Date.now();
       const p = origFetch.apply(this, args) as Promise<Response>;
       return p.then((res) => {
         try {
@@ -60,7 +63,7 @@
             : args[0] instanceof URL ? args[0].href
             : (args[0] as Request | undefined)?.url ?? "";
           const url = res.url || reqUrl;
-          if (matches(url)) res.clone().text().then((t) => forward(url, t)).catch(() => {});
+          if (matches(url)) res.clone().text().then((t) => forward(url, t, startedAt)).catch(() => {});
         } catch { /* never disturb the page's own flow */ }
         return res;
       });
@@ -78,6 +81,7 @@
       return (origOpen as (...a: unknown[]) => void).apply(this, [method, url, ...rest]);
     };
     XHR.prototype.send = function (this: XMLHttpRequest & { __dfirUrl?: string }, ...sendArgs: unknown[]) {
+      const startedAt = Date.now();
       this.addEventListener("load", () => {
         try {
           const url = this.__dfirUrl || this.responseURL || "";
@@ -88,7 +92,7 @@
           } else if (this.responseType === "json" && this.response != null) {
             text = JSON.stringify(this.response);
           }
-          if (text) forward(url, text);
+          if (text) forward(url, text, startedAt);
         } catch { /* ignore */ }
       });
       return (origSend as (...a: unknown[]) => void).apply(this, sendArgs);

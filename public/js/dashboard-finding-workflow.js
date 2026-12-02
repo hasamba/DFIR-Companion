@@ -97,29 +97,54 @@
       `${assignee ? `<span class="fwf-initials">${esc(_workflowInitials(assignee))}</span>` : ICON_USER}</button>`;
     return `<span class="finding-workflow">${statusCtl}${assignCtl}</span>`;
   }
+  // #3229: per-finding request sequence, so two quick edits answering out of order cannot let the
+  // older answer revert (or overwrite) the newer one — the shape patchFindingOutcome uses.
+  const patchSeq = new Map();
   // PATCH one field; the server drops the record when both assignee and status become empty.
+  //
+  // #3229: the status <select> shows the new value the instant it is chosen. A refused or failed
+  // save used to leave it there, looking saved; it now re-renders from the last SAVED map
+  // (reverting the control) and says why in an error toast.
   function patchFindingWorkflow(fid, patch) {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId || !fid) return;
     const gen = workflowGen;
+    const key = String(fid);
+    const seq = (patchSeq.get(key) || 0) + 1;
+    patchSeq.set(key, seq);
+    const stale = () => gen !== workflowGen || !workflowOnScreen(caseId) || patchSeq.get(key) !== seq;
+    const field = "assignee" in patch ? "assignee" : "status";
+    const revert = (why) => {
+      if (stale()) return;
+      if (DfirState.lastState()) render(DfirState.lastState());
+      if (typeof showToast === "function") showToast(`Finding ${field} not saved: ${why}`, "error");
+    };
     fetch(
-      `/cases/${caseId}/findings/${encodeURIComponent(String(fid))}/workflow`,
+      `/cases/${caseId}/findings/${encodeURIComponent(key)}/workflow`,
       {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...patch, updatedBy: investigatorName() }),
       },
     )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        // Reconcile locally for instant feedback; the WS finding_workflow_changed also arrives.
-        if (data && "record" in data && gen === workflowGen && workflowOnScreen(caseId)) {
-          if (data.record) workflowByFinding.set(String(fid), data.record);
-          else workflowByFinding.delete(String(fid));
-          if (DfirState.lastState()) render(DfirState.lastState());
+      .then((r) =>
+        r
+          .json()
+          .catch(() => null)
+          .then((data) => ({ ok: r.ok, status: r.status, data })),
+      )
+      .then(({ ok, status, data }) => {
+        if (!ok || !data || !("record" in data)) {
+          revert((data && data.error) || `server returned ${status}`);
+          return;
         }
+        // Reconcile locally for instant feedback; the WS finding_workflow_changed also arrives.
+        if (stale()) return;
+        if (data.record) workflowByFinding.set(key, data.record);
+        else workflowByFinding.delete(key);
+        if (DfirState.lastState()) render(DfirState.lastState());
       })
-      .catch(() => {});
+      .catch((err) => revert((err && err.message) || "network error"));
   }
   function setFindingWorkflowStatus(fid, value) {
     patchFindingWorkflow(fid, { status: value || "" });

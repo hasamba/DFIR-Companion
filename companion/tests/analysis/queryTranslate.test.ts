@@ -102,11 +102,19 @@ describe("sanitizeQueryTranslations", () => {
     expect(out.map((q) => q.platform)).toEqual(["velociraptor", "defender", "splunk"]);
   });
 
+  // #3207: an over-cap translation is never cut; the analyst sees why that platform has no query.
+  it("turns a query over 20,000 characters into a not-applicable row with the reason", () => {
+    const out = sanitizeQueryTranslations([raw({ query: "x".repeat(20001) })], [...HUNT_PLATFORMS]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ platform: "velociraptor", query: "", notApplicable: true });
+    expect(out[0].explanation).toMatch(/longer than 20,000 characters/);
+  });
+
   it("clamps over-long fields", () => {
     const out = sanitizeQueryTranslations(
       [
         raw({
-          query: "x".repeat(9000),
+          query: "x".repeat(9000), // under the 20,000 cap, so kept whole
           explanation: "y".repeat(5000),
           caveats: "z".repeat(5000),
           label: "l".repeat(900),
@@ -114,7 +122,7 @@ describe("sanitizeQueryTranslations", () => {
       ],
       [...HUNT_PLATFORMS],
     );
-    expect(out[0].query.length).toBeLessThanOrEqual(4000);
+    expect(out[0].query).toBe("x".repeat(9000));
     expect(out[0].explanation.length).toBeLessThanOrEqual(1200);
     expect(out[0].caveats.length).toBeLessThanOrEqual(800);
     expect(out[0].label.length).toBeLessThanOrEqual(200);

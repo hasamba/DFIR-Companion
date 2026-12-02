@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import sharp from "sharp";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
@@ -13,6 +14,7 @@ import {
   OCR_RECOGNIZE_TIMEOUT_MS,
   OcrStartupError,
   OcrTimeoutError,
+  tesseractWorkerOptions,
   type OcrThread,
   type OcrWorker,
   type OcrWorkerStarter,
@@ -151,6 +153,30 @@ describe("TesseractOcrRunner start-up bound (#3125)", () => {
     expect(spawned).toBe(0);
   });
 
+  it("fails closed when the worker thread itself fails to start (#3197)", async () => {
+    // A missing worker script (the portable build before #3197) makes the Worker emit "error".
+    // With no listener, EventEmitter throws it uncaught and the server exits.
+    const thread = Object.assign(new EventEmitter(), { terminated: 0 }) as EventEmitter & FakeThread;
+    thread.terminate = () => {
+      thread.terminated += 1;
+    };
+    const starter: OcrWorkerStarter = () => {
+      setTimeout(
+        () => thread.emit("error", new Error("Cannot find module '/x/worker-script/node/index.js'")),
+        5,
+      );
+      return { ready: new Promise<OcrWorker>(() => {}), thread };
+    };
+    const err = await runnerWith(starter)
+      .recognize(Buffer.from("png"))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OcrStartupError);
+    expect((err as Error).message).toMatch(/Cannot find module/);
+    expect(thread.terminated).toBe(1);
+    // A later error on the same dead thread is still caught, never uncaught.
+    expect(() => thread.emit("error", new Error("again"))).not.toThrow();
+  });
+
   it("an error reported after the worker is ready does not fail the start-up", async () => {
     const worker = readyWorker();
     let report: (d: unknown) => void = () => {};
@@ -176,6 +202,28 @@ describe("TesseractOcrRunner start-up bound (#3125)", () => {
     const runner = runnerWith(starter);
     await expect(runner.recognize(Buffer.from("png"))).rejects.toBeInstanceOf(OcrStartupError);
     await expect(runner.recognize(Buffer.from("png"))).resolves.toEqual([]);
+  });
+});
+
+describe("tesseractWorkerOptions in the portable build (#3197)", () => {
+  it("points the worker at the staged worker script next to the EXE", () => {
+    const exe = join("/opt", "portable", "dfir-companion");
+    expect(tesseractWorkerOptions(true, exe)).toEqual({
+      workerPath: join(
+        "/opt",
+        "portable",
+        "node_modules",
+        "tesseract.js",
+        "src",
+        "worker-script",
+        "node",
+        "index.js",
+      ),
+    });
+  });
+
+  it("leaves tesseract.js's own default alone outside the portable build", () => {
+    expect(tesseractWorkerOptions(false, "/usr/bin/node")).toEqual({});
   });
 });
 

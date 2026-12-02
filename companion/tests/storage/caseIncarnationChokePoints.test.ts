@@ -23,6 +23,8 @@ import { importZipArchiveCase } from "../../src/analysis/caseZipImport.js";
 import { mountCaseWriteExistsGate } from "../../src/composition/caseWriteExistsGate.js";
 import { atomicWrite } from "../../src/storage/atomicWrite.js";
 import { sanitizeCaseMeta } from "../../src/analysis/casePassword.js";
+import { WatsonHistoryStore } from "../../src/analysis/ai/watson/historyStore.js";
+import type { WatsonTurn } from "../../src/analysis/ai/watson/types.js";
 
 let root: string;
 let store: CaseStore;
@@ -31,6 +33,8 @@ const create = (caseId = "c1") =>
   store.createCase({ caseId, name: "n", investigator: "i", aiProvider: null });
 const generation = async (caseId = "c1") =>
   (JSON.parse(await readFile(store.caseMetaPath(caseId), "utf8")) as { generation?: string }).generation;
+
+const watsonTurn: WatsonTurn = { id: "t0001", at: "2026-01-01T00:00:01Z", role: "analyst", text: "late" };
 
 async function deleted(caseId = "c1"): Promise<void> {
   await store.updateCaseMeta(caseId, { status: "closed" });
@@ -110,6 +114,13 @@ describe("guarded writers refuse a deleted case and recreate nothing (#1855)", (
     await expectRefusedAndNoFolder(() => runs.record("c1", run("run-2")));
   });
 
+  it("watson history append: mkdir and append are one admitted write (#3191)", async () => {
+    await create();
+    const history = new WatsonHistoryStore(store);
+    await deleted();
+    await expectRefusedAndNoFolder(() => history.append("c1", [watsonTurn]));
+  });
+
   it("the same writers still work on a live case", async () => {
     await create();
     await new BackupManager(store, resolveBackupConfig({})).createBackup("c1", "scheduled");
@@ -118,6 +129,9 @@ describe("guarded writers refuse a deleted case and recreate nothing (#1855)", (
     await gen.publish();
     await appendDropLog(join(store.caseDir("c1"), "drop"), ["line"]).catch(() => undefined);
     expect(existsSync(join(store.reportsDir("c1"), "report.md"))).toBe(true);
+    const history = new WatsonHistoryStore(store);
+    await history.append("c1", [watsonTurn]);
+    expect(await history.count("c1")).toBe(1);
   });
 });
 

@@ -20,6 +20,8 @@
   // too heavy to run just because a panel rendered).
   let custodyRecords = [];
   let custodyFailedPaths = new Set();
+  // Stored evidence files no custody entry describes (#3182): no record, so no row of their own.
+  let custodyUnrecorded = [];
   let custodyVerifiedAt = null;
 
   function renderCustody() {
@@ -38,10 +40,14 @@
       // A receipt-only artifact (every event `received`) arrived and was hashed but never stored, so
       // there is no file to re-hash: say that instead of implying it can be verified (#2111).
       const receiptOnly = chain.every(r => r.event === "received");
+      // Bytes sent out (a SO-CRATES upload) that the case never stored: nothing to re-hash (#3242).
+      const sentOnly = path.startsWith("sent:");
       const state = receiptOnly
         ? "<span data-safe-style='color:var(--text-muted)' title='The file was hashed on arrival but its bytes were not stored'>received — not stored</span>"
+        : sentOnly
+        ? "<span data-safe-style='color:var(--text-muted)' title='These bytes were hashed when they were sent out but were never stored in the case'>sent — not stored</span>"
         : failed
-        ? "<span data-safe-style='color:#e5484d;font-weight:600' title='This artifact no longer matches its recorded hash, or is missing'>&#9888; FAILED</span>"
+        ? "<span data-safe-style='color:#e5484d;font-weight:600' title='This artifact no longer matches its recorded hash, is missing, or could not be read'>&#9888; FAILED</span>"
         : (custodyVerifiedAt ? "<span data-safe-style='color:#46a758' title='Re-hashed and matching'>&#10003; verified</span>" : "<span data-safe-style='color:var(--text-muted)'>&mdash;</span>");
       const events = chain.map(r => `<tr data-safe-style="border-bottom:1px solid var(--border-color)">
           <td data-safe-style="padding:3px 8px;white-space:nowrap;color:var(--text-muted)">${esc(String(r.seq ?? ""))}</td>
@@ -70,7 +76,18 @@
         </div>
       </details>`);
     });
-    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${byPath.size} artifact(s), ${custodyRecords.length} recorded event(s).</div>` + rows.join("");
+    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${byPath.size} artifact(s), ${custodyRecords.length} recorded event(s).</div>` + rows.join("") + unrecordedHtml();
+  }
+
+  // #3182: kept on disk (never deleted), listed so the gap in the chain is visible.
+  function unrecordedHtml() {
+    if (!custodyUnrecorded.length) return "";
+    const items = custodyUnrecorded.map(m => {
+      const name = String(m.artifactPath).split(/[\\/]/).pop() || m.artifactPath;
+      const hash = m.actualSha256 ? ` <code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-256 ${escAttr(m.actualSha256)}">${esc(String(m.actualSha256).slice(0, 12))}&hellip;</code>` : (m.detail ? ` <span data-safe-style="color:var(--text-muted)">(${esc(m.detail)})</span>` : "");
+      return `<li title="${escAttr(m.artifactPath)}">${esc(name)}${hash}</li>`;
+    }).join("");
+    return `<div data-safe-style="margin-top:8px;font-size:12px"><div data-safe-style="color:#e5484d;font-weight:600" title="These files are stored in the case but no custody entry records them — the entry could not be written when they arrived. The files are kept.">&#9888; ${custodyUnrecorded.length} file(s) stored with no custody record</div><ul data-safe-style="margin:4px 0 0 18px;padding:0">${items}</ul></div>`;
   }
 
   // #2904: is `caseId` still the case on screen? Fails open when there is no #caseId to read.
@@ -91,6 +108,7 @@
     custodyCase = caseId;
     custodyRecords = [];
     custodyFailedPaths = new Set();
+    custodyUnrecorded = [];
     custodyVerifiedAt = null;
     const el = document.getElementById("custodyPanel");
     if (el) el.innerHTML = "";
@@ -150,13 +168,15 @@
         .then(d => {
           if (!live()) return;
           if (!d) { if (msg) msg.textContent = "Verification unavailable."; return; }
-          custodyFailedPaths = new Set((d.mismatches || []).map(m => m.artifactPath));
+          const mismatches = d.mismatches || [];
+          custodyUnrecorded = mismatches.filter(m => m.reason === "unrecorded");
+          custodyFailedPaths = new Set(mismatches.filter(m => m.reason !== "unrecorded").map(m => m.artifactPath));
           custodyVerifiedAt = new Date().toISOString();
           const breaks = (d.chainBreaks || []).length;
           if (msg) {
             msg.textContent = d.ok
               ? "All artifacts verified, custody log intact."
-              : `${custodyFailedPaths.size} artifact(s) failed${breaks ? `, ${breaks} custody-log chain break(s)` : ""}.`;
+              : `${custodyFailedPaths.size} artifact(s) failed${custodyUnrecorded.length ? `, ${custodyUnrecorded.length} file(s) stored with no custody record` : ""}${breaks ? `, ${breaks} custody-log chain break(s)` : ""}.`;
             msg.style.color = d.ok ? "#46a758" : "#e5484d";
           }
           renderCustody();

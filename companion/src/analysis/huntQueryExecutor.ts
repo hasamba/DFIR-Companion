@@ -77,6 +77,8 @@ export interface HuntExecutionResult {
   rows: Array<Record<string, string | number | boolean | null>>;
   events: ForensicEvent[];
   nextCursor: string | null;
+  // More matches exist than this response carries: another page, or rows a sort/group cut (#3220).
+  truncated: boolean;
   matched: number;
   scanned: number;
   durationMs: number;
@@ -443,7 +445,7 @@ function checkRuntime(startedAt: number, limits: HuntExecutionLimits, signal: Ab
 
 async function executeAnalytical(
   options: ExecutionState,
-): Promise<Pick<HuntExecutionResult, "columns" | "rows" | "events" | "matched" | "scanned">> {
+): Promise<Pick<HuntExecutionResult, "columns" | "rows" | "events" | "matched" | "scanned" | "truncated">> {
   const materialized: ForensicEvent[] = [];
   const rare = options.parsed.pipeline.find((stage) => stage.kind === "rare" || stage.kind === "prevalence");
   const group = options.parsed.pipeline.find((stage) => stage.kind === "group");
@@ -512,6 +514,7 @@ async function executeAnalytical(
       events: materialized.slice(0, options.outputLimit),
       matched,
       scanned,
+      truncated: materialized.length > options.outputLimit,
     };
   }
   const aggregate = aggregation.finish();
@@ -521,6 +524,7 @@ async function executeAnalytical(
     events: [],
     matched,
     scanned,
+    truncated: aggregate.rows.length > options.outputLimit,
   };
 }
 
@@ -541,7 +545,12 @@ interface ExecutionState {
 async function executeRaw(
   options: ExecutionState,
   cursorState: HuntCursorState,
-): Promise<Pick<HuntExecutionResult, "columns" | "rows" | "events" | "matched" | "scanned" | "nextCursor">> {
+): Promise<
+  Pick<
+    HuntExecutionResult,
+    "columns" | "rows" | "events" | "matched" | "scanned" | "nextCursor" | "truncated"
+  >
+> {
   const events: ForensicEvent[] = [];
   let scanned = 0;
   let sourceCursor = cursorState.sourceCursor;
@@ -571,6 +580,7 @@ async function executeRaw(
         const moreInPage = index + 1 < page.events.length;
         const hasMore = moreInPage || page.nextCursor !== null;
         return {
+          truncated: hasMore,
           columns: [],
           rows: [],
           events,
@@ -599,6 +609,7 @@ async function executeRaw(
     matched: events.length,
     scanned,
     nextCursor: null,
+    truncated: false,
   };
 }
 

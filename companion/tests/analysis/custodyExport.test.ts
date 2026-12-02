@@ -1,5 +1,19 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mkdtemp, writeFile, rm, readFile, mkdir } from "node:fs/promises";
+
+// Paths whose open() fails with EACCES — what the guard lets through for an unreadable file. Not
+// chmod 000: CI runs on Windows and may run as root, and neither enforces it.
+const unreadable = vi.hoisted(() => new Set<string>());
+vi.mock("../../src/storage/serverPathGuard.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/storage/serverPathGuard.js")>();
+  return {
+    ...actual,
+    openServerPath: (path: string, ...rest: unknown[]) =>
+      unreadable.has(path)
+        ? Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }))
+        : (actual.openServerPath as (...a: unknown[]) => unknown)(path, ...rest),
+  };
+});
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -27,6 +41,7 @@ async function collect(path: string, text: string): Promise<void> {
 }
 
 beforeEach(async () => {
+  unreadable.clear();
   const root = await mkdtemp(join(tmpdir(), "dfir-custodyexport-"));
   cases = new CaseStore(root);
   await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -99,5 +114,64 @@ describe("CustodyStore.recordExport", () => {
 
     expect(await store.verifyChain("c1")).toEqual([]);
     expect((await store.load("c1")).map((r) => r.seq)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe("recordExport names what it could not attest (#3180)", () => {
+  const exportWithSkips = async () => {
+    const skips: { artifactPath: string; reason: string; detail?: string }[] = [];
+    const written = await store.recordExport("c1", {
+      exportedBy: "alice",
+      destination: "zip",
+      onSkipped: (skip) => skips.push(skip),
+    });
+    return { written, skips };
+  };
+
+  it("reports a missing artifact as missing", async () => {
+    await collect(one, "first\n");
+    await collect(two, "second\n");
+    await rm(two);
+
+    const { written, skips } = await exportWithSkips();
+
+    expect(written.map((r) => r.artifactPath)).toEqual([one]);
+    expect(skips).toEqual([{ artifactPath: two, reason: "missing" }]);
+  });
+
+  it("reports an unreadable artifact as unreadable, with the error code", async () => {
+    await collect(one, "first\n");
+    await collect(two, "second\n");
+    unreadable.add(two);
+
+    const { written, skips } = await exportWithSkips();
+
+    expect(written.map((r) => r.artifactPath)).toEqual([one]);
+    expect(skips).toEqual([{ artifactPath: two, reason: "unreadable", detail: "EACCES" }]);
+    expect(await store.verifyChain("c1")).toEqual([]);
+  });
+
+  it("reports an artifact the path guard refuses as refused, with the guard's reason", async () => {
+    await collect(one, "first\n");
+    await collect(two, "second\n");
+    await rm(two);
+    await mkdir(two); // a directory where a file was recorded: the guard will not read it
+
+    const { written, skips } = await exportWithSkips();
+
+    expect(written.map((r) => r.artifactPath)).toEqual([one]);
+    expect(skips).toHaveLength(1);
+    expect(skips[0]).toMatchObject({ artifactPath: two, reason: "refused" });
+    expect(skips[0].detail).toBeTruthy();
+  });
+
+  it("reports each skipped path once, however many records it has", async () => {
+    await collect(two, "second\n");
+    await collect(two, "second\n");
+    unreadable.add(two);
+
+    const { skips } = await exportWithSkips();
+
+    expect(skips).toHaveLength(1);
   });
 });

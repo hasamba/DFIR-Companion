@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
-import { writeFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { atomicWrite } from "../storage/atomicWrite.js";
 import { CaseFileRefusedError, readCaseFile } from "../storage/caseFileRead.js";
 import { join } from "node:path";
 import { injectPrintTrigger } from "../reports/html.js";
@@ -79,7 +80,8 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
         const manifestPath = join(store.reportsDir(req.params.id), CUSTODY_MANIFEST_FILENAME);
         await store.withCaseWrite(manifestPath, async () => {
           await mkdir(store.reportsDir(req.params.id), { recursive: true });
-          await writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+          // Temp + rename: a crash mid-write must not leave a truncated signed manifest (#3181).
+          await atomicWrite(manifestPath, JSON.stringify(manifest, null, 2));
         });
       }
       dispatchNotify(

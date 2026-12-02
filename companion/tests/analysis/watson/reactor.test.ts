@@ -204,7 +204,10 @@ describe("WatsonReactor", () => {
 
   it("a case whose analyst turns rolled off past the turn cap still reacts", async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-watson-react-cap-"));
-    const real = new WatsonChatStore({ stateDir: () => root } as unknown as CaseStore);
+    const real = new WatsonChatStore({
+      stateDir: () => root,
+      withCaseWrite: <T>(_path: string, fn: () => Promise<T>) => fn(),
+    } as unknown as CaseStore);
     await real.update(CASE, (c) => ({ ...c, turns: [analystTurn] }));
     const watsonTurns = Array.from({ length: WATSON_MAX_TURNS + 5 }, (_, i) => ({
       ...analystTurn,

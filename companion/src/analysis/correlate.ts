@@ -31,6 +31,15 @@ import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
+import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
+import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
+import {
+  hostScopedGroups,
+  machineFact,
+  mostSpecificAsset,
+  shortHost,
+  splitByFullHost,
+} from "./correlateHost.js";
 
 export interface CorrelateOptions {
   windowSeconds?: number; // path+time match tolerance (default 2)
@@ -50,6 +59,9 @@ export interface CorrelateOptions {
   // by two different machines' clocks. Merging must never use it, or the lateral movement between
   // those machines is collapsed into a single event (#345).
   crossHostArtifacts?: boolean;
+  // Lowercased bare names the analyst dismissed as a different machine from an FQDN of that name
+  // (Duplicate Hosts, #3248): such a bare row never joins an FQDN row. Ignored with crossHostArtifacts.
+  distinctBareHosts?: ReadonlySet<string>;
 }
 
 const SHA256_RE = /\b[a-f0-9]{64}\b/i;
@@ -95,8 +107,10 @@ function epoch(ts: string): number | undefined {
 
 // The guarded union-find (the facts a merged row must never contradict, #1476, #1557) and the
 // bucketed pair walk that feeds it (#1483) live in correlateUnion.ts; the facts are read here.
-function unionFactsOf(e: ForensicEvent): UnionFacts {
+// The full host is a fact (#3202) — except when clock skew asks for artifacts ACROSS hosts.
+function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlySet<string>): UnionFacts {
   return {
+    fqdn: crossHost ? undefined : machineFact(e.asset, distinct),
     path: e.path?.trim().toLowerCase() || undefined,
     exec: executionIdentity(e) || undefined,
     record: e.sourceRecordId?.trim() || undefined,
@@ -120,54 +134,9 @@ function writeOrLaunch(e: ForensicEvent): string | undefined {
   return undefined;
 }
 
-// Match on the SHORT hostname: an EDR reports `FILE-BO-01` while the Windows log records the FQDN
-// `FILE-BO-01.northstar-branch.local` for the same host — keying on the full string would never match.
-// "" when the event has no recorded host.
-//
-// AN IP LITERAL IS NOT AN FQDN and must survive whole. RFC 5424's HOSTNAME field explicitly permits
-// an address, and several importers put one in `asset`; truncating at the first dot collapsed every
-// host on a /8 onto the key "10", so two different machines read as one — which silently suppressed
-// the lateral-movement split this function exists to make (#345) and, in clockSkew.ts, attributed
-// one host's timestamps to another. IPv6 is returned whole for the same reason (`::ffff:1.2.3.4`
-// contains dots too).
-const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-
-export function shortHost(asset: string | undefined): string {
-  const s = (asset ?? "").trim().toLowerCase();
-  if (!s) return "";
-  if (s.includes(":") || IPV4_LITERAL.test(s)) return s;
-  return s.split(".")[0].trim();
-}
-
-// Split one artifact bucket (same hash, or same path) into the sets that may actually merge.
-//
-// A hash or a path identifies an ARTIFACT, not an event: the same binary dropped on two machines is
-// two facts, and the gap between them IS the lateral movement. Merging across hosts collapsed that
-// into one row — taking the timestamp from one host and the name from the other, and leaving the
-// evidence graph a single asset where its lateral_move rule needs two (#345). Steps 3 and 4 already
-// scope to a host (host+pid; host inside chainSignature); these two now do the same.
-//
-// Events with no recorded host are the exception. Attributing one to a host would be a guess, but
-// refusing to merge them at all would re-duplicate the AI-extracted rows that today gain their asset
-// from a structured sibling. So they group with each other, and join a real host only when the
-// artifact was seen on EXACTLY ONE — where there is nothing to be ambiguous about.
-function hostScopedGroups(indices: number[], evs: ForensicEvent[], crossHost: boolean): number[][] {
-  if (crossHost) return [indices];
-  const byHost = new Map<string, number[]>();
-  for (const i of indices) {
-    const key = shortHost(evs[i].asset);
-    (byHost.get(key) ?? byHost.set(key, []).get(key)!).push(i);
-  }
-  const unknown = byHost.get("") ?? [];
-  byHost.delete("");
-  const groups = [...byHost.values()];
-  if (groups.length === 1) {
-    groups[0].push(...unknown);
-    return groups;
-  } // unambiguous → attach
-  if (unknown.length) groups.push(unknown);
-  return groups;
-}
+// Host scoping — the short-host bucket key, the full-host split and the hash/path host groups —
+// lives in correlateHost.ts (#345, #3202). shortHost stays exported from here for its callers.
+export { shortHost };
 
 // A dated event and an undated one never merge on an artifact alone (#957). mergeGroup gives the
 // survivor the earliest time its members carry, so an undated YARA hit or memory finding that unioned
@@ -294,18 +263,20 @@ export function cleanDescription(d: string): string {
   return withoutDerived.replace(SHELLBAG_USER_TAG, "").replace(CORRO_NOTE, "").trim();
 }
 
-// Real source names only — drop empty and the legacy "unknown source" placeholder so a
-// source-less event (e.g. from a build before sources existed) never counts as a tool.
-function realSources(events: ForensicEvent[]): string[] {
-  return [...new Set(events.flatMap((e) => e.sources ?? []).filter((s) => s && s !== "unknown source"))];
-}
+/** A row's exact key without the host — what step 0 matches and recordReadingKeys hashes (#3261). */
+const readingKey = (e: ForensicEvent): string => `${e.timestamp} ${cleanDescription(e.description)}`;
 
 // Merge a group of events (≥1) into one canonical event. The PRIMARY's id is kept — the member whose
 // text is shown, so an exact-id re-import of it restates the same content — and every other member's
 // id is dropped (correlateEventsTracked reports which, #1714). Severity is the most severe;
 // evidence/links/sources are unioned. The description is NOT mutated — corroboration is conveyed
 // only via the `sources` field.
-function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): ForensicEvent {
+function mergeGroup(
+  events: ForensicEvent[],
+  trustMap: SourceTrustMap | undefined,
+  windowMs: number,
+  distinct?: ReadonlySet<string>,
+): ForensicEvent {
   // Primary (its description is the canonical shown text): most SEVERE first — a Critical detection's
   // wording must win over an Info row of the same fact — then highest TRUST (#66: prefer the reliable
   // tool's phrasing over a noisy artifact row), then the longest description as the final tie-break.
@@ -350,7 +321,15 @@ function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): Forensi
     (acc, e) => combineMarkings(acc, e.sharingMarking),
     undefined,
   );
-  const { buildTime: _primaryBuildTime, ...primaryFields } = primary;
+  const {
+    buildTime: _primaryBuildTime,
+    recordReaders: _primaryReaders,
+    recordReadersRecordId: _primaryLineageId,
+    recordReadingKeys: _primaryReadingKeys,
+    ...primaryFields
+  } = primary;
+  // Which tools read THAT record (#3203, #3260), and the readings it hides (#3261): correlateLineage.ts.
+  const lineage = mergedLineage(primary, events, windowMs, readingKey);
   const merged: ForensicEvent = {
     ...primaryFields,
     ...(buildTime ? { buildTime } : {}),
@@ -385,6 +364,7 @@ function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): Forensi
     // merged on hash/path can hold members from different records, and claiming a borrowed one
     // would let a later import correlate onto a record this row never came from.
     sourceRecordId: primary.sourceRecordId,
+    ...lineage,
     // The name the record wrote (#1495) follows the shown row, else the first member that kept it
     // for the SAME asset — a legacy row re-imported beside its own re-read must not lose the
     // provenance a later rename recomputes from; a member on another asset never lends it.
@@ -400,7 +380,7 @@ function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): Forensi
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
     path: primary.path ?? events.find((e) => e.path)?.path,
-    asset: primary.asset ?? events.find((e) => e.asset)?.asset,
+    asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202
     processName: primary.processName ?? events.find((e) => e.processName)?.processName,
     parentName: primary.parentName ?? events.find((e) => e.parentName)?.parentName,
     pid: primary.pid ?? events.find((e) => e.pid !== undefined)?.pid,
@@ -461,7 +441,9 @@ function groupEvents(
   // Work over a copy with chainSignature populated so step 4 can key on it and every emitted
   // process-creation event carries the field (satisfying the importer-agnostic path).
   const evs = events.map(withSignature);
-  const dsu = new DSU(evs.map(unionFactsOf));
+  const distinct = crossHostArtifacts ? undefined : opts.distinctBareHosts; // #3248
+  const split = (idxs: readonly number[]): number[][] => splitByFullHost(idxs, evs, distinct);
+  const dsu = new DSU(evs.map((e) => unionFactsOf(e, crossHostArtifacts, distinct)));
   // A LAB row (a sandbox detonation) is never unioned with a HOST observation, whatever they share
   // (#932 item 5). The hash step below groups on `sha256:action` with no time bound, and mergeGroup
   // makes the most severe member primary — so a CAPE "injects into explorer.exe" at High used to
@@ -476,10 +458,7 @@ function groupEvents(
   // re-imported): two transfers of one file at two times are two transfers, so the hash and path
   // steps below skip wire rows altogether.
   const klass = evs.map((e) => (isLabProduced(e) ? "lab" : e.origin === "wire" ? "wire" : "host"));
-  const union = (a: number, b: number): void => {
-    if (klass[a] !== klass[b]) return;
-    dsu.union(a, b);
-  };
+  const union = (a: number, b: number): boolean => klass[a] === klass[b] && dsu.union(a, b);
 
   // 0) EXACT duplicates → union. Same event time + same description ON THE SAME HOST is the same
   // observation — this collapses re-imports of the SAME file (and any event type that
@@ -490,7 +469,7 @@ function groupEvents(
   // A re-import always carries the same asset, so dedup is unaffected. Unlike the artifact steps
   // below this is never relaxed by crossHostArtifacts — two hosts' rows are not one observation, no
   // matter who is asking.
-  const byExact = new Map<string, number>();
+  const byExact = new Map<string, number[]>();
   // A LEAPP row imported before the origin tag existed (#988) and its tagged re-import are one
   // observation. LEAPP-only, one-way and non-transitive: an untagged LEAPP row joins a tagged
   // row only when EXACTLY ONE tagged row has that legacy key (its key with the tag removed) — two
@@ -501,18 +480,26 @@ function groupEvents(
   evs.forEach((e, i) => {
     const cleaned = cleanDescription(e.description);
     const k = `${e.timestamp} ${cleaned} ${shortHost(e.asset)}`;
-    const prev = byExact.get(k);
-    if (prev !== undefined) union(prev, i);
-    else byExact.set(k, i);
+    (byExact.get(k) ?? byExact.set(k, []).get(k)!).push(i);
     if (!LEAPP_ROW.test(cleaned)) return;
     if (MOBILE_ORIGIN_TAG.test(cleaned)) {
       const legacy = `${e.timestamp} ${cleaned.replace(MOBILE_ORIGIN_TAG, "")} ${shortHost(e.asset)}`;
       (taggedByLegacy.get(legacy) ?? taggedByLegacy.set(legacy, []).get(legacy)!).push(i);
     } else (legacyRows.get(k) ?? legacyRows.set(k, []).get(k)!).push(i);
   });
+  // Same short host is not same machine: each bucket is split by full host first (#3202).
+  for (const idxs of byExact.values()) {
+    if (idxs.length < 2) continue;
+    for (const [first, ...rest] of split(idxs)) for (const i of rest) union(first, i);
+  }
+  unionHiddenReadings(evs, readingKey, split, union); // a re-import of a reading a merged row hides (#3261)
   for (const [k, olds] of legacyRows) {
-    const tagged = taggedByLegacy.get(k);
-    if (tagged?.length === 1) for (const i of olds) union(tagged[0], i);
+    const tagged = new Set(taggedByLegacy.get(k) ?? []);
+    if (!tagged.size) continue;
+    for (const group of split([...olds, ...tagged])) {
+      const t = group.filter((i) => tagged.has(i));
+      if (t.length === 1) for (const i of group) if (i !== t[0]) union(t[0], i);
+    }
   }
 
   // 0b) SAME SOURCE LOG RECORD, seen by DIFFERENT parsers → union. `sourceRecordId` names one
@@ -551,17 +538,13 @@ function groupEvents(
     const k = `${e.sourceRecordId} ${shortHost(e.asset)}`;
     (byRecord.get(k) ?? byRecord.set(k, []).get(k)!).push(i);
   });
+  const timeAt = (i: number): number => timeOf(evs[i]) as number;
   for (const idxs of byRecord.values()) {
     if (idxs.length < 2) continue;
-    const anchor = idxs[0];
-    const anchorTime = timeOf(evs[anchor]) as number;
-    const claimed = new Set(realSources([evs[anchor]]));
-    for (const i of idxs.slice(1)) {
-      const mine = realSources([evs[i]]);
-      if (mine.some((src) => claimed.has(src))) continue; // same parser → a second finding, not a duplicate
-      if (Math.abs((timeOf(evs[i]) as number) - anchorTime) > windowMs) continue; // a reused record number
-      union(anchor, i);
-      for (const src of mine) claimed.add(src);
+    // Both sides of a log clear may each be read by two parsers: cut the bucket by time first (#3201).
+    // ...and two machines with one short name are two logs, each with its own record 783 (#3202).
+    for (const cluster of timeClusters(idxs, timeAt, windowMs)) {
+      for (const g of split(cluster)) unionRecordCluster(g, evs, timeAt, windowMs, union);
     }
   }
 
@@ -587,7 +570,7 @@ function groupEvents(
   });
   for (const idxs of byHash.values()) {
     if (idxs.length < 2) continue;
-    for (const group of hostScopedGroups(idxs, evs, crossHostArtifacts)) {
+    for (const group of hostScopedGroups(idxs, evs, crossHostArtifacts, distinct)) {
       // One hash on several structured paths is several FILES (a renamed-binary campaign is exactly
       // this, #1476). Each path's rows may still merge among themselves; a pathless member could
       // belong to any of them, so it stays on its own rather than joining whichever came first.
@@ -628,6 +611,7 @@ function groupEvents(
       entries.map((x) => x.i),
       evs,
       crossHostArtifacts,
+      distinct,
     )) {
       if (group.length < 2) continue;
       // A dated and an undated member never merge on a path alone (#957), so the two halves walk
@@ -684,7 +668,7 @@ function groupEvents(
     const key = `${shortHost(e.asset)}|${e.pid}`;
     (byPid.get(key) ?? byPid.set(key, []).get(key)!).push(i);
   });
-  for (const idxs of byPid.values()) {
+  for (const idxs of [...byPid.values()].flatMap((b) => (b.length < 2 ? [] : split(b)))) {
     if (idxs.length < 2) continue;
     const dated = idxs
       .map((i) => ({ i, t: timeOf(evs[i]) }))
@@ -711,7 +695,9 @@ function groupEvents(
     if (e.pid === undefined || !e.chainSignature) return;
     (bySig.get(e.chainSignature) ?? bySig.set(e.chainSignature, []).get(e.chainSignature)!).push(i);
   });
-  for (const idxs of bySig.values()) {
+  // The signature bakes in the SHORT host: split by full host, or a refused cross-domain neighbour
+  // pair stalls the walk and two same-domain readings are never compared (#3202).
+  for (const idxs of [...bySig.values()].flatMap((b) => (b.length < 2 ? [] : split(b)))) {
     if (idxs.length < 2) continue;
     const dated = idxs
       .map((i) => ({ i, t: timeOf(evs[i]) }))
@@ -778,7 +764,8 @@ export function correlateEventsTracked(
   for (const members of groups) {
     if (members.length > 1) {
       const group = members.map((m) => evs[m]);
-      const merged = mergeGroup(group, opts.sourceTrust);
+      const windowMs = (opts.windowSeconds ?? 2) * 1000;
+      const merged = mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);
       for (const e of group) if (e.id !== merged.id) absorbedInto.set(e.id, merged.id);
       out.push(merged);
     } else {

@@ -99,11 +99,21 @@ describe("sanitizeHuntSuggestions", () => {
     expect(sanitizeHuntSuggestions(undefined)).toEqual([]);
   });
 
-  it("truncates a runaway VQL blob", () => {
-    const out = sanitizeHuntSuggestions([
-      suggestion({ vql: "SELECT * FROM scope() -- " + "x".repeat(8000) }),
-    ]);
-    expect(out[0].vql.length).toBeLessThanOrEqual(4000);
+  // #3207: an over-cap answer is dropped, never cut into a broken (or wider) query.
+  it("drops a VQL over 20,000 characters instead of cutting it", () => {
+    const vql = "SELECT * FROM scope() -- " + "x".repeat(20001 - 25);
+    expect(vql).toHaveLength(20001);
+    const out = sanitizeHuntSuggestions([suggestion({ vql, title: "too long" }), suggestion()]);
+    expect(out).toHaveLength(1);
+    expect(out[0].title).not.toBe("too long");
+  });
+
+  it("keeps a 5,500-character hash-list VQL byte-identical", () => {
+    const hashes = Array.from({ length: 80 }, (_, i) => `'${i.toString(16).padStart(64, "a")}'`);
+    const vql = `SELECT * FROM hunt_results() WHERE Hash IN (${hashes.join(", ")})`;
+    expect(vql.length).toBeGreaterThan(5400);
+    const out = sanitizeHuntSuggestions([suggestion({ vql })]);
+    expect(out[0].vql).toBe(vql);
   });
 });
 

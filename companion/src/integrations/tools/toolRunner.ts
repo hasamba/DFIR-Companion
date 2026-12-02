@@ -97,12 +97,34 @@ export function cleanToolOutput(s: string, maxLines = 12): string {
 // Quote-aware split of an args/command TEMPLATE into discrete argv tokens. Respects single and double
 // quotes (so a path with spaces can be one token); collapses unquoted whitespace. Does NOT interpret
 // any shell metacharacters — the result is passed straight to spawn() argv, never a shell string.
+//
+// Backslash escapes are NOT honoured: a Windows folder path written `"C:\out dir\"` must keep working,
+// and honouring `\"` would swallow its closing quote. Instead the one shape that would silently split
+// into mangled argv — an escaped quote inside a quoted value (`"a \"b\""`, `'it\'s'`) — is refused with a
+// clear error (#3177): a quoted token whose content ends in `\` and is either glued to the next
+// character (`"a \"b c\""` → `"a \"` + `b`) or directly followed by an unquoted token that itself holds
+// a quote (`"a \" b"`). A quoted path ending in `\` followed by whitespace and an ordinary token, or by
+// the end of the template, is left alone.
+export const ESCAPED_QUOTE_ERROR =
+  "argument template: escaped quotes inside a quoted value are not supported — wrap the value in the other quote kind (e.g. '...\"...')";
+
 export function tokenizeArgs(template: string): string[] {
+  const src = String(template || "");
   const tokens: string[] = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(String(template || ""))) !== null) {
-    tokens.push(m[1] ?? m[2] ?? m[3] ?? "");
+  let prevQuotedEndsInBackslash = false;
+  while ((m = re.exec(src)) !== null) {
+    const bare = m[3];
+    if (bare !== undefined && prevQuotedEndsInBackslash && /["']/.test(bare)) {
+      throw new Error(ESCAPED_QUOTE_ERROR);
+    }
+    const quoted = m[1] ?? m[2];
+    prevQuotedEndsInBackslash = quoted !== undefined && quoted.endsWith("\\");
+    if (prevQuotedEndsInBackslash && re.lastIndex < src.length && /\S/.test(src[re.lastIndex])) {
+      throw new Error(ESCAPED_QUOTE_ERROR);
+    }
+    tokens.push(quoted ?? bare ?? "");
   }
   return tokens;
 }

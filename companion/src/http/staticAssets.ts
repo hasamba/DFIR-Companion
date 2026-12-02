@@ -25,12 +25,15 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/vendor/cytoscape/dagre.min.js": "application/javascript; charset=utf-8",
   "/vendor/cytoscape/cytoscape-dagre.js": "application/javascript; charset=utf-8",
   "/js/safe-dom.js": "application/javascript; charset=utf-8",
+  "/js/mobile-cache-signout.js": "application/javascript; charset=utf-8", // #3224 sign-out clears /mobile's cache
   "/js/graph-view.js": "application/javascript; charset=utf-8",
   "/js/command-palette.js": "application/javascript; charset=utf-8",
   "/js/settings-search.js": "application/javascript; charset=utf-8",
   "/js/case-load-progress.js": "application/javascript; charset=utf-8",
   "/js/hunt-workbench.js": "application/javascript; charset=utf-8",
   "/js/hunt-catalog.js": "application/javascript; charset=utf-8",
+  "/js/hunt-results.js": "application/javascript; charset=utf-8",
+  "/js/hunt-history.js": "application/javascript; charset=utf-8",
   "/js/diagnostics-panel.js": "application/javascript; charset=utf-8",
   // Pure helpers lifted out of dashboard.html's inline script (#415). CLASSIC scripts, not modules
   // — the dashboard calls them by bare name, so they have to declare real globals; see

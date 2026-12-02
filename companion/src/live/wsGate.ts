@@ -229,6 +229,9 @@ export function attachLiveSocket(
             caseId,
             sock,
             teamAuth ? () => teamAuth.authorizeWebSocket(cookie, caseId) : undefined,
+            // #3193: the same check for ANY case id, so a cross-case ingest ping naming a case
+            // reaches this socket only when its user holds a role on that case.
+            teamAuth ? (otherCaseId) => teamAuth.authorizeWebSocket(cookie, otherCaseId) : undefined,
           );
           // Revoked between the upgrade check and now: the hub already closed it (#2449).
           if (!subscribed) return;

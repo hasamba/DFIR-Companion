@@ -29,6 +29,7 @@ import {
   type TimelineEventShape,
 } from "./downloadCorroborationShared.js";
 import type { Severity } from "./stateTypes.js";
+import { machineKeyer } from "./correlateHost.js";
 
 export const RAN_MARKED_MARKER = "[ran a quarantine-marked file:";
 export const USED_MARKED_MARKER = "[quarantine-marked file used:";
@@ -81,10 +82,20 @@ interface Evidence<T> {
   at: number | null;
 }
 
-const markedOf = <T extends QuarantineExecutionEventShape>(e: T): Marked<T> | null => {
+type HostKey = (asset: string | undefined) => string;
+
+/** The host a mark names: its record's own host name, else the row's asset; undefined when no mark. */
+const markHostOf = (e: QuarantineExecutionEventShape): string | undefined => {
+  const a = e.canonical?.quarantineAttribute;
+  if (!a || a.folded || !a.path || a.pathState) return undefined;
+  return a.host && "name" in a.host ? a.host.name : e.asset;
+};
+
+const markedOf = <T extends QuarantineExecutionEventShape>(e: T, keyOf: HostKey): Marked<T> | null => {
   const a = e.canonical?.quarantineAttribute;
   if (!a || a.folded || !a.path || a.pathState) return null;
-  const host = a.host && "name" in a.host ? a.host.name.trim().toLowerCase() : hostOf(e);
+  const named = markHostOf(e);
+  const host = hostOf({ asset: named }) && keyOf(named);
   const time = a.mark && "time" in a.mark ? a.mark.time : e.timestamp;
   return {
     event: e,
@@ -95,7 +106,7 @@ const markedOf = <T extends QuarantineExecutionEventShape>(e: T): Marked<T> | nu
   };
 };
 
-const evidenceOf = <T extends QuarantineExecutionEventShape>(e: T): Evidence<T> | null => {
+const evidenceOf = <T extends QuarantineExecutionEventShape>(e: T, keyOf: HostKey): Evidence<T> | null => {
   const c = e.canonical;
   if (!c) return null;
   if (c.event?.category === "process" && c.event.type === "start") {
@@ -105,7 +116,7 @@ const evidenceOf = <T extends QuarantineExecutionEventShape>(e: T): Evidence<T> 
       event: e,
       kind: "ran",
       path,
-      host: hostOf(e),
+      host: hostOf(e) && keyOf(e.asset),
       ...(e.sha256 ? { hash: e.sha256.toLowerCase() } : {}),
       at: ms(e.timestamp),
     };
@@ -115,7 +126,7 @@ const evidenceOf = <T extends QuarantineExecutionEventShape>(e: T): Evidence<T> 
       event: e,
       kind: "used",
       path: c.spotlightUsage.path,
-      host: hostOf(e),
+      host: hostOf(e) && keyOf(e.asset),
       at: ms(c.spotlightUsage.lastUsedDate),
     };
   }
@@ -139,16 +150,25 @@ const gapWords = (gapMs: number): string => {
   return `${Math.round(s / 86_400)} d`;
 };
 
-export function linkQuarantineExecution<T extends QuarantineExecutionEventShape>(events: readonly T[]): T[] {
+export function linkQuarantineExecution<T extends QuarantineExecutionEventShape>(
+  events: readonly T[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed in Duplicate Hosts (#3250)
+): T[] {
   const stripped = events.map((e) => {
     const description = withoutOwnNotes(e.description);
     return description === (e.description ?? "") ? e : { ...e, description };
   });
-  const marked = stripped.map(markedOf).filter((m): m is Marked<T> => m !== null);
+  // One machine per FQDN (#3272, as #3245): a mark's FQDN host and a bare row of that machine agree,
+  // two FQDNs with one short name do not.
+  const keyOf = machineKeyer(
+    stripped.flatMap((e) => [e.asset, markHostOf(e)]),
+    distinctBareHosts,
+  );
+  const marked = stripped.map((e) => markedOf(e, keyOf)).filter((m): m is Marked<T> => m !== null);
   if (!marked.length) return stripped;
   const byPath = new Map<string, Evidence<T>[]>();
   for (const e of stripped) {
-    const ev = evidenceOf(e);
+    const ev = evidenceOf(e, keyOf);
     if (!ev) continue;
     const list = byPath.get(ev.path) ?? byPath.set(ev.path, []).get(ev.path)!;
     if (list.length < BUCKET_MAX) list.push(ev);

@@ -2,7 +2,8 @@ import type { InvestigationState } from "./stateTypes.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { SuperTimelineMeta } from "./superTimelineStore.js";
 import type { ClockSkewRecord } from "./clockSkewStore.js";
-import { effectiveOffsets } from "./clockSkew.js";
+import { effectiveOffsets, skewKeyer } from "./clockSkew.js";
+import { loadDistinctBareHosts, type HostDuplicateDismissalStore } from "./hostDuplicateDismissals.js";
 import { loadHostAliasIndex, type HostScopeSources } from "./hostScopeLoad.js";
 import { boundaryWindow, type RemediationBoundary } from "./remediationBoundary.js";
 import { HOSTS_READ_MAX, verifyBoundary, VERIFY_ROW_BUDGET, type VerifyFacts } from "./remediationVerify.js";
@@ -27,6 +28,7 @@ export interface RemediationRunSources {
   importMeta?: { load(caseId: string): Promise<{ lastImportedAt: string }> };
   assetOverrides?: HostScopeSources["assetOverrides"];
   fleet?: HostScopeSources["fleet"];
+  dismissals?: Pick<HostDuplicateDismissalStore, "load">; // "different hosts" decisions (#3250)
 }
 
 export async function runRemediationVerify(
@@ -52,6 +54,12 @@ export async function runRemediationVerify(
   const stateAfter = await src.state.load(caseId);
   const skew = src.clockSkew ? await src.clockSkew.load(caseId).catch(() => undefined) : undefined;
   const offsets = skew?.alignEnabled ? effectiveOffsets(skew.results, skew.overrides) : undefined;
+  // Offsets are keyed by machine (#3247): resolve the case's spellings over the whole timeline.
+  const distinct = offsets?.size ? await loadDistinctBareHosts(src.dismissals, caseId) : undefined;
+  const skewKeyOf = skewKeyer(
+    stateAfter.forensicTimeline.map((e) => e.asset),
+    distinct,
+  );
   const meta = src.importMeta ? await src.importMeta.load(caseId).catch(() => undefined) : undefined;
   const aliasIndex = await loadHostAliasIndex(
     {
@@ -80,7 +88,7 @@ export async function runRemediationVerify(
       updatedAt: stateAfter.updatedAt ?? "",
     },
     aliasIndex,
-    ...(offsets && offsets.size ? { offsets } : {}),
+    ...(offsets && offsets.size ? { offsets, skewKeyOf } : {}),
     lastImportedAt: meta?.lastImportedAt ?? "",
   });
 }

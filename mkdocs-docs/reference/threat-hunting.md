@@ -219,6 +219,8 @@ After synthesis, the dashboard surfaces four types of hunt suggestions:
 
 Each suggestion card shows the VQL query with a **Deploy hunt** button (requires Velociraptor connection). A **↻ Regenerate** button refreshes the VQL if it won't compile.
 
+An AI-written query longer than 20,000 characters is dropped, not cut. This applies to hunt suggestions, query-translator results and Watson's copy-ready query cards. A cut query would be broken. The query translator shows the platform with a note that asks for a narrower query.
+
 ### Run CrowdStrike CQL hunts on Next-Gen SIEM
 
 When the case's main evidence is CrowdStrike Falcon, the hunt cards are written in CrowdStrike Falcon CQL. They are copy-ready by default. If an administrator sets up the [Next-Gen SIEM search client](settings.md#crowdstrike-next-gen-siem-search), each CQL card also gets a **Run in Falcon** button:
@@ -389,7 +391,7 @@ The **Hunting Profile** panel tracks every hunt's outcome:
 - Did it find anything (rows returned vs. new events added)?
 - Has it been re-collected?
 
-This prevents running the same hunt twice and helps you see what's been covered. Already-deployed hunts are excluded from new suggestions.
+This prevents running the same hunt twice and helps you see what's been covered. Already-deployed hunts are excluded from new suggestions. This check reads the case's full deploy record, so it still holds after more than 50 deploys. A copy of the same query with only comments or keyword case changed is also excluded. If that record is damaged, suggestions fall back to the 50 most recent deploys and the server log shows a warning.
 
 ---
 

@@ -1501,6 +1501,18 @@ the file never ran. Hayabusa's Defender rows carry no typed block and form no ep
 own; when a Hayabusa row and the Windows importer's row describe the same record they merge and
 the episode still forms.
 
+**Same short name, different domains.** Rows from two machines that share a short name in
+different domains (`ws01.east.example.test` and `ws01.west.example.test`) stay separate rows. A row
+that records only the short name (`ws01`) joins a full name only when the rows it matches come from
+one machine with that short name; the merged row then shows the full name. When the matching rows
+come from two domains, the short-name row stays on its own.
+When you dismiss a short name and a full name in Duplicate Hosts as different hosts, later imports
+keep the short name's events apart from the full name's, and the detectors that pair events on one
+host (download then run, ransomware precursors, certutil transfers, process injection, the JNDI
+join, collection requests already satisfied, second-look host restrictions) treat the two names as
+two machines too. Rows that were already merged before the
+dismissal stay merged. If you undo the dismissal, the next import re-checks the whole case once.
+
 ### Cloud remote execution (AWS Systems Manager, Azure Run Command)
 
 A cloud identity can run commands on a machine without ever logging on to it. Those calls now
@@ -3147,10 +3159,12 @@ techniques that had no rule of their own:
     A weekly check in the project's repository opens an issue when a Panther or Sentinel GCP rule file
     is added, removed or changed.
 
-**Size limits.** The Import button reads a file of up to 32 MB in the browser and sends it
-(server limit 256 MB, `DFIR_MAX_BODY_MB`). A larger file, or any `.gz` file, is **uploaded** as it
-is: the browser sends the file's bytes without reading them, and the server writes them to disk
-inside the case folder and imports them from there, the same way Import-from-path does. No path on
+**Size limits.** The Import button **uploads** every data file as it is: the browser sends the
+file's bytes, and the server writes them to disk inside the case folder and imports them from
+there, the same way Import-from-path does. The stored copy and its hash in the chain of custody are
+therefore your original file, a UTF-8-with-BOM or UTF-16 export included. The browser reads a file
+of up to 32 MB only to check whether it is a Windows log export that names no host; a larger file,
+or any `.gz` file, is never read in the browser. No path on
 the server is needed, so this works on a remote or Docker deployment, for any analyst who may add
 evidence to the case. An upload is limited to 2,048 MB (`DFIR_MAX_UPLOAD_MB`); a larger one is
 refused with a message that names the setting, and nothing is kept. If the upload stops part-way,
@@ -3678,8 +3692,9 @@ WinZip AES archives at all — so a 7-Zip archive fails there under any password
 
 SO-CRATES has no authentication of any kind and binds `127.0.0.1` by default. Pointing
 `DFIR_TOOL_SOCRATES_URL` at a non-local address means unauthenticated evidence reachable by anyone
-who can route to it. Every submission is written to the case custody log, since the uploaded file
-stays on the SO-CRATES host until deleted there.
+who can route to it. Every submission is written to the case custody log as a `transferred` entry
+for the file sent (one per archive entry), since the uploaded file stays on the SO-CRATES host until
+deleted there.
 
 ## Per-Format Import Buttons
 

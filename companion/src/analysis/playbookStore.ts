@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import type { InvestigationState, StepPriority } from "./stateTypes.js";
 import {
@@ -11,6 +12,7 @@ import {
   type PlaybookStatus,
   type PlaybookTask,
   playbookSchema,
+  playbookTaskSchema,
   derivePlaybookTasks,
   mergePlaybook,
   nextShortId,
@@ -111,6 +113,7 @@ export class PlaybookStore {
   }
 
   private async save(caseId: string, tasks: PlaybookTask[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), playbookTaskSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(tasks, null, 2));
   }
 

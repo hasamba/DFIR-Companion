@@ -83,6 +83,7 @@ import {
   type WatsonRoundArgs,
 } from "./ai/watson/pipelineRound.js";
 import { type HypothesisReviewItem } from "./hypothesis.js";
+import { withDistinctBareHosts } from "./hostDuplicateDismissals.js";
 
 export class AnalysisPipeline {
   private readonly log: Logger;
@@ -140,9 +141,10 @@ export class AnalysisPipeline {
     delta: Parameters<typeof mergeDelta>[1],
     ctx: WindowContext,
   ): Promise<InvestigationState> {
-    if (!this.opts.iocAliasStore) return mergeDeltaYielding(state, delta, ctx);
+    const refused = await withDistinctBareHosts(this.opts.hostDuplicateDismissalStore, state.caseId, ctx);
+    if (!this.opts.iocAliasStore) return mergeDeltaYielding(state, delta, refused); // #3248: + dismissals
     const { aliases } = await this.opts.iocAliasStore.load(state.caseId);
-    return mergeDeltaYielding(state, delta, { ...ctx, iocAliases: aliases });
+    return mergeDeltaYielding(state, delta, { ...refused, iocAliases: aliases });
   }
 
   // An importer's merge + save + announce (#1874, analysis/caseMerge.ts), with the same IOC aliases as
@@ -153,10 +155,9 @@ export class AnalysisPipeline {
     delta: Parameters<typeof mergeDelta>[1],
     ctx: WindowContext,
   ): Promise<CaseMergeResult> {
-    const aliases = this.opts.iocAliasStore
-      ? (await this.opts.iocAliasStore.load(caseId)).aliases
-      : undefined;
-    const withAliases = aliases ? { ...ctx, iocAliases: aliases } : ctx;
+    const aliases = (await this.opts.iocAliasStore?.load(caseId))?.aliases;
+    const withRefusals = await withDistinctBareHosts(this.opts.hostDuplicateDismissalStore, caseId, ctx);
+    const withAliases = aliases ? { ...withRefusals, iocAliases: aliases } : withRefusals;
     const out = await mergeIntoCase(this.opts.stateStore, caseId, delta, withAliases, (state) =>
       mergeDeltaYielding(state, delta, withAliases),
     );

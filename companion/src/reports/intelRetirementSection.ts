@@ -33,7 +33,7 @@ export function intelRetirementSection(state: InvestigationState, lines: string[
       .join("; ");
     const more = it.assertions.length > 6 ? ` (+${it.assertions.length - 6} more)` : "";
     const other = it.otherCorroboration
-      ? `${it.otherCorroboration.distinctTools} tool(s), ${it.otherCorroboration.distinctHosts} host(s)${it.otherCorroboration.graphLinked ? ", graph-linked" : ""}${it.otherCorroboration.kevLinked ? ", KEV-linked" : ""}`
+      ? `${it.otherCorroboration.distinctTools} tool(s)${independentNote(it.otherCorroboration)}, ${it.otherCorroboration.distinctHosts} host(s)${it.otherCorroboration.graphLinked ? ", graph-linked" : ""}${it.otherCorroboration.kevLinked ? ", KEV-linked" : ""}`
       : "no rollup on file";
     const decision = it.decision
       ? `${it.decision.decision} (${it.decision.decidedAt.slice(0, 10)})${it.decision.note ? `: ${it.decision.note}` : ""}`
@@ -43,4 +43,10 @@ export function intelRetirementSection(state: InvestigationState, lines: string[
     );
   }
   lines.push("");
+}
+
+// "(1 independent)" when some named tools are readings of one record (#3203); older reviews carry no count.
+function independentNote(c: { distinctTools: number; independentTools?: number }): string {
+  const n = c.independentTools ?? c.distinctTools;
+  return n < c.distinctTools ? ` (${n} independent)` : "";
 }

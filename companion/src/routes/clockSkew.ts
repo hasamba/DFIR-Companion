@@ -4,11 +4,15 @@ import {
   detectHostTimeGaps,
   effectiveOffsets,
   hostKey,
+  skewKeyer,
   DEFAULT_SKEW_ALERT_MS,
   DEFAULT_MIN_ANCHORS,
   DEFAULT_MIN_TIME_GAP_MS,
 } from "../analysis/clockSkew.js";
+import { clockSkewPanelView } from "../analysis/clockSkewPanel.js";
+import type { ClockSkewRecord } from "../analysis/clockSkewStore.js";
 import { correlationGroups } from "../analysis/correlate.js";
+import { loadDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { RouteContext } from "./context.js";
 
@@ -32,11 +36,20 @@ export function registerClockSkewRoutes(app: Express, ctx: RouteContext): void {
   const detectOpts = { alertThresholdMs: DEFAULT_SKEW_ALERT_MS, minAnchors: DEFAULT_MIN_ANCHORS };
   const thresholds = { ...detectOpts, minTimeGapMs: DEFAULT_MIN_TIME_GAP_MS };
 
+  // Every record the panel renders carries what alignment applies per machine and which bare-name
+  // entries belong to one FQDN (#3274), keyed over the whole case's hosts and the Duplicate Hosts
+  // dismissals like projectAlignment. One DISTINCT-hosts query, never a whole-case load.
+  async function forPanel(caseId: string, record: ClockSkewRecord) {
+    const hosts = options.stateStore ? await options.stateStore.forensicHosts(caseId) : [];
+    const distinct = await loadDistinctBareHosts(options.hostDuplicateDismissalStore, caseId);
+    return { ...record, ...clockSkewPanelView(record, skewKeyer(hosts, distinct)), thresholds };
+  }
+
   app.get("/cases/:id/clock-skew", async (req: Request, res: Response) => {
     if (!options.clockSkewStore) return res.status(501).json({ error: "clock-skew store not configured" });
     try {
       const record = await options.clockSkewStore.load(req.params.id);
-      return res.status(200).json({ ...record, thresholds });
+      return res.status(200).json(await forPanel(req.params.id, record));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
@@ -50,25 +63,28 @@ export function registerClockSkewRoutes(app: Express, ctx: RouteContext): void {
     if (!options.clockSkewStore) return res.status(501).json({ error: "clock-skew store not configured" });
     try {
       const state = await options.stateStore.load(req.params.id);
-      const skew = detectClockSkew(
-        correlationGroups(state.forensicTimeline, { crossHostArtifacts: true }),
-        detectOpts,
+      // "Different hosts" decisions keep two names' clocks apart (#3250).
+      const distinctBareHosts = await loadDistinctBareHosts(
+        options.hostDuplicateDismissalStore,
+        req.params.id,
       );
+      const skew = detectClockSkew(correlationGroups(state.forensicTimeline, { crossHostArtifacts: true }), {
+        ...detectOpts,
+        distinctBareHosts,
+      });
       // The gap warning reads the host's own distribution, so unlike the anchors it survives the
       // merge intact and is just as good here as it is during synthesis (#740).
-      const report = { ...skew, timeGaps: detectHostTimeGaps(state.forensicTimeline) };
+      const timeGaps = detectHostTimeGaps(state.forensicTimeline, { distinctBareHosts });
+      const report = { ...skew, timeGaps };
       const record = await options.clockSkewStore.recordDetection(req.params.id, report, {
         replace: req.body?.replace === true,
       });
       options.onClockSkew?.(req.params.id);
-      return res
-        .status(200)
-        .json({
-          ...record,
-          thresholds,
-          anchorGroups: report.anchorGroups,
-          groupsExamined: report.groupsExamined,
-        });
+      return res.status(200).json({
+        ...(await forPanel(req.params.id, record)),
+        anchorGroups: report.anchorGroups,
+        groupsExamined: report.groupsExamined,
+      });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
@@ -90,7 +106,7 @@ export function registerClockSkewRoutes(app: Express, ctx: RouteContext): void {
           : "Timeline alignment disabled — recorded timestamps restored",
       });
       options.onClockSkew?.(req.params.id);
-      return res.status(200).json({ ...record, thresholds });
+      return res.status(200).json(await forPanel(req.params.id, record));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
@@ -118,7 +134,7 @@ export function registerClockSkewRoutes(app: Express, ctx: RouteContext): void {
         targetId: host,
       });
       options.onClockSkew?.(req.params.id);
-      return res.status(200).json({ ...record, thresholds });
+      return res.status(200).json(await forPanel(req.params.id, record));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }

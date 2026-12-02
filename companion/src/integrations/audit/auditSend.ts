@@ -197,7 +197,11 @@ function elasticDeliveryError(body: string, expected: number): string | undefine
     return `bulk response acknowledged ${doc.items.length} of ${expected} record(s) — delivery unconfirmed`;
   }
   for (const item of doc.items) {
-    for (const outcome of Object.values(item)) {
+    // Exactly one outcome per item (#3192): an empty `{}` acknowledges nothing, and two outcomes
+    // for one record is not a reply this exporter's request can produce.
+    const outcomes = Object.values(item ?? {});
+    if (outcomes.length !== 1) return "bulk item carried no single outcome — delivery unconfirmed";
+    for (const outcome of outcomes) {
       const status = outcome?.status ?? 0;
       if (status === 409) continue; // already stored — see above
       if (outcome?.error) {
@@ -211,6 +215,26 @@ function elasticDeliveryError(body: string, expected: number): string | undefine
     }
   }
   return undefined;
+}
+
+/**
+ * Read a Splunk HEC reply and decide whether it PROVES delivery (#3192) — the same bar as
+ * `elasticDeliveryError`. HEC answers one `{"text":"Success","code":0}` per request whatever the
+ * event count, so a 2xx without that code (a proxy's HTML page, an empty body, a busy code) is a
+ * failed send: the position stays put and the batch is re-sent.
+ */
+function splunkDeliveryError(body: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return "HEC response was not readable JSON — delivery unconfirmed";
+  }
+  const doc = (parsed ?? {}) as { code?: unknown; text?: unknown };
+  if (doc.code === 0) return undefined;
+  const code = typeof doc.code === "number" || typeof doc.code === "string" ? String(doc.code) : "none";
+  const text = typeof doc.text === "string" && doc.text ? `: ${doc.text}` : "";
+  return `HEC answered code ${code}${text} — delivery unconfirmed`;
 }
 
 export async function sendAuditBatch(
@@ -227,6 +251,8 @@ export async function sendAuditBatch(
       if (!destination.splunk) return { ok: false, sent: 0, error: "splunk destination not configured" };
       const { ok, status, body } = await postJson(formatSplunkHec(events, destination.splunk), transport);
       if (!ok) return { ok: false, sent: 0, error: httpError(status, body) };
+      const deliveryError = splunkDeliveryError(body);
+      if (deliveryError) return { ok: false, sent: 0, error: deliveryError };
       return { ok: true, sent: events.length };
     }
 

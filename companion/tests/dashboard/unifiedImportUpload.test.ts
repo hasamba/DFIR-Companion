@@ -102,12 +102,52 @@ describe("dashboard uploads large and .gz files as the raw body (#2336)", () => 
     expect(h.prompt).not.toHaveBeenCalled();
   });
 
-  it("keeps a small plain file on the existing /import path", async () => {
+  // #3223 — a small file goes as its bytes too, so the custody receipt hashes the analyst's
+  // original (a BOM or UTF-16 file included), not the text the browser decoded from it.
+  it("sends a small plain file to /import-upload as the File itself", async () => {
     const fetch = vi.fn(async () => reply(202, { kind: "csv" }));
     const h = harness(fetch);
-    await h.pick([{ name: "a.csv", type: "text/csv", size: 10 }]);
-    const [url] = fetch.mock.calls[0] as unknown as [string];
-    expect(url).toBe("/cases/c 1/import");
+    const small = { name: "a.csv", type: "text/csv", size: 10 };
+    await h.pick([small]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] as unknown as [
+      string,
+      RequestInit & { headers: Record<string, string> },
+    ];
+    expect(url.startsWith("/cases/c%201/import-upload?")).toBe(true);
+    const q = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+    expect(q.get("filename")).toBe("a.csv");
+    expect(q.get("minSeverity")).toBe("medium");
+    expect(q.has("assetHost")).toBe(false);
+    expect(init.headers["content-type"]).toBe("application/octet-stream");
+    expect(init.body).toBe(small);
+  });
+
+  it("sends the analyst's host answer for a small bare Windows export in the query (#3223)", async () => {
+    const fetch = vi.fn(async () => reply(202, { kind: "evtx" }));
+    const h = harness(fetch, {
+      probeBareWindowsExport: () => ({ bare: true, computers: [] }),
+      askImportAssetHost: async () => "WS-A",
+    });
+    const small = { name: "Security.csv", type: "text/csv", size: 10 };
+    await h.pick([small]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("/import-upload?");
+    const q = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+    expect(q.get("assetHost")).toBe("WS-A");
+    expect(init.body).toBe(small);
+  });
+
+  it("posts nothing when the analyst skips the host prompt (#3223)", async () => {
+    const fetch = vi.fn(async () => reply(202, { kind: "evtx" }));
+    const h = harness(fetch, {
+      probeBareWindowsExport: () => ({ bare: true, computers: [] }),
+      askImportAssetHost: async () => null,
+    });
+    await h.pick([{ name: "Security.csv", type: "text/csv", size: 10 }]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(h.status.textContent).toContain("skipped by you");
   });
 
   it("shows the server's over-cap sentence for the file", async () => {

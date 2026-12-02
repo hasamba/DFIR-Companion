@@ -16,7 +16,7 @@ The Activity Log answers *what was done to this case*. Chain of custody answers 
 | Imports (every format, including server-path imports of large files) | `collected` |
 | Files dropped in the case's `drop/` folder | `collected`, once a tool ingests them |
 
-**Files are recorded the moment they arrive, before any parser runs.** Every import route writes a `received` entry first, holding the file name, its size, and its SHA-256 and SHA-1. A file the importer then **rejects** (wrong format, nothing parseable, empty) therefore still has a hashed entry: you can show that it was handed to the Companion, and match it against your own copy. The bytes of a rejected file are **not stored**. In the panel such an artifact reads **received — not stored**, and the report appendix says the same. An accepted import gets two entries — `received`, then `collected` — with the same hashes. If the `received` entry cannot be written, the import is refused with a `500` and no parser runs. A server file imported by path is hashed and imported from one open of the file; if it changes between the hash and the copy, the import is refused with a `409` ("file changed while it was being imported") and no copy is kept.
+**Files are recorded the moment they arrive, before any parser runs.** Every import route writes a `received` entry first, holding the file name, its size, and its SHA-256 and SHA-1. A file the importer then **rejects** (wrong format, nothing parseable, empty) therefore still has a hashed entry: you can show that it was handed to the Companion, and match it against your own copy. A file you import with the dashboard's Import button, or attach in the Watson chat, is stored and hashed as the bytes you picked, so a UTF-8-with-BOM or UTF-16 file matches your copy too. The bytes of a rejected file are **not stored**. In the panel such an artifact reads **received — not stored**, and the report appendix says the same. An accepted import gets two entries — `received`, then `collected` — with the same hashes. If the `received` entry cannot be written, the import is refused with a `500` and no parser runs. A server file imported by path is hashed and imported from one open of the file; if it changes between the hash and the copy, the import is refused with a `409` ("file changed while it was being imported") and no copy is kept.
 
 For an import that names a file on the server (`import-file`, `import-mac-login-item`), the Companion reads the file once more to hash it on arrival; for a very large file (a Plaso timeline) that adds a second pass of a few seconds. Screenshots, tool runs, the drop folder and MCP deliveries are still recorded when they are stored, not on arrival.
 
@@ -29,6 +29,10 @@ Recording is hooked onto the case store's evidence-writing functions, not onto t
 - Encrypted case archive (`.dfircase`)
 - ZIP case archive
 - Redacted case package
+
+An artifact that is **missing**, **refused** by the path guard, or **unreadable** (a permission or disk error) when the export runs gets no `exported` entry, because nothing about it can be attested. The export itself still completes, and the server log names each such artifact and the reason: a warning for refused or unreadable files, an info line for missing ones.
+
+**Uploading a file to SO-CRATES** adds one `transferred` entry for that file (one per entry of an uploaded archive): its name, the SHA-256 of the bytes sent and the SO-CRATES address. The uploaded bytes are not stored in the case, so the entry carries a `sent:` marker instead of a path, verification does not re-hash it, and the panel and the report appendix show it as **sent — not stored**. The signed custody manifest marks it `stored: false`, as it does a receipt-only file. Cases that used SO-CRATES before this change keep the `exported` entries those uploads wrote for every artifact; the log is append-only and they are not rewritten.
 
 Report, STIX, IRIS and ClickUp exports carry conclusions rather than evidence, so they are left to the Activity Log.
 
@@ -58,7 +62,7 @@ Records live in `custody.jsonl` inside the case's `metadata/` folder, one JSON o
 | `sha256` | The artifact's hash at the moment of this event |
 | `sha1` | The same bytes under SHA-1, taken in the same read pass, for lookup in tools that still key on it (VirusTotal, older tooling). It is a lookup aid, not tamper protection — verification relies on SHA-256. Absent on records written before it existed; those still verify |
 | `bytes` | Size in bytes, on `received` entries |
-| `event` | `collected` / `accessed` / `transferred` / `exported` / `received` (arrived, before parsing; the path is a `received:` marker, not a file) |
+| `event` | `collected` / `accessed` / `transferred` / `exported` / `received` (arrived, before parsing; the path is a `received:` marker, not a file). A `transferred` entry for bytes sent out but never stored (a SO-CRATES upload) carries a `sent:` marker the same way |
 | `collectedBy`, `collectedAt`, `source`, `trigger` | Who, when, from where, and what caused it |
 | `seq` | Position in this case's chain |
 | `prevHash` | SHA-256 of the **previous line in the file** |
@@ -74,7 +78,7 @@ That last field is what makes the log a chain rather than a list. Editing or rem
 
 Two questions get asked, and both matter:
 
-- **Did the evidence change?** Every stored artifact is re-hashed and compared (SHA-256, and SHA-1 when the record has one). `received` entries have no stored file and are skipped, so a rejected import never shows as missing.
+- **Did the evidence change?** Every stored artifact is re-hashed and compared (SHA-256, and SHA-1 when the record has one). `received` entries have no stored file and are skipped, so a rejected import never shows as missing. An artifact the Companion cannot read (a permissions change, a locked file, a disk error) is reported as a failed check with the reason (for example `EACCES`), and the rest of the case is still verified.
 - **Did the log change?** The chain is walked link by link, and its end is compared against the **pinned head** — the record count and the hash of the last line, saved next to the log (`metadata/custody-head.json`) every time an entry is written. If entries are cut off the end, or the last entries are rewritten, the check reports a `head-regression` break. A log that is *longer* than its pin is fine: that is what an interrupted write leaves behind. Once a regression is detected, later entries are still recorded but the pin is not moved, so the break keeps being reported after every later append instead of being hidden by the next import.
 
 !!! note "Limits of the pinned head"
@@ -94,7 +98,7 @@ The on-open check is the default because it gives you a fresh answer at the mome
 !!! warning "What the default does not cover"
     On-open verification cannot see corruption in a case nobody opens — you find out when you next open it. If you want unattended assurance across the whole store, switch the scheduled sweep on (see [Settings](settings.md)).
 
-Failures raise a warning in the server log and a notification on the affected case, and show up in **Diagnostics**:
+Failures raise a warning in the server log and a notification on the affected case, and show up in **Diagnostics**. A case the sweep cannot verify at all (for example, its custody log cannot be read) is reported the same way, with the error, and is not counted among the cases checked:
 
 ```
 -- Evidence integrity --
@@ -104,7 +108,18 @@ Failures raise a warning in the server log and a notification on the affected ca
 
 ### Verifying by hand
 
-The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Verify now** button that re-hashes the current case immediately and marks any failed artifact in red. The same check is available at `GET /cases/:id/custody/verify`, which returns both `mismatches` (evidence that changed) and `chainBreaks` (log entries that changed).
+The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Verify now** button that re-hashes the current case immediately and marks any failed artifact in red. The same check is available at `GET /cases/:id/custody/verify`, which returns both `mismatches` (evidence that changed) and `chainBreaks` (log entries that changed). If you press **Verify now** while a verify of the same case is still running, you get that run's answer instead of a second re-hash. A press after it has finished always re-hashes again.
+
+**Files stored with no custody entry.** A file is written to the case before its custody entry is added. If adding the entry fails (or the server stops between the two), the file stays in the case with nothing in the chain describing it. The Companion **keeps the file** — it never deletes stored evidence — and verification lists it with the reason `unrecorded` and the file's current SHA-256. The panel lists these files under **file(s) stored with no custody record**, the background check reports them like any other failure, and a report cannot be released while one remains. A retry of the same capture or import is stored again under a new name, so you may see both copies. Files from before custody was recorded are not flagged:
+
+- a case with no custody log at all is not checked for such files;
+- in `imports/` and `screenshots/`, a file whose number is lower than the first recorded file in that folder counts as older than custody (the number survives an export, re-import or restore);
+- when no file in a folder is recorded yet, a file last changed before the case's first custody entry counts as older than custody;
+- a file changed in the last two minutes is not judged yet, because it may still be arriving.
+
+An import whose bytes match a `received` entry is listed even when the rules above would treat it as older: it arrived after custody began. This catches a case's very first import failing its entry and the retry succeeding. A screenshot has no `received` entry, so a case's very first capture that failed its entry, followed by a recorded retry, is not listed; neither is any file in a case whose custody log is still empty.
+
+On Windows, a custody entry matches a stored file even when its path is typed with different capital letters (for example `Imports\0007_ALERTS.CSV` for `imports\0007_alerts.csv`), because Windows file names ignore letter case. On Linux and macOS the match is exact.
 
 ---
 

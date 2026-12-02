@@ -55,6 +55,7 @@ function setup(
     stored?: Record<string, string>;
     confirm?: (text: string) => boolean;
     alert?: (text: string) => void;
+    fileToBase64?: (file: unknown) => Promise<string>;
   } = {},
 ) {
   const log = new FakeEl();
@@ -144,6 +145,8 @@ function setup(
           }),
       addEventListener: (_t: string, cb: () => void) => resizeFns.push(cb),
       fetch: opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })),
+      // dashboard-values.js's global, loaded before the Watson scripts in the real page
+      fileToBase64: opts.fileToBase64 ?? (async () => "YWJj"),
     },
   );
   const fireState = (st: unknown) => stateListeners.forEach((cb) => cb(st));
@@ -681,9 +684,11 @@ describe("rail button, failed sends and paste limits", () => {
 
 // A fetch whose answers the test releases by hand, so a case switch can land while a request is out.
 function heldFetch() {
-  const calls: { url: string; method: string; release: (res: unknown) => void }[] = [];
-  const fetch = (url: string, init?: { method?: string }) =>
-    new Promise((resolve) => calls.push({ url, method: init?.method ?? "GET", release: resolve }));
+  const calls: { url: string; method: string; body?: string; release: (res: unknown) => void }[] = [];
+  const fetch = (url: string, init?: { method?: string; body?: string }) =>
+    new Promise((resolve) =>
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body, release: resolve }),
+    );
   return { calls, fetch };
 }
 const response = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
@@ -770,24 +775,34 @@ describe("requests stay with the case they started on", () => {
     expect(input.value).toBe("");
   });
 
-  it("sends an attached file to the case that was open when it was picked", async () => {
+  it("sends an attached file to the case that was open when it was picked, as its bytes (#3243)", async () => {
     const held = heldFetch();
-    const { api, caseInput } = setup({ fetch: held.fetch });
+    let release: (b64: string) => void = () => {};
+    const fileToBase64 = () => new Promise<string>((r) => (release = r));
+    const { api, caseInput } = setup({ fetch: held.fetch, fileToBase64 });
     api.renderWatson(chatWith([]));
-    let release: (t: string) => void = () => {};
-    const file = {
-      name: "a.txt",
-      type: "text/plain",
-      size: 3,
-      text: () => new Promise<string>((r) => (release = r)),
-    };
+    const file = { name: "a.txt", type: "text/plain", size: 3 };
     const done = api.watsonAct({ dataset: { wVerb: "file" }, files: [file], value: "" }) as Promise<void>;
     caseInput.value = "c2";
-    release("abc");
+    release("YWJj");
     await tick();
     expect(held.calls[0].url).toBe("/cases/c1/watson/paste");
+    const sent = JSON.parse(held.calls[0].body ?? "{}");
+    expect(sent).toEqual({ fileBase64: "YWJj", filename: "a.txt" });
+    expect(sent).not.toHaveProperty("text");
     held.calls[0].release(response(200, chatWith([])));
     await done;
+  });
+
+  it("says so when an attached file cannot be read, and posts nothing (#3243)", async () => {
+    const held = heldFetch();
+    const fileToBase64 = () => Promise.reject(new Error("read failed"));
+    const { api, log } = setup({ fetch: held.fetch, fileToBase64 });
+    api.renderWatson(chatWith([]));
+    const file = { name: "a.txt", type: "text/plain", size: 3 };
+    await api.watsonAct({ dataset: { wVerb: "file" }, files: [file], value: "" });
+    expect(held.calls).toHaveLength(0);
+    expect(log.innerHTML).toContain("Watson could not read that file.");
   });
 
   it("drops a proposal answer once another case is open", async () => {

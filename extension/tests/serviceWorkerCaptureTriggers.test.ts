@@ -47,6 +47,20 @@ describe("service-worker capture triggers", () => {
     const blocked = captureNowBody().match(/automatic \? \{ ok: false, error \} : recordBlockedCapture/g) ?? [];
     expect(blocked.length).toBe(2);
   });
+
+  it("discards a screenshot when the window's active tab changed during the capture (#3217)", () => {
+    const body = captureNowBody();
+    const capture = body.indexOf("captureVisibleTab(");
+    const check = body.indexOf("capturedTabStillMatches(");
+    expect(capture).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(capture);
+    // Re-query the window that was captured, not whichever window has focus now.
+    expect(body.slice(capture)).toMatch(/tabs\.query\(\{ active: true, windowId: tab\.windowId \}\)/);
+    // A changed tab is not an access block: no blocked-capture record, no NO badge.
+    const discard = /if \(!capturedTabStillMatches\([\s\S]*?\n {2}\}/.exec(body)?.[0];
+    expect(discard).toBeDefined();
+    expect(discard).not.toContain("recordBlockedCapture");
+  });
 });
 
 describe("service-worker capture toggle and timer (#2257)", () => {

@@ -83,7 +83,7 @@ Each time you send a message, Watson answers with three parts:
 1. **Working on** — the question or lead Watson is following.
 2. **Learned** — what it found out from the case data and from what you sent.
 3. **One request** — the one thing Watson needs next. This is one of two kinds:
-    - A **copy-ready query** that you run on your own platform. Watson writes it in the query language of the case's platform.
+    - A **copy-ready query** that you run on your own platform. Watson writes it in the query language of the case's platform. Watson does not show a query that is longer than 20,000 characters, because a cut query is broken. In that case its reply says that the query was withheld. Ask Watson for a narrower query.
     - A **file to import**. Import it as usual.
 
 Watson asks for one request at a time so that you always know the next step.
@@ -171,7 +171,7 @@ If no Watson cost or token limit is set, Settings shows a warning, because each 
 
 ## Giving Watson evidence
 
-You can paste text into the chat or attach a text file. Watson stores it as evidence in the case.
+You can paste text into the chat or attach a text file. Watson stores it as evidence in the case. An attached file is stored exactly as it is, so its hash in the chain of custody matches your copy, a UTF-8-with-BOM or UTF-16 file included. Text you paste is stored as UTF-8 text.
 
 - Watson searches the stored text in short, bounded excerpts. It never sends a whole large paste to the model.
 - A paste does not start a synthesis, and it does not count as a normal import.

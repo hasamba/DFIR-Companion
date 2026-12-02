@@ -25,7 +25,8 @@ import { openNoFollow } from "../storage/noFollowRead.js";
 import { EXPORT_STAGING_DIRNAME } from "../storage/exportStaging.js";
 import { resolveInsideDropDir } from "../storage/dropRelpath.js";
 import { FileTooLargeError, grewDuringRead, readHandleBounded } from "../storage/boundedRead.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { SENT_PATH_PREFIX } from "../analysis/custody.js";
 import type { Buffer } from "node:buffer";
 import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
@@ -433,11 +434,20 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       jobIds.push(job.jobId);
 
       // Uploading evidence leaves a copy on the SO-CRATES host, keyed by MD5 and retained until
-      // deleted. That belongs in the case record. Best-effort — never block the analysis.
+      // deleted. That belongs in the case record: ONE `transferred` entry for the bytes actually
+      // sent, hashed from those bytes (#3242). They were never stored in the case, so the entry
+      // carries a virtual `sent:` path — a label, never opened — that verification skips. It used
+      // to record an `exported` entry for every artifact in the case instead. Best-effort — never
+      // block the analysis.
+      const sentSha256 = createHash("sha256").update(sub.data).digest("hex");
+      const sentPath = `${SENT_PATH_PREFIX}socrates/${sub.zipEntry ?? sub.name}@${sentSha256.slice(0, 12)}`;
       await options.custodyStore
-        ?.recordExport(caseId, {
-          exportedBy: "companion",
-          destination: `SO-CRATES analysis at ${baseUrl} (md5 ${md5}, ${sub.zipEntry ?? sub.name})`,
+        ?.recordTransfer(caseId, {
+          artifactPaths: [sentPath],
+          knownSha256: { [sentPath]: sentSha256 },
+          transferredBy: "companion",
+          destination: `SO-CRATES analysis at ${baseUrl} (md5 ${md5})`,
+          trigger: "socrates-upload",
         })
         .catch(() => {
           /* custody is best-effort */

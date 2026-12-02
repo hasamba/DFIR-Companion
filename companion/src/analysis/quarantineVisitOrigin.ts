@@ -18,6 +18,7 @@ import { appendDerivedNote, splitDerivedNotes } from "./derivedNote.js";
 import { hostOf, neutral, type TimelineEventShape } from "./downloadCorroborationShared.js";
 import { browserVisitCorroboration } from "./downloadVisitOrigin.js";
 import type { Severity } from "./stateTypes.js";
+import { machineKeyer } from "./correlateHost.js";
 
 export const ORIGIN_VISITED_MARKER = "[origin page visited:";
 export const DATA_URL_VISITED_MARKER = "[download URL visited:";
@@ -51,18 +52,25 @@ const dbBlock = (e: QuarantineVisitEventShape): QuarantineBlock | undefined => {
   const q = e.canonical?.quarantine;
   return q && !q.folded && (q.dataUrl || q.originUrl) ? q : undefined;
 };
-const dbHost = (q: QuarantineBlock): string =>
-  q.host && "name" in q.host ? q.host.name.trim().toLowerCase() : "";
+const dbHost = (q: QuarantineBlock): string => (q.host && "name" in q.host ? q.host.name : "");
 
-export function linkQuarantineVisitOrigin<T extends QuarantineVisitEventShape>(events: readonly T[]): T[] {
+export function linkQuarantineVisitOrigin<T extends QuarantineVisitEventShape>(
+  events: readonly T[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed in Duplicate Hosts (#3250)
+): T[] {
   const stripped = events.map((e) => {
     const description = withoutOwnNotes(e.description);
     return description === (e.description ?? "") ? e : { ...e, description };
   });
-  const marks = stripped.flatMap((e) => {
+  // Marks and visits keyed alike, one machine per FQDN (#3272, as #3245): the database's full host
+  // name and the visit rows' assets were compared as a full name against a short one.
+  const dbHosts = stripped.map((e) => {
     const q = dbBlock(e);
-    return q ? [{ event: e, host: dbHost(q) || hostOf(e) }] : [];
+    return q ? dbHost(q) || e.asset : undefined;
   });
+  const keyOf = machineKeyer([...stripped.map((e) => e.asset), ...dbHosts], distinctBareHosts);
+  const keyed = (asset: string | undefined): string => (hostOf({ asset }) ? keyOf(asset) : "");
+  const marks = stripped.flatMap((e, i) => (dbBlock(e) ? [{ event: e, host: keyed(dbHosts[i]) }] : []));
   if (!marks.length) return stripped;
   // The record's own URLs: the download as "url", the origin page as "referrer" — the same two
   // slots the Windows mark fills, so the same visit matcher and order check apply unchanged.
@@ -75,6 +83,7 @@ export function linkQuarantineVisitOrigin<T extends QuarantineVisitEventShape>(e
       const q = dbBlock(e)!;
       return neutral(q.dataUrl ?? q.originUrl ?? "").slice(0, 160);
     },
+    hostOf: (e) => keyed(e.asset),
   });
   return stripped.map((e) => {
     let description = e.description ?? "";

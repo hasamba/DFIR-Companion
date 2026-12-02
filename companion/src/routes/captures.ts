@@ -1,5 +1,4 @@
 import type { Express, Request, Response } from "express";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ZodError } from "zod";
 import { ingestCapture, CaseNotFoundError, InvalidImageError } from "../ingest/captureIngest.js";
@@ -63,11 +62,14 @@ export function registerCaptureRoutes(app: Express, ctx: RouteContext): void {
   // (isDuplicate) are counted ON PURPOSE (#2262): every one is saved to screenshots/ as evidence and
   // logged, and the only caller — the dashboard's "Screenshots: N" header — shows how many
   // screenshots the case holds, not how many were analyzed.
+  // #3194: the dashboard polls this every 5 s per tab, so it reads through the store's cached log
+  // tail (a stat + 4 KB tail check; a full re-read only after an append or every 30 s) instead of
+  // re-reading the whole log. Its line count skips blank lines, as the old filter did.
   app.get("/cases/:id/captures/count", async (req: Request, res: Response) => {
     try {
-      const log = await readFile(store.capturesLogPath(req.params.id), "utf8");
-      const count = log.split("\n").filter((l) => l.trim().length > 0).length;
-      return res.status(200).json({ count });
+      const path = store.capturesLogPath(req.params.id);
+      const { lineCount } = await store.auditLogTail(req.params.id, path);
+      return res.status(200).json({ count: lineCount });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return res.status(200).json({ count: 0 });
       return res.status(500).json({ error: (err as Error).message });

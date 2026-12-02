@@ -1,7 +1,8 @@
 // Lateral movement (T1021.001) from the Custom.DFIR.RDPLateralMovementDetection artifact.
 //
 // That artifact records EID 4648 "explicit credential" logons — an account presenting DIFFERENT
-// credentials to reach another machine, the classic RDP/`runas`-then-pivot signature. But it also
+// credentials to reach another machine, the classic RDP/`runas`-then-pivot signature. It records the
+// attempt (credentials presented), not a confirmed session on the target. But it also
 // captures the LOCAL boot noise Windows raises as `UMFD-0` / `DWM-*` to `localhost`, so grading every
 // row would be almost all false positives. The signal is a REMOTE target with a real initiating
 // user: that pair is what an operator moving with stolen credentials leaves, and neither half is a
@@ -63,13 +64,18 @@ export function rdpLateralSignal(artifact: string, row: Row): RdpLateralSignal |
   const initiator = str(getCI(row, "InitiatingUser")) || str(getCI(row, "SubjectUserName"));
   if (isMachineOrNoiseUser(initiator)) return null;
 
-  const srcIp = str(getCI(row, "SourceIP") ?? getCI(row, "IpAddress")).trim();
+  // A 4648 carries ONE address, `IpAddress`, and it is the TARGET's (winAddressFields.ts, #3096). The
+  // artifact's `SourceIP` can only be that same field renamed, so both are worded as the target's
+  // address — never "from" (#3200). The note keeps the literal "(EID 4648)": synthAccountSeats.ts and
+  // mitreTactics.ts select rows on it. No tool names (PsExec, runas) in the text: the content tagger
+  // greps descriptions for them (tags.yaml admin-share rule) and would grade a claim the row never made.
+  const ip = (str(getCI(row, "IpAddress")).trim() || str(getCI(row, "SourceIP")).trim()).replace(/^-$/, "");
   const who = initiator || "a user";
   return {
     severity: "Medium",
     mitre: ["T1021.001"],
     note: `explicit-credential logon (EID 4648) by ${who} to remote ${target}${
-      srcIp && srcIp !== "-" ? ` from ${srcIp}` : ""
-    } — RDP lateral movement`,
+      ip ? ` (target address ${ip})` : ""
+    } — credentials presented to a remote host; an attempt, not a confirmed session`,
   };
 }

@@ -29,10 +29,14 @@ export interface JiraIssueRef {
   id: string;
   key: string;
   url?: string;
+  // The project the issue was filed in (#3196). Absent on refs saved before it was recorded.
+  projectKey?: string;
 }
 
 // Structural subset used by jiraPush.ts so tests can pass a lightweight mock.
 export interface JiraClientLike {
+  // The Jira site this client talks to (no trailing slash). Optional so mocks may omit it.
+  readonly siteUrl?: string;
   me(): Promise<{ id?: string; displayName?: string }>;
   createIssue(body: JiraIssueBody): Promise<JiraIssueRef>;
   updateIssue(idOrKey: string, body: JiraIssueBody): Promise<JiraIssueRef>;
@@ -71,6 +75,10 @@ export class JiraClient {
     this.fetchFn = opts.fetchFn ?? fetch;
     this.base = jiraBaseUrl(opts.baseUrl);
     this.timeoutMs = opts.timeoutMs ?? 30_000;
+  }
+
+  get siteUrl(): string {
+    return this.base;
   }
 
   private async request<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {

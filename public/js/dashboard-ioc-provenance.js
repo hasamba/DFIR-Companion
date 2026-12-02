@@ -441,8 +441,10 @@
       );
     } else if (f.corroboration) {
       const c = f.corroboration;
+      // One record read by two parsers is one observation (#3203); older findings carry no count.
+      const independent = c.independentTools ?? c.distinctTools;
       const parts = [
-        `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}`,
+        `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}${independent >= c.distinctTools ? "" : independent === 1 ? " (1 record)" : ` (${independent} independent)`}`,
         `${c.distinctHosts} host${c.distinctHosts === 1 ? "" : "s"}`,
       ];
       if (c.intelSources > 0) parts.push("intel ✓");
@@ -451,7 +453,7 @@
       // (actively exploited) and tool-confirmed (a tool adjudicated it) are positive; unconfirmed-lead
       // (raw collection, no verdict) is a caution. Titles are static, safe HTML — not user data.
       const corroborated =
-        c.distinctTools >= 2 ||
+        independent >= 2 ||
         c.intelSources > 0 ||
         c.graphLinked ||
         c.kevLinked;
@@ -595,9 +597,18 @@
   // corroborates nothing, so a `mentioned` IOC answers 0 and drops out of both (#1474). This is
   // a real zero from a present function; the page's `_iocCorrob` defaults to a non-excluding
   // value only when this function is ABSENT (see the header comment), and that contract holds.
+  // #3259: the count is the tools that saw the value INDEPENDENTLY (/ioc-risk; one record read by
+  // two parsers is one, #3244), clamped to the tool names /ioc-sources lists: the two read
+  // different event sets, and the clamp only ever under-claims. Until /ioc-risk lands, or from an
+  // older server, it is the tool-name count.
   function iocCorroborationCount(iocId) {
     if (iocProvenanceMarkOf(iocId) === "mentioned") return 0;
-    return (iocMetaOwned(iocSourcesSlot, iocSourcesById)[iocId] || []).length;
+    const named = (iocMetaOwned(iocSourcesSlot, iocSourcesById)[iocId] || []).length;
+    const risk = iocMetaOwned(iocRiskSlot, iocRisk)[iocId];
+    const independent = risk && risk.independentTools;
+    return typeof independent === "number" && Number.isFinite(independent)
+      ? Math.max(0, Math.min(independent, named))
+      : named;
   }
   // Provenance + risk, applied together. Returns the list unchanged when neither is engaged.
   function applyIocProvenanceFilters(list) {

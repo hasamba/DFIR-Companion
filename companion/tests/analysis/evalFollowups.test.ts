@@ -77,6 +77,62 @@ describe("rdpLateralSignal — explicit-credential logon to a remote host (T1021
     const s = rdpLateralSignal("Custom.DFIR.RDPLateralMovementDetection", native);
     expect(s?.mitre).toEqual(["T1021.001"]);
   });
+
+  // #3200 — a 4648's address is the TARGET's (winAddressFields.ts, #3096), and the event records
+  // credentials presented, not a session that was opened.
+  describe("note wording (#3200)", () => {
+    const native = (over: Record<string, unknown> = {}) => ({
+      EventID: 4648,
+      Computer: "WS-A",
+      TargetServerName: "WS-B",
+      SubjectUserName: "alice",
+      IpAddress: "198.51.100.20",
+      ...over,
+    });
+    const sig = (r: Record<string, unknown>) =>
+      rdpLateralSignal("Custom.DFIR.RDPLateralMovementDetection", r);
+
+    it("labels the 4648 address as the target's, never 'from'", () => {
+      const note = sig(native())?.note ?? "";
+      expect(note).not.toMatch(/from 198\.51\.100\.20/);
+      expect(note).toMatch(/WS-B \(target address 198\.51\.100\.20\)/);
+    });
+
+    it("calls it an attempt, not RDP lateral movement", () => {
+      const note = sig(native())?.note ?? "";
+      expect(note).not.toMatch(/RDP lateral movement/);
+      expect(note).toMatch(/attempt/i);
+      // the content tagger greps descriptions for tool names; the note must not plant one
+      expect(note).not.toMatch(/psexec|runas/i);
+    });
+
+    it("keeps the literal (EID 4648) and explicit-credential text other code selects on", () => {
+      const note = sig(native())?.note ?? "";
+      expect(note).toMatch(/\(EID 4648\)/);
+      expect(note).toMatch(/explicit-credential/);
+    });
+
+    it("words the artifact's SourceIP column the same way", () => {
+      const note = sig(row({ SourceIP: "198.51.100.30" }))?.note ?? "";
+      expect(note).toMatch(/DC-01 \(target address 198\.51\.100\.30\)/);
+      expect(note).not.toMatch(/from 198\.51\.100\.30/);
+    });
+
+    it("shows no address text when the address is '-', blank or missing", () => {
+      for (const ip of ["-", "", "  "]) {
+        const note = sig(native({ IpAddress: ip }))?.note ?? "";
+        expect(note).not.toMatch(/target address/);
+        expect(note).not.toMatch(/ from /);
+      }
+      expect(sig(row({ SourceIP: undefined }))?.note).not.toMatch(/target address/);
+    });
+
+    it("keeps the grade and the technique", () => {
+      const s = sig(native());
+      expect(s?.severity).toBe("Medium");
+      expect(s?.mitre).toEqual(["T1021.001"]);
+    });
+  });
 });
 
 describe("RDP-lateral artifact — the suppressed boot rows are not re-raised by the overlay/floor", () => {
@@ -111,5 +167,27 @@ describe("RDP-lateral artifact — the suppressed boot rows are not re-raised by
     expect(remote?.severity).toBe("Medium");
     expect(remote?.mitreTechniques).toContain("T1021.001");
     expect(boot?.severity).toBe("Info"); // NOT re-raised to Medium/T1078
+  });
+
+  it("the imported description names the target address and an attempt (#3200)", () => {
+    const rows = [
+      {
+        EventID: 4648,
+        Computer: "WS-A",
+        TargetServerName: "WS-B",
+        SubjectUserName: "alice",
+        IpAddress: "198.51.100.20",
+      },
+    ];
+    const r = parseVelociraptorJson(JSON.stringify(rows), {
+      artifact: "Custom.DFIR.RDPLateralMovementDetection",
+      aggregate: false,
+    });
+    const d = r.events.find((e) => (e.description || "").includes("WS-B"))?.description ?? "";
+    expect(d).toMatch(/\(EID 4648\)/);
+    expect(d).toMatch(/WS-B \(target address 198\.51\.100\.20\)/);
+    expect(d).not.toMatch(/from 198\.51\.100\.20/);
+    expect(d).not.toMatch(/RDP lateral movement/);
+    expect(d).toMatch(/\(T1021\.001\)/);
   });
 });

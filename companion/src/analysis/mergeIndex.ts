@@ -9,6 +9,7 @@ import {
   withSignature,
 } from "./correlate.js";
 import { yearOf } from "./timeYearClamp.js";
+import { readingKeyHash } from "./correlateLineage.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { isHiddenStream, isMark } from "./downloadExecution.js";
 import { TIMESTOMP_CORROBORATION_MARKER } from "./timestompCorroborate.js";
@@ -26,6 +27,7 @@ import { commandOf, configRisks, escapeBehavior } from "./containerEscape.js";
 import { isTransferToolRow } from "./transferToolStaging.js";
 import { isToolStoreRow } from "./toolStoreFolder.js";
 import { isRunKeyValueRow } from "./runKeyExecution.js";
+import { isJndiInput } from "./jndiInjection.js";
 
 /**
  * What the incremental importer merge keeps per forensic row (#1874), computed from the row exactly
@@ -73,6 +75,10 @@ export function correlationKeys(event: ForensicEvent): string[] {
   const cleaned = cleanDescription(e.description);
   const exact = `${e.timestamp} ${cleaned} ${host}`;
   keys.add(`x:${exact}`);
+  // A reading a merged row hides (#3261): the row's hashes meet the hash of a re-import's own key, even
+  // when the shown row shares no other key with it (an EDR row shown over a record reading, #3260).
+  keys.add(`k:${readingKeyHash(`${e.timestamp} ${cleaned}`)} ${host}`);
+  for (const h of e.recordReadingKeys ?? []) keys.add(`k:${h} ${host}`);
   // The LEAPP legacy join (#988) pairs an untagged row's exact key with a tagged row's legacy key.
   if (LEAPP_ROW.test(cleaned)) {
     keys.add(
@@ -202,6 +208,9 @@ export function mergeLoadAlways(e: ForensicEvent): boolean {
   if (isPrecursorChange(e) || isOpenPrecursorCheck(e)) return true;
   // The M365 BEC pairings across batches and uploads (#2570): every side, partner and target alike.
   if (e.canonical?.m365Bec) return true;
+  // The JNDI join (#3273): a stored JVM lookup and a shell child a later import adds — before the
+  // asset test, since two rows with no host still pair on the empty host key.
+  if (isJndiInput(e)) return true;
   if (!e.asset) return false;
   const mitre = e.mitreTechniques ?? [];
   if (mitre.includes("T1560.001") || mitre.includes("T1041")) return true;

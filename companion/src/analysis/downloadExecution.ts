@@ -44,8 +44,10 @@ import {
   neutral,
   excerpt,
   ms,
-  hostOf,
+  hostKeyerFor,
   veloAction,
+  anchorWords,
+  orderWords,
 } from "./downloadCorroborationShared.js";
 import {
   browserVisitCorroboration,
@@ -149,32 +151,6 @@ export function sameLocation(a: FilePath, b: FilePath): { same: boolean; volumeN
     // exact string, so a new kind pairing never needs a matching code change anywhere else.
     return { same: true, volumeNote: `volume not compared (${a.volumeKind} vs ${b.volumeKind})` };
   return { same: a.volume === b.volume };
-}
-
-// ───────────────────────────── time ─────────────────────────────
-
-function gapWords(gapMs: number): string {
-  const s = Math.round(Math.abs(gapMs) / 1000);
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  if (s < 86_400) return `${Math.round(s / 3600)} h`;
-  return `${Math.round(s / 86_400)} d`;
-}
-
-/** What the anchor of a mark row's time IS: a stream's creation (Sysmon 15), or the host file's recorded creation (MFT). */
-function anchorWords(mark: TimelineEventShape): string {
-  return (mark.sources ?? []).some((s) => /MFT/i.test(s))
-    ? "the host file's recorded creation time"
-    : "the mark's creation time";
-}
-
-/** The order against the anchor named in the note's preface: a gap, or why none is established. */
-function orderWords(run: number | null, anchor: number | null): string {
-  if (run === null || anchor === null) return "order not established (no readable time)";
-  const gap = run - anchor;
-  if (Math.abs(gap) <= ORDER_TOLERANCE_MS)
-    return `order not established (within ${ORDER_TOLERANCE_MS / 1000} s)`;
-  return gap > 0 ? `${gapWords(gap)} after` : `${gapWords(gap)} before`;
 }
 
 // ───────────────────────────── records ─────────────────────────────
@@ -295,7 +271,7 @@ function artifactOf(e: TimelineEventShape): string {
   return src || "process start";
 }
 
-function classify<T extends TimelineEventShape>(e: T): Indexed<T> | null {
+function classify<T extends TimelineEventShape>(e: T, hostOf: (e: T) => string): Indexed<T> | null {
   if (!e.path) return null;
   const src = (e.sources ?? []).join(" ");
   const action = veloAction(e);
@@ -558,7 +534,10 @@ const clipNote = (s: string): string => (s.length > NOTE_MAX ? `${s.slice(0, NOT
  * every hidden stream with the command line that referenced it. Only ever raises; recomputes its
  * own notes from the current evidence on every merge.
  */
-export function corroborateDownloadExecution<T extends TimelineEventShape>(events: readonly T[]): T[] {
+export function corroborateDownloadExecution<T extends TimelineEventShape>(
+  events: readonly T[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed as different machines (#3250)
+): T[] {
   const anyMark = events.some(isMark);
   const anyStream = events.some(isHiddenStream);
   if (!anyMark && !anyStream)
@@ -569,7 +548,8 @@ export function corroborateDownloadExecution<T extends TimelineEventShape>(event
       return description === (e.description ?? "") ? e : { ...e, description };
     });
 
-  const indexed = events.map(classify);
+  const hostOf = hostKeyerFor(events, distinctBareHosts); // two FQDNs → two machines (#3245)
+  const indexed = events.map((e) => classify(e, hostOf));
   const byPath = new Map<string, Bucket<T>>();
   const byHash = new Map<string, Bucket<T>>();
   for (const r of indexed) {
@@ -743,7 +723,13 @@ export function corroborateDownloadExecution<T extends TimelineEventShape>(event
   const markRecords = indexed
     .filter((r): r is Indexed<T> => !!r && r.kind === "mark")
     .map((r) => ({ event: r.event, host: r.host }));
-  const { ownVisitNotes, referrerVisitNotes, precededNotes } = browserVisitCorroboration(events, markRecords);
+  const { ownVisitNotes, referrerVisitNotes, precededNotes } = browserVisitCorroboration(
+    events,
+    markRecords,
+    {
+      hostOf,
+    },
+  );
 
   return events.map((e) => {
     const base = withoutOwnNotes(e.description);

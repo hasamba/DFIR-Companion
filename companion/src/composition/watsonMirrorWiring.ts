@@ -12,6 +12,7 @@ import { resolveToken } from "../analysis/telegramPoller.js";
 import { workstationRoots } from "../integrations/telegram/watsonMirrorFormat.js";
 import { sendMirrorMessage } from "../integrations/telegram/watsonMirrorSender.js";
 import { getServerLogger } from "../logging/serverLogger.js";
+import { isSeaRuntime } from "../serverAssets.js";
 import type { RouteContext } from "../routes/context.js";
 import { jevAnonStores } from "../routes/jevMasking.js";
 import {
@@ -51,8 +52,12 @@ export function createWatsonMirrorLink(): WatsonMirrorSink & { attach(sink: Wats
   };
 }
 
-/** The install directory (the repository or package root), for the `<companion>` replacement. */
-function installDir(): string {
+/**
+ * The install directory (the repository or package root), for the `<companion>` replacement. In
+ * the portable (SEA) build `import.meta.url` is empty, so it is the EXE's folder (#3197).
+ */
+export function installDir(sea: boolean = isSeaRuntime(), execPath: string = process.execPath): string {
+  if (sea) return dirname(execPath);
   try {
     return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   } catch {

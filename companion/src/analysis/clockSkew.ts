@@ -1,5 +1,6 @@
 import type { ForensicEvent } from "./stateTypes.js";
-import { correlationGroups, shortHost, type CorrelateOptions } from "./correlate.js";
+import { correlationGroups, type CorrelateOptions } from "./correlate.js";
+import { fqdnOf, machineKeyer, shortHost } from "./correlateHost.js";
 
 // Clock-skew detection & cross-host timeline alignment (#228).
 //
@@ -73,6 +74,8 @@ export interface ClockSkewOptions extends CorrelateOptions {
 }
 
 export interface TimeGapOptions {
+  // Bare names dismissed as different machines from an FQDN of their name (#3250).
+  distinctBareHosts?: ReadonlySet<string>;
   minGapMs?: number; // cluster separation worth warning about. Default 30 days.
   minEvents?: number; // dated events a host needs before it is examined. Default 12.
   maxMinorityFraction?: number; // how small the far cluster must be. Default 0.25.
@@ -82,7 +85,7 @@ export type SkewConfidence = "high" | "medium" | "low";
 
 export interface ClockSkewResult {
   host: string; // display name (the first spelling seen, e.g. the FQDN)
-  hostKey: string; // normalized short hostname the offset is keyed on
+  hostKey: string; // the machine the offset is keyed on: its FQDN, else its bare name (#3247)
   offsetMs: number; // host clock − consensus. Positive ⇒ this host runs FAST.
   anchorCount: number; // samples behind the offset
   dispersionMs: number; // median absolute deviation of those samples
@@ -105,7 +108,7 @@ export interface ClockSkewResult {
  */
 export interface HostTimeGap {
   host: string; // display name (the first spelling seen)
-  hostKey: string; // normalized short hostname
+  hostKey: string; // the machine: its FQDN, else its bare name (#3247)
   gapMs: number; // distance between the two clusters
   minorityCount: number; // events in the smaller (suspect) cluster
   totalCount: number; // this host's dated events
@@ -144,14 +147,52 @@ function mad(values: number[], center: number): number {
   return median(values.map((v) => Math.abs(v - center)));
 }
 
-// Match correlate.ts's host keying: an EDR reports `FILE-BO-01` while the Windows log records
-// `FILE-BO-01.corp.local` for the same machine, and both must land on one offset. It DELEGATES
-// rather than restating the rule — the two drifted apart on IP-literal assets, where truncating at
-// the first dot folded every address on a /8 onto the key "10" and reported one machine's clock
-// under another machine's name.
+// The key a clock is stored under: the FULL host (#3247). Keyed by the short name, two machines
+// named ws01 in two domains shared one estimate and one offset, and an override typed for one moved
+// the other's timeline. An FQDN keys to its normalised self, a bare name to itself, an IP literal
+// whole (correlateHost.ts — truncating an address at its first dot folded a /8 onto "10").
+// A bare `FILE-BO-01` still lands on `FILE-BO-01.corp.example`'s offset whenever the case holds
+// one machine by that name: detection and alignment key through skewKeyer, which maps it there.
 export function hostKey(asset: string): string {
-  return shortHost(asset);
+  return fqdnOf(asset) ?? shortHost(asset);
 }
+
+/** Maps an event's host onto its clock's key, built once from the hosts a read covers (#3247). */
+export type SkewKeyer = (asset: string | undefined) => string;
+
+/**
+ * The keyer for one detection or one alignment read: a bare name keys to the ONE FQDN the hosts hold
+ * by that name (unless the analyst dismissed the two as different machines), else to itself.
+ * Build it from the whole case's hosts, never a filtered page, so every view keys alike.
+ */
+export function skewKeyer(
+  hosts: Iterable<string | undefined>,
+  distinctBareHosts?: ReadonlySet<string>,
+): SkewKeyer {
+  return machineKeyer(hosts, distinctBareHosts);
+}
+
+/**
+ * The offset to apply to an event on `asset`: its machine's own entry, else — for a machine the case
+ * names by one FQDN — an entry stored under its bare name (a measurement or an override recorded
+ * while the case knew only the short name). With two FQDNs by that name, the bare entry applies to
+ * the bare rows only. An explicit 0 entry pins the clock and stops the fallback.
+ */
+export function offsetOf(
+  offsets: ReadonlyMap<string, number>,
+  keyOf: SkewKeyer,
+  asset: string | undefined,
+): number | undefined {
+  const key = asset ? keyOf(asset) : "";
+  if (!key) return undefined;
+  const own = offsets.get(key);
+  if (own !== undefined) return own || undefined;
+  const short = shortHost(key);
+  return short !== key && keyOf(short) === key ? offsets.get(short) || undefined : undefined;
+}
+
+/** The hosts of a list of events, for skewKeyer. */
+const assetsOf = (events: readonly ForensicEvent[]): (string | undefined)[] => events.map((e) => e.asset);
 
 function epoch(ts: string | undefined): number | undefined {
   if (!ts) return undefined;
@@ -162,6 +203,13 @@ function epoch(ts: string | undefined): number | undefined {
 interface Sample {
   offsetMs: number;
   sources: string[];
+}
+
+// The name a row shows: the first spelling seen, except that a spelling of the key's FQDN wins
+// over a bare one, so the panel names the machine the offset belongs to.
+function nameHost(names: Map<string, string>, key: string, asset: string): void {
+  const current = names.get(key);
+  if (current === undefined || (!fqdnOf(current) && fqdnOf(asset) === key)) names.set(key, asset);
 }
 
 /**
@@ -183,6 +231,7 @@ export function detectClockSkew(
 
   const samplesByHost = new Map<string, Sample[]>();
   const displayName = new Map<string, string>();
+  const keyOf = skewKeyer(assetsOf(groups.flat()), opts.distinctBareHosts);
   let anchorGroups = 0;
 
   for (const group of groups) {
@@ -195,9 +244,9 @@ export function detectClockSkew(
       if (!e.asset) continue;
       const t = epoch(e.timestamp);
       if (t === undefined) continue;
-      const key = hostKey(e.asset);
+      const key = keyOf(e.asset);
       if (!key) continue;
-      if (!displayName.has(key)) displayName.set(key, e.asset);
+      nameHost(displayName, key, e.asset);
       (timesByHost.get(key) ?? timesByHost.set(key, []).get(key)!).push(t);
       const srcs = sourcesByHost.get(key) ?? sourcesByHost.set(key, new Set()).get(key)!;
       for (const s of e.sources ?? []) if (s && s !== "unknown source") srcs.add(s);
@@ -316,13 +365,14 @@ export function detectHostTimeGaps(
   }
   const byHost = new Map<string, Row[]>();
   const displayName = new Map<string, string>();
+  const keyOf = skewKeyer(assetsOf(events), opts.distinctBareHosts);
   for (const e of events) {
     if (!e.asset) continue;
     const t = epoch(e.timestamp);
     if (t === undefined) continue;
-    const key = hostKey(e.asset);
+    const key = keyOf(e.asset);
     if (!key) continue;
-    if (!displayName.has(key)) displayName.set(key, e.asset);
+    nameHost(displayName, key, e.asset);
     (byHost.get(key) ?? byHost.set(key, []).get(key)!).push({
       t,
       sources: (e.sources ?? []).filter((sc) => sc && sc !== "unknown source"),
@@ -377,22 +427,35 @@ export function detectHostTimeGaps(
 /**
  * The offsets alignment should actually apply: analyst overrides first (a deliberate statement about
  * a host's clock), then detected offsets that cleared the confidence bar AND are small enough to
- * apply unattended. Keyed by normalized short hostname.
+ * apply unattended. Keyed by hostKey (the full host). An explicit 0 override removes the host.
  */
 export function effectiveOffsets(
+  results: readonly ClockSkewResult[],
+  overrides: Readonly<Record<string, number>> = {},
+): Map<string, number> {
+  const out = alignmentOffsets(results, overrides);
+  for (const [key, offset] of out) if (offset === 0) out.delete(key);
+  return out;
+}
+
+/**
+ * effectiveOffsets, keeping an explicit 0 override as a 0 entry: offsetOf reads it as "this clock is
+ * correct" and does not fall back to a bare-name entry for the same machine.
+ */
+export function alignmentOffsets(
   results: readonly ClockSkewResult[],
   overrides: Readonly<Record<string, number>> = {},
 ): Map<string, number> {
   const out = new Map<string, number>();
   // `alignable`, not `qualified`: a measurement can be sound and still too large to apply without a
   // human saying so (DEFAULT_MAX_AUTO_ALIGN_MS). The override loop below is how they say so.
-  for (const r of results) if (r.alignable && r.offsetMs !== 0) out.set(r.hostKey, r.offsetMs);
+  // A measured 0 stays as a 0 entry (#3247): the machine's own clock is known correct, so no bare-name
+  // entry for it may apply instead. effectiveOffsets drops it.
+  for (const r of results) if (r.alignable) out.set(r.hostKey, r.offsetMs);
   for (const [host, offset] of Object.entries(overrides)) {
     const key = hostKey(host);
     if (!key || !Number.isFinite(offset)) continue;
-    if (offset === 0)
-      out.delete(key); // an explicit 0 override means "this clock is correct"
-    else out.set(key, offset);
+    out.set(key, offset); // an explicit 0 override means "this clock is correct"
   }
   return out;
 }
@@ -406,10 +469,11 @@ export function effectiveOffsets(
 export function alignTimestamps(
   events: readonly ForensicEvent[],
   offsets: ReadonlyMap<string, number>,
+  keyOf: SkewKeyer = skewKeyer(assetsOf(events)),
 ): ForensicEvent[] {
   if (offsets.size === 0) return [...events];
   const shifted = events.map((e) => {
-    const offset = e.asset ? offsets.get(hostKey(e.asset)) : undefined;
+    const offset = offsetOf(offsets, keyOf, e.asset);
     if (!offset) return e;
     const ts = epoch(e.timestamp);
     if (ts === undefined) return e;
@@ -432,11 +496,30 @@ export function alignTimestamps(
  * `CorrelateOptions.epochOf` so cross-host correlation windows account for skew (#228 item 4)
  * without rewriting the events that get merged and persisted.
  */
-export function alignedEpoch(e: ForensicEvent, offsets: ReadonlyMap<string, number>): number | undefined {
+export function alignedEpoch(
+  e: ForensicEvent,
+  offsets: ReadonlyMap<string, number>,
+  keyOf: SkewKeyer = (asset) => (asset ? hostKey(asset) : ""), // pass the read's skewKeyer
+): number | undefined {
   const t = epoch(e.timestamp);
   if (t === undefined) return undefined;
-  const offset = e.asset ? offsets.get(hostKey(e.asset)) : undefined;
+  const offset = offsetOf(offsets, keyOf, e.asset);
   return offset ? t - offset : t;
+}
+
+/**
+ * The `epochOf` an aligned correlate compares at (#228): undefined when alignment is off or shifts
+ * nothing; otherwise alignedEpoch with one keyer over `events`' hosts (#3247) and the dismissals.
+ */
+export function alignedEpochOf(
+  state: AlignmentState,
+  events: readonly ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>,
+): ((e: ForensicEvent) => number | undefined) | undefined {
+  if (!state.alignEnabled || effectiveOffsets(state.results, state.overrides).size === 0) return undefined;
+  const offsets = alignmentOffsets(state.results, state.overrides);
+  const keyOf = skewKeyer(assetsOf(events), distinctBareHosts);
+  return (e) => alignedEpoch(e, offsets, keyOf);
 }
 
 /** The persisted state a projection needs — structurally satisfied by ClockSkewRecord. */
@@ -454,9 +537,12 @@ export interface AlignmentState {
 export function projectAlignment(
   state: AlignmentState | undefined,
   events: readonly ForensicEvent[],
+  // The whole case's hosts when `events` is only part of it (a page), and the dismissed bare names.
+  scope: { hosts?: Iterable<string | undefined>; distinctBareHosts?: ReadonlySet<string> } = {},
 ): ForensicEvent[] {
   if (!state?.alignEnabled) return [...events];
-  return alignTimestamps(events, effectiveOffsets(state.results, state.overrides));
+  const keyOf = skewKeyer(scope.hosts ?? assetsOf(events), scope.distinctBareHosts);
+  return alignTimestamps(events, alignmentOffsets(state.results, state.overrides), keyOf);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findingCautionLine } from "../../src/reports/findingCaution.js";
+import { findingCautionLabel, findingCautionLine } from "../../src/reports/findingCaution.js";
 import type { Finding } from "../../src/analysis/stateTypes.js";
 
 function f(p: Partial<Finding>): Finding {
@@ -111,5 +111,50 @@ describe("findingCautionLine — severity restored by the analyst (#1973)", () =
   it("prints the cap badge when the finding is capped but not restored", () => {
     const capped = { ...restored(), severityRestored: undefined } as Finding;
     expect(findingCautionLine(capped)).toMatch(/Date unknown/);
+  });
+});
+
+describe("findingCautionLabel (#3216)", () => {
+  const single = { distinctTools: 1, distinctHosts: 1, intelSources: 0, graphLinked: false };
+  const restored = (): Finding =>
+    ({
+      ...f({}),
+      tamperTiming: "date-unknown",
+      severityCap: { from: "High", to: "Medium", gates: ["tamper-timing"] },
+      severityRestored: { by: "Alice", at: "2026-10-06T10:00:00.000Z" },
+    }) as Finding;
+
+  it("gives a short plain label for each gate flag", () => {
+    expect(findingCautionLabel(f({ ungrounded: true }))).toBe("no cited evidence — hypothesis");
+    expect(findingCautionLabel(f({ buildBaseline: true }))).toBe("build baseline");
+    expect(findingCautionLabel(f({ decoyBinary: true }))).toBe("renamed shell, not the named tool");
+    expect(findingCautionLabel(f({ selfDisclaimed: true }))).toBe("subject not in evidence");
+    expect(findingCautionLabel(f({ contentMismatch: true }))).toBe("citation mismatch");
+    expect(findingCautionLabel(f({ lateralUnconfirmed: true }))).toBe("unconfirmed lateral movement");
+  });
+
+  it("keeps findingCautionLine's order: the first gate wins", () => {
+    expect(findingCautionLabel(f({ ungrounded: true, contentMismatch: true }))).toBe(
+      "no cited evidence — hypothesis",
+    );
+    expect(findingCautionLabel(f({ decoyBinary: true, contentMismatch: true }))).toBe(
+      "renamed shell, not the named tool",
+    );
+    expect(findingCautionLabel(f({ contentMismatch: true, corroboration: single }))).toBe(
+      "citation mismatch",
+    );
+  });
+
+  it("says single source for a one-tool, one-host finding with no intel, and nothing when corroborated", () => {
+    expect(findingCautionLabel(f({ corroboration: single }))).toBe("single source");
+    expect(findingCautionLabel(f({ corroboration: { ...single, distinctTools: 2 } }))).toBe("");
+    expect(findingCautionLabel(f({ corroboration: { ...single, intelSources: 1 } }))).toBe("");
+    expect(findingCautionLabel(f({}))).toBe("");
+  });
+
+  it("labels the tamper-timing caps and an analyst-restored severity", () => {
+    expect(findingCautionLabel(restored())).toBe("severity restored by analyst");
+    const capped = { ...restored(), severityRestored: undefined } as Finding;
+    expect(findingCautionLabel(capped)).toBe("date unknown");
   });
 });

@@ -1,0 +1,70 @@
+/**
+ * Per-row reading for the per-case side files that hold a JSON array of analyst rows (comments,
+ * finding workflow, notebook, saved hunts, playbook tasks, …), and a copy-aside of a damaged file
+ * before the first write replaces it (#3188).
+ *
+ * `z.array(row).catch([])` turns ONE row the current schema rejects (a hand edit, a sync conflict,
+ * a backup from another version) into an empty list, and the next load→modify→save then writes
+ * that empty list back: every valid row is gone. `lenientRows` keeps each row that parses and drops
+ * only the bad ones; `preserveIfDamaged` keeps the original bytes as `<file>.corrupt-<stamp>`
+ * (same naming as the Watson chat store) so a dropped row can still be recovered by hand.
+ */
+import { copyFile, readFile } from "node:fs/promises";
+import { z } from "zod";
+import { withCaseWrite } from "./caseIncarnation.js";
+
+/** An array schema that keeps every row `row` accepts and drops the rest. A non-array reads as []. */
+export function lenientRows<T extends z.ZodTypeAny>(row: T) {
+  return z
+    .array(z.unknown())
+    .catch([])
+    .transform((rows) =>
+      rows.flatMap((value): z.output<T>[] => {
+        const parsed = row.safeParse(value);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    );
+}
+
+/** No colons in the stamp: Windows. */
+function corruptCopyPath(path: string): string {
+  return `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+}
+
+/**
+ * Copy `path` aside as `<path>.corrupt-<stamp>`, as one admitted case write, so a deleted case's
+ * folder is never recreated. Returns the copy's path.
+ */
+export async function keepDamagedCopy(path: string): Promise<string> {
+  const copy = corruptCopyPath(path);
+  await withCaseWrite(copy, () => copyFile(path, copy));
+  return copy;
+}
+
+/** True when `raw` is not an array, or holds a row `row` rejects. */
+function isDamaged(raw: unknown, row: z.ZodTypeAny): boolean {
+  return !Array.isArray(raw) || raw.some((value) => !row.safeParse(value).success);
+}
+
+/**
+ * Before a store rewrites `path`: if the file on disk is unparseable JSON, not an array, or holds a
+ * row `row` rejects, keep a copy of it aside. A missing file does nothing. Call it inside the
+ * store's own lock, right before the write. After that write the file is clean, so only the first
+ * write after the damage makes a copy. Returns the copy's path, or null when none was needed.
+ */
+export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promise<string | null> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return keepDamagedCopy(path);
+  }
+  return isDamaged(raw, row) ? keepDamagedCopy(path) : null;
+}

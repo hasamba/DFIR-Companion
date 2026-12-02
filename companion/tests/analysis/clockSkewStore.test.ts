@@ -106,17 +106,17 @@ describe("ClockSkewStore", () => {
 
   it("keeps the toggle and overrides across a detection", async () => {
     await store.setAlign("c1", true);
-    await store.setOverride("c1", "WS-02.corp.local", -4_000);
+    await store.setOverride("c1", "WS-02.corp.example.test", -4_000);
     await store.recordDetection("c1", report([result("ws-01", 120_000)]));
     const loaded = await store.load("c1");
     expect(loaded.alignEnabled).toBe(true);
-    expect(loaded.overrides).toEqual({ "ws-02": -4_000 });
+    expect(loaded.overrides).toEqual({ "ws-02.corp.example.test": -4_000 }); // full host (#3247)
   });
 
   it("normalizes override host keys and clears with null", async () => {
-    await store.setOverride("c1", "WS-03.corp.local", 7_000);
-    expect((await store.load("c1")).overrides).toEqual({ "ws-03": 7_000 });
-    await store.setOverride("c1", "ws-03", null);
+    await store.setOverride("c1", "WS-03.Corp.Example.Test.", 7_000);
+    expect((await store.load("c1")).overrides).toEqual({ "ws-03.corp.example.test": 7_000 }); // #3247
+    await store.setOverride("c1", "ws-03.corp.example.test", null);
     expect((await store.load("c1")).overrides).toEqual({});
   });
 

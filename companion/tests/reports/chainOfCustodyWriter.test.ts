@@ -177,6 +177,25 @@ describe("the signed manifest that travels with a redacted package", () => {
     expect(verifyCustodyManifest(custodyManifest!, Buffer.from("b".repeat(64), "hex"))).toBe(false);
   });
 
+  it("still marks a SO-CRATES upload as sent and not stored after redaction (#3256)", async () => {
+    const sent = `sent:socrates/sample.exe@${"b".repeat(12)}`;
+    await custody.recordTransfer("c1", {
+      artifactPaths: [sent],
+      knownSha256: { [sent]: "b".repeat(64) },
+      transferredBy: "companion",
+      destination: "SO-CRATES",
+    });
+    const redactAll = (s: string) => `ANON(${s})`;
+
+    const [record] = redactCustodyRecords([(await custody.load("c1"))[1]], redactAll);
+    expect(record.artifactPath).toBe(`sent:ANON(socrates/sample.exe@${"b".repeat(12)})`);
+
+    const { custodyManifest } = await writer.redactedReportContents("c1", redactAll);
+    const artifact = custodyManifest!.artifacts.find((a) => a.path.startsWith("sent:"));
+    expect(artifact?.stored).toBe(false);
+    expect(artifact?.path).toBe(`sent:ANON(socrates/sample.exe@${"b".repeat(12)})`);
+  });
+
   it("is absent when the writer has no signing secret", async () => {
     const unsigned = new ReportWriter(cases, new StateStore(cases), { custodyStore: custody });
 

@@ -2,7 +2,7 @@ import type { ExcludedIocRef, IocExcludeRule } from "./iocExclude.js";
 import type { HostRenameRecord } from "./hostRenameRecord.js";
 import type { CanonicalEventEnvelope } from "./canonicalEvent.js";
 import type { EventRevisionFields } from "./eventRevisionTypes.js";
-import type { EventTimeBasisFields, FileIdentityFields, SourceRecords } from "./eventSourceTypes.js";
+import type { EventSourceFields, SourceRecords } from "./eventSourceTypes.js";
 import type { WatsonFindingMarks, WatsonItemMark, WatsonStateMarks } from "./watsonItemTypes.js";
 
 export type Severity = "Critical" | "High" | "Medium" | "Low" | "Info";
@@ -333,17 +333,16 @@ export interface IOC {
   attribution?: "attacker" | "ours" | "responder" | "unknown"; // #2543 report projection only (filteredState.ts) — never stored in state; the label itself reaches synthesis only as #2561's per-row trusted marker
 }
 
-// Deterministic corroboration rollup for a finding (investigation-guidance #6), computed post-synthesis
-// from its supporting in-scope events + related IOCs. Lets the UI/report show "2 tools / 3 hosts / intel"
-// vs "uncorroborated", and drives the confidence caps — an unverifiable AI-emitted number alone let a
-// single stale CTI verdict mint a Critical finding (northpeak).
+// Deterministic corroboration rollup for a finding (investigation-guidance #6), computed post-synthesis from
+// its supporting in-scope events + related IOCs: "2 tools / 3 hosts / intel" vs "uncorroborated". It drives
+// the confidence caps — an unverifiable AI-emitted number alone let one stale CTI verdict mint a Critical.
 export interface FindingCorroboration {
   distinctTools: number; // union of event.sources across the finding's supporting events
+  independentTools?: number; // tools that observed it independently — one record read twice counts once (#3203)
   distinctHosts: number; // distinct event.asset across them
   intelSources: number; // this finding's related IOCs carrying a malicious/suspicious intel verdict
   graphLinked: boolean; // any supporting event participates in an evidence-graph causal edge
-  // Issue #61 — three additional deterministic confidence signals, all computed in
-  // groundAndScoreFindings and optional so findings persisted before they existed still validate:
+  // Issue #61 — three more deterministic signals (groundAndScoreFindings); optional for older findings:
   verdictFirst?: boolean; // ≥1 supporting event is a graded (Low+) detection — a tool adjudicated it
   huntArtifactOnly?: boolean; // grounded, but EVERY supporting event is Info telemetry (raw collection) — penalised
   kevLinked?: boolean; // a CISA-KEV (actively-exploited) CVE appears in the finding, its events, or its IOCs
@@ -457,7 +456,7 @@ export type { SourceRecords } from "./eventSourceTypes.js"; // #2301
 
 // A real-world event reconstructed from the evidence (e.g. a process execution, logon, file write) with the
 // time it actually happened — the chronological attack story. `revisions`: eventRevision.ts (#2141).
-export interface ForensicEvent extends EventRevisionFields, EventTimeBasisFields, FileIdentityFields {
+export interface ForensicEvent extends EventRevisionFields, EventSourceFields {
   id: string;
   timestamp: string; // the event's real time as observed in the artifact (best effort)
   description: string;

@@ -679,6 +679,29 @@ describe("accepted decisions survive re-synthesis and later runs (#1590)", () =>
     // Response-only: the stored record never carries the flag.
     expect(rec.body.deltas.filter((x: { unapplied?: string }) => x.unapplied)).toHaveLength(1);
   });
+
+  it("the saved record's GET marks decisions from the overview load, never a whole-case load (#3267)", async () => {
+    const { app, aProvider, pipeline, stateStore } = await makeApp({ enabled: true, synthB: SYNTH_B_APART });
+    setSynth(aProvider, synthA("A only finding", "T1219"));
+    const run = await request(app).post("/cases/c1/second-opinion").send({});
+    const dismissal = run.body.deltas.find((d: { kind: string }) => d.kind === "a_only");
+    await request(app).post("/cases/c1/second-opinion/apply").send({ deltaId: dismissal.id, accept: true });
+    const gone = JSON.parse(SYNTH_A);
+    gone.findings = [gone.findings[0]];
+    setSynth(aProvider, JSON.stringify(gone));
+    await pipeline.synthesize("c1", { force: true });
+
+    const fullLoads: string[] = [];
+    const realLoad = stateStore.load.bind(stateStore);
+    stateStore.load = async (caseId, opts) => {
+      fullLoads.push(caseId);
+      return realLoad(caseId, opts);
+    };
+    const rec = await request(app).get("/cases/c1/second-opinion");
+    expect(rec.status).toBe(200);
+    expect(fullLoads).toEqual([]);
+    expect(rec.body.deltas.find((x: { id: string }) => x.id === dismissal.id).unapplied).toBe("missing");
+  });
 });
 
 // #1596 — the referee may not quietly dismiss the only finding that answers an open thread.

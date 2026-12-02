@@ -1,9 +1,9 @@
 // Orchestrates a Companion finding → Jira issue push. Re-push is idempotent by remembering the
 // created issue key per (caseId, findingId) in a per-case store.
 
-import type { Finding } from "../../analysis/stateTypes.js";
+import { getEffectiveSeverity, type Finding } from "../../analysis/stateTypes.js";
 import type { JiraClientLike, JiraIssueRef } from "./jiraClient.js";
-import { simulationSeverityLabel } from "../../analysis/simulationVerdict.js";
+import { ticketSeverityLines } from "../ticketSeverity.js";
 
 export interface JiraPushInput {
   caseId: string;
@@ -24,7 +24,8 @@ export interface JiraExportStoreLike {
   save(caseId: string, refs: Record<string, JiraIssueRef>): Promise<void>;
 }
 
-// Map Companion severity to Jira priority names.
+// Map Companion severity to Jira priority names. Info maps to a real priority (#3199): an omitted
+// priority would leave an already-open ticket at its old, higher priority on re-push.
 function jiraPriority(severity: string): string | undefined {
   switch (severity.toLowerCase()) {
     case "critical":
@@ -35,6 +36,8 @@ function jiraPriority(severity: string): string | undefined {
       return "Medium";
     case "low":
       return "Low";
+    case "info":
+      return "Lowest";
     default:
       return undefined;
   }
@@ -47,7 +50,7 @@ function issueSummary(caseId: string, finding: Finding): string {
 function issueDescription(finding: Finding, _caseId: string): string {
   const lines = [
     `Finding ID: ${finding.id}`,
-    `Severity: ${finding.severity}${finding.simulation ? ` ${simulationSeverityLabel(finding)}` : ""}`,
+    ...ticketSeverityLines(finding),
     `Confidence: ${finding.confidence ?? "unknown"}`,
     `MITRE: ${finding.mitreTechniques.join(", ") || "none"}`,
     `IOCs: ${finding.relatedIocs.join(", ") || "none"}`,
@@ -55,6 +58,23 @@ function issueDescription(finding: Finding, _caseId: string): string {
     finding.description,
   ];
   return lines.join("\n");
+}
+
+// The project a saved ref belongs to. Refs saved before #3196 carry no projectKey, so read it from
+// the issue key (Jira keys are PROJECT-N).
+function refProject(ref: JiraIssueRef): string {
+  if (ref.projectKey) return ref.projectKey;
+  const dash = ref.key.lastIndexOf("-");
+  return dash > 0 ? ref.key.slice(0, dash) : "";
+}
+
+// A saved ref may be updated only in the same project on the same Jira site (#3196). Jira cannot
+// move an issue between projects on edit, so a different project (or site) means a new issue.
+// The site check is skipped when either side does not know its site.
+function canUpdateRef(ref: JiraIssueRef, projectKey: string, siteUrl: string | undefined): boolean {
+  if (refProject(ref).toLowerCase() !== projectKey.toLowerCase()) return false;
+  if (!siteUrl || !ref.url) return true;
+  return ref.url.startsWith(`${siteUrl.replace(/\/+$/, "")}/`);
 }
 
 export async function pushFindingToJira(
@@ -74,26 +94,34 @@ export async function pushFindingToJira(
     issueType: input.issueType,
     summary: issueSummary(input.caseId, input.finding),
     description: issueDescription(input.finding, input.caseId),
-    priority: jiraPriority(input.finding.severity),
+    priority: jiraPriority(getEffectiveSeverity(input.finding)),
     labels: ["dfir-companion", input.caseId],
   };
 
   // Re-push UPDATES the issue we created for this finding (by remembered key) instead of
   // duplicating it — the same contract as the ClickUp playbook push.
   const target = previous ? previous.key || previous.id : "";
-  if (previous && target) {
+  if (previous && target && canUpdateRef(previous, input.projectKey, client.siteUrl)) {
     const ref = await client.updateIssue(target, body);
     // The edit endpoint answers 204, so keep whatever the create response told us.
     const issue: JiraIssueRef = {
       id: ref.id || previous.id,
       key: ref.key || previous.key,
       url: ref.url ?? previous.url,
+      projectKey: refProject(previous),
     };
     await store.save(input.caseId, { ...existing.issueRefs, [input.finding.id]: issue });
     return { created: false, updated: true, issue, warnings };
   }
 
-  const issue = await client.createIssue(body);
+  const created = await client.createIssue(body);
+  const issue: JiraIssueRef = { ...created, projectKey: input.projectKey };
+  if (previous && target) {
+    warnings.push(
+      `finding was already filed as ${target} in ${refProject(previous) || "another project"}; ` +
+        `filed ${issue.key} in ${input.projectKey}; ${target} was not changed`,
+    );
+  }
   await store.save(input.caseId, { ...existing.issueRefs, [input.finding.id]: issue });
   return { created: true, updated: false, issue, warnings };
 }

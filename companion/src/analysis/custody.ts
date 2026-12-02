@@ -6,6 +6,8 @@ import { StateLock } from "./stateLock.js";
 import { authenticatedActorFields } from "../auth/identityContext.js";
 import { openServerPath, type ServerPathPolicy } from "../storage/serverPathGuard.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { findUnrecordedEvidence } from "./custodyUnrecorded.js";
+import { breaksFromLines, hashLine, headFromLines, headRegression, isChainHead } from "./custodyChainWalk.js";
 
 // Evidence here is disk images, memory dumps and Plaso super-timelines — routinely 400 MB+, and
 // past V8's ~512 MB string ceiling. readFile() would OOM on exactly the artifacts custody matters
@@ -52,8 +54,29 @@ export function custodyPathPolicy(
   };
 }
 
-/** What re-hashing a recorded path found. `refused` carries the guard's reason; no hash is taken. */
-type Rehash = { sha256: string; sha1?: string } | { refused: string } | { missing: true };
+/**
+ * What re-hashing a recorded path found. `refused` carries the guard's reason; `unreadable` the
+ * open/read error code (EACCES, EIO, …) — distinct from missing (#3241). No hash is taken for either.
+ */
+export type Rehash =
+  { sha256: string; sha1?: string } | { refused: string } | { missing: true } | { unreadable: string };
+
+/** An artifact recordExport could not attest to, and so recorded no `exported` entry for (#3180). */
+export interface CustodyExportSkip {
+  artifactPath: string;
+  reason: "missing" | "refused" | "unreadable";
+  /** The guard's reason for `refused`; the error code (or message) for `unreadable`. */
+  detail?: string;
+}
+
+function exportSkip(
+  artifactPath: string,
+  found: { refused: string } | { missing: true } | { unreadable: string },
+): CustodyExportSkip {
+  if ("missing" in found) return { artifactPath, reason: "missing" };
+  if ("refused" in found) return { artifactPath, reason: "refused", detail: found.refused };
+  return { artifactPath, reason: "unreadable", detail: found.unreadable };
+}
 
 const CHANGED_WHILE_CHECKED =
   "refused: the file changed while it was being checked (replaced by a link) — nothing was read";
@@ -77,7 +100,9 @@ async function rehashRecorded(policy: ServerPathPolicy, artifactPath: string): P
     if (code === "ENOENT" || code === "ENOTDIR") return { missing: true };
     // O_NOFOLLOW met a link swapped in after the guard resolved the path.
     if (code === "ELOOP") return { refused: CHANGED_WHILE_CHECKED };
-    throw err;
+    // Any other open/read error (a changed ACL, a locked file, a failing disk): one artifact's answer,
+    // never a throw that takes the whole verification down with it (#3241).
+    return { unreadable: code ?? (err as Error).message };
   }
 }
 
@@ -220,9 +245,13 @@ export interface CustodyMismatch {
   actualSha256: string | null;
   recordedSha1?: string;
   actualSha1?: string;
-  /** `refused`: the recorded path now names something the server-path guard will not read (#1841). */
-  reason: "hash-mismatch" | "missing" | "refused";
-  /** Why a `refused` artifact was not read. */
+  /**
+   * `refused`: the recorded path now names something the server-path guard will not read (#1841).
+   * `unreadable`: opening or reading it failed — permissions, a lock, an I/O error (#3241).
+   * `unrecorded`: a stored evidence file no custody entry describes (#3182); `recordedSha256` is "".
+   */
+  reason: "hash-mismatch" | "missing" | "refused" | "unreadable" | "unrecorded";
+  /** Why a `refused` or `unreadable` artifact was not read (the guard's reason, or the error code). */
   detail?: string;
 }
 
@@ -250,35 +279,11 @@ export interface CustodyChainHead {
 /** File name of the pinned chain head, in the case's metadata dir next to custody.jsonl (#2150). */
 export const CUSTODY_HEAD_FILENAME = "custody-head.json";
 
-function isChainHead(value: unknown): value is CustodyChainHead {
-  if (!value || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return (
-    Number.isInteger(v.records) &&
-    (v.records as number) >= 0 &&
-    (v.headSeq === null || typeof v.headSeq === "number") &&
-    typeof v.headHash === "string"
-  );
-}
-
-/**
- * Compare the log against the head pinned at the last append (#2150). Only a REGRESSION is a break:
- * a log AHEAD of its pin is what a crash between the append and the pin write leaves, and is benign.
- * A missing pin is a case recorded before pinning existed — it gets one on its next append. A pin
- * that is present but unreadable is reported (line 0), never treated as clean.
- */
-function headRegression(pin: unknown, lines: readonly string[]): CustodyChainBreak | null {
-  if (pin === undefined) return null;
-  if (!isChainHead(pin)) return { line: 0, seq: null, reason: "head-regression" };
-  if (pin.records === 0) return null;
-  const atHead = lines[pin.records - 1];
-  if (atHead !== undefined && hashLine(atHead) === pin.headHash) return null;
-  return { line: pin.records, seq: pin.headSeq, reason: "head-regression" };
-}
-
-/** Hash of one stored line, exactly as it sits in the file — the unit the chain links together. */
-function hashLine(line: string): string {
-  return createHash("sha256").update(line, "utf8").digest("hex");
+/** Records, head and breaks read together under the append lock (#3181). */
+export interface CustodySnapshot {
+  records: CustodyRecord[];
+  head: CustodyChainHead;
+  breaks: CustodyChainBreak[];
 }
 
 /** Prefix of the virtual path a `received` entry carries — never a filesystem location (#2111). */
@@ -287,8 +292,18 @@ export const RECEIVED_PATH_PREFIX = "received:";
 export const CREDENTIAL_PATH_PREFIX = "cloud-credential:";
 /** Prefix of the virtual path a `trusted-source-marked` entry carries (#2561). */
 export const TRUSTED_SOURCE_PATH_PREFIX = "trusted-source:";
+/**
+ * Prefix of the virtual path a `transferred` entry carries for bytes SENT out that the case never
+ * stored — a SO-CRATES upload (#3242). Re-hashing skips it: there is no file to read.
+ */
+export const SENT_PATH_PREFIX = "sent:";
+/**
+ * A virtual marker rather than a file. POST /cases/:id/custody requires an absolute path, so a client
+ * cannot use one of these prefixes to hide a real artifact from verification.
+ */
 export const isReceivedPath = (artifactPath: string): boolean =>
   artifactPath.startsWith(RECEIVED_PATH_PREFIX) ||
+  artifactPath.startsWith(SENT_PATH_PREFIX) ||
   artifactPath.startsWith(CREDENTIAL_PATH_PREFIX) ||
   artifactPath.startsWith(TRUSTED_SOURCE_PATH_PREFIX);
 
@@ -382,16 +397,26 @@ export class CustodyStore {
    * shape is also pinned beside the log on every append (#2150), which verifyChain checks at rest.
    */
   async chainHead(caseId: string): Promise<CustodyChainHead> {
-    const lines = await this.storedLines(caseId);
-    if (lines.length === 0) return { records: 0, headSeq: null, headHash: "" };
-    let headSeq: number | null = null;
-    try {
-      const tail = JSON.parse(lines[lines.length - 1]) as StoredCustodyRecord;
-      if (typeof tail.seq === "number") headSeq = tail.seq;
-    } catch {
-      // a malformed tail still has a hash, which is what the chain actually links
-    }
-    return { records: lines.length, headSeq, headHash: hashLine(lines[lines.length - 1]) };
+    return headFromLines(await this.storedLines(caseId));
+  }
+
+  /**
+   * Records, chain head and chain breaks from ONE read of the log, taken while no append is running
+   * (#3181). The signed manifest pins the head beside the records it lists; three separate reads let
+   * an append land between them and sign a head that does not match the records. The pin is read
+   * before the log, as in verifyChain. Never call this from inside appendChained — the lock is not
+   * re-entrant.
+   */
+  async snapshot(caseId: string): Promise<CustodySnapshot> {
+    return this.appendLock.runExclusive(caseId, async () => {
+      const pin = await this.pinnedHead(caseId);
+      const lines = await this.storedLines(caseId);
+      return {
+        records: this.recordsFromLines(caseId, lines),
+        head: headFromLines(lines),
+        breaks: breaksFromLines(pin, lines),
+      };
+    });
   }
 
   async record(caseId: string, input: CustodyRecordInput): Promise<CustodyRecord> {
@@ -489,27 +514,36 @@ export class CustodyStore {
    * because a per-artifact chain that omits "this left the building" is not a custody chain.
    *
    * Each artifact is re-hashed rather than reusing the hash on file: the export must state the bytes
-   * it actually carried out. An artifact that has since been deleted is skipped, since nothing about
-   * it left. Call this AFTER the export succeeds, so a failed export never logs one that happened.
+   * it actually carried out. An artifact that is missing, refused by the server-path guard, or
+   * unreadable gets no entry — nothing about it is attested — and is handed to `onSkipped` once per
+   * path, so the caller can log it (#3180). A skip never fails the export. Call this AFTER the export
+   * succeeds, so a failed export never logs one that happened.
    */
   async recordExport(
     caseId: string,
-    opts: { exportedBy: string; destination: string },
+    opts: { exportedBy: string; destination: string; onSkipped?: (skip: CustodyExportSkip) => void },
   ): Promise<CustodyRecord[]> {
     const existing = await this.load(caseId);
     // A receipt names bytes that were never stored; there is nothing to re-hash or to have left.
     const artifactPaths = [
-      ...new Set(existing.filter((r) => !isVirtualCustodyEvent(r.event)).map((r) => r.artifactPath)),
+      ...new Set(
+        existing
+          .filter((r) => !isVirtualCustodyEvent(r.event) && !isReceivedPath(r.artifactPath)) // nor bytes sent out (#3242)
+          .map((r) => r.artifactPath),
+      ),
     ];
     const exportedAt = new Date().toISOString();
     const inputs: CustodyRecordInput[] = [];
     const rehash = this.rehasher(caseId);
 
     for (const artifactPath of artifactPaths) {
-      // Missing, unreadable, or refused by the server-path guard (#1841): nothing about it is
-      // attested. Refused is visible in verifyIntegrity, the sweep and the release gate.
-      const found = await rehash(artifactPath).catch(() => null);
-      if (!found || !("sha256" in found)) continue;
+      // Missing, refused by the server-path guard (#1841), or unreadable (an open/read error such
+      // as EACCES or EIO — distinct from missing): no entry, but the caller hears about it (#3180).
+      const found = await rehash(artifactPath);
+      if (!("sha256" in found)) {
+        opts.onSkipped?.(exportSkip(artifactPath, found));
+        continue;
+      }
       inputs.push({
         artifactPath,
         sha256: found.sha256,
@@ -575,6 +609,8 @@ export class CustodyStore {
       if ("missing" in found) throw new Error(`cannot record transfer of "${artifactPath}": file not found`);
       if ("refused" in found)
         throw new Error(`cannot record transfer of "${artifactPath}": ${found.refused}`);
+      if ("unreadable" in found)
+        throw new Error(`cannot record transfer of "${artifactPath}": ${found.unreadable}`);
       inputs.push({
         artifactPath,
         sha256: found.sha256,
@@ -595,16 +631,12 @@ export class CustodyStore {
   }
 
   async load(caseId: string): Promise<CustodyRecord[]> {
-    let text: string;
-    try {
-      text = await readFile(this.path(caseId), "utf8");
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    return this.recordsFromLines(caseId, await this.storedLines(caseId));
+  }
+
+  private recordsFromLines(caseId: string, lines: readonly string[]): CustodyRecord[] {
     const records: CustodyRecord[] = [];
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
+    for (const line of lines) {
       try {
         records.push(this.resolve(caseId, JSON.parse(line) as StoredCustodyRecord));
       } catch {
@@ -651,35 +683,7 @@ export class CustodyStore {
     // (benign), never a pin ahead of the log (which would read as a truncation).
     const pin = await this.pinnedHead(caseId);
     const lines = await this.storedLines(caseId);
-    const breaks: CustodyChainBreak[] = [];
-    let lastSeq: number | null = null;
-
-    for (let i = 0; i < lines.length; i++) {
-      let stored: StoredCustodyRecord;
-      try {
-        stored = JSON.parse(lines[i]) as StoredCustodyRecord;
-      } catch {
-        // NOT load()'s tolerance. load() skips a bad line because a reader wants the records it can
-        // still show; this walk exists to answer "was the log altered", and a line that is present
-        // and unreadable is exactly that. Skipping it let a corrupted tail report "chain intact".
-        // Recorded and then skipped, so one bad line does not blind the walk to breaks after it —
-        // lastSeq is left alone so the next record still compares against the last GOOD seq.
-        breaks.push({ line: i + 1, seq: null, reason: "unparseable" });
-        continue;
-      }
-      const seq = typeof stored.seq === "number" ? stored.seq : null;
-
-      if (typeof stored.prevHash === "string") {
-        const expected = i === 0 ? "" : hashLine(lines[i - 1]);
-        if (stored.prevHash !== expected) breaks.push({ line: i + 1, seq, reason: "prev-hash-mismatch" });
-      }
-      if (seq !== null && lastSeq !== null && seq <= lastSeq) {
-        breaks.push({ line: i + 1, seq, reason: "seq-out-of-order" });
-      }
-      if (seq !== null) lastSeq = seq;
-    }
-    const regression = headRegression(pin, lines);
-    return regression ? [...breaks, regression] : breaks;
+    return breaksFromLines(pin, lines);
   }
 
   async verifyIntegrity(caseId: string): Promise<CustodyMismatch[]> {
@@ -688,13 +692,16 @@ export class CustodyStore {
     const mismatches: CustodyMismatch[] = [];
     for (const record of records) {
       // A receipt has no file to re-hash; reading it as "missing" would turn every case red (#2111).
-      if (isVirtualCustodyEvent(record.event)) continue; // nor has a deleted or detached credential (#2347)
+      // Nor has a deleted or detached credential (#2347), nor bytes sent out unstored (#3242).
+      if (isVirtualCustodyEvent(record.event) || isReceivedPath(record.artifactPath)) continue;
       const found = await rehash(record.artifactPath);
       const base = { artifactPath: record.artifactPath, recordedSha256: record.sha256 };
       if ("missing" in found) mismatches.push({ ...base, actualSha256: null, reason: "missing" });
       // No hash for a refused path: it would be the hash of whatever protected file it now names.
       else if ("refused" in found)
         mismatches.push({ ...base, actualSha256: null, reason: "refused", detail: found.refused });
+      else if ("unreadable" in found)
+        mismatches.push({ ...base, actualSha256: null, reason: "unreadable", detail: found.unreadable });
       else if (found.sha256 !== record.sha256)
         mismatches.push({ ...base, actualSha256: found.sha256, reason: "hash-mismatch" });
       // SHA-1 is checked only when the record has one, and only reached when SHA-256 agrees.
@@ -707,6 +714,11 @@ export class CustodyStore {
           reason: "hash-mismatch",
         });
     }
-    return mismatches;
+    // Files stored with no custody entry at all (#3182): kept on disk, never deleted, listed here.
+    const caseDir = this.cases.caseDir(caseId);
+    return [
+      ...mismatches,
+      ...(await findUnrecordedEvidence({ caseDir, records, isVirtualPath: isReceivedPath }, rehash)),
+    ];
   }
 }

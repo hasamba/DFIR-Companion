@@ -63,7 +63,7 @@ export interface PlaybookHuntSuggestion {
 // cover a whole playbook — keep it generous. Override per case with DFIR_PBHUNT_SUGGEST_MAX.
 export const PLAYBOOK_HUNT_SUGGEST_MAX_DEFAULT = 30;
 
-const MAX_VQL_LEN = 4000;
+const MAX_VQL_LEN = 20000; // over it the answer is dropped, never cut (#3207)
 const MAX_TITLE_LEN = 200;
 const MAX_RATIONALE_LEN = 2000;
 
@@ -179,6 +179,7 @@ export function sanitizePlaybookHuntSuggestions(
     const vql = String(s?.vql ?? "").trim();
     const title = String(s?.title ?? "").trim();
     if (!vql || !title) continue; // no query or no name → nothing to deploy
+    if (vql.length > MAX_VQL_LEN) continue; // over the cap → dropped, never cut (#3207)
     const taskId = String(s?.taskId ?? "").trim();
     const taskEndpoints = endpointsByTaskId.get(taskId) ?? [];
     const { mode, targetHost } = resolveHuntMode(String(s?.targetHost ?? ""), taskEndpoints, known);
@@ -188,7 +189,7 @@ export function sanitizePlaybookHuntSuggestions(
       rationale: String(s?.rationale ?? "")
         .trim()
         .slice(0, MAX_RATIONALE_LEN),
-      vql: vql.slice(0, MAX_VQL_LEN),
+      vql,
       severity: s?.severity ?? "Medium",
       mitreTechniques: dedupeStrings(
         (s?.mitreTechniques ?? []).map((t) => String(t).trim()).filter(Boolean),

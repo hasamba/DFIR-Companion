@@ -139,14 +139,33 @@ describe("clock-skew routes (#228)", () => {
     const { app } = await makeApp({ timeline: anchoredTimeline(120) });
     const set = await request(app)
       .put("/cases/c1/clock-skew/override")
-      .send({ host: "WS-01.corp.local", offsetMs: 45_000 });
+      .send({ host: "WS-01.Example.Test", offsetMs: 45_000 });
     expect(set.status).toBe(200);
-    expect(set.body.overrides).toEqual({ "ws-01": 45_000 });
+    expect(set.body.overrides).toEqual({ "ws-01.example.test": 45_000 }); // keyed by full host (#3247)
 
     const cleared = await request(app)
       .put("/cases/c1/clock-skew/override")
-      .send({ host: "ws-01", offsetMs: null });
+      .send({ host: "ws-01.example.test", offsetMs: null }); // the panel posts the key
     expect(cleared.body.overrides).toEqual({});
+  });
+
+  it("tells the panel which bare-name row folds into its machine and the offset alignment applies (#3274)", async () => {
+    const { app } = await makeApp({
+      timeline: [ev("a", "2026-05-20T14:00:00Z", { asset: "WS-01.example.test" })],
+    });
+    // Saved while the case knew only the short name; the case now holds one machine by that name.
+    await request(app).put("/cases/c1/clock-skew/override").send({ host: "ws-01", offsetMs: 45_000 });
+    const res = await request(app).get("/cases/c1/clock-skew");
+    expect(res.status).toBe(200);
+    expect(res.body.overrides).toEqual({ "ws-01": 45_000 });
+    expect(res.body.foldedInto).toEqual({ "ws-01": "ws-01.example.test" });
+    expect(res.body.effective).toEqual({ "ws-01.example.test": 45_000 });
+    expect(res.body.appliedFrom).toEqual({ "ws-01.example.test": "ws-01" });
+    // Every response the panel renders carries the same view.
+    const set = await request(app)
+      .put("/cases/c1/clock-skew/override")
+      .send({ host: "ws-01", offsetMs: 30_000 });
+    expect(set.body.effective).toEqual({ "ws-01.example.test": 30_000 });
   });
 
   it("rejects a malformed override", async () => {

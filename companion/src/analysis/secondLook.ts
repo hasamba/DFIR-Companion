@@ -26,7 +26,8 @@
 import type { ForensicEvent, InvestigationQuestion } from "./stateTypes.js";
 import type { Hypothesis } from "./hypothesis.js";
 import type { IocAnchor } from "./iocAnchors.js";
-import { shortHost } from "./iocAnchors.js";
+import { hostPart, shortHost } from "./iocAnchors.js";
+import { fullHost, sameMachine } from "./correlateHost.js";
 import { patternKey } from "./prevalence.js";
 
 // A single concrete search issued by the second-look sweep. `keywords` are matched case-insensitively
@@ -39,7 +40,7 @@ export interface SecondLookRequest {
   tag: string; // e.g. "[second-look: h2]"
   label: string; // human summary of what this request looked for
   keywords: string[]; // lowercased, deduped, non-empty
-  host?: string; // optional host restriction (matched against shortHost of event.asset)
+  host?: string; // optional host restriction, kept whole (#3245): an FQDN never matches another domain
   from?: string; // ISO lower bound (inclusive); undated events are kept
   to?: string; // ISO upper bound (inclusive)
   reason: string; // surfaced as a collection lead when matchedEventIds is empty
@@ -325,7 +326,7 @@ export function buildSecondLookRequests(input: BuildRequestsInput): SecondLookRe
       tag: `[second-look: q${i + 1}]`,
       label: `question: ${q.question}`.slice(0, 160),
       keywords,
-      host: c.host ? shortHost(c.host) : undefined,
+      host: restriction(c.host),
       from: win.from,
       to: win.to,
       reason: c.expectedOutcome?.trim() || q.question,
@@ -357,7 +358,7 @@ export function buildSecondLookRequests(input: BuildRequestsInput): SecondLookRe
       tag: `[second-look: model${i + 1}]`,
       label: `model request: ${(m.reason || keywords.join(", ")).slice(0, 140)}`,
       keywords,
-      host: m.host ? shortHost(m.host) : undefined,
+      host: restriction(m.host),
       from: m.timeWindow?.from ?? win.from,
       to: m.timeWindow?.to ?? win.to,
       reason: m.reason?.trim() || `evidence the model requested (${keywords.join(", ")})`,
@@ -400,10 +401,16 @@ function inWindow(e: ForensicEvent, from: string | undefined, to: string | undef
   return true;
 }
 
-function hostMatches(e: ForensicEvent, host: string | undefined): boolean {
+// A host restriction as written, normalised but NOT shortened (#3245): a restriction to
+// ws01.east.example.test must not pull ws01.west.example.test rows. A bare one still matches both.
+function restriction(host: string | undefined): string | undefined {
+  return host ? fullHost(hostPart(host)) || undefined : undefined;
+}
+
+function hostMatches(e: ForensicEvent, host: string | undefined, distinct?: ReadonlySet<string>): boolean {
   if (!host) return true;
   if (!e.asset) return false;
-  return shortHost(e.asset).toLowerCase() === host.toLowerCase();
+  return shortHost(e.asset) === shortHost(host) && sameMachine(hostPart(e.asset), hostPart(host), distinct);
 }
 
 function eventMs(e: ForensicEvent): number {
@@ -443,11 +450,12 @@ function resolveOne(
   forensicEventIds: ReadonlySet<string>,
   hay: Map<string, string>,
   perTerm: number,
+  distinct?: ReadonlySet<string>,
 ): SecondLookResolution {
   const matched: ForensicEvent[] = [];
   for (const e of candidates) {
     if (!inWindow(e, request.from, request.to)) continue;
-    if (!hostMatches(e, request.host)) continue;
+    if (!hostMatches(e, request.host, distinct)) continue;
     let h = hay.get(e.id);
     if (h === undefined) {
       h = eventHaystack(e);
@@ -480,11 +488,13 @@ export function resolveSecondLookRequests(
   candidates: readonly ForensicEvent[],
   forensicEventIds: ReadonlySet<string>,
   caps: SecondLookCaps = {},
+  // Bare names dismissed as different machines from an FQDN of their name (#3250).
+  distinctBareHosts?: ReadonlySet<string>,
 ): SecondLookResolution[] {
   const perTerm = caps.perTerm ?? SECOND_LOOK_PER_TERM_DEFAULT;
   // Precompute haystacks once — a sweep can scan tens of thousands of raw rows per request.
   const hay = new Map<string, string>();
-  return requests.map((request) => resolveOne(request, candidates, forensicEventIds, hay, perTerm));
+  return requests.map((r) => resolveOne(r, candidates, forensicEventIds, hay, perTerm, distinctBareHosts));
 }
 
 // The normalized SHAPE of a row, for the per-shape cap. Reuses prevalence.patternKey — the case-wide

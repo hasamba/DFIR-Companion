@@ -23,8 +23,11 @@ import { assertsAbsence } from "./answerContradiction.js";
 import type { MainSourceResult, SourceFamily } from "./caseMainSource.js";
 import { isCloudOnlyCase } from "./cloudOnlyCase.js";
 import { questionFamily, searchRemedy, type SearchRemedy } from "./coverageRemedy.js";
+import { canonicalHostName } from "./hostAlias.js";
+import { launchKnown } from "./huntSettleTime.js";
 import {
   CLASS_COLLECTION,
+  CLASS_SETTLING_ARTIFACTS,
   emptySettledClasses,
   type ClearedLog,
   type CollectionInventory,
@@ -45,6 +48,8 @@ export interface NegativeAnswerCoverageOptions {
   scopedEvents?: readonly ForensicEvent[];
   /** The case's main evidence source (#2559): an EDR/SIEM case is told to search that tool instead. */
   mainSource?: Pick<MainSourceResult, "effective">;
+  /** The case scope window's end (#3204): an empty hunt launched before it settles nothing. */
+  windowEnd?: string;
 }
 
 const STEP_ID_PREFIX = "ns-coverage-";
@@ -128,6 +133,41 @@ interface CoverageGap {
   partlyRead?: string;
   /** Search the case's main-source tool instead of collecting with Velociraptor (#2559). */
   search?: SearchRemedy;
+  /** An empty hunt would settle the first missing class, but it ran before the window end (#3204). */
+  early?: EarlyHunt;
+}
+
+interface EarlyHunt {
+  artifact: string;
+  windowEnd: string;
+  /** Every uncovered host's launch time is recorded, so "ran before" is a fact, not a maybe. */
+  known: boolean;
+}
+
+const EARLY_LOG_SOURCE = "a fresh collection launched after the end of the case window";
+
+/**
+ * The empty, fleet-wide hunt that would settle `c` on every host lacking it if the case had no window
+ * end (#3204), or undefined when any such host has none — then the plain "not collected" text holds.
+ */
+function earlyHunt(
+  inv: CollectionInventory,
+  hosts: string[],
+  c: EvidenceClass,
+  windowEnd: string | undefined,
+): EarlyHunt | undefined {
+  if (!hosts.length || !windowEnd) return undefined;
+  const lines = hosts.map((host) => {
+    const h = canonicalHostName(host);
+    const hit = inv.hunts
+      .filter((l) => l.state === "empty" && l.fleetWide && !l.bounded && l.reached.includes(h))
+      .filter((l) => CLASS_SETTLING_ARTIFACTS[c].includes(l.artifact))
+      .sort((a, b) => a.artifact.localeCompare(b.artifact))[0];
+    return hit ? { hit, known: launchKnown(hit.reachedAt, h) } : undefined;
+  });
+  if (!lines.every(Boolean)) return undefined;
+  const found = lines.filter((l): l is NonNullable<typeof l> => !!l);
+  return { artifact: found[0].hit.artifact, windowEnd, known: found.every((l) => l.known) };
 }
 
 const PARTLY_LOG_SOURCE = "every source of the artifact (its source list could not be looked up last time)";
@@ -147,12 +187,13 @@ function coverageGap(
   hosts: string[],
   inv: CollectionInventory,
   family: SourceFamily | null = null,
+  windowEnd?: string,
 ): CoverageGap | null {
   const required = requiredEvidenceClasses(`${q.question} ${q.answer}`);
   if (!required.length) return null;
   // Per host and class: collected raw there, or settled there by a clean zero-row fleet-wide hunt of
   // a single-record-type artifact that finished on that host (#1625). No subject host: nothing holds.
-  const settled = new Map(hosts.map((h) => [h, emptySettledClasses(inv, h)]));
+  const settled = new Map(hosts.map((h) => [h, emptySettledClasses(inv, h, windowEnd)]));
   const holds = (h: string, c: EvidenceClass): boolean =>
     !!inv.byHost.get(h)?.has(c) || !!settled.get(h)?.has(c);
   const missing = required.filter((c) => !hosts.length || !hosts.every((h) => holds(h, c)));
@@ -172,6 +213,21 @@ function coverageGap(
       logSource: PARTLY_LOG_SOURCE,
       archiveOnly: false,
       partlyRead: partly,
+    };
+  const early = earlyHunt(
+    inv,
+    hosts.filter((h) => !holds(h, missing[0])),
+    missing[0],
+    windowEnd,
+  );
+  if (early)
+    return {
+      missing,
+      uncoveredHosts,
+      artifact: early.artifact,
+      logSource: EARLY_LOG_SOURCE,
+      archiveOnly: false,
+      early,
     };
   const { artifact, logSource } = CLASS_COLLECTION[missing[0]];
   // A super-only artifact the shared cap cut (#1982) is NOT all in the archive: collect it again.
@@ -195,6 +251,7 @@ function qualification(gap: CoverageGap): string {
       `collect ${gap.partlyRead} again.${rest.length ? ` Also not collected raw in full: ${rest.join(", ")}.` : ""}`
     );
   }
+  if (gap.early) return earlyQualification(gap, gap.early);
   if (gap.search)
     return (
       `${QUALIFICATION_MARK}${gap.missing.join(", ")} evidence was not collected raw on ` +
@@ -204,6 +261,19 @@ function qualification(gap: CoverageGap): string {
   return (
     `${QUALIFICATION_MARK}${gap.missing.join(", ")} evidence was not collected raw on ` +
     `${hostsText(gap, "any host in this case")}; ${verb} ${gap.artifact} (${gap.logSource}).`
+  );
+}
+
+function earlyQualification(gap: CoverageGap, early: EarlyHunt): string {
+  const when = early.known
+    ? `ran before the end of the case window (${early.windowEnd})`
+    : `has no recorded launch time, so it may have run before the end of the case window (${early.windowEnd})`;
+  const rest = gap.missing.slice(1);
+  return (
+    `${QUALIFICATION_MARK}the empty ${early.artifact} hunt on ${hostsText(gap, "any host in this case")} ` +
+    `${when}; hunt ${early.artifact} again on every client, launched after ${early.windowEnd}, with the time ` +
+    `scope set to All time (a time-bounded empty settles nothing).` +
+    `${rest.length ? ` Also not collected raw in full: ${rest.join(", ")}.` : ""}`
   );
 }
 
@@ -220,6 +290,7 @@ function directive(gap: CoverageGap): CollectDirective {
 function coverageStep(q: InvestigationQuestion, gap: CoverageGap): NextStep {
   const where = hostsText(gap, "the affected hosts");
   if (gap.partlyRead) return partlyReadStep(q, gap, where);
+  if (gap.early) return earlyHuntStep(q, gap, where);
   if (gap.search) return searchStep(q, gap, gap.search, where);
   const action = gap.archiveOnly
     ? `Search the archive for ${gap.artifact} on ${where} and promote the relevant rows to settle: ${q.question}`
@@ -263,6 +334,29 @@ function partlyReadStep(q: InvestigationQuestion, gap: CoverageGap, where: strin
     rationale:
       `The answer says the activity was not observed, but the ${gap.missing[0]} evidence on ${where} comes ` +
       `only from ${gap.artifact}, whose named sources were never read; its silence is not evidence of absence.`,
+    pointer: gap.artifact,
+    collect: directive(gap),
+    relatedFindingIds: [...(q.relatedFindingIds ?? [])],
+  };
+}
+
+function earlyHuntStep(q: InvestigationQuestion, gap: CoverageGap, where: string): NextStep {
+  const known = gap.early?.known !== false;
+  const ran = known ? "ran before" : "may have run before";
+  const launched = known ? "launched before" : "with no recorded launch time, possibly launched before";
+  return {
+    id: `${STEP_ID_PREFIX}${slug(q.id)}-${slug(gap.uncoveredHosts[0] ?? "")}`,
+    priority: "high",
+    action:
+      `Hunt ${gap.artifact} again on every client, with the time scope set to All time — the empty hunt on ` +
+      `${where} ${ran} the end of the case window — to settle: ${q.question}`,
+    // #3269: only an empty from a hunt to every client with no time window settles; the run form
+    // fills the window from the case scope (#1969) and a bounded empty settles nothing (#1604).
+    rationale:
+      `The answer says the activity was not observed, but the only ${gap.missing[0]} evidence on ${where} is an ` +
+      `empty ${gap.artifact} hunt ${launched} the case window ended; it may not have seen what came after. ` +
+      `The hunt run form fills its time scope from the case window: set it to All time, because a ` +
+      `time-bounded empty, or an empty collection on one host, settles nothing.`,
     pointer: gap.artifact,
     collect: directive(gap),
     relatedFindingIds: [...(q.relatedFindingIds ?? [])],
@@ -320,6 +414,7 @@ function applyUncoveredNegatives(
   hostOf: (raw: string) => string,
   scopedEvents: readonly ForensicEvent[],
   mainSource?: Pick<MainSourceResult, "effective">,
+  windowEnd?: string,
 ): Pick<InvestigationState, "keyQuestions" | "nextSteps"> {
   // A tenant-log case has no host to collect from (#2555): every remedy here is a host artifact
   // (Sysmon EVTX, Autoruns), and the cloud absence caveats already reach the model elsewhere.
@@ -330,7 +425,7 @@ function applyUncoveredNegatives(
   const keyQuestions = state.keyQuestions.map((q) => {
     if (!isCandidate(q)) return q;
     const family = questionFamily(q, state, mainSource);
-    const gap = coverageGap(q, subjectHosts(q, state, inv, hostOf, scopedEvents), inv, family);
+    const gap = coverageGap(q, subjectHosts(q, state, inv, hostOf, scopedEvents), inv, family, windowEnd);
     if (!gap) return q;
     const step = coverageStep(q, gap);
     if (!isDuplicateStep(step, gap, nextSteps)) nextSteps.push(step);
@@ -449,6 +544,13 @@ export function applyNegativeAnswerCoverage(
 ): InvestigationState {
   const hostOf = opts.hostOf ?? ((raw: string) => raw);
   const scoped = opts.scopedEvents ?? state.forensicTimeline;
-  const { keyQuestions, nextSteps } = applyUncoveredNegatives(state, inv, hostOf, scoped, opts.mainSource);
+  const { keyQuestions, nextSteps } = applyUncoveredNegatives(
+    state,
+    inv,
+    hostOf,
+    scoped,
+    opts.mainSource,
+    opts.windowEnd,
+  );
   return { ...state, keyQuestions, nextSteps: demoteClearedLogSteps(nextSteps, inv, hostOf) };
 }

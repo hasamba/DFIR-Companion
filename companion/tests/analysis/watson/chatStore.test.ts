@@ -23,7 +23,10 @@ describe("WatsonChatStore", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "watson-chat-"));
-    store = new WatsonChatStore({ stateDir: () => dir } as unknown as CaseStore);
+    store = new WatsonChatStore({
+      stateDir: () => dir,
+      withCaseWrite: <T>(_path: string, fn: () => Promise<T>) => fn(),
+    } as unknown as CaseStore);
     path = join(dir, "watson-chat.json");
   });
 
@@ -159,7 +162,10 @@ describe("the persisted mask roster (Watson phase 4, D2d)", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "watson-chat-roster-"));
-    store = new WatsonChatStore({ stateDir: () => dir } as unknown as CaseStore);
+    store = new WatsonChatStore({
+      stateDir: () => dir,
+      withCaseWrite: <T>(_path: string, fn: () => Promise<T>) => fn(),
+    } as unknown as CaseStore);
     path = join(dir, "watson-chat.json");
   });
 

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isSeaRuntime } from "../serverAssets.js";
 import { createAnonymizer } from "./anonymize.js";
 import type { AnonPolicy, KnownEntities, CustomEntity } from "./anonymize.js";
 import sharp from "sharp";
@@ -9,6 +10,7 @@ import {
   OCR_RECOGNIZE_TIMEOUT_MS,
   OCR_STARTUP_TIMEOUT_MS,
   OcrTimeoutError,
+  OcrWorkerCrashError,
   loadTesseractStarter,
   recognizeWithin,
   startOcrWorkerWithin,
@@ -127,17 +129,20 @@ export async function ocrRedactImage(
  * the first candidate that has it — the package root (`companion/`) or the repo root one
  * level up, since a source clone may keep it at either; else downloads cache under the OS
  * temp dir, never the cwd. `bundledDir` is the package root; its parent is the repo root.
+ * It is resolved only after the DFIR_OCR_CACHE check (#3197): in the portable (SEA) build the
+ * bundle is CommonJS, `import.meta.url` is empty, and the package root is the EXE's folder.
  */
 export function tesseractDataOptions(
   env: Record<string, string | undefined> = process.env,
-  bundledDir: string = fileURLToPath(new URL("../..", import.meta.url)),
+  bundledDir?: string,
 ): { langPath: string; gzip: false; cacheMethod: "none" } | { cachePath: string } {
   const explicit = env.DFIR_OCR_CACHE?.trim();
   if (explicit) {
     mkdirSync(explicit, { recursive: true });
     return { cachePath: explicit };
   }
-  for (const dir of [bundledDir, dirname(bundledDir)]) {
+  const root = bundledDir ?? defaultOcrPackageDir();
+  for (const dir of [root, dirname(root)]) {
     if (existsSync(join(dir, "eng.traineddata"))) {
       return { langPath: dir, gzip: false, cacheMethod: "none" };
     }
@@ -145,6 +150,19 @@ export function tesseractDataOptions(
   const fallback = join(tmpdir(), "dfir-companion-ocr");
   mkdirSync(fallback, { recursive: true });
   return { cachePath: fallback };
+}
+
+/**
+ * The package root (`companion/`) in tsx and tsc runs; the EXE's folder in the portable (SEA)
+ * build, where `import.meta.url` is an empty stub in the CommonJS bundle (#3197).
+ */
+function defaultOcrPackageDir(): string {
+  if (isSeaRuntime()) return dirname(process.execPath);
+  try {
+    return fileURLToPath(new URL("../..", import.meta.url));
+  } catch {
+    return dirname(process.execPath);
+  }
 }
 
 /** Options for TesseractOcrRunner. All optional; tests inject a fake starter. */
@@ -169,7 +187,8 @@ export interface TesseractOcrRunnerOptions {
  * of throwing uncaught and killing the process. Worker start-up is time-bounded (#3125): a worker
  * that reports a start-up error or never becomes ready is terminated and the call rejects, so the
  * AI call fails closed with a reason instead of hanging. Recognition is bounded too (#3145): a read
- * that does not finish in time terminates the worker and rejects with an `OcrTimeoutError`.
+ * that does not finish in time terminates the worker and rejects with an `OcrTimeoutError`, and a
+ * worker thread that dies mid-read rejects at once with an `OcrWorkerCrashError` (#3258).
  */
 export class TesseractOcrRunner implements OcrRunner {
   private readonly startupTimeoutMs: number;
@@ -189,9 +208,9 @@ export class TesseractOcrRunner implements OcrRunner {
       () => this.loadStarter(this.dataOptions ?? tesseractDataOptions()),
       this.startupTimeoutMs,
     );
-    let timedOut = false;
+    let alreadyStopped = false;
     try {
-      const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs);
+      const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs, worker.crash);
       return ((data.words ?? []) as TesseractWord[]).map((w) => ({
         text: w.text.trim(),
         bbox: {
@@ -203,10 +222,11 @@ export class TesseractOcrRunner implements OcrRunner {
         confidence: w.confidence,
       }));
     } catch (e: unknown) {
-      timedOut = e instanceof OcrTimeoutError; // recognizeWithin already terminated the worker
+      // recognizeWithin already terminated the worker; awaiting it again could wait on a dead thread
+      alreadyStopped = e instanceof OcrTimeoutError || e instanceof OcrWorkerCrashError;
       throw e;
     } finally {
-      if (!timedOut) await worker.terminate();
+      if (!alreadyStopped) await worker.terminate();
     }
   }
 }

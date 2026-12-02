@@ -103,6 +103,44 @@ describe("BackupManager and the tag table (#1874)", () => {
     expect(await tags.load("c1")).toEqual(fromBundle);
   });
 
+  it("a legacy restore whose tag step fails leaves the database unchanged too (one transaction)", async () => {
+    const { cases, state, tags } = await setup();
+    await tags.add("c1", { targetType: "ioc", targetId: "i1", author: "a", label: "current" });
+    // The forward write of tags.json lands damaged, so the tag import fails inside the worker; the
+    // rollback write (the file's old content, or its removal) goes through.
+    let tagWrites = 0;
+    const mgr = new BackupManager(
+      cases,
+      { retain: 24, preSynthRetain: 10, intervalMs: 0, maxBytes: 0 },
+      {
+        atomicWrite: async (path, content) =>
+          writeFile(path, path.endsWith("tags.json") && tagWrites++ === 0 ? "{not json" : content),
+      },
+    );
+    const filename = "2026-07-01T00-00-00-000Z_scheduled.json";
+    await writeBundle(mgr, filename, {
+      files: {
+        "investigation.json": { ...emptyState("c1"), lastSummary: "legacy" },
+        "tags.json": [tag("b1", "i7", "from-bundle")],
+      },
+    });
+    await expect(mgr.restoreBackup("c1", filename)).rejects.toThrow(/left unchanged/);
+    expect((await state.load("c1")).lastSummary).toBe("s");
+    expect((await tags.load("c1")).map((t) => t.label)).toEqual(["current"]);
+  });
+
+  it("a tags-only bundle (no database, no investigation.json) puts its tags into the tag table", async () => {
+    const { mgr, state, tags } = await setup();
+    await tags.add("c1", { targetType: "ioc", targetId: "i1", author: "a", label: "current" });
+    const filename = "2026-07-01T00-00-00-000Z_scheduled.json";
+    const fromBundle = [tag("b1", "i7", "from-bundle")];
+    await writeBundle(mgr, filename, { files: { "tags.json": fromBundle } });
+    const { restored } = await mgr.restoreBackup("c1", filename);
+    expect(restored).toEqual(["tags.json"]);
+    expect(await tags.load("c1")).toEqual(fromBundle);
+    expect((await state.load("c1")).lastSummary).toBe("s"); // the database itself is left alone
+  });
+
   it("a bundle without tags.json keeps the current tags across a binary restore", async () => {
     const { mgr, state, tags } = await setup();
     const info = await mgr.createBackup("c1", "scheduled", "2026-07-01T00:00:00.000Z");

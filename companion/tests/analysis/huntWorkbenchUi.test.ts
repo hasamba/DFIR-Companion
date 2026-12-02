@@ -6,6 +6,7 @@ import {
   csvFromRows,
   pivotButtonHost,
 } from "../../../public/js/hunt-workbench.js";
+import { exportScope, notebookTextForRun, snapshotRun } from "../../../public/js/hunt-results.js";
 
 describe("hunt workbench UI helpers", () => {
   it("builds escaped, typed pivots for core entities", () => {
@@ -39,6 +40,100 @@ describe("hunt workbench UI helpers", () => {
     expect(dashboard).toContain('<script type="module" src="/js/hunt-workbench.js"></script>');
     expect(dashboard).toContain('id="sec-hunt-workbench"');
     expect(dashboard).toContain('{ id: "sec-hunt-workbench", label: "Hunt Workbench" }');
+  });
+
+  // "Add to notebook" built its note from the live form fields, so an edited query box was recorded
+  // next to the previous run's match count (#3221). The note now comes from the run that is shown.
+  describe("notebook note for the run on screen (#3221)", () => {
+    const runA = snapshotRun(null, {
+      query: "host.name=$host",
+      dataset: "forensic",
+      parameters: { host: "WS-A" },
+    });
+
+    it("records the query and parameters that ran, never an edited box", () => {
+      const editedBox = "severity=Critical";
+      const text = notebookTextForRun(runA, { matched: 7, nextCursor: null });
+      expect(text).toBe('Hunt query (forensic): 7 match(es): host.name=$host Parameters: {"host":"WS-A"}');
+      expect(text).not.toContain(editedBox);
+    });
+
+    it("counts pages: 1 on a fresh run, +1 for each Next page", () => {
+      expect(runA.page).toBe(1);
+      const page2 = snapshotRun(runA, { query: "x", dataset: "super", parameters: {} }, "cursor-1");
+      expect(page2).toEqual({ ...runA, page: 2 });
+      expect(snapshotRun(page2, { query: "y", dataset: "forensic", parameters: {} })).toEqual({
+        query: "y",
+        dataset: "forensic",
+        parameters: {},
+        page: 1,
+      });
+    });
+
+    it("says which page and whether more pages exist for a paged result", () => {
+      const page2 = snapshotRun(runA, runA, "cursor-1");
+      expect(notebookTextForRun(page2, { matched: 100, nextCursor: "cursor-2" })).toContain(
+        "page 2: 100 match(es) on this page, more pages exist",
+      );
+      expect(notebookTextForRun(page2, { matched: 12, nextCursor: null })).toContain(
+        "page 2: 12 match(es) on this page, last page",
+      );
+      expect(notebookTextForRun(runA, { matched: 100, nextCursor: "cursor-1" })).toContain(
+        "page 1: 100 match(es) on this page, more pages exist",
+      );
+    });
+
+    it("gives no page wording for a sorted or grouped result, whose count is the total", () => {
+      const grouped = snapshotRun(null, {
+        query: "severity>=Low | group by host.name",
+        dataset: "forensic",
+        parameters: {},
+      });
+      expect(notebookTextForRun(grouped, { matched: 4200, nextCursor: null })).toBe(
+        "Hunt query (forensic): 4200 match(es): severity>=Low | group by host.name",
+      );
+    });
+
+    it("omits the parameters suffix when the run had none", () => {
+      const run = snapshotRun(null, { query: 'id="e1"', dataset: "forensic", parameters: {} });
+      expect(notebookTextForRun(run, { matched: 1, nextCursor: null })).not.toContain("Parameters:");
+    });
+  });
+
+  // Export CSV wrote only the page on screen, always as <case>-hunt-results.csv, and nothing said a
+  // file was partial (#3220). The file name and the status line now carry the scope.
+  describe("export scope (#3220)", () => {
+    const fresh = snapshotRun(null, { query: "severity=Low", dataset: "forensic", parameters: {} });
+    const page = (n: number) => ({ ...fresh, page: n });
+
+    it("keeps the plain name for a complete single-page result", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: false }, "case-1", 42);
+      expect(scope.fileName).toBe("case-1-hunt-results.csv");
+      expect(scope.label).toBe("Exported all 42 row(s).");
+    });
+
+    it("names page 1 of a multi-page result by page and says more pages exist", () => {
+      const scope = exportScope(fresh, { nextCursor: "c1", truncated: true }, "case-1", 100);
+      expect(scope.fileName).toBe("case-1-hunt-results-page1.csv");
+      expect(scope.label).toContain("Exported page 1 (100 row(s)); more pages exist");
+    });
+
+    it("names a later last page by page", () => {
+      const scope = exportScope(page(3), { nextCursor: null, truncated: false }, "case-1", 7);
+      expect(scope.fileName).toBe("case-1-hunt-results-page3.csv");
+      expect(scope.label).toBe("Exported page 3 (7 row(s)), the last page.");
+    });
+
+    it("names a cut sorted or grouped result by its first N rows", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: true }, "case-1", 100);
+      expect(scope.fileName).toBe("case-1-hunt-results-first100.csv");
+      expect(scope.label).toContain("Exported the first 100 row(s) only");
+    });
+
+    it("makes a safe file name from a case id with spaces or slashes", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: false }, "WS-A / incident 7", 1);
+      expect(scope.fileName).toBe("WS-A_incident_7-hunt-results.csv");
+    });
   });
 
   // The pivot button was appended to the IOC row itself. That row is a four-column grid, so the

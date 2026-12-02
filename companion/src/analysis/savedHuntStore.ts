@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import type { HuntDataset, HuntParameters } from "./huntQueryTypes.js";
 
@@ -35,7 +36,7 @@ const savedHuntSchema = z.object({
   history: z.array(savedHuntExecutionSchema),
 });
 
-const savedHuntsSchema = z.array(savedHuntSchema).catch([]);
+const savedHuntsSchema = lenientRows(savedHuntSchema);
 
 export type SavedHuntExecution = z.infer<typeof savedHuntExecutionSchema>;
 export type SavedHunt = z.infer<typeof savedHuntSchema>;
@@ -112,6 +113,7 @@ export class SavedHuntStore {
   }
 
   private async save(caseId: string, hunts: readonly SavedHunt[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), savedHuntSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(hunts, null, 2));
   }
 

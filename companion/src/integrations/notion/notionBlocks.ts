@@ -19,6 +19,7 @@ import type {
   NextStep,
   Thread,
 } from "../../analysis/stateTypes.js";
+import { getEffectiveSeverity } from "../../analysis/stateTypes.js";
 import type { ReportMeta } from "../../reports/reportMeta.js";
 import { reportQuestionText } from "../../reports/mdText.js";
 import { executiveSummaryMarkdown } from "../iris/irisMap.js";
@@ -197,9 +198,10 @@ function summaryBlocks(state: InvestigationState, meta: ReportMeta): NotionBlock
 }
 
 function findingBlocks(f: Finding): NotionBlock[] {
-  const out: NotionBlock[] = [
-    callout(`[${f.severity}] ${f.title}`, SEV_EMOJI[f.severity], SEV_BG[f.severity]),
-  ];
+  // Badge colour follows the effective severity (#3199: a dismissed finding is Info); the text keeps
+  // the original grade as history, and the Status bullet says it was dismissed.
+  const effective = getEffectiveSeverity(f);
+  const out: NotionBlock[] = [callout(`[${f.severity}] ${f.title}`, SEV_EMOJI[effective], SEV_BG[effective])];
   out.push(...paragraphs(f.description));
   if (typeof f.confidence === "number") out.push(bulleted(`Confidence: ${f.confidence}%`));
   if (f.mitreTechniques.length) out.push(bulleted(`MITRE: ${f.mitreTechniques.join(", ")}`));

@@ -60,6 +60,8 @@ export const receivedOf = (bytes: Buffer, name: string): Received => ({
 function fromBody(body: Record<string, unknown>): Received[] {
   const name = receiptName(body.filename, "import.dat");
   // utf8 in, utf8 on disk: the same bytes saveImport writes, so each hash equals the stored one.
+  // That describes the text an API caller sent. The dashboard sends files as bytes to
+  // /import-upload instead (#3223), so a BOM or UTF-16 original is receipted as itself.
   const copies = TEXT_FIELDS.filter((f) => typeof body[f] === "string").map((f) =>
     Buffer.from(body[f] as string, "utf8"),
   );

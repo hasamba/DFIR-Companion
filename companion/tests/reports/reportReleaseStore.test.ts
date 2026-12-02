@@ -136,6 +136,54 @@ describe("ReportReleaseStore", () => {
     expect((await releases.verify("c1")).ok).toBe(true);
   });
 
+  it("gives each brief finding its status, confidence, caution and id, on one escaped line (#3216)", async () => {
+    const v = version();
+    const base = v.state.findings[0];
+    v.state.findings.splice(
+      0,
+      1,
+      {
+        ...base,
+        id: "fA",
+        status: "open",
+        confidence: 65,
+        title: "Possible | *lateral* move",
+        description: "First line.\n# Forged heading\n| a | b |",
+        corroboration: { distinctTools: 1, distinctHosts: 1, intelSources: 0, graphLinked: false },
+      },
+      { ...base, id: "fB", status: "confirmed", confidence: 90 },
+      { ...base, id: "fC", status: "open", confidence: undefined, contentMismatch: true },
+      {
+        ...base,
+        id: "fD",
+        status: "open",
+        confidence: 80,
+        simulation: { role: "verdict", originalSeverity: "Medium", appliedSeverity: "High" },
+      },
+    );
+    const released = await releases.create("c1", {
+      version: v,
+      workflow: workflow(),
+      actor,
+      analysisRuns: [analysisRun()],
+      analysisIntegrity: { ok: true, manifests: 1, problems: [], foreignManifests: 0 },
+      custody: { head: { records: 0, headSeq: null, headHash: "" }, chainBreaks: [], mismatches: [] },
+    });
+    const lines = released.packs.executive.split("\n");
+    const line = (id: string) => lines.find((l) => l.endsWith(`(${id})`)) ?? "";
+
+    expect(line("fA")).toMatch(/^- \*\*High · open · 65% · single source\*\* — /);
+    expect(line("fA")).toContain("First line.");
+    expect(lines.some((l) => /^#{1,6}\s*Forged/.test(l))).toBe(false);
+    expect(lines.some((l) => l.startsWith("| a |"))).toBe(false);
+    expect(line("fB")).toBe(
+      "- **High · confirmed · 90%** — Malware execution: Malware executed on the host. (fB)",
+    );
+    expect(line("fC")).toMatch(/^- \*\*High · open · citation mismatch\*\* — /);
+    expect(line("fC")).not.toContain("undefined");
+    expect(line("fD")).toMatch(/^- \*\*High \[simulation verdict; raised from Medium\] · open · 80%\*\* — /);
+  });
+
   it("blocks release when a material finding has no valid evidence link", async () => {
     const ungrounded = version();
     ungrounded.state.findings[0] = { ...ungrounded.state.findings[0], relatedEventIds: ["missing"] };
@@ -206,6 +254,43 @@ describe("ReportReleaseStore", () => {
         },
       }),
     ).rejects.toThrow("could not be verified");
+    // #3241: an artifact the companion could not read (EACCES, EIO) was not verified either.
+    await expect(
+      releases.create("c1", {
+        ...base,
+        custody: {
+          ...base.custody,
+          chainBreaks: [],
+          mismatches: [
+            {
+              artifactPath: "/evidence/image.E01",
+              recordedSha256: HASH,
+              actualSha256: null,
+              reason: "unreadable" as const,
+              detail: "EACCES",
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow("artifact recorded in custody could not be read");
+    // #3182: an evidence file stored with no custody record is kept and blocks the release.
+    await expect(
+      releases.create("c1", {
+        ...base,
+        custody: {
+          ...base.custody,
+          chainBreaks: [],
+          mismatches: [
+            {
+              artifactPath: "/cases/c1/imports/0003_alerts.csv",
+              recordedSha256: "",
+              actualSha256: HASH,
+              reason: "unrecorded" as const,
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow("evidence file stored with no custody record");
     await expect(
       releases.create("c1", {
         ...base,
