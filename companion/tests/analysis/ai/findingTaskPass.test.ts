@@ -149,6 +149,23 @@ describe("selectFindingTaskCandidates", () => {
     expect(selectFindingTaskCandidates([f], stored, 25).map((x) => x.id)).toEqual(["f1"]);
   });
 
+  it("re-selects a finding that gained cited evidence since its task was written (#3210)", () => {
+    const before = finding({ id: "f1", relatedEventIds: ["e1"] });
+    const after = finding({ id: "f1", relatedEventIds: ["e1", "e2"] });
+    const stored = {
+      f1: {
+        title: "t",
+        steps: ["s"],
+        doneWhen: "d",
+        sourceHash: findingSourceHash(before),
+        writtenAt: NOW,
+        engine: "ai" as const,
+      },
+    };
+    expect(selectFindingTaskCandidates([before], stored, 25)).toHaveLength(0);
+    expect(selectFindingTaskCandidates([after], stored, 25).map((x) => x.id)).toEqual(["f1"]);
+  });
+
   it("caps the candidate list", () => {
     const many = Array.from({ length: 5 }, (_, i) => finding({ id: `f${i}` }));
     expect(selectFindingTaskCandidates(many, {}, 3)).toHaveLength(3);

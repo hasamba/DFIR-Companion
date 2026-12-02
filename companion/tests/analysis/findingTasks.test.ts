@@ -122,6 +122,29 @@ describe("findingSourceHash", () => {
     expect(findingSourceHash(finding({ title: "other" }))).not.toBe(base);
     expect(findingSourceHash(finding({ description: "other" }))).not.toBe(base);
   });
+
+  it("changes when the finding cites more events, in any order (#3210)", () => {
+    const one = findingSourceHash(finding({ relatedEventIds: ["e1"] }));
+    expect(findingSourceHash(finding({ relatedEventIds: ["e1", "e2", "e3"] }))).not.toBe(one);
+    expect(findingSourceHash(finding({ relatedEventIds: ["e2", "e1"] }))).toBe(
+      findingSourceHash(finding({ relatedEventIds: ["e1", "e2"] })),
+    );
+    expect(findingSourceHash(finding({ relatedEventIds: undefined }))).toBe(
+      findingSourceHash(finding({ relatedEventIds: [] })),
+    );
+  });
+
+  it("ignores whitespace-only rewording of the description (#3210)", () => {
+    expect(findingSourceHash(finding({ description: "a  b\n c " }))).toBe(
+      findingSourceHash(finding({ description: "a b c" })),
+    );
+  });
+
+  it("does not reorder the finding's cited event ids", () => {
+    const ids = ["e2", "e1"];
+    findingSourceHash(finding({ relatedEventIds: ids }));
+    expect(ids).toEqual(["e2", "e1"]);
+  });
 });
 
 describe("findingEvidenceHosts", () => {

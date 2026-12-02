@@ -24,8 +24,9 @@ export interface FindingTask {
 }
 
 export interface StoredFindingTask extends FindingTask {
-  // sha1 of severity|title|description at the time the task was written. A re-synthesis that leaves
-  // the finding unchanged spends nothing on it; one that rewords it gets a fresh task.
+  // sha1 of severity|title|description (whitespace-normalised)|sorted cited event ids at the time the
+  // task was written. A re-synthesis that leaves the finding unchanged spends nothing on it; one that
+  // rewords it or adds evidence to it gets a fresh task (#3210).
   sourceHash: string;
   writtenAt: string;
   engine: "ai";
@@ -65,7 +66,9 @@ export const rawFindingTaskSchema = z.object({
 export type RawFindingTask = z.infer<typeof rawFindingTaskSchema>;
 
 export function findingSourceHash(f: Finding): string {
-  return createHash("sha1").update(`${f.severity}|${f.title}|${f.description}`).digest("hex");
+  const description = (f.description ?? "").replace(/\s+/g, " ").trim();
+  const eventIds = [...(f.relatedEventIds ?? [])].sort().join(",");
+  return createHash("sha1").update(`${f.severity}|${f.title}|${description}|${eventIds}`).digest("hex");
 }
 
 // Keep a task only for a finding the prompt offered, with a non-empty title and at least one real
