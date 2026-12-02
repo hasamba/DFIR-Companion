@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Track a collection lead** — each second-look lead has a "Track as collection task" button that adds a Playbook task linked to the synthesis run; pressing twice makes one task, and the lead shows as tracked (closes #3212)
 - **Explicit-credential lateral paths** — a 4648 keeps its target server name, and a 4648 on the source confirms a target network logon that records no workstation and no IP as a medium-confidence path; old cases need a re-import (closes #3091)
 - **False-positive preview** — before a mark is saved, see which key questions reopen, which next steps lose support and which hypotheses change; recent dismissals with reasons in the Handoff Brief (closes #3233)
 - **Evidence trail in event details** — Windows logons and M365/Azure events show the source file hash (with a custody check), record locator, field origins and paged source records (closes #3234)
