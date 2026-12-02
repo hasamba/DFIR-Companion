@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import { backfillScriptCommandFindings } from "../../src/analysis/scriptBlockCommandFindings.js";
 import {
@@ -74,6 +75,7 @@ describe("backfillScriptCommandFindings", () => {
     const mint = next.findings.find((f) => f.id.startsWith(SCRIPT_COMMAND_FINDING_ID_PREFIX));
     expect(mint).toBeTruthy();
     expect(mint!.severity).toBe("Medium");
+    expect(isRuleFindingReason(mint!.confidenceReason)).toBe(true); // #3227
     expect(mint!.mitreTechniques).toEqual(
       expect.arrayContaining(["T1482", "T1069.002", "T1615", "T1057", "T1003.003", "T1021.002"]),
     );

@@ -2265,6 +2265,39 @@ describe("mapWindows — network address direction per event ID (#3096)", () => 
     expect(prov(e)["network.source.address"]).toBeUndefined();
   });
 
+  it("stores a 4648's TargetServerName as the destination host and names it in the description (#3091)", () => {
+    const data = {
+      SubjectUserName: "jdoe",
+      TargetUserName: "svc",
+      TargetDomainName: "CORP",
+      TargetServerName: "HOST-DST",
+      IpAddress: "10.0.0.9",
+    };
+    const e = parseSiemExport(elastic(sec(4648, data))).events[0];
+    expect(e.canonical?.network?.destination).toEqual({ address: "10.0.0.9", hostname: "HOST-DST" });
+    expect(prov(e)["network.destination.hostname"]?.rawFields).toEqual(["EventData.TargetServerName"]);
+    expect(e.description).toContain("TargetServerName=HOST-DST");
+  });
+
+  it("does not store a 4648 to localhost or to its own computer as a destination host (#3091)", () => {
+    for (const target of ["localhost", "HOST-SRC", "-"]) {
+      const data = { SubjectUserName: "HOST-SRC$", TargetUserName: "UMFD-0", TargetServerName: target };
+      const e = parseSiemExport(elastic(sec(4648, data))).events[0];
+      expect(e.canonical?.network?.destination?.hostname).toBeUndefined();
+      expect(prov(e)["network.destination.hostname"]).toBeUndefined();
+    }
+  });
+
+  it("keeps two 4648s to different servers as two events (#3091)", () => {
+    const one = { SubjectUserName: "jdoe", TargetUserName: "svc", TargetServerName: "HOST-A" };
+    const two = { ...one, TargetServerName: "HOST-B" };
+    const r = parseSiemExport(elastic(sec(4648, one), sec(4648, two)));
+    expect(r.events.map((e) => e.canonical?.network?.destination?.hostname).sort()).toEqual([
+      "HOST-A",
+      "HOST-B",
+    ]);
+  });
+
   it("keeps a 4624's IpAddress as the edge-observed source address", () => {
     const data = { TargetUserName: "svc", LogonType: "3", IpAddress: "10.0.0.9" };
     const e = parseSiemExport(elastic(sec(4624, data))).events[0];

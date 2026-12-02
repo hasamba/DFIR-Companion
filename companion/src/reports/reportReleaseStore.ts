@@ -1,3 +1,4 @@
+import { findingOriginLabel } from "./findingOrigin.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -139,7 +140,7 @@ function iocPack(version: ReportVersionRecord): string {
 
 /**
  * One brief line per material finding (#3216): severity (with any simulation label), status,
- * confidence and the grounding caution, then the escaped title and description on one line, and
+ * confidence, the grounding caution and the origin label (#3227), then the escaped title and description on one line, and
  * the finding id. An open, single-source High must not read like a confirmed one. Nothing is cut.
  */
 function executiveFindingLine(finding: Finding): string {
@@ -148,6 +149,7 @@ function executiveFindingLine(finding: Finding): string {
     finding.status,
     typeof finding.confidence === "number" ? `${finding.confidence}%` : "",
     findingCautionLabel(finding),
+    findingOriginLabel(finding), // who wrote it (#3227); "" when the case cannot prove it
   ].filter(Boolean);
   const title = oneLineMd(finding.title) || "_untitled_";
   const description = oneLineMd(finding.description) || "_no description_";

@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import {
   detectTimelineGaps,
@@ -242,6 +243,7 @@ describe("backfillSilenceGapFindings", () => {
     const f = next.findings[0];
     expect(f.severity).toBe("High");
     expect(f.confidence).toBe(50);
+    expect(isRuleFindingReason(f.confidenceReason)).toBe(true); // #3227
     expect(f.mitreTechniques).toEqual(["T1070"]);
     expect(f.title).toContain("complete silence");
     expect(f.id).toBe("f-gap-a9-b0");
