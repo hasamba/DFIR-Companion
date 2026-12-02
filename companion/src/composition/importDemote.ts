@@ -68,9 +68,10 @@ export function createImportDemote({ options, runStateExclusive }: ImportDemoteD
         try {
           await options.superTimelineStore.append(caseId, demoted.map(withoutGradePending));
           options.onSuperTimeline?.(caseId);
-        } catch {
+        } catch (err) {
           // Capture failed — keep the rows in the forensic timeline rather than dropping them on
-          // the floor; the next import/demote will retry.
+          // the floor; the next import/demote will retry. #3183: say so (count only, never content).
+          logCaptureFailed(caseId, demoted.length, err);
           return [];
         }
       }
@@ -98,6 +99,15 @@ function logHeld(caseId: string, held: number): void {
   if (!held) return;
   getServerLogger().warn(
     `[import] ${caseId}: ${held} row(s) below the forensic gate kept — the content tagger has not finished on them yet`,
+    { caseId },
+  );
+}
+
+// #3183: a failed capture keeps the rows in the AI-visible forensic timeline. One WARN per demote, so an
+// outage of the super-timeline store is visible in the log rather than silently growing the timeline.
+function logCaptureFailed(caseId: string, rows: number, err: unknown): void {
+  getServerLogger().warn(
+    `[import] ${caseId}: super-timeline capture of ${rows} row(s) failed — kept in the forensic timeline, will retry on the next demote: ${err instanceof Error ? err.message : String(err)}`,
     { caseId },
   );
 }
