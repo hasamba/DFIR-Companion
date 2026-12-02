@@ -8,14 +8,23 @@ import {
 } from "../../src/analysis/caseTransientPaths.js";
 import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 
-const WORKER_SOURCE_FILE = join(
-  import.meta.dirname,
-  "..",
-  "..",
-  "src",
-  "analysis",
-  "caseSqliteWorker.js",
-).replace(/\.js$/, ".ts");
+const ANALYSIS_SRC = join(import.meta.dirname, "..", "..", "src", "analysis");
+const WORKER_SOURCE_FILE = join(ANALYSIS_SRC, "caseSqliteWorker.ts");
+
+/**
+ * The worker's whole source: caseSqliteWorker.ts plus every `*_WORKER_SOURCE` fragment it splices in
+ * (#3186 moved the ".migrating-" temp into caseSqliteWorkerMigrate.ts), so a temp written by any
+ * fragment is seen here.
+ */
+async function workerSourceText(): Promise<string> {
+  const main = await readFile(WORKER_SOURCE_FILE, "utf8");
+  const fragments = [...main.matchAll(/import \{ \w+_WORKER_SOURCE \} from "\.\/([\w.]+)\.js";/g)].map((m) =>
+    join(ANALYSIS_SRC, `${m[1]}.ts`),
+  );
+  expect(fragments.length, "caseSqliteWorker.ts splices in its worker fragments").toBeGreaterThan(0);
+  const texts = await Promise.all(fragments.map((f) => readFile(f, "utf8")));
+  return [main, ...texts].join("\n");
+}
 
 describe("isTransientCasePath — SQLite worker temporaries", () => {
   // The verbs live inside caseSqliteWorker's String.raw source, which cannot import anything, so
@@ -23,7 +32,7 @@ describe("isTransientCasePath — SQLite worker temporaries", () => {
   // "<db>.<verb>-<uuid>" temp added to the worker without being listed there would put the export
   // straight back to dying mid-write, which is how this reached an analyst the first time.
   it("knows every temp name the worker actually writes", async () => {
-    const source = await readFile(WORKER_SOURCE_FILE, "utf8");
+    const source = await workerSourceText();
     const verbs = [
       ...new Set([...source.matchAll(/\.(\w+)-"\s*\+\s*randomUUID\(\)/g)].map((m) => m[1])),
     ].sort();
