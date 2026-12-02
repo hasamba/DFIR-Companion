@@ -259,33 +259,20 @@
     });
   }
 
-  function isTextFile(f) {
-    const name = String(f.name || "").toLowerCase(), type = String(f.type || "");
-    return type.startsWith("text/") || TEXT_TYPES.includes(type) || TEXT_EXTS.some((x) => name.endsWith(x));
-  }
+  const isTextFile = ({ name = "", type = "" }) =>
+    String(type).startsWith("text/") || TEXT_TYPES.includes(String(type)) || TEXT_EXTS.some((x) => String(name).toLowerCase().endsWith(x));
   async function attach(el) {
     const f = el.files && el.files[0];
     el.value = "";
     if (!f) return;
     const caseId = currentCase(), ok = act(caseId); // before the file is read: the paste goes to this case; its answer paints only in this visit
-    const refuse = !isTextFile(f)
-      ? "Watson reads only text files (text, JSON, XML, CSV, TSV or log). Choose a different file."
+    const refuse = !isTextFile(f) ? "Watson reads only text files (text, JSON, XML, CSV, TSV or log). Choose a different file."
       : f.size > PASTE_LIMIT_BYTES ? "That file is larger than 50 MB. Use a smaller file." : "";
-    if (refuse) {
-      wNotice = { text: refuse };
-      return renderWatson();
-    }
-    // The file's bytes, not its decoded text (#3243): the server stores them as they are, so the
-    // custody hash matches the analyst's copy, and decodes a BOM or UTF-16 file for Watson itself.
-    let fileBase64;
-    try {
-      fileBase64 = await fileToBase64(f);
-    } catch {
-      fileBase64 = "";
-    }
+    // The bytes, not decoded text (#3243): the server hashes them as they are and decodes a BOM or UTF-16 file itself.
+    const fileBase64 = refuse ? "" : await fileToBase64(f).catch(() => "");
     if (!fileBase64) {
-      if (!ok()) return;
-      wNotice = { text: "Watson could not read that file." };
+      if (!refuse && !ok()) return; // a failed read is shown only while this case is still open
+      wNotice = { text: refuse || "Watson could not read that file." };
       return renderWatson();
     }
     return post(caseId, "/paste", { fileBase64, filename: f.name }, "paste", undefined, ok);
