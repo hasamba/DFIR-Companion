@@ -12,18 +12,29 @@ const ANALYSIS_SRC = join(import.meta.dirname, "..", "..", "src", "analysis");
 const WORKER_SOURCE_FILE = join(ANALYSIS_SRC, "caseSqliteWorker.ts");
 
 /**
- * The worker's whole source: caseSqliteWorker.ts plus every `*_WORKER_SOURCE` fragment it splices in
- * (#3186 moved the ".migrating-" temp into caseSqliteWorkerMigrate.ts), so a temp written by any
- * fragment is seen here.
+ * The worker's whole source: caseSqliteWorker.ts plus every `*_WORKER_SOURCE` fragment it splices in,
+ * followed through nested fragments (caseSqliteWorkerFacts.ts splices ltHash.ts), so a temp written by
+ * any fragment is seen here (#3186 moved the ".migrating-" temp into caseSqliteWorkerMigrate.ts).
  */
 async function workerSourceText(): Promise<string> {
-  const main = await readFile(WORKER_SOURCE_FILE, "utf8");
-  const fragments = [...main.matchAll(/import \{ \w+_WORKER_SOURCE \} from "\.\/([\w.]+)\.js";/g)].map((m) =>
-    join(ANALYSIS_SRC, `${m[1]}.ts`),
-  );
-  expect(fragments.length, "caseSqliteWorker.ts splices in its worker fragments").toBeGreaterThan(0);
-  const texts = await Promise.all(fragments.map((f) => readFile(f, "utf8")));
-  return [main, ...texts].join("\n");
+  const fragmentImport = /import \{ \w+_WORKER_SOURCE \} from "\.\/([\w.]+)\.js";/g;
+  const seen = new Set<string>([WORKER_SOURCE_FILE]);
+  const texts: string[] = [];
+  const queue = [WORKER_SOURCE_FILE];
+  while (queue.length > 0) {
+    const text = await readFile(queue.shift() as string, "utf8");
+    texts.push(text);
+    for (const m of text.matchAll(fragmentImport)) {
+      const file = join(ANALYSIS_SRC, `${m[1]}.ts`);
+      if (!seen.has(file)) {
+        seen.add(file);
+        queue.push(file);
+      }
+    }
+  }
+  expect(seen.size, "caseSqliteWorker.ts splices in its worker fragments").toBeGreaterThan(1);
+  expect(seen.has(join(ANALYSIS_SRC, "ltHash.ts")), "nested fragments are followed").toBe(true);
+  return texts.join("\n");
 }
 
 describe("isTransientCasePath — SQLite worker temporaries", () => {
