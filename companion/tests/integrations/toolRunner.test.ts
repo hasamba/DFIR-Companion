@@ -48,6 +48,28 @@ describe("tokenizeArgs", () => {
     expect(tokenizeArgs("")).toEqual([]);
     expect(tokenizeArgs("   ")).toEqual([]);
   });
+  // #3177 — a backslash-escaped quote inside a quoted value used to split silently into mangled argv.
+  it("rejects an escaped double quote inside a double-quoted value with a clear error", () => {
+    expect(() => tokenizeArgs('--payload "{\\"msg\\":\\"hi\\"}"')).toThrow(
+      /escaped quotes inside a quoted value are not supported.*other quote kind/i,
+    );
+    expect(() => tokenizeArgs('"a \\" b"')).toThrow(/escaped quotes/i);
+    expect(() => tokenizeArgs('--q "Name = \\"x\\""')).toThrow(/escaped quotes/i);
+    // the escaped value itself holds a space, so the token right after the split has no quote
+    expect(() => tokenizeArgs('--q "WHERE Name = \\"John Smith\\""')).toThrow(/escaped quotes/i);
+    expect(() => tokenizeArgs('"say \\"hello world\\""')).toThrow(/escaped quotes/i);
+  });
+  it("rejects an escaped single quote inside a single-quoted value", () => {
+    expect(() => tokenizeArgs("'it\\'s'")).toThrow(/escaped quotes/i);
+  });
+  it("keeps a Windows folder path that ends in a backslash inside quotes (#3177)", () => {
+    expect(tokenizeArgs('-o "C:\\out dir\\"')).toEqual(["-o", "C:\\out dir\\"]);
+    expect(tokenizeArgs('-o "C:\\out dir\\" -f <target>')).toEqual(["-o", "C:\\out dir\\", "-f", "<target>"]);
+    expect(tokenizeArgs('"C:\\a b\\" "x y"')).toEqual(["C:\\a b\\", "x y"]);
+  });
+  it("keeps backslash-quotes literally inside a single-quoted value (one token)", () => {
+    expect(tokenizeArgs(`--payload '{"msg":"say \\"hi\\"}'`)).toEqual(["--payload", '{"msg":"say \\"hi\\"}']);
+  });
 });
 
 describe("substituteArgs", () => {

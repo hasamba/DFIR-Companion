@@ -641,7 +641,10 @@ it refuses and saves nothing.
 **Custom tools** — beyond the five built-ins, add your own: a name, the binary path, a run command
 (`<target>` = input file, `<output>` = output file, omit for stdout), an optional update command, and
 the file extensions it handles. The output is auto-detected and routed to the right importer. Add as
-many as you like; each appears in the Import/drop banners for its extensions.
+many as you like; each appears in the Import/drop banners for its extensions. In a command, quotes
+group a value with spaces into one argument. An escaped quote inside a quoted value (`"a \"b\""`) is
+not supported and the save is refused with a message — wrap the value in the other quote kind
+instead (`'a "b"'`). A Windows folder path that ends in a backslash (`"C:\out dir\"`) works as is.
 
 Per tool: binary path (blank = off), run-args template (`<target>`/`<output>`/`<rules>` placeholders),
 rules path (Snort/YARA), a separate **Update rules** command + button, an **auto-run on drop** toggle,
