@@ -24,9 +24,10 @@ export interface FindingTask {
 }
 
 export interface StoredFindingTask extends FindingTask {
-  // sha1 of severity|title|description (whitespace-normalised)|sorted cited event ids at the time the
-  // task was written. A re-synthesis that leaves the finding unchanged spends nothing on it; one that
-  // rewords it or adds evidence to it gets a fresh task (#3210).
+  // sha1 of severity|title|description (whitespace-normalised)|sorted cited event ids|sorted IOC
+  // ids|sorted ATT&CK techniques at the time the task was written. A re-synthesis that leaves the
+  // finding unchanged spends nothing on it; one that rewords it or adds evidence, an IOC or a
+  // technique to it gets a fresh task (#3210, #3265).
   sourceHash: string;
   writtenAt: string;
   engine: "ai";
@@ -65,10 +66,23 @@ export const rawFindingTaskSchema = z.object({
 });
 export type RawFindingTask = z.infer<typeof rawFindingTaskSchema>;
 
+// Order-free: the same ids in a different order are the same input. Never sorts the caller's array.
+const sortedJoin = (xs?: readonly string[]): string => [...(xs ?? [])].sort().join(",");
+
 export function findingSourceHash(f: Finding): string {
   const description = (f.description ?? "").replace(/\s+/g, " ").trim();
-  const eventIds = [...(f.relatedEventIds ?? [])].sort().join(",");
-  return createHash("sha1").update(`${f.severity}|${f.title}|${description}|${eventIds}`).digest("hex");
+  return createHash("sha1")
+    .update(
+      [
+        f.severity,
+        f.title,
+        description,
+        sortedJoin(f.relatedEventIds),
+        sortedJoin(f.relatedIocs),
+        sortedJoin(f.mitreTechniques),
+      ].join("|"),
+    )
+    .digest("hex");
 }
 
 // Keep a task only for a finding the prompt offered, with a non-empty title and at least one real

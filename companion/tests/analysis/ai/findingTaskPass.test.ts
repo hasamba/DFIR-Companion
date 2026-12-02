@@ -166,6 +166,25 @@ describe("selectFindingTaskCandidates", () => {
     expect(selectFindingTaskCandidates([after], stored, 25).map((x) => x.id)).toEqual(["f1"]);
   });
 
+  it("re-selects a finding that gained an IOC or a technique since its task was written (#3265)", () => {
+    const before = finding({ id: "f1", relatedIocs: [], mitreTechniques: ["T1059.001"] });
+    const stored = {
+      f1: {
+        title: "t",
+        steps: ["s"],
+        doneWhen: "d",
+        sourceHash: findingSourceHash(before),
+        writtenAt: NOW,
+        engine: "ai" as const,
+      },
+    };
+    const withIoc = { ...before, relatedIocs: ["ioc-1"] };
+    const withTechnique = { ...before, mitreTechniques: ["T1059.001", "T1021.002"] };
+    expect(selectFindingTaskCandidates([before], stored, 25)).toHaveLength(0);
+    expect(selectFindingTaskCandidates([withIoc], stored, 25).map((x) => x.id)).toEqual(["f1"]);
+    expect(selectFindingTaskCandidates([withTechnique], stored, 25).map((x) => x.id)).toEqual(["f1"]);
+  });
+
   it("caps the candidate list", () => {
     const many = Array.from({ length: 5 }, (_, i) => finding({ id: `f${i}` }));
     expect(selectFindingTaskCandidates(many, {}, 3)).toHaveLength(3);

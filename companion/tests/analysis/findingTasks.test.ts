@@ -140,6 +140,34 @@ describe("findingSourceHash", () => {
     );
   });
 
+  it("changes when the finding gains an IOC, in any order (#3265)", () => {
+    const one = findingSourceHash(finding({ relatedIocs: ["ioc-1"] }));
+    expect(findingSourceHash(finding({ relatedIocs: ["ioc-1", "ioc-2"] }))).not.toBe(one);
+    expect(findingSourceHash(finding({ relatedIocs: ["ioc-2", "ioc-1"] }))).toBe(
+      findingSourceHash(finding({ relatedIocs: ["ioc-1", "ioc-2"] })),
+    );
+    expect(findingSourceHash(finding({ relatedIocs: undefined }))).toBe(
+      findingSourceHash(finding({ relatedIocs: [] })),
+    );
+  });
+
+  it("changes when the finding gains an ATT&CK technique, in any order (#3265)", () => {
+    const one = findingSourceHash(finding({ mitreTechniques: ["T1059.001"] }));
+    expect(findingSourceHash(finding({ mitreTechniques: ["T1059.001", "T1021.002"] }))).not.toBe(one);
+    expect(findingSourceHash(finding({ mitreTechniques: ["T1021.002", "T1059.001"] }))).toBe(
+      findingSourceHash(finding({ mitreTechniques: ["T1059.001", "T1021.002"] })),
+    );
+    expect(findingSourceHash(finding({ mitreTechniques: undefined }))).toBe(
+      findingSourceHash(finding({ mitreTechniques: [] })),
+    );
+  });
+
+  it("an IOC id and a technique with the same text hash differently (#3265)", () => {
+    expect(findingSourceHash(finding({ relatedIocs: ["x"], mitreTechniques: [] }))).not.toBe(
+      findingSourceHash(finding({ relatedIocs: [], mitreTechniques: ["x"] })),
+    );
+  });
+
   it("does not reorder the finding's cited event ids", () => {
     const ids = ["e2", "e1"];
     findingSourceHash(finding({ relatedEventIds: ids }));
