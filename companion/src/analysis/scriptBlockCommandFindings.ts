@@ -26,6 +26,7 @@
 // Pure: returns a new state, never mutates. Idempotent: the id is derived from the lex-first event
 // id in each group, and a second run reads its own finding as coverage.
 
+import { SCRIPT_COMMAND_FINDING_REASON } from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX, SCRIPT_COMMAND_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptCommandFacts, type ScriptCommandMatch } from "./scriptBlockCommands.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
@@ -176,8 +177,7 @@ export function backfillScriptCommandFindings(
       id,
       severity: "Medium",
       confidence: CONFIDENCE,
-      confidenceReason:
-        "Deterministic: the commands are read from the logged script text itself, but a logged script block does not establish that they ran.",
+      confidenceReason: SCRIPT_COMMAND_FINDING_REASON,
       title: `Discovery and credential-access commands present in logged PowerShell script content${host}`,
       description: describe(g, repEvent),
       relatedIocs: [],

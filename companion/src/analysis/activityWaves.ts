@@ -1,3 +1,4 @@
+import { WAVES_FINDING_REASON } from "./ruleFindingReasons.js";
 import { WAVES_FINDING_ID } from "./responseSchema.js";
 import type { ForensicEvent, Finding, InvestigationState } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
@@ -357,6 +358,7 @@ export function backfillActivityWaveFinding(
     id,
     severity: "High",
     confidence: 55,
+    confidenceReason: WAVES_FINDING_REASON,
     title: `Activity occurred in ${pattern.waves.length} separate waves spanning ${pattern.totalSpanLabel}`,
     description:
       `The timeline is not one continuous session. Activity clusters into ${pattern.waves.length} waves — ` +

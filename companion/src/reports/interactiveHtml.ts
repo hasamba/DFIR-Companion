@@ -17,6 +17,7 @@ import { caseDomains, defangIndicators } from "./defang.js";
 import { buildMatrixEmbed, MATRIX_SECTION_HTML, MATRIX_STYLES } from "./interactiveHtmlMatrix.js";
 import { MATRIX_SCRIPT } from "./interactiveHtmlMatrixScript.js";
 import { watsonReviewText } from "./watsonFindingMd.js";
+import { AI_ASSISTANCE_SENTENCE, aiAnalysisRan, findingOriginLabel } from "./findingOrigin.js";
 
 // A self-contained, interactive HTML report (#233). Unlike the canonical print-oriented HTML
 // report (html.ts), this is a single-page app: all case data is embedded as a JSON blob inside a
@@ -78,6 +79,8 @@ export interface FindingCard {
   sessionCommands?: string[];
   /** #2682: Watson demoted or dismissed this synthesis finding (or a new run reopened it). */
   watsonNote?: string;
+  /** #3227: who wrote the finding ("AI synthesis", "Rule-based", …); absent when the case cannot prove it. */
+  origin?: string;
 }
 
 export interface InteractiveCaseData {
@@ -144,6 +147,7 @@ function toTimelineRow(e: ForensicEvent, domains: string[]): TimelineRow {
 function toFindingCard(f: Finding, domains: string[], keptIds: ReadonlySet<string>): FindingCard {
   const notes = sessionCommandLines(f, domains, keptIds);
   const watsonNote = watsonReviewText(f); // #2682: rendered as a text node, never markup
+  const origin = findingOriginLabel(f);
   return {
     id: f.id,
     severity: f.severity,
@@ -158,6 +162,7 @@ function toFindingCard(f: Finding, domains: string[], keptIds: ReadonlySet<strin
     firstSeen: f.firstSeen,
     status: f.status,
     ...(notes.length ? { sessionCommands: notes } : {}),
+    ...(origin ? { origin } : {}),
     ...(watsonNote ? { watsonNote: defangIndicators(watsonNote, domains) } : {}),
   };
 }
@@ -412,6 +417,7 @@ const SCRIPT = `
         el("p", null, [el("b", { text: "ID: " }), el("span", { text: f.id })]),
         el("p", null, [el("b", { text: "First seen: " }), el("span", { text: f.firstSeen || "—" })]),
         el("p", null, [el("b", { text: "Status: " }), el("span", { text: f.status })]),
+        f.origin ? el("p", null, [el("b", { text: "Origin: " }), el("span", { text: f.origin })]) : null,
         f.watsonNote ? el("p", null, [el("b", { text: "Watson: " }), el("span", { text: f.watsonNote })]) : null,
         el("p", { text: f.description }),
         f.sessionCommands && f.sessionCommands.length ? el("p", null, [el("b", { text: "Other commands in this session: " }), el("span", { text: f.sessionCommands.join(" | ") })]) : null,
@@ -464,6 +470,8 @@ export function renderInteractiveHtmlReport(
     detectionRulesHtml(state.forensicTimeline),
     `<div id="size-banner" class="banner" hidden></div>`,
     `<h2>Findings</h2>`,
+    // #3227: only when AI analysis ran on the case (a constant, escaped anyway).
+    aiAnalysisRan(state.findings) ? `<p class="meta">${escapeHtml(AI_ASSISTANCE_SENTENCE)}</p>` : "",
     `<div class="controls">`,
     `<label>Min confidence: <input id="conf-slider" type="range" min="0" max="100" value="0"></label>`,
     `<span id="conf-value">0+</span>`,
