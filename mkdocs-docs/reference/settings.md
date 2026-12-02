@@ -1165,7 +1165,9 @@ comparing releases.
   only when the case has one machine by that name, and when you have not dismissed the two as
   different hosts in Duplicate Hosts. An offset saved under the short name applies to that one
   machine; once the case has two full names with that short name, it applies only to the rows that
-  carry the short name. Offsets saved before this version are not converted.
+  carry the short name. Offsets saved before this version are not converted. The panel shows such
+  a short-name entry on its machine's row ("saved under …") instead of as a host of its own, and the
+  row's offset and the "would shift" count are the ones alignment applies.
 
     A **large** offset — beyond about two days — is measured and flagged but never applied on its
     own. A VM restored from an old snapshot can be months out, and a fictional offset that size
