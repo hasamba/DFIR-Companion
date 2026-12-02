@@ -12,10 +12,11 @@ import { WATSON_AUTO_NAME } from "./watsonFindingMd.js";
 //   - A reserved backfill id alone does not prove a rule wrote the text: the model is shown every
 //     finding by id and told to update it by id. Only the rule's own confidence reason, which the
 //     model never sees, proves it (ruleFindingReasons.ts). A reserved id without it gets no label.
-//   - An adopted second-opinion finding (`so:…`) is model B's finding — or B's own backfill, which
-//     carries the rule's reason.
-//   - Every other id is model output: synthesis, screenshot extraction, an adopted second opinion,
-//     a forged id renamed into `f-model-`, and the MCP agent (an AI agent driving the tools).
+//   - An adopted second-opinion finding (`so:…`) is model B's finding or B's own backfill, and the
+//     saved second opinion keeps no confidence reason to tell them apart: no label.
+//   - A backfill that copied an AI-written event's text carries no rule mark (highSeverityFindings).
+//   - Every other id is model output: synthesis, screenshot extraction, a forged id renamed into
+//     `f-model-`, and the MCP agent (an AI agent driving the tools).
 //     No importer creates findings, so nothing today is labelled "Imported".
 
 export type FindingOrigin = "rule" | "ai" | "watson" | "watson-auto";
@@ -37,9 +38,8 @@ const SECOND_OPINION_ID_PREFIX = "so:";
 export function findingOrigin(f: Finding): FindingOrigin | null {
   if (isWatsonItem(f)) return f.approvedBy === WATSON_AUTO_NAME ? "watson-auto" : "watson";
   if (f.id.startsWith(WATSON_ID_PREFIX)) return null;
-  const ruleReason = isRuleFindingReason(f.confidenceReason);
-  if (isDeterministicFindingId(f.id)) return ruleReason ? "rule" : null;
-  if (f.id.startsWith(SECOND_OPINION_ID_PREFIX) && ruleReason) return "rule";
+  if (isDeterministicFindingId(f.id)) return isRuleFindingReason(f.confidenceReason) ? "rule" : null;
+  if (f.id.startsWith(SECOND_OPINION_ID_PREFIX)) return null;
   return "ai";
 }
 

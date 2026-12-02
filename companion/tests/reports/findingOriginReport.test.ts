@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { renderMarkdownReport } from "../../src/reports/markdown.js";
 import { renderInteractiveHtmlReport } from "../../src/reports/interactiveHtml.js";
 import { emptyReportMeta } from "../../src/reports/reportMeta.js";
+import { defaultReportTemplate } from "../../src/reports/reportTemplate.js";
 import { AI_ASSISTANCE_SENTENCE } from "../../src/reports/findingOrigin.js";
 import { WAVES_FINDING_REASON } from "../../src/analysis/ruleFindingReasons.js";
 import { emptyState, type Finding, type InvestigationState } from "../../src/analysis/stateTypes.js";
@@ -89,6 +90,17 @@ describe("Markdown report: AI-assistance disclaimer sentence (#3227)", () => {
 
   it("is absent for a rule-only case", () => {
     const md = renderMarkdownReport(stateOf(RULE, ECHOED), meta);
+    expect(md).toContain("## 1.3 Disclaimer");
+    expect(md).not.toContain(AI_ASSISTANCE_SENTENCE);
+  });
+
+  it("is absent when the template leaves the findings section out", () => {
+    const base = defaultReportTemplate();
+    const template = {
+      ...base,
+      sections: base.sections.map((x) => (x.key === "investigation" ? { ...x, enabled: false } : x)),
+    };
+    const md = renderMarkdownReport(stateOf(AI), meta, undefined, undefined, undefined, undefined, template);
     expect(md).toContain("## 1.3 Disclaimer");
     expect(md).not.toContain(AI_ASSISTANCE_SENTENCE);
   });

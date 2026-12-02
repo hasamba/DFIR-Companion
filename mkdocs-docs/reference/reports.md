@@ -116,13 +116,13 @@ Sections are enabled/disabled per template — see **Report Customisation** abov
 Each finding in the Markdown, HTML and Word reports, the interactive HTML report and the Executive Incident Brief of a release pack carries an origin label:
 
 - **Rule-based** — a deterministic check wrote it (an uncovered High/Critical row, a log silence, activity waves, a Defender record followed by a start of the same file, commands or C2 settings in a logged script).
-- **AI synthesis** — an AI model wrote it: synthesis, screenshot analysis, an accepted second opinion or the MCP agent.
+- **AI synthesis** — an AI model wrote it: synthesis, screenshot analysis or the MCP agent.
 - **Watson (analyst-approved)** — Watson proposed it and an analyst applied it.
 - **Watson (Auto mode)** — Watson applied it by itself in Auto mode. It is never called analyst-approved, and its line reads "Added by Watson in Auto mode, without asking".
 
-A finding the case cannot prove the author of has no label. That happens when an AI run rewrote a rule-based finding, and for rule-based findings saved before this version. The label is worked out when the report is made, so it also applies to older cases.
+A finding the case cannot prove the author of has no label: a rule-based finding an AI run rewrote, a rule-based finding that repeats text an AI read from a screenshot or the MCP agent wrote, a finding adopted from a second opinion, and rule-based findings saved before this version. The label is worked out when the report is made, so it also applies to older cases.
 
-When at least one finding in the report was made by AI (synthesis or Watson), the disclaimer (section 1.3) and the interactive HTML report also say: "Findings marked AI synthesis were produced with AI assistance." A case with rule-based findings only does not get that sentence.
+When the report shows its findings section and at least one finding in it was made by AI (synthesis or Watson), the disclaimer (section 1.3) and the interactive HTML report also say: "Findings marked AI synthesis were produced with AI assistance." A case with rule-based findings only does not get that sentence.
 
 ---
 

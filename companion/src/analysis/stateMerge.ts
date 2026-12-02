@@ -469,7 +469,11 @@ export function assembleMerge(
       if (incoming.confidenceReason !== undefined) existing.confidenceReason = incoming.confidenceReason;
       // A rule's reason describes the rule's text, which this update replaces (#3227): left behind, it
       // would let the report call the model's rewrite rule-based.
-      else if (isRuleFindingReason(existing.confidenceReason)) delete existing.confidenceReason;
+      else if (
+        isRuleFindingReason(existing.confidenceReason) &&
+        (incoming.title !== existing.title || incoming.description !== existing.description)
+      )
+        delete existing.confidenceReason;
       existing.title = incoming.title;
       existing.description = incoming.description;
       existing.status = incoming.status;

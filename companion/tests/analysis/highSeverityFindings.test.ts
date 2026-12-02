@@ -58,7 +58,8 @@ describe("backfillHighSeverityFindings", () => {
     // A deterministic backfill is maximally confident — it's a graded artifact row, not a guess.
     expect(out.findings[0].confidence).toBe(100);
     expect(out.findings[0].confidenceReason).toMatch(/backfill/i);
-    expect(isRuleFindingReason(out.findings[0].confidenceReason)).toBe(true); // #3227
+    // #3227: this row was read from a screenshot (s1.webp), so an AI wrote the text the finding copies.
+    expect(isRuleFindingReason(out.findings[0].confidenceReason)).toBe(false);
     // The event is linked back to the new finding.
     expect(out.forensicTimeline[0].relatedFindingIds).toEqual(["f-auto-e1"]);
   });

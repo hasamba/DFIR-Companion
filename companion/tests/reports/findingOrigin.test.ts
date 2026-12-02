@@ -81,10 +81,32 @@ describe("findingOrigin: Rule-based", () => {
     expect(findingOriginLabel(out.findings[0])).toBe("Rule-based");
   });
 
-  it("an adopted second-opinion copy of a backfill (so:…) keeps Rule-based", () => {
-    expect(findingOrigin(finding({ id: "so:mimikatz", confidenceReason: DEFENDER_FINDING_REASON }))).toBe(
-      "rule",
-    );
+  it("labels nothing when the backfill copied an AI-written event's text", () => {
+    const ev: ForensicEvent = {
+      id: "mcp-1234-e1",
+      timestamp: "2026-01-01T00:00:00Z",
+      description: "Agent says: injected code in lsass.",
+      severity: "High",
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    };
+    const state = { ...emptyState("c1"), forensicTimeline: [ev] };
+    const out = backfillHighSeverityFindings(state, new Set([ev.id]), "2026-01-02T00:00:00Z");
+    expect(out.findings).toHaveLength(1);
+    expect(findingOrigin(out.findings[0])).toBeNull();
+  });
+
+  it("an adopted second-opinion finding (so:…) gets no label: the saved record keeps no reason", () => {
+    expect(
+      findingOrigin(finding({ id: "so:mimikatz", confidenceReason: DEFENDER_FINDING_REASON })),
+    ).toBeNull();
+  });
+
+  it("a reason saved before this version proves nothing (an extraction may have kept it)", () => {
+    const legacy =
+      "Deterministic backfill of an uncovered High event — a graded artifact row is treated as a confirmed finding.";
+    expect(findingOrigin(finding({ id: "f-auto-e5", confidenceReason: legacy }))).toBeNull();
   });
 });
 
@@ -160,8 +182,8 @@ describe("findingOrigin: AI synthesis", () => {
     expect(findingOrigin(finding({ id: "mcp-1234-f1" }))).toBe("ai");
   });
 
-  it("an adopted second-opinion model finding", () => {
-    expect(findingOrigin(finding({ id: "so:lateral-movement", confidenceReason: MODEL_REASON }))).toBe("ai");
+  it("an adopted second-opinion model finding gets no label either", () => {
+    expect(findingOrigin(finding({ id: "so:lateral-movement", confidenceReason: MODEL_REASON }))).toBeNull();
   });
 
   it("prints the origin as a Markdown bullet", () => {
@@ -209,5 +231,43 @@ describe("aiAnalysisRan", () => {
 
   it("carries the approved sentence verbatim", () => {
     expect(AI_ASSISTANCE_SENTENCE).toBe("Findings marked AI synthesis were produced with AI assistance.");
+  });
+});
+
+describe("an incremental update that keeps the rule's text keeps its label", () => {
+  it("a status-only update with the same title and description", () => {
+    const reason = `${AUTO_FINDING_REASON_LEAD} High event.`;
+    const ruled = finding({
+      id: "f-auto-e5",
+      title: "Same",
+      description: "Same text",
+      confidenceReason: reason,
+    });
+    const delta = deltaSchema.parse({
+      findings: [
+        {
+          id: "f-auto-e5",
+          severity: "High",
+          title: "Same",
+          description: "Same text",
+          relatedIocs: [],
+          mitreTechniques: [],
+          status: "confirmed",
+        },
+      ],
+      iocs: [],
+      forensicEvents: [],
+      threadsOpened: [],
+      threadsClosed: [],
+      mitreTechniques: [],
+      timelineNote: "",
+      summary: "",
+    });
+    const next = mergeDelta({ ...emptyState("c1"), findings: [ruled] }, delta, {
+      windowSequence: 1,
+      timestamp: "2026-01-02T00:00:00Z",
+      sourceScreenshots: [],
+    });
+    expect(findingOrigin(next.findings[0])).toBe("rule");
   });
 });

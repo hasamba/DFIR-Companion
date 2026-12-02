@@ -9,28 +9,27 @@
 // the rule itself wrote. stateMerge drops one when a model update replaces the text without a reason.
 //
 // Every backfill builds its reason from these leads, so the list the report checks and the text the
-// backfills write cannot drift apart.
+// backfills write cannot drift apart. Each starts with RULE_REASON_MARK, which no build before #3227
+// wrote: an older case may hold an f-auto row an extraction rewrote while keeping the old reason, so
+// a reason saved before this version proves nothing and its finding stays unlabelled.
+
+/** The lead every rule reason starts with. */
+export const RULE_REASON_MARK = "Rule check: ";
 
 /** highSeverityFindings.ts — f-auto-*. Both variants (one tool / corroborated) start with this. */
-export const AUTO_FINDING_REASON_LEAD = "Deterministic backfill of an uncovered";
+export const AUTO_FINDING_REASON_LEAD = `${RULE_REASON_MARK}deterministic backfill of an uncovered`;
 /** defenderEpisodeFindings.ts — f-defender-*. */
-export const DEFENDER_FINDING_REASON =
-  "Deterministic: a Defender record with the file's own digest, and a process start with the same digest after it, on one host.";
+export const DEFENDER_FINDING_REASON = `${RULE_REASON_MARK}a Defender record with the file's own digest, and a process start with the same digest after it, on one host.`;
 /** scriptBlockCommandFindings.ts — f-cmd-*. */
-export const SCRIPT_COMMAND_FINDING_REASON =
-  "Deterministic: the commands are read from the logged script text itself, but a logged script block does not establish that they ran.";
+export const SCRIPT_COMMAND_FINDING_REASON = `${RULE_REASON_MARK}the commands are read from the logged script text itself, but a logged script block does not establish that they ran.`;
 /** scriptBlockC2Findings.ts — f-c2cfg-*. */
-export const SCRIPT_C2_FINDING_REASON =
-  "Deterministic: the settings are read from the logged script text itself, but script content does not establish that any connection was made.";
+export const SCRIPT_C2_FINDING_REASON = `${RULE_REASON_MARK}the settings are read from the logged script text itself, but script content does not establish that any connection was made.`;
 /** activityWaves.ts — f-waves. */
-export const WAVES_FINDING_REASON =
-  "Deterministic: the waves are measured from the event timestamps; a quiet interval between them is not proof of what happened in it.";
+export const WAVES_FINDING_REASON = `${RULE_REASON_MARK}the waves are measured from the event timestamps; a quiet interval between them is not proof of what happened in it.`;
 /** gapDetect.ts — f-gap-*. */
-export const GAP_FINDING_REASON =
-  "Deterministic: the silence is measured from the event timestamps; it does not by itself establish why the logs are quiet.";
+export const GAP_FINDING_REASON = `${RULE_REASON_MARK}the silence is measured from the event timestamps; it does not by itself establish why the logs are quiet.`;
 /** gapHostHistory.ts — f-gap-host-history. */
-export const HOST_HISTORY_FINDING_REASON =
-  "Deterministic: read from the host's own rename evidence and the event timestamps.";
+export const HOST_HISTORY_FINDING_REASON = `${RULE_REASON_MARK}read from the host's own rename evidence and the event timestamps.`;
 
 const RULE_REASON_LEADS: readonly string[] = [
   AUTO_FINDING_REASON_LEAD,
@@ -41,6 +40,11 @@ const RULE_REASON_LEADS: readonly string[] = [
   GAP_FINDING_REASON,
   HOST_HISTORY_FINDING_REASON,
 ];
+
+/** Events whose text an AI wrote: a screenshot read (it names its screenshots) or the MCP agent. */
+export function isAiWrittenEvent(e: { id: string; sourceScreenshots?: readonly string[] }): boolean {
+  return e.id.startsWith("mcp-") || (e.sourceScreenshots?.length ?? 0) > 0;
+}
 
 /**
  * True when a confidence reason is one a deterministic backfill wrote. Grading only APPENDS to a

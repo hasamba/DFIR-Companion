@@ -1372,6 +1372,7 @@ export function renderMarkdownReport(
   if (header.length > 0) lines.push(`> ${header}`, "");
 
   // Keyed builders; the template picks which appear and in what order (default: all, canonical order).
+  const showsFindings = orderedEnabledSections(template).includes("investigation"); // #3227
   const builders: Record<ReportSectionKey, () => void> = {
     titlePage: () => titlePage(state, meta, template, ctx, lines),
     // Section 1: the major heading is explicit so "1 Report metadata" sits above 1.1 / 1.2 / 1.3 / 1.4.
@@ -1379,7 +1380,7 @@ export function renderMarkdownReport(
       lines.push("## 1 Report metadata", "");
       revisions(state, meta, lines);
       distribution(meta, lines);
-      if (meta.includeDisclaimer) disclaimer(lines, aiAnalysisRan(state.findings));
+      if (meta.includeDisclaimer) disclaimer(lines, showsFindings && aiAnalysisRan(state.findings));
       intendedAudience(meta, lines);
     },
     executiveSummary: () => executiveSummary(state, meta, lines),
