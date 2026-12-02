@@ -570,6 +570,13 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
   color: var(--text-muted); cursor: pointer; }
 .sl-status { font-size: 12px; color: var(--text-muted); margin: 4px 0; }
 .sl-result { margin-top: 4px; }
+/* #3212: the last sweep's collection leads, each with its own track action or tracked marker. */
+.sl-leads { margin-top: 8px; }
+.sl-lead-list { margin: 4px 0; padding-left: 18px; }
+.sl-lead { font-size: 12px; color: var(--text-primary); margin: 4px 0; }
+.sl-lead-text { overflow-wrap: anywhere; }
+.sl-lead-track { margin-left: 6px; font-size: 11px; }
+.sl-lead-tracked { margin-left: 6px; font-size: 11px; color: var(--text-muted); }
 
 /* Settings → Sigma rules: the rules inventory table (#2204). Scrolls in its own box with a sticky
    header; the reason a rule is not loaded sits under its title, and the state is a coloured pill. */

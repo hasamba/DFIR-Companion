@@ -25,10 +25,12 @@
 
 import type { ForensicEvent, InvestigationQuestion } from "./stateTypes.js";
 import type { Hypothesis } from "./hypothesis.js";
+import { createHash } from "node:crypto";
 import type { IocAnchor } from "./iocAnchors.js";
 import { hostPart, shortHost } from "./iocAnchors.js";
 import { fullHost, sameMachine } from "./correlateHost.js";
 import { patternKey } from "./prevalence.js";
+import type { CollectionLeadDetail } from "./collectionLead.js";
 
 // A single concrete search issued by the second-look sweep. `keywords` are matched case-insensitively
 // (ANY keyword hits) across the event's searchable fields, optionally restricted to `host` and the
@@ -257,6 +259,28 @@ function cleanKeywords(values: readonly (string | undefined)[], max: number): st
 // same terms twice from different sources (a hypothesis and a question can both point at "nfs-01").
 function requestSignature(r: SecondLookRequest): string {
   return `${(r.host ?? "").toLowerCase()}|${r.from ?? ""}|${r.to ?? ""}|${[...r.keywords].sort().join(",")}`;
+}
+
+// #3212: a collection lead's identity — the same effective search, hashed short. Two leads with the
+// same wording on different hosts or windows are different leads; the wording alone is not an id.
+export function secondLookRequestKey(r: SecondLookRequest): string {
+  return createHash("sha256").update(requestSignature(r)).digest("hex").slice(0, 16);
+}
+
+/** #3212: leads kept per sweep for tracking. The summary line and the report still show the first ten. */
+export const MAX_LEAD_DETAILS = 50;
+
+/** #3212: the leads of a sweep as recorded on synth-meta — id, words and search terms — bounded. */
+export function collectionLeadDetails(leads: readonly SecondLookRequest[]): CollectionLeadDetail[] {
+  return leads.slice(0, MAX_LEAD_DETAILS).map((r) => ({
+    id: secondLookRequestKey(r),
+    reason: r.reason,
+    source: r.source,
+    keywords: [...r.keywords],
+    ...(r.host ? { host: r.host } : {}),
+    ...(r.from ? { from: r.from } : {}),
+    ...(r.to ? { to: r.to } : {}),
+  }));
 }
 
 export interface BuildRequestsInput {

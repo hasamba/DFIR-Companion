@@ -217,6 +217,8 @@
   <!-- Second look (#1554). initSecondLook() binds the toolbar button, the run button and the
        re-synthesise opt-out; the panel sits beside Missed Evidence Review. -->
   <script src="/js/dashboard-second-look.js"></script>
+  <!-- #3212: the last sweep's collection leads, each trackable as a Playbook task. -->
+  <script src="/js/dashboard-second-look-leads.js"></script>
   <script src="/js/dashboard-backup.js"></script>
   <script src="/js/dashboard-collection-plan.js"></script>
   <script src="/js/dashboard-host-scope.js"></script>
@@ -4746,6 +4748,7 @@
         <div class="sl-actions"><button id="secondLookRunBtn" type="button" title="Search the raw archive for this case&rsquo;s open questions, hypotheses and IOCs, promote every row that matches into the forensic timeline, then re-synthesise">Run second look</button><label class="sl-opt" for="secondLookResynth" title="Leave this ticked unless you only want the rows. Unticked, the conclusions on this page stay the ones written before these rows arrived."><input type="checkbox" id="secondLookResynth" checked> Re-synthesise afterwards</label></div>
         <div id="secondLookStatus" class="sl-status" role="status" aria-live="polite"></div>
         <div id="secondLookResult" class="sl-result"></div>
+        <div id="secondLookLeads" class="sl-leads"></div>
       </div>
     </section>
     <section id="sec-notebook" data-safe-style="grid-column: 1 / -1" class="collapsed">

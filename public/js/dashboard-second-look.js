@@ -139,14 +139,14 @@
           ` a row already promoted. They were not deleted: they are still in the archive and still searchable there.</p>`,
       );
     }
+    // #3212: the leads themselves are listed below the result (js/dashboard-second-look-leads.js),
+    // each with its own "Track as collection task" action, so they are counted here, not repeated.
     const leads = Array.isArray(r.leads) ? r.leads : [];
     if (leads.length > 0) {
-      const shown = leads.slice(0, 6).map(esc).join("; ");
       lines.push(
-        `<p class="sl-line sl-muted">${slNum(leads.length)} ${slPlural(leads.length, "question", "questions")} found nothing` +
-          ` in the archive. Each is recorded as a collection lead: ${shown}` +
-          (leads.length > 6 ? ` +${slNum(leads.length - 6)} more` : "") +
-          `.</p>`,
+        `<p class="sl-line sl-muted">${slNum(leads.length)} ${slPlural(leads.length, "search", "searches")} found no` +
+          ` matching rows in the archive. Each is recorded as a collection lead, listed below — track one to put it` +
+          ` on the Playbook.</p>`,
       );
     }
     if (r.truncated === true) {
@@ -337,6 +337,7 @@
     slPreviewError = "";
     slPreviewState = id ? "loading" : "idle";
     renderSecondLook();
+    if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(id); // #3212
   }
 
   /** Measure, never spend. Called on case connect, and again after a run so the panel re-costs. */
@@ -366,6 +367,9 @@
       slPreviewState = "loading";
       renderSecondLook();
     }
+    // #3212: the last sweep's collection leads re-read with every measure — case connect, a run that
+    // landed, a reveal. They are recorded facts, so this costs a synth-meta read, not a sweep.
+    if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(caseId);
     const gen = ++slLoadGen;
     return fetch(`/cases/${encodeURIComponent(caseId)}/second-look/preview`)
       .then((r) => r.json().then((body) => ({ ok: r.ok, code: r.status, body })))
@@ -444,6 +448,7 @@
     });
     const box = document.getElementById("secondLookResynth");
     if (box) box.addEventListener("change", renderSecondLook);
+    if (typeof initSecondLookLeads === "function") initSecondLookLeads(); // #3212
     renderSecondLook();
   }
 
