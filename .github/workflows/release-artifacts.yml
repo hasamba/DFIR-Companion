@@ -191,7 +191,18 @@ jobs:
       - name: OCR smoke test (finished AppImage)
         working-directory: companion
         timeout-minutes: 13
-        run: node scripts/releaseOcrSmoke.mjs --model .ocr-model -- "dist-appimage/${APPIMAGE_NAME}" --appimage-extract-and-run
+        # Loopback-only network namespace when the runner allows one, so a build that ignores the
+        # seeded model cannot pass by fetching it from the CDN. The script's own seeded-model check
+        # still applies when it has to fall back to running online.
+        run: |
+          SMOKE=(node scripts/releaseOcrSmoke.mjs --model .ocr-model -- "dist-appimage/${APPIMAGE_NAME}" --appimage-extract-and-run)
+          if unshare -rn sh -c 'ip link set lo up' 2>/dev/null; then
+            echo "OCR smoke runs offline (loopback-only network namespace)"
+            unshare -rn sh -c 'ip link set lo up && exec "$@"' ocr-smoke "${SMOKE[@]}"
+          else
+            echo "::warning::no unprivileged network namespace on this runner; the OCR smoke runs online"
+            "${SMOKE[@]}"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

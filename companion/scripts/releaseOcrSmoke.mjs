@@ -16,10 +16,20 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** tesseract.js 5.x fetches this for OEM 1 (LSTM only); identical bytes on both CDNs. */
@@ -42,6 +52,8 @@ const STOP_GRACE_MS = 5_000;
 const ATTEMPTS = 2;
 const LOG_TAIL_LINES = 120;
 const REQUEST_LOG = /\s\[req\]\s/;
+/** ocrIndexer.ts gives up on a capture after logging this; waiting longer cannot help. */
+const OCR_FAILED_LOG = /OCR index failed/;
 
 /** A smoke failure. `retryable: false` means OCR produced a definite wrong answer. */
 class SmokeError extends Error {
@@ -161,13 +173,14 @@ function launch(command, args, env, cwd) {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32", // own process group, so the AppImage tree dies with it
   });
-  const state = { child, exited: null, lines: [] };
+  const state = { child, exited: null, ocrFailure: null, lines: [] };
   const keep = (chunk) => {
     // The per-request access log is the smoke's own polling; it would push the OCR error out.
     const lines = String(chunk)
       .split(/\r?\n/)
       .filter((l) => l && !REQUEST_LOG.test(l));
     state.lines.push(...lines);
+    state.ocrFailure ??= lines.find((l) => OCR_FAILED_LOG.test(l)) ?? null;
     if (state.lines.length > LOG_TAIL_LINES) state.lines.splice(0, state.lines.length - LOG_TAIL_LINES);
   };
   child.stdout.on("data", keep);
@@ -177,27 +190,42 @@ function launch(command, args, env, cwd) {
   return state;
 }
 
+/** True while any process in the child's group is alive (POSIX; the group id is the child's pid). */
+function groupAlive(pid) {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function signalGroup(pid, signal) {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* already gone */
+  }
+}
+
+/**
+ * Stops the artifact and everything it spawned. The AppImage runtime forks the server and may exit
+ * first, so the process GROUP is checked and killed, not just the direct child.
+ */
 async function stop(state) {
   const { child } = state;
-  if (state.exited || child.pid === undefined) return;
+  if (child.pid === undefined) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    if (!state.exited) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
   } else {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      /* already gone */
-    }
+    signalGroup(child.pid, "SIGTERM");
+    const deadline = Date.now() + STOP_GRACE_MS;
+    while (groupAlive(child.pid) && Date.now() < deadline) await sleep(200);
+    if (groupAlive(child.pid)) signalGroup(child.pid, "SIGKILL");
   }
-  const deadline = Date.now() + STOP_GRACE_MS;
-  while (!state.exited && Date.now() < deadline) await sleep(200);
-  if (!state.exited && process.platform !== "win32") {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      /* already gone */
-    }
-  }
+  // A surviving grandchild must not hold the pipes, and with them this script, open.
+  child.stdout.destroy();
+  child.stderr.destroy();
 }
 
 async function request(base, path, init = {}) {
@@ -267,6 +295,8 @@ async function exerciseOcr(state, base) {
     const { status, body } = await request(base, searchPath);
     if (status !== 200) throw new Error(`ocr-search HTTP ${status}`);
     const verdict = judgeSearch(body, capture.screenshotFile);
+    if (verdict !== "found" && state.ocrFailure)
+      throw new SmokeError(`the server logged: ${state.ocrFailure}`);
     if (verdict === "found") return true;
     if (verdict === "pending") return undefined;
     throw new SmokeError(`OCR search answered "${verdict}": ${JSON.stringify(body)}`, false);
@@ -277,14 +307,41 @@ function seedModel(modelDir, tempDir) {
   const bytes = readFileSync(join(modelDir, MODEL_FILE));
   if (!modelMatches(bytes)) throw new SmokeError(`${modelDir}/${MODEL_FILE} failed its checksum`, false);
   mkdirSync(join(tempDir, OCR_TEMP_SUBDIR), { recursive: true });
-  writeFileSync(join(tempDir, OCR_TEMP_SUBDIR, MODEL_FILE), bytes);
+  const seeded = join(tempDir, OCR_TEMP_SUBDIR, MODEL_FILE);
+  writeFileSync(seeded, bytes);
+  return { path: seeded, mtimeMs: statSync(seeded).mtimeMs };
+}
+
+/** Every eng.traineddata under `dir` (bounded depth; the AppImage extract lives under it too). */
+function findModelCopies(dir, depth = 6) {
+  if (depth < 0 || !existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = join(dir, e.name);
+    if (e.isDirectory() && !e.isSymbolicLink()) return findModelCopies(full, depth - 1);
+    return e.name === MODEL_FILE ? [full] : [];
+  });
+}
+
+/**
+ * The artifact must have READ the seeded model. A broken cache lookup makes tesseract download the
+ * model from its CDN and write it wherever it resolved, so a second copy (or a rewritten seed) is
+ * a failure even though the word was found.
+ */
+function assertSeedWasUsed(seed, workDir, command) {
+  const roots = [workDir];
+  if (command.includes("/") || command.includes(sep)) roots.push(dirname(resolve(command)));
+  const copies = [...new Set(roots.flatMap((r) => findModelCopies(r)))].filter((p) => p !== seed.path);
+  if (copies.length > 0)
+    throw new SmokeError(`OCR ignored the seeded model and fetched its own: ${copies.join(", ")}`, false);
+  if (statSync(seed.path).mtimeMs !== seed.mtimeMs)
+    throw new SmokeError("OCR rewrote the seeded model, so it did not load it from the cache", false);
 }
 
 async function runAttempt(opts, attempt) {
   const workDir = mkdtempSync(join(tmpdir(), "dfir-ocr-smoke-"));
   const tempDir = join(workDir, "tmp");
   mkdirSync(tempDir, { recursive: true });
-  seedModel(opts.model, tempDir);
+  const seed = seedModel(opts.model, tempDir);
   const port = await freePort();
   log(`attempt ${attempt}: launching ${opts.command} on port ${port}`);
   const state = launch(
@@ -295,6 +352,7 @@ async function runAttempt(opts, attempt) {
   );
   try {
     await exerciseOcr(state, `http://127.0.0.1:${port}`);
+    assertSeedWasUsed(seed, workDir, opts.command);
     log(`PASS: OCR found "${SMOKE_WORD}" in the built artifact`);
   } catch (err) {
     console.error(`[ocr-smoke] attempt ${attempt} FAILED: ${err.message}`);
