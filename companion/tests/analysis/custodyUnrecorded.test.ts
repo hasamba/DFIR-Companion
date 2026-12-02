@@ -183,6 +183,8 @@ describe("verifyIntegrity lists evidence files with no custody record (#3182)", 
 
     it("keeps comparing exactly on a case-sensitive platform", async () => {
       const stored = await recordUpperCaseSpelling();
+      // Pinned, so the test means the same on a Windows CI runner as on Linux.
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
 
       expect((await unrecorded()).map((m) => m.artifactPath)).toEqual([stored]);
     });
