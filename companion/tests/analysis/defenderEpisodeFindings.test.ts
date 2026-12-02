@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import {
   backfillDefenderEpisodeFindings,
@@ -84,6 +85,7 @@ describe("backfillDefenderEpisodeFindings", () => {
     const f = out.findings[0];
     expect(f.id.startsWith(DEFENDER_FINDING_ID_PREFIX)).toBe(true);
     expect(isDeterministicFindingId(f.id)).toBe(true);
+    expect(isRuleFindingReason(f.confidenceReason)).toBe(true); // #3227: the report's Rule-based proof
     expect(f).toMatchObject({
       severity: "High",
       status: "open",

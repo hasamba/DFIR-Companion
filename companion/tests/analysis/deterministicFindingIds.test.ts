@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { backfillActivityWaveFinding, detectGapsWithWaves } from "../../src/analysis/activityWaves.js";
 import { carryOutOfWindowFindings } from "../../src/analysis/ai/synthesisMerge.js";
 import { BACKFILLS } from "../helpers/deterministicBackfills.js";
+import { findingOrigin } from "../../src/reports/findingOrigin.js";
 import {
   isDeterministicFindingId,
   renameForgedFindingIds,
@@ -411,6 +412,18 @@ describe("every deterministic backfill registers the id it mints (#758)", () => 
         `"${f.id}" is not in responseSchema.ts's prefix list, so carryOutOfWindowFindings will ` +
           "drop it the first time an analyst narrows the scope (#751). Register the prefix there",
       ).toBe(true);
+    }
+  });
+
+  // #3227: the report labels a finding Rule-based only when it carries its rule's own reason.
+  it.each(BACKFILLS)("$name writes a reason the report reads as Rule-based", ({ run }) => {
+    const minted = run().findings;
+    expect(minted.length, "the fixture no longer triggers this pass").toBeGreaterThan(0);
+    for (const f of minted) {
+      expect(
+        findingOrigin(f),
+        `"${f.id}" carries no reason from ruleFindingReasons.ts, so the report prints no origin for it`,
+      ).toBe("rule");
     }
   });
 
