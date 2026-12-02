@@ -209,9 +209,13 @@ starts (for example, a case with no indexed store) is not a run, so it adds no r
 Results can be:
 
 - viewed as a table, chronological timeline, or chart;
-- cursor-paged without changing the query's relative-time anchor;
+- cursor-paged without changing the query's relative-time anchor. **Next page** continues the
+  query that produced the results on screen, not the current text of the query box;
 - exported as formula-safe CSV;
-- added to the analyst notebook with selected event links;
+- added to the analyst notebook with selected event links. The note records the query, dataset
+  and parameters of the run on screen, even if you edited the query box afterwards. For a paged
+  result it also says which page it is and whether more pages exist, because the match count then
+  covers that page only;
 - attached as evidence to an existing finding; or
 - opened from one-click pivot buttons on event, IOC, finding, and asset rows.
 

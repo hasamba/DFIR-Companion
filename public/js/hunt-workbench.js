@@ -1,4 +1,7 @@
 import { STATIC_FIELDS, renderCatalog } from "./hunt-catalog.js";
+import { csvFromRows, notebookTextForRun, snapshotRun } from "./hunt-results.js";
+
+export { csvFromRows };
 
 const OPERATORS = [
   "=",
@@ -73,27 +76,11 @@ export function autocompleteFor(text, cursor, fields = STATIC_FIELDS) {
     .map((value) => ({ value, label: value }));
 }
 
-function csvCell(value) {
-  let text = value == null ? "" : String(value);
-  const formula = /^[=+\-@\t\r]/.test(text);
-  if (formula) text = `'${text}`;
-  return formula || /[",\r\n]/.test(text)
-    ? `"${text.replace(/"/g, '""')}"`
-    : text;
-}
-
 // Where a row's pivot button goes. An IOC row is a four-column grid with its own actions cell: a
 // button appended to the row itself becomes a fifth grid child and starts a new line. Every other
 // row takes the button as its last child.
 export function pivotButtonHost(row) {
   return (row.classList.contains("ioc-row") && row.querySelector(".ioc-actions-cell")) || row;
-}
-
-export function csvFromRows(columns, rows) {
-  return [
-    columns.map(csvCell).join(","),
-    ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(",")),
-  ].join("\r\n") + "\r\n";
 }
 
 function escapeHtml(value) {
@@ -209,6 +196,7 @@ function initialize() {
   let fieldNames = [...STATIC_FIELDS];
   let savedHunts = [];
   let lastResult = null;
+  let lastRun = null;
   let lastCursor = null;
   let mode = "table";
   let selected = new Set();
@@ -399,6 +387,18 @@ function initialize() {
       setStatus("Open a case first.");
       return;
     }
+    // Snapshot before anything changes, so bad parameter JSON never starts a run or sets lastRun.
+    // Next page continues the run on screen, not whatever the box holds now (#3221).
+    let request;
+    try {
+      request =
+        cursor && lastRun
+          ? lastRun
+          : { query: query.value, dataset: dataset.value, parameters: parseParameters() };
+    } catch (error) {
+      setStatus(error.message, true);
+      return;
+    }
     running?.abort();
     running = new AbortController();
     executionId = crypto.randomUUID();
@@ -414,9 +414,9 @@ function initialize() {
         headers: { "content-type": "application/json" },
         signal: running.signal,
         body: JSON.stringify({
-          query: query.value,
-          dataset: dataset.value,
-          parameters: parseParameters(),
+          query: request.query,
+          dataset: request.dataset,
+          parameters: request.parameters,
           author: author.value || "anonymous",
           limit: 100,
           cursor: cursor || undefined,
@@ -424,6 +424,7 @@ function initialize() {
           executionId,
         }),
       });
+      lastRun = snapshotRun(lastRun, request, cursor);
       lastResult = body;
       lastCursor = body.nextCursor;
       setStatus(
@@ -560,9 +561,9 @@ function initialize() {
   }
 
   async function addNotebook() {
-    if (lastResult?.dataset !== "forensic") return;
+    if (lastResult?.dataset !== "forensic" || lastRun?.dataset !== "forensic") return;
     const ids = selectedIds().slice(0, 100);
-    const text = `Hunt query (${dataset.value}) returned ${lastResult?.matched || 0} match(es): ${query.value}`;
+    const text = notebookTextForRun(lastRun, lastResult);
     await jsonRequest(`/cases/${encodeURIComponent(caseId())}/notebook`, {
       method: "POST",
       headers: { "content-type": "application/json" },
