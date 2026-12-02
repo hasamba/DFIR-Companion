@@ -310,6 +310,75 @@ describe("correlateEvents folds one record read by two parsers into one row (#68
     expect(correlateEvents([before, after])).toHaveLength(2);
   });
 
+  // #3201: both sides of a log clear, each read by two parsers. Every member used to be compared
+  // only with the bucket's first member, so the second record's two readings never met.
+  describe("both sides of a reused record number, each read by two parsers (#3201)", () => {
+    const reused = "evtx:security:783";
+    const OLD = "2024-01-02T03:04:05Z";
+    const NEW = "2026-05-26T12:00:00Z";
+    const h1 = ev({
+      id: "h1",
+      timestamp: OLD,
+      description: "Hayabusa: old logon",
+      asset: "WS-A",
+      sources: ["Hayabusa"],
+      sourceRecordId: reused,
+    });
+    const c1 = ev({
+      id: "c1",
+      timestamp: OLD,
+      description: "Sigma - old logon",
+      asset: "WS-A",
+      sources: ["Chainsaw"],
+      sourceRecordId: reused,
+    });
+    const h2 = ev({
+      id: "h2",
+      timestamp: NEW,
+      description: "Hayabusa: fresh logon",
+      asset: "WS-A",
+      sources: ["Hayabusa"],
+      sourceRecordId: reused,
+    });
+    const c2 = ev({
+      id: "c2",
+      timestamp: NEW,
+      description: "Sigma - fresh logon",
+      asset: "WS-A",
+      sources: ["Chainsaw"],
+      sourceRecordId: reused,
+    });
+
+    it("gives one row per physical record, each carrying both parsers, in every order", () => {
+      for (const order of [
+        [h1, c1, h2, c2],
+        [h1, h2, c1, c2],
+        [c1, h2, c2, h1],
+        [c2, h1, c1, h2],
+      ]) {
+        const out = correlateEvents(order);
+        expect(out).toHaveLength(2);
+        for (const row of out) expect([...(row.sources ?? [])].sort()).toEqual(["Chainsaw", "Hayabusa"]);
+        expect(out.map((e) => e.timestamp).sort()).toEqual([OLD, NEW]);
+        expect(correlateEvents(out)).toHaveLength(2);
+      }
+    });
+
+    it("still keeps a parser's second detection of one record apart", () => {
+      const h1b = ev({
+        id: "h1b",
+        timestamp: OLD,
+        description: "Hayabusa: suspicious parent",
+        asset: "WS-A",
+        sources: ["Hayabusa"],
+        sourceRecordId: reused,
+      });
+      const out = correlateEvents([h1, h1b, c1]);
+      expect(out).toHaveLength(2);
+      expect(correlateEvents(out)).toHaveLength(2);
+    });
+  });
+
   it("does not merge on record identity alone when an event carries no time", () => {
     const dated = ev({ id: "h1", asset: HOST, sources: ["Hayabusa"], sourceRecordId: identity });
     const undated = ev({

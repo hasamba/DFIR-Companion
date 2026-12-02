@@ -31,6 +31,7 @@ import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
+import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 
 export interface CorrelateOptions {
   windowSeconds?: number; // path+time match tolerance (default 2)
@@ -294,12 +295,6 @@ export function cleanDescription(d: string): string {
   return withoutDerived.replace(SHELLBAG_USER_TAG, "").replace(CORRO_NOTE, "").trim();
 }
 
-// Real source names only — drop empty and the legacy "unknown source" placeholder so a
-// source-less event (e.g. from a build before sources existed) never counts as a tool.
-function realSources(events: ForensicEvent[]): string[] {
-  return [...new Set(events.flatMap((e) => e.sources ?? []).filter((s) => s && s !== "unknown source"))];
-}
-
 // Merge a group of events (≥1) into one canonical event. The PRIMARY's id is kept — the member whose
 // text is shown, so an exact-id re-import of it restates the same content — and every other member's
 // id is dropped (correlateEventsTracked reports which, #1714). Severity is the most severe;
@@ -551,17 +546,12 @@ function groupEvents(
     const k = `${e.sourceRecordId} ${shortHost(e.asset)}`;
     (byRecord.get(k) ?? byRecord.set(k, []).get(k)!).push(i);
   });
+  const timeAt = (i: number): number => timeOf(evs[i]) as number;
   for (const idxs of byRecord.values()) {
     if (idxs.length < 2) continue;
-    const anchor = idxs[0];
-    const anchorTime = timeOf(evs[anchor]) as number;
-    const claimed = new Set(realSources([evs[anchor]]));
-    for (const i of idxs.slice(1)) {
-      const mine = realSources([evs[i]]);
-      if (mine.some((src) => claimed.has(src))) continue; // same parser → a second finding, not a duplicate
-      if (Math.abs((timeOf(evs[i]) as number) - anchorTime) > windowMs) continue; // a reused record number
-      union(anchor, i);
-      for (const src of mine) claimed.add(src);
+    // Both sides of a log clear may each be read by two parsers: cut the bucket by time first (#3201).
+    for (const cluster of timeClusters(idxs, timeAt, windowMs)) {
+      unionRecordCluster(cluster, evs, timeAt, windowMs, union);
     }
   }
 
