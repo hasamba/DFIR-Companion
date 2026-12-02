@@ -16,6 +16,9 @@ import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
  *
  * A row synthesis absorbed into a survivor that another writer then rewrote or removed comes back
  * as the store's copy, and that fold is undone, so no live row is lost. The next run re-correlates.
+ * The same holds from the other end: when a row synthesis absorbed was itself rewritten or removed,
+ * the merged survivor is stale, so the survivor takes the store's copy and every fold into it this
+ * run made is undone (the rewritten row comes back with its new grade; a removed one stays gone).
  */
 
 export interface ReconciledSnapshotRows {
@@ -58,6 +61,16 @@ export function reconcileSnapshotRows(
     return to !== undefined && to !== loadedAliases.get(id);
   };
 
+  // Survivors of a fold this run made whose absorbed row another writer rewrote or removed: the merged
+  // survivor carries the stale row, so the survivor is treated as rewritten and its folds are undone.
+  const staleSurvivors = new Set<string>();
+  for (const [from, to] of aliasMap(next)) {
+    const before = loadedById.get(from);
+    if (loadedAliases.get(from) === to || !before) continue;
+    const now = latestById.get(from);
+    if (now ? !sameRow(now, before) : !newlyFolded(from)) staleSurvivors.add(to);
+  }
+
   // Snapshot ids another writer rewrote or removed: synthesis's copy of these is not saved.
   const displaced = new Set<string>();
   const forensicTimeline: ForensicEvent[] = [];
@@ -68,7 +81,7 @@ export function reconcileSnapshotRows(
     else if (!now) {
       if (newlyFolded(row.id)) forensicTimeline.push(row);
       else displaced.add(row.id);
-    } else if (sameRow(now, before)) forensicTimeline.push(row);
+    } else if (sameRow(now, before) && !staleSurvivors.has(row.id)) forensicTimeline.push(row);
     else {
       displaced.add(row.id);
       forensicTimeline.push({ ...now, relatedFindingIds: row.relatedFindingIds });

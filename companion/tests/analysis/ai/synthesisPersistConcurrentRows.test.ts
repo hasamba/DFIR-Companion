@@ -103,6 +103,46 @@ describe("mergeConcurrentAdditions — rows changed by another writer during the
     expect(merged.eventAliases?.a).toBe("s");
   });
 
+  // Review of #3205: the fold's OTHER end. The survivor is untouched in the store, but the row this run
+  // absorbed into it was re-graded or removed meanwhile; synthesis's merged survivor carries the stale row.
+  it("a row this run absorbed that another writer re-graded comes back with the new grade", () => {
+    const s = ev({ id: "s", timestamp: "2026-05-26T08:00:00Z" });
+    const a = ev({ id: "a", timestamp: "2026-05-26T08:00:01Z" });
+    const loaded = st([s, a]);
+    const next = st([{ ...s, sources: ["x", "y"], relatedFindingIds: ["f1"] }], { eventAliases: { a: "s" } });
+    const latest = st([s, { ...a, severity: "Medium" }]);
+    const merged = mergeConcurrentAdditions(loaded, next, latest);
+    expect(ids(merged)).toEqual(["s", "a"]);
+    expect(byId(merged, "a")?.severity).toBe("Medium");
+    expect(byId(merged, "s")).toEqual({ ...s, relatedFindingIds: ["f1"] }); // the store's copy, not the stale merge
+    expect(merged.eventAliases?.a).toBeUndefined();
+  });
+
+  it("undoes the whole survivor group when only one of the rows it absorbed changed", () => {
+    const s = ev({ id: "s", timestamp: "2026-05-26T08:00:00Z" });
+    const a = ev({ id: "a", timestamp: "2026-05-26T08:00:01Z" });
+    const b = ev({ id: "b", timestamp: "2026-05-26T08:00:02Z" });
+    const loaded = st([s, a, b]);
+    const next = st([{ ...s, sources: ["x", "y", "z"] }], { eventAliases: { a: "s", b: "s" } });
+    const latest = st([s, { ...a, severity: "Medium" }, b]);
+    const merged = mergeConcurrentAdditions(loaded, next, latest);
+    expect(ids(merged)).toEqual(["s", "a", "b"]);
+    expect(byId(merged, "s")?.sources).toBeUndefined();
+    expect(merged.eventAliases?.a).toBeUndefined();
+    expect(merged.eventAliases?.b).toBeUndefined();
+  });
+
+  it("a row this run absorbed that another writer removed stays removed, and the survivor drops its merge", () => {
+    const s = ev({ id: "s", timestamp: "2026-05-26T08:00:00Z" });
+    const a = ev({ id: "a", timestamp: "2026-05-26T08:00:01Z", severity: "Info" });
+    const loaded = st([s, a]);
+    const next = st([{ ...s, sources: ["x", "y"] }], { eventAliases: { a: "s" } });
+    const latest = st([s]);
+    const merged = mergeConcurrentAdditions(loaded, next, latest);
+    expect(ids(merged)).toEqual(["s"]);
+    expect(byId(merged, "s")?.sources).toBeUndefined();
+  });
+
   it("a row an import newly folded while synthesis ran is still dropped by the fold path", () => {
     const s = ev({ id: "s", timestamp: "2026-05-26T08:00:00Z" });
     const a = ev({ id: "a", timestamp: "2026-05-26T08:00:01Z" });
