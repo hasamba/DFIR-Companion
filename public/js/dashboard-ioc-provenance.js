@@ -441,8 +441,10 @@
       );
     } else if (f.corroboration) {
       const c = f.corroboration;
+      // One record read by two parsers is one observation (#3203); older findings carry no count.
+      const independent = c.independentTools ?? c.distinctTools;
       const parts = [
-        `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}`,
+        `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}${independent >= c.distinctTools ? "" : independent === 1 ? " (1 record)" : ` (${independent} independent)`}`,
         `${c.distinctHosts} host${c.distinctHosts === 1 ? "" : "s"}`,
       ];
       if (c.intelSources > 0) parts.push("intel ✓");
@@ -451,7 +453,7 @@
       // (actively exploited) and tool-confirmed (a tool adjudicated it) are positive; unconfirmed-lead
       // (raw collection, no verdict) is a caution. Titles are static, safe HTML — not user data.
       const corroborated =
-        c.distinctTools >= 2 ||
+        independent >= 2 ||
         c.intelSources > 0 ||
         c.graphLinked ||
         c.kevLinked;

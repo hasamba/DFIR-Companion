@@ -129,7 +129,11 @@ A re-check used to replace the previous hit, and a miss dropped it; now:
 The **Intel Retirement Review** panel (and the report section of the same name, off by default in
 existing templates) lists every finding whose intel corroboration rested on assertions that are
 now all expired, revoked, not returned, errored or pre-tracking — each with the assertions
-named, the labels above, and what else corroborates the finding (tools, hosts, graph, KEV). It is
+named, the labels above, and what else corroborates the finding (tools, hosts, graph, KEV). Two
+parsers that read the same log record (Hayabusa and Chainsaw over one Security.evtx) count as one
+observation, not two tools: the finding shows "2 tools (1 independent)" and that alone does not
+stand. The same rule decides the single-source confidence cap and the finding's "2 tools
+(1 record)" label. A row merged before this rule existed keeps its old two-tool count. It is
 a list to **review**, never an action: **Keep** and **Retire** record the analyst's decision (with
 a note) in the case and on the investigation log, and change nothing else — no severity, no
 status, no deployed detection, and no erasure of the evidence a rule produced. A recorded

@@ -32,6 +32,7 @@ import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
+import { recordReadersOf } from "./correlateLineage.js";
 import { fqdnOf, hostScopedGroups, mostSpecificAsset, shortHost, splitByFullHost } from "./correlateHost.js";
 
 export interface CorrelateOptions {
@@ -258,7 +259,11 @@ export function cleanDescription(d: string): string {
 // id is dropped (correlateEventsTracked reports which, #1714). Severity is the most severe;
 // evidence/links/sources are unioned. The description is NOT mutated — corroboration is conveyed
 // only via the `sources` field.
-function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): ForensicEvent {
+function mergeGroup(
+  events: ForensicEvent[],
+  trustMap: SourceTrustMap | undefined,
+  windowMs: number,
+): ForensicEvent {
   // Primary (its description is the canonical shown text): most SEVERE first — a Critical detection's
   // wording must win over an Info row of the same fact — then highest TRUST (#66: prefer the reliable
   // tool's phrasing over a noisy artifact row), then the longest description as the final tie-break.
@@ -303,7 +308,8 @@ function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): Forensi
     (acc, e) => combineMarkings(acc, e.sharingMarking),
     undefined,
   );
-  const { buildTime: _primaryBuildTime, ...primaryFields } = primary;
+  const { buildTime: _primaryBuildTime, recordReaders: _primaryReaders, ...primaryFields } = primary;
+  const recordReaders = recordReadersOf(primary, events, windowMs); // which tools read THAT record (#3203)
   const merged: ForensicEvent = {
     ...primaryFields,
     ...(buildTime ? { buildTime } : {}),
@@ -338,6 +344,7 @@ function mergeGroup(events: ForensicEvent[], trustMap?: SourceTrustMap): Forensi
     // merged on hash/path can hold members from different records, and claiming a borrowed one
     // would let a later import correlate onto a record this row never came from.
     sourceRecordId: primary.sourceRecordId,
+    ...(recordReaders ? { recordReaders } : {}),
     // The name the record wrote (#1495) follows the shown row, else the first member that kept it
     // for the SAME asset — a legacy row re-imported beside its own re-read must not lose the
     // provenance a later rename recomputes from; a member on another asset never lends it.
@@ -733,7 +740,7 @@ export function correlateEventsTracked(
   for (const members of groups) {
     if (members.length > 1) {
       const group = members.map((m) => evs[m]);
-      const merged = mergeGroup(group, opts.sourceTrust);
+      const merged = mergeGroup(group, opts.sourceTrust, (opts.windowSeconds ?? 2) * 1000);
       for (const e of group) if (e.id !== merged.id) absorbedInto.set(e.id, merged.id);
       out.push(merged);
     } else {

@@ -13,6 +13,7 @@
 
 // Aliased: this file also imports forensicGate's SEVERITY_RANK, whose encoding is INVERTED
 // (higher = more severe) — SEV_ORDER is the canonical lower-is-worse table under a distinct name.
+import { independentToolCount } from "./observationCount.js";
 import {
   SEVERITY_RANK as SEV_ORDER,
   type Finding,
@@ -266,6 +267,10 @@ export function groundAndScoreFindings(input: GroundingInput): Finding[] {
     for (const id of reverseIds.get(f.id) ?? []) push(id);
 
     const distinctTools = new Set(supporting.flatMap((e) => e.sources ?? [])).size;
+    // One record read by two parsers is one observation (#3203): the 2+ rules read this, not the names.
+    // Only a real collapse lowers it — a placeholder source counted in distinctTools stays counted.
+    const tally = independentToolCount(supporting);
+    const independentTools = distinctTools - (tally.readings - tally.independent);
     const distinctHosts = new Set(
       supporting
         .map((e) => e.asset)
@@ -282,6 +287,7 @@ export function groundAndScoreFindings(input: GroundingInput): Finding[] {
     const kevLinked = findingIsKevLinked(f, supporting, iocById, kevCveIds);
     const corroboration: FindingCorroboration = {
       distinctTools,
+      independentTools,
       distinctHosts,
       intelSources,
       graphLinked,
@@ -302,7 +308,7 @@ export function groundAndScoreFindings(input: GroundingInput): Finding[] {
 
     // KEV is an independent corroboration signal (an external catalog confirms active exploitation),
     // so it exempts a finding from the single-source cap alongside 2+ tools / intel / graph linkage.
-    const corroborated = distinctTools >= 2 || intelSources > 0 || graphLinked || kevLinked;
+    const corroborated = independentTools >= 2 || intelSources > 0 || graphLinked || kevLinked;
 
     if (supporting.length === 0) {
       ungrounded = true;
@@ -624,6 +630,19 @@ export function buildIntelCorroborationSteps(input: IntelCapInput): NextStep[] {
   return steps;
 }
 
+/** The tool count the 2+ rules read: independent observations, else (older findings) the tool names. */
+export function toolsFor(c: Pick<FindingCorroboration, "distinctTools" | "independentTools">): number {
+  return c.independentTools ?? c.distinctTools;
+}
+
+// " (1 record)" / " (2 independent)" when some of the named tools are readings of one record, so
+// "2 tools" never reads as two independent observations (#3203).
+function recordSuffix(c: Pick<FindingCorroboration, "distinctTools" | "independentTools">): string {
+  const n = toolsFor(c);
+  if (n >= c.distinctTools) return "";
+  return n === 1 ? " (1 record)" : ` (${n} independent)`;
+}
+
 // A compact one-liner for the existing-findings prompt echo and the report/dashboard, e.g.
 // "2 tools / 3 hosts / intel ✓" or "uncorroborated". Pure.
 export function corroborationLabel(f: Finding): string {
@@ -631,14 +650,14 @@ export function corroborationLabel(f: Finding): string {
   const c = f.corroboration;
   if (!c) return "";
   const parts = [
-    `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}`,
+    `${c.distinctTools} tool${c.distinctTools === 1 ? "" : "s"}${recordSuffix(c)}`,
     `${c.distinctHosts} host${c.distinctHosts === 1 ? "" : "s"}`,
   ];
   if (c.intelSources > 0) parts.push("intel ✓");
   if (c.graphLinked) parts.push("graph-linked");
   if (c.kevLinked) parts.push("KEV ✓");
   if (c.verdictFirst) parts.push("tool-confirmed");
-  const corroborated = c.distinctTools >= 2 || c.intelSources > 0 || c.graphLinked || !!c.kevLinked;
+  const corroborated = toolsFor(c) >= 2 || c.intelSources > 0 || c.graphLinked || !!c.kevLinked;
   const huntCaution = c.huntArtifactOnly && c.intelSources === 0 && !c.kevLinked ? " — unconfirmed lead" : "";
   return `${parts.join(" / ")}${corroborated ? "" : " — uncorroborated"}${huntCaution}`;
 }

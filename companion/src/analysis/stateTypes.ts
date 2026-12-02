@@ -333,17 +333,16 @@ export interface IOC {
   attribution?: "attacker" | "ours" | "responder" | "unknown"; // #2543 report projection only (filteredState.ts) — never stored in state; the label itself reaches synthesis only as #2561's per-row trusted marker
 }
 
-// Deterministic corroboration rollup for a finding (investigation-guidance #6), computed post-synthesis
-// from its supporting in-scope events + related IOCs. Lets the UI/report show "2 tools / 3 hosts / intel"
-// vs "uncorroborated", and drives the confidence caps — an unverifiable AI-emitted number alone let a
-// single stale CTI verdict mint a Critical finding (northpeak).
+// Deterministic corroboration rollup for a finding (investigation-guidance #6), computed post-synthesis from
+// its supporting in-scope events + related IOCs: "2 tools / 3 hosts / intel" vs "uncorroborated". It drives
+// the confidence caps — an unverifiable AI-emitted number alone let one stale CTI verdict mint a Critical.
 export interface FindingCorroboration {
   distinctTools: number; // union of event.sources across the finding's supporting events
+  independentTools?: number; // tools that observed it independently — one record read twice counts once (#3203)
   distinctHosts: number; // distinct event.asset across them
   intelSources: number; // this finding's related IOCs carrying a malicious/suspicious intel verdict
   graphLinked: boolean; // any supporting event participates in an evidence-graph causal edge
-  // Issue #61 — three additional deterministic confidence signals, all computed in
-  // groundAndScoreFindings and optional so findings persisted before they existed still validate:
+  // Issue #61 — three more deterministic signals (groundAndScoreFindings); optional for older findings:
   verdictFirst?: boolean; // ≥1 supporting event is a graded (Low+) detection — a tool adjudicated it
   huntArtifactOnly?: boolean; // grounded, but EVERY supporting event is Info telemetry (raw collection) — penalised
   kevLinked?: boolean; // a CISA-KEV (actively-exploited) CVE appears in the finding, its events, or its IOCs
@@ -525,6 +524,7 @@ export interface ForensicEvent extends EventRevisionFields, EventTimeBasisFields
   // Identity of the ONE log record behind this event (`evtx:<channel>:<EventRecordID>`): two parsers of one
   // EVTX mint the same value, so correlate.ts merges them (#688). Never set on an aggregated event.
   sourceRecordId?: string;
+  recordReaders?: string[]; // sources that read THAT record here, at its time; set only by correlate (#3203)
   sourceRecords?: SourceRecords; // the cloud source records an event stands for (#2301)
   // Full, untruncated message (EVTX Message, ScriptBlock text) when it adds beyond `description`.
   message?: string;
