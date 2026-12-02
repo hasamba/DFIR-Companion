@@ -112,6 +112,13 @@ export const FEATURES: Feature[] = [
     initializer: "initCustodyButtons",
   },
   {
+    // Evidence trail in row details (#3234): eventDetailsBlock calls evidenceTrailHtml; the
+    // data-act table calls the two button handlers. `loaded` holds the paged source-record rows.
+    file: "dashboard-evidence-trail.js",
+    publish: ["evidenceTrailHtml", "evTrailCheckCustody", "evTrailLoadRecords"],
+    private: ["loaded", "trailSeq"],
+  },
+  {
     // The intel retirement review (#1024): the page's case loader calls loadIntelRetirement by bare
     // name; the review, the current case id and the decision handler stay inside the closure.
     file: "dashboard-intel-retirement.js",
