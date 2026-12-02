@@ -369,6 +369,26 @@ audit should find them listed here.
   them again. The import seam never calls it, so a delivered report never changes silently. Pinned by
   "the hunt re-grade reads the raw record but feeds no AI (#2670)".
 
+### The Data leaving rollup reads the raw record, and no model sees it (#3235)
+
+The "Data leaving the network" panel and report section add up byte counters (Zeek conn, AWS / Azure /
+GCP flow logs, VMConnection, nfdump, SRUM, rclone run summaries). Most of those rows are `Info`, so
+they live only in the super-timeline; a forensic-only read would call almost every host "unknown". It
+reads the raw record the way the Host Scope ledger does:
+
+- `analysis/dataLeavingLoad.ts` is the only module that touches the store: one memoized scan
+  (`memoizeScan`, or `eventBatches` without a cache) that keeps a projection of the byte-bearing rows
+  and the host names, plus `meta().evictedTotal` so an evicted record is disclosed.
+- It is deterministic and analyst-facing: no AI import, no write, no promotion, no `promotedAt`. The
+  counters are an importer-only event field (`transfer`, `analysis/transferVolume.ts`) that
+  `stripAiExtractedFrom` drops from every model delta, so a model can never assert a byte count.
+- The report section is fed by the same loader through a composition callback, with the report's
+  scope window and false-positive marks applied to the raw rows. Reports are human deliverables; no
+  model reads them.
+
+Pinned by "the Data leaving rollup reads the raw record but feeds no AI (#3235)" in
+`forensicBoundary.test.ts`, which also checks that no AI module imports it.
+
 ### One automatic read: the S3 ransomware-precursor promotion (#2563)
 
 This is a **deliberate, named exception**, decided by the user on 2026-11-11 ("join in any order").

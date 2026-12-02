@@ -120,6 +120,7 @@ export const DASHBOARD_SECTION_IDS: readonly string[] = [
   "sec-tls-graph",
   "sec-handoff",
   "sec-sensitive-access",
+  "sec-data-leaving", // #3235 what left, from which host, to where (byte counters, no AI)
   "sec-case-details",
 ];
 
@@ -205,6 +206,7 @@ export const BUILT_IN_DASHBOARD_VIEWS: readonly DashboardView[] = [
       "sec-tls-graph",
       "sec-handoff",
       "sec-sensitive-access",
+      "sec-data-leaving",
       "sec-case-details",
     ],
     defaultSort: "time",
@@ -241,6 +243,7 @@ export const BUILT_IN_DASHBOARD_VIEWS: readonly DashboardView[] = [
       "sec-tls-graph",
       "sec-handoff",
       "sec-sensitive-access",
+      "sec-data-leaving",
       "sec-case-details",
     ],
     filters: { minSeverity: "High" },
@@ -261,6 +264,7 @@ export const BUILT_IN_DASHBOARD_VIEWS: readonly DashboardView[] = [
       "sec-compliance",
       "sec-assets",
       "sec-exposure",
+      "sec-data-leaving", // #3235: "what left, how much, to where" is the first question from management and counsel
       "sec-case-details",
     ],
     filters: { minSeverity: "High", topN: 5 },
@@ -315,6 +319,7 @@ export const BUILT_IN_DASHBOARD_VIEWS: readonly DashboardView[] = [
       "sec-kerberoast-chain",
       "sec-tls-graph",
       "sec-sensitive-access",
+      "sec-data-leaving",
       "sec-case-details",
     ],
     defaultSort: "severity",
@@ -375,6 +380,7 @@ export const BUILT_IN_DASHBOARD_VIEWS: readonly DashboardView[] = [
       "sec-tls-graph",
       "sec-handoff",
       "sec-sensitive-access",
+      "sec-data-leaving",
     ],
     defaultSort: "time",
     reportTemplateId: "technical-detailed",

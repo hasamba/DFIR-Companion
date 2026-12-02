@@ -1788,3 +1788,68 @@ object-access rows per host, 50,000 process starts per host, 500 objects per loc
 unread count is said. The report section (off in saved templates until switched on) renders the
 same tables.
 
+## Data Leaving the Network
+
+How much data left, from which host, to where — added up in code from the byte counters the case
+already holds. No AI is involved, and every number opens the events behind it.
+
+**Where the numbers come from.** Zeek `conn` logs, AWS, Azure and GCP flow logs, Microsoft Sentinel
+`VMConnection`, nfdump exporter flows, SRUM network usage and rclone run summaries. Each importer
+records its byte counters as numbers when it reads the record; a counter the record did not carry
+(Zeek writes `-`) is left out, never read as 0. Rows imported before this version carry no counters
+and are not counted: the panel says how many there are, and names the hosts whose only byte rows are
+that old.
+
+**What counts as leaving.** Bytes an internal address (RFC 1918, loopback, link-local, CGNAT, IPv6
+unique-local) sent to an external one. When the outside opened the connection, the reply bytes are
+what left. Traffic between two internal addresses is never counted; the host is listed as having
+internal-only telemetry. A rejected or denied flow (AWS `REJECT`, Azure `D`, GCP `DROPPED`) carries
+no bytes.
+
+**The tables.**
+
+- **External destinations** — the total per destination, the hosts that sent it, the sources, and
+  the first and last time.
+- **By host, process and destination** — one row per host, process or application, and destination.
+  When two sources measured the same path (for example Zeek and a flow log), the larger single-source
+  total is shown with each source's figure beside it; they are not added. Different hosts are added.
+- **Volume with no recorded destination** — SRUM per-application totals and rclone run summaries.
+  Neither records where the data went, and SRUM includes local-network traffic, so they are never
+  added to a destination. SRUM hourly rows are summed per interval: two exports of one database that
+  overlap count each hour once (the larger reading of that hour). With no host recorded, two
+  databases are kept apart by the SRUM record id. For rclone, only the last cumulative `Transferred:`
+  total of each run counts, and the summary does not say whether the run uploaded or downloaded.
+- **Staged archives and the upload that followed** — the pairing the
+  [exfiltration-correlation pass](advanced.md) made: the host's earliest archive staging, then an
+  upload in its window. This is a time association; it does not show that the archive was uploaded.
+- **Per host** — every host the case holds, with its bytes out or one of: *volume recorded with no
+  destination*, *byte telemetry present; every destination it names is internal*, *volume unknown,
+  its byte rows were imported before byte counting was added*, or **volume unknown, no byte telemetry
+  imported**. A host is never shown as 0 B because nothing was imported for it.
+
+**Opening a number.** Click any figure to list the events behind it (up to 50, with the true count).
+A forensic-timeline event has a **jump** button. A super-timeline (raw) event is shown in the list;
+search the Super-Timeline for its id to see the full row.
+
+**Host names for network rows.** A network sensor or flow log records addresses, not host names. A
+row is listed under a host name only when the case's logon evidence ties that address to exactly one
+host at both ends of the observation; otherwise it stays under the address, and the per-host table
+says that unmatched addresses may include a named host.
+
+**Limits that travel with the numbers.** Volume is not content: the panel shows what left, not what
+it was. GCP and sampled NetFlow counts are estimates from sampled packets (marked `~`). Only rows an
+import kept are counted, and when the super-timeline has dropped rows at its size cap the panel says
+so. Two Zeek logs that overlap in time and are imported separately can count their shared connections
+twice; importing the same file again counts it once. Broadcast and multicast traffic is never counted,
+and a flow record that did not record the outbound direction adds nothing (the panel says how many).
+
+**Reads the super-timeline, feeds no AI.** Most byte rows are graded Info and live only in the
+super-timeline, so the panel reads them there, like Host Scope. Nothing it reads is sent to a model.
+
+**Report section.** "Data leaving the network" renders the same tables, with the report's scope
+window and false-positive marks applied (raw rows are checked against the window at their recorded
+time; clock-skew alignment is not applied to them). It is on in a fresh Standard template and in Technical
+Detail, off in the Executive Brief and in saved templates until switched on.
+
+**Views.** Shown in the Analyst, Lead, Executive, Report and Deep-Dive views.
+

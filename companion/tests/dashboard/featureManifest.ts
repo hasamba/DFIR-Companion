@@ -161,6 +161,11 @@ export const FEATURES: Feature[] = [
     private: ["reading", "currentCaseId", "loadGen", "status", "mutationError"],
   },
   {
+    file: "dashboard-data-leaving.js",
+    publish: ["loadDataLeaving"],
+    private: ["summary", "currentCaseId", "loadGen", "status", "errorText", "openLists", "evidence"],
+  },
+  {
     // The Missed Evidence Review's pure formatting half — split out when #1552's "Stop waiting"
     // control put dashboard-jev-review.js over the 800-line budget. Holds nothing; the review
     // calls these at paint time. GRADES is private: published as an accessor, never as the array.

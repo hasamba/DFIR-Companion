@@ -55,6 +55,7 @@ import { runInCaseScope } from "../storage/caseIncarnation.js";
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Reads that open the per-case database, so must 404 an unknown case (#1901). Same spelling rules. */
 export const STORE_OPENING_READS: ReadonlySet<string> = new Set([
+  "/data-leaving", // #3235: scans the super-timeline for byte counters
   "/export/redacted",
   "/host-duplicates", // scans the super-timeline for host names, like /host-scope
   "/host-scope",

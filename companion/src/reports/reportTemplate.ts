@@ -83,6 +83,15 @@ export const REPORT_SECTION_DEFS = [
       "Sensitive access (declared sensitive locations: object-access rows, candidates, what the rows establish)",
     defaultEnabled: false,
   },
+  // Off by default (#3235) so an existing saved template does not sprout it; a fresh Standard template
+  // and Technical Detail carry it. Not the Executive Brief: volume is not established exfiltration,
+  // and a counsel-facing brief should not list ordinary sync traffic as "data leaving".
+  {
+    key: "dataLeaving",
+    label:
+      "Data leaving the network (bytes out per host, process and destination, from imported byte counters)",
+    defaultEnabled: false,
+  },
   // Off by default (#2560) so an existing saved template does not sprout it; the Standard template
   // (fresh) and Technical Detail carry it. Renders nothing for a case with no CloudTrail import.
   {
@@ -351,6 +360,7 @@ export const BUILT_IN_REPORT_TEMPLATES: readonly ReportTemplate[] = [
       { key: "servedExposure", enabled: false },
       { key: "kerberoastChain", enabled: false },
       { key: "sensitiveAccess", enabled: false },
+      { key: "dataLeaving", enabled: false },
       { key: "cloudWeaknesses", enabled: false },
       { key: "aiAgentForensics", enabled: false },
       { key: "handoffBrief", enabled: false },
@@ -386,6 +396,7 @@ export const BUILT_IN_REPORT_TEMPLATES: readonly ReportTemplate[] = [
       { key: "notebook", enabled: true },
       { key: "cloudWeaknesses", enabled: true },
       { key: "aiAgentForensics", enabled: true },
+      { key: "dataLeaving", enabled: true },
       { key: "handoffBrief", enabled: true },
     ],
   }),

@@ -34,7 +34,16 @@ import { detectTimestomp } from "./timestompDetect.js";
 import { readHost, readStream, streamFlag } from "./ntfsStreams.js";
 import { parseReasons, pairRenames, summarizeLifecycle, type UsnRecord } from "./usnLifecycle.js";
 import { prefetchSignal } from "./prefetchExecution.js";
-import { readSrumRow, totalSrum, srumSignal, type SrumRow } from "./srumNetwork.js";
+import {
+  MAX_SRUM_ROWS,
+  readSrumRow,
+  totalSrum,
+  srumSignal,
+  srumSample,
+  srumTransfer,
+  type SrumRow,
+} from "./srumNetwork.js";
+import type { TransferInterval } from "./transferVolume.js";
 import { companionLeads, type PrefetchEntry } from "./prefetchResources.js";
 import { NOISY_LOLBINS } from "./winProcessBaseline.js";
 import { createDecisionTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
@@ -574,6 +583,7 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
   const mapped: MappedEvent[] = [];
   const usnRows: Row[] = [];
   const srumRows: SrumRow[] = [];
+  const srumSamples = new Map<string, TransferInterval[]>(); // per-row event aggKey → its byte samples (#3235)
   const prefetchEntries: PrefetchEntry[] = [];
   const tally = opts.debug ? createDecisionTally() : undefined;
   for (const cols of rows) {
@@ -619,6 +629,11 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
     if (profile.name === "SRUM") {
       const r = readSrumRow((k) => getCI(row, k));
       if (r) srumRows.push({ ...r, timestamp: ezTime(r.timestamp) || r.timestamp });
+      if (r && m && srumRows.length < MAX_SRUM_ROWS) {
+        const list = srumSamples.get(m.aggKey) ?? [];
+        list.push(srumSample({ ...r, timestamp: ezTime(r.timestamp) || r.timestamp }));
+        srumSamples.set(m.aggKey, list);
+      }
     }
   }
 
@@ -716,11 +731,19 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
     tally?.observed.add("lifecycle_rows_capped");
   tally?.flush(opts.debug);
 
-  const { events, groups } = aggregateEvents(mapped, {
+  const aggregated = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
   });
+  const { groups } = aggregated;
+  // Each per-row SRUM event carries every byte sample of its group — the rollup reads intervals.
+  const events = srumSamples.size
+    ? aggregated.events.map((e) => {
+        const transfer = srumTransfer(srumSamples.get(e.aggKey ?? "") ?? []);
+        return transfer ? { ...e, transfer } : e;
+      })
+    : aggregated.events;
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {

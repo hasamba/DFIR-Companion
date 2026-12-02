@@ -1260,3 +1260,64 @@ describe("the deep pass never touches the raw record", () => {
     expect(src).not.toMatch(/superTimelineStore|SuperTimelineStore/);
   });
 });
+
+describe("the Data leaving rollup reads the raw record but feeds no AI (#3235)", () => {
+  // An analyst-facing panel and report section: byte counters live mostly on Info rows in the
+  // super-timeline, so the rollup reads them there, like the Host Scope ledger. No model may read
+  // what it returns, and it writes nothing back.
+  const MODULES = [
+    "../../src/analysis/dataLeavingLoad.ts",
+    "../../src/analysis/dataLeaving.ts",
+    "../../src/analysis/dataLeavingRows.ts",
+    "../../src/analysis/dataLeavingHosts.ts",
+    "../../src/routes/dataLeaving.ts",
+    "../../src/reports/dataLeavingSection.ts",
+  ];
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const listTs = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? listTs(join(dir, d.name)) : d.name.endsWith(".ts") ? [join(dir, d.name)] : [],
+    );
+
+  it("imports nothing AI-related and starts no synthesis", () => {
+    for (const rel of MODULES) {
+      const src = read(rel);
+      const specs = [...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
+      expect(specs.length, rel).toBeGreaterThan(0);
+      for (const spec of specs)
+        expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev|watson/i);
+      expect(src, rel).not.toMatch(/resynthesizeInBackground|\.synthesize\(|promoteSuperTimeline\(/);
+    }
+  });
+
+  it("writes nothing and promotes nothing", () => {
+    for (const rel of MODULES) {
+      const src = read(rel);
+      expect(src, rel).not.toMatch(/\.save\(|\.append\(|\.promote|logActivity|markConclusionsOutOfDate/);
+      expect(src, rel).not.toMatch(/promotedAt\s*[:=](?!=)/);
+    }
+  });
+
+  it("touches the raw record only through the shared scan, the batch reader and its eviction count", () => {
+    const src = read("../../src/analysis/dataLeavingLoad.ts");
+    const calls = new Set([...src.matchAll(/(?:superTimeline|source)[?!]?\.(\w+)\(/g)].map((m) => m[1]));
+    expect([...calls].sort()).toEqual(["eventBatches", "memoizeScan", "meta"]);
+    // The route only hands the store to the loader; it calls nothing on it.
+    expect(read("../../src/routes/dataLeaving.ts")).not.toMatch(/superTimelineStore[?!]?\.\w+\(/);
+    for (const rel of MODULES.filter((m) => !/dataLeavingLoad\.ts|routes\/dataLeaving\.ts/.test(m)))
+      expect(read(rel), rel).not.toMatch(/superTimeline|SuperTimeline|eventBatches|memoizeScan/);
+  });
+
+  it("is never imported by an AI module", () => {
+    const aiDir = fileURLToPath(new URL("../../src/analysis/ai", import.meta.url));
+    const analysisDir = fileURLToPath(new URL("../../src/analysis", import.meta.url));
+    const files = [
+      ...listTs(aiDir),
+      ...readdirSync(analysisDir)
+        .filter((f) => /^(pipeline|synth|prompt|deepPass)/i.test(f) && f.endsWith(".ts"))
+        .map((f) => join(analysisDir, f)),
+    ];
+    expect(files.length).toBeGreaterThan(10);
+    for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/dataLeaving|transferVolume/);
+  });
+});

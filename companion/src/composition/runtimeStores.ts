@@ -151,6 +151,7 @@ import { IrisExportStore } from "../integrations/iris/irisExportStore.js";
 import { LateralPathDismissStore } from "../analysis/lateralPathDismiss.js";
 import { ScopeStore } from "../analysis/scope.js";
 import { loadHostScopeLedger } from "../analysis/hostScopeLoad.js";
+import { loadReportDataLeaving } from "../analysis/dataLeavingLoad.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { CustomerExposureStore } from "../analysis/customerExposure.js";
 import { loadOrCreateInstanceSecret } from "../analysis/instanceSecret.js";
@@ -553,6 +554,20 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
           pending: huntPendingSource({ ...huntBaselineDeps, inventories: huntInventoryStore }),
         },
         caseId,
+      ),
+    // #3235: the byte rollup over the report's filtered rows, with the same filters on the raw record.
+    dataLeaving: (caseId, forensic) =>
+      loadReportDataLeaving(
+        {
+          state: stateStore,
+          superTimeline: superTimelineStore,
+          assetOverrides: assetOverridesStore,
+          fleet: velociraptorClientStore,
+          scope: new ScopeStore(store),
+          falsePositives: new FalsePositiveStore(store),
+        },
+        caseId,
+        forensic,
       ),
     falsePositives: new FalsePositiveStore(store),
     reportMeta: reportMetaStore,

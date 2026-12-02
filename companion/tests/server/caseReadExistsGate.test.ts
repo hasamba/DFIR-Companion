@@ -32,8 +32,9 @@ const LISTED_IN_ISSUE = [
 ];
 
 // Reads that began opening the per-case database after the issue was filed. The duplicate-host list
-// scans the super-timeline for host names (the same list as the Scope & Clearance banner).
-const ADDED_LATER = ["/host-duplicates"];
+// scans the super-timeline for host names (the same list as the Scope & Clearance banner). The
+// Data leaving panel scans it for byte counters (#3235).
+const ADDED_LATER = ["/host-duplicates", "/data-leaving"];
 const GATED_READS = [...LISTED_IN_ISSUE, ...ADDED_LATER];
 
 const roots: string[] = [];

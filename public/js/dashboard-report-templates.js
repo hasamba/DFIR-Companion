@@ -41,6 +41,7 @@
     ["servedExposure", "Served exposure (declared served locations: files, requests, what the server logged)"],
     ["kerberoastChain", "Kerberoast chain (ticket requests, baseline, later use of the exact account)"],
     ["sensitiveAccess", "Sensitive access (declared sensitive locations: object-access rows, candidates, what the rows establish)"],
+    ["dataLeaving", "Data leaving the network (bytes out per host, process and destination, from imported byte counters)"],
     ["cloudWeaknesses", "AWS account weaknesses (from CloudTrail records: root use, Object Lock, data-event coverage)"],
     ["aiAgentForensics", "AI Agent Forensics (endpoint runs: inventory, hits with matched text, hashes, Sigma coverage, rules not run)"],
     ["handoffBrief", "Handoff brief (open items, what to check next, the outgoing analyst's note)"],

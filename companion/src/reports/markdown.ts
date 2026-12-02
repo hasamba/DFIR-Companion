@@ -18,6 +18,9 @@ import { cloudWeaknessSection } from "./cloudWeaknessSection.js";
 import { aiAgentSection } from "./aiAgentSection.js";
 import { handoffBriefSection } from "./handoffSection.js";
 import { huntSummarySection, type HuntReportData } from "./huntSummary.js";
+import { analystNotebook } from "./notebookSection.js";
+import { dataLeavingSection } from "./dataLeavingSection.js";
+import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import { byEventTime } from "../analysis/forensicSort.js";
 import { emptyReportMeta, type ReportMeta, type ReportRevision } from "./reportMeta.js";
 import { deriveGlossary } from "./glossary.js";
@@ -1322,30 +1325,6 @@ function d3fendSection(state: InvestigationState, lines: string[]): void {
   }
 }
 
-function analystNotebook(entries: NotebookEntry[], lines: string[]): void {
-  lines.push("## Analyst Notebook", "");
-  lines.push(
-    "_Investigator working notes and open questions recorded during the investigation. Tracked hypotheses are in the Hypotheses section._",
-    "",
-  );
-  if (!entries.length) {
-    lines.push("_(no notebook entries)_", "");
-    return;
-  }
-  const TYPE_LABEL: Record<NotebookEntry["type"], string> = {
-    note: "Note",
-    question: "Question",
-    handoff: "Handoff",
-  };
-  for (const e of entries) {
-    const label = TYPE_LABEL[e.type] ?? e.type;
-    const who = e.author ? ` — ${oneLineMd(e.author)}` : "";
-    const ts = e.timestamp ? ` _(${e.timestamp.slice(0, 16).replace("T", " ")} UTC)_` : "";
-    lines.push(`**[${label}]**${who}${ts}`, "");
-    lines.push(blockMd(e.text), "");
-  }
-}
-
 export function renderMarkdownReport(
   state: InvestigationState,
   meta: ReportMeta = emptyReportMeta(),
@@ -1363,6 +1342,7 @@ export function renderMarkdownReport(
   complianceControl?: ComplianceControl, // #336: analyst-set discovery date + framework filter
   custody?: CustodyRecord[], // #231: per-artifact chain of custody for the appendix
   hunt?: HuntReportData, // #2670: the Threat hunt summary's coverage, items and comparison
+  dataLeaving?: DataLeavingSummary, // #3235: byte counters added up (composition assembles it)
 ): string {
   const lines: string[] = [];
   const ctx = buildBrandingContext(state, meta);
@@ -1421,6 +1401,7 @@ export function renderMarkdownReport(
     servedExposure: () => servedExposureSection(state, lines),
     kerberoastChain: () => kerberoastChainSection(state, lines),
     sensitiveAccess: () => sensitiveAccessSection(state, lines),
+    dataLeaving: () => dataLeavingSection(dataLeaving, lines),
     cloudWeaknesses: () => cloudWeaknessSection(state, lines),
     aiAgentForensics: () => aiAgentSection(state, lines),
     handoffBrief: () => handoffBriefSection(state, notebookEntries, hypotheses, lines),
