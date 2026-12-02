@@ -10,6 +10,7 @@ import { getCsvPrompt, getLogPrompt } from "../analysis/pipeline.js";
 import type { InvestigationState, Severity } from "../analysis/stateTypes.js";
 import type { ManifestValue } from "../analysis/analysisRunTypes.js";
 import type { RouteContext } from "./context.js";
+import { withEvidenceRule } from "../analysis/ai/evidenceRule.js";
 
 export interface ImportRunRecord {
   caseId: string;
@@ -42,7 +43,9 @@ export async function recordImportRun(ctx: ImportRunContext, input: ImportRunRec
   if (!options.analysisRunStore || !options.stateStore) return;
   const stateStore = options.stateStore;
   const textProvider = input.path === "ai" ? options.pipeline?.analysisTextProviderModel() : null;
-  const prompt = input.kind === "csv" ? getCsvPrompt() : input.kind === "log" ? getLogPrompt() : null;
+  // #3238: hashed as sent, with the evidence rule the AI-call gate adds.
+  const raw = input.kind === "csv" ? getCsvPrompt() : input.kind === "log" ? getLogPrompt() : null;
+  const prompt = raw === null ? null : withEvidenceRule(raw);
   const rules = await activeRulesHash(ctx);
   const receipt = await importReceiptOfCase(ctx, stateStore, input.caseId, input.baseline);
   await options.analysisRunStore.record(input.caseId, {

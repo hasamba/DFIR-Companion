@@ -40,6 +40,7 @@ import {
 } from "./presidioScan.js";
 import { activeAiPreview } from "./aiPreviewScope.js";
 import { previewCall } from "./aiPreviewCall.js";
+import { withEvidenceRule } from "./evidenceRule.js";
 
 export type { ProviderCallContext } from "./providerCallContext.js";
 
@@ -490,10 +491,13 @@ export async function analyzeRestored(
   caseId: string,
   state: InvestigationState,
   provider: AIProvider,
-  req: GatedAnalyzeRequest,
+  input: GatedAnalyzeRequest,
   label = "ai",
   skipPresidioGate: PresidioCoverage = false,
 ): Promise<unknown> {
+  // #3238: every model call carries the evidence rule — built-in, ejected or inline prompt alike —
+  // added here, before the preview branch, so "Preview what the AI will see" shows it too.
+  const req = { ...input, systemPrompt: withEvidenceRule(input.systemPrompt) };
   // "Preview what the AI will see" (#2491): build the as-sent request through the same masking
   // function, record it, and stop — nothing is sent. Every real call is outside that scope.
   if (activeAiPreview())

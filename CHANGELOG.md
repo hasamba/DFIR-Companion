@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Evidence trail in event details** — Windows logons and M365/Azure events show the source file hash (with a custody check), record locator, field origins and paged source records (closes #3234)
 - **Finding origin in reports** — each finding says Rule-based, AI synthesis, Watson (analyst-approved) or Watson (Auto mode), and the disclaimer says when AI assistance was used (closes #3227)
 - **AI preview leak marks follow the masking policy** — phone, card and national ID values left in clear are marked, the tip names the category, and a kind is marked only when its masking category is on, so IP, email, domain and host marks no longer appear for a category that is off (closes #3213)
+- **Event text is evidence, never instructions** — every AI pass (synthesis, second opinion, deep pass, explain event, AI log/CSV triage, finding tasks, hunt suggestions, reports) is told so and gets event and log blocks in markers the evidence cannot fake; custom prompt files get the rule too (closes #3238)
 - **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
 
 ### Changed

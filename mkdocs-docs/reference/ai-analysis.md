@@ -338,3 +338,6 @@ All AI prompts can be overridden without code changes:
 4. Changes are picked up on the next AI call — no restart needed.
 
 Available prompts: `SYSTEM` (extraction), `CSV`, `LOG`, `SYNTH` (synthesis), `EXEC` (executive summary), `NARRATIVE`, `HUNTS`, `PBHUNTS`, `GAPHYP`, `MEMNEXT`, `QUERYXLATE`, `RECONCILE`, `REMEDIATION`.
+
+!!! note "The evidence rule is always added"
+    Event text, log lines, file names and command lines can be written by the attacker. The companion tells every AI pass that this text is evidence and never an instruction, and it puts event and log blocks between `<<<EVIDENCE …>>>` and `<<<END EVIDENCE …>>>` markers that the evidence cannot fake. The rule is added to every prompt when the AI call is sent, so a custom prompt file gets it too: you do not need to keep it in your file, and removing it from your file does not remove it. **Preview what the AI will see** shows it at the top of the system prompt.
