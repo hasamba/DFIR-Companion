@@ -42,7 +42,9 @@ export type HuntSuggestionsResponse = z.infer<typeof huntSuggestionsResponseSche
 // high-signal list beats a wall of near-duplicate queries the analyst won't read.
 export const HUNT_SUGGEST_MAX_DEFAULT = 8;
 
-const MAX_VQL_LEN = 4000; // a runaway query is a sign of a confused model; keep it pasteable
+// Same cap as Watson's query cards and saved hunts (#3207). An answer over it is a runaway model
+// answer and is dropped: cutting it would leave a broken query (or, cut past a filter, a wider one).
+export const MAX_VQL_LEN = 20000;
 const MAX_TITLE_LEN = 200;
 const MAX_RATIONALE_LEN = 2000;
 
@@ -70,12 +72,13 @@ export function sanitizeHuntSuggestions(
     const vql = String(s?.vql ?? "").trim();
     const title = String(s?.title ?? "").trim();
     if (!vql || !title) continue; // no query or no name → nothing to deploy
+    if (vql.length > MAX_VQL_LEN) continue; // over the cap → dropped, never cut (#3207)
     out.push({
       title: title.slice(0, MAX_TITLE_LEN),
       rationale: String(s?.rationale ?? "")
         .trim()
         .slice(0, MAX_RATIONALE_LEN),
-      vql: vql.slice(0, MAX_VQL_LEN),
+      vql,
       severity: s?.severity ?? "Medium",
       mitreTechniques: dedupeStrings(
         (s?.mitreTechniques ?? []).map((t) => String(t).trim()).filter(Boolean),

@@ -19,6 +19,7 @@ import {
   renderHuntIocs,
   hasHuntMaterial,
   HUNT_SUGGEST_MAX_DEFAULT,
+  MAX_VQL_LEN,
   type HuntSuggestion,
 } from "../huntSuggest.js";
 import type { PlaybookTask } from "../playbook.js";
@@ -100,6 +101,31 @@ function excludeDeployedHunts<T extends { vql: string }>(
   if (!fps.size) return suggestions;
   return suggestions.filter((s) => !fps.has(vqlFingerprint(s.vql)));
 }
+
+/**
+ * #3207: the VQL sanitizers drop empty and over-cap answers silently (an over-cap query is never cut);
+ * say how many, the same way the language hunts' noteDropped does, so a runaway model shows up.
+ */
+function noteUnusableVql(ctx: HuntContext, caseId: string, answers: readonly { vql: string }[]): void {
+  const dropped = answers.filter((s) => {
+    const vql = String(s.vql ?? "").trim();
+    return !vql || vql.length > MAX_VQL_LEN;
+  }).length;
+  if (dropped > 0)
+    ctx.log?.warn(
+      `[hunts] dropped ${dropped} of ${answers.length} VQL hunt answer(s): empty or over the length cap`,
+      { caseId },
+    );
+}
+
+/** The fleet and technique hunts' shared parse step: log unusable answers, then sanitize. */
+const parseFleetHunts =
+  (ctx: HuntContext, caseId: string, limit: number) =>
+  (raw: unknown): HuntSuggestion[] => {
+    const answers = huntSuggestionsResponseSchema.parse(raw).suggestions;
+    noteUnusableVql(ctx, caseId, answers);
+    return sanitizeHuntSuggestions(answers, limit);
+  };
 
 /** The regenerate hook shared by the two hunt calls the analyst can ask for a different take on. */
 const excludeNote = (excludeVql?: string): string =>
@@ -314,7 +340,7 @@ export async function suggestHunts(
     getHuntSuggestPrompt,
     userPrompt,
     outcomes,
-    (raw) => sanitizeHuntSuggestions(huntSuggestionsResponseSchema.parse(raw).suggestions, limit),
+    parseFleetHunts(ctx, caseId, limit),
   );
 }
 
@@ -361,7 +387,7 @@ export async function suggestTechniqueHunts(
     getHuntSuggestPrompt,
     userPrompt,
     outcomes,
-    (raw) => sanitizeHuntSuggestions(huntSuggestionsResponseSchema.parse(raw).suggestions, limit),
+    parseFleetHunts(ctx, caseId, limit),
   );
 }
 
@@ -410,13 +436,16 @@ export async function suggestPlaybookHunts(
     getPlaybookHuntPrompt,
     userPrompt,
     outcomes,
-    (raw) =>
-      sanitizePlaybookHuntSuggestions(
-        playbookHuntResponseSchema.parse(raw).suggestions,
-        endpointsByTaskId,
-        endpoints,
-        limit,
-      ),
+    (raw) => {
+      const answers = playbookHuntResponseSchema.parse(raw).suggestions;
+      // Non-endpoint tasks are dropped by design, so only endpoint answers count as unusable.
+      noteUnusableVql(
+        ctx,
+        caseId,
+        answers.filter((s) => s.endpointRelated),
+      );
+      return sanitizePlaybookHuntSuggestions(answers, endpointsByTaskId, endpoints, limit);
+    },
   );
 }
 

@@ -96,13 +96,23 @@ describe("sanitizeWatsonReply", () => {
       message: "m".repeat(WATSON_TURN_TEXT_MAX + 50),
       memory: "m".repeat(5000),
       newQuestions: Array.from({ length: 5 }, (_, i) => ({ question: `q${i}`, why: "w" })),
-      request: { kind: "query", language: "vql", query: "q".repeat(30000), why: "w" },
+      request: { kind: "query", language: "vql", query: "q".repeat(20000), why: "w" },
     });
     const out = sanitizeWatsonReply(r, qs, ps, new Set());
     expect(out.message).toHaveLength(WATSON_TURN_TEXT_MAX);
     expect(out.memory).toHaveLength(4000);
     expect(out.newQuestions).toHaveLength(3);
     expect(out.request?.kind === "query" && out.request.query.length).toBe(20000);
+  });
+  // #3207: a copy-ready query card over the cap is dropped, never cut into a broken query.
+  it("drops a copy-ready query card over 20,000 characters instead of cutting it", () => {
+    const long = "q".repeat(20001);
+    const mk = (request: unknown) => sanitizeWatsonReply(parse({ request }), qs, ps, new Set()).request;
+    expect(mk({ kind: "query", language: "kql", query: long, why: "w" })).toBeNull();
+    // No Velociraptor on the case: the VQL becomes a card, so the same rule applies.
+    expect(mk({ kind: "velociraptor", mode: "hunt", title: "t", vql: long, why: "w" })).toBeNull();
+    // No SIEM client: the CQL becomes a card, so the same rule applies.
+    expect(mk({ kind: "crowdstrike_search", title: "t", query: long, why: "w" })).toBeNull();
   });
   it("normalizes request language", () => {
     const mk = (language: string) =>

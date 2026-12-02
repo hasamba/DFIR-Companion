@@ -52,7 +52,7 @@ export interface PlaybookLanguageHunt extends Omit<LanguageHuntSuggestion, "rela
   taskId: string;
 }
 
-const MAX_QUERY_LEN = 4000;
+const MAX_QUERY_LEN = 20000; // over it the answer is dropped, never cut (#3207)
 const MAX_TITLE_LEN = 200;
 const MAX_RATIONALE_LEN = 2000;
 
@@ -171,6 +171,7 @@ function cleanCommon(
   if (!query || !title) return null;
   const echoed = s.platform ? normalizeHuntPlatform(s.platform) : null;
   if (s.platform && echoed !== LANGUAGE_PLATFORM[language]) return null; // answered for another tool
+  if (query.length > MAX_QUERY_LEN) return null; // a runaway answer: dropped, never cut (#3207)
   if (!isPlausibleHuntQuery(language, query)) return null;
   if (exclude && query === cleanQuery(exclude)) return null; // regenerate must give something new
   return {
@@ -180,7 +181,7 @@ function cleanCommon(
     rationale: String(s.rationale ?? "")
       .trim()
       .slice(0, MAX_RATIONALE_LEN),
-    query: query.slice(0, MAX_QUERY_LEN),
+    query,
     severity: s.severity ?? "Medium",
     mitreTechniques: dedupe(s.mitreTechniques ?? []).slice(0, 20),
   };

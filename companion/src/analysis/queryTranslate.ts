@@ -58,7 +58,11 @@ export interface QueryTranslationResult {
   queries: QueryTranslation[];
 }
 
-const MAX_QUERY_LEN = 4000; // a runaway query is a sign of a confused model; keep it pasteable
+// A runaway query is a sign of a confused model. Over this cap the query is not kept, and the row
+// says why (#3207): cutting it would hand the analyst a broken query with no warning.
+const MAX_QUERY_LEN = 20000;
+const OVER_CAP_EXPLANATION =
+  "The translation was longer than 20,000 characters, so it was not kept. Ask for a narrower query.";
 const MAX_LABEL_LEN = 200;
 const MAX_EXPLANATION_LEN = 1200;
 const MAX_CAVEATS_LEN = 800;
@@ -234,9 +238,11 @@ export function sanitizeQueryTranslations(
   for (const t of raw ?? []) {
     const platform = normalizeHuntPlatform(String(t?.platform ?? ""));
     if (!platform || !allow.has(platform) || seen.has(platform)) continue;
-    const query = String(t?.query ?? "").trim();
-    const explanation = String(t?.explanation ?? "").trim();
-    const flagged = !!t?.notApplicable;
+    const rawQuery = String(t?.query ?? "").trim();
+    const overCap = rawQuery.length > MAX_QUERY_LEN;
+    const query = overCap ? "" : rawQuery;
+    const explanation = overCap ? OVER_CAP_EXPLANATION : String(t?.explanation ?? "").trim();
+    const flagged = overCap || !!t?.notApplicable;
     // No query and no reason → nothing to show. (A query implies applicable; an empty query implies N/A.)
     if (!query && !(flagged && explanation)) continue;
     seen.add(platform);
@@ -246,7 +252,7 @@ export function sanitizeQueryTranslations(
         String(t?.label ?? "")
           .trim()
           .slice(0, MAX_LABEL_LEN) || PLATFORM_LABELS[platform],
-      query: query.slice(0, MAX_QUERY_LEN),
+      query,
       explanation: explanation.slice(0, MAX_EXPLANATION_LEN),
       caveats: String(t?.caveats ?? "")
         .trim()

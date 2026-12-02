@@ -29,6 +29,7 @@ const MAX_NEW_QUESTIONS = 3;
 export const MAX_SEARCH_TERMS = 8;
 export const MAX_TERM_CHARS = 200;
 const MAX_MEMORY_CHARS = 4000;
+// A copy-ready query card over this cap is dropped, never cut into a broken query (#3207).
 const MAX_QUERY_CHARS = 20000;
 const MAX_ANSWER_EVENTS = 20;
 // Kept whole well past MAX_VQL_BYTES so checkLaunch sees the real size and refuses it: never cut a query
@@ -142,13 +143,18 @@ export interface WatsonReply {
 
 const MAX_CS_TIME = 40;
 
+/** A copy-ready query card, or null when the query is over the cap (#3207: dropped, never cut). */
+function queryCard(language: string, query: string, why: string): WatsonRequest | null {
+  return query.length > MAX_QUERY_CHARS ? null : { kind: "query", language, query, why };
+}
+
 /** #2666: a CrowdStrike search; with no SIEM client set up, the same CQL is a copy-ready query. */
 function sanitizeCsRequest(
   req: Extract<WatsonRequest, { kind: "crowdstrike_search" }>,
   csOn: boolean,
-): WatsonRequest {
+): WatsonRequest | null {
   const why = req.why.slice(0, MAX_VELO_WHY);
-  if (!csOn) return { kind: "query", language: "cql", query: req.query.slice(0, MAX_QUERY_CHARS), why };
+  if (!csOn) return queryCard("cql", req.query, why);
   const start = req.start?.trim().slice(0, MAX_CS_TIME);
   const end = req.end?.trim().slice(0, MAX_CS_TIME);
   return {
@@ -173,8 +179,7 @@ function sanitizeRequest(
   if (req.kind === "velociraptor") {
     const why = req.why.slice(0, MAX_VELO_WHY);
     // No Velociraptor on the case: the same VQL is a copy-ready query for the analyst to run.
-    if (!veloConnected)
-      return { kind: "query", language: "vql", query: req.vql.slice(0, MAX_QUERY_CHARS), why };
+    if (!veloConnected) return queryCard("vql", req.vql, why);
     const host = req.hostname?.trim().slice(0, MAX_VELO_HOST);
     return {
       kind: "velociraptor",
@@ -186,11 +191,7 @@ function sanitizeRequest(
     };
   }
   const lang = req.language.trim().toLowerCase();
-  return {
-    ...req,
-    language: LANGUAGES.includes(lang) ? lang : "other",
-    query: req.query.slice(0, MAX_QUERY_CHARS),
-  };
+  return queryCard(LANGUAGES.includes(lang) ? lang : "other", req.query, req.why);
 }
 
 /**
