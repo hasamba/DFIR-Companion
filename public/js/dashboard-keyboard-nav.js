@@ -147,7 +147,11 @@
   // else → timeline (the default, so nothing changes until they click into the findings). The
   // assignee picker and the help overlay do not move it.
   let kbdScope = "timeline";
-  let focusedFinding = null; // { id, caseId } — bound to the case it was focused in
+  let focusedFinding = null; // { id, caseId } — bound to the case whose cards it was focused on
+  // The case that was on screen when #findings last rendered. A case switch changes #caseId before
+  // the new cards arrive; until they do, the cards on screen belong to the case being left, and no
+  // key may act on them (it would send that case's finding id to the new case).
+  let findingsCase = null;
   const FINDING_CARDS = "#findings .finding[data-fid]";
   const FINDING_STATUS_KEYS = { 1: "new", 2: "in_progress", 3: "in_review", 4: "resolved", 0: "" };
   const kbdCaseId = () => {
@@ -158,8 +162,13 @@
   const kbdShown = (el) => typeof el.getClientRects !== "function" || el.getClientRects().length > 0;
   const kbdFindingCards = () => [...document.querySelectorAll(FINDING_CARDS)].filter(kbdShown);
   const kbdFindingCard = (id) => document.querySelector(`#findings .finding[data-fid="${CSS.escape(id)}"]`);
+  const kbdFindingsLive = () => findingsCase !== null && findingsCase === kbdCaseId();
   function kbdFocusedFindingId() {
-    return focusedFinding && focusedFinding.caseId === kbdCaseId() ? focusedFinding.id : null;
+    return focusedFinding && kbdFindingsLive() && focusedFinding.caseId === findingsCase ? focusedFinding.id : null;
+  }
+  function kbdOnFindingsRendered() {
+    findingsCase = kbdCaseId();
+    kbdPaintFindingFocus(false);
   }
   // Re-paints the ring — also after a render replaced the cards (the observer in initKeyboardNav).
   function kbdPaintFindingFocus(scroll) {
@@ -172,10 +181,11 @@
     if (scroll) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   function kbdSetFindingFocus(id, scroll) {
-    focusedFinding = id ? { id, caseId: kbdCaseId() } : null;
+    focusedFinding = id && kbdFindingsLive() ? { id, caseId: findingsCase } : null;
     kbdPaintFindingFocus(scroll);
   }
   function kbdMoveFindingFocus(dir) {
+    if (!kbdFindingsLive()) return;
     const ids = kbdFindingCards().map((c) => c.getAttribute("data-fid"));
     if (!ids.length) return;
     const cur = kbdFocusedFindingId();
@@ -192,9 +202,10 @@
   const kbdToast = (text, kind) => typeof showToast === "function" && showToast(text, kind);
   function kbdNextUntriaged() {
     if (typeof findingWorkflowLoaded !== "function" || !findingWorkflowLoaded()) {
-      kbdToast("Finding statuses are still loading — try again in a moment.", "warn");
+      kbdToast("Finding statuses have not loaded for this case yet — u needs them. Try again in a moment.", "warn");
       return;
     }
+    if (!kbdFindingsLive()) return;
     const ids = kbdFindingCards().map((c) => c.getAttribute("data-fid"));
     if (!ids.length) return;
     const start = ids.indexOf(kbdFocusedFindingId());
@@ -246,8 +257,11 @@
       return;
     const inFindings = !!t.closest("#sec-findings");
     kbdScope = inFindings ? "findings" : "timeline";
-    const card = inFindings ? t.closest(FINDING_CARDS) : null;
-    if (card) kbdSetFindingFocus(card.getAttribute("data-fid"), false);
+    // A card, or anything in the section that names a finding (a pinned item, a citation badge):
+    // a click on a pinned finding jumps to it, so it becomes the keyboard target too.
+    const named = inFindings ? t.closest("[data-fid]") : null;
+    const fid = named ? named.getAttribute("data-fid") : null;
+    if (fid && kbdFindingCard(fid)) kbdSetFindingFocus(fid, false);
   }
 
   // Global vim-style shortcuts. Ignored while typing/focused in any field or when a modifier key
@@ -278,13 +292,16 @@
     document.addEventListener("focusin", kbdTrackScope, true);
     const findingsHost = document.getElementById("findings");
     if (findingsHost && typeof MutationObserver === "function")
-      new MutationObserver(() => kbdPaintFindingFocus(false)).observe(findingsHost, { childList: true });
+      new MutationObserver(kbdOnFindingsRendered).observe(findingsHost, { childList: true });
     document.addEventListener("keydown", (e) => {
       if (!kbdShortcutsEnabled()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = e.target && e.target.tagName;
+      // #3219: a ticked checkbox (the finding select box) takes no letters, so it does not block
+      // the keys — selecting a finding and then pressing j or 2 is the usual triage motion.
+      const checkbox = tag === "INPUT" && e.target.type === "checkbox";
       if (
-        tag === "INPUT" ||
+        (tag === "INPUT" && !checkbox) ||
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         (e.target && e.target.isContentEditable)

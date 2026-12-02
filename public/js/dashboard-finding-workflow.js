@@ -51,7 +51,9 @@
     if (!workflowOnScreen(caseId)) return; // a late caller for a case the analyst has left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onWorkflowReset);
     if (workflowCase !== caseId) {
-      workflowGen++;
+      // #3219: the FIRST load of a session has no earlier case to fence off, and bumping the
+      // generation then would silently drop edits the analyst made before it ran.
+      if (workflowCase !== null) workflowGen++;
       workflowCase = caseId;
       workflowByFinding = new Map();
       workflowLoaded = null;
@@ -59,11 +61,14 @@
     }
     const seq = ++workflowSeq;
     fetch(`/cases/${caseId}/finding-workflow`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((list) => {
         if (seq !== workflowSeq || !workflowOnScreen(caseId)) return;
+        // #3219: a refused or malformed answer is not "nothing is triaged" — keep what is known and
+        // leave the case unloaded, so `u` does not treat every finding as untriaged.
+        if (!Array.isArray(list)) return;
         workflowByFinding = new Map();
-        (Array.isArray(list) ? list : []).forEach((r) => {
+        list.forEach((r) => {
           if (r && r.findingId) workflowByFinding.set(String(r.findingId), r);
         });
         workflowLoaded = caseId;
@@ -106,10 +111,12 @@
   }
   // #3229: per-finding request sequence, so an answer for an older edit of a finding never
   // overwrites a newer one — the shape patchFindingOutcome uses.
+  // #3219: per finding AND field — a newer assignee edit must not hide a failed status save.
   const patchSeq = new Map();
-  const bumpSeq = (key) => {
-    const seq = (patchSeq.get(key) || 0) + 1;
-    patchSeq.set(key, seq);
+  const seqKey = (key, patch) => `${key}\u0000${"assignee" in patch ? "assignee" : "status"}`;
+  const bumpSeq = (k) => {
+    const seq = (patchSeq.get(k) || 0) + 1;
+    patchSeq.set(k, seq);
     return seq;
   };
 
@@ -174,15 +181,17 @@
     if (!caseId || !fid) return;
     const gen = bound ? bound.gen : workflowGen;
     const key = String(fid);
-    const seq = bumpSeq(key);
+    const sk = seqKey(key, patch);
+    const seq = bumpSeq(sk);
     const caseGone = () => gen !== workflowGen || !workflowOnScreen(caseId);
-    const stale = () => caseGone() || patchSeq.get(key) !== seq;
     const field = "assignee" in patch ? "assignee" : "status";
     enqueueWrite(() => {
       if (caseGone()) return null; // the analyst left the case while this waited its turn
       return sendWorkflowPatch(caseId, key, patch).then((res) => {
-        if (stale()) return;
+        if (caseGone()) return;
+        // Writes answer in the order they were made, so a saved record is always the newest one.
         if (res.ok) applyRecord(key, res.record);
+        else if (patchSeq.get(sk) !== seq) return; // a newer edit of this field supersedes the failure
         if (DfirState.lastState()) render(DfirState.lastState());
         if (!res.ok && typeof showToast === "function")
           showToast(`Finding ${field} not saved: ${res.why}`, "error");
@@ -228,7 +237,7 @@
     if (!caseId || !list.length) return Promise.resolve(result);
     const caseGone = () => gen !== workflowGen || !workflowOnScreen(caseId);
     const runs = list.map((key) => {
-      const seq = bumpSeq(key);
+      bumpSeq(seqKey(key, patch));
       return enqueueWrite(() => {
         if (caseGone()) {
           result.skipped++;
@@ -241,7 +250,7 @@
             return;
           }
           result.done++;
-          if (patchSeq.get(key) === seq) applyRecord(key, res.record);
+          applyRecord(key, res.record);
         });
       });
     });

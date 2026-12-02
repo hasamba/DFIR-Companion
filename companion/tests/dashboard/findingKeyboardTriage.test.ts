@@ -115,9 +115,9 @@ function harness(opts: { loaded?: boolean; statuses?: Record<string, string> } =
   const api = loadDashboardModule<Api>("dashboard-keyboard-nav.js", [], globals);
   api.initKeyboardNav();
 
-  const key = (k: string) => {
+  const key = (k: string, target: Record<string, unknown> = { tagName: "BODY" }) => {
     let prevented = false;
-    const ev = { key: k, target: { tagName: "BODY" }, preventDefault: () => (prevented = true) };
+    const ev = { key: k, target, preventDefault: () => (prevented = true) };
     (handlers.keydown || []).forEach((fn) => fn(ev));
     return prevented;
   };
@@ -127,7 +127,7 @@ function harness(opts: { loaded?: boolean; statuses?: Record<string, string> } =
       closest: (sel: string) => {
         if (sel === "#fwfAssignPop, #kbdHelpOverlay") return where === "picker" ? {} : null;
         if (sel === "#sec-findings") return where === "findings" ? {} : null;
-        if (sel === "#findings .finding[data-fid]") {
+        if (sel === "[data-fid]" || sel === "#findings .finding[data-fid]") {
           const c = fid ? cards.find((x) => x.fid === fid) : undefined;
           return c ? cardEl(c) : null;
         }
@@ -149,6 +149,7 @@ function harness(opts: { loaded?: boolean; statuses?: Record<string, string> } =
       scrolled: 0,
       assignBtn: { fid: c.fid },
     }));
+    observerCb?.(); // the findings list rendered
   };
   const focused = () => cards.find((c) => c.classes.has("finding-kbd-focused"))?.fid ?? null;
   return {
@@ -239,6 +240,16 @@ describe("findings keyboard triage (#3219)", () => {
     ]);
   });
 
+  it("keys still work while the finding's select checkbox has focus, but never while typing", () => {
+    const h = harness();
+    h.setCards([{ fid: "F-1" }]);
+    h.clickIn("findings", "F-1");
+    h.key("2", { tagName: "INPUT", type: "checkbox" });
+    h.key("3", { tagName: "INPUT", type: "text" });
+    h.key("4", { tagName: "SELECT" });
+    expect(h.calls).toEqual(["status:F-1=in_progress"]);
+  });
+
   it("a opens the assignee picker on the focused finding's assign button", () => {
     const h = harness();
     h.setCards([{ fid: "F-1" }, { fid: "F-2" }]);
@@ -259,6 +270,22 @@ describe("findings keyboard triage (#3219)", () => {
     h.setCase("B");
     h.key("a");
     expect(h.calls).toEqual([]);
+  });
+
+  it("after a case switch, keys wait for the new case's cards instead of acting on the old ones", () => {
+    const h = harness();
+    h.setCards([{ fid: "F-1" }, { fid: "F-2" }]);
+    h.clickIn("findings", "F-1");
+    h.setCase("B"); // #caseId changed, the old case's cards are still on screen
+    h.clickIn("findings", "F-2");
+    h.key("j");
+    h.key("1");
+    h.key("u");
+    expect(h.calls).toEqual([]);
+    h.setCards([{ fid: "F-7" }]); // the new case's cards arrive
+    h.key("j");
+    h.key("1");
+    expect(h.calls).toEqual(["status:F-7=new"]);
   });
 
   it("u jumps to the next finding with no status, wrapping round; an assignee alone is still untriaged", () => {
@@ -283,7 +310,7 @@ describe("findings keyboard triage (#3219)", () => {
     loading.clickIn("findings");
     loading.key("u");
     expect(loading.focused()).toBeNull();
-    expect(loading.toasts.at(-1)).toMatch(/loading/i);
+    expect(loading.toasts.at(-1)).toMatch(/not loaded/i);
   });
 
   it("f, i, p and n do nothing in the findings section, so no hidden timeline event is touched", () => {

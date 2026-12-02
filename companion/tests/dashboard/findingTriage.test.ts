@@ -467,3 +467,50 @@ describe("picker save failures (#3229 still holds)", () => {
     expect(h.toasts[0].text).toContain("network error");
   });
 });
+
+describe("code-review fixes (#3219)", () => {
+  it("a bulk edit started before the first workflow load still runs to the end", async () => {
+    const h = harness();
+    h.setCase("A");
+    const run = h.api.bulkSetFindingWorkflow(["f1", "f2"], { status: "resolved" });
+    h.api.loadFindingWorkflow("A"); // the background loader starts while the first PATCH is out
+    const patch1 = h.pending.find((p) => p.url.endsWith("/f1/workflow"))!;
+    const get = h.pending.find((p) => p.url.endsWith("/finding-workflow"))!;
+    h.pending.splice(0, h.pending.length);
+    get.resolve([]);
+    patch1.resolve({ record: rec("f1", "resolved") });
+    await flush();
+    h.pending.shift()!.resolve({ record: rec("f2", "resolved") });
+    const result = await run;
+    expect(result).toEqual({ done: 2, failed: [], skipped: 0 });
+  });
+
+  it("a refused workflow load keeps the known statuses and leaves the case unloaded", async () => {
+    const h = harness();
+    await opened(h, [rec("f1", "resolved")]);
+    h.api.loadFindingWorkflow("A");
+    h.pending.shift()!.resolve({ error: "boom" }, { ok: false, status: 500 });
+    await flush();
+    expect(h.api.findingWorkflowStatus("f1")).toBe("resolved");
+    const fresh = harness();
+    fresh.setCase("A");
+    fresh.api.loadFindingWorkflow("A");
+    fresh.pending.shift()!.resolve({ error: "boom" }, { ok: false, status: 500 });
+    await flush();
+    expect(fresh.api.findingWorkflowLoaded()).toBe(false);
+  });
+
+  it("a newer assignee edit does not hide a failed status save of the same finding", async () => {
+    const h = harness();
+    await opened(h, [rec("f1", "new")]);
+    h.api.setFindingWorkflowStatus("f1", "resolved");
+    const run = h.api.bulkSetFindingWorkflow(["f1"], { assignee: "bob@example.test" });
+    h.pending.shift()!.resolve({ error: "store broke" }, { ok: false, status: 500 });
+    await flush();
+    h.pending.shift()!.resolve({ record: rec("f1", "new", "bob@example.test") });
+    await run;
+    expect(
+      h.toasts.some((t) => t.kind === "error" && t.text.includes("status") && t.text.includes("store broke")),
+    ).toBe(true);
+  });
+});
