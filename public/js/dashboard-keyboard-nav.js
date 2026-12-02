@@ -1,7 +1,10 @@
-// Vim-style keyboard navigation for the Forensic Timeline (#415 tier 3).
+// Vim-style keyboard navigation for the Forensic Timeline (#415 tier 3) and the findings list
+// (#3219).
 //
 // j/k to move, f to flag, i to add as IOC, p to pin, n to note, ? for help — plus the focus ring
-// that tracks which row the keyboard is on.
+// that tracks which row the keyboard is on. Once the analyst clicks into the Findings section the
+// move keys walk the findings instead, with 1-4/0 for status, a to assign and u for the next
+// finding with no status; a click anywhere else hands the keys back to the timeline.
 //
 // ITS BANNER COVERS A WIRING RUN THAT IS MOSTLY NOT ITS OWN. Fifteen statements run at load under
 // that heading; four are the keyboard's. The severity legend, the timeline listeners, the
@@ -139,6 +142,114 @@
     document.getElementById("kbdHelpOverlay").classList.remove("open");
   }
 
+  // --- Findings triage keys (#3219) -------------------------------------------
+  // Scope follows the analyst's last click or focus: inside #sec-findings → findings, anywhere
+  // else → timeline (the default, so nothing changes until they click into the findings). The
+  // assignee picker and the help overlay do not move it.
+  let kbdScope = "timeline";
+  let focusedFinding = null; // { id, caseId } — bound to the case it was focused in
+  const FINDING_CARDS = "#findings .finding[data-fid]";
+  const FINDING_STATUS_KEYS = { 1: "new", 2: "in_progress", 3: "in_review", 4: "resolved", 0: "" };
+  const kbdCaseId = () => {
+    const el = document.getElementById("caseId");
+    return el && typeof el.value === "string" ? el.value.trim() : "";
+  };
+  // A card filtered away, collapsed or off the page has no layout box.
+  const kbdShown = (el) => typeof el.getClientRects !== "function" || el.getClientRects().length > 0;
+  const kbdFindingCards = () => [...document.querySelectorAll(FINDING_CARDS)].filter(kbdShown);
+  const kbdFindingCard = (id) => document.querySelector(`#findings .finding[data-fid="${CSS.escape(id)}"]`);
+  function kbdFocusedFindingId() {
+    return focusedFinding && focusedFinding.caseId === kbdCaseId() ? focusedFinding.id : null;
+  }
+  // Re-paints the ring — also after a render replaced the cards (the observer in initKeyboardNav).
+  function kbdPaintFindingFocus(scroll) {
+    const prev = document.querySelector("#findings .finding.finding-kbd-focused");
+    if (prev) prev.classList.remove("finding-kbd-focused");
+    const id = kbdFocusedFindingId();
+    const card = id ? kbdFindingCard(id) : null;
+    if (!card) return;
+    card.classList.add("finding-kbd-focused");
+    if (scroll) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function kbdSetFindingFocus(id, scroll) {
+    focusedFinding = id ? { id, caseId: kbdCaseId() } : null;
+    kbdPaintFindingFocus(scroll);
+  }
+  function kbdMoveFindingFocus(dir) {
+    const ids = kbdFindingCards().map((c) => c.getAttribute("data-fid"));
+    if (!ids.length) return;
+    const cur = kbdFocusedFindingId();
+    const idx = cur ? ids.indexOf(cur) : -1;
+    const next = idx === -1 ? (dir > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, idx + dir));
+    kbdSetFindingFocus(ids[next], true);
+  }
+  // The card a status/assign key acts on: focused in THIS case, still rendered, still visible.
+  function kbdTargetFinding() {
+    const id = kbdFocusedFindingId();
+    const card = id ? kbdFindingCard(id) : null;
+    return card && kbdShown(card) ? card : null;
+  }
+  const kbdToast = (text, kind) => typeof showToast === "function" && showToast(text, kind);
+  function kbdNextUntriaged() {
+    if (typeof findingWorkflowLoaded !== "function" || !findingWorkflowLoaded()) {
+      kbdToast("Finding statuses are still loading — try again in a moment.", "warn");
+      return;
+    }
+    const ids = kbdFindingCards().map((c) => c.getAttribute("data-fid"));
+    if (!ids.length) return;
+    const start = ids.indexOf(kbdFocusedFindingId());
+    for (let i = 1; i <= ids.length; i++) {
+      const id = ids[(start + i + ids.length) % ids.length];
+      if (!findingWorkflowStatus(id)) {
+        kbdSetFindingFocus(id, true);
+        return;
+      }
+    }
+    kbdToast("Every finding on screen has a status.");
+  }
+  // Returns true when the key was the findings list's (handled, or deliberately ignored).
+  function kbdHandleFindingKey(e) {
+    const k = e.key;
+    if (k === "j" || k === "k") {
+      e.preventDefault();
+      kbdMoveFindingFocus(k === "j" ? 1 : -1);
+      return true;
+    }
+    if (k === "u") {
+      e.preventDefault();
+      kbdNextUntriaged();
+      return true;
+    }
+    if (Object.prototype.hasOwnProperty.call(FINDING_STATUS_KEYS, k) || k === "a") {
+      e.preventDefault();
+      const card = kbdTargetFinding();
+      if (!card) return true;
+      const fid = card.getAttribute("data-fid");
+      if (k === "a") assignFinding(fid, card.querySelector(".fwf-assignee") || card);
+      else setFindingWorkflowStatus(fid, FINDING_STATUS_KEYS[k]);
+      return true;
+    }
+    if (k === "Escape" && focusedFinding) {
+      kbdSetFindingFocus(null);
+      return true;
+    }
+    // Timeline-only keys: in the findings section there is no visible event for them to act on.
+    return k === "f" || k === "i" || k === "p" || k === "n";
+  }
+  function kbdTrackScope(e) {
+    const t = e.target;
+    if (!t || typeof t.closest !== "function") return;
+    if (t.closest("#fwfAssignPop, #kbdHelpOverlay")) return;
+    // A click on a non-focusable spot moves focus to a CONTAINER (the page focuses <main>); that
+    // focusin says nothing about where the analyst is working, so it must not undo the click.
+    if (e.type === "focusin" && typeof t.contains === "function" && t.contains(document.getElementById("sec-findings")))
+      return;
+    const inFindings = !!t.closest("#sec-findings");
+    kbdScope = inFindings ? "findings" : "timeline";
+    const card = inFindings ? t.closest(FINDING_CARDS) : null;
+    if (card) kbdSetFindingFocus(card.getAttribute("data-fid"), false);
+  }
+
   // Global vim-style shortcuts. Ignored while typing/focused in any field or when a modifier key
   // is held, so text entry and browser/OS shortcuts (Ctrl+F, Cmd+…) are never intercepted — same
   // guard style as the existing "/" focus-search handler. "/" itself is deliberately NOT handled
@@ -163,6 +274,11 @@
     document
       .getElementById("kbdHelpClose")
       .addEventListener("click", kbdCloseHelp);
+    document.addEventListener("pointerdown", kbdTrackScope, true);
+    document.addEventListener("focusin", kbdTrackScope, true);
+    const findingsHost = document.getElementById("findings");
+    if (findingsHost && typeof MutationObserver === "function")
+      new MutationObserver(() => kbdPaintFindingFocus(false)).observe(findingsHost, { childList: true });
     document.addEventListener("keydown", (e) => {
       if (!kbdShortcutsEnabled()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -174,6 +290,11 @@
         (e.target && e.target.isContentEditable)
       )
         return;
+      // #3219: the assignee picker owns the keyboard while open; the help overlay lets only Esc/?.
+      if (typeof findingAssigneePickerOpen === "function" && findingAssigneePickerOpen()) return;
+      const helpOpen = document.getElementById("kbdHelpOverlay").classList.contains("open");
+      if (helpOpen && e.key !== "Escape" && e.key !== "?") return;
+      if (kbdScope === "findings" && !helpOpen && kbdHandleFindingKey(e)) return;
       switch (e.key) {
         case "j":
           e.preventDefault();
