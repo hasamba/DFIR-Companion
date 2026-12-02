@@ -69,11 +69,18 @@ export class WatsonHistoryStore {
     }
   }
 
-  /** Adds the turns at the end, one line each. A failed write throws, so the caller can fail its update. */
+  /**
+   * Adds the turns at the end, one line each. A failed write throws, so the caller can fail its update.
+   * The mkdir and the append are one admitted case write (#1855, #3191): a late update for a deleted
+   * case is refused instead of recreating its `state/` folder or writing into a same-id successor.
+   */
   async append(caseId: string, turns: readonly WatsonTurn[]): Promise<void> {
     if (turns.length === 0) return;
-    await mkdir(this.cases.stateDir(caseId), { recursive: true });
-    await appendFile(this.path(caseId), turns.map((t) => `${JSON.stringify(t)}\n`).join(""), "utf8");
+    const path = this.path(caseId);
+    await this.cases.withCaseWrite(path, async () => {
+      await mkdir(this.cases.stateDir(caseId), { recursive: true });
+      await appendFile(path, turns.map((t) => `${JSON.stringify(t)}\n`).join(""), "utf8");
+    });
   }
 
   private async readAll(caseId: string): Promise<WatsonTurn[]> {
