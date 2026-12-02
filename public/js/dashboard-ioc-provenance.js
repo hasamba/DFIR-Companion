@@ -597,9 +597,18 @@
   // corroborates nothing, so a `mentioned` IOC answers 0 and drops out of both (#1474). This is
   // a real zero from a present function; the page's `_iocCorrob` defaults to a non-excluding
   // value only when this function is ABSENT (see the header comment), and that contract holds.
+  // #3259: the count is the tools that saw the value INDEPENDENTLY (/ioc-risk; one record read by
+  // two parsers is one, #3244), clamped to the tool names /ioc-sources lists: the two read
+  // different event sets, and the clamp only ever under-claims. Until /ioc-risk lands, or from an
+  // older server, it is the tool-name count.
   function iocCorroborationCount(iocId) {
     if (iocProvenanceMarkOf(iocId) === "mentioned") return 0;
-    return (iocMetaOwned(iocSourcesSlot, iocSourcesById)[iocId] || []).length;
+    const named = (iocMetaOwned(iocSourcesSlot, iocSourcesById)[iocId] || []).length;
+    const risk = iocMetaOwned(iocRiskSlot, iocRisk)[iocId];
+    const independent = risk && risk.independentTools;
+    return typeof independent === "number" && Number.isFinite(independent)
+      ? Math.max(0, Math.min(independent, named))
+      : named;
   }
   // Provenance + risk, applied together. Returns the list unchanged when neither is engaged.
   function applyIocProvenanceFilters(list) {

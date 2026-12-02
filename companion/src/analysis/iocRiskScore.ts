@@ -46,6 +46,10 @@ export interface IocRisk {
   // Both stay searchable; only the count / panel / export should treat them differently. Set by
   // scoreIocs (which has the IOC's enrichments); a bare scoreIoc call leaves it undefined.
   role?: IocRole;
+  // How many tools observed the value INDEPENDENTLY (#3259): one record read by two parsers counts
+  // once (#3244). The dashboard's Signal-only and corroboration lenses test it. Set by scoreIocs
+  // only when some sourced event carries the value; absent means unknown.
+  independentTools?: number;
 }
 
 export type IocRole = "indicator" | "observation";
@@ -240,8 +244,12 @@ export function scoreIocs(
       ...(mentionedHash ? { mentionedHash } : {}),
       ...(mentionedNetwork ? { mentionedNetwork } : {}),
     });
-    risk.role = iocRole(ioc, risk.score);
-    out[ioc.id] = risk;
+    const seenIndependently = independent[ioc.id];
+    out[ioc.id] = {
+      ...risk,
+      role: iocRole(ioc, risk.score),
+      ...(seenIndependently !== undefined ? { independentTools: seenIndependently } : {}),
+    };
   }
   return out;
 }

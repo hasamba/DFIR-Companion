@@ -90,6 +90,16 @@ describe("IOC risk: one record read twice is one observation (#3244)", () => {
     expect(r.factors.join(" | ")).not.toMatch(/referenced in events from/);
   });
 
+  it("(g) sends the independent count to the dashboard: 1 for one record read twice (#3259)", () => {
+    expect(factorsOf([h, c]).independentTools).toBe(1);
+    expect(deriveIocSources([ip], [h, c]).i1).toEqual(["Chainsaw", "Hayabusa"]);
+    expect(factorsOf([h, { ...c, sourceRecordId: "evtx:security:784" }]).independentTools).toBe(2);
+  });
+
+  it("(h) leaves the independent count out when no sourced event carries the IOC (unknown, #3259)", () => {
+    expect(factorsOf([ev({ id: "n", description: "unrelated" })])).not.toHaveProperty("independentTools");
+  });
+
   it("deriveIocIndependentTools counts per IOC, only for values some sourced event carries", () => {
     const other: IOC = { id: "i2", type: "ip", value: "198.51.100.99", firstSeen: "" };
     expect(deriveIocIndependentTools([ip, other], [h, c])).toEqual({ i1: 1 });

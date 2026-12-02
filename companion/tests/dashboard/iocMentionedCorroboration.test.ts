@@ -130,3 +130,64 @@ describe("IOC panel — a mention is not corroboration (#1474)", () => {
     expect(api.iocCorroBadge("missing")).toBe("");
   });
 });
+
+// #3259: the server sends how many tools saw an IOC INDEPENDENTLY (one record read by Hayabusa
+// and Chainsaw counts once, #3244). Signal-only and the ⊕ 2+/3+ lens read that count, clamped to
+// the tool names the badge lists, and fall back to the name count until /ioc-risk arrives.
+function riskHarness(risk: Record<string, unknown>) {
+  const el = (id: string) => (id === "caseId" ? { value: "CASE-1" } : null);
+  return loadDashboardModule<ProvenanceApi & { loadIocRisk: (caseId: string) => void }>(
+    "dashboard-ioc-provenance.js",
+    ["dashboard-escape.js"],
+    {
+      activeCaseId: "CASE-1",
+      fetch: async (url: string) => ({
+        ok: true,
+        json: async () => (url.endsWith("/ioc-sources") ? SOURCES : url.endsWith("/ioc-risk") ? risk : {}),
+      }),
+      document: { getElementById: el, querySelectorAll: () => [] },
+      DfirState: { lastState: () => stateWith(BASE_IOCS), lastFt: () => [] },
+      DfirScope: { project: (s: unknown) => s },
+      renderIocs: () => {},
+      ICON_CHAIN: "<svg></svg>",
+      localStorage: { getItem: () => null, setItem() {} },
+    },
+  );
+}
+
+describe("IOC corroboration count — independent observations (#3259)", () => {
+  it("counts one record read by two tools as 1, so Signal-only and ⊕2+ drop it", async () => {
+    const api = riskHarness({ i2: { score: "low", factors: [], independentTools: 1 } });
+    api.loadIocSources("CASE-1");
+    api.loadIocRisk("CASE-1");
+    await settled();
+    expect(api.iocCorroborationCount("i2")).toBe(1);
+    expect(api.iocCorroBadge("i2")).toContain("Hayabusa, Cyber Triage"); // the names stay true
+  });
+
+  it("never claims more than the tools the badge lists (clamped)", async () => {
+    const api = riskHarness({ i2: { score: "low", factors: [], independentTools: 5 } });
+    api.loadIocSources("CASE-1");
+    api.loadIocRisk("CASE-1");
+    await settled();
+    expect(api.iocCorroborationCount("i2")).toBe(2);
+  });
+
+  it("falls back to the tool-name count before the risk payload arrives or from an older server", async () => {
+    const api = riskHarness({ i2: { score: "low", factors: [] } });
+    api.loadIocSources("CASE-1");
+    await settled();
+    expect(api.iocCorroborationCount("i2")).toBe(2);
+    api.loadIocRisk("CASE-1");
+    await settled();
+    expect(api.iocCorroborationCount("i2")).toBe(2);
+  });
+
+  it("a mentioned IOC still counts 0 whatever the risk payload says", async () => {
+    const api = riskHarness({ i1: { score: "low", factors: [], independentTools: 2 } });
+    api.loadIocSources("CASE-1");
+    api.loadIocRisk("CASE-1");
+    await settled();
+    expect(api.iocCorroborationCount("i1")).toBe(0);
+  });
+});
