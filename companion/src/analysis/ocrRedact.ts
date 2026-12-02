@@ -10,6 +10,7 @@ import {
   OCR_RECOGNIZE_TIMEOUT_MS,
   OCR_STARTUP_TIMEOUT_MS,
   OcrTimeoutError,
+  OcrWorkerCrashError,
   loadTesseractStarter,
   recognizeWithin,
   startOcrWorkerWithin,
@@ -186,7 +187,8 @@ export interface TesseractOcrRunnerOptions {
  * of throwing uncaught and killing the process. Worker start-up is time-bounded (#3125): a worker
  * that reports a start-up error or never becomes ready is terminated and the call rejects, so the
  * AI call fails closed with a reason instead of hanging. Recognition is bounded too (#3145): a read
- * that does not finish in time terminates the worker and rejects with an `OcrTimeoutError`.
+ * that does not finish in time terminates the worker and rejects with an `OcrTimeoutError`, and a
+ * worker thread that dies mid-read rejects at once with an `OcrWorkerCrashError` (#3258).
  */
 export class TesseractOcrRunner implements OcrRunner {
   private readonly startupTimeoutMs: number;
@@ -206,9 +208,9 @@ export class TesseractOcrRunner implements OcrRunner {
       () => this.loadStarter(this.dataOptions ?? tesseractDataOptions()),
       this.startupTimeoutMs,
     );
-    let timedOut = false;
+    let alreadyStopped = false;
     try {
-      const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs);
+      const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs, worker.crash);
       return ((data.words ?? []) as TesseractWord[]).map((w) => ({
         text: w.text.trim(),
         bbox: {
@@ -220,10 +222,11 @@ export class TesseractOcrRunner implements OcrRunner {
         confidence: w.confidence,
       }));
     } catch (e: unknown) {
-      timedOut = e instanceof OcrTimeoutError; // recognizeWithin already terminated the worker
+      // recognizeWithin already terminated the worker; awaiting it again could wait on a dead thread
+      alreadyStopped = e instanceof OcrTimeoutError || e instanceof OcrWorkerCrashError;
       throw e;
     } finally {
-      if (!timedOut) await worker.terminate();
+      if (!alreadyStopped) await worker.terminate();
     }
   }
 }

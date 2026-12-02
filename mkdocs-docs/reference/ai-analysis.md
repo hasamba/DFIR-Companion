@@ -23,7 +23,7 @@ DFIR Companion never makes "one big AI call". The work is split into separate ru
 
 **When to use it.** Never manually — it runs by itself, locally (Tesseract), after every capture. Nothing leaves the machine and no AI provider is involved. To backfill an older case: `npm run ocr-index -- <caseId>`.
 
-**If OCR cannot read a screenshot.** The screenshot is not sent, and the analysis stops with an error. This also happens when the OCR engine does not start within 2 minutes, or does not finish reading one screenshot within 5 minutes. The error message gives the reason. To continue, fix OCR, point vision at a local vision model, or turn anonymisation off for the case.
+**If OCR cannot read a screenshot.** The screenshot is not sent, and the analysis stops with an error. This also happens when the OCR engine does not start within 2 minutes, does not finish reading one screenshot within 5 minutes, or stops while it reads one (the analysis then stops at once, not after the 5 minutes). The error message gives the reason. To continue, fix OCR, point vision at a local vision model, or turn anonymisation off for the case.
 
 **Where the OCR language file comes from.** OCR needs the English language file `eng.traineddata`. If `DFIR_OCR_CACHE` names a folder, OCR uses that folder. Otherwise it reads the file from the install folder when it is there (in the portable Windows build, the folder that holds the EXE). If the file is not there, the first OCR downloads it into a folder under the system temp folder. On a machine without internet access, put `eng.traineddata` in the `DFIR_OCR_CACHE` folder (or next to the portable EXE). The AppImage is read-only, so there use `DFIR_OCR_CACHE`.
 
