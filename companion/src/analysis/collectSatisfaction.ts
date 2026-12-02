@@ -20,7 +20,8 @@
 
 import type { CollectDirective, ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { isActionableCollect, collectTargetKey, collectSummary } from "./collectDirective.js";
-import { shortHost } from "./iocAnchors.js";
+import { hostPart, shortHost } from "./iocAnchors.js";
+import { sameMachine } from "./correlateHost.js";
 
 export interface OpenCollectTarget {
   key: string; // collectTargetKey (host|source)
@@ -143,12 +144,15 @@ export function collectSatisfiedBy(target: OpenCollectTarget, events: readonly F
   const issuedAfter = target.issuedAfterImportSeq;
   if (issuedAfter === undefined) return [];
   const host = shortHost(target.host);
+  const targetHost = hostPart(target.host);
   const tokens = sourceTokens(target.source);
   const hits: string[] = [];
   for (const e of events) {
     const seq = eventImportSeq(e.id);
     if (seq === undefined || seq <= issuedAfter) continue;
     if (!e.asset || shortHost(e.asset) !== host) continue;
+    // ...and not the other domain's machine of that name (#3245).
+    if (!sameMachine(hostPart(e.asset), targetHost)) continue;
     if (!tokens.length) {
       hits.push(e.id);
       continue;

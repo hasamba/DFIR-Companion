@@ -32,7 +32,7 @@
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { appendDerivedNote, WIDE_DESCRIPTION_BASE_MAX } from "./derivedNote.js";
 import { addressReach } from "./publicAddress.js";
-import { shortHost } from "./correlate.js";
+import { machineKeyer } from "./correlateHost.js";
 
 /** The marker this pass appends. Stripped by correlate.ts (via the derivedNote.ts registry). */
 export const JNDI_INJECTION_MARKER = "[jndi injection:";
@@ -76,7 +76,9 @@ interface Lookup {
   port: number;
 }
 
-function asLookup(e: ForensicEvent): Lookup | undefined {
+type HostKey = (asset?: string) => string;
+
+function asLookup(e: ForensicEvent, keyOf: HostKey): Lookup | undefined {
   const jvm = jvmName(e);
   if (!jvm) return undefined;
   const port = e.port ?? Number(descField(e, "DestinationPort"));
@@ -86,7 +88,7 @@ function asLookup(e: ForensicEvent): Lookup | undefined {
     NONSTANDARD_LOOKUP_PORTS.has(port) || (STANDARD_LDAP_PORTS.has(port) && addressReach(dstIp) === "public");
   const time = Date.parse(e.timestamp);
   if (!qualifies || Number.isNaN(time)) return undefined;
-  return { event: e, host: shortHost(e.asset), time, jvm, dstIp, port };
+  return { event: e, host: keyOf(e.asset), time, jvm, dstIp, port };
 }
 
 /** The child's name: its image, or the first command-line token when the sensor could not resolve it. */
@@ -104,12 +106,12 @@ interface Child {
   name: string;
 }
 
-function asChild(e: ForensicEvent): Child | undefined {
+function asChild(e: ForensicEvent, keyOf: HostKey): Child | undefined {
   if (!JVM_RE.test(baseName(e.parentName))) return undefined;
   const name = childName(e);
   const time = Date.parse(e.timestamp);
   if (!SHELL_RE.test(name) || Number.isNaN(time)) return undefined;
-  return { event: e, host: shortHost(e.asset), time, name };
+  return { event: e, host: keyOf(e.asset), time, name };
 }
 
 function noteFor(l: Lookup, c: Child, fetches: readonly string[]): string {
@@ -133,14 +135,14 @@ interface JvmConnection {
 const connectionKey = (host: string, ip: string): string => `${host}\u0000${ip}`;
 
 /** Every JVM row with a destination IP and port, bucketed by host + IP, in timeline order. */
-function jvmConnections(events: readonly ForensicEvent[]): Map<string, JvmConnection[]> {
+function jvmConnections(events: readonly ForensicEvent[], keyOf: HostKey): Map<string, JvmConnection[]> {
   const out = new Map<string, JvmConnection[]>();
   for (const e of events) {
     if (!jvmName(e)) continue;
     const ip = e.dstIp ?? descField(e, "DestinationIp");
     const port = e.port ?? Number(descField(e, "DestinationPort"));
     if (!ip || !port) continue;
-    const key = connectionKey(shortHost(e.asset), ip);
+    const key = connectionKey(keyOf(e.asset), ip);
     const row = { event: e, port, time: Date.parse(e.timestamp) };
     (out.get(key) ?? out.set(key, []).get(key)!).push(row);
   }
@@ -200,13 +202,18 @@ function raise(e: ForensicEvent, note: string): ForensicEvent {
  * host, by that JVM spawning a shell or downloader. Raises both legs to at least High. Only raises.
  */
 export function markJndiInjection(events: readonly ForensicEvent[]): ForensicEvent[] {
-  const lookups = events.map(asLookup).filter((l): l is Lookup => l !== undefined);
+  // One key per machine, from the JVM and child rows this pass reads: two different FQDNs with one
+  // short name are two hosts; a bare name joins the one FQDN of its name (#3245).
+  const keyOf = machineKeyer(
+    events.filter((e) => jvmName(e) || JVM_RE.test(baseName(e.parentName))).map((e) => e.asset),
+  );
+  const lookups = events.map((e) => asLookup(e, keyOf)).filter((l): l is Lookup => l !== undefined);
   if (lookups.length === 0) return events as ForensicEvent[];
-  const children = events.map(asChild).filter((c): c is Child => c !== undefined);
+  const children = events.map((e) => asChild(e, keyOf)).filter((c): c is Child => c !== undefined);
   if (children.length === 0) return events as ForensicEvent[];
   // Index once, then join per child (#2102): a per-pair rescan of the timeline was O(C x L x n).
   const byHost = lookupsByHost(lookups);
-  const connections = jvmConnections(events);
+  const connections = jvmConnections(events, keyOf);
   const fetchesOf = new Map<Lookup, string[]>();
   const fetches = (l: Lookup): string[] =>
     fetchesOf.get(l) ?? fetchesOf.set(l, classFetches(l, connections)).get(l)!;

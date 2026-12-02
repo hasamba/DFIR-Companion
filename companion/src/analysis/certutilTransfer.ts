@@ -25,7 +25,7 @@
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { commandCandidates } from "./commandNormalize.js";
-import { shortHost } from "./correlate.js";
+import { sameMachine, shortHost } from "./correlateHost.js";
 import { appendDerivedNote } from "./derivedNote.js";
 
 /** The marker this pass appends. Stripped by correlate.ts before a duplicate key is taken. */
@@ -147,7 +147,8 @@ export function transferLegs(
   for (const e of events) {
     if (e.id === command.id) continue;
     const eHost = shortHost(e.asset) || e.asset || "";
-    if (host && eHost && host !== eHost) continue;
+    // Same short name in two domains is two machines (#3245).
+    if (host && eHost && !sameMachine(command.asset, e.asset)) continue;
 
     // An outbound connection needs a DESTINATION ADDRESS. Matching the words "connection" or
     // "network" in prose swept in share access, type-3 logons, promiscuous-mode notices and SRUM

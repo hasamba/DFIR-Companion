@@ -39,11 +39,14 @@ export interface IocAnchor {
 // both recognize each other, mirroring the short-host matching used elsewhere for cross-tool
 // correlation (see correlate.ts's host+pid step).
 export function shortHost(value: string): string {
+  return hostPart(value).split(".")[0];
+}
+/** The host a free-text value names: lowercased, with any scheme, port, path or query cut off. */
+export function hostPart(value: string): string {
   return value
     .toLowerCase()
     .replace(/^https?:\/\//, "")
-    .split(/[/:?]/)[0]
-    .split(".")[0];
+    .split(/[/:?]/)[0];
 }
 export function isKnownHostAsset(value: string, hostNames: ReadonlySet<string>): boolean {
   return hostNames.has(shortHost(value));

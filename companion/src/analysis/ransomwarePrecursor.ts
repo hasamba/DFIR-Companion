@@ -38,7 +38,7 @@
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { normalizeCommand } from "./commandNormalize.js";
-import { shortHost } from "./correlate.js";
+import { machineKeyer } from "./correlateHost.js";
 import { appendDerivedNote } from "./derivedNote.js";
 
 /** The behaviour classes that make up the pattern, keyed by the technique that identifies them. */
@@ -141,15 +141,18 @@ export function findPrecursorGroups(
 
   // Per host, the precursor events in time order.
   const byHost = new Map<string, { t: number; e: ForensicEvent; cls: string }[]>();
-  for (const e of events) {
-    if (!e.asset) continue;
-    const cls = classOf(e.mitreTechniques ?? []);
-    if (!cls) continue;
+  const rows = events.flatMap((e) => {
+    const cls = e.asset ? classOf(e.mitreTechniques ?? []) : undefined;
+    return cls ? [{ e, cls }] : [];
+  });
+  // One machine per key: HOST pairs with HOST.domain.example (how one machine arrives from two
+  // importers), but two different FQDNs are two machines (#3245). Built from the precursor rows
+  // only — the rows the incremental merge always loads — so both merge paths key alike.
+  const keyOf = machineKeyer(rows.map((r) => r.e.asset));
+  for (const { e, cls } of rows) {
     const t = Date.parse(e.timestamp ?? "");
     if (!Number.isFinite(t)) continue; // an undated event cannot be placed in a window
-    // The repository's host normalizer: an exact-string key never matched HOST against
-    // HOST.domain.local, which is how the same machine arrives from two importers.
-    const host = shortHost(e.asset) || e.asset;
+    const host = keyOf(e.asset) || e.asset!;
     const list = byHost.get(host) ?? [];
     list.push({ t, e, cls });
     byHost.set(host, list);

@@ -113,3 +113,39 @@ export function mostSpecificAsset(
   }
   return named.size === 1 ? [...named.values()][0] : primaryAsset;
 }
+
+// The same rule for the detectors that PAIR rows on one host (#3245): a download then its run, a
+// precursor window, a certutil leg, a collect request's target. Each used the short name alone, so
+// `ws01.east.example.test` and `ws01.west.example.test` paired as one machine. Two different FQDNs
+// are two machines; a bare name still pairs with an FQDN of its short name, as before.
+
+/** Whether two recorded hosts may name one machine: same short name, and not two different FQDNs. */
+export function sameMachine(a: string | undefined, b: string | undefined): boolean {
+  if (shortHost(a) !== shortHost(b)) return false;
+  const fa = fqdnOf(a);
+  const fb = fqdnOf(b);
+  return !(fa && fb && fa !== fb);
+}
+
+/**
+ * A bucket key per machine, built once from the hosts a detector reads. A dotted name keys to its
+ * normalised FQDN; a bare name keys to the ONE FQDN with that short name, or stays its own key when
+ * there are none or several (unresolved — it joins neither, as correlation does, #3202). An IP
+ * literal keys whole. "" when no host is recorded.
+ */
+export function machineKeyer(assets: Iterable<string | undefined>): (asset: string | undefined) => string {
+  const byShort = new Map<string, Set<string>>();
+  for (const a of assets) {
+    const f = fqdnOf(a);
+    if (!f) continue;
+    const short = shortHost(f);
+    (byShort.get(short) ?? byShort.set(short, new Set()).get(short)!).add(f);
+  }
+  return (asset) => {
+    const f = fqdnOf(asset);
+    if (f) return f;
+    const short = shortHost(asset);
+    const named = byShort.get(short);
+    return named?.size === 1 ? [...named][0] : short;
+  };
+}

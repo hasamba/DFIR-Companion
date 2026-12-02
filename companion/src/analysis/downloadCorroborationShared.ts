@@ -2,7 +2,7 @@
 // neither file needs to import the other (#985, file-size ledger #384).
 
 import type { Severity } from "./stateTypes.js";
-import { shortHost } from "./correlate.js";
+import { machineKeyer, shortHost } from "./correlateHost.js";
 
 export interface TimelineEventShape {
   id?: string;
@@ -48,6 +48,16 @@ export const ms = (iso: string | undefined): number | null => {
 
 export const hostOf = (e: TimelineEventShape): string => shortHost(e.asset);
 
+/**
+ * hostOf for a detector that PAIRS rows on one host (#3245), built once from the rows it reads: two
+ * different FQDNs with one short name are two machines, and a bare name keys to the one FQDN of its
+ * name (correlateHost.ts machineKeyer). With no FQDN in the rows it keys exactly as hostOf does.
+ */
+export function hostKeyerFor(events: readonly TimelineEventShape[]): (e: TimelineEventShape) => string {
+  const keyOf = machineKeyer(events.map((e) => e.asset));
+  return (e) => keyOf(e.asset);
+}
+
 // Velociraptor's `actionEvent()` writes `Velociraptor [<artifact>]: <action>: <subject>…` — the
 // artifact/action segment is fixed text the importer itself wrote, never the row's own (attacker-
 // influenced) data. Gated on `sources` actually naming Velociraptor: the bounded capture alone
@@ -57,3 +67,29 @@ export const hostOf = (e: TimelineEventShape): string => shortHost(e.asset);
 const VELO_ACTION = /^Velociraptor \[[^\]]*\]: ([^:]*):/;
 export const veloAction = (e: TimelineEventShape): string =>
   (e.sources ?? []).includes("Velociraptor") ? (VELO_ACTION.exec(e.description ?? "")?.[1] ?? "") : "";
+
+// Time words for a corroboration note (moved from downloadExecution.ts, file-size ledger #384).
+
+function gapWords(gapMs: number): string {
+  const s = Math.round(Math.abs(gapMs) / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86_400) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86_400)} d`;
+}
+
+/** What the anchor of a mark row's time IS: a stream's creation (Sysmon 15), or the host file's recorded creation (MFT). */
+export function anchorWords(mark: TimelineEventShape): string {
+  return (mark.sources ?? []).some((s) => /MFT/i.test(s))
+    ? "the host file's recorded creation time"
+    : "the mark's creation time";
+}
+
+/** The order against the anchor named in the note's preface: a gap, or why none is established. */
+export function orderWords(run: number | null, anchor: number | null): string {
+  if (run === null || anchor === null) return "order not established (no readable time)";
+  const gap = run - anchor;
+  if (Math.abs(gap) <= ORDER_TOLERANCE_MS)
+    return `order not established (within ${ORDER_TOLERANCE_MS / 1000} s)`;
+  return gap > 0 ? `${gapWords(gap)} after` : `${gapWords(gap)} before`;
+}

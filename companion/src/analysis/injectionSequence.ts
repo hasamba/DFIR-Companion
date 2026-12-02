@@ -21,7 +21,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { appendDerivedNote, splitDerivedNotes } from "./derivedNote.js";
-import { shortHost } from "./correlate.js";
+import { machineKeyer } from "./correlateHost.js";
 
 /** The markers this pass appends. Stripped by correlate.ts before a duplicate key is taken. */
 export const INJECTION_SEQUENCE_MARKER = "[injection sequence:";
@@ -120,11 +120,11 @@ interface Rec<T> {
   systemSource: boolean;
 }
 
-function classify<T extends TimelineEventShape>(e: T): Rec<T> | null {
+function classify<T extends TimelineEventShape>(e: T, keyOf: (asset?: string) => string): Rec<T> | null {
   const ev = e.canonical?.event;
   if (ev?.category !== "process") return null;
   const action = ev.action ?? "";
-  const host = shortHost(e.asset);
+  const host = keyOf(e.asset);
   const time = ms(e.timestamp);
   const systemSource = action.includes(";source=system-path");
   if (ev.type === "access" || ev.type === "remote_thread") {
@@ -339,7 +339,9 @@ const clipNote = (s: string): string => (s.length > NOTE_MAX ? `${s.slice(0, NOT
  * its own notes from the current evidence on every merge.
  */
 export function corroborateInjectionSequences<T extends TimelineEventShape>(events: readonly T[]): T[] {
-  const recs = events.map(classify).filter((r): r is Rec<T> => r !== null);
+  // One key per machine: two different FQDNs with one short name are two hosts (#3245).
+  const keyOf = machineKeyer(events.map((e) => e.asset));
+  const recs = events.map((e) => classify(e, keyOf)).filter((r): r is Rec<T> => r !== null);
   const anyThread = recs.some((r) => r.kind === "thread");
   const anyTamper = recs.some((r) => r.kind === "tamper" && isReplaced(r.action));
   if (!anyThread && !anyTamper)
@@ -367,7 +369,7 @@ export function corroborateInjectionSequences<T extends TimelineEventShape>(even
     if (!MALFIND_RE.test(description)) continue;
     const m = MALFIND_PID_RE.exec(description);
     if (!m) continue;
-    malfindTargets.add(`${shortHost(e.asset)}|${Number(m[1])}`);
+    malfindTargets.add(`${keyOf(e.asset)}|${Number(m[1])}`);
   }
   const malfindHit = (host: string, target: Identity): boolean =>
     target.pid !== undefined && malfindTargets.has(`${host}|${target.pid}`);

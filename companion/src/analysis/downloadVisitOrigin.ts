@@ -164,8 +164,14 @@ export function browserVisitCorroboration<T extends TimelineEventShape>(
   // How a mark names its URLs and itself: the Windows mark's own description and path by default;
   // the macOS quarantine record passes its envelope's dataUrl / originUrl and names itself by the
   // download URL (quarantineVisitOrigin.ts, #1037).
-  opts: { urlsOf?: (e: T) => { url: string; referrer: string }; labelOf?: (e: T) => string } = {},
+  // How a visit's host is keyed: the caller's own host key, so marks and visits compare alike (#3245).
+  opts: {
+    urlsOf?: (e: T) => { url: string; referrer: string };
+    labelOf?: (e: T) => string;
+    hostOf?: (e: T) => string;
+  } = {},
 ): BrowserVisitCorroboration<T> {
+  const visitHost = opts.hostOf ?? hostOf;
   const urlsOf = opts.urlsOf ?? markUrls;
   const labelOf = opts.labelOf ?? ((e: T) => excerpt(e.path ?? ""));
   const visitByUrl = new Map<string, { event: T; host: string }[]>();
@@ -174,7 +180,7 @@ export function browserVisitCorroboration<T extends TimelineEventShape>(
     if (!url) continue;
     const key = normalizeUrl(url);
     const list = visitByUrl.get(key) ?? visitByUrl.set(key, []).get(key)!;
-    if (list.length < BUCKET_MAX) list.push({ event: e, host: hostOf(e) });
+    if (list.length < BUCKET_MAX) list.push({ event: e, host: visitHost(e) });
   }
   const ownVisitNotes = new Map<T, string>();
   const referrerVisitNotes = new Map<T, string>();
