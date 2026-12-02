@@ -25,6 +25,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/vendor/cytoscape/dagre.min.js": "application/javascript; charset=utf-8",
   "/vendor/cytoscape/cytoscape-dagre.js": "application/javascript; charset=utf-8",
   "/js/safe-dom.js": "application/javascript; charset=utf-8",
+  "/js/mobile-cache-signout.js": "application/javascript; charset=utf-8", // #3224 sign-out clears /mobile's cache
   "/js/graph-view.js": "application/javascript; charset=utf-8",
   "/js/command-palette.js": "application/javascript; charset=utf-8",
   "/js/settings-search.js": "application/javascript; charset=utf-8",

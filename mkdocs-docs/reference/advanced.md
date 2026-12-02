@@ -453,6 +453,8 @@ Add it to your phone's home screen for a quick-glance view of the active investi
 
 Lists are capped for mobile performance but the totals are shown. No editing, no AI calls — read only.
 
+The page keeps the last loaded copy of each case on the phone and shows it, marked **Offline**, only when the Companion cannot be reached; when the server refuses a case (password-locked, no access, or deleted) you see the server's reason instead and that copy is dropped, and every cached case is dropped when your session ends or you sign out.
+
 ---
 
 ## Missed Evidence Review

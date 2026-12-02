@@ -98,7 +98,7 @@
           });
           logout.addEventListener('click', function () {
             window.fetch('/auth/logout', { method:'POST' }).then(function () {
-              location.assign('/login');
+              if (typeof clearMobileCaseCache === 'function') clearMobileCaseCache(); location.assign('/login'); // #3224
             });
           });
           document.addEventListener('click', function (event) {
@@ -165,6 +165,7 @@
        and no reader may cache the result in a local. Tagged first because it is the file to read
        before touching the rest. -->
   <script src="/js/dashboard-state.js"></script>
+  <script src="/js/mobile-cache-signout.js"></script>
   <!-- Pure helpers lifted out of the inline script (#415): 95 functions that reference no shared
        dashboard state and reach for no DOM.
 
