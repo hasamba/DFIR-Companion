@@ -3147,10 +3147,12 @@ techniques that had no rule of their own:
     A weekly check in the project's repository opens an issue when a Panther or Sentinel GCP rule file
     is added, removed or changed.
 
-**Size limits.** The Import button reads a file of up to 32 MB in the browser and sends it
-(server limit 256 MB, `DFIR_MAX_BODY_MB`). A larger file, or any `.gz` file, is **uploaded** as it
-is: the browser sends the file's bytes without reading them, and the server writes them to disk
-inside the case folder and imports them from there, the same way Import-from-path does. No path on
+**Size limits.** The Import button **uploads** every data file as it is: the browser sends the
+file's bytes, and the server writes them to disk inside the case folder and imports them from
+there, the same way Import-from-path does. The stored copy and its hash in the chain of custody are
+therefore your original file, a UTF-8-with-BOM or UTF-16 export included. The browser reads a file
+of up to 32 MB only to check whether it is a Windows log export that names no host; a larger file,
+or any `.gz` file, is never read in the browser. No path on
 the server is needed, so this works on a remote or Docker deployment, for any analyst who may add
 evidence to the case. An upload is limited to 2,048 MB (`DFIR_MAX_UPLOAD_MB`); a larger one is
 refused with a message that names the setting, and nothing is kept. If the upload stops part-way,

@@ -116,8 +116,8 @@ describe("import status line names each failed file and its reason (#1786)", () 
   });
 
   it("a structured 400 refusal is tied to its file in a multi-file batch", async () => {
-    const fetch = vi.fn(async (_url: string, init: { body: string }) =>
-      JSON.parse(init.body).filename === "bad.csv"
+    const fetch = vi.fn(async (url: string) =>
+      new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("filename") === "bad.csv"
         ? reply(400, { refused: true, error: "this is a binary plist — use plutil" })
         : reply(202, { kind: "csv" }),
     );
@@ -241,8 +241,8 @@ describe("the progress strip stops when nothing in the batch was accepted", () =
   });
 
   it("a batch with one accepted file leaves the strip to the AI-status events", async () => {
-    const fetch = vi.fn(async (_url: string, init: { body: string }) =>
-      JSON.parse(init.body).filename === "bad.csv"
+    const fetch = vi.fn(async (url: string) =>
+      new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("filename") === "bad.csv"
         ? reply(413, { error: TOO_BIG })
         : reply(202, { kind: "csv" }),
     );
