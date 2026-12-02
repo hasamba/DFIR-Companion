@@ -528,6 +528,22 @@ export function gradeRemote(remote: RcloneRemote, ctx: RcloneCaseContext = {}): 
   };
 }
 
+/**
+ * Which `Transferred:` lines END a run (#3235). rclone prints its stats block periodically and every
+ * block is CUMULATIVE for the run, so a 1 GiB line followed by a 2 GiB line is one run that moved
+ * 2 GiB, not 3. A summary ends its run when the next summary is smaller (a new run started over) or
+ * there is no later one. Only those carry a byte counter; adding every line would double-count.
+ */
+export function finalRunSummaries(records: readonly TransferRecord[]): Set<number> {
+  const summaries = records.flatMap((r, i) => (r.outcome === "summary" && r.bytes !== null ? [i] : []));
+  const out = new Set<number>();
+  summaries.forEach((idx, k) => {
+    const next = summaries[k + 1];
+    if (next === undefined || (records[next].bytes ?? 0) < (records[idx].bytes ?? 0)) out.add(idx);
+  });
+  return out;
+}
+
 /** Grade one transfer record. This one IS evidence that data moved. */
 export function gradeTransfer(
   record: TransferRecord,

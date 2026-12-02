@@ -379,6 +379,7 @@ function mergeGroup(
     sha256: events.find((e) => e.sha256)?.sha256,
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
+    transfer: primary.transfer, // #3235: the shown row's counters; byte rows carry no correlation key
     path: primary.path ?? events.find((e) => e.path)?.path,
     asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202
     processName: primary.processName ?? events.find((e) => e.processName)?.processName,

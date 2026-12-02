@@ -94,7 +94,7 @@ export interface SiemImportOptions {
 // A delta-shaped forensic event (matches deltaSchema.forensicEvents), produced deterministically.
 export interface SiemEvent extends Pick<
   ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity"
+  "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity" | "transfer"
 > {
   id: string;
   timestamp: string;
@@ -509,7 +509,7 @@ export function isSuspiciousCmd(image: string, cmd: string): "strong" | "weak" |
 
 export interface MappedEvent extends Pick<
   ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity"
+  "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"
 > {
   timestamp: string;
   description: string;

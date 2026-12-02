@@ -68,6 +68,7 @@ import {
   type IocBlocklistRequestFormat,
 } from "./iocBlocklist.js";
 import type { InvestigationState, Severity } from "../analysis/stateTypes.js";
+import type { DataLeavingReportSource } from "../analysis/dataLeavingTypes.js";
 import { CustomerExposureStore, type CustomerExposureSummary } from "../analysis/customerExposure.js";
 import type { NotebookStore, NotebookEntry } from "../analysis/notebookStore.js";
 import type { HypothesisStore } from "../analysis/hypothesisStore.js";
@@ -123,26 +124,22 @@ export interface ReportPaths {
   evidenceSafety?: string[]; // warning lines when the report shipped with findings (#1006)
 }
 
-// The optional stores ReportWriter draws on for report sections. Named fields instead of a long
-// positional tail (#176): two branches each appending a new store to the constructor's end used to
-// collide on the same slot, silently leaving one store `undefined` with no type error — see #176 for
-// the incident that motivated this.
+// The optional stores ReportWriter draws on for report sections. Named fields, not a positional tail:
+// two branches appending to the constructor's end once collided on one slot, silently (#176).
 export interface ReportWriterOptions {
   scope?: ScopeStore;
-  // Builds the case's scope ledger. A callback, not the three stores it needs: the writer's job is
-  // to render what it is handed, and holding a super-timeline store here only to assemble one
-  // object put ingest plumbing inside the reporting layer.
+  // Builds the case's scope ledger. A callback, not the stores it needs: the writer renders what it is
+  // handed; holding a super-timeline store here only to assemble one object put ingest plumbing here.
   hostScope?: (caseId: string) => Promise<HostScopeLedger | null>;
   huntReport?: (caseId: string) => Promise<HuntReportData | null>; // #2670, assembled by composition
+  dataLeaving?: DataLeavingReportSource; // #3235, assembled by composition over the filtered rows
   falsePositives?: FalsePositiveStore;
   reportMeta?: ReportMetaStore;
   customerExposure?: CustomerExposureStore;
   notebook?: NotebookStore;
   assetOverrides?: AssetOverridesStore;
-  // Fleet (Velociraptor) inventory. Paired with assetOverrides to resolve a host's short-name/FQDN
-  // spellings onto one canonical name for hostRanking, the same recipe loadHostAliasIndex's other
-  // callers (caseAppliers.syncPlaybook, the hostScope callback below) use. Optional: when absent,
-  // hostRanking still honours any explicit analyst merges, just not fleet-derived pairing.
+  // Fleet (Velociraptor) inventory: with assetOverrides, folds a host's spellings onto one name for
+  // hostRanking (loadHostAliasIndex's recipe). Absent: explicit analyst merges still apply.
   fleet?: CaseFleetInventory;
   playbook?: PlaybookStore;
   reportTemplates?: ReportTemplateStore;
@@ -165,6 +162,7 @@ export class ReportWriter {
   private readonly scope?: ScopeStore;
   private readonly hostScope?: (caseId: string) => Promise<HostScopeLedger | null>;
   private readonly huntReport?: (caseId: string) => Promise<HuntReportData | null>;
+  private readonly dataLeaving?: DataLeavingReportSource;
   private readonly falsePositives?: FalsePositiveStore;
   private readonly reportMeta?: ReportMetaStore;
   private readonly customerExposure?: CustomerExposureStore;
@@ -196,6 +194,7 @@ export class ReportWriter {
     this.scope = opts.scope;
     this.hostScope = opts.hostScope;
     this.huntReport = opts.huntReport;
+    this.dataLeaving = opts.dataLeaving;
     this.custodyStore = opts.custodyStore;
     this.instanceSecret = opts.instanceSecret;
     this.falsePositives = opts.falsePositives;
@@ -291,18 +290,19 @@ export class ReportWriter {
     return list.length ? list : undefined;
   }
 
-  // Build the Word (.docx) export on demand. Uses the same scope/legitimate filtering as
-  // the canonical report so the .docx matches report.md and report.html exactly. NOT added
-  // to writeAll: the .docx is a snapshot deliverable, and writing a binary into the
-  // (often-Dropbox-synced) cases/ folder on every report regeneration causes sync churn.
+  // Build the Word (.docx) export on demand, with the canonical report's scope/legitimate filtering so
+  // it matches report.md and report.html. NOT in writeAll: the .docx is a snapshot deliverable, and a
+  // binary written into the (often-Dropbox-synced) cases/ folder on every regeneration causes churn.
   async docx(caseId: string, signal?: AbortSignal): ReturnType<typeof renderDocxReportChecked> {
+    const st = await withAiAgentRuns(this.cases, caseId, await this.loadFilteredState(caseId, false, signal));
     return renderDocxReportChecked(
-      await withAiAgentRuns(this.cases, caseId, await this.loadFilteredState(caseId, false, signal)),
+      st,
       this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta(),
       await this.loadExposure(caseId),
       await this.loadTemplate(caseId),
       (await this.hostScope?.(caseId)) ?? null,
       (await this.huntReport?.(caseId)) ?? undefined,
+      await this.dataLeaving?.(caseId, st.forensicTimeline),
     );
   }
 
@@ -318,8 +318,7 @@ export class ReportWriter {
     return catalog.size > 0 ? catalog : undefined;
   }
 
-  // Export just the incident (forensic) timeline as CSV, on demand — without writing the
-  // full report. Uses the same scope/legitimate filtering so it matches the report's 3.1.
+  // The incident (forensic) timeline as CSV, on demand, filtered like the report's 3.1.
   async incidentTimelineCsv(caseId: string, signal?: AbortSignal): Promise<string> {
     return forensicTimelineCsv(await this.loadFilteredState(caseId, false, signal));
   }
@@ -623,6 +622,7 @@ export class ReportWriter {
       (await this.hostScope?.(caseId)) ?? null,
       sourceRuns,
       (await this.huntReport?.(caseId)) ?? undefined,
+      await this.dataLeaving?.(caseId, state.forensicTimeline),
     );
     // Staged, not published: nothing in reports/ changes until every artifact AND the provenance record
     // below succeed. A straight overwrite left a mixed generation on any failure (reportGeneration.ts).

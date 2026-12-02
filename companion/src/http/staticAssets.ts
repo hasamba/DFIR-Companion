@@ -99,6 +99,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-tls-graph.js": "application/javascript; charset=utf-8",
   "/js/dashboard-handoff.js": "application/javascript; charset=utf-8",
   "/js/dashboard-sensitive-access.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-data-leaving.js": "application/javascript; charset=utf-8",
   "/js/dashboard-jev-review-format.js": "application/javascript; charset=utf-8",
   "/js/dashboard-jev-review.js": "application/javascript; charset=utf-8",
   "/js/dashboard-second-look.js": "application/javascript; charset=utf-8",

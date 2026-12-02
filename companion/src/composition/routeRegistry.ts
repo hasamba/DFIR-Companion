@@ -59,6 +59,7 @@ import { registerCampaignScopeRoutes } from "../routes/campaignScope.js";
 import { registerServedExposureRoutes } from "../routes/servedExposure.js";
 import { registerKerberoastChainRoutes } from "../routes/kerberoastChain.js";
 import { registerSensitiveAccessRoutes } from "../routes/sensitiveAccess.js";
+import { registerDataLeavingRoutes } from "../routes/dataLeaving.js";
 import { registerIntelRetirementRoutes } from "../routes/intelRetirement.js";
 import { registerTaggerRoutes } from "../routes/tagger.js";
 import { registerTaggerUpdateRoutes } from "../routes/taggerUpdates.js";
@@ -217,6 +218,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerServedExposureRoutes(app, ctx);
   registerKerberoastChainRoutes(app, ctx);
   registerSensitiveAccessRoutes(app, ctx);
+  registerDataLeavingRoutes(app, ctx); // #3235
   registerIntelRetirementRoutes(app, ctx);
   registerTaggerRoutes(app, ctx);
   registerTaggerUpdateRoutes(app, ctx);

@@ -36,6 +36,7 @@
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import {
   addIoc,
@@ -192,6 +193,8 @@ function mapFlowRecord(r: FlowRecord, sink: Map<string, SiemIoc>, recordIndex: n
     sources: ["AWS VPC Flow Logs"],
     srcIp: r.srcaddr,
     dstIp: r.dstaddr,
+    // #3235: a REJECTed flow moved nothing past the rule, so only an ACCEPT carries a byte counter.
+    ...(r.action.toUpperCase() === "ACCEPT" ? flowTransfer(r.bytes, undefined) : {}),
     ...(dstPortField ? { port: dstPortField } : {}),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "flow", action: r.action.toLowerCase() },

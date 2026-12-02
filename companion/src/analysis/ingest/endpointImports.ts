@@ -18,6 +18,7 @@ import {
   parseMegaLog,
   parseRcloneConfig,
   parseRcloneLog,
+  finalRunSummaries,
   versionNote,
   type RcloneCaseContext,
 } from "../rcloneImport.js";
@@ -688,9 +689,11 @@ export async function importRclone(
         ? parseMegaLog(text, opts.importedAt)
         : [];
     const remoteNames = remotes.map((r) => r.name);
-    for (const record of transfers) {
+    const runEnds = finalRunSummaries(transfers); // #3235: only a run's last cumulative total counts
+    for (const [index, record] of transfers.entries()) {
       const signal = gradeTransfer(record, remoteNames);
       if (!signal) continue;
+      const counted = runEnds.has(index) && record.bytes !== null;
       events.push({
         id: `${opts.idPrefix}e${events.length + 1}`,
         timestamp: record.time || opts.importedAt,
@@ -700,6 +703,7 @@ export async function importRclone(
         relatedFindingIds: [],
         sourceScreenshots: [],
         sources: [record.destination === "MEGA" ? "MEGAsync log" : "rclone log"],
+        ...(counted ? { transfer: { kind: "app" as const, sent: record.bytes ?? 0 } } : {}),
       });
       if (record.file) iocValues.add(record.file);
     }

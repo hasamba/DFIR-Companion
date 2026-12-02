@@ -55,6 +55,7 @@
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
+import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import {
   addIoc,
@@ -326,6 +327,10 @@ function mapFlow(f: Flow, entry: Row, index: number, sink: Map<string, SiemIoc>)
     sources: ["GCP VPC Flow Logs"],
     srcIp: f.src,
     dstIp: f.dst,
+    // #3235: Google calls bytes_sent an estimate from sampled packets; a DROPPED row moved nothing.
+    ...(f.dropped
+      ? {}
+      : flowTransfer(f.bytes ?? undefined, undefined, { estimate: true, measurement: true })),
     ...(dstPortField ? { port: dstPortField } : {}),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "flow", action: f.dropped ? "dropped" : "observed" },

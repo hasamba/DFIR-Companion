@@ -62,6 +62,7 @@
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
+import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import {
   addIoc,
@@ -242,6 +243,8 @@ function mapTuple(t: Tuple, ctx: RecordContext, sink: Map<string, SiemIoc>): Map
     sources: ["Azure virtual network flow logs"],
     srcIp: t.src,
     dstIp: t.dst,
+    // #3235: only C/E rows are measured; the key holds the tuple's own time, so a repeat is the same reading.
+    ...(measured ? flowTransfer(t.bytesSent, t.bytesReceived, { measurement: true }) : {}),
     ...(dstPortField ? { port: dstPortField } : {}),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "flow", action: t.state === "D" ? "deny" : "allow" },

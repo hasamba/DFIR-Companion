@@ -39,6 +39,7 @@
     kerberoastChain: ["sec-kerberoast-chain", "loadKerberoastChain"],
     tlsGraph: ["sec-tls-graph", "loadTlsGraph"],
     sensitiveAccess: ["sec-sensitive-access", "loadSensitiveAccess"],
+    dataLeaving: ["sec-data-leaving", "loadDataLeaving"],
     hostScope: ["sec-host-scope", "loadHostScope"],
     collectionGenerationDiff: ["sec-collection-generation-diff", "loadCollectionGenerationDiff"],
     loginGraph: ["sec-login-graph", "loadLoginGraph"],
