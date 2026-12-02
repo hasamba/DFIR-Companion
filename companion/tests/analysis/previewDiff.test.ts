@@ -45,10 +45,17 @@ const KNOWN: KnownEntities = {
   custom: [{ value: "Project Falcon", category: "OTHER" }],
 };
 
-function run(clear: string, pol = policy(), known = KNOWN): { masked: string; diff: PreviewDiff } {
+// `pol` masks the text; the marks read `marksPol` (default: every category on), so a value left in
+// clear by a category turned off in `pol` is still something the marks can find (#3213).
+function run(
+  clear: string,
+  pol = policy(),
+  known = KNOWN,
+  marksPol = policy(pol.maskPublicIps),
+): { masked: string; diff: PreviewDiff } {
   const anon = createAnonymizer(pol, known);
   const masked = anon.apply(clear);
-  return { masked, diff: previewDiff(clear, masked, anon, pol) };
+  return { masked, diff: previewDiff(clear, masked, anon, marksPol) };
 }
 
 const marked = (clear: string, masked: string, d: PreviewDiff) =>
@@ -216,6 +223,14 @@ describe("previewDiff — possible leaks are guesses on the masked side (#2531)"
     expect(diff.warnings).toEqual([]);
   });
 
+  // #3213 (user decision): a kind is marked only when its masking category is on.
+  it("marks nothing of a kind whose masking category is off", () => {
+    const off = policy(true, { IP: false, EMAIL: false, HOST: false, DOMAIN: false });
+    const clear = "10.0.0.5 fe80::1:2 a.b@corp.example beacon-intra.example SRV-SQL-02";
+    const { diff } = run(clear, off, { hosts: [], accounts: [], internalDomains: [] }, off);
+    expect(diff.warnings).toEqual([]);
+  });
+
   it("never flags inside a token", () => {
     const clear = "WS-FIN-07.corp.example and jdoe@corp.example";
     const { masked, diff } = run(clear);
@@ -297,7 +312,7 @@ describe("previewDiff — possible leaks are guesses on the masked side (#2531)"
 
   it("warnings survive the fallback", () => {
     const anon = createAnonymizer(policy(true, { IP: false }), KNOWN);
-    const diff = previewDiff("x\ny\nz", "talk to 10.0.0.9", anon, policy(true, { IP: false }));
+    const diff = previewDiff("x\ny\nz", "talk to 10.0.0.9", anon, policy());
     expect(diff.mode).toBe("none");
     expect(diff.warnings.map((w) => w.looksLike)).toEqual(["ip"]);
   });

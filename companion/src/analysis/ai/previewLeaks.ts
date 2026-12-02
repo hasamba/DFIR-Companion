@@ -9,14 +9,24 @@ import {
   isMaskableIpv6,
   type AnonPolicy,
 } from "../anonymize.js";
+import { piiSpans, type PiiKind } from "./previewLeaksPii.js";
 
 /**
  * "Possible leak" marks for the AI preview's masked pane (#2531): text that LOOKS LIKE an IP address,
- * an email address, a domain or a host name and was sent as it is. These are guesses from the text's
- * shape — the dialog words them that way ("looks like … — not masked") — never a claim that the
- * value is sensitive. Scans the masked text only, outside every token; linear in the text.
+ * an email address, a domain, a host name, a card number, a phone number or a national ID and was sent
+ * as it is. These are guesses from the text's shape — the dialog words them that way ("looks like … —
+ * not masked") — never a claim that the value is sensitive. Scans the masked text only, outside every
+ * token; linear in the text.
+ *
+ * #3213: each kind is marked only when its masking category is on for the case — a category the
+ * analyst turned off is meant to go out in clear. Card, phone and national-ID marks come from the
+ * anonymizer's own passes (previewLeaksPii.ts). USER, PATH, CMD and REG have no shape to scan for:
+ * they are matched from case entities and context, so they are not marked.
  */
-export type LooksLike = "ip" | "email" | "domain" | "host";
+export type LooksLike = "ip" | "email" | "domain" | "host" | PiiKind;
+
+/** The policy fields the marks read: which categories are on, and whether public IPs are masked. */
+export type LeakPolicy = Pick<AnonPolicy, "maskPublicIps" | "categories">;
 
 export interface PreviewWarning {
   /** [start, end) in the masked text. */
@@ -55,12 +65,12 @@ const FILE_TYPES = new Set(
 const NOT_HOST =
   /^(?:CVE|CWE|GHSA|CAPEC|UTF|SHA\d*|MD\d|AES|RC\d|DES|ISO|RFC|TLS|SSL|HTTPS?|KB\d*|MS\d*|TA\d*|T\d+|S|X|X\d+|IEC|PKCS|RSA|ECDSA|ECDH|DH|NTLM|APT\d*|ID|PID|TID|UID|GID|EID|EVT|IPV\d|V\d+)$/;
 
-function ipLeak(ip: string, policy: Pick<AnonPolicy, "maskPublicIps">): boolean {
+function ipLeak(ip: string, policy: LeakPolicy): boolean {
   if (ip === "0.0.0.0" || ip === "255.255.255.255" || ip.startsWith("127.")) return false;
   return isInternalIp(ip) || (policy.maskPublicIps && isMaskableIpv4(ip));
 }
 
-function ipv6Leak(ip: string, policy: Pick<AnonPolicy, "maskPublicIps">): boolean {
+function ipv6Leak(ip: string, policy: LeakPolicy): boolean {
   if (!/[0-9a-f]/i.test(ip) || !isIPv6(ip) || ip === "::1") return false;
   if (embeddedIpv4(ip.toLowerCase())?.startsWith("127.")) return false; // loopback, as for IPv4
   return isInternalIpv6(ip) || (policy.maskPublicIps && isMaskableIpv6(ip));
@@ -76,17 +86,9 @@ function hostLeak(word: string, first: string): boolean {
   return word.length <= 15 && /\d/.test(word) && !NOT_HOST.test(first);
 }
 
-interface Candidate extends PreviewWarning {
-  readonly rank: number;
-}
+type Add = (re: RegExp, looksLike: LooksLike, rank: number, keep: (hit: RegExpExecArray) => boolean) => void;
 
-function collect(masked: string, policy: Pick<AnonPolicy, "maskPublicIps">): Candidate[] {
-  const out: Candidate[] = [];
-  const add = (re: RegExp, looksLike: LooksLike, rank: number, keep: (hit: RegExpExecArray) => boolean) => {
-    for (const hit of masked.matchAll(re))
-      if (keep(hit)) out.push({ m: [hit.index, hit.index + hit[0].length], looksLike, rank });
-  };
-  add(EMAIL, "email", 0, () => true);
+function ipCandidates(masked: string, policy: LeakPolicy, out: Candidate[], add: Add): void {
   // IPv6: the anonymizer's own scan (#2958), so the hint marks what the IP category would mask.
   // An address after a word:: separator is hidden whatever its value grades (#2976); it is flagged
   // when a piece the detector read before the separator was split off looks like a leak (#2979).
@@ -101,15 +103,38 @@ function collect(masked: string, policy: Pick<AnonPolicy, "maskPublicIps">): Can
   }
   add(RESIDUE, "ip", 1, () => true);
   add(IPV4, "ip", 1, (h) => ipLeak(h[0], policy));
-  add(DOMAIN, "domain", 2, (h) => domainLeak(h[1]));
-  add(HOST, "host", 3, (h) => hostLeak(h[0], h[1]));
+}
+
+function addPii(masked: string, kind: PiiKind, rank: number, out: Candidate[]): void {
+  for (const s of piiSpans(masked, kind)) out.push({ m: [s.start, s.end], looksLike: kind, rank });
+}
+
+interface Candidate extends PreviewWarning {
+  readonly rank: number;
+}
+
+function collect(masked: string, policy: LeakPolicy): Candidate[] {
+  const out: Candidate[] = [];
+  const add: Add = (re, looksLike, rank, keep) => {
+    for (const hit of masked.matchAll(re))
+      if (keep(hit)) out.push({ m: [hit.index, hit.index + hit[0].length], looksLike, rank });
+  };
+  const on = policy.categories;
+  if (on.EMAIL) add(EMAIL, "email", 0, () => true);
+  if (on.IP) ipCandidates(masked, policy, out, add);
+  if (on.CARD) addPii(masked, "card", 2, out);
+  if (on.PHONE) addPii(masked, "phone", 3, out);
+  if (on.NATID) addPii(masked, "natid", 4, out);
+  if (on.DOMAIN) add(DOMAIN, "domain", 5, (h) => domainLeak(h[1]));
+  if (on.HOST) add(HOST, "host", 6, (h) => hostLeak(h[0], h[1]));
   return out;
 }
 
 /** Possible leaks in the masked text, in text order, never overlapping each other or a token. */
-export function possibleLeaks(masked: string, policy: Pick<AnonPolicy, "maskPublicIps">): PreviewWarning[] {
+export function possibleLeaks(masked: string, policy: LeakPolicy): PreviewWarning[] {
   const tokens = [...masked.matchAll(TOKEN_SHAPE)].map((t) => [t.index, t.index + t[0].length] as const);
-  // Earliest first; at the same start, the stronger shape (email > IP > domain > host), then longer.
+  // Earliest first; at the same start, the stronger shape (email > IP > card > phone > national ID >
+  // domain > host), then longer.
   const candidates = collect(masked, policy).sort(
     (a, b) => a.m[0] - b.m[0] || a.rank - b.rank || b.m[1] - a.m[1],
   );
