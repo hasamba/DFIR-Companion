@@ -175,6 +175,15 @@ straight to the event or finding it's grounded in. Citations carry through to th
 
 **Bulk actions** — select multiple findings via their checkboxes (or **Select all**) to Modify Tags or
 Mark False Positive on the whole batch at once, the same pattern used by IOCs and timeline events.
+**Set status…** and **Assign to…** change the workflow status or the assignee of every selected
+finding. Each finding is saved on its own, in order; if any fail, a message names each one and why,
+and the rest still save. The selection stays, so you can assign and then set a status.
+
+**Assigning a finding** — the person button on a finding card opens a small box with a list of the
+names already used on this case (assignees, the people who changed a status, comment authors and
+your own investigator name). Pick one or type a new name. If you type a name that differs from a
+listed one only in upper/lower case, the listed spelling is used, so one person stays one group in
+the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving.
 
 **Pinned Findings** — pin key findings (📌 on the finding card) to a sticky strip at the top of this
 panel that stays visible while you scroll the rest of the findings list. Drag to reorder, click a
@@ -418,7 +427,7 @@ Row actions:
 
 ### Vim-Style Keyboard Navigation
 
-Toggle in **Settings → General** (default on). With the timeline focused:
+Toggle in **Settings → General** (default on). On the Forensic Timeline:
 
 | Key | Action |
 |-----|--------|
@@ -428,6 +437,21 @@ Toggle in **Settings → General** (default on). With the timeline focused:
 | `p` | Pin the finding cited by the focused row |
 | `n` | Open a comment on the focused row |
 | `?` | Show the keyboard cheat sheet |
+
+**Findings list.** Click anywhere in the Findings section (or on a finding) and the keys act on the
+findings list instead. A click anywhere else gives them back to the timeline.
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Move to the next / previous finding |
+| `u` | Jump to the next finding with no status (an assignee alone does not count as triaged) |
+| `1` / `2` / `3` / `4` | Set the focused finding to New / In progress / In review / Resolved |
+| `0` | Clear the focused finding's status |
+| `a` | Open the assignee box for the focused finding |
+| `Esc` | Clear the focused finding |
+
+In the Findings section `f`, `i`, `p` and `n` do nothing, so a key never acts on a timeline row you
+cannot see.
 
 ### Event-Density Heatmap
 
