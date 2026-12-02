@@ -381,6 +381,7 @@
     "caseSqliteWorkerPool.ts": "storage",
     "caseSqliteWorkerRows.ts": "storage",
     "caseSqliteWorkerGrade.ts": "storage",
+    "caseSqliteWorkerMigrate.ts": "storage",
     "forensicRows.ts": "storage",
     "forensicRowRewrite.ts": "storage",
     "forensicEventInsert.ts": "storage",

@@ -14,6 +14,7 @@ import { SEARCH_WORKER_SOURCE } from "./caseSqliteWorkerSearch.js";
 import { CLOUD_WORKER_SOURCE } from "./caseSqliteWorkerCloud.js";
 import { RUN_GUARD_WORKER_SOURCE } from "./caseSqliteWorkerRunGuard.js";
 import { GRADE_WORKER_SOURCE } from "./caseSqliteWorkerGrade.js";
+import { MIGRATE_WORKER_SOURCE } from "./caseSqliteWorkerMigrate.js";
 
 // node:sqlite is synchronous. Keeping the entire database lifecycle in worker threads prevents a
 // checkpoint, migration, large import, or integrity check from pinning Express/WebSocket work on
@@ -31,7 +32,7 @@ import { GRADE_WORKER_SOURCE } from "./caseSqliteWorkerGrade.js";
 const WORKER_SOURCE =
   String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
-const { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } = require("node:fs");
+const { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } = require("node:fs");
 const { dirname } = require("node:path");
 const { randomUUID } = require("node:crypto");
 
@@ -256,42 +257,7 @@ function readState(db, excludedKinds, slimCanonical) {
   return state;
 }
 
-function migrateState(dbPath, jsonPath) {
-  let parsed;
-  try {
-    parsed = JSON.parse(readFileSync(jsonPath, "utf8"));
-  } catch (error) {
-    if (error && error.code === "ENOENT") return false;
-    throw error;
-  }
-
-  if (existsSync(dbPath)) {
-    const db = openDatabase(dbPath);
-    try {
-      if (!db.prepare("SELECT 1 AS x FROM storage_meta WHERE key='investigation'").get()) writeState(db, parsed);
-      return true;
-    } finally {
-      db.close();
-    }
-  }
-
-  const temporary = dbPath + ".migrating-" + randomUUID();
-  try {
-    const db = openDatabase(temporary);
-    try {
-      writeState(db, parsed);
-      const check = db.prepare("PRAGMA integrity_check").get();
-      if (!check || check.integrity_check !== "ok") throw new Error("SQLite integrity check failed during migration");
-    } finally {
-      db.close();
-    }
-    renameSync(temporary, dbPath);
-    return true;
-  } catch (error) {
-    try { rmSync(temporary, { force: true }); } catch {}
-    throw error;
-  }
-}
+// migrateState: caseSqliteWorkerMigrate.ts (#3186).
 
 function stateExists(dbPath) {
   if (!existsSync(dbPath)) return false;
@@ -624,6 +590,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   CLOUD_WORKER_SOURCE +
   RUN_GUARD_WORKER_SOURCE +
   GRADE_WORKER_SOURCE +
+  MIGRATE_WORKER_SOURCE +
   String.raw`
 
 function integrity(dbPath) {
