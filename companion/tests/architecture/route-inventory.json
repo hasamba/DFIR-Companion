@@ -745,6 +745,7 @@
     "ROUTE GET /js/dashboard-d3fend.js",
     "ROUTE GET /js/dashboard-geo.js",
     "ROUTE GET /js/dashboard-custody.js",
+    "ROUTE GET /js/dashboard-evidence-trail.js",
     "ROUTE GET /js/dashboard-intel-retirement.js",
     "ROUTE GET /js/dashboard-remediation.js",
     "ROUTE GET /js/dashboard-campaign-scope.js",

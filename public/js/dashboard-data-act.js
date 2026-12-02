@@ -112,6 +112,9 @@
       el.textContent = d.hidden ? "[details ▶]" : "[details ▼]";
     },
     zoomToTimeWindow: (el) => zoomToTimeWindow(el.dataset.from, el.dataset.to),
+    // Evidence trail in row details (#3234) — js/dashboard-evidence-trail.js
+    evTrailCustody: (el) => evTrailCheckCustody(el),
+    evTrailRecords: (el) => evTrailLoadRecords(el),
     // Super-timeline "Group repeats" (#2391)
     stGroupRepeats: () => toggleSuperGroupRepeats(),
     // Super-timeline "Hide collector calls" (#2487)
