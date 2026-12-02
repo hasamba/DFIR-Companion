@@ -248,6 +248,10 @@ function releaseProblems(input: ReportReleaseInput): string[] {
   if (input.custody.mismatches.some((item) => item.reason === "unreadable")) {
     problems.push("artifact recorded in custody could not be read");
   }
+  // A stored evidence file no custody entry describes (#3182): the file is kept, the gap is named.
+  if (input.custody.mismatches.some((item) => item.reason === "unrecorded")) {
+    problems.push("evidence file stored with no custody record");
+  }
   return problems;
 }
 

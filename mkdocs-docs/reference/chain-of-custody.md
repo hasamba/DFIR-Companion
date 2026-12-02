@@ -110,6 +110,15 @@ Failures raise a warning in the server log and a notification on the affected ca
 
 The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Verify now** button that re-hashes the current case immediately and marks any failed artifact in red. The same check is available at `GET /cases/:id/custody/verify`, which returns both `mismatches` (evidence that changed) and `chainBreaks` (log entries that changed). If you press **Verify now** while a verify of the same case is still running, you get that run's answer instead of a second re-hash. A press after it has finished always re-hashes again.
 
+**Files stored with no custody entry.** A file is written to the case before its custody entry is added. If adding the entry fails (or the server stops between the two), the file stays in the case with nothing in the chain describing it. The Companion **keeps the file** — it never deletes stored evidence — and verification lists it with the reason `unrecorded` and the file's current SHA-256. The panel lists these files under **file(s) stored with no custody record**, the background check reports them like any other failure, and a report cannot be released while one remains. A retry of the same capture or import is stored again under a new name, so you may see both copies. Files from before custody was recorded are not flagged:
+
+- a case with no custody log at all is not checked for such files;
+- in `imports/` and `screenshots/`, a file whose number is lower than the first recorded file in that folder counts as older than custody (the number survives an export, re-import or restore);
+- when no file in a folder is recorded yet, a file last changed before the case's first custody entry counts as older than custody;
+- a file changed in the last two minutes is not judged yet, because it may still be arriving.
+
+An import whose bytes match a `received` entry is listed even when the rules above would treat it as older: it arrived after custody began. This catches a case's very first import failing its entry and the retry succeeding. A screenshot has no `received` entry, so a case's very first capture that failed its entry, followed by a recorded retry, is not listed; neither is any file in a case whose custody log is still empty.
+
 ---
 
 ## The signed manifest

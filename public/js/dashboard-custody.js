@@ -20,6 +20,8 @@
   // too heavy to run just because a panel rendered).
   let custodyRecords = [];
   let custodyFailedPaths = new Set();
+  // Stored evidence files no custody entry describes (#3182): no record, so no row of their own.
+  let custodyUnrecorded = [];
   let custodyVerifiedAt = null;
 
   function renderCustody() {
@@ -74,7 +76,18 @@
         </div>
       </details>`);
     });
-    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${byPath.size} artifact(s), ${custodyRecords.length} recorded event(s).</div>` + rows.join("");
+    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${byPath.size} artifact(s), ${custodyRecords.length} recorded event(s).</div>` + rows.join("") + unrecordedHtml();
+  }
+
+  // #3182: kept on disk (never deleted), listed so the gap in the chain is visible.
+  function unrecordedHtml() {
+    if (!custodyUnrecorded.length) return "";
+    const items = custodyUnrecorded.map(m => {
+      const name = String(m.artifactPath).split(/[\\/]/).pop() || m.artifactPath;
+      const hash = m.actualSha256 ? ` <code data-safe-style="color:var(--text-muted);font-size:11px" title="SHA-256 ${escAttr(m.actualSha256)}">${esc(String(m.actualSha256).slice(0, 12))}&hellip;</code>` : (m.detail ? ` <span data-safe-style="color:var(--text-muted)">(${esc(m.detail)})</span>` : "");
+      return `<li title="${escAttr(m.artifactPath)}">${esc(name)}${hash}</li>`;
+    }).join("");
+    return `<div data-safe-style="margin-top:8px;font-size:12px"><div data-safe-style="color:#e5484d;font-weight:600" title="These files are stored in the case but no custody entry records them — the entry could not be written when they arrived. The files are kept.">&#9888; ${custodyUnrecorded.length} file(s) stored with no custody record</div><ul data-safe-style="margin:4px 0 0 18px;padding:0">${items}</ul></div>`;
   }
 
   // #2904: is `caseId` still the case on screen? Fails open when there is no #caseId to read.
@@ -95,6 +108,7 @@
     custodyCase = caseId;
     custodyRecords = [];
     custodyFailedPaths = new Set();
+    custodyUnrecorded = [];
     custodyVerifiedAt = null;
     const el = document.getElementById("custodyPanel");
     if (el) el.innerHTML = "";
@@ -154,13 +168,15 @@
         .then(d => {
           if (!live()) return;
           if (!d) { if (msg) msg.textContent = "Verification unavailable."; return; }
-          custodyFailedPaths = new Set((d.mismatches || []).map(m => m.artifactPath));
+          const mismatches = d.mismatches || [];
+          custodyUnrecorded = mismatches.filter(m => m.reason === "unrecorded");
+          custodyFailedPaths = new Set(mismatches.filter(m => m.reason !== "unrecorded").map(m => m.artifactPath));
           custodyVerifiedAt = new Date().toISOString();
           const breaks = (d.chainBreaks || []).length;
           if (msg) {
             msg.textContent = d.ok
               ? "All artifacts verified, custody log intact."
-              : `${custodyFailedPaths.size} artifact(s) failed${breaks ? `, ${breaks} custody-log chain break(s)` : ""}.`;
+              : `${custodyFailedPaths.size} artifact(s) failed${custodyUnrecorded.length ? `, ${custodyUnrecorded.length} file(s) stored with no custody record` : ""}${breaks ? `, ${breaks} custody-log chain break(s)` : ""}.`;
             msg.style.color = d.ok ? "#46a758" : "#e5484d";
           }
           renderCustody();

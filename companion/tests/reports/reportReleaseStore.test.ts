@@ -225,6 +225,24 @@ describe("ReportReleaseStore", () => {
         },
       }),
     ).rejects.toThrow("artifact recorded in custody could not be read");
+    // #3182: an evidence file stored with no custody record is kept and blocks the release.
+    await expect(
+      releases.create("c1", {
+        ...base,
+        custody: {
+          ...base.custody,
+          chainBreaks: [],
+          mismatches: [
+            {
+              artifactPath: "/cases/c1/imports/0003_alerts.csv",
+              recordedSha256: "",
+              actualSha256: HASH,
+              reason: "unrecorded" as const,
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow("evidence file stored with no custody record");
     await expect(
       releases.create("c1", {
         ...base,

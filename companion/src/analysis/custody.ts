@@ -6,6 +6,8 @@ import { StateLock } from "./stateLock.js";
 import { authenticatedActorFields } from "../auth/identityContext.js";
 import { openServerPath, type ServerPathPolicy } from "../storage/serverPathGuard.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { findUnrecordedEvidence } from "./custodyUnrecorded.js";
+import { breaksFromLines, hashLine, headFromLines, headRegression, isChainHead } from "./custodyChainWalk.js";
 
 // Evidence here is disk images, memory dumps and Plaso super-timelines — routinely 400 MB+, and
 // past V8's ~512 MB string ceiling. readFile() would OOM on exactly the artifacts custody matters
@@ -56,7 +58,7 @@ export function custodyPathPolicy(
  * What re-hashing a recorded path found. `refused` carries the guard's reason; `unreadable` the
  * open/read error code (EACCES, EIO, …) — distinct from missing (#3241). No hash is taken for either.
  */
-type Rehash =
+export type Rehash =
   { sha256: string; sha1?: string } | { refused: string } | { missing: true } | { unreadable: string };
 
 /** An artifact recordExport could not attest to, and so recorded no `exported` entry for (#3180). */
@@ -246,8 +248,9 @@ export interface CustodyMismatch {
   /**
    * `refused`: the recorded path now names something the server-path guard will not read (#1841).
    * `unreadable`: opening or reading it failed — permissions, a lock, an I/O error (#3241).
+   * `unrecorded`: a stored evidence file no custody entry describes (#3182); `recordedSha256` is "".
    */
-  reason: "hash-mismatch" | "missing" | "refused" | "unreadable";
+  reason: "hash-mismatch" | "missing" | "refused" | "unreadable" | "unrecorded";
   /** Why a `refused` or `unreadable` artifact was not read (the guard's reason, or the error code). */
   detail?: string;
 }
@@ -276,88 +279,11 @@ export interface CustodyChainHead {
 /** File name of the pinned chain head, in the case's metadata dir next to custody.jsonl (#2150). */
 export const CUSTODY_HEAD_FILENAME = "custody-head.json";
 
-function isChainHead(value: unknown): value is CustodyChainHead {
-  if (!value || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return (
-    Number.isInteger(v.records) &&
-    (v.records as number) >= 0 &&
-    (v.headSeq === null || typeof v.headSeq === "number") &&
-    typeof v.headHash === "string"
-  );
-}
-
-/**
- * Compare the log against the head pinned at the last append (#2150). Only a REGRESSION is a break:
- * a log AHEAD of its pin is what a crash between the append and the pin write leaves, and is benign.
- * A missing pin is a case recorded before pinning existed — it gets one on its next append. A pin
- * that is present but unreadable is reported (line 0), never treated as clean.
- */
-function headRegression(pin: unknown, lines: readonly string[]): CustodyChainBreak | null {
-  if (pin === undefined) return null;
-  if (!isChainHead(pin)) return { line: 0, seq: null, reason: "head-regression" };
-  if (pin.records === 0) return null;
-  const atHead = lines[pin.records - 1];
-  if (atHead !== undefined && hashLine(atHead) === pin.headHash) return null;
-  return { line: pin.records, seq: pin.headSeq, reason: "head-regression" };
-}
-
-/** Hash of one stored line, exactly as it sits in the file — the unit the chain links together. */
-function hashLine(line: string): string {
-  return createHash("sha256").update(line, "utf8").digest("hex");
-}
-
 /** Records, head and breaks read together under the append lock (#3181). */
 export interface CustodySnapshot {
   records: CustodyRecord[];
   head: CustodyChainHead;
   breaks: CustodyChainBreak[];
-}
-
-/** Where the stored lines end — see CustodyStore.chainHead. */
-function headFromLines(lines: readonly string[]): CustodyChainHead {
-  if (lines.length === 0) return { records: 0, headSeq: null, headHash: "" };
-  let headSeq: number | null = null;
-  try {
-    const tail = JSON.parse(lines[lines.length - 1]) as StoredCustodyRecord;
-    if (typeof tail.seq === "number") headSeq = tail.seq;
-  } catch {
-    // a malformed tail still has a hash, which is what the chain actually links
-  }
-  return { records: lines.length, headSeq, headHash: hashLine(lines[lines.length - 1]) };
-}
-
-/** The chain walk of CustodyStore.verifyChain over lines already read, plus the pin check. */
-function breaksFromLines(pin: unknown, lines: readonly string[]): CustodyChainBreak[] {
-  const breaks: CustodyChainBreak[] = [];
-  let lastSeq: number | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    let stored: StoredCustodyRecord;
-    try {
-      stored = JSON.parse(lines[i]) as StoredCustodyRecord;
-    } catch {
-      // NOT load()'s tolerance. load() skips a bad line because a reader wants the records it can
-      // still show; this walk exists to answer "was the log altered", and a line that is present
-      // and unreadable is exactly that. Skipping it let a corrupted tail report "chain intact".
-      // Recorded and then skipped, so one bad line does not blind the walk to breaks after it —
-      // lastSeq is left alone so the next record still compares against the last GOOD seq.
-      breaks.push({ line: i + 1, seq: null, reason: "unparseable" });
-      continue;
-    }
-    const seq = typeof stored.seq === "number" ? stored.seq : null;
-
-    if (typeof stored.prevHash === "string") {
-      const expected = i === 0 ? "" : hashLine(lines[i - 1]);
-      if (stored.prevHash !== expected) breaks.push({ line: i + 1, seq, reason: "prev-hash-mismatch" });
-    }
-    if (seq !== null && lastSeq !== null && seq <= lastSeq) {
-      breaks.push({ line: i + 1, seq, reason: "seq-out-of-order" });
-    }
-    if (seq !== null) lastSeq = seq;
-  }
-  const regression = headRegression(pin, lines);
-  return regression ? [...breaks, regression] : breaks;
 }
 
 /** Prefix of the virtual path a `received` entry carries — never a filesystem location (#2111). */
@@ -788,6 +714,11 @@ export class CustodyStore {
           reason: "hash-mismatch",
         });
     }
-    return mismatches;
+    // Files stored with no custody entry at all (#3182): kept on disk, never deleted, listed here.
+    const caseDir = this.cases.caseDir(caseId);
+    return [
+      ...mismatches,
+      ...(await findUnrecordedEvidence({ caseDir, records, isVirtualPath: isReceivedPath }, rehash)),
+    ];
   }
 }
