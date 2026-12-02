@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Release smoke test for screenshot OCR inside a BUILT portable artifact (#3257).
 //
 // #3197 broke OCR in the portable EXE/AppImage (the tesseract worker tree was not where the SEA
