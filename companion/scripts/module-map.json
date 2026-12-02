@@ -463,6 +463,7 @@
     "bidiControl.ts": "analysis/ingest",
     "bidiMasquerade.ts": "analysis/ingest",
     "collectorMerge.ts": "analysis/timeline",
+    "collectionLead.ts": "analysis/intel",
     "collectionPlan.ts": "analysis/workflow",
     "collectionPlanStore.ts": "analysis/workflow",
     "combinedLogImport.ts": "analysis/ingest",

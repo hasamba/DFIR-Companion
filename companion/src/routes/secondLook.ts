@@ -8,6 +8,7 @@ import { PresidioApprovalRequired } from "../analysis/presidio.js";
 import { isAnalystDecisionGate, sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
+import { registerSecondLookLeadRoutes } from "./secondLookLeads.js";
 
 /**
  * The second look (#1554) — analyst-pressed.
@@ -161,6 +162,9 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
       running.delete(caseId);
     }
   });
+
+  // #3212: list the last sweep's collection leads and track one as a playbook task.
+  registerSecondLookLeadRoutes(app, ctx);
 }
 
 /**

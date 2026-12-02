@@ -270,8 +270,8 @@ describe("what the run reports afterwards", () => {
     expect(html).toContain("142 rows");
     expect(html).toContain("38 repeat rows were held back");
     expect(html).toContain("still in the archive and still searchable there");
-    expect(html).toContain("3 questions found nothing");
-    expect(html).toContain("recorded as a collection lead");
+    expect(html).toContain("3 searches found no matching rows");
+    expect(html).toContain("recorded as a collection lead, listed below");
     expect(html).toContain("conclusions were written again");
   });
 
@@ -291,7 +291,7 @@ describe("what the run reports afterwards", () => {
     const html = h.el("secondLookResult").innerHTML;
     expect(html).not.toContain("<img src=x");
     expect(html).not.toContain("<script>");
-    expect(html).toContain("&lt;img");
+    expect(html).toContain("&lt;script&gt;");
   });
 
   // Bug #7: with no AI provider the route refuses the default run BEFORE the sweep. Nothing

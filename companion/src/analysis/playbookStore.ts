@@ -21,6 +21,7 @@ import {
   PlaybookValidationError,
 } from "./playbook.js";
 import type { ContainmentAttribution } from "./playbookContainment.js";
+import type { CollectionLeadAttribution } from "./collectionLead.js";
 
 // Per-case playbook store: a trackable checklist auto-derived from the case's next
 // steps + high-severity findings, plus analyst-added custom tasks. Kept in
@@ -53,6 +54,9 @@ export interface NewPlaybookTask {
   // #1925: attribution for a task added from a Jev containment check. Set by the server from its
   // own check record; the generic POST /cases/:id/playbook route never reads it from a body.
   containmentCheck?: ContainmentAttribution;
+  // #3212: the second-look collection lead this task tracks. Server-set from synth-meta, never read
+  // from a request body.
+  collectionLead?: CollectionLeadAttribution;
 }
 
 export interface PlaybookTaskPatch {
@@ -90,6 +94,7 @@ function buildCustomTask(tasks: readonly PlaybookTask[], input: NewPlaybookTask,
     ...(input.dueDate?.trim() ? { dueDate: input.dueDate.trim() } : {}),
     ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
     ...(input.containmentCheck ? { containmentCheck: input.containmentCheck } : {}),
+    ...(input.collectionLead ? { collectionLead: input.collectionLead } : {}),
     order: maxOrder + 1,
     createdAt: now,
     updatedAt: now,
@@ -150,6 +155,26 @@ export class PlaybookStore {
       }
       if (added.length) await this.save(caseId, [...tasks, ...added]);
       return { added, skipped };
+    });
+  }
+
+  // Add one custom task unless `isDuplicate` matches a stored task (any status) — #3212's idempotent
+  // "Track as collection task". Returns the STORED task either way, read under the lock, so two
+  // concurrent presses get one created task and the same id.
+  addUnlessPresent(
+    caseId: string,
+    input: NewPlaybookTask,
+    isDuplicate: (existing: PlaybookTask, input: NewPlaybookTask) => boolean,
+    precheck?: () => Promise<void>, // runs inside the lock; throw to refuse (a request that queued on it)
+  ): Promise<{ task: PlaybookTask; created: boolean }> {
+    return playbookLock.runExclusive(caseId, async () => {
+      if (precheck) await precheck();
+      const tasks = await this.load(caseId);
+      const existing = tasks.find((t) => isDuplicate(t, input));
+      if (existing) return { task: existing, created: false };
+      const task = buildCustomTask(tasks, input, new Date().toISOString());
+      await this.save(caseId, [...tasks, task]);
+      return { task, created: true };
     });
   }
 
