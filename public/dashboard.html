@@ -1871,6 +1871,10 @@
           <div class="sfield"><label for="env-DFIR_AI_BEDROCK_PROFILE">AWS Bedrock profile (optional)<span class="sfield-hint">DFIR_AI_BEDROCK_PROFILE — a named profile from the AWS config files, SSO profiles included. Blank = the standard AWS credential chain (environment keys, AWS_PROFILE, instance or task role). Restart after changing</span></label><input id="env-DFIR_AI_BEDROCK_PROFILE" placeholder="(standard AWS credential chain)" /></div>
         </div>
         <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_AI_VERTEX_PROJECT">Google Vertex AI project<span class="sfield-hint">DFIR_AI_VERTEX_PROJECT — the Google Cloud project ID that runs the Gemini requests. Credentials are the server's Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS key file, gcloud login, or the GCP metadata server). Restart after changing</span></label><input id="env-DFIR_AI_VERTEX_PROJECT" placeholder="(required for vertex)" /></div>
+          <div class="sfield"><label for="env-DFIR_AI_VERTEX_REGION">Google Vertex AI region<span class="sfield-hint">DFIR_AI_VERTEX_REGION — e.g. europe-west4 or us-central1; case data is processed there. "global" has no processing-location guarantee. Restart after changing</span></label><input id="env-DFIR_AI_VERTEX_REGION" placeholder="(required for vertex)" /></div>
+        </div>
+        <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_AI_KEY_BEDROCK">AWS Bedrock API key (optional)<span class="sfield-hint">DFIR_AI_KEY_BEDROCK — only for teams that use Bedrock API keys instead of IAM. Blank = AWS credentials (role, profile or keys)</span></label><input id="env-DFIR_AI_KEY_BEDROCK" type="password" placeholder="(not set — AWS credentials)" autocomplete="new-password" /></div>
           <div class="sfield"><label for="env-DFIR_AI_BASE_URL_BEDROCK">AWS Bedrock endpoint (optional)<span class="sfield-hint">DFIR_AI_BASE_URL_BEDROCK — e.g. a VPC interface endpoint. Blank = the regional Bedrock Runtime endpoint</span></label><input id="env-DFIR_AI_BASE_URL_BEDROCK" placeholder="(regional AWS endpoint)" /></div>
         </div>
@@ -1899,6 +1903,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
             </select>
           </div>
@@ -1998,6 +2003,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2021,6 +2027,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2049,6 +2056,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2127,6 +2135,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2152,6 +2161,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2177,6 +2187,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -2202,6 +2213,7 @@
               <option value="anthropic">anthropic</option>
               <option value="azure">azure (Azure OpenAI)</option>
               <option value="bedrock">aws bedrock</option>
+              <option value="vertex">google vertex ai</option>
               <option value="claude-code">claude code (subscription, no key)</option>
               <option value="codex">codex (text-only, no key)</option>
             </select>
@@ -3874,6 +3886,7 @@
                 <option value="anthropic">Anthropic</option>
                 <option value="azure">Azure OpenAI</option>
                 <option value="bedrock">AWS Bedrock</option>
+                <option value="vertex">Google Vertex AI (Gemini)</option>
                 <option value="claude-code">Claude Code (subscription, no key)</option>
               </select>
             </div>
@@ -3924,6 +3937,7 @@
                   <option value="anthropic">Anthropic</option>
                   <option value="azure">Azure OpenAI</option>
                   <option value="bedrock">AWS Bedrock</option>
+                  <option value="vertex">Google Vertex AI (Gemini)</option>
                   <option value="claude-code">Claude Code (subscription, no key)</option>
                   <option value="codex">Codex (text-only, no key)</option>
                 </select>

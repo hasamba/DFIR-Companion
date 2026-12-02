@@ -11,8 +11,8 @@
 // Values typed but not yet saved exist only in the form, which is why the browser must pick them
 // the same way. Pure functions: callers pass `read(id)` for the form's current values.
 (function () {
-  // The server's NO_DEFAULT_BASE_URL (azure) and NO_BORROWED_BASE_URL (bedrock), in aiEnv.ts.
-  const NEVER_BORROWS_BASE_URL = new Set(["azure", "bedrock"]);
+  // The server's NO_DEFAULT_BASE_URL (azure) and NO_BORROWED_BASE_URL (bedrock, vertex), in aiEnv.ts.
+  const NEVER_BORROWS_BASE_URL = new Set(["azure", "bedrock", "vertex"]);
   // Where a role looks when its own field is blank, unless the picker names its own (the setup
   // wizard does: wizProvider / wizKey / wizBaseUrl). "" means "no fallback — this IS vision".
   const VISION_FIELDS = {

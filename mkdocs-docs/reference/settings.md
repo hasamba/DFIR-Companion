@@ -183,6 +183,15 @@ These Azure and Foundry request shapes were built and tested against Microsoft's
 
 Bedrock always counts as external: screenshots get OCR redaction when the case's anonymization is on, and Diagnostics names the role. Deep reasoning works on Claude models (a thinking budget on Claude 3.7 and 4.0–4.5, adaptive thinking on 4.6 and later); on other models the toggle has no effect. Bedrock does not report a dollar cost, so a Watson cost limit does not count Bedrock calls. Use the Watson token limit instead. Throttling, missing model access, refused credentials and an unknown model ID are each reported with what to change. Restart after changing these settings.
 
+**Google Vertex AI** — choose **google vertex ai** (`vertex` in `.env`) as a model's provider to call Gemini models on Vertex AI directly, with no LiteLLM proxy. It uses Vertex AI's OpenAI-compatible endpoint and works for every AI role: screenshots, synthesis, the fallback, Watson (with tool lookups), the second opinion, the referee, the light-task model and VQL hunts. The model field takes a Gemini model ID such as `gemini-3.5-flash` (or `google/gemini-3.5-flash`). The model list offers current Gemini models, and you can type any Gemini ID your region offers. It runs Gemini models only: for Claude on Vertex AI, use the Claude Code provider (see [Claude on Bedrock, Vertex AI or Foundry](#cloud-claude-code)). Two settings, both required, in **Settings → AI** under the provider keys:
+
+- `DFIR_AI_VERTEX_PROJECT` — the Google Cloud project ID that runs the requests.
+- `DFIR_AI_VERTEX_REGION` — the region where Vertex AI processes the requests, for example `europe-west4` or `us-central1`. `global` also works, but Google gives it no processing-location guarantee, so pick a region when data residency matters.
+
+There is no key and no base URL. The server signs in with its Google Application Default Credentials, set up on the machine itself, not in Settings: `GOOGLE_APPLICATION_CREDENTIALS` in the server's environment pointing at a service-account key file, `gcloud auth application-default login`, or the service account attached to a GCP virtual machine. The account needs the Vertex AI User role (`roles/aiplatform.user`) and the project needs the Vertex AI API enabled. Access tokens are short-lived; the tool asks for a fresh one when it expires.
+
+Vertex AI always counts as external: screenshots get OCR redaction when the case's anonymization is on, and Diagnostics names the role. Vertex AI does not report a dollar cost, so a Watson cost limit does not count Vertex calls. Use the Watson token limit instead. The deep-reasoning toggle has no effect on this provider. A quota or rate limit, a permission problem (API not enabled, missing role), a model the region does not offer and refused credentials are each reported with what to change. Restart after changing these settings.
+
 **Screenshot/vision provider** — `DFIR_VISION_PROVIDER`/`_MODEL`/`_KEY`/`_BASE_URL`/`_IMAGE_DETAIL` configure the screenshot-OCR-only model, renamed from `DFIR_AI_*` (legacy names still work as a fallback). Text-only AI features run off the synthesis provider and never need a vision provider configured.
 
 **Light-task model** — `DFIR_AI_LIGHT_MODEL`/`_PROVIDER`/`_KEY`/`_BASE_URL` choose a cheaper model for small, well-scoped calls: hunts in CrowdStrike CQL, KQL, ES|QL, SPL and the other copy-ready languages, and **query translation**. VQL hunts use the Velociraptor hunt model first, then the light-task model, then the synthesis model. Synthesis, deep passes, reports and imports always use the synthesis model. Leave `_MODEL` blank and these calls use the synthesis model, as before. The other three fall back to the vision provider settings when blank. A small model can write weaker queries in some languages, so review each query before you run it. The **Diagnostics** view names the model each of these tasks uses. Restart after you change these values.
@@ -216,11 +225,12 @@ Use this section when your organization has approved one cloud AI platform — A
 | Azure OpenAI | Built-in `azure` provider | Several | Built from vendor documentation, not tested against a live account |
 | Claude in Microsoft Foundry | `anthropic` provider with the Foundry address | Several | Built from vendor documentation, not tested against a live account |
 | AWS Bedrock | Built-in `bedrock` provider (**aws bedrock** in the dropdown) | Several | Built from vendor documentation, not tested against a live account |
+| Google Vertex AI (Gemini models) | Built-in `vertex` provider (**google vertex ai** in the dropdown) | Several | Built from vendor documentation, not tested against a live account |
 | AWS Bedrock, Google Vertex AI | LiteLLM proxy | One | Not tested by the project |
 | Google Gemini (Gemini API, not Vertex) | `gemini` provider with a Gemini API key | Several | An existing provider; it calls the Gemini API, not Vertex AI |
 | Claude on Bedrock, Vertex or Foundry | `claude-code` provider with Claude Code's platform switch | One | Not tested by the project |
 
-"Several" means up to the Watson lookup limit (`DFIR_AI_WATSON_MAX_TOOL_CALLS`), and only on a model that accepts tool calls; on a model that does not, Watson makes one lookup. The screenshot role needs a model that accepts images. A built-in Google Vertex AI provider does not exist yet; it is tracked in #3155.
+"Several" means up to the Watson lookup limit (`DFIR_AI_WATSON_MAX_TOOL_CALLS`), and only on a model that accepts tool calls; on a model that does not, Watson makes one lookup. The screenshot role needs a model that accepts images.
 
 #### Azure OpenAI and Microsoft Foundry {#cloud-azure}
 
@@ -246,11 +256,20 @@ Use this section when your organization has approved one cloud AI platform — A
 
 #### Google Vertex AI {#cloud-vertex}
 
-Google now also calls Vertex AI "Google Cloud's Agent Platform". There is no built-in Vertex AI provider yet; it is tracked in #3155. Standard Vertex AI signs requests with short-lived Google sign-in tokens, which the `gemini` provider cannot send: it sends only an API key. Vertex AI express mode, which takes an API key, is not tested with the `gemini` provider. Three routes work today:
+Google now also calls Vertex AI "Google Cloud's Agent Platform".
 
-- **LiteLLM proxy.** Run a LiteLLM proxy whose model entries point at Vertex AI, sign the proxy host in to Google Cloud as LiteLLM's documentation describes, and choose the `litellm` provider with the proxy's model names. Use chat models that answer in text; for the screenshot role, the model must also accept images. Watson makes one lookup per question. Not tested by the project.
+**What works today.** The built-in Vertex AI provider — `vertex` in `.env`, **google vertex ai** in the Settings dropdown — for every AI role, with Gemini models. Set it up as described in **Google Vertex AI** above: the project, the region, and Google Application Default Credentials on the server (a service-account key file through `GOOGLE_APPLICATION_CREDENTIALS`, a gcloud login, or the GCP metadata server). Other routes:
+
+- **LiteLLM proxy.** Run a LiteLLM proxy whose model entries point at Vertex AI and choose the `litellm` provider with the proxy's model names. Watson makes one lookup per question. Not tested by the project.
 - **A Gemini API key with the `gemini` provider.** This calls the Gemini API, a separate Google service from Vertex AI, with different terms for how your data is handled. Use it only if your organization approved the Gemini API itself, not only Vertex AI.
 - **Claude models on Vertex AI through Claude Code.** See the next section. Not tested by the project.
+
+**What does not work.**
+
+- Claude and other partner models in the `vertex` provider. It runs Gemini models only; use Claude Code for Claude.
+- Vertex AI express-mode API keys and a custom endpoint (Private Service Connect). Only Application Default Credentials and the regional Google endpoint work.
+- A dollar cost. Vertex AI does not report one; set the Watson token limit instead.
+- Images, tool calls and JSON answers on the OpenAI-compatible endpoint follow Google's documentation and are covered by tests with simulated responses; they are not confirmed on a live project.
 
 #### Claude on Bedrock, Vertex AI or Foundry through Claude Code {#cloud-claude-code}
 

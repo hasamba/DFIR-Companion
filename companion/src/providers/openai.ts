@@ -140,6 +140,8 @@ export class OpenAIProvider implements AIProvider {
         return "LiteLLM";
       case "azure":
         return "Azure OpenAI";
+      case "vertex":
+        return "Google Vertex AI";
       default:
         return "OpenAI";
     }
@@ -188,12 +190,21 @@ export class OpenAIProvider implements AIProvider {
   // ToolsUnsupportedError, so the caller falls back to the one-step lookup.
   echoedReadableText(req: ConverseRequest): string[] {
     const extras = { model: this.opts.model, ...this.reasoningBody({}), ...this.usageFlag() };
-    return openAiEchoedText(openAiToolBody(req, extras, this.name));
+    return openAiEchoedText(this.toolBody(req, extras));
+  }
+
+  // One tool turn's body and the parse of its reply. Vertex (#3155) overrides both for thought signatures.
+  protected toolBody(req: ConverseRequest, extras: Record<string, unknown>): Record<string, unknown> {
+    return openAiToolBody(req, extras, this.name);
+  }
+
+  protected parseTurn(message: ChatMessageWire, req: ConverseRequest): Omit<ConverseResult, "usage"> {
+    return parseOpenAiTurn(message, this.name, this.opts.model, req.idSalt);
   }
 
   async converse(req: ConverseRequest): Promise<ConverseResult> {
     const extras = { model: this.opts.model, ...this.reasoningBody({}), ...this.usageFlag() };
-    const draft = openAiToolBody(req, extras, this.name);
+    const draft = this.toolBody(req, extras);
     const maxTokens = this.fitContext(estTokens(JSON.stringify([draft.messages, draft.tools])));
     const body = { ...draft, ...this.tokenCap(maxTokens) };
     const json = await this.send(body, req.signal, true);
@@ -203,7 +214,7 @@ export class OpenAIProvider implements AIProvider {
       this.checkSafety(choice);
       if (choice?.finish_reason === "length")
         throw outputLimitError(this.label, maxTokens, reasoningTokensOf(json));
-      const t = parseOpenAiTurn(choice?.message ?? {}, this.name, this.opts.model, req.idSalt);
+      const t = this.parseTurn(choice?.message ?? {}, req);
       if (!t.text && t.calls.length === 0)
         throw new ProviderError(`${this.label} returned no content`, "other");
       return t;
@@ -247,6 +258,17 @@ export class OpenAIProvider implements AIProvider {
     return { authorization: `Bearer ${this.opts.apiKey}` };
   }
 
+  // The auth headers for one request, after chatUrl() and before the fetch, under the request's own
+  // deadline. Vertex (#3155) fetches a short-lived Google token here.
+  protected requestAuthHeaders(_signal: AbortSignal): Promise<Record<string, string>> {
+    return Promise.resolve(this.authHeaders());
+  }
+
+  // A provider's own reading of an HTTP error body, or undefined for the generic mapping (#3155).
+  protected providerHttpError(_status: number, _body: string, _tools: boolean): ProviderError | undefined {
+    return undefined;
+  }
+
   // Extra fetch options. #3158: every provider refuses redirects, so neither a key header nor the
   // evidence body is ever forwarded to a host the analyst did not configure.
   protected fetchOptions(): Pick<RequestInit, "redirect"> {
@@ -268,13 +290,15 @@ export class OpenAIProvider implements AIProvider {
     if (this.baseUrlError) throw new ProviderConfigError(this.baseUrlError, "transport");
     const timeoutMs = this.opts.timeoutMs ?? 60_000;
     const url = this.chatUrl(); // a configuration error surfaces here, before anything is sent
+    const deadline = requestSignal(timeoutMs, signal); // one deadline for the credentials and the request
+    const auth = await this.requestAuthHeaders(deadline);
     let res: Response;
     try {
       res = await this.fetchFn(url, {
         method: "POST",
-        headers: { "content-type": "application/json", ...this.authHeaders() },
+        headers: { "content-type": "application/json", ...auth },
         body: JSON.stringify(body),
-        signal: requestSignal(timeoutMs, signal),
+        signal: deadline,
         ...this.fetchOptions(),
       });
     } catch (err) {
@@ -304,6 +328,9 @@ export class OpenAIProvider implements AIProvider {
         const { max_tokens: cap, ...rest } = body;
         return this.send({ ...rest, max_completion_tokens: cap }, signal, tools);
       }
+      const own = this.providerHttpError(res.status, text, tools);
+      if (own)
+        throw tools && isToolsRejection(res.status, text) ? new ToolsUnsupportedError(own.message) : own;
       const message = httpErrorMessage(this.label, res.status, text);
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
       throw new ProviderError(message, httpErrorKind(res.status));

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Google Vertex AI provider** — every AI role can call Gemini models on Vertex AI directly with the server's Google Application Default Credentials, a project and a region; quota, permission and region errors say what to change (closes #3155)
 - **False-positive preview** — before a mark is saved, see which key questions reopen, which next steps lose support and which hypotheses change; recent dismissals with reasons in the Handoff Brief (closes #3233)
 - **Evidence trail in event details** — Windows logons and M365/Azure events show the source file hash (with a custody check), record locator, field origins and paged source records (closes #3234)
 - **AI preview leak marks follow the masking policy** — phone, card and national ID values left in clear are marked, the tip names the category, and a kind is marked only when its masking category is on, so IP, email, domain and host marks no longer appear for a category that is off (closes #3213)
