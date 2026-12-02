@@ -318,11 +318,14 @@ export class BackupManager {
       return 0;
     }
     const present = new Set(entries);
-    const orphans = entries.filter((name) => {
+    // A cheap first pass over the listing; each survivor is re-checked just before its unlink.
+    const orphans: { name: string; stem: string; isTemp: boolean }[] = [];
+    for (const name of entries) {
       const m = name.match(ORPHAN_SIDECAR_RE);
-      if (!m || backupsInFlight.has(join(dir, m[1]))) return false;
-      return m[2] !== undefined || !present.has(`${m[1]}.json`);
-    });
+      if (!m || backupsInFlight.has(join(dir, m[1]))) continue;
+      const isTemp = m[2] !== undefined;
+      if (isTemp || !present.has(`${m[1]}.json`)) orphans.push({ name, stem: m[1], isTemp });
+    }
     if (!orphans.length) return 0;
     let release: () => void;
     try {
@@ -332,7 +335,8 @@ export class BackupManager {
     }
     let removed = 0;
     try {
-      for (const name of orphans) {
+      for (const { name, stem, isTemp } of orphans) {
+        if (!(await this.stillOrphaned(dir, stem, isTemp))) continue;
         await this.deps.unlink(join(dir, name)).then(
           () => removed++,
           () => undefined, // held or already gone: the next prune retries
@@ -342,6 +346,21 @@ export class BackupManager {
       release();
     }
     return removed;
+  }
+
+  // #3254: the listing can be stale by the time a copy is removed — a backup that finished in
+  // between is no longer in flight and its manifest now exists. Order matters: a backup only moves
+  // from in flight to done, so check in flight first, then the manifest. Only ENOENT is an orphan;
+  // any other stat error keeps the copy (best effort — the next prune retries).
+  private async stillOrphaned(dir: string, stem: string, isTemp: boolean): Promise<boolean> {
+    if (backupsInFlight.has(join(dir, stem))) return false;
+    if (isTemp) return true;
+    try {
+      await this.deps.stat(join(dir, `${stem}.json`));
+      return false;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === "ENOENT";
+    }
   }
 
   /** List all backups for a case, newest first. */

@@ -3,7 +3,7 @@
 // against the byte budget and never pruned — every hourly retry used to leak another full DB copy.
 // pruneBackups also sweeps copies a crash left without a manifest, but never one a backup still builds.
 import { describe, it, expect } from "vitest";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -137,5 +137,30 @@ describe("the orphan sweep in pruneBackups (#3179)", () => {
       info.filename,
     ]);
     expect((await mgr.listBackups("c1")).map((b) => b.filename)).toEqual([info.filename]);
+  });
+});
+
+// #3254: the sweep worked from one folder listing. A backup that finished between that listing and
+// the unlink looked like an orphan (copy listed, manifest not yet), was no longer in flight, and lost
+// its database copy. Each candidate is now re-checked against the disk just before it is removed.
+describe("the orphan sweep re-checks each copy just before removing it (#3254)", () => {
+  it("keeps a database copy whose manifest appeared after the folder was listed", async () => {
+    const stamp = "2026-07-01T00-00-00-000Z_manual";
+    let stale = true;
+    const { mgr } = await setup({
+      readdir: async (path) => {
+        const names = await readdir(path);
+        if (!stale) return names;
+        stale = false; // the sweep's listing was read before the manifest landed
+        return names.filter((n) => n !== `${stamp}.json`);
+      },
+    });
+    const dir = mgr.backupDir("c1");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${stamp}.investigation.sqlite`), "copy");
+    await writeFile(join(dir, `${stamp}.json`), "{}");
+    const result = await mgr.pruneBackups("c1");
+    expect(result.orphansRemoved).toBe(0);
+    expect(await backupEntries(mgr)).toContain(`${stamp}.investigation.sqlite`);
   });
 });
