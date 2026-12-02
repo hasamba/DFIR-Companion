@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 
 /**
  * Case data is evidence, never instructions (#3238).
@@ -13,8 +13,11 @@ import { createHash } from "node:crypto";
  *   without the operator editing the file. PREPENDED, so each prompt's own last line (the JSON-only
  *   instruction, Watson's "Answer now") stays last.
  * - fenceEvidence — the prompt builders wrap each block of case data in markers the evidence cannot
- *   fake. The id is derived from the block's own text, so text inside the block would have to hold a
- *   hash of itself to close the fence early. The text inside is sent byte for byte: a rewrite
+ *   fake. The id is a keyed hash (HMAC) of the block's own text under a per-process random key: the
+ *   attacker who wrote the evidence cannot predict it, and because it is keyed it is no fingerprint of
+ *   the cleartext — the id goes out after masking, so a plain hash could confirm a guess about a masked
+ *   host or account. Same text, same id within one process, so preview and send match. The text
+ *   inside is sent byte for byte: a rewrite
  *   (Watson's defang) would change command lines the model quotes into findings and stored events,
  *   and could stop an exact hidden value from being masked.
  *
@@ -41,9 +44,11 @@ export function withEvidenceRule(systemPrompt: string): string {
 const ID_LETTERS = 8;
 const A = "a".charCodeAt(0);
 
+const FENCE_KEY = randomBytes(32);
+
 // Letters only: a long hex run reads as an API key to the secret redactor, which would eat it.
 function fenceId(kind: string, body: string, salt: number): string {
-  const digest = createHash("sha256").update(`${salt}\0${kind}\0${body}`).digest();
+  const digest = createHmac("sha256", FENCE_KEY).update(`${salt}\0${kind}\0${body}`).digest();
   return [...digest.subarray(0, ID_LETTERS)].map((b) => String.fromCharCode(A + (b % 26))).join("");
 }
 

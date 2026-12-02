@@ -449,7 +449,7 @@ export function assembleUserPrompt(b: SynthesisBlocks, t: TimelineSection): stri
   return (
     leadingBlocks(b) +
     `FORENSIC TIMELINE (${t.scopedCount} dated events${t.truncatedNote}).${t.contextLegend}\n${fenceEvidence("timeline", t.timelineText)}\n\n` +
-    `${EXISTING_FINDINGS_HEADER}\n${b.existingFindings}\n\n` +
+    `${EXISTING_FINDINGS_HEADER}\n${fenceEvidence("findings", b.existingFindings)}\n\n` +
     (t.promotedBlock ? `${t.promotedBlock}\n\n` : "") +
     `CURRENTLY OPEN THREADS (close by id in threadsClosed when the evidence resolves them):\n${b.openThreads}\n\n` +
     (b.falsePositiveBlock ? `${b.falsePositiveBlock}\n\n` : "") +

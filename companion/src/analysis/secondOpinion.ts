@@ -510,7 +510,10 @@ function renderDeltaWithEvents(
   hint?: string,
   carrierLines: readonly string[] = [],
 ): { text: string; used: number } {
-  const lines = [renderDelta(d, hint), ...carrierLines];
+  const lines = [
+    renderDelta(d, hint),
+    ...(carrierLines.length ? [fenceEvidence("findings", carrierLines.join("\n"))] : []),
+  ];
   if (events.length === 0) {
     const why = carrierLines.length ? "judge from the finding text above" : "this finding is ungrounded";
     lines.push(`${EVENT_INDENT}(no cited events — ${why})`);

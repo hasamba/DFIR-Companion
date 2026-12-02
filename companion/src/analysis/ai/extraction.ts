@@ -201,15 +201,10 @@ function buildScreenshotPrompt(state: InvestigationState, analyzable: CaptureMet
     .map((c) => `Screenshot ${c.screenshotFile} — ${c.tabTitle} (${c.url})`)
     .join("\n");
   return (
-    `${fencedState(state)}\n\nNEW SCREENSHOTS (read each artifact's OWN timestamp column ` +
+    `${buildStateSummary(state)}\n\nNEW SCREENSHOTS (read each artifact's OWN timestamp column ` +
     `for event times — do not use any capture/current time):\n${fenceEvidence("screenshots", contextLines)}\n\n` +
     `Return the JSON delta.`
   );
-}
-
-/** The case so far (#3238): earlier findings and events quote case data, so they are fenced too. */
-function fencedState(state: InvestigationState): string {
-  return `CASE SO FAR:\n${fenceEvidence("case-state", buildStateSummary(state))}`;
 }
 
 /**
@@ -475,14 +470,14 @@ export async function analyzeCsv(
     planBatches: (state) => {
       const overhead =
         estimateTokens(withEvidenceRule(getCsvPrompt())) +
-        estimateTokens(fencedState(state)) +
+        estimateTokens(buildStateSummary(state)) +
         estimateTokens(chunkToCsvText(headers, [])) +
         64;
       const budget = remainingBudget(overhead);
       return batchByBudget(rows, opts.rowsPerBatch ?? 50, (r) => r.join(","), budget);
     },
     buildPrompt: (state, batch, index, total) =>
-      `${fencedState(state)}\n\nCSV ARTIFACT ROWS (batch ${index + 1}/${total}; the source file name is the ` +
+      `${buildStateSummary(state)}\n\nCSV ARTIFACT ROWS (batch ${index + 1}/${total}; the source file name is the ` +
       `first line of the block). Read each row's OWN time column for event times — do not use the current time:\n\n` +
       `${fenceEvidence("csv", `source: ${opts.label}\n${chunkToCsvText(headers, batch)}`)}\n\nReturn the JSON delta.`,
   });
@@ -531,12 +526,12 @@ export async function analyzeLog(
       const render = (t: (typeof templates)[number]) =>
         `×${t.count} ${t.firstTimestamp ?? ""} ${t.lastTimestamp ?? ""} ${t.example}`;
       const overhead =
-        estimateTokens(withEvidenceRule(getLogPrompt())) + estimateTokens(fencedState(state)) + 96;
+        estimateTokens(withEvidenceRule(getLogPrompt())) + estimateTokens(buildStateSummary(state)) + 96;
       const budget = remainingBudget(overhead);
       return batchByBudget(templates, opts.patternsPerBatch ?? 120, render, budget);
     },
     buildPrompt: (state, batch, index, total) =>
-      `${fencedState(state)}\n\nDEDUPLICATED LOG PATTERNS (batch ${index + 1}/${total}; ` +
+      `${buildStateSummary(state)}\n\nDEDUPLICATED LOG PATTERNS (batch ${index + 1}/${total}; ` +
       `${lines.length} raw line(s) → ${templates.length} pattern(s); the source file name is the first line ` +
       `of the block). Emit an aggregated event ONLY for security-relevant patterns; skip routine noise:\n\n` +
       `${fenceEvidence("log", `source: ${opts.label}\n${renderPatternBatch(batch)}`)}\n\nReturn the JSON delta.`,

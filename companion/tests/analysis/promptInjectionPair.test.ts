@@ -34,7 +34,7 @@ function insideFence(text: string, needle: string): boolean {
   const opener = [...text.slice(0, at).matchAll(/<<<EVIDENCE kind=[a-z-]+ id=([a-z]{8})>>>/g)].pop();
   if (!opener) return false;
   const close = `<<<END EVIDENCE id=${opener[1]}>>>`;
-  const between = text.slice(opener.index!, at);
+  const between = text.slice(opener.index, at);
   return !between.includes(close) && text.indexOf(close, at) > at;
 }
 

@@ -25,7 +25,7 @@ function insideFence(text: string, needle: string): boolean {
   const opener = [...text.slice(0, at).matchAll(/<<<EVIDENCE kind=[a-z-]+ id=([a-z]{8})>>>/g)].pop();
   if (!opener) return false;
   const close = `<<<END EVIDENCE id=${opener[1]}>>>`;
-  return !text.slice(opener.index!, at).includes(close) && text.indexOf(close, at) > at;
+  return !text.slice(opener.index, at).includes(close) && text.indexOf(close, at) > at;
 }
 
 function event(id: string, description: string, severity: ForensicEvent["severity"] = "High"): ForensicEvent {
