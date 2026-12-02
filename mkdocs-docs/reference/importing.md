@@ -49,7 +49,7 @@ kept apart from what a collector or the machine itself wrote.
 | **Windows host triage** | KAPE/EZ Tools CSVs (Prefetch, Amcache, ShimCache, LNK, JumpLists, USN Journal, MFT, SRUM, Recycle Bin, Shellbags), Cyber Triage JSONL/JSON/CSV |
 | **EDR / SIEM** | Velociraptor native JSON/JSONL/artifact-map, Velociraptor **upload-only artifacts** (e.g. THOR) — paste the GUI's "Uploaded Files" tab URL to import just the uploaded report, skipping rows entirely; also reads `.csv`/`.txt`/`.log`/`.jsonl` uploads, not just `.json`, SIEM/EDR JSON (Elastic, Splunk, Kibana, winlogbeat, Microsoft Sentinel / Log Analytics exports — dated from `TimeGenerated` when the row has no native event time, never the collector's `TimeCollected`; a Sysmon row whose `UtcTime` is more than an hour from the record's own zoned time is dated by the record time instead, keeps `UtcTime` as its observed time, says so in its description, and the import summary counts it), Wazuh JSON, THOR Nextron JSONL (see [THOR file hits](#thor-file-hits-content-versus-name)), ECAR (EDR Common Activity Record) NDJSON, CrowdStrike Falcon sensor events (Event Search / LogScale / FDR / Next-Gen SIEM exports as JSON, NDJSON or CSV — dated by the event time, host from `ComputerName`, remote IPs, domains and hashes as IOCs, raw telemetry kept at Info for the tagger, detection rows keep Falcon's own severity), CrowdStrike Falcon API alerts and legacy detects (`composite_id` / `detection_id`, alone, as an array or in the API `resources` envelope — Falcon's severity, MITRE technique and action taken), and Next-Gen SIEM / LogScale exports of third-party data (the raw log in `@rawstring` or the parsed record under `Vendor` / `Vendor.…`) — each wrapped row goes to the importer for its real tool (Okta, Google Cloud, Microsoft 365, …) and keeps that tool's label; a row no importer reads goes to the SIEM importer, dated by `@timestamp`. The same importer reads the rows of a CrowdStrike Next-Gen SIEM search run from a CQL hunt card ([Run in Falcon](threat-hunting.md#run-crowdstrike-cql-hunts-on-next-gen-siem)) |
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
-| **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
+| **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
 | **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
@@ -71,6 +71,45 @@ kept apart from what a collector or the machine itself wrote.
 | **Custom** | Analyst-defined declarative importer specs (JSON) |
 
 All of the above except CSV/log/DFIR-IRIS are **fully deterministic — no AI call** — they map the tool's own verdict/fields, not re-detect threats.
+
+### FortiGate and PAN-OS firewall and VPN logs
+
+These logs are read without an AI call. The import button detects each format by the device's own fields, so the
+file does not go to the generic syslog importer or the AI-assisted CSV or log triage.
+
+| Device | What is read |
+|--------|--------------|
+| **FortiGate (FortiOS)** | `key=value` log lines from a syslog server or a FortiAnalyzer / disk export. The lines can be bare, or start with a `<PRI>`, an RFC 3164 header or an RFC 5424 header |
+| **Palo Alto PAN-OS** | The syslog CSV that a firewall or Panorama forwards (bare or after a syslog header), and the CSV export from the web interface or Panorama with a header row. Log types TRAFFIC, THREAT and GLOBALPROTECT are mapped. Other log types are kept as Info rows |
+
+What you see:
+
+- **VPN log-ins become logon events.** The user, the remote address and the gateway are each a field on the
+  event. The gateway is the FortiGate device name, or the GlobalProtect gateway (or the portal for a portal
+  log-in). This applies to FortiGate SSL VPN log-in failures, tunnel-up events and administrator log-ins, and to
+  GlobalProtect `portal-auth` and `gateway-auth` events. The Login Graph, session view and GeoIP map use them
+  like Windows logons. A public remote address becomes an IP IOC. The other GlobalProtect steps of one
+  connection (prelogin, getconfig, connected, logout) are kept as Info rows, so one log-in is not counted
+  several times. Both failed and successful log-ins are graded Low, so they reach the forensic timeline.
+- **A success after a burst of failures is flagged.** Five or more failed log-ins from one address within an
+  hour, then a success from that address, is the brute-force-then-success rule that SSH logs use. The success
+  is graded Medium and tagged T1110.001. The limits are `DFIR_SSH_BRUTEFORCE_MIN_FAILS` and
+  `DFIR_SSH_BRUTEFORCE_WINDOW_MIN`. The rule only counts attempts in one file. Attempts split across two
+  imports are not added together.
+- **Traffic rows become network events.** Each event has the source and destination addresses and ports, the
+  application or service, the action, the rule or policy, and the bytes sent and received. Allowed traffic is
+  Info, so it goes to the super-timeline. Denied, dropped or reset traffic is Low. Repeated identical
+  connections are folded into one counted row.
+- **Threat and IPS rows keep the device's severity.** This is PAN-OS `severity` or FortiGate IPS `severity`,
+  otherwise the FortiGate `level`.
+- **Time.** FortiGate's `eventtime` is used first (it is UTC). Otherwise `date` and `time` are used with `tz`.
+  PAN-OS times have no offset and are read as UTC. The exception is GlobalProtect's high-resolution timestamp,
+  which carries its own offset.
+- **Re-importing the same file adds nothing.** Large exports are read one line at a time.
+
+A PAN-OS record with the wrong layout is kept as a plain Info row, and no address is read from the wrong
+column. An example is a record whose address or port columns do not hold addresses or ports. Check Point and
+Ivanti logs are not read yet. They still go to the AI-assisted triage.
 
 ### Chat pastes (Watson)
 

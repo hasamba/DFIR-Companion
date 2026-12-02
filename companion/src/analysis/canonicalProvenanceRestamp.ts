@@ -42,6 +42,8 @@ export const EDGE_OBSERVED_IMPORTERS: ReadonlySet<string> = new Set([
   "auditd", // auditdImport.ts
   "ecar", // ecarImport.ts (and passwordSprayFanout.ts rows built from it)
   "crowdstrike", // crowdstrikeCanonical.ts — Falcon sensor-observed address, same basis as ECAR (#2592)
+  "fortigate", // firewallVpn.ts — the remote address the VPN gateway itself saw (#3237)
+  "panos", // firewallVpn.ts — GlobalProtect public IP, gateway-observed (#3237)
   "vmconnection", // sentinelLinuxImport.ts — Azure Monitor VMConnection SourceIp (#2098)
 ]);
 

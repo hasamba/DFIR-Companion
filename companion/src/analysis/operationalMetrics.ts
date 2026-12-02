@@ -41,6 +41,8 @@ export const IMPORTER_LABELS = [
   "yara",
   "combinedlog",
   "asa",
+  "fortigate",
+  "panos",
   "syslog",
   "csv",
   "log",
