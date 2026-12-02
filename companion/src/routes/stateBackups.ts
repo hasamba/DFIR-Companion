@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { isTerminal, type Job } from "../analysis/jobRegistry.js";
 import { logActivity } from "../analysis/activityLog.js";
+import { RestorePartialError } from "../storage/backupRestoreRollback.js";
 import type { RouteContext } from "./context.js";
 
 /**
@@ -82,6 +83,17 @@ export function registerStateBackupRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(outcome);
     } catch (err) {
+      // A failed restore is undone, so it changes nothing and logs nothing. One that could not be fully
+      // undone left the case changed, so it goes on the audit trail with the files on each side (#3187).
+      if (err instanceof RestorePartialError) {
+        void logActivity(options.activityLogStore, options.onActivity, caseId, {
+          category: "settings",
+          action: "backup-restore-failed",
+          detail: `restore from backup ${filename.trim()} failed and could not be fully undone — left restored: ${err.restored.join(", ") || "none"}; not restored: ${err.notRestored.join(", ") || "none"}`,
+          targetType: "backup",
+          targetId: filename.trim(),
+        });
+      }
       const msg = (err as Error).message;
       if (msg.includes("not found") || msg.includes("invalid backup")) {
         return res.status(404).json({ error: msg });

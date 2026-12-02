@@ -7,7 +7,7 @@ import { INVESTIGATION_DB_FILENAME } from "../analysis/stateStore.js";
 import type { CaseStore } from "./caseStore.js";
 import { beginCaseWrite, withCaseWrite } from "./caseIncarnation.js";
 import { TAGS_FILENAME, restoreTagsFromFile, tagsForBackup } from "../analysis/tagsDatabase.js";
-
+import { captureSideFilePreimages, rollbackSideFiles, RestorePartialError } from "./backupRestoreRollback.js";
 export type BackupTrigger = "pre-synthesis" | "pre-import" | "scheduled" | "shutdown";
 
 export interface BackupInfo {
@@ -382,8 +382,11 @@ export class BackupManager {
   }
 
   /**
-   * Restore a backup: write each bundled state file back to the case's state dir via atomicWrite
-   * so partial restores never leave a corrupt file. Returns the list of restored filenames.
+   * Restore a backup, all or nothing (#3187). Every check runs before any write; the bundled side
+   * files are written first (each via atomicWrite, their old content captured), and the database is
+   * replaced last in one atomic swap. On any failure the side files are put back and the error says
+   * the case was left unchanged. If even that cannot be undone, a RestorePartialError lists the files
+   * left restored and not restored. Returns the list of restored filenames.
    */
   async restoreBackup(caseId: string, filename: string): Promise<{ restored: string[] }> {
     if (!parseBackupFilename(filename)) throw new Error(`invalid backup filename: ${filename}`);
@@ -406,7 +409,6 @@ export class BackupManager {
     // Validate every binary reference before replacing any live file.
     const binaryEntries = binaryBackupEntries(filename, bundle);
     const stateDir = this.cases.stateDir(caseId);
-    const restored: string[] = [];
     const binaryRestores: Array<{ name: string; sidecarPath: string }> = [];
     for (const [name, sidecar] of binaryEntries) {
       try {
@@ -431,8 +433,57 @@ export class BackupManager {
     // the restore replaces, so restoreDatabase settles the tag list on the new copy before it goes live
     // (the bundle's list, or the live one carried over) — one atomic swap, no window for a tag write.
     await this.beforeRestore(stateDir);
-    const bundleHadTags = Object.prototype.hasOwnProperty.call(bundle.files ?? {}, TAGS_FILENAME);
+    const sideFiles = Object.entries(bundle.files ?? {});
     const replacesDatabase = binaryRestores.some(({ name }) => name === INVESTIGATION_DB_FILENAME);
+    const legacy = replacesDatabase ? undefined : bundle.files?.["investigation.json"];
+    if (legacy !== undefined && (!legacy || typeof legacy !== "object" || Array.isArray(legacy))) {
+      throw new Error("legacy investigation backup is not a JSON object");
+    }
+    // All or nothing (#3187): capture the side files' old content, write the backup's side files,
+    // then replace the database last. Any failure puts the side files back.
+    const preimages = await captureSideFilePreimages(
+      stateDir,
+      sideFiles.map(([name]) => name),
+      this.deps,
+    );
+    const written: string[] = [];
+    const committed: string[] = [];
+    try {
+      for (const [name, content] of sideFiles) {
+        // Keep JSON side files compact. A legacy pre-SQLite backup still writes investigation.json here.
+        await this.deps.atomicWrite(join(stateDir, name), JSON.stringify(content));
+        written.push(name);
+      }
+      await this.restoreDatabaseStep(caseId, stateDir, bundle, binaryRestores, legacy, committed);
+    } catch (err) {
+      const notUndone = await rollbackSideFiles(stateDir, written, preimages, this.deps);
+      const restored = [...committed, ...notUndone];
+      if (!restored.length) {
+        throw new Error(`restore failed; the case was left unchanged: ${(err as Error).message}`, {
+          cause: err,
+        });
+      }
+      const all = [...binaryRestores.map(({ name }) => name), ...sideFiles.map(([name]) => name)];
+      throw new RestorePartialError(
+        restored,
+        all.filter((name) => !restored.includes(name)),
+        err,
+      );
+    }
+    return { restored: [...binaryRestores.map(({ name }) => name), ...sideFiles.map(([name]) => name)] };
+  }
+
+  // The database part of a restore, run after the side files are in place. restoreDatabase is atomic
+  // (the live file is untouched on failure); each step that did change the case lands in `committed`.
+  private async restoreDatabaseStep(
+    caseId: string,
+    stateDir: string,
+    bundle: BackupBundle,
+    binaryRestores: ReadonlyArray<{ name: string; sidecarPath: string }>,
+    legacy: unknown,
+    committed: string[],
+  ): Promise<void> {
+    const bundleHadTags = Object.prototype.hasOwnProperty.call(bundle.files ?? {}, TAGS_FILENAME);
     for (const { name, sidecarPath } of binaryRestores) {
       if (name === INVESTIGATION_DB_FILENAME) {
         await caseSqliteWorker.request<boolean>({
@@ -444,30 +495,20 @@ export class BackupManager {
       } else {
         await atomicWrite(join(stateDir, name), await readFile(sidecarPath));
       }
-      restored.push(name);
+      committed.push(name);
     }
-    for (const [name, content] of Object.entries(bundle.files ?? {})) {
-      if (name === "investigation.json" && !replacesDatabase) {
-        if (!content || typeof content !== "object" || Array.isArray(content)) {
-          throw new Error("legacy investigation backup is not a JSON object");
-        }
-        // A pre-SQLite backup restored over a migrated case must replace the current database too;
-        // otherwise StateStore would keep serving the newer DB and silently ignore the restored JSON.
-        await caseSqliteWorker.request<void>({
-          op: "saveState",
-          dbPath: join(stateDir, INVESTIGATION_DB_FILENAME),
-          state: { ...(content as Record<string, unknown>), caseId },
-        });
-      }
-      // Keep legacy JSON sidecars compact. The primary database is restored byte-for-byte above;
-      // old pre-SQLite backups still use this path for investigation.json.
-      await this.deps.atomicWrite(join(stateDir, name), JSON.stringify(content));
-      restored.push(name);
-    }
-    // A legacy investigation.json restore keeps the live database: its tag table follows the restored
-    // tags.json the same way.
-    if (bundleHadTags && !replacesDatabase) await restoreTagsFromFile(stateDir);
-    return { restored };
+    if (legacy === undefined) return;
+    // A pre-SQLite backup restored over a migrated case must replace the current database too;
+    // otherwise StateStore would keep serving the newer DB and silently ignore the restored JSON.
+    await caseSqliteWorker.request<void>({
+      op: "saveState",
+      dbPath: join(stateDir, INVESTIGATION_DB_FILENAME),
+      state: { ...(legacy as Record<string, unknown>), caseId },
+    });
+    // From here the database has changed: a tag failure below is reported, not undone (no DB pre-image).
+    committed.push(INVESTIGATION_DB_FILENAME);
+    // The live database's tag table follows the restored tags.json (written with the side files).
+    if (bundleHadTags) await restoreTagsFromFile(stateDir);
   }
 
   /** Aggregate backup count + disk usage for a case. */

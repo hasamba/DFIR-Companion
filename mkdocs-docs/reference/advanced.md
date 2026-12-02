@@ -206,7 +206,7 @@ View and restore backups in **Settings → Diagnostics → Per-case backup list*
 
 A restore overwrites the live state wholesale, so it is refused while an import, synthesis, enrichment, or deep pass is running for that case — the job would save over the restored state moments later. Cancel the job from the **jobs badge in the top toolbar** (or let it finish), then restore.
 
-Each restore is written to the case's activity log with the backup file name and the files it restored, and is included in the audit export. A refused or failed restore writes no entry. The activity log is not in the backups, so a restore cannot erase it.
+Each restore is written to the case's activity log with the backup file name and the files it restored, and is included in the audit export. A refused restore writes no entry. A restore that fails is undone, so the case stays as it was. If it cannot be fully undone, a *backup-restore-failed* entry lists the files that were and were not restored. The activity log is not in the backups, so a restore cannot erase it.
 
 Configure in the same tab: `DFIR_STATE_BACKUP_RETAIN` (max backups kept per case, oldest pruned; default 24 — 0 asks for no limit but is capped at 100, since each backup is a full copy of the case state and an uncapped dir will fill the disk), `DFIR_STATE_BACKUP_PRE_SYNTH_RETAIN` (how many pre-synthesis backups are preserved on top of that cap, so interval backups can't crowd them out; default 10), `DFIR_STATE_BACKUP_INTERVAL_MS` (time-based backup interval; default 1h, 0 = off), `DFIR_STATE_BACKUP_MAX_BYTES` (disk budget for one case's backups; default 10 GiB, 0 = no byte cap).
 
