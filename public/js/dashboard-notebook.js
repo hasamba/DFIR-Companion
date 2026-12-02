@@ -17,7 +17,48 @@
   let nbGen = 0, nbSeq = 0;
   const nbLive = (caseId, gen = nbGen) => () => gen === nbGen && nbOnScreen(caseId);
 
+  // #3225: half-written text kept per case IN MEMORY while the page is open (caseId -> { text, type,
+  // editingId }), so a switch or a cancel no longer erases it. Not localStorage: case notes must not
+  // stay at rest in the browser profile after the case is closed. Reload/close asks first instead.
+  const nbDrafts = new Map();
+  // The text on screen, unless it is an edit nobody changed (Edit pressed, nothing typed).
+  function nbUnsavedText() {
+    const box = document.getElementById("nbText");
+    const text = box ? String(box.value || "") : "";
+    if (!text.trim()) return "";
+    const editing = nbEditingId ? notebookEntries.find((e) => e.id === nbEditingId) : null;
+    return editing && editing.text === text ? "" : text;
+  }
+  function stashDraft() {
+    if (!notebookCaseId) return;
+    const text = nbUnsavedText();
+    if (!text) return;
+    const type = document.getElementById("nbType");
+    nbDrafts.set(notebookCaseId, { text, type: type ? type.value : "note", editingId: nbEditingId });
+  }
+  // Put a case's kept text back, only into an empty box — never over what was typed since the reopen.
+  function restoreDraft(caseId) {
+    const draft = nbDrafts.get(caseId);
+    nbDrafts.delete(caseId);
+    const box = document.getElementById("nbText");
+    if (!draft || !box || String(box.value || "").trim()) return;
+    const kept = draft.editingId && notebookEntries.some((e) => e.id === draft.editingId);
+    if (kept) nbStartEdit(draft.editingId);
+    box.value = draft.text;
+    document.getElementById("nbType").value = draft.type;
+    document.getElementById("nbMsg").textContent =
+      draft.editingId && !kept
+        ? "The entry you were editing is gone — your text is kept as a new entry."
+        : "Restored your unsaved text.";
+  }
+  // A save that went through: its text is no longer unsaved, even if it answered after a switch.
+  function dropSavedDraft(caseId, text) {
+    const draft = nbDrafts.get(caseId);
+    if (draft && draft.text.trim() === text) nbDrafts.delete(caseId);
+  }
+
   function clearNotebook(caseId) {
+    if (document.getElementById("nbAddBtn")) stashDraft();
     nbGen++;
     notebookCaseId = caseId;
     notebookEntries = [];
@@ -43,7 +84,8 @@
     if (!caseId || !nbOnScreen(caseId)) return; // #2933: a late caller (an edit's answer) for a case left
     nbListenReset();
     // A different case (#2442): its half-finished edit and entry list must not carry over — "Save
-    // edit" would PATCH the old case's entry id into the new case.
+    // edit" would PATCH the old case's entry id into the new case. #3225: the text is stashed for
+    // the case it was typed in and comes back when that case is opened again.
     if (caseId !== notebookCaseId) clearNotebook(caseId);
     const seq = ++nbSeq, live = nbLive(caseId);
     fetch(`/cases/${caseId}/notebook`)
@@ -52,6 +94,7 @@
         if (seq !== nbSeq || !live()) return; // a late answer for the case left behind, or before a cancel
         notebookEntries = Array.isArray(list) ? list : [];
         renderNotebook();
+        if (nbDrafts.has(caseId)) restoreDraft(caseId);
       })
       .catch(() => {});
   }
@@ -178,7 +221,12 @@
             if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
             return r.json();
           })
-          .then(() => live() && (nbCancelEdit(), loadNotebook(caseId))) // #2933: not the reopened case's editor
+          .then(() => {
+            dropSavedDraft(caseId, text); // #3225: even after a switch
+            if (!live()) return; // #2933: not the reopened case's editor
+            nbCancelEdit();
+            loadNotebook(caseId);
+          })
           .catch((e) => live() && (msg.textContent = "failed: " + e.message));
       } else {
         fetch(`/cases/${caseId}/notebook`, {
@@ -192,7 +240,18 @@
             return r.json();
           })
           .then(() => {
-            if (!live()) return;
+            dropSavedDraft(caseId, text); // #3225: an add that landed after a switch is not offered back
+            if (!live()) {
+              // #3225: the case was left and reopened before this answered, so its text was put
+              // back — clear it, or a second "Add entry" saves it twice.
+              const box = document.getElementById("nbText");
+              if (nbOnScreen(caseId) && notebookCaseId === caseId && !nbEditingId && box && box.value.trim() === text) {
+                box.value = "";
+                msg.textContent = "";
+                loadNotebook(caseId);
+              }
+              return;
+            }
             document.getElementById("nbText").value = "";
             msg.textContent = "";
             loadNotebook(caseId);
@@ -217,6 +276,14 @@
             includeNotebook: this.checked,
           }),
         }).catch(() => live() && (this.checked = !this.checked)); // #2933
+      });
+    // #3225: reload/close asks first while there is unsaved text on screen (other cases' kept
+    // drafts are not counted — the prompt is about what the analyst is looking at).
+    if (typeof addEventListener === "function")
+      addEventListener("beforeunload", (e) => {
+        if (!nbUnsavedText()) return;
+        e.preventDefault();
+        e.returnValue = "";
       });
   }
 

@@ -1254,6 +1254,9 @@ Push the playbook to **ClickUp** with one click (toolbar → Export → Push pla
 Free-text notes. Supports Markdown. Notes are per-case and survive re-synthesis. Notes can be promoted to Hypotheses.
 A third entry type, **Handoff**, is the outgoing analyst's shift-change note — written from the
 [Handoff Brief](#handoff-brief) panel or here, shown with its own badge, and read by the brief.
+Text you have not saved yet is kept for its case while the page stays open: switch to another case
+and back, and it is put back in the box (the other case never sees it). It is held in memory only,
+not stored in the browser, so reloading or closing the page asks you first.
 
 ---
 
