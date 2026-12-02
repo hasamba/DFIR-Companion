@@ -22,6 +22,9 @@ extension controls.
 
 Browser-internal pages, local files, data URLs, and private/incognito tabs cannot be captured.
 
+If the tab changes or navigates while a screenshot is being taken, that screenshot is discarded, so a
+stored screenshot always carries the URL of the page it shows.
+
 !!! warning "Companion unreachable over https"
     In team mode the Companion uses HTTPS with its own certificate. If the browser does not trust
     that certificate, the extension gets no answer at all — the same as when the Companion is not
