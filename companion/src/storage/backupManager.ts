@@ -526,15 +526,15 @@ export class BackupManager {
     }
     // A pre-SQLite backup restored over a migrated case must replace the current database too;
     // otherwise StateStore would keep serving the newer DB and silently ignore the restored JSON.
+    // The tag table follows the restored tags.json (written with the side files) in the SAME
+    // transaction, so a failed tag import leaves the database unchanged and the side files roll back.
     await caseSqliteWorker.request<void>({
-      op: "saveState",
+      op: "restoreLegacyState",
       dbPath: join(stateDir, INVESTIGATION_DB_FILENAME),
       state: { ...(legacy as Record<string, unknown>), caseId },
+      tagsPath: bundleHadTags ? join(stateDir, TAGS_FILENAME) : undefined,
     });
-    // From here the database has changed: a tag failure below is reported, not undone (no DB pre-image).
     committed.push(INVESTIGATION_DB_FILENAME);
-    // The live database's tag table follows the restored tags.json (written with the side files).
-    if (bundleHadTags) await restoreTagsFromFile(stateDir);
   }
 
   /** Aggregate backup count + disk usage for a case. */

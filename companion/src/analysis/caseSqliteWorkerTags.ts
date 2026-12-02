@@ -364,13 +364,30 @@ function tagsRestore(dbPath, tagsPath) {
   if (!existsSync(dbPath)) return false;
   const db = openDatabase(dbPath);
   try {
-    withTransaction(db, () => {
-      dropRestoredPending(db);
-      db.prepare("DELETE FROM tags").run();
-      db.prepare("DELETE FROM storage_meta WHERE key='tags_migrated'").run();
-      migrateTagsFile(db, tagsPath);
-    });
+    withTransaction(db, () => replaceTagsFromFile(db, tagsPath));
     return true;
+  } finally {
+    db.close();
+  }
+}
+
+// Inside the caller's transaction.
+function replaceTagsFromFile(db, tagsPath) {
+  dropRestoredPending(db);
+  db.prepare("DELETE FROM tags").run();
+  db.prepare("DELETE FROM storage_meta WHERE key='tags_migrated'").run();
+  migrateTagsFile(db, tagsPath);
+}
+
+// A legacy (investigation.json) restore: the state and, when tagsPath is set (the bundle had
+// tags.json), the tag table, in ONE transaction — a failed tag import leaves the database unchanged.
+function restoreLegacyState(dbPath, state, tagsPath) {
+  const db = openDatabase(dbPath);
+  try {
+    withTransaction(db, () => {
+      writeStateBody(db, createEntityWriter(db), state);
+      if (tagsPath) replaceTagsFromFile(db, tagsPath);
+    });
   } finally {
     db.close();
   }
@@ -389,6 +406,7 @@ function dispatchTags(message) {
     case "tagsRemoveByPrefix": return tagsRemoveByPrefix(message.dbPath, message.tagsPath, message.prefix);
     case "tagsBackup": return tagsBackup(message.dbPath);
     case "tagsRestore": return tagsRestore(message.dbPath, message.tagsPath);
+    case "restoreLegacyState": return restoreLegacyState(message.dbPath, message.state, message.tagsPath);
     default: return dispatchCloud(message); // caseSqliteWorkerCloud.ts (#2301)
   }
 }
