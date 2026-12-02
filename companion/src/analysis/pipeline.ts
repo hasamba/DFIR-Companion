@@ -369,15 +369,15 @@ export class AnalysisPipeline {
   importCiscoAsa(...args: ImporterArgs<typeof ingest.importCiscoAsa>): Promise<InvestigationState> {
     return ingest.importCiscoAsa(this.importCtx, ...args);
   }
-
+  importFirewall(...args: ImporterArgs<typeof ingest.importFirewall>): Promise<InvestigationState> {
+    return ingest.importFirewall(this.importCtx, ...args); // FortiGate / PAN-OS (#3237)
+  }
   importSnort(...args: ImporterArgs<typeof ingest.importSnort>): Promise<InvestigationState> {
     return ingest.importSnort(this.importCtx, ...args);
   }
-
   importYara(...args: ImporterArgs<typeof ingest.importYara>): Promise<InvestigationState> {
     return ingest.importYara(this.importCtx, ...args);
   }
-
   importSyslog(...args: ImporterArgs<typeof ingest.importSyslog>): Promise<InvestigationState> {
     return ingest.importSyslog(this.importCtx, ...args);
   }

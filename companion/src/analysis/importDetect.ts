@@ -33,6 +33,7 @@ import { looksLikeSnort } from "./snortImport.js";
 import { looksLikeYara } from "./yaraImport.js";
 import { looksLikeCombinedLog } from "./combinedLogImport.js";
 import { looksLikeCiscoAsa } from "./ciscoAsaImport.js";
+import { firewallKind } from "./firewallDetect.js";
 import { isKapeCopyLog, isKapeSkipLog } from "./kapeAcquisitionLog.js";
 import { looksLikeSyslog } from "./syslogImport.js";
 import { looksLikeZeekTsv } from "./zeekTsv.js";
@@ -718,6 +719,8 @@ export function detectImportKind(filename: string, text: string): ImportKind {
   // Cisco ASA firewall syslog (`%ASA-#-######: Built/Teardown/Deny …`) — telemetry, not a
   // detection feed, but a well-known deterministic grammar; parsed without an AI call or year-guessing.
   if (looksLikeCiscoAsa(t)) return "asa";
+  const fw = firewallKind(t); // FortiGate / PAN-OS (#3237), before the generic syslog/CSV/log fallbacks
+  if (fw) return fw;
 
   // Apache/Nginx/Squid combined access log (web server or forward-proxy access log) — checked before the generic log fallback so it's parsed deterministically instead of relying on AI line-triage, which silently drops rare/high-signal lines on a large, mostly-benign real log (see logAggregate.ts's truncation-bias fix for the general case; this importer sidesteps it entirely for the two most common web/proxy formats).
   if (looksLikeCombinedLog(filename, t)) return "combinedlog";

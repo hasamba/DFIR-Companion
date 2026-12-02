@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **FortiGate and PAN-OS / GlobalProtect logs without AI** — VPN log-ins become logon events (Login Graph, GeoIP, brute-force-then-success), traffic rows network events, threat/IPS rows keep the device severity (closes #3237)
 - **Faster finding triage** — pick an assignee from the names already on the case, set a status or assignee on every selected finding from the bulk bar (failures named), and triage the findings list from the keyboard (j/k, 1-4/0, a, u for the next finding with no status) (closes #3219)
 - **Track a collection lead** — each second-look lead has a "Track as collection task" button that adds a Playbook task linked to the synthesis run; pressing twice makes one task, and the lead shows as tracked (closes #3212)
 - **Explicit-credential lateral paths** — a 4648 keeps its target server name, and a 4648 on the source confirms a target network logon that records no workstation and no IP as a medium-confidence path; old cases need a re-import (closes #3091)
