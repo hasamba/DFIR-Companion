@@ -281,7 +281,7 @@ function createPanosMapper(): (
 }
 
 const accumulator = (opts: PanosImportOptions) =>
-  createFirewallAccumulator(opts, "panos", createPanosMapper(), "GlobalProtect");
+  createFirewallAccumulator(opts, "panos", createPanosMapper(), "GlobalProtect", PANOS_SOURCE);
 
 // Parse a PAN-OS syslog CSV or CSV export into the shared SIEM result shape. Pure, no AI.
 export function parsePanosLog(text: string, opts: PanosImportOptions = {}): SiemParseResult {

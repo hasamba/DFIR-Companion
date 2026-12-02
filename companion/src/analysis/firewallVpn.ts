@@ -25,12 +25,14 @@ import {
   addIoc,
   cleanIp,
   isInternalIpv4,
+  oneLine,
   type MappedEvent,
   type SiemIoc,
   type SiemParseResult,
 } from "./siemImport.js";
 import { markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { throwIfImportAborted } from "./siemBuildProgress.js";
+import { mapSyslogLine } from "./syslogImport.js";
 
 export interface FirewallImportOptions {
   aggregate?: boolean;
@@ -176,6 +178,23 @@ export interface MappedLine {
   auth?: { result: "accepted" | "failed"; ip: string };
 }
 
+// A line of the file that is not in the device's format — a syslog server's file often mixes devices.
+// It is never dropped: a syslog-framed line gets the plain syslog importer's own mapping (auth
+// failures and spilled secrets graded as there), anything else an undated Info row with its text.
+function unrecognisedLine(line: string, source: string, sink: Map<string, SiemIoc>): MappedEvent {
+  const syslog = mapSyslogLine(line, new Date().getUTCFullYear(), sink);
+  if (syslog) return syslog;
+  const text = oneLine(line).slice(0, 400);
+  return {
+    timestamp: "",
+    description: `${source} import, line not in the device format: ${text}`.slice(0, 600),
+    severity: "Info",
+    mitre: [],
+    aggKey: `${source}|unrecognised|${text.replace(/\d+/g, "#")}`.toLowerCase().slice(0, 400),
+    sources: [source],
+  };
+}
+
 export interface FirewallAccumulator {
   line(raw: string): void;
   finish(): SiemParseResult;
@@ -190,6 +209,7 @@ export function createFirewallAccumulator(
   format: string,
   mapLine: (line: string, lineNo: number, sink: Map<string, SiemIoc>) => MappedLine | null | "skip",
   bruteForceNote: string,
+  source: string,
 ): FirewallAccumulator {
   const sink = new Map<string, SiemIoc>();
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
@@ -213,6 +233,8 @@ export function createFirewallAccumulator(
       if (m === "skip") return; // a header row
       if (!m) {
         unparsed++;
+        total++;
+        agg.add(unrecognisedLine(line, source, sink));
         return;
       }
       total++;
@@ -240,7 +262,7 @@ export function createFirewallAccumulator(
       const { events, groups } = agg.finish();
       const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
       const dropped = Math.max(0, total - represented);
-      opts.debug?.skipped("unparseable_line", unparsed);
+      opts.debug?.observed("line_not_in_device_format", unparsed);
       tally.flush({ total, kept: events.length, groups, dropped });
       return {
         events,

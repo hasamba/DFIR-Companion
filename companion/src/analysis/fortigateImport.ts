@@ -236,7 +236,7 @@ export function mapFortigateLine(
 }
 
 const accumulator = (opts: FortigateImportOptions) =>
-  createFirewallAccumulator(opts, "fortigate", mapFortigateLine, "FortiGate");
+  createFirewallAccumulator(opts, "fortigate", mapFortigateLine, "FortiGate", FORTIGATE_SOURCE);
 
 // Parse a FortiGate export into the shared SIEM result shape (aggregated + capped). Pure, no AI.
 export function parseFortigateLog(text: string, opts: FortigateImportOptions = {}): SiemParseResult {

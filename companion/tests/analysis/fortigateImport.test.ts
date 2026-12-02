@@ -148,11 +148,23 @@ describe("parseFortigateLog — traffic and threat rows", () => {
     expect(e.description).toContain("dropped");
   });
 
-  it("aggregates repeated identical traffic and counts non-FortiGate lines without mapping them", () => {
+  it("aggregates repeated identical traffic and keeps a non-FortiGate line as its own Info row", () => {
     const r = parseFortigateLog([trafficAccept(1), trafficAccept(2), "garbage line", ""].join("\n"));
-    expect(r.events).toHaveLength(1);
-    expect(r.events[0].count).toBe(2);
-    expect(r.total).toBe(2);
+    expect(r.events).toHaveLength(2);
+    expect(r.events.find((e) => e.description.includes("FortiGate traffic"))?.count).toBe(2);
+    const other = r.events.find((e) => e.description.includes("garbage line"))!;
+    expect(other.severity).toBe("Info");
+    expect(r.total).toBe(3);
+  });
+
+  it("a syslog server file that mixes devices keeps the other hosts' lines with syslog grading", () => {
+    const ssh =
+      "<38>Nov 30 10:00:09 bastion-01 sshd[4242]: Failed password for invalid user admin from 203.0.113.9 port 41022 ssh2";
+    const r = parseFortigateLog([sslFail(1), trafficAccept(2), ssh].join("\n"));
+    const kept = r.events.find((e) => e.description.includes("sshd"))!;
+    expect(kept).toBeDefined();
+    expect(kept.severity).toBe("Low"); // the syslog importer's auth-failure grade
+    expect(kept.asset).toBe("bastion-01");
   });
 
   it("falls back to date/time/tz when eventtime is missing", () => {
