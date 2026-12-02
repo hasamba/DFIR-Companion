@@ -702,6 +702,7 @@
     "ROUTE GET /vendor/cytoscape/dagre.min.js",
     "ROUTE GET /vendor/cytoscape/cytoscape-dagre.js",
     "ROUTE GET /js/safe-dom.js",
+    "ROUTE GET /js/mobile-cache-signout.js",
     "ROUTE GET /js/graph-view.js",
     "ROUTE GET /js/command-palette.js",
     "ROUTE GET /js/settings-search.js",
