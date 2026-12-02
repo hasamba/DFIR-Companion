@@ -109,4 +109,28 @@ describe("GET /cases/:id/handoff", () => {
     full.mockRestore();
     overview.mockRestore();
   });
+
+  it("lists a false-positive mark with its reason under recent dismissals (#3233)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-handoff-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const app = createApp(store, { stateStore });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    await stateStore.save(emptyState("c1"));
+    await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "ioc", ref: "10.0.0.5", reason: "other", note: "scanner VLAN", markedBy: "bob" });
+    const res = await request(app).get("/cases/c1/handoff");
+    expect(res.status).toBe(200);
+    expect(res.body.brief.dismissals).toEqual([
+      expect.objectContaining({
+        kind: "ioc",
+        what: "10.0.0.5",
+        reason: "other",
+        note: "scanner VLAN",
+        by: "bob",
+      }),
+    ]);
+    expect(res.body.markdown).toContain("scanner VLAN");
+  });
 });

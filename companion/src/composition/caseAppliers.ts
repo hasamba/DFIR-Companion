@@ -14,7 +14,13 @@
  */
 import type { CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
-import { FalsePositiveStore, markerId, type FalsePositiveMarker } from "../analysis/falsePositive.js";
+import {
+  AUTO_WHITELIST_NOTE_PREFIX,
+  FalsePositiveStore,
+  markerId,
+  NSRL_NOTE_PREFIX,
+  type FalsePositiveMarker,
+} from "../analysis/falsePositive.js";
 import { whitelistMatches } from "../analysis/iocWhitelist.js";
 import { nsrlMatchIocs } from "../analysis/nsrl.js";
 import { nsrlEventMatches } from "./nsrlRows.js";
@@ -187,9 +193,10 @@ export function createCaseAppliers({
           kind: "ioc",
           ref: ioc.value,
           reason: "known-good-tool",
-          note: `auto-whitelist: ${rule.match} ${rule.pattern}${rule.note ? ` — ${rule.note}` : ""}`,
+          note: `${AUTO_WHITELIST_NOTE_PREFIX}${rule.match} ${rule.pattern}${rule.note ? ` — ${rule.note}` : ""}`,
           markedAt: new Date().toISOString(),
           markedBy: "anonymous",
+          source: "auto-whitelist",
           label: ioc.value,
         });
         fresh++;
@@ -259,9 +266,10 @@ export function createCaseAppliers({
           kind: "ioc",
           ref: ioc.value,
           reason: "known-good-tool",
-          note: `NSRL known-good hash (${hash})`,
+          note: `${NSRL_NOTE_PREFIX}hash (${hash})`,
           markedAt: now,
           markedBy: "anonymous",
+          source: "nsrl",
           label: ioc.value,
         });
         fresh++;
@@ -274,9 +282,10 @@ export function createCaseAppliers({
           kind: "event",
           ref: event.id,
           reason: "known-good-tool",
-          note: `NSRL known-good file (${hash})`,
+          note: `${NSRL_NOTE_PREFIX}file (${hash})`,
           markedAt: now,
           markedBy: "anonymous",
+          source: "nsrl",
           label: event.description,
         });
         fresh++;

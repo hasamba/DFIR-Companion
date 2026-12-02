@@ -88,7 +88,23 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
   for (const n of b.nextSteps)
     out.push(`- [${line(n.priority)}] ${line(n.action)}${n.pointer ? ` — ${line(n.pointer)}` : ""}`);
   out.push(...more(b.nextStepsNotShown, "steps"), "");
+  if (b.dismissals) out.push(...dismissalLines(b, line));
   return out.join("\n");
+}
+
+// #3233: the analyst's false-positive marks and the reason given for each, newest first.
+function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] {
+  const out = ["### Recent dismissals (marked false positive)", ""];
+  if (!b.dismissals?.length) out.push("- _none_");
+  for (const d of b.dismissals ?? [])
+    out.push(
+      `- ${line(d.kind)}: ${line(d.what)} — ${line(d.reason)}${d.note ? `: ${line(d.note)}` : ""} _(${line(d.by)}, ${when(d.at)})_`,
+    );
+  out.push(...more(b.dismissalsNotShown ?? 0, "dismissals"));
+  if (b.automaticDismissals)
+    out.push(`- _${b.automaticDismissals} automatic (IOC whitelist / NSRL) not listed_`);
+  out.push("");
+  return out;
 }
 
 const state_ = (s: Record<Finding["status"], number>): string =>

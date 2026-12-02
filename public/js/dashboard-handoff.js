@@ -23,6 +23,16 @@
       ? `<ul data-safe-style="margin:2px 0 6px 18px;padding:0">${items.map(render).join("")}${more(notShown, what)}</ul>`
       : `<div data-safe-style="color:var(--text-muted);font-size:12px;margin:2px 0 6px 18px">${esc(empty)}</div>`;
 
+  // #3233: the analyst's false-positive marks and the reason for each (absent → older server, nothing shown).
+  function dismissalsHtml(b) {
+    if (!b.dismissals) return "";
+    const auto = b.automaticDismissals
+      ? `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-left:18px">${num(b.automaticDismissals)} automatic (IOC whitelist / NSRL) not listed</div>`
+      : "";
+    return `<h3 data-safe-style="font-size:13px;margin:10px 0 4px">Recent dismissals (marked false positive)</h3>` +
+      `<div data-safe-style="font-size:12px">${list(b.dismissals, (d) => `<li>${esc(d.kind)}: ${esc(d.what)} — <b>${esc(d.reason)}</b>${d.note ? `: ${esc(d.note)}` : ""} <span data-safe-style="color:var(--text-muted)">(${esc(d.by)}, ${esc(when(d.at))})</span></li>`, b.dismissalsNotShown || 0, "dismissals", "none")}${auto}</div>`;
+  }
+
   function renderBrief() {
     const el = document.getElementById("handoffPanel");
     if (!el) return;
@@ -64,7 +74,8 @@
       <b>Threads open</b>
       ${list(b.threads, (t) => `<li>${esc(t.description)} <span data-safe-style="color:var(--text-muted)">(since ${esc(when(t.openedAt))})</span></li>`, b.threadsNotShown, "threads", "none")}</div>
       <h3 data-safe-style="font-size:13px;margin:10px 0 4px">Check next</h3>
-      <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>`;
+      <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>` +
+      dismissalsHtml(b);
   }
 
   function loadHandoff(caseId) {

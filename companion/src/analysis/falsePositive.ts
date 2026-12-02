@@ -40,6 +40,31 @@ export interface FalsePositiveMarker {
   // whose pattern key equals this are surfaced as a one-click bulk-mark suggestion (never auto-applied).
   // Only set for event markers; absent for finding/IOC markers and older files.
   patternFingerprint?: string;
+  // #3233: set on markers an automatic sweep wrote (IOC whitelist, NSRL), never by an analyst. The
+  // Handoff Brief lists the analyst's own dismissals and only counts these.
+  source?: FalsePositiveSweep;
+}
+
+export type FalsePositiveSweep = "auto-whitelist" | "nsrl";
+export const AUTO_WHITELIST_NOTE_PREFIX = "auto-whitelist: ";
+export const NSRL_NOTE_PREFIX = "NSRL known-good ";
+
+/**
+ * True for a marker an automatic sweep wrote. Older sweep markers carry no `source`, so the exact shape
+ * the sweeps have always written also counts (anonymous, known-good-tool, the generated note prefix).
+ */
+export function isSweepMarker(m: {
+  source?: string;
+  markedBy: string;
+  reason: string;
+  note: string;
+}): boolean {
+  if (m.source) return true;
+  return (
+    m.markedBy === "anonymous" &&
+    m.reason === "known-good-tool" &&
+    (m.note.startsWith(AUTO_WHITELIST_NOTE_PREFIX) || m.note.startsWith(NSRL_NOTE_PREFIX))
+  );
 }
 
 export function markerId(kind: FalsePositiveKind, ref: string): string {
@@ -215,6 +240,29 @@ export class FalsePositiveStore {
     // One-time migration: an older case may only have the pre-rename legitimate.json. Read it,
     // map each marker onto the new shape (reason defaults to "other", its old note preserved),
     // persist under the new filename, and leave the legacy file in place as a safety net.
+    const migrated = await this.readLegacy(caseId);
+    if (await this.legacyExists(caseId)) await this.write(caseId, migrated);
+    return migrated;
+  }
+
+  /**
+   * The markers as load() would return them, WITHOUT the legacy migration's write (#3233): the
+   * false-positive preview must leave the case exactly as it found it.
+   */
+  async peek(caseId: string): Promise<FalsePositiveMarker[]> {
+    return (await this.readCurrent(caseId)) ?? this.readLegacy(caseId);
+  }
+
+  private async legacyExists(caseId: string): Promise<boolean> {
+    try {
+      await readFile(this.legacyPath(caseId), "utf8");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async readLegacy(caseId: string): Promise<FalsePositiveMarker[]> {
     try {
       const legacyRaw = JSON.parse(await readFile(this.legacyPath(caseId), "utf8")) as Array<{
         id: string;
@@ -224,7 +272,7 @@ export class FalsePositiveStore {
         markedAt: string;
         label?: string;
       }>;
-      const migrated: FalsePositiveMarker[] = legacyRaw.map((m) => ({
+      return legacyRaw.map((m) => ({
         id: m.id,
         kind: m.kind,
         ref: m.ref,
@@ -234,8 +282,6 @@ export class FalsePositiveStore {
         markedBy: "anonymous",
         ...(m.label ? { label: m.label } : {}),
       }));
-      await this.write(caseId, migrated);
-      return migrated;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw err;

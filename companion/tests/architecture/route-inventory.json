@@ -364,6 +364,7 @@
     "ROUTE POST /cases/:id/notebook",
     "ROUTE PATCH /cases/:id/notebook/:entryId",
     "ROUTE DELETE /cases/:id/notebook/:entryId",
+    "ROUTE POST /cases/:id/false-positive/preview",
     "ROUTE GET /cases/:id/main-source",
     "ROUTE PUT /cases/:id/main-source",
     "ROUTE GET /cases/:id/finding-outcome",

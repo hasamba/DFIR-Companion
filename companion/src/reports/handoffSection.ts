@@ -23,5 +23,8 @@ export function handoffBriefSection(
   // The report's own HTML escaping sits in front of this text (reports/html.ts); the brief's
   // angle-bracket neutralisation is for the pasteable copy, not here.
   lines.push(renderHandoffMarkdown(brief, { neutralizeHtml: false }), "");
-  lines.push("_Finding owners and the last import are on the dashboard's Handoff Brief panel._", "");
+  lines.push(
+    "_Finding owners, the last import and recent dismissals are on the dashboard's Handoff Brief panel._",
+    "",
+  );
 }

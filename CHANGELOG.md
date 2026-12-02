@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **False-positive preview** — before a mark is saved, see which key questions reopen, which next steps lose support and which hypotheses change; recent dismissals with reasons in the Handoff Brief (closes #3233)
+
 ### Fixed
 
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)

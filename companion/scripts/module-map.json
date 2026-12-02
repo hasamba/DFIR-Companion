@@ -597,6 +597,7 @@
     "forensicGateControl.ts": "analysis/timeline",
     "forensicSort.ts": "analysis/timeline",
     "fpCascade.ts": "analysis/findings",
+    "fpCascadePlan.ts": "analysis/ai",
     "fpPropagation.ts": "analysis/findings",
     "gapCollectorEdges.ts": "analysis/detect",
     "gapDetect.ts": "analysis/detect",

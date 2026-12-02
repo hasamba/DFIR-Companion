@@ -32,7 +32,7 @@ function fakeElement() {
   };
 }
 
-function harness() {
+function harness(previewAnswer = true) {
   const els: Record<string, ReturnType<typeof fakeElement>> = {};
   const el = (id: string) => (els[id] ??= fakeElement());
   el("caseId").value = "c1";
@@ -46,6 +46,9 @@ function harness() {
     fetch,
     investigatorName: () => "Alice",
     commitFalsePositives: () => {},
+    // #3233: the cascade preview (dashboard-fp-preview.js) answers Apply.
+    fpPreviewConfirm: async () => previewAnswer,
+    fpPreviewCancel: () => {},
   });
   api.initFalsePositiveModal();
   const confirm = async () => {
@@ -73,5 +76,12 @@ describe("false-positive marks carry the investigator's name (#2466)", () => {
     const [url, init] = h.fetch.mock.calls[0];
     expect(url).toBe("/cases/c1/false-positive/batch");
     expect(JSON.parse(init!.body).markedBy).toBe("Alice");
+  });
+
+  it("Cancel in the cascade preview saves nothing (#3233)", async () => {
+    const h = harness(false);
+    h.api.openFalsePositiveModal("ioc", "10.0.0.5", "10.0.0.5");
+    await h.confirm();
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 });

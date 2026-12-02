@@ -2,13 +2,11 @@ import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import {
   FalsePositiveStore,
-  markerId,
   type FalsePositiveMarker,
-  FALSE_POSITIVE_REASONS,
-  applyFalsePositive,
   falsePositiveEventIds,
 } from "../analysis/falsePositive.js";
-import { reconsiderKeyQuestions, reconsiderNextSteps } from "../analysis/fpCascade.js";
+import { fpIocIdsFor, planFalsePositiveCascade } from "../analysis/fpCascadePlan.js";
+import { buildBatchMarkers, buildFalsePositiveMarker } from "./falsePositiveInput.js";
 import { keepWatsonItems, watsonItemsOf } from "../analysis/timeline/watsonItems.js";
 import { patternKey } from "../analysis/prevalence.js";
 import type { LearnedPatternInput } from "../analysis/learnedPatterns.js";
@@ -53,9 +51,9 @@ import type { RouteContext } from "./context.js";
  *     shared lock — identical construction, safe to duplicate.
  *   - scopeStore (ScopeStore) — likewise stateless disk-backed; rebuilt identically (createApp builds
  *     its own separate ScopeStore instances for the reportWriter/params seams that stay).
- * `buildFalsePositiveMarker` is a pure helper used only by the false-positive routes, moved verbatim
- * into the module. correlation-profile/comments/tags/pinned-findings/notebook read their stores off
- * `options.*`, so nothing there needed graduating.
+ * `buildFalsePositiveMarker` (routes/falsePositiveInput.ts) is shared with the preview route (#3233)
+ * so a preview reads a request body exactly as the save does. correlation-profile/comments/tags/
+ * pinned-findings/notebook read their stores off `options.*`, so nothing there needed graduating.
  *
  * NOTE (boundary): the interleaved NON-findings routes that sat between these handlers in the original
  * createApp were intentionally left in place — POST /cases/:id/events (manual timeline event),
@@ -79,46 +77,6 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
     }
   });
 
-  // Build a marker from one request item (kind/ref/reason/note/label/markedBy). Returns null when
-  // ref is empty, or when reason is "other" with no note, so the caller can reject (single) or skip
-  // (batch). Shared by the single + batch routes.
-  const buildFalsePositiveMarker = (item: {
-    kind?: unknown;
-    ref?: unknown;
-    reason?: unknown;
-    note?: unknown;
-    label?: unknown;
-    markedBy?: unknown;
-  }): FalsePositiveMarker | null => {
-    const rawKind = item?.kind;
-    const kind: FalsePositiveMarker["kind"] =
-      rawKind === "ioc" ? "ioc" : rawKind === "event" ? "event" : "finding";
-    const ref = String(item?.ref ?? "").trim();
-    if (!ref) return null;
-    const rawReason = item?.reason;
-    const reason: FalsePositiveMarker["reason"] = (FALSE_POSITIVE_REASONS as readonly string[]).includes(
-      String(rawReason),
-    )
-      ? (rawReason as FalsePositiveMarker["reason"])
-      : "other";
-    const note = String(item?.note ?? "");
-    if (reason === "other" && !note.trim()) return null;
-    // Optional human-readable label (e.g. a forensic event's description) so the
-    // "False Positives" panel can show something meaningful for opaque ids.
-    const label = item?.label != null ? String(item.label) : undefined;
-    const markedBy = String(item?.markedBy ?? "").trim() || "anonymous";
-    return {
-      id: markerId(kind, ref),
-      kind,
-      ref,
-      reason,
-      note,
-      markedAt: new Date().toISOString(),
-      markedBy,
-      ...(label ? { label } : {}),
-    };
-  };
-
   // Immediate FP cascade (investigation-guidance #12): once markers are saved, reconsider the STORED
   // conclusions that stay stale until the analyst re-synthesizes (#1599: marking starts no run) — key
   // questions + next-steps resting on a now-rejected finding (badged "stale — press Re-synthesize"), and
@@ -139,30 +97,21 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
           markers = await falsePositives.load(caseId);
           const state = await stateStore.loadOverview(caseId);
           iocs = state.iocs;
-          const survivingFindingIds = new Set(applyFalsePositive(state, markers).findings.map((f) => f.id));
-          const priorFindingIds = state.findings.map((f) => f.id);
-          const removedFindingIds = new Set(priorFindingIds.filter((id) => !survivingFindingIds.has(id)));
-          const q = reconsiderKeyQuestions(state.keyQuestions, {
-            survivingFindingIds,
-            priorFindingIds,
-            staleReSynth: true,
-          });
-          const s = reconsiderNextSteps(state.nextSteps, { removedFindingIds, staleReSynth: true });
-          if (q.changed || s.changed) {
-            const cascaded = { ...state, keyQuestions: q.questions, nextSteps: s.steps };
+          // #3233: the same plan the preview route shows, so the preview names exactly what this saves.
+          const plan = planFalsePositiveCascade(state, markers);
+          if (plan.keyQuestions.changed || plan.nextSteps.changed) {
+            const cascaded = {
+              ...state,
+              keyQuestions: plan.keyQuestions.questions,
+              nextSteps: plan.nextSteps.steps,
+            };
             await stateStore.saveOverview(keepWatsonItems(cascaded, watsonItemsOf(state))); // Watson's kept
           }
         });
         // Hypotheses (a side store, not InvestigationState): flag/neutralize any whose evidence was
         // just rejected. Map IOC-value markers back to their IOC ids for the intersection test.
         if (options.hypothesisStore) {
-          const iocIdByValue = new Map(iocs.map((i) => [i.value.trim().toLowerCase(), i.id] as const));
-          const fpIocIds = new Set(
-            markers
-              .filter((m) => m.kind === "ioc")
-              .map((m) => iocIdByValue.get(m.ref.trim().toLowerCase()))
-              .filter((id): id is string => !!id),
-          );
+          const fpIocIds = fpIocIdsFor(iocs, markers);
           await options.hypothesisStore.reconsiderForFalsePositive(caseId, {
             fpEventIds: falsePositiveEventIds(markers),
             fpIocIds,
@@ -280,28 +229,8 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
   // reason/note are the fallback for items that don't carry their own.
   app.post("/cases/:id/false-positive/batch", async (req: Request, res: Response) => {
     try {
-      const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-      const fallbackReason = req.body?.reason;
-      const fallbackNote = req.body?.note != null ? String(req.body.note) : "";
       const fallbackMarkedBy = req.body?.markedBy;
-      const built = rawItems
-        .map(
-          (it: {
-            kind?: unknown;
-            ref?: unknown;
-            reason?: unknown;
-            note?: unknown;
-            label?: unknown;
-            markedBy?: unknown;
-          }) =>
-            buildFalsePositiveMarker({
-              ...it,
-              reason: it?.reason ?? fallbackReason,
-              note: it?.note ?? fallbackNote,
-              markedBy: it?.markedBy ?? fallbackMarkedBy,
-            }),
-        )
-        .filter((m: FalsePositiveMarker | null): m is FalsePositiveMarker => m !== null);
+      const built = buildBatchMarkers(req.body);
       if (!built.length)
         return res.status(400).json({ error: "at least one valid item (with a ref) is required" });
       await stampPatternFingerprints(req.params.id, built); // #15b: capture each event's pattern key

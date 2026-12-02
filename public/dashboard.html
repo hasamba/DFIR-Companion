@@ -464,6 +464,7 @@
   <script src="/js/dashboard-starred.js"></script>
   <script src="/js/dashboard-heatmap.js"></script>
   <script src="/js/dashboard-false-positive.js"></script>
+  <script src="/js/dashboard-fp-preview.js"></script>
   <!-- Per-language quoting for the hunt-query builders (#2572). Pure helper; holds nothing. -->
   <script src="/js/dashboard-hunt-quote.js"></script>
   <script src="/js/dashboard-bulk-findings.js"></script>
@@ -833,6 +834,17 @@
         <button id="fpConfirmBtn" type="button">Confirm</button>
         <button id="fpCancelBtn" type="button" data-safe-style="background:var(--border-color);color:var(--text-primary);">Cancel</button>
         <span id="fpMsg" data-safe-style="color:var(--text-muted); font-size:12px;"></span>
+      </div>
+    </div>
+  </div>
+  <div id="fpPreviewOverlay" class="comment-overlay">
+    <div class="comment-modal">
+      <h3>Before you mark false positive</h3>
+      <div id="fpPreviewIntro" data-safe-style="font-size:12px;color:var(--text-muted)"></div>
+      <div id="fpPreviewBody" data-safe-style="font-size:12px;max-height:320px;overflow-y:auto"></div>
+      <div data-safe-style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+        <button id="fpPreviewApplyBtn" type="button" disabled>Apply</button>
+        <button id="fpPreviewCancelBtn" type="button" data-safe-style="background:var(--border-color);color:var(--text-primary);">Cancel</button>
       </div>
     </div>
   </div>
