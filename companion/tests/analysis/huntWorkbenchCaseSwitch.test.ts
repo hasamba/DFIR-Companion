@@ -81,6 +81,17 @@ const RESULT = {
   ],
 };
 
+/** Hold a reply until the gate opens, but reject at once on abort, the way a real fetch does. */
+function abortable(gate: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return gate;
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    void gate.then(resolve);
+  });
+}
+
 async function mount(): Promise<Harness> {
   const elements = new Map<string, FakeElement>();
   const el = (id: string): FakeElement => {
@@ -122,7 +133,8 @@ async function mount(): Promise<Harness> {
   });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("prompt", () => "finding-1");
-  vi.stubGlobal("fetch", async (url: string, init: { method?: string; body?: string } = {}) => {
+  type Init = { method?: string; body?: string; signal?: AbortSignal };
+  vi.stubGlobal("fetch", async (url: string, init: Init = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     calls.push({ method, url, body });
@@ -130,7 +142,7 @@ async function mount(): Promise<Harness> {
     if (url.endsWith("/execute")) {
       const gate = executeGate;
       executeGate = null;
-      if (gate) await gate;
+      if (gate) await abortable(gate, init.signal);
       return reply(RESULT);
     }
     if (url.endsWith("/saved")) return reply([]);
@@ -254,5 +266,29 @@ describe("hunt workbench — a case switch clears the result (#3264)", () => {
     expect(h.el("hqNotebook").disabled).toBe(false);
     await click(h, "hqNotebook");
     expect(postsTo(h, "/cases/case-a/notebook")).toHaveLength(1);
+  });
+});
+
+describe("hunt workbench — a replaced run keeps the newer run cancellable (#3271)", () => {
+  it("Cancel after a second Run cancels the second run", async () => {
+    const h = await mount();
+    h.holdExecute();
+    void h.el("hqRun").fire("click");
+    await h.settle();
+    const second = h.holdExecute();
+    void h.el("hqRun").fire("click");
+    await h.settle();
+
+    const executes = postsTo(h, "/execute");
+    expect(executes).toHaveLength(2);
+    const secondId = executes[1].body?.executionId as string;
+    expect(secondId).toBeTruthy();
+    expect(h.el("hqCancel").disabled).toBe(false);
+    expect(h.el("hqRun").disabled).toBe(true);
+
+    await click(h, "hqCancel");
+    expect(postsTo(h, `/executions/${secondId}/cancel`)).toHaveLength(1);
+    second.release();
+    await h.settle();
   });
 });

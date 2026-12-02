@@ -354,7 +354,8 @@ function initialize() {
     }
     const forCase = caseId();
     running?.abort();
-    running = new AbortController();
+    const controller = new AbortController();
+    running = controller;
     executionId = crypto.randomUUID();
     runButton.disabled = true;
     cancelButton.disabled = false;
@@ -366,7 +367,7 @@ function initialize() {
       const body = await jsonRequest(endpoint("/execute"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        signal: running.signal,
+        signal: controller.signal,
         body: JSON.stringify({
           query: request.query,
           dataset: request.dataset,
@@ -391,12 +392,17 @@ function initialize() {
       updateActionState();
     } catch (error) {
       cancelled = error.name === "AbortError";
-      setStatus(cancelled ? "Query cancelled." : error.message, true);
+      // A newer run replaced this one: the status line is the newer run's now (#3271).
+      if (running === controller) setStatus(cancelled ? "Query cancelled." : error.message, true);
     } finally {
-      running = null;
-      executionId = null;
-      runButton.disabled = false;
-      cancelButton.disabled = true;
+      // Only clear the handles while they are still this run's. A replaced run's finally lands
+      // after the newer run stored its own, and clearing them left Cancel unable to stop it (#3271).
+      if (running === controller) {
+        running = null;
+        executionId = null;
+        runButton.disabled = false;
+        cancelButton.disabled = true;
+      }
     }
     // The server records failed runs too, so the history refreshes either way (#1833).
     if (!savedHuntId || cursor) return;
