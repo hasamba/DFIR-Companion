@@ -83,8 +83,16 @@ export function windowsDestinationHost(
   return name;
 }
 
+/** A source address with its #1265 trust stamp. The importer builds it, at its own audited write site. */
+export interface WinStampedSource {
+  address: string;
+  provenance: "edge-observed";
+}
+
 export interface WinNetworkParts {
   sourceIp?: string;
+  /** The stamped source the block carries; `sourceIp` alone only drives the rawFieldMap citation. */
+  source?: WinStampedSource;
   destinationIp?: string;
   destinationHost?: string;
   destinationPort?: number;
@@ -96,18 +104,17 @@ const validPort = (p: number | undefined): p is number => Number.isInteger(p) &&
 /** The canonical `network` block of a Windows record, or {} when it states no network fact. */
 export function windowsNetworkBlock(p: WinNetworkParts): {
   network?: {
-    source?: { address: string; provenance: "edge-observed" };
+    source?: WinStampedSource;
     destination?: { address?: string; hostname?: string; port?: number };
     protocol?: string;
   };
 } {
   const port = validPort(p.destinationPort) ? p.destinationPort : undefined;
   const hasDestination = !!p.destinationIp || !!p.destinationHost || port !== undefined;
-  if (!p.sourceIp && !hasDestination) return {};
+  if (!p.source && !hasDestination) return {};
   return {
     network: {
-      // #1265: a Windows EVTX field, OS kernel-level, never a client header.
-      ...(p.sourceIp ? { source: { address: p.sourceIp, provenance: "edge-observed" as const } } : {}),
+      ...(p.source ? { source: p.source } : {}),
       ...(hasDestination
         ? {
             destination: {

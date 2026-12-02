@@ -99,7 +99,10 @@ describe("windowsNetworkBlock / windowsNetworkProvenance (#3091)", () => {
   });
 
   it("keeps the edge-observed source, port and protocol shape", () => {
-    expect(windowsNetworkBlock({ sourceIp: "10.0.0.5", destinationPort: 445, protocol: "6" })).toEqual({
+    const source = { address: "10.0.0.5", provenance: "edge-observed" as const };
+    expect(
+      windowsNetworkBlock({ sourceIp: "10.0.0.5", source, destinationPort: 445, protocol: "6" }),
+    ).toEqual({
       network: {
         source: { address: "10.0.0.5", provenance: "edge-observed" },
         destination: { port: 445 },
@@ -107,6 +110,10 @@ describe("windowsNetworkBlock / windowsNetworkProvenance (#3091)", () => {
       },
     });
     expect(windowsNetworkBlock({ destinationPort: 0 })).toEqual({});
+  });
+
+  it("carries only the stamped source the importer built, never a bare sourceIp (#1265 write site)", () => {
+    expect(windowsNetworkBlock({ sourceIp: "10.0.0.5" })).toEqual({});
   });
 });
 

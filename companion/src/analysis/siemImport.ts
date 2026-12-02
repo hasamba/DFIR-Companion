@@ -845,6 +845,7 @@ export function mapWindows(
   const destinationHost = windowsDestinationHost(addrKeys, (k) => str(getCI(ed, k)), host ?? "");
   const net = {
     sourceIp,
+    ...(sourceIp ? { source: { address: sourceIp, provenance: "edge-observed" as const } } : {}), // #1265: Windows EVTX field, OS kernel-level, never a client header
     destinationIp,
     destinationHost,
     destinationPort,
