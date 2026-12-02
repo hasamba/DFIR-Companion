@@ -1,5 +1,13 @@
 import type { Express, Request, Response } from "express";
-import { custodyPathPolicy, hashHandleBoth, isCustodyEvent, CUSTODY_EVENTS } from "../analysis/custody.js";
+import {
+  custodyPathPolicy,
+  hashHandleBoth,
+  isCustodyEvent,
+  CUSTODY_EVENTS,
+  type CustodyChainBreak,
+  type CustodyMismatch,
+  type CustodyStore,
+} from "../analysis/custody.js";
 import { buildCustodyManifest } from "../analysis/custodyManifest.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { RouteContext } from "./context.js";
@@ -116,32 +124,61 @@ export function registerCustodyRoutes(app: Express, ctx: RouteContext): void {
     return res.status(202).json({ started: true });
   });
 
+  // #3195: one verify per case at a time. Concurrent calls for a case join the run in flight and get
+  // its answer; the entry is dropped when the run settles, so there is no time cache — a "Verify now"
+  // after a run has finished always re-hashes. Not behind the heavy-read gate: a re-hash of a large
+  // image can take minutes and would hold a slot the case-open reads need.
+  const verifyRuns = new Map<string, Promise<CustodyVerifyAnswer>>();
+
   app.get("/cases/:id/custody/verify", async (req: Request, res: Response) => {
-    if (!options.custodyStore) return res.status(501).json({ error: "custody not configured" });
+    const custodyStore = options.custodyStore;
+    if (!custodyStore) return res.status(501).json({ error: "custody not configured" });
     const caseId = req.params.id;
     if (!(await store.caseExists(caseId)))
       return res.status(404).json({ error: `case ${caseId} does not exist` });
+    let run = verifyRuns.get(caseId);
+    if (!run) {
+      const started = verifyCustody(custodyStore, caseId, (detail) =>
+        logActivity(options.activityLogStore, options.onActivity, caseId, {
+          category: "triage",
+          action: "custody-verify",
+          detail,
+        }),
+      ).finally(() => verifyRuns.delete(caseId));
+      verifyRuns.set(caseId, started);
+      run = started;
+    }
     try {
-      // Two independent questions: did the EVIDENCE change (re-hash each artifact), and did the LOG
-      // change (walk the chain). Either alone misses a whole class of tampering — swapping a file
-      // leaves the chain intact, and rewriting who collected it leaves every hash intact.
-      const [mismatches, chainBreaks] = await Promise.all([
-        options.custodyStore.verifyIntegrity(caseId),
-        options.custodyStore.verifyChain(caseId),
-      ]);
-      const problems = [
-        mismatches.length ? `${mismatches.length} mismatch(es)` : "",
-        chainBreaks.length ? `${chainBreaks.length} chain break(s)` : "",
-      ].filter(Boolean);
-      void logActivity(options.activityLogStore, options.onActivity, caseId, {
-        category: "triage",
-        action: "custody-verify",
-        detail:
-          problems.length === 0 ? "integrity verified — no mismatches, chain intact" : problems.join(", "),
-      });
-      return res.status(200).json({ ok: problems.length === 0, mismatches, chainBreaks });
+      return res.status(200).json(await run);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
   });
+}
+
+interface CustodyVerifyAnswer {
+  ok: boolean;
+  mismatches: CustodyMismatch[];
+  chainBreaks: CustodyChainBreak[];
+}
+
+/** One verify run; logs its activity line once, however many callers share it (#3195). */
+async function verifyCustody(
+  custodyStore: CustodyStore,
+  caseId: string,
+  log: (detail: string) => Promise<void>,
+): Promise<CustodyVerifyAnswer> {
+  // Two independent questions: did the EVIDENCE change (re-hash each artifact), and did the LOG
+  // change (walk the chain). Either alone misses a whole class of tampering — swapping a file
+  // leaves the chain intact, and rewriting who collected it leaves every hash intact.
+  const [mismatches, chainBreaks] = await Promise.all([
+    custodyStore.verifyIntegrity(caseId),
+    custodyStore.verifyChain(caseId),
+  ]);
+  const problems = [
+    mismatches.length ? `${mismatches.length} mismatch(es)` : "",
+    chainBreaks.length ? `${chainBreaks.length} chain break(s)` : "",
+  ].filter(Boolean);
+  void log(problems.length === 0 ? "integrity verified — no mismatches, chain intact" : problems.join(", "));
+  return { ok: problems.length === 0, mismatches, chainBreaks };
 }

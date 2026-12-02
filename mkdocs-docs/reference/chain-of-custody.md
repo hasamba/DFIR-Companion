@@ -108,7 +108,7 @@ Failures raise a warning in the server log and a notification on the affected ca
 
 ### Verifying by hand
 
-The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Verify now** button that re-hashes the current case immediately and marks any failed artifact in red. The same check is available at `GET /cases/:id/custody/verify`, which returns both `mismatches` (evidence that changed) and `chainBreaks` (log entries that changed).
+The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Verify now** button that re-hashes the current case immediately and marks any failed artifact in red. The same check is available at `GET /cases/:id/custody/verify`, which returns both `mismatches` (evidence that changed) and `chainBreaks` (log entries that changed). If you press **Verify now** while a verify of the same case is still running, you get that run's answer instead of a second re-hash. A press after it has finished always re-hashes again.
 
 ---
 

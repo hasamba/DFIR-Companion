@@ -490,7 +490,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
   app.get("/cases/:id/ioc-exclude", async (req: Request, res: Response) => {
     if (!options.stateStore) return res.status(200).json([]);
     try {
-      const state = await options.stateStore.load(req.params.id);
+      const state = await options.stateStore.loadOverview(req.params.id); // #3195: one small array
       return res.status(200).json(state.iocExcludeRules);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
