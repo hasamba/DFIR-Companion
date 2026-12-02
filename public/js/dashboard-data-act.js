@@ -96,6 +96,9 @@
       pbJumpFinding();
       e.preventDefault();
     },
+    // Findings bulk bar (#3219): status and assignee for every selected finding.
+    findingBulkStatus: (el) => bulkStatusChosen(el),
+    findingBulkAssign: (el) => bulkAssignSelectedFindings(el),
     pbPatchStatus: (el) => pbPatch(el.dataset.id, { status: el.value }),
     pbPatchAssignee: (el) => pbPatch(el.dataset.id, { assignee: el.value }),
     pbPatchDueDate: (el) => pbPatch(el.dataset.id, { dueDate: el.value }),
