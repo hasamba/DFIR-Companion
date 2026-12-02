@@ -30,6 +30,8 @@ Recording is hooked onto the case store's evidence-writing functions, not onto t
 - ZIP case archive
 - Redacted case package
 
+An artifact that is **missing**, **refused** by the path guard, or **unreadable** (a permission or disk error) when the export runs gets no `exported` entry, because nothing about it can be attested. The export itself still completes, and the server log names each such artifact and the reason: a warning for refused or unreadable files, an info line for missing ones.
+
 Report, STIX, IRIS and ClickUp exports carry conclusions rather than evidence, so they are left to the Activity Log.
 
 ### Recording something by hand

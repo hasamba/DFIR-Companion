@@ -55,6 +55,23 @@ export function custodyPathPolicy(
 /** What re-hashing a recorded path found. `refused` carries the guard's reason; no hash is taken. */
 type Rehash = { sha256: string; sha1?: string } | { refused: string } | { missing: true };
 
+/** An artifact recordExport could not attest to, and so recorded no `exported` entry for (#3180). */
+export interface CustodyExportSkip {
+  artifactPath: string;
+  reason: "missing" | "refused" | "unreadable";
+  /** The guard's reason for `refused`; the error code (or message) for `unreadable`. */
+  detail?: string;
+}
+
+function exportSkip(
+  artifactPath: string,
+  found: { refused: string } | { missing: true } | { unreadable: string },
+): CustodyExportSkip {
+  if ("missing" in found) return { artifactPath, reason: "missing" };
+  if ("refused" in found) return { artifactPath, reason: "refused", detail: found.refused };
+  return { artifactPath, reason: "unreadable", detail: found.unreadable };
+}
+
 const CHANGED_WHILE_CHECKED =
   "refused: the file changed while it was being checked (replaced by a link) — nothing was read";
 
@@ -552,12 +569,14 @@ export class CustodyStore {
    * because a per-artifact chain that omits "this left the building" is not a custody chain.
    *
    * Each artifact is re-hashed rather than reusing the hash on file: the export must state the bytes
-   * it actually carried out. An artifact that has since been deleted is skipped, since nothing about
-   * it left. Call this AFTER the export succeeds, so a failed export never logs one that happened.
+   * it actually carried out. An artifact that is missing, refused by the server-path guard, or
+   * unreadable gets no entry — nothing about it is attested — and is handed to `onSkipped` once per
+   * path, so the caller can log it (#3180). A skip never fails the export. Call this AFTER the export
+   * succeeds, so a failed export never logs one that happened.
    */
   async recordExport(
     caseId: string,
-    opts: { exportedBy: string; destination: string },
+    opts: { exportedBy: string; destination: string; onSkipped?: (skip: CustodyExportSkip) => void },
   ): Promise<CustodyRecord[]> {
     const existing = await this.load(caseId);
     // A receipt names bytes that were never stored; there is nothing to re-hash or to have left.
@@ -569,10 +588,15 @@ export class CustodyStore {
     const rehash = this.rehasher(caseId);
 
     for (const artifactPath of artifactPaths) {
-      // Missing, unreadable, or refused by the server-path guard (#1841): nothing about it is
-      // attested. Refused is visible in verifyIntegrity, the sweep and the release gate.
-      const found = await rehash(artifactPath).catch(() => null);
-      if (!found || !("sha256" in found)) continue;
+      // Missing, refused by the server-path guard (#1841), or unreadable (an open/read error such
+      // as EACCES or EIO — distinct from missing): no entry, but the caller hears about it (#3180).
+      const found = await rehash(artifactPath).catch((err: unknown) => ({
+        unreadable: (err as NodeJS.ErrnoException).code ?? (err as Error).message,
+      }));
+      if (!("sha256" in found)) {
+        opts.onSkipped?.(exportSkip(artifactPath, found));
+        continue;
+      }
       inputs.push({
         artifactPath,
         sha256: found.sha256,
