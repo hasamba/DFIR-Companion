@@ -77,7 +77,10 @@ import {
 // 9: role assumptions, S3 object records and the bulk-read pass's own rows are LOAD rows; the AWS
 //    bit (#2544). Rows indexed under 8 lack them, so a stored summary would not be held and a
 //    re-emitted one would be inserted beside it.
-export const MERGE_INDEX_VERSION = 9;
+// 10: every row carries the hash of its own exact key, and a merged row the hashes of the readings it
+//    hides (#3261). Rows indexed under 9 lack them, so a re-imported hidden reading would not be held
+//    beside the row that hides it.
+export const MERGE_INDEX_VERSION = 10;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };

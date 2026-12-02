@@ -9,6 +9,7 @@ import {
   withSignature,
 } from "./correlate.js";
 import { yearOf } from "./timeYearClamp.js";
+import { readingKeyHash } from "./correlateLineage.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { isHiddenStream, isMark } from "./downloadExecution.js";
 import { TIMESTOMP_CORROBORATION_MARKER } from "./timestompCorroborate.js";
@@ -73,6 +74,10 @@ export function correlationKeys(event: ForensicEvent): string[] {
   const cleaned = cleanDescription(e.description);
   const exact = `${e.timestamp} ${cleaned} ${host}`;
   keys.add(`x:${exact}`);
+  // A reading a merged row hides (#3261): the row's hashes meet the hash of a re-import's own key, even
+  // when the shown row shares no other key with it (an EDR row shown over a record reading, #3260).
+  keys.add(`k:${readingKeyHash(`${e.timestamp} ${cleaned}`)} ${host}`);
+  for (const h of e.recordReadingKeys ?? []) keys.add(`k:${h} ${host}`);
   // The LEAPP legacy join (#988) pairs an untagged row's exact key with a tagged row's legacy key.
   if (LEAPP_ROW.test(cleaned)) {
     keys.add(

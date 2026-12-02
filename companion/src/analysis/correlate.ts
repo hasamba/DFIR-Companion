@@ -32,7 +32,7 @@ import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
-import { lineageAnchor, lineageRecordId, recordReadersOf } from "./correlateLineage.js";
+import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -263,6 +263,9 @@ export function cleanDescription(d: string): string {
   return withoutDerived.replace(SHELLBAG_USER_TAG, "").replace(CORRO_NOTE, "").trim();
 }
 
+/** A row's exact key without the host — what step 0 matches and recordReadingKeys hashes (#3261). */
+const readingKey = (e: ForensicEvent): string => `${e.timestamp} ${cleanDescription(e.description)}`;
+
 // Merge a group of events (≥1) into one canonical event. The PRIMARY's id is kept — the member whose
 // text is shown, so an exact-id re-import of it restates the same content — and every other member's
 // id is dropped (correlateEventsTracked reports which, #1714). Severity is the most severe;
@@ -322,12 +325,11 @@ function mergeGroup(
     buildTime: _primaryBuildTime,
     recordReaders: _primaryReaders,
     recordReadersRecordId: _primaryLineageId,
+    recordReadingKeys: _primaryReadingKeys,
     ...primaryFields
   } = primary;
-  // Which tools read THAT record (#3203), anchored on a record-bearing member when the primary has none (#3260).
-  const anchor = lineageAnchor(primary, events);
-  const recordReaders = recordReadersOf(anchor, events, windowMs);
-  const lineageId = recordReaders ? lineageRecordId(anchor) : undefined;
+  // Which tools read THAT record (#3203, #3260), and the readings it hides (#3261): correlateLineage.ts.
+  const lineage = mergedLineage(primary, events, windowMs, readingKey);
   const merged: ForensicEvent = {
     ...primaryFields,
     ...(buildTime ? { buildTime } : {}),
@@ -362,8 +364,7 @@ function mergeGroup(
     // merged on hash/path can hold members from different records, and claiming a borrowed one
     // would let a later import correlate onto a record this row never came from.
     sourceRecordId: primary.sourceRecordId,
-    ...(recordReaders ? { recordReaders } : {}),
-    ...(lineageId && lineageId !== primary.sourceRecordId ? { recordReadersRecordId: lineageId } : {}),
+    ...lineage,
     // The name the record wrote (#1495) follows the shown row, else the first member that kept it
     // for the SAME asset — a legacy row re-imported beside its own re-read must not lose the
     // provenance a later rename recomputes from; a member on another asset never lends it.
@@ -491,6 +492,7 @@ function groupEvents(
     if (idxs.length < 2) continue;
     for (const [first, ...rest] of split(idxs)) for (const i of rest) union(first, i);
   }
+  unionHiddenReadings(evs, readingKey, split, union); // a re-import of a reading a merged row hides (#3261)
   for (const [k, olds] of legacyRows) {
     const tagged = new Set(taggedByLegacy.get(k) ?? []);
     if (!tagged.size) continue;

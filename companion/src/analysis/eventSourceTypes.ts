@@ -34,6 +34,10 @@ export interface RecordLineageFields {
   // The record `recordReaders` describes, set only when it is not this row's own `sourceRecordId`: an
   // EDR row shown over a merged record reading (#3260). Read by the lineage only, never by correlation.
   recordReadersRecordId?: string;
+  // Short hashes (16 hex of sha256) of the exact keys — time + cleaned text — of record readings folded
+  // into this row but not shown (#3261): a re-import of one dedups onto this row. A hash, never the
+  // text, so no adversary string or host name rides past the anonymizer's known-field masking.
+  recordReadingKeys?: string[];
 }
 
 /** Every optional field group above, as one ForensicEvent extends it. */
