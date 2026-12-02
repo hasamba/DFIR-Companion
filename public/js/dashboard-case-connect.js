@@ -656,8 +656,11 @@
       scheduleLoginGraphReload(caseId);
       // #2217: an import's new origin shows on the Sigma coverage card without a reload.
       if (typeof loadSigmaCoverage === "function") loadSigmaCoverage(caseId);
-    } else if (msg.type === "playbook_changed") loadPlaybook(caseId);
-    else if (msg.type === "asset_overrides_changed") {
+    } else if (msg.type === "playbook_changed") {
+      loadPlaybook(caseId);
+      // #3212: a tracked collection lead shows its task's status; a delete makes it trackable again.
+      if (typeof refreshSecondLookLeads === "function") refreshSecondLookLeads(caseId);
+    } else if (msg.type === "asset_overrides_changed") {
       once("assetGraph", () => loadAssetGraph(caseId));
       loadAssetOverrides(caseId);
     } else if (msg.type === "import_meta_changed") {

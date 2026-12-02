@@ -1,7 +1,11 @@
 import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { playbookTaskEvent, type NotificationEvent } from "../analysis/notifications.js";
-import { collectionLeadDuplicate, collectionLeadTaskInput } from "../analysis/collectionLead.js";
+import {
+  collectionLeadDuplicate,
+  collectionLeadTaskInput,
+  type CollectionLeadDetail,
+} from "../analysis/collectionLead.js";
 import type { PlaybookTask } from "../analysis/playbook.js";
 import type { RouteContext } from "./context.js";
 
@@ -26,6 +30,8 @@ import type { RouteContext } from "./context.js";
 interface LeadRow {
   id: string;
   request: string;
+  source?: string;
+  scope?: string; // what the search covered — host, window, terms — so same-worded leads differ on screen
   trackable: boolean;
   task: { id: string; shortId?: string; status: string } | null;
 }
@@ -33,6 +39,27 @@ interface LeadRow {
 function taskRef(t: PlaybookTask): LeadRow["task"] {
   return { id: t.id, ...(t.shortId ? { shortId: t.shortId } : {}), status: t.status };
 }
+
+/** One readable line of what a lead searched: "host wkstn-a · terms srudb". */
+function scopeLine(d: CollectionLeadDetail): string {
+  const parts: string[] = [];
+  if (d.host) parts.push(`host ${d.host}`);
+  if (d.from || d.to) parts.push(`${d.from ?? "…"} to ${d.to ?? "…"}`);
+  if (d.keywords.length) parts.push(`terms ${d.keywords.join(", ")}`);
+  return parts.join(" · ");
+}
+
+/** Refuses a request that waited on the playbook lock while the case closed or the sweep changed. */
+class TrackRefused extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const STALE = "The second look ran again (or was cleared) since this list loaded — refresh and try again.";
 
 function readTrackBody(body: unknown): { sweptAt: string; leadId: string } | null {
   const b = (body ?? {}) as { sweptAt?: unknown; leadId?: unknown };
@@ -63,18 +90,38 @@ export function registerSecondLookLeadRoutes(app: Express, ctx: RouteContext): v
     try {
       const sl = (await options.synthMetaStore.load(caseId)).secondLook;
       if (!sl) return res.status(200).json({ sweptAt: "", synthesizedAt: "", leads: [] });
-      const tasks = await options.playbookStore.load(caseId);
+      // The recorded words never depend on the playbook: if it cannot be read, the leads are still
+      // listed, just not trackable until it can (no tracked state is guessed).
+      let tasks: PlaybookTask[] | null = null;
+      let trackingError = "";
+      try {
+        tasks = await options.playbookStore.load(caseId);
+      } catch (err) {
+        trackingError = `The Playbook could not be read (${(err as Error).message}), so tracking is off for now.`;
+      }
       const byLead = new Map(
-        tasks.filter((t) => t.collectionLead).map((t) => [t.collectionLead!.leadId, t] as const),
+        (tasks ?? []).filter((t) => t.collectionLead).map((t) => [t.collectionLead!.leadId, t] as const),
       );
       // A sweep recorded before #3212 has the words only: listed, not trackable.
       const leads: LeadRow[] = sl.leadDetails
         ? sl.leadDetails.map((d) => {
             const t = byLead.get(d.id);
-            return { id: d.id, request: d.reason, trackable: true, task: t ? taskRef(t) : null };
+            return {
+              id: d.id,
+              request: d.reason,
+              ...(d.source ? { source: d.source } : {}),
+              scope: scopeLine(d),
+              trackable: tasks !== null,
+              task: t ? taskRef(t) : null,
+            };
           })
         : sl.leads.map((reason) => ({ id: "", request: reason, trackable: false, task: null }));
-      return res.status(200).json({ sweptAt: sl.at, synthesizedAt: sl.origin?.synthesizedAt ?? "", leads });
+      return res.status(200).json({
+        sweptAt: sl.at,
+        synthesizedAt: sl.origin?.synthesizedAt ?? "",
+        leads,
+        ...(trackingError ? { trackingError } : {}),
+      });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
@@ -90,11 +137,7 @@ export function registerSecondLookLeadRoutes(app: Express, ctx: RouteContext): v
       return res.status(404).json({ error: "case not found" });
     try {
       const sl = (await options.synthMetaStore.load(caseId)).secondLook;
-      if (!sl || sl.at !== body.sweptAt) {
-        return res.status(409).json({
-          error: "The second look ran again (or was cleared) since this list loaded — refresh and try again.",
-        });
-      }
+      if (!sl || sl.at !== body.sweptAt) return res.status(409).json({ error: STALE });
       const detail = sl.leadDetails?.find((d) => d.id === body.leadId);
       if (!detail)
         return res.status(409).json({ error: "That is not a lead from the last second look — refresh." });
@@ -103,10 +146,22 @@ export function registerSecondLookLeadRoutes(app: Express, ctx: RouteContext): v
         sweptAt: sl.at,
         ...(sl.origin ? { origin: sl.origin } : {}),
       });
+      // Re-checked INSIDE the playbook lock: a press that queued behind another playbook write must
+      // not land after the case closed or a new sweep replaced this one.
+      const synthMeta = options.synthMetaStore;
+      const precheck = async (): Promise<void> => {
+        const meta = await store.getCaseMeta(caseId).catch(() => null);
+        if (!meta) throw new TrackRefused(404, "case not found");
+        if (meta.status === "closed" || meta.status === "archived")
+          throw new TrackRefused(423, `Case "${caseId}" is ${meta.status} — reopen it before adding tasks`);
+        if ((await synthMeta.load(caseId)).secondLook?.at !== body.sweptAt)
+          throw new TrackRefused(409, STALE);
+      };
       const { task, created } = await options.playbookStore.addUnlessPresent(
         caseId,
         input,
         collectionLeadDuplicate,
+        precheck,
       );
       if (created) {
         options.onPlaybook?.(caseId);
@@ -121,6 +176,7 @@ export function registerSecondLookLeadRoutes(app: Express, ctx: RouteContext): v
       }
       return res.status(created ? 201 : 200).json({ task, created });
     } catch (err) {
+      if (err instanceof TrackRefused) return res.status(err.status).json({ error: err.message });
       return res.status(500).json({ error: (err as Error).message });
     }
   });

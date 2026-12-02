@@ -448,7 +448,6 @@
     });
     const box = document.getElementById("secondLookResynth");
     if (box) box.addEventListener("change", renderSecondLook);
-    if (typeof initSecondLookLeads === "function") initSecondLookLeads(); // #3212
     renderSecondLook();
   }
 

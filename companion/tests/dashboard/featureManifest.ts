@@ -552,6 +552,16 @@ export const FEATURES: Feature[] = [
     ],
   },
   {
+    // Second-look collection leads (#3212): the last sweep's leads, each trackable as a Playbook
+    // task. Its own module so dashboard-second-look.js does not grow; that module calls
+    // loadSecondLookLeads whenever it re-measures. The in-flight set and the visit counter are
+    // private: a copy reachable from outside could unlock a press that is still pending.
+    file: "dashboard-second-look-leads.js",
+    initializer: "initSecondLookLeads",
+    publish: ["initSecondLookLeads", "loadSecondLookLeads", "trackSecondLookLead", "refreshSecondLookLeads"],
+    private: ["leCaseId", "leData", "leLoadError", "leMessage", "leGen", "leVisit", "lePending"],
+  },
+  {
     // Host & Account Ranking (#202). One delegated listener rather than per-row handlers, because
     // the rows are re-rendered on every refresh.
     file: "dashboard-host-ranking.js",

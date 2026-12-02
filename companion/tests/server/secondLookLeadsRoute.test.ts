@@ -47,7 +47,7 @@ const DELTA = JSON.stringify({
   ],
 });
 
-async function harness() {
+async function harness(opts: { playbookStore?: (store: CaseStore) => PlaybookStore } = {}) {
   const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-sl-leads-")));
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
   await enableCaseAi(store, "c1");
@@ -72,7 +72,7 @@ async function harness() {
     store,
     imageLoader: async () => ({ base64: "A", mimeType: "image/webp" }),
   });
-  const playbookStore = new PlaybookStore(store);
+  const playbookStore = opts.playbookStore ? opts.playbookStore(store) : new PlaybookStore(store);
   const app = createApp(store, {
     pipeline,
     stateStore,
@@ -123,6 +123,10 @@ describe("GET /cases/:id/second-look/leads", () => {
       "SRUM database for the workstation",
     ]);
     expect(new Set(res.body.leads.map((l: { id: string }) => l.id)).size).toBe(2);
+    // Same words, different hosts: the scope line tells them apart before either is pressed.
+    const scopes = res.body.leads.map((l: { scope: string }) => l.scope).sort();
+    expect(scopes[0]).toMatch(/^host wkstn-a · .*terms srumdb$/);
+    expect(scopes[1]).toMatch(/^host wkstn-b · .*terms srumdb$/);
     expect(
       res.body.leads.every((l: { task: unknown; trackable: boolean }) => l.task === null && l.trackable),
     ).toBe(true);
@@ -131,6 +135,26 @@ describe("GET /cases/:id/second-look/leads", () => {
   it("answers 404 for a case that does not exist", async () => {
     const h = await harness();
     expect((await request(h.app).get("/cases/nope/second-look/leads")).status).toBe(404);
+  });
+
+  it("still lists the recorded leads when the Playbook cannot be read, with tracking off", async () => {
+    let failLoads = false;
+    const h = await harness({
+      playbookStore: (store) =>
+        new (class extends PlaybookStore {
+          override async load(caseId: string) {
+            if (failLoads) throw new Error("disk says no");
+            return super.load(caseId);
+          }
+        })(store),
+    });
+    await seedSweep(h);
+    failLoads = true;
+    const res = await request(h.app).get("/cases/c1/second-look/leads");
+    expect(res.status).toBe(200);
+    expect(res.body.leads).toHaveLength(2);
+    expect(res.body.leads.every((l: { trackable: boolean }) => !l.trackable)).toBe(true);
+    expect(res.body.trackingError).toMatch(/Playbook could not be read/);
   });
 });
 
@@ -231,6 +255,48 @@ describe("POST /cases/:id/second-look/leads/track", () => {
       .post("/cases/c1/second-look/leads/track")
       .send({ sweptAt: list.sweptAt, leadId: list.leads[0].id });
     expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await leadTasks(h)).toHaveLength(0);
+  });
+
+  it("refuses a press that waited on the Playbook while the case was closed", async () => {
+    let closeFirst: (() => Promise<unknown>) | null = null;
+    const h = await harness({
+      playbookStore: (store) =>
+        new (class extends PlaybookStore {
+          override async addUnlessPresent(...args: Parameters<PlaybookStore["addUnlessPresent"]>) {
+            if (closeFirst) await closeFirst(); // the case closes while this press is queued
+            return super.addUnlessPresent(...args);
+          }
+        })(store),
+    });
+    await seedSweep(h);
+    const list = (await request(h.app).get("/cases/c1/second-look/leads")).body;
+    closeFirst = () => h.store.setCaseStatus("c1", "closed");
+    const res = await request(h.app)
+      .post("/cases/c1/second-look/leads/track")
+      .send({ sweptAt: list.sweptAt, leadId: list.leads[0].id });
+    expect(res.status).toBe(423);
+    expect(await leadTasks(h)).toHaveLength(0);
+  });
+
+  it("refuses a press that waited on the Playbook while a new sweep replaced the list", async () => {
+    let replaceFirst: (() => Promise<unknown>) | null = null;
+    const h = await harness({
+      playbookStore: (store) =>
+        new (class extends PlaybookStore {
+          override async addUnlessPresent(...args: Parameters<PlaybookStore["addUnlessPresent"]>) {
+            if (replaceFirst) await replaceFirst();
+            return super.addUnlessPresent(...args);
+          }
+        })(store),
+    });
+    await seedSweep(h);
+    const list = (await request(h.app).get("/cases/c1/second-look/leads")).body;
+    replaceFirst = () => h.synthMetaStore.recordSecondLook("c1", null);
+    const res = await request(h.app)
+      .post("/cases/c1/second-look/leads/track")
+      .send({ sweptAt: list.sweptAt, leadId: list.leads[0].id });
+    expect(res.status).toBe(409);
     expect(await leadTasks(h)).toHaveLength(0);
   });
 

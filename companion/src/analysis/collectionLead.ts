@@ -37,6 +37,7 @@ export const collectionLeadAttributionSchema = z.object({
   sweptAt: z.string(),
   synthesizedAt: z.string(), // "" when the sweep recorded no run (a sweep before any synthesis)
   synthModel: z.string().optional(),
+  source: z.string().optional(), // what asked: "model", "hypothesis", "question", "connective-ioc"
 });
 export type CollectionLeadAttribution = z.infer<typeof collectionLeadAttributionSchema>;
 
@@ -64,6 +65,22 @@ function searchedLine(d: CollectionLeadDetail): string {
   return parts.join("; ");
 }
 
+// Who asked for this search. Only a model request was written by the synthesis run; the others are
+// the case's own open hypotheses, key questions and connective IOCs as they stood at the sweep, which
+// may have been added after that run.
+function askedBy(source: string, run: string): string {
+  if (source === "model") return `The model asked for it in ${run}.`;
+  const what =
+    source === "hypothesis"
+      ? "an open hypothesis"
+      : source === "question"
+        ? "an open key question"
+        : source === "connective-ioc"
+          ? "a connective IOC"
+          : "the case's open questions";
+  return `It came from ${what} of the case at the time of the sweep; the last synthesis before it was ${run}.`;
+}
+
 /** The task a tracked lead becomes — a `NewPlaybookTask` (playbookStore.ts), structurally. */
 export interface CollectionLeadTask {
   title: string;
@@ -84,7 +101,7 @@ export function collectionLeadTaskInput(
     title: clip(`Collect: ${d.reason}`),
     description:
       `${d.reason}\n\n` +
-      `Collection lead from the second look of ${sweep.sweptAt}, which searched the open questions of ${run}. ` +
+      `Collection lead from the second look of ${sweep.sweptAt}. ${askedBy(d.source, run)} ` +
       `The sweep found no matching rows in the raw archive within the case's active window (${searchedLine(d)}). ` +
       "Collect this evidence, import it, then run synthesis again.",
     priority: "medium",
@@ -95,6 +112,7 @@ export function collectionLeadTaskInput(
       sweptAt: sweep.sweptAt,
       synthesizedAt: origin?.synthesizedAt ?? "",
       ...(origin?.synthModel ? { synthModel: origin.synthModel } : {}),
+      ...(d.source ? { source: d.source } : {}),
     },
   };
 }

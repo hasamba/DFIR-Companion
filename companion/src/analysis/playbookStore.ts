@@ -165,8 +165,10 @@ export class PlaybookStore {
     caseId: string,
     input: NewPlaybookTask,
     isDuplicate: (existing: PlaybookTask, input: NewPlaybookTask) => boolean,
+    precheck?: () => Promise<void>, // runs inside the lock; throw to refuse (a request that queued on it)
   ): Promise<{ task: PlaybookTask; created: boolean }> {
     return playbookLock.runExclusive(caseId, async () => {
+      if (precheck) await precheck();
       const tasks = await this.load(caseId);
       const existing = tasks.find((t) => isDuplicate(t, input));
       if (existing) return { task: existing, created: false };

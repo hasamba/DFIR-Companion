@@ -264,7 +264,10 @@ function requestSignature(r: SecondLookRequest): string {
 // #3212: a collection lead's identity — the same effective search, hashed short. Two leads with the
 // same wording on different hosts or windows are different leads; the wording alone is not an id.
 export function secondLookRequestKey(r: SecondLookRequest): string {
-  return createHash("sha256").update(requestSignature(r)).digest("hex").slice(0, 16);
+  // A structured tuple, not the comma-joined signature: the one term "a,b" and the two terms "a" and
+  // "b" are different searches and must not share a tracked task.
+  const tuple = [(r.host ?? "").toLowerCase(), r.from ?? "", r.to ?? "", [...r.keywords].sort()];
+  return createHash("sha256").update(JSON.stringify(tuple)).digest("hex").slice(0, 16);
 }
 
 /** #3212: leads kept per sweep for tracking. The summary line and the report still show the first ten. */

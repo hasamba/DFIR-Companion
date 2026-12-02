@@ -55,7 +55,13 @@ const LIST = {
   sweptAt: "2026-03-02T10:00:00.000Z",
   synthesizedAt: "2026-03-02T09:00:00.000Z",
   leads: [
-    { id: "aaaaaaaaaaaaaaaa", request: "SRUM database for wkstn-a", trackable: true, task: null },
+    {
+      id: "aaaaaaaaaaaaaaaa",
+      request: "SRUM database for wkstn-a",
+      scope: "host wkstn-a · terms srudb",
+      trackable: true,
+      task: null,
+    },
     { id: "bbbbbbbbbbbbbbbb", request: '<img src=x onerror="alert(1)">', trackable: true, task: null },
   ],
 };
@@ -99,6 +105,36 @@ describe("the collection lead list", () => {
     expect(h.box.innerHTML).toContain("old lead");
     expect(h.box.innerHTML).toContain("run the second look again");
     expect(h.box.innerHTML).not.toContain("data-sl-track");
+  });
+
+  it("shows what each lead searched, so same-worded leads differ before a press", async () => {
+    const h = await loaded();
+    expect(h.box.innerHTML).toContain("(host wkstn-a · terms srudb)");
+  });
+
+  it("keeps the words but offers no button when the Playbook could not be read", async () => {
+    const h = await loaded({
+      ...LIST,
+      trackingError: "The Playbook could not be read (x), so tracking is off for now.",
+      leads: LIST.leads.map((l) => ({ ...l, trackable: false })),
+    });
+    expect(h.box.innerHTML).toContain("SRUM database for wkstn-a");
+    expect(h.box.innerHTML).toContain("tracking is off for now");
+    expect(h.box.innerHTML).not.toContain("data-sl-track");
+  });
+
+  it("clears the previous case's leads the moment another case opens", async () => {
+    const h = await loaded();
+    void h.api.loadSecondLookLeads("case-2");
+    expect(h.box.innerHTML).toBe("");
+  });
+
+  it("refreshes the tracked state when told the Playbook changed", async () => {
+    const h = await loaded();
+    (h.api as unknown as { refreshSecondLookLeads(c: string): void }).refreshSecondLookLeads("case-1");
+    expect(h.pending.at(-1)!.url).toBe("/cases/case-1/second-look/leads");
+    (h.api as unknown as { refreshSecondLookLeads(c: string): void }).refreshSecondLookLeads("case-9");
+    expect(h.pending).toHaveLength(1);
   });
 
   it("shows nothing when the last sweep left no leads", async () => {
@@ -172,6 +208,26 @@ describe("pressing Track as collection task", () => {
     expect(h.box.innerHTML).toContain("Could not track this lead: The second look ran again");
     expect(h.box.innerHTML.match(/Track as collection task/g)).toHaveLength(2);
     expect(h.playbookLoads).toEqual([]);
+  });
+
+  it("drops a press that resolves after the analyst left the case and came back", async () => {
+    const h = await loaded();
+    void h.api.trackSecondLookLead("aaaaaaaaaaaaaaaa");
+    const post = h.pending.shift()!;
+    void h.api.loadSecondLookLeads("case-2");
+    h.pending.shift()!.resolve({ sweptAt: "", synthesizedAt: "", leads: [] });
+    const back = h.api.loadSecondLookLeads("case-1");
+    h.pending.shift()!.resolve(LIST);
+    await back;
+    await settle();
+    post.resolve(
+      { created: true, task: { id: "custom:1", shortId: "T009", status: "todo" } },
+      { status: 201 },
+    );
+    await settle();
+    expect(h.box.innerHTML).not.toContain("T009");
+    expect(h.playbookLoads).toEqual([]);
+    expect(h.pending).toHaveLength(0); // no refresh fired for the old visit
   });
 
   it("drops a late answer for a case the analyst has left", async () => {

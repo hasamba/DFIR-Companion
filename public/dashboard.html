@@ -5505,7 +5505,7 @@
     // (#415) — they were never Background jobs'.
     if (typeof initDeepPass === "function") initDeepPass();
     else dfirFeatureUnavailable("Deep pass");
-    if (typeof initIocQuickActions === "function") initIocQuickActions(); if (typeof initJevReview === "function") initJevReview(); else dfirFeatureUnavailable("Missed evidence review"); if (typeof initSecondLook === "function") initSecondLook(); else dfirFeatureUnavailable("Second look");
+    if (typeof initIocQuickActions === "function") initIocQuickActions(); if (typeof initJevReview === "function") initJevReview(); else dfirFeatureUnavailable("Missed evidence review"); if (typeof initSecondLook === "function") initSecondLook(); else dfirFeatureUnavailable("Second look"); if (typeof initSecondLookLeads === "function") initSecondLookLeads(); else dfirFeatureUnavailable("Second look collection leads");
 
     // --- Screenshot OCR full-text search (#176) ---------------------------------------------
     // Queries GET /cases/:id/ocr-search and links each hit back to the screenshot it came from.

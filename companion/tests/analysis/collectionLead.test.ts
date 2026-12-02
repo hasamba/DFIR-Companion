@@ -33,6 +33,12 @@ describe("a lead's identity", () => {
     expect(a).not.toBe(b);
   });
 
+  it("differs for the one term 'a,b' and the two terms 'a' and 'b'", () => {
+    expect(secondLookRequestKey(req({ keywords: ["audit,inventory"] }))).not.toBe(
+      secondLookRequestKey(req({ keywords: ["audit", "inventory"] })),
+    );
+  });
+
   it("is a short hex id safe to put in a URL or attribute", () => {
     expect(secondLookRequestKey(req())).toMatch(/^[0-9a-f]{16}$/);
   });
@@ -92,7 +98,21 @@ describe("collectionLeadTaskInput", () => {
       sweptAt: "2026-03-02T10:00:00.000Z",
       synthesizedAt: "2026-03-02T09:00:00.000Z",
       synthModel: "mock/m",
+      source: "model",
     });
+  });
+
+  it("credits the synthesis run only for a model request, and names the source otherwise", () => {
+    const sweep = { sweptAt: "t", origin: { synthesizedAt: "2026-03-02T09:00:00.000Z" } };
+    const model = collectionLeadTaskInput(detail, sweep);
+    expect(model.description).toContain(
+      "The model asked for it in the synthesis run of 2026-03-02T09:00:00.000Z",
+    );
+    expect(model.collectionLead.source).toBe("model");
+    const hyp = collectionLeadTaskInput(collectionLeadDetails([req({ source: "hypothesis" })])[0], sweep);
+    expect(hyp.description).toContain("It came from an open hypothesis of the case");
+    expect(hyp.description).not.toContain("The model asked");
+    expect(hyp.collectionLead.source).toBe("hypothesis");
   });
 
   it("says the run is unknown when the sweep recorded none", () => {
