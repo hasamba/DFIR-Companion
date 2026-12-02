@@ -194,7 +194,8 @@ describe("AI Agent Forensics: outside a case", () => {
   });
 
   it("keeps only the newest sweeps and never touches Velociraptor when it removes one", async () => {
-    const deps = makeDeps();
+    const logged: string[] = [];
+    const deps = makeDeps({ log: (m: string) => logged.push(m) });
     for (let i = 0; i < SWEEP_RETENTION + 2; i++)
       await store.createCase({
         caseId: `aiagent-sweep-old-${i}`,
@@ -208,6 +209,11 @@ describe("AI Agent Forensics: outside a case", () => {
     expect(removed).toHaveLength(2);
     expect(await store.caseExists("real-case")).toBe(true);
     expect(programs).toEqual([]); // no Velociraptor call
+    // One server-log line per removed sweep, naming the case (#3189); none for the real case.
+    const removals = logged.filter((m) => m.includes("removed old sweep"));
+    expect(removals).toHaveLength(2);
+    for (const id of removed) expect(removals.some((m) => m.includes(id))).toBe(true);
+    expect(logged.some((m) => m.includes("real-case"))).toBe(false);
   });
 });
 

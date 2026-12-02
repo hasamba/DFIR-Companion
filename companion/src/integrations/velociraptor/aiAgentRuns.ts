@@ -41,6 +41,7 @@ import { CLIENT_LOOKUP_LIMIT } from "./clientSnapshot.js";
 import { saveFiledRun, updateFiledRun, type FiledFrom } from "../../reports/aiAgentFiledRuns.js";
 import {
   SWEEP_CASE_KIND,
+  SWEEP_RETENTION,
   isSweepCase,
   newSweepCaseId,
   sweepsBeyondRetention,
@@ -265,6 +266,10 @@ export async function enforceSweepRetention(
         afterDelete: async () => deps.serverSetStore?.unlinkCase(meta.caseId),
       });
       removed.push(meta.caseId);
+      // The one case-folder delete with no analyst click behind it, so the server log records it (#3189).
+      deps.log(
+        `[ai-agent] removed old sweep ${meta.caseId} (keeps the newest ${SWEEP_RETENTION}; Velociraptor untouched)`,
+      );
     } catch (e) {
       deps.log(`[ai-agent] could not remove old sweep ${meta.caseId}: ${(e as Error).message}`);
     }

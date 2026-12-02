@@ -1111,8 +1111,8 @@ in View Artifacts → Windows.Triage.Targets → Parameters).
   carrying the rule, the file and the time. The matched text appears only in this panel and in its
   report downloads. Inventory and credential-store rows go to the super-timeline only.
 - **Outside a case**, each run is kept as a hidden sweep (the newest 20; older ones are removed
-  from the Companion, never from Velociraptor). **Add to case…** files a sweep's results into a real
-  case, as if the run had been made there.
+  from the Companion, never from Velociraptor, and each removal is written to the server log).
+  **Add to case…** files a sweep's results into a real case, as if the run had been made there.
 - **The case's activity log** records each run (endpoint count, hunt, rule version, scopes) and each
   **Add to case** (in the target case and in the sweep, with the events and IOCs added).
 - **Rules not run** lists every toolkit rule this run cannot use and why: it needs LLM application
