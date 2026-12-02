@@ -31,12 +31,14 @@
       "Type your Azure deployment name. Set the base URL below to https://&lt;resource&gt;.openai.azure.com/openai/v1.",
     bedrock:
       "Try <code>us.anthropic.claude-haiku-4-5-20251001-v1:0</code> (an inference profile ID). No key needed with AWS credentials (environment keys, AWS_PROFILE, SSO, instance or task role); set the region and profile in Settings → AI. The key field is only for a Bedrock API key.",
+    vertex:
+      "Try <code>gemini-3.5-flash</code> (Gemini only; Claude on Vertex uses Claude Code). No key: the server uses its Google Application Default Credentials. Set the project and region in Settings → AI.",
   };
   const LOCAL_PROVIDERS = new Set(["ollama", "litellm"]);
   // Hosted providers that sign in without an API key (#3166): claude-code uses the locally
-  // signed-in CLI, bedrock the standard AWS credential chain. They still count as external, so
+  // signed-in CLI, bedrock the standard AWS credential chain, vertex Google ADC (#3155). They still count as external, so
   // they are kept apart from LOCAL_PROVIDERS.
-  const KEYLESS_PROVIDERS = new Set(["claude-code", "bedrock"]);
+  const KEYLESS_PROVIDERS = new Set(["claude-code", "bedrock", "vertex"]);
   // Providers that show the base URL field (#3111). Azure has no default address, so it needs the
   // field — but it still needs a key, so it is not in LOCAL_PROVIDERS (the keyless exemption).
   const BASE_URL_PROVIDERS = new Set(["ollama", "litellm", "azure"]);

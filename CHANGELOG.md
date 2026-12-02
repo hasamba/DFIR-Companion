@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Google Vertex AI provider** — every AI role can call Gemini models on Vertex AI directly with the server's Google Application Default Credentials, a project and a region; quota, permission and region errors say what to change (closes #3155)
 - **Data leaving the network** — a panel and report section that add up imported byte counters per host, process and external destination, open the events behind every number, link staged archives to the upload, and say "volume unknown" for a host with no byte telemetry (closes #3235)
 - **FortiGate and PAN-OS / GlobalProtect logs without AI** — VPN log-ins become logon events (Login Graph, GeoIP, brute-force-then-success), traffic rows network events, threat/IPS rows keep the device severity (closes #3237)
 - **Faster finding triage** — pick an assignee from the names already on the case, set a status or assignee on every selected finding from the bulk bar (failures named), and triage the findings list from the keyboard (j/k, 1-4/0, a, u for the next finding with no status) (closes #3219)

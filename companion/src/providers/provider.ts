@@ -232,6 +232,9 @@ export interface AIProvider {
   // caller's `withhold`. Pure: builds the body the same way and sends nothing.
   echoedReadableText?(req: ConverseRequest): string[];
   analyze(req: AnalyzeRequest): Promise<AnalyzeResult>;
+  // Anything the send itself would otherwise await (a cloud access token, #3155). Callers await it
+  // BEFORE their final anonymization check, so no await separates that check from the request.
+  readyToSend?(signal?: AbortSignal): Promise<void>;
 }
 
 export class ProviderRegistry {

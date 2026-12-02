@@ -74,7 +74,8 @@ export const PROVIDER_ENV_NAMES: Readonly<Record<string, string>> = {
 // Providers whose blank base URL means "the provider's own endpoint" and must never borrow the vision
 // role's address: a Bedrock request is signed with AWS credentials (or carries a Bedrock API key), so
 // a LAN proxy URL set for another provider must not receive it (#3112).
-const NO_BORROWED_BASE_URL: ReadonlySet<string> = new Set(["bedrock"]);
+// Vertex (#3155) has no base URL at all: its Google token only goes to the region's Google host.
+const NO_BORROWED_BASE_URL: ReadonlySet<string> = new Set(["bedrock", "vertex"]);
 
 export type ProviderEnvSetting = "KEY" | "BASE_URL";
 

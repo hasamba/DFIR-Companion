@@ -28,6 +28,7 @@ import { AzureOpenAIProvider } from "../providers/azure.js";
 import { GeminiProvider } from "../providers/gemini.js";
 import { AnthropicProvider } from "../providers/anthropic.js";
 import { BedrockProvider } from "../providers/bedrock.js";
+import { VertexProvider } from "../providers/vertex.js";
 import { ClaudeCodeProvider } from "../providers/claudeCode.js";
 import { CodexProvider } from "../providers/codex.js";
 import { contextTokens as resolveContextTokens } from "../analysis/promptBudget.js";
@@ -133,6 +134,18 @@ export function buildProviderFrom(params: ProviderParams): AnalyzeProvider | und
     azure: () => new AzureOpenAIProvider({ ...openAiOpts, apiVersion }),
     gemini: () => new GeminiProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
     anthropic: () => new AnthropicProvider({ apiKey, model, baseUrl, timeoutMs, maxTokens }),
+    // #3155: project and region are machine-wide Google Cloud settings; credentials are the machine's
+    // ADC. No key, no base URL. Built lazily: no I/O until a call is made.
+    vertex: () =>
+      new VertexProvider({
+        model,
+        imageDetail,
+        timeoutMs,
+        maxTokens,
+        contextTokens,
+        project: process.env.DFIR_AI_VERTEX_PROJECT?.trim() || undefined,
+        region: process.env.DFIR_AI_VERTEX_REGION?.trim() || undefined,
+      }),
     // #3112: region and profile are machine-wide AWS settings; the key (a Bedrock API key) and base
     // URL (an endpoint override) resolve per role like every other provider. Built lazily: no I/O.
     bedrock: () =>

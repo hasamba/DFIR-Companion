@@ -236,3 +236,26 @@ describe("beforeSend runs after preparation and before the send (Codex P2 #4)", 
     expect("beforeSend" in provider.requests[0]).toBe(false);
   });
 });
+
+describe("a cloud token is fetched before the final anonymization check (#3155)", () => {
+  it("masks again when a Hide lands while the provider is getting its access token", async () => {
+    const { stores } = await setup("h-token");
+    let readyCalls = 0;
+    const provider = new CapturingProvider();
+    const tokenProvider = Object.assign(provider, {
+      readyToSend: async () => {
+        readyCalls++;
+        if (readyCalls === 1)
+          await stores.customEntitiesStore.save("h-token", [{ value: NAME, category: "PERSON" }]);
+      },
+    });
+    await analyzeRestored(ctxWith({ ...stores }), "h-token", emptyState("h-token"), tokenProvider, {
+      systemPrompt: "s",
+      userPrompt: PROMPT,
+      images: [],
+    });
+    expect(readyCalls).toBe(2); // the request was masked again and the token step ran again
+    expect(provider.sent).toHaveLength(1);
+    expect(provider.sent[0]).not.toContain(NAME);
+  });
+});
