@@ -69,6 +69,29 @@
       if (DfirState.lastState()) render(DfirState.lastState());
     });
   }
+  // #3219: bulk status and bulk assign. The work — one workflow PATCH per finding, in order,
+  // failures named — is the workflow module's; these read the selection and say what is running.
+  // The selection is KEPT afterwards: assigning and then setting a status is the usual pair.
+  function bulkSetFindingsStatus(value) {
+    const ids = DfirSelection.findings.ids();
+    if (!ids.length || typeof bulkSetFindingWorkflow !== "function") return;
+    const statusEl = document.getElementById("status");
+    if (statusEl) statusEl.textContent = `updating ${ids.length} finding${ids.length !== 1 ? "s" : ""}…`;
+    bulkSetFindingWorkflow(ids, { status: value || "" });
+  }
+  // The bulk status <select> fires on a real choice only, then goes back to its prompt so the same
+  // status can be chosen again for the next selection.
+  function bulkStatusChosen(sel) {
+    const value = sel.value;
+    if (value === "__pick") return;
+    sel.value = "__pick";
+    bulkSetFindingsStatus(value);
+  }
+  function bulkAssignSelectedFindings(anchor) {
+    const ids = DfirSelection.findings.ids();
+    if (!ids.length || typeof bulkAssignFindings !== "function") return;
+    bulkAssignFindings(ids, anchor);
+  }
   // One-click exclude for the offending IOC rows the analyst already has selected: adds an
   // exact-match exclude rule per selected value (one POST per value — mirrors how bulk mark-FP
   // has no dedicated batch route either). The server purges + pushes updated state per call.
@@ -455,7 +478,10 @@
   window.baseName = baseName;
   window.bulkCopyIocs = bulkCopyIocs;
   window.bulkExcludeIocs = bulkExcludeIocs;
+  window.bulkAssignSelectedFindings = bulkAssignSelectedFindings;
   window.bulkMarkFindingsFalsePositive = bulkMarkFindingsFalsePositive;
+  window.bulkSetFindingsStatus = bulkSetFindingsStatus;
+  window.bulkStatusChosen = bulkStatusChosen;
   window.bulkTagFindings = bulkTagFindings;
   window.cleanWinPath = cleanWinPath;
   window.clearFindingSelection = clearFindingSelection;
