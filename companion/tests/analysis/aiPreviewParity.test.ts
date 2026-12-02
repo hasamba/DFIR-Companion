@@ -10,6 +10,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { CustomEntitiesStore } from "../../src/analysis/anonEntities.js";
 import { DiscoveredEntitiesStore } from "../../src/analysis/anonDiscovered.js";
+import { AnonMapStore } from "../../src/analysis/anonMap.js";
 import { PresidioPendingStore } from "../../src/analysis/presidioPending.js";
 import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { SecondOpinionStore } from "../../src/analysis/secondOpinionStore.js";
@@ -101,7 +102,8 @@ function seedState(caseId: string): InvestigationState {
   };
 }
 
-async function harness(extra: Record<string, unknown> = {}) {
+type Extra = Record<string, unknown>;
+async function harness(extra: Extra | ((cases: CaseStore) => Extra) = {}) {
   const caseId = "c1";
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-"));
   const cases = new CaseStore(root);
@@ -166,7 +168,7 @@ async function harness(extra: Record<string, unknown> = {}) {
     backoffMs: 0,
     imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
     logger,
-    ...extra,
+    ...(typeof extra === "function" ? extra(cases) : extra),
   });
   const options = {
     pipeline,
@@ -373,7 +375,7 @@ describe("AI preview — possible-leak marks follow the masking policy (#3213)",
   const PHONE = "555-010-0123";
 
   async function withPhone(opts: { leaveVisible: boolean; phoneOn: boolean }) {
-    const h = await harness();
+    const h = await harness((cases) => ({ anonMapStore: new AnonMapStore(cases) }));
     const stateStore = new StateStore(h.cases);
     const state = await stateStore.load(h.caseId);
     const phoneEvent = ev("e9", "2026-01-03T10:02:00Z", {
@@ -389,6 +391,8 @@ describe("AI preview — possible-leak marks follow the masking policy (#3213)",
     return h;
   }
 
+  const phoneRanges = (call: AiPreviewCapture) =>
+    call.diff!.warnings.filter((w) => w.looksLike === "phone").map((w) => w.m);
   const phoneMarks = (call: AiPreviewCapture) =>
     call
       .diff!.warnings.filter((w) => w.looksLike === "phone")
@@ -404,8 +408,14 @@ describe("AI preview — possible-leak marks follow the masking policy (#3213)",
     expect(first.maskedPrompt).toContain(PHONE);
     expect(phoneMarks(first).length).toBeGreaterThan(0);
     expect(new Set(phoneMarks(first))).toEqual(new Set([PHONE]));
+    // The send saved its tokens; the next preview reuses them and marks the same ranges.
+    const saved = await new AnonMapStore(h.cases).load(h.caseId);
+    expect(saved.pairs.length).toBeGreaterThan(0);
     const again = ((await previewSynthesis(h)) as { call: AiPreviewCapture }).call;
-    expect(phoneMarks(again)).toEqual(phoneMarks(first));
+    for (const p of saved.pairs)
+      if (first.maskedPrompt.includes(p.token)) expect(again.maskedPrompt).toContain(p.token);
+    expect(again.maskedPrompt).toBe(first.maskedPrompt);
+    expect(phoneRanges(again)).toEqual(phoneRanges(first));
   });
 
   it("no mark when the phone was masked, or when PHONE masking is off", async () => {

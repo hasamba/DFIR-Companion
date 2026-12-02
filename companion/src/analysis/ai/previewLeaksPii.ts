@@ -15,16 +15,19 @@ export interface PiiSpan {
   readonly end: number;
 }
 
-// A sentinel token per value the reader would mint. Real tokens in the masked text never reach this
-// range, and the readers already skip every ANON_* token, so a sentinel is never read again.
+// A sentinel token per value the reader would mint. The readers skip every ANON_* token, so a sentinel
+// is never read again; a spelling already in the text (a saved token, a literal) is never minted, so
+// each sentinel found in the output is one this pass made.
 const SENTINEL_BASE = 900_000_000;
 const NO_NAMES: ReadonlySet<string> = new Set();
 
 /** Run a minting pass with sentinel tokens, then map each sentinel back to its span in `text`. */
 function spansOf(text: string, category: string, pass: (t: string, mint: (m: string) => string) => string) {
   const minted = new Map<string, string>();
+  let next = SENTINEL_BASE;
   const mint = (m: string): string => {
-    const token = `ANON_${category}_${SENTINEL_BASE + minted.size}`;
+    let token = `ANON_${category}_${next++}`;
+    while (text.includes(token)) token = `ANON_${category}_${next++}`;
     minted.set(token, m);
     return token;
   };
@@ -32,7 +35,7 @@ function spansOf(text: string, category: string, pass: (t: string, mint: (m: str
   if (minted.size === 0) return [];
   const spans: PiiSpan[] = [];
   let shift = 0;
-  for (const hit of out.matchAll(new RegExp(`ANON_${category}_9\\d{8}`, "g"))) {
+  for (const hit of out.matchAll(new RegExp(`ANON_${category}_9\\d{8}(?!\\d)`, "g"))) {
     const value = minted.get(hit[0]);
     if (value === undefined) continue;
     const start = hit.index - shift;
@@ -53,9 +56,17 @@ function natidSpans(text: string): PiiSpan[] {
   return out;
 }
 
+// The Jev panes are JSON: a line break or tab inside a value is the two characters `\n`, whose letter
+// glues onto a number that started a line and hides it from the readers' word boundaries. The masker
+// read the value before it was serialized, so the scan reads each escape as two spaces (same length,
+// so offsets hold). An escaped backslash is matched first, so `\\n` stays a backslash and a letter.
+const JSON_ESCAPE = /\\(?:\\|[ntr])/g;
+const unescapeLayout = (text: string) => text.replace(JSON_ESCAPE, (m) => (m === "\\\\" ? m : "  "));
+
 /** Spans of `kind` in `text` that the anonymizer's pass for that category would have masked. */
 export function piiSpans(text: string, kind: PiiKind): PiiSpan[] {
-  if (kind === "card") return cardSpans(text);
-  if (kind === "phone") return phoneSpans(text);
-  return natidSpans(text);
+  const view = unescapeLayout(text);
+  if (kind === "card") return cardSpans(view);
+  if (kind === "phone") return phoneSpans(view);
+  return natidSpans(view);
 }

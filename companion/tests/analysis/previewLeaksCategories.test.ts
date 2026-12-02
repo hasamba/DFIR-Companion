@@ -67,6 +67,30 @@ describe("phone, card and national-ID marks (#3213)", () => {
   });
 });
 
+describe("JSON panes and existing tokens (#3213 review)", () => {
+  // A Jev row is masked before it is serialized: a phone that starts a line follows the escape `\n`.
+  it("marks a phone or card after an escaped line break or tab, at its exact place", () => {
+    const masked = JSON.stringify({ message: `call log\n${NANP}\t${CARD}` });
+    expect(marks(masked)).toEqual([
+      [NANP, "phone"],
+      [CARD, "card"],
+    ]);
+  });
+
+  it("an escaped backslash before n stays a path, not a line break", () => {
+    const masked = JSON.stringify({ path: "C:\\n555-010-0123" });
+    expect(marks(masked)).toEqual([]);
+  });
+
+  it("a saved token in the sentinel range does not shift or hide a later mark", () => {
+    const masked = `ANON_PHONE_900000000 then ${E164} and ANON_CARD_900000000 then ${CARD}`;
+    expect(marks(masked)).toEqual([
+      [E164, "phone"],
+      [CARD, "card"],
+    ]);
+  });
+});
+
 describe("the marks agree with the masking (#3213)", () => {
   const KNOWN = { hosts: [], accounts: [], internalDomains: [] };
   // Each line is what the anonymizer masks with the category on. Mask it with the category off, and
