@@ -783,10 +783,8 @@ export class ReportWriter {
     );
     // The control carries no case data (a date and a framework list), so it needs no redaction.
     const complianceControl = this.complianceControl ? await this.complianceControl.load(caseId) : {};
-    // Custody records (custody.jsonl) never passed through applyAnonDeep(state): redacting them here
-    // keeps real hostnames, analyst names and paths out of an external party's appendix (#231). Field
-    // by field, so the artifact hashes survive and the recipient can check the chain (#362).
-    // One snapshot, so the signed head below matches the records the appendix lists (#3181).
+    // Custody records skip applyAnonDeep: redact field by field (names out #231, hashes kept #362), from
+    // one snapshot so the signed head below matches the records the appendix lists (#3181).
     const custodySnap = this.custodyStore ? await this.custodyStore.snapshot(caseId) : undefined;
     const custody = custodySnap ? redactCustodyRecords(custodySnap.records, redact) : undefined;
     // A manifest describing the REDACTED appendix, signed so this installation can later prove what
