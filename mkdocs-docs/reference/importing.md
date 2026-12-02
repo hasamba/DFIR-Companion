@@ -1506,6 +1506,9 @@ different domains (`ws01.east.example.test` and `ws01.west.example.test`) stay s
 that records only the short name (`ws01`) joins a full name only when the rows it matches come from
 one machine with that short name; the merged row then shows the full name. When the matching rows
 come from two domains, the short-name row stays on its own.
+When you dismiss a short name and a full name in Duplicate Hosts as different hosts, later imports
+keep the short name's events apart from the full name's. Rows that were already merged before the
+dismissal stay merged. If you undo the dismissal, the next import re-checks the whole case once.
 
 ### Cloud remote execution (AWS Systems Manager, Azure Run Command)
 

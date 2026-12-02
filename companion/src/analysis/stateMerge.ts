@@ -88,6 +88,9 @@ export interface WindowContext {
   knownEventIds?: ReadonlySet<string>;
   // Who made this merge's changes, for a row's revision record (#2141) when no import label says so.
   changeSource?: string;
+  // Bare names the analyst dismissed as different machines from an FQDN of that name (#3248,
+  // hostDuplicateDismissals.ts distinctBareHostsFrom): correlation keeps the two spellings apart.
+  distinctBareHosts?: ReadonlySet<string>;
 }
 
 // The IOC stage of mergeDelta (#1874: its own module so the incremental merge runs the SAME code over
@@ -352,11 +355,15 @@ export function upsertForensicEvents(
 }
 
 /** Fold correlated events and sort by event time; every folded-away id maps to its survivor. */
-export function correlateAndSort(events: readonly ForensicEvent[]): {
+export function correlateAndSort(
+  events: readonly ForensicEvent[],
+  ctx: Pick<WindowContext, "distinctBareHosts"> = {},
+): {
   events: ForensicEvent[];
   absorbedInto: Map<string, string>;
 } {
-  const { events: folded, absorbedInto } = correlateEventsTracked(events);
+  const opts = ctx.distinctBareHosts?.size ? { distinctBareHosts: ctx.distinctBareHosts } : {};
+  const { events: folded, absorbedInto } = correlateEventsTracked(events, opts);
   return { events: folded.sort(byEventTime), absorbedInto };
 }
 
@@ -404,7 +411,10 @@ export function mergeDelta(
   // fold correlated events and keep sorted by real time (stateMergeEvents.ts).
   const forensicTimeline = copyTimeline(state.forensicTimeline);
   upsertForensicEvents(forensicTimeline, delta, ctx);
-  const { events, absorbedInto } = correlateAndSort(runTimelineChain(forensicTimeline, iocs, ctx.timestamp));
+  const { events, absorbedInto } = correlateAndSort(
+    runTimelineChain(forensicTimeline, iocs, ctx.timestamp),
+    ctx,
+  );
   return assembleMerge(state, delta, ctx, {
     iocs,
     remapIocRefs,

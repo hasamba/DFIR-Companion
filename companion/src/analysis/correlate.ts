@@ -33,7 +33,13 @@ import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } fro
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 import { recordReadersOf } from "./correlateLineage.js";
-import { fqdnOf, hostScopedGroups, mostSpecificAsset, shortHost, splitByFullHost } from "./correlateHost.js";
+import {
+  hostScopedGroups,
+  machineFact,
+  mostSpecificAsset,
+  shortHost,
+  splitByFullHost,
+} from "./correlateHost.js";
 
 export interface CorrelateOptions {
   windowSeconds?: number; // path+time match tolerance (default 2)
@@ -53,6 +59,9 @@ export interface CorrelateOptions {
   // by two different machines' clocks. Merging must never use it, or the lateral movement between
   // those machines is collapsed into a single event (#345).
   crossHostArtifacts?: boolean;
+  // Lowercased bare names the analyst dismissed as a different machine from an FQDN of that name
+  // (Duplicate Hosts, #3248): such a bare row never joins an FQDN row. Ignored with crossHostArtifacts.
+  distinctBareHosts?: ReadonlySet<string>;
 }
 
 const SHA256_RE = /\b[a-f0-9]{64}\b/i;
@@ -99,9 +108,9 @@ function epoch(ts: string): number | undefined {
 // The guarded union-find (the facts a merged row must never contradict, #1476, #1557) and the
 // bucketed pair walk that feeds it (#1483) live in correlateUnion.ts; the facts are read here.
 // The full host is a fact (#3202) — except when clock skew asks for artifacts ACROSS hosts.
-function unionFactsOf(e: ForensicEvent, crossHost: boolean): UnionFacts {
+function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlySet<string>): UnionFacts {
   return {
-    fqdn: crossHost ? undefined : fqdnOf(e.asset),
+    fqdn: crossHost ? undefined : machineFact(e.asset, distinct),
     path: e.path?.trim().toLowerCase() || undefined,
     exec: executionIdentity(e) || undefined,
     record: e.sourceRecordId?.trim() || undefined,
@@ -263,6 +272,7 @@ function mergeGroup(
   events: ForensicEvent[],
   trustMap: SourceTrustMap | undefined,
   windowMs: number,
+  distinct?: ReadonlySet<string>,
 ): ForensicEvent {
   // Primary (its description is the canonical shown text): most SEVERE first — a Critical detection's
   // wording must win over an Info row of the same fact — then highest TRUST (#66: prefer the reliable
@@ -360,7 +370,7 @@ function mergeGroup(
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
     path: primary.path ?? events.find((e) => e.path)?.path,
-    asset: mostSpecificAsset(primary.asset, events) ?? events.find((e) => e.asset)?.asset, // #3202
+    asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202
     processName: primary.processName ?? events.find((e) => e.processName)?.processName,
     parentName: primary.parentName ?? events.find((e) => e.parentName)?.parentName,
     pid: primary.pid ?? events.find((e) => e.pid !== undefined)?.pid,
@@ -421,7 +431,9 @@ function groupEvents(
   // Work over a copy with chainSignature populated so step 4 can key on it and every emitted
   // process-creation event carries the field (satisfying the importer-agnostic path).
   const evs = events.map(withSignature);
-  const dsu = new DSU(evs.map((e) => unionFactsOf(e, crossHostArtifacts)));
+  const distinct = crossHostArtifacts ? undefined : opts.distinctBareHosts; // #3248
+  const split = (idxs: readonly number[]): number[][] => splitByFullHost(idxs, evs, distinct);
+  const dsu = new DSU(evs.map((e) => unionFactsOf(e, crossHostArtifacts, distinct)));
   // A LAB row (a sandbox detonation) is never unioned with a HOST observation, whatever they share
   // (#932 item 5). The hash step below groups on `sha256:action` with no time bound, and mergeGroup
   // makes the most severe member primary — so a CAPE "injects into explorer.exe" at High used to
@@ -468,12 +480,12 @@ function groupEvents(
   // Same short host is not same machine: each bucket is split by full host first (#3202).
   for (const idxs of byExact.values()) {
     if (idxs.length < 2) continue;
-    for (const [first, ...rest] of splitByFullHost(idxs, evs)) for (const i of rest) union(first, i);
+    for (const [first, ...rest] of split(idxs)) for (const i of rest) union(first, i);
   }
   for (const [k, olds] of legacyRows) {
     const tagged = new Set(taggedByLegacy.get(k) ?? []);
     if (!tagged.size) continue;
-    for (const group of splitByFullHost([...olds, ...tagged], evs)) {
+    for (const group of split([...olds, ...tagged])) {
       const t = group.filter((i) => tagged.has(i));
       if (t.length === 1) for (const i of group) if (i !== t[0]) union(t[0], i);
     }
@@ -521,7 +533,7 @@ function groupEvents(
     // Both sides of a log clear may each be read by two parsers: cut the bucket by time first (#3201).
     // ...and two machines with one short name are two logs, each with its own record 783 (#3202).
     for (const cluster of timeClusters(idxs, timeAt, windowMs)) {
-      for (const g of splitByFullHost(cluster, evs)) unionRecordCluster(g, evs, timeAt, windowMs, union);
+      for (const g of split(cluster)) unionRecordCluster(g, evs, timeAt, windowMs, union);
     }
   }
 
@@ -547,7 +559,7 @@ function groupEvents(
   });
   for (const idxs of byHash.values()) {
     if (idxs.length < 2) continue;
-    for (const group of hostScopedGroups(idxs, evs, crossHostArtifacts)) {
+    for (const group of hostScopedGroups(idxs, evs, crossHostArtifacts, distinct)) {
       // One hash on several structured paths is several FILES (a renamed-binary campaign is exactly
       // this, #1476). Each path's rows may still merge among themselves; a pathless member could
       // belong to any of them, so it stays on its own rather than joining whichever came first.
@@ -588,6 +600,7 @@ function groupEvents(
       entries.map((x) => x.i),
       evs,
       crossHostArtifacts,
+      distinct,
     )) {
       if (group.length < 2) continue;
       // A dated and an undated member never merge on a path alone (#957), so the two halves walk
@@ -644,7 +657,7 @@ function groupEvents(
     const key = `${shortHost(e.asset)}|${e.pid}`;
     (byPid.get(key) ?? byPid.set(key, []).get(key)!).push(i);
   });
-  for (const idxs of [...byPid.values()].flatMap((b) => (b.length < 2 ? [] : splitByFullHost(b, evs)))) {
+  for (const idxs of [...byPid.values()].flatMap((b) => (b.length < 2 ? [] : split(b)))) {
     if (idxs.length < 2) continue;
     const dated = idxs
       .map((i) => ({ i, t: timeOf(evs[i]) }))
@@ -673,7 +686,7 @@ function groupEvents(
   });
   // The signature bakes in the SHORT host: split by full host, or a refused cross-domain neighbour
   // pair stalls the walk and two same-domain readings are never compared (#3202).
-  for (const idxs of [...bySig.values()].flatMap((b) => (b.length < 2 ? [] : splitByFullHost(b, evs)))) {
+  for (const idxs of [...bySig.values()].flatMap((b) => (b.length < 2 ? [] : split(b)))) {
     if (idxs.length < 2) continue;
     const dated = idxs
       .map((i) => ({ i, t: timeOf(evs[i]) }))
@@ -740,7 +753,8 @@ export function correlateEventsTracked(
   for (const members of groups) {
     if (members.length > 1) {
       const group = members.map((m) => evs[m]);
-      const merged = mergeGroup(group, opts.sourceTrust, (opts.windowSeconds ?? 2) * 1000);
+      const windowMs = (opts.windowSeconds ?? 2) * 1000;
+      const merged = mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);
       for (const e of group) if (e.id !== merged.id) absorbedInto.set(e.id, merged.id);
       out.push(merged);
     } else {

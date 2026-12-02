@@ -40,15 +40,31 @@ export function fqdnOf(asset: string | undefined): string | undefined {
 }
 
 /**
+ * The machine a row names for correlation: its FQDN; for a bare name the analyst dismissed as a
+ * different machine from an FQDN of that name (Duplicate Hosts, #3248), the bare name itself — a
+ * value that disagrees with every FQDN, so it never joins one; otherwise undefined (no claim).
+ */
+export function machineFact(asset: string | undefined, distinct?: ReadonlySet<string>): string | undefined {
+  const f = fqdnOf(asset);
+  if (f || !distinct?.size) return f;
+  const short = shortHost(asset);
+  return short && !isAddress(short) && distinct.has(short) ? short : undefined;
+}
+
+/**
  * Split indices that already share a short host by their FULL host. A bare-name group (and any row
  * with no FQDN) attaches to the single FQDN group when the bucket holds exactly one; otherwise it
- * stays its own group, unresolved.
+ * stays its own group, unresolved. A dismissed bare name (`distinct`, #3248) is its own group.
  */
-export function splitByFullHost(indices: readonly number[], evs: readonly ForensicEvent[]): number[][] {
+export function splitByFullHost(
+  indices: readonly number[],
+  evs: readonly ForensicEvent[],
+  distinct?: ReadonlySet<string>,
+): number[][] {
   const byFqdn = new Map<string, number[]>();
   const bare: number[] = [];
   for (const i of indices) {
-    const f = fqdnOf(evs[i].asset);
+    const f = machineFact(evs[i].asset, distinct);
     if (f) (byFqdn.get(f) ?? byFqdn.set(f, []).get(f)!).push(i);
     else bare.push(i);
   }
@@ -76,6 +92,7 @@ export function hostScopedGroups(
   indices: number[],
   evs: readonly ForensicEvent[],
   crossHost: boolean,
+  distinct?: ReadonlySet<string>,
 ): number[][] {
   if (crossHost) return [indices];
   const byHost = new Map<string, number[]>();
@@ -85,7 +102,7 @@ export function hostScopedGroups(
   }
   const unknown = byHost.get("") ?? [];
   byHost.delete("");
-  const groups = [...byHost.values()].flatMap((g) => splitByFullHost(g, evs));
+  const groups = [...byHost.values()].flatMap((g) => splitByFullHost(g, evs, distinct));
   if (groups.length === 1) {
     groups[0].push(...unknown);
     return groups;
@@ -102,10 +119,11 @@ export function hostScopedGroups(
 export function mostSpecificAsset(
   primaryAsset: string | undefined,
   events: readonly ForensicEvent[],
+  distinct?: ReadonlySet<string>,
 ): string | undefined {
   if (!primaryAsset || fqdnOf(primaryAsset)) return primaryAsset;
   const short = shortHost(primaryAsset);
-  if (!short || isAddress(short)) return primaryAsset;
+  if (!short || isAddress(short) || distinct?.has(short)) return primaryAsset; // #3248
   const named = new Map<string, string>();
   for (const e of events) {
     const f = fqdnOf(e.asset);

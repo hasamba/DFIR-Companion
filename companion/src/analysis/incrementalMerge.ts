@@ -129,7 +129,7 @@ export async function mergeIncrementally(
   const rows = chained.coverageDue ? await placeCoverage(store, caseId, held, chained.rows) : chained.rows;
   if (typeof rows === "string") return fallback(rows);
   const limit = Math.max(5000, Math.floor(snap.rowCount / 2));
-  const corr = await correlateHeld(store, caseId, snap, held, rows, limit);
+  const corr = await correlateHeld(store, caseId, snap, held, rows, limit, ctx.distinctBareHosts);
   if (typeof corr === "string") return fallback(corr);
 
   const iocPart = await mergeIocPart(store, caseId, delta, ctx, overview, [...corr.absorbedInto.keys()]);
@@ -144,7 +144,7 @@ export async function mergeIncrementally(
     },
   );
 
-  const writes = await describeWrites(store, caseId, corr, held, limit, ctx.timestamp);
+  const writes = await describeWrites(store, caseId, corr, held, limit, ctx);
   if (typeof writes === "string") return fallback(writes);
   const applied = await applyOrExplain(store, caseId, {
     generation: snap.generation,
@@ -352,6 +352,7 @@ async function correlateHeld(
   held: ReadonlyMap<number, MergeStoredRow>,
   rows: readonly HeldRow[],
   limit: number,
+  distinctBareHosts?: ReadonlySet<string>,
 ): Promise<Correlated | string> {
   const seed = new Set<string>(snap.dirtyKeys);
   for (const h of rows) for (const k of correlationKeys(h.event)) seed.add(k);
@@ -369,7 +370,10 @@ async function correlateHeld(
   const counts = await store.mergeIdCounts(caseId, storedIds);
   if (storedIds.some((id) => counts[id] !== 1)) return "an event id is stored more than once";
 
-  const { events: folded, absorbedInto } = correlateEventsTracked(input.map((h) => h.event));
+  const { events: folded, absorbedInto } = correlateEventsTracked(
+    input.map((h) => h.event),
+    distinctBareHosts?.size ? { distinctBareHosts } : {},
+  );
   const preOf = new Map(input.map((h) => [h.event.id, h.pre]));
   const firstPre = new Map<string, number>();
   for (const [from, to] of absorbedInto) {
@@ -399,8 +403,9 @@ async function describeWrites(
   corr: Correlated,
   held: ReadonlyMap<number, MergeStoredRow>,
   limit: number,
-  at: string,
+  ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
 ): Promise<{ placed: MergePlacedRow[]; folds: boolean } | string> {
+  const at = ctx.timestamp;
   const stored = corr.outputs.map((o) => storedForm(o.event));
   // As the next merge will read each row back: its stored form, parsed and upgraded.
   const values = stored.map((s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent));
@@ -408,7 +413,15 @@ async function describeWrites(
   const oldKeys = new Set<string>(corr.seed);
   for (const r of corr.deletes) for (const k of r.index?.keys ?? correlationKeys(eventOf(r))) oldKeys.add(k);
   const inputRowIds = new Set(corr.input.filter((h) => h.stored).map((h) => h.stored!.rowId));
-  const folds = await foldsNextTime(store, caseId, values, oldKeys, inputRowIds, limit);
+  const folds = await foldsNextTime(
+    store,
+    caseId,
+    values,
+    oldKeys,
+    inputRowIds,
+    limit,
+    ctx.distinctBareHosts,
+  );
   if (folds === null) return "a correlation bucket spans most of the case, or a row changed";
   const placed = corr.outputs.map((o, i): MergePlacedRow => {
     const row = corr.storedOf.get(o.event.id);

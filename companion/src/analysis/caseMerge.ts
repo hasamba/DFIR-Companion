@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AnalysisDelta } from "./responseSchema.js";
 import type { InvestigationState } from "./stateTypes.js";
 import type { StateStore } from "./stateStore.js";
@@ -29,6 +30,21 @@ export function mergeIndexStamp(): string {
   return `${MERGE_INDEX_VERSION}:${getAppVersion()}`;
 }
 
+/**
+ * The stamp for this merge: the build's, plus a digest of the analyst's "different hosts" bare names
+ * when there are any (#3248). Undoing a dismissal lets stored rows that were kept apart correlate,
+ * so an index recorded under another set is stale: the stamp check sends the next merge down the
+ * full path, which re-indexes under the new stamp. No dismissals → the plain stamp, index kept.
+ */
+export function mergeStampFor(distinctBareHosts: ReadonlySet<string> | undefined): string {
+  const stamp = mergeIndexStamp();
+  if (!distinctBareHosts?.size) return stamp;
+  const digest = createHash("sha256")
+    .update([...distinctBareHosts].sort().join("\n"))
+    .digest("hex");
+  return `${stamp}|dh:${digest.slice(0, 16)}`;
+}
+
 function supportsIncremental(store: StateStore): boolean {
   return typeof (store as Partial<StateStore>).mergeSnapshot === "function";
 }
@@ -41,7 +57,7 @@ export async function mergeIntoCase(
   fullMerge: (state: InvestigationState) => InvestigationState | Promise<InvestigationState>,
 ): Promise<CaseMergeResult> {
   const log = getServerLogger();
-  const stamp = mergeIndexStamp();
+  const stamp = mergeStampFor(ctx.distinctBareHosts);
   const incremental = supportsIncremental(store);
   if (incremental) {
     try {
@@ -69,7 +85,7 @@ export async function mergeIntoCase(
   // is a full one too.
   const saved = await store.saveFull(merged, true);
   try {
-    await indexAfterFullSave(store, caseId, merged, saved, stamp, ctx.timestamp);
+    await indexAfterFullSave(store, caseId, merged, saved, stamp, ctx);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     log.warn(`[merge] could not index the case after a full merge (${reason})`, { caseId });
@@ -88,8 +104,9 @@ async function indexAfterFullSave(
   merged: InvestigationState,
   saved: number,
   stamp: string,
-  at: string,
+  ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
 ): Promise<void> {
+  const at = ctx.timestamp;
   const stale = await store.mergeStalePositions(caseId, stamp);
   const rows = merged.forensicTimeline;
   // The entries come from `merged`: only while nothing was written since the save do the stored rows
@@ -101,7 +118,8 @@ async function indexAfterFullSave(
   const staleValues = stale.positions.map((p) => values[p]);
   const clean = await fixedPointsYielding(staleValues, at);
   await yieldToEventLoop();
-  const stable = !correlationGroups(values).some((group) => group.length > 1);
+  const opts = { distinctBareHosts: ctx.distinctBareHosts }; // the same refusals as the merge (#3248)
+  const stable = !correlationGroups(values, opts).some((group) => group.length > 1);
   await yieldToEventLoop();
   const entries = await mapYielding(stale.positions, (position, i) => ({
     position,

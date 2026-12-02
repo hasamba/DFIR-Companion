@@ -57,7 +57,7 @@ export async function mergeDeltaYielding(
   upsertForensicEvents(forensicTimeline, delta, ctx);
   await yieldToEventLoop();
   const chained = await runTimelineChainYielding(forensicTimeline, iocs, ctx.timestamp);
-  const { events, absorbedInto } = correlateAndSort(chained);
+  const { events, absorbedInto } = correlateAndSort(chained, ctx);
   await yieldToEventLoop();
   return assembleMerge(state, delta, ctx, {
     iocs,

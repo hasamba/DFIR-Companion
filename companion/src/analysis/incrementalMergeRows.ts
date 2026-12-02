@@ -158,11 +158,12 @@ export async function foldsNextTime(
   extraKeys: Iterable<string>,
   heldRowIds: ReadonlySet<number>,
   limit: number,
+  distinctBareHosts?: ReadonlySet<string>,
 ): Promise<boolean | null> {
   const keys = new Set<string>(extraKeys);
   for (const e of outputs) for (const k of correlationKeys(e)) keys.add(k);
   const around = await correlationClosure(store, caseId, keys, heldRowIds, limit);
   if (!around) return null;
-  const groups = correlationGroups([...around.map(eventOf), ...outputs]);
+  const groups = correlationGroups([...around.map(eventOf), ...outputs], { distinctBareHosts }); // #3248
   return groups.some((g) => g.length > 1);
 }

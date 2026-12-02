@@ -21,7 +21,7 @@ import type { AnalysisRunStore } from "../analysisRunStore.js";
 import { toAnonPolicy, type AnonControlStore } from "../anonControl.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
 import type { CaseFleetInventory } from "../velociraptorClientStore.js";
-import type { HostDuplicateDismissalStore } from "../hostDuplicateDismissals.js";
+import { type HostDuplicateDismissalStore, loadDistinctBareHosts } from "../hostDuplicateDismissals.js";
 import type { EvidenceAttestationStore } from "../evidenceAttestationStore.js";
 import { alignedEpoch, detectClockSkew, detectHostTimeGaps, effectiveOffsets } from "../clockSkew.js";
 import type { ClockSkewStore } from "../clockSkewStore.js";
@@ -525,10 +525,13 @@ async function correlateForSynthesis(
   const skew = await detectSkew(ctx, caseId, loaded.forensicTimeline, { windowSeconds, sourceTrust });
   // The case's own window and clock-skew alignment can fold rows the import did not; every citation
   // of a folded-away id follows it to the survivor before grading reads it (#1714).
+  // The analyst's "different hosts" decisions refuse their joins here too (#3248) — not in detectSkew.
+  const distinctBareHosts = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
   const { events, absorbedInto } = correlateEventsTracked(loaded.forensicTimeline, {
     windowSeconds,
     sourceTrust,
     epochOf: skew,
+    ...(distinctBareHosts ? { distinctBareHosts } : {}),
   });
   const correlated = remapAbsorbedEventIds({ ...loaded, forensicTimeline: events }, absorbedInto);
   // Correlation merges rows, and this timeline is persisted (#1698). A repair, not the import-time cap:
