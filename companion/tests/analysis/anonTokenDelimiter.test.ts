@@ -166,7 +166,7 @@ describe("the internal marks never change what is masked (#2992)", () => {
     const a = make(true);
     const clear = `srv01${D}5 fd00::1fd00::2`;
     const masked = a.apply(clear);
-    const diff = previewDiff(clear, masked, a, { maskPublicIps: true });
+    const diff = previewDiff(clear, masked, a, policy(true));
     expect(diff.mode).toBe("text");
     expect(diff.marks).toHaveLength(2);
   });
@@ -182,7 +182,7 @@ describe("token readers consume the delimiter (#2992)", () => {
     const a = make(true);
     const clear = "a fd00::1fd00::2 b";
     const masked = a.apply(clear);
-    const diff = previewDiff(clear, masked, a, { maskPublicIps: true });
+    const diff = previewDiff(clear, masked, a, policy(true));
     expect(diff.mode).toBe("text");
     expect(diff.marks).toHaveLength(1);
     expect(clear.slice(...diff.marks[0].c)).toBe("fd00::1fd0");

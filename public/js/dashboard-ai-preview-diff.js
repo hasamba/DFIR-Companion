@@ -32,6 +32,19 @@
     email: "an email address",
     domain: "a domain",
     host: "a host name",
+    card: "a card number",
+    phone: "a phone number",
+    natid: "a national ID number",
+  };
+  // #3213: the masking category behind each mark — a mark appears only when that category is on.
+  const LOOKS_LIKE_CATEGORY = {
+    ip: "IP",
+    email: "EMAIL",
+    domain: "DOMAIN",
+    host: "HOST",
+    card: "CARD",
+    phone: "PHONE",
+    natid: "NATID",
   };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -81,7 +94,9 @@
   }
 
   function warnSpan(w) {
-    const tip = `looks like ${LOOKS_LIKE[w.looksLike] || "a value"} — not masked (a guess: check it)`;
+    const cat = LOOKS_LIKE_CATEGORY[w.looksLike];
+    const why = cat ? ` (${cat} masking is on)` : "";
+    const tip = `looks like ${LOOKS_LIKE[w.looksLike] || "a value"}${why} — not masked (a guess: check it)`;
     return { s: w.m[0], e: w.m[1], cls: "aip-warn", attrs: ` title="${escAttr(tip)}"` };
   }
 

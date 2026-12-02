@@ -1,6 +1,6 @@
-import type { AnonPair, AnonPolicy, Anonymizer } from "../anonymize.js";
+import type { AnonPair, Anonymizer } from "../anonymize.js";
 import { SECRET_PLACEHOLDER } from "../anonymize.js";
-import { possibleLeaks, type PreviewWarning } from "./previewLeaks.js";
+import { possibleLeaks, type LeakPolicy, type PreviewWarning } from "./previewLeaks.js";
 import { delimiterAt } from "../anonTokenLiterals.js";
 
 /**
@@ -53,7 +53,7 @@ export function previewDiff(
   clear: string,
   masked: string,
   anon: Pick<Anonymizer, "pairs">,
-  policy: Pick<AnonPolicy, "maskPublicIps">,
+  policy: LeakPolicy,
 ): PreviewDiff {
   const pairs = anon.pairs().filter((p) => masked.includes(p.token));
   const byToken = new Map(pairs.map((p, i) => [p.token, i]));
