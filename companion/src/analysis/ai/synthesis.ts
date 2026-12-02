@@ -273,6 +273,7 @@ async function prepareSynthesisRun(
       // The main source (#2559) changes the backstop's step text, so an override change re-runs too.
       inventory: `${renderCollectionInventory(inventory)}\n${inventorySignature(hunts)}\nmain-source:${mainSource.effective}`,
       trusted,
+      aliasIndex,
     }),
   };
 }

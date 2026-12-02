@@ -21,7 +21,8 @@ import { renderPlaybookProgressBlock, renderRefutedHypothesesBlock } from "../pr
 import type { ScopeWindow } from "../scope.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { loadHuntOutcomes, type HuntContext } from "./hunts.js";
-import { labIntelTag } from "../labIntel.js";
+import { renderStructuredTags } from "../synthEvidence.js";
+import type { HostAliasIndex } from "../hostAlias.js";
 import { capDisclosure, newestHypothesesFirst } from "../synthCaps.js";
 
 /**
@@ -196,6 +197,8 @@ export interface SynthHashInput {
   inventory?: string;
   /** Rows marked trusted (#2561, synthesisTrust.ts) — hashed as stable `id:label:value` strings. */
   trusted?: TrustedRows;
+  /** The run's host alias index: the structured tags resolve the host through it, as the prompt does. */
+  aliasIndex?: HostAliasIndex;
 }
 
 /**
@@ -210,15 +213,16 @@ export function computeSynthHash(i: SynthHashInput): string {
   return createHash("sha1")
     .update(
       JSON.stringify({
-        // The rendered lab tag is part of what the model reads, so a sandbox verdict landing on an
-        // otherwise-unchanged sighting must change the hash — or the run is skipped as identical
-        // and the verdict never reaches a finding (#932 item 5).
+        // The structured tags the prompt row shows (#3214) — host, process←parent, network tuple,
+        // source count, sandbox (#932 item 5), … — are part of what the model reads, so a field
+        // rewritten with the description unchanged must change the hash, or the run is skipped as
+        // identical and the model never sees it.
         ev: i.scopedEvents.map((e) => [
           e.id,
           e.severity,
           e.timestamp,
           e.description,
-          labIntelTag(e.labIntel),
+          renderStructuredTags(e, i.aliasIndex),
         ]),
         // Lineage rides in the prompt tag and the grounding gates (#933 item 18), so a forced re-check
         // that records a creator on an otherwise-unchanged verdict must change the hash too.
