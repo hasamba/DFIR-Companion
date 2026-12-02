@@ -44,9 +44,14 @@ describe("isTransientCasePath — SQLite worker temporaries", () => {
   // straight back to dying mid-write, which is how this reached an analyst the first time.
   it("knows every temp name the worker actually writes", async () => {
     const source = await workerSourceText();
-    // Every "<db>.<verb>-" + <suffix> temp in the worker's source, whatever builds the suffix, so a temp
-    // made with something other than randomUUID() is still listed (and must then be in the list).
-    const verbs = [...new Set([...source.matchAll(/(["'])\.(\w+)-\1\s*\+/g)].map((m) => m[2]))].sort();
+    // Every "<db>.<verb>-" + <suffix> temp in the worker's source, whatever builds the suffix. Each
+    // must use randomUUID(): isTransientCasePath only recognises "<verb>-<uuid>", so a temp made with
+    // anything else would not be skipped by the export even if its verb were listed.
+    const temps = [...source.matchAll(/(["'])\.(\w+)-\1\s*\+\s*([\w.]+\(?\)?)/g)];
+    for (const m of temps) {
+      expect(m[3], `the ".${m[2]}-" temp must end in randomUUID()`).toBe("randomUUID()");
+    }
+    const verbs = [...new Set(temps.map((m) => m[2]))].sort();
     // And no temp name may be glued to randomUUID() in any other shape: each such literal must be
     // exactly ".<verb>-" with matching quotes.
     const glued = [...source.matchAll(/((["'])[^"'\n]*\2)\s*\+\s*randomUUID\(\)/g)].map((m) => m[1]);
