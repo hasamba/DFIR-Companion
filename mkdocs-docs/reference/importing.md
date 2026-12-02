@@ -3680,8 +3680,9 @@ WinZip AES archives at all — so a 7-Zip archive fails there under any password
 
 SO-CRATES has no authentication of any kind and binds `127.0.0.1` by default. Pointing
 `DFIR_TOOL_SOCRATES_URL` at a non-local address means unauthenticated evidence reachable by anyone
-who can route to it. Every submission is written to the case custody log, since the uploaded file
-stays on the SO-CRATES host until deleted there.
+who can route to it. Every submission is written to the case custody log as a `transferred` entry
+for the file sent (one per archive entry), since the uploaded file stays on the SO-CRATES host until
+deleted there.
 
 ## Per-Format Import Buttons
 

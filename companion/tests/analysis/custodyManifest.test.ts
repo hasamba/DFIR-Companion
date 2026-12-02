@@ -176,6 +176,23 @@ describe("CustodyStore.chainHead", () => {
   });
 });
 
+describe("sent: artifacts in the manifest (#3242)", () => {
+  it("publishes a sent: marker verbatim, never as a case-relative path", async () => {
+    await collect(one, "first\n");
+    const sent = `sent:socrates/sample.exe@${sha("sample").slice(0, 12)}`;
+    await custody.recordTransfer("c1", {
+      artifactPaths: [sent],
+      knownSha256: { [sent]: sha("sample") },
+      transferredBy: "companion",
+      destination: "SO-CRATES",
+    });
+
+    const manifest = await build();
+
+    expect(manifest.artifacts.map((a) => a.path)).toContain(sent);
+  });
+});
+
 describe("one consistent snapshot of the log (#3181)", () => {
   const accessed = (path: string) => ({
     artifactPath: path,

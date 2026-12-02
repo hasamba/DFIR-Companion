@@ -38,8 +38,12 @@
       // A receipt-only artifact (every event `received`) arrived and was hashed but never stored, so
       // there is no file to re-hash: say that instead of implying it can be verified (#2111).
       const receiptOnly = chain.every(r => r.event === "received");
+      // Bytes sent out (a SO-CRATES upload) that the case never stored: nothing to re-hash (#3242).
+      const sentOnly = path.startsWith("sent:");
       const state = receiptOnly
         ? "<span data-safe-style='color:var(--text-muted)' title='The file was hashed on arrival but its bytes were not stored'>received — not stored</span>"
+        : sentOnly
+        ? "<span data-safe-style='color:var(--text-muted)' title='These bytes were hashed when they were sent out but were never stored in the case'>sent — not stored</span>"
         : failed
         ? "<span data-safe-style='color:#e5484d;font-weight:600' title='This artifact no longer matches its recorded hash, is missing, or could not be read'>&#9888; FAILED</span>"
         : (custodyVerifiedAt ? "<span data-safe-style='color:#46a758' title='Re-hashed and matching'>&#10003; verified</span>" : "<span data-safe-style='color:var(--text-muted)'>&mdash;</span>");

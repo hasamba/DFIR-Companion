@@ -366,8 +366,18 @@ export const RECEIVED_PATH_PREFIX = "received:";
 export const CREDENTIAL_PATH_PREFIX = "cloud-credential:";
 /** Prefix of the virtual path a `trusted-source-marked` entry carries (#2561). */
 export const TRUSTED_SOURCE_PATH_PREFIX = "trusted-source:";
+/**
+ * Prefix of the virtual path a `transferred` entry carries for bytes SENT out that the case never
+ * stored — a SO-CRATES upload (#3242). Re-hashing skips it: there is no file to read.
+ */
+export const SENT_PATH_PREFIX = "sent:";
+/**
+ * A virtual marker rather than a file. POST /cases/:id/custody requires an absolute path, so a client
+ * cannot use one of these prefixes to hide a real artifact from verification.
+ */
 export const isReceivedPath = (artifactPath: string): boolean =>
   artifactPath.startsWith(RECEIVED_PATH_PREFIX) ||
+  artifactPath.startsWith(SENT_PATH_PREFIX) ||
   artifactPath.startsWith(CREDENTIAL_PATH_PREFIX) ||
   artifactPath.startsWith(TRUSTED_SOURCE_PATH_PREFIX);
 
@@ -590,7 +600,11 @@ export class CustodyStore {
     const existing = await this.load(caseId);
     // A receipt names bytes that were never stored; there is nothing to re-hash or to have left.
     const artifactPaths = [
-      ...new Set(existing.filter((r) => !isVirtualCustodyEvent(r.event)).map((r) => r.artifactPath)),
+      ...new Set(
+        existing
+          .filter((r) => !isVirtualCustodyEvent(r.event) && !isReceivedPath(r.artifactPath)) // nor bytes sent out (#3242)
+          .map((r) => r.artifactPath),
+      ),
     ];
     const exportedAt = new Date().toISOString();
     const inputs: CustodyRecordInput[] = [];
@@ -752,7 +766,8 @@ export class CustodyStore {
     const mismatches: CustodyMismatch[] = [];
     for (const record of records) {
       // A receipt has no file to re-hash; reading it as "missing" would turn every case red (#2111).
-      if (isVirtualCustodyEvent(record.event)) continue; // nor has a deleted or detached credential (#2347)
+      // Nor has a deleted or detached credential (#2347), nor bytes sent out unstored (#3242).
+      if (isVirtualCustodyEvent(record.event) || isReceivedPath(record.artifactPath)) continue;
       const found = await rehash(record.artifactPath);
       const base = { artifactPath: record.artifactPath, recordedSha256: record.sha256 };
       if ("missing" in found) mismatches.push({ ...base, actualSha256: null, reason: "missing" });

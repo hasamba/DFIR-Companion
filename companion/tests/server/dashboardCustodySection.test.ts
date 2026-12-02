@@ -49,4 +49,10 @@ describe("Chain of Custody dashboard section (#231)", () => {
     expect(panel).toContain("esc(r.source)");
     expect(panel).toContain("escAttr(path)");
   });
+
+  it("shows bytes sent to SO-CRATES as sent — not stored, never as verified (#3242)", () => {
+    const panel = html.slice(html.indexOf("function renderCustody()"), html.indexOf("function loadCustody("));
+    expect(panel).toContain('path.startsWith("sent:")');
+    expect(panel).toContain("sent — not stored");
+  });
 });

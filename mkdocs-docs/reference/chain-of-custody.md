@@ -32,6 +32,8 @@ Recording is hooked onto the case store's evidence-writing functions, not onto t
 
 An artifact that is **missing**, **refused** by the path guard, or **unreadable** (a permission or disk error) when the export runs gets no `exported` entry, because nothing about it can be attested. The export itself still completes, and the server log names each such artifact and the reason: a warning for refused or unreadable files, an info line for missing ones.
 
+**Uploading a file to SO-CRATES** adds one `transferred` entry for that file (one per entry of an uploaded archive): its name, the SHA-256 of the bytes sent and the SO-CRATES address. The uploaded bytes are not stored in the case, so the entry carries a `sent:` marker instead of a path, verification does not re-hash it, and the panel shows it as **sent — not stored**. Cases that used SO-CRATES before this change keep the `exported` entries those uploads wrote for every artifact; the log is append-only and they are not rewritten.
+
 Report, STIX, IRIS and ClickUp exports carry conclusions rather than evidence, so they are left to the Activity Log.
 
 ### Recording something by hand
@@ -60,7 +62,7 @@ Records live in `custody.jsonl` inside the case's `metadata/` folder, one JSON o
 | `sha256` | The artifact's hash at the moment of this event |
 | `sha1` | The same bytes under SHA-1, taken in the same read pass, for lookup in tools that still key on it (VirusTotal, older tooling). It is a lookup aid, not tamper protection — verification relies on SHA-256. Absent on records written before it existed; those still verify |
 | `bytes` | Size in bytes, on `received` entries |
-| `event` | `collected` / `accessed` / `transferred` / `exported` / `received` (arrived, before parsing; the path is a `received:` marker, not a file) |
+| `event` | `collected` / `accessed` / `transferred` / `exported` / `received` (arrived, before parsing; the path is a `received:` marker, not a file). A `transferred` entry for bytes sent out but never stored (a SO-CRATES upload) carries a `sent:` marker the same way |
 | `collectedBy`, `collectedAt`, `source`, `trigger` | Who, when, from where, and what caused it |
 | `seq` | Position in this case's chain |
 | `prevHash` | SHA-256 of the **previous line in the file** |
