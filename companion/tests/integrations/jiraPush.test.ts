@@ -25,7 +25,7 @@ function makeFinding(partial: Partial<Finding> = {}): Finding {
 
 function inMemoryStore(
   initial: {
-    issueRefs: Record<string, { id: string; key: string; url?: string }>;
+    issueRefs: Record<string, { id: string; key: string; url?: string; projectKey?: string }>;
     lastExportedAt: string;
   } = { issueRefs: {}, lastExportedAt: "" },
 ): JiraExportStoreLike {
@@ -107,7 +107,12 @@ describe("pushFindingToJira", () => {
     expect(mock.created).toBe(0); // no duplicate issue
     expect(mock.updated).toEqual(["IR-1"]); // edited the one we already opened
     // The 204 edit response must not blank out the id/url the create response gave us.
-    expect(result.issue).toEqual({ id: "x", key: "IR-1", url: "https://jira.example.com/browse/IR-1" });
+    expect(result.issue).toEqual({
+      id: "x",
+      key: "IR-1",
+      url: "https://jira.example.com/browse/IR-1",
+      projectKey: "IR",
+    });
   });
 
   it("pushing the same finding twice creates once, then updates", async () => {
@@ -134,6 +139,7 @@ describe("pushFindingToJira", () => {
       id: "issue-100",
       key: "IR-42",
       url: "https://jira.example.com/browse/IR-42",
+      projectKey: "IR",
     });
   });
 });
@@ -278,5 +284,88 @@ describe("#3199 -- Jira push files a dismissed finding at its effective severity
       finding: makeFinding({ severity: "Info", status: "open" }),
     });
     expect((b.calls[1] as { priority?: string }).priority).toBe("Lowest");
+  });
+});
+
+describe("#3196 -- Jira re-push to a different project files a new issue there", () => {
+  // Records `create:<PROJECT>` / `update:<KEY>` and numbers keys per project, like Jira does.
+  function projectClient(siteUrl?: string): { client: JiraClientLike; log: string[] } {
+    const log: string[] = [];
+    const seq: Record<string, number> = {};
+    const site = siteUrl ?? "https://jira.example.test";
+    const client: JiraClientLike = {
+      siteUrl,
+      me: async () => ({ id: "user-1" }),
+      createIssue: async (body) => {
+        log.push(`create:${body.projectKey}`);
+        seq[body.projectKey] = (seq[body.projectKey] ?? 0) + 1;
+        const key = `${body.projectKey}-${seq[body.projectKey]}`;
+        return { id: `id-${key}`, key, url: `${site}/browse/${key}` };
+      },
+      updateIssue: async (idOrKey) => {
+        log.push(`update:${idOrKey}`);
+        return { id: "", key: idOrKey, url: undefined };
+      },
+    };
+    return { client, log };
+  }
+
+  const push = (client: JiraClientLike, store: JiraExportStoreLike, projectKey: string) =>
+    pushFindingToJira(client, store, { caseId: "case-a", projectKey, finding: makeFinding() });
+
+  it("files a new issue in the chosen project and warns that the old one was not changed", async () => {
+    const { client, log } = projectClient();
+    const store = inMemoryStore();
+    await push(client, store, "FIRST");
+    const result = await push(client, store, "SECOND");
+    expect(log).toEqual(["create:FIRST", "create:SECOND"]);
+    expect(result).toMatchObject({ created: true, updated: false });
+    expect(result.issue.key).toBe("SECOND-1");
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("FIRST-1");
+    expect(result.warnings[0]).toContain("SECOND-1");
+    expect((await store.load("case-a")).issueRefs["finding-1"]).toMatchObject({
+      key: "SECOND-1",
+      projectKey: "SECOND",
+    });
+  });
+
+  it("still updates the same issue when the project is unchanged", async () => {
+    const { client, log } = projectClient();
+    const store = inMemoryStore();
+    await push(client, store, "FIRST");
+    const result = await push(client, store, "first");
+    expect(log).toEqual(["create:FIRST", "update:FIRST-1"]);
+    expect(result).toMatchObject({ created: false, updated: true, warnings: [] });
+    expect(result.issue.projectKey).toBe("FIRST");
+  });
+
+  it("reads the project of a legacy ref (no projectKey) from its issue key", async () => {
+    const legacy = { issueRefs: { "finding-1": { id: "1", key: "FIRST-1" } }, lastExportedAt: "" };
+    const same = projectClient();
+    await push(same.client, inMemoryStore(legacy), "FIRST");
+    expect(same.log).toEqual(["update:FIRST-1"]);
+
+    const other = projectClient();
+    await push(other.client, inMemoryStore(legacy), "SECOND");
+    expect(other.log).toEqual(["create:SECOND"]);
+  });
+
+  it("files a new issue when the Jira site changed since the first push", async () => {
+    const { client, log } = projectClient("https://new.example.test");
+    const store = inMemoryStore({
+      issueRefs: {
+        "finding-1": {
+          id: "1",
+          key: "FIRST-1",
+          url: "https://old.example.test/browse/FIRST-1",
+          projectKey: "FIRST",
+        },
+      },
+      lastExportedAt: "",
+    });
+    const result = await push(client, store, "FIRST");
+    expect(log).toEqual(["create:FIRST"]);
+    expect(result.warnings[0]).toContain("FIRST-1");
   });
 });

@@ -65,6 +65,7 @@ describe("JiraExportStore round-trip", () => {
       id: "issue-100",
       key: "IR-42",
       url: "https://jira.example.com/browse/IR-42",
+      projectKey: "IR", // #3196: the project survives the on-disk schema
     });
 
     // The remembered ref must survive the reload well enough to route the re-push to an update.

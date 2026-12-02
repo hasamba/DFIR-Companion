@@ -11,7 +11,15 @@ import type { JiraIssueRef } from "./jiraClient.js";
 
 const jiraExportSchema = z.object({
   issueRefs: z
-    .record(z.string(), z.object({ id: z.string(), key: z.string(), url: z.string().optional() }))
+    .record(
+      z.string(),
+      z.object({
+        id: z.string(),
+        key: z.string(),
+        url: z.string().optional(),
+        projectKey: z.string().optional(),
+      }),
+    )
     .catch({}),
   lastExportedAt: z.string().catch(""),
 });

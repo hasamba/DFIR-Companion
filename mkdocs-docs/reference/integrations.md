@@ -168,7 +168,7 @@ File a **finding** as a Jira issue. Works with Jira Cloud (email + API token) an
 
 - Severity maps to the issue priority (critical → Highest, high → High, medium → Medium, low → Low, info → Lowest). A dismissed finding counts as info, and its issue says it was dismissed and what it was first graded. Push it again to lower an issue that is already open
 - Every issue is labelled `dfir-companion` and the case ID, and links to the **browse page**, not the REST API
-- **Re-push:** updates the issue it created (by saved issue key) instead of filing a duplicate
+- **Re-push:** updates the issue it created (by saved issue key) instead of filing a duplicate, when you push to the same project on the same Jira site. Pushing to a different project (or after the Jira address changed) files a new issue there, leaves the old one as it was, and tells you so
 
 Findings panel → the **Jira** chip on a finding row. Select several findings and use **🎫 Push to Jira** in the bulk bar to file them in one call; a finding Jira refuses is reported and the rest still go.
 
