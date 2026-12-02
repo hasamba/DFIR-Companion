@@ -60,6 +60,13 @@ export const velociraptorAdapter: Adapter = {
     return !isInternalKeys(columns.map(String));
   },
 
+  // The GUI uses hash routes (#/collected/C.x/F.y/results, #/host/C.x, #/notebooks/N.x). A new route
+  // is a new view, so the rows of the one left behind are cleared (#3249). The hash query (after ?)
+  // is dropped: a paging or filter tweak inside one view is not a new view.
+  routeKey(pageUrl: string): string {
+    try { return new URL(pageUrl).hash.split("?")[0]; } catch { return ""; }
+  },
+
   tableSelector: "table",
 
   sourceLabel: velociraptorSourceLabel,

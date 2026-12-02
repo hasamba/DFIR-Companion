@@ -56,3 +56,32 @@ describe("pageHook", () => {
     expect(addEventListener).toHaveBeenCalledTimes(1);
   });
 });
+
+// #3249: the forwarded body carries when its request STARTED, so the content script can drop a slow
+// response to an older query that completes after a newer one.
+describe("pageHook request order", () => {
+  it("stamps a fetch capture with the time the request started, not when it completed", async () => {
+    let clock = 1000;
+    let resolveFetch: (r: unknown) => void = () => {};
+    const listeners: ((ev: unknown) => void)[] = [];
+    const pageWindow: Record<string, unknown> = {
+      addEventListener: (_t: string, fn: (ev: unknown) => void) => listeners.push(fn),
+      postMessage: vi.fn(),
+      fetch: () => new Promise((r) => { resolveFetch = r; }),
+      XMLHttpRequest: undefined,
+    };
+    const context = createContext({ window: pageWindow, Date: { now: () => clock }, URL });
+    runInContext(compiledPageHook(), context);
+    for (const fn of listeners)
+      fn({ source: pageWindow, data: { source: "dfir-companion-hook-config", patterns: ["/api/v1/GetTable"] } });
+
+    void (pageWindow.fetch as (u: string) => Promise<unknown>)("https://velo.example.test/api/v1/GetTable");
+    clock = 5000; // the response arrives later
+    resolveFetch({ url: "https://velo.example.test/api/v1/GetTable", clone: () => ({ text: async () => "{}" }) });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const post = pageWindow.postMessage as ReturnType<typeof vi.fn>;
+    const capture = post.mock.calls.map((c) => c[0]).find((m) => m.source === "dfir-companion-hook-capture");
+    expect(capture).toMatchObject({ url: "https://velo.example.test/api/v1/GetTable", body: "{}", startedAt: 1000 });
+  });
+});

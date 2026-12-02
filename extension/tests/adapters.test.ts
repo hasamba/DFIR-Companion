@@ -726,3 +726,19 @@ describe("volwebSourceLabel", () => {
     expect(typeof volwebAdapter.sourceLabel).toBe("function");
   });
 });
+
+// #3249: the view part of a Velociraptor page address; a change clears the captured rows.
+describe("velociraptorAdapter.routeKey", () => {
+  const base = "https://velociraptor.lab.test/app/index.html";
+  it("returns the hash route without its query", () => {
+    expect(velociraptorAdapter.routeKey?.(`${base}#/collected/C.1/F.1/results`)).toBe("#/collected/C.1/F.1/results");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/notebooks/N.ABC`)).toBe("#/notebooks/N.ABC");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/host`)).toBe("#/host");
+    expect(velociraptorAdapter.routeKey?.(`${base}#/collected/C.1/F.1/results?page=2`)).toBe(
+      "#/collected/C.1/F.1/results",
+    );
+  });
+  it("returns an empty key for an address it cannot read", () => {
+    expect(velociraptorAdapter.routeKey?.("not a url")).toBe("");
+  });
+});

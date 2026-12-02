@@ -32,6 +32,8 @@ const GET_TABLE_BODY = JSON.stringify({
 });
 
 let pageListener: ((ev: { source: unknown; data: unknown }) => void) | undefined;
+let hashListener: (() => void) | undefined;
+let fakeLocation: { href: string };
 let extensionListener: Listener | undefined;
 let postMessage: ReturnType<typeof vi.fn>;
 let sendMessage: ReturnType<typeof vi.fn>;
@@ -52,6 +54,7 @@ function fakeElement(): FakeElement {
 function installGlobals(href: string, caseId = "c1"): void {
   elements = new Map();
   pageListener = undefined;
+  hashListener = undefined;
   extensionListener = undefined;
   postMessage = vi.fn();
   sendMessage = vi.fn(() => Promise.resolve(undefined));
@@ -59,6 +62,7 @@ function installGlobals(href: string, caseId = "c1"): void {
   const fakeWindow = {
     addEventListener: vi.fn((type: string, handler: (ev: { source: unknown; data: unknown }) => void) => {
       if (type === "message") pageListener = handler;
+      if (type === "hashchange") hashListener = handler as unknown as () => void;
     }),
     postMessage,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -76,7 +80,8 @@ function installGlobals(href: string, caseId = "c1"): void {
   };
   vi.stubGlobal("window", fakeWindow);
   vi.stubGlobal("document", fakeDocument);
-  vi.stubGlobal("location", { href });
+  fakeLocation = { href };
+  vi.stubGlobal("location", fakeLocation);
   vi.stubGlobal("MutationObserver", class { observe(): void { /* no-op */ } });
 
   const browserApi = {
@@ -313,5 +318,89 @@ describe("an empty Velociraptor result (#3218)", () => {
     await capture(GET_TABLE_BODY);
     expect(status().rowCount).toBe(2);
     expect(button().textContent).toContain("Push 2");
+  });
+});
+
+// #3249: a slow response to an older query never replaces a newer one, and moving to another
+// Velociraptor page clears the rows of the page left behind.
+describe("request order and Velociraptor route changes (#3249)", () => {
+  const RESULTS_URL = `${VELOCIRAPTOR_URL}#/collected/C.1/F.1/results`;
+  const THREE_ROWS = JSON.stringify({
+    columns: ["Name", "Pid"],
+    rows: [{ cell: ["a.exe", "1"] }, { cell: ["b.exe", "2"] }, { cell: ["c.exe", "3"] }],
+  });
+  const EMPTY = JSON.stringify({ columns: ["Name", "Pid"], rows: [] });
+  const FLOW_LIST = JSON.stringify({
+    columns: ["State", "FlowId", "Artifacts"],
+    rows: [{ cell: ["FINISHED", "F.1", "Windows.System.Pslist"] }],
+  });
+
+  async function stamped(body: string, startedAt?: number, url = "/api/v1/GetTable"): Promise<void> {
+    dispatchPage(window, { source: DFIR_CAPTURE_MSG, url, body, ...(startedAt === undefined ? {} : { startedAt }) });
+    await flush();
+  }
+
+  function navigate(hash: string): void {
+    fakeLocation.href = `${fakeLocation.href.split("#")[0]}${hash}`;
+    if (!hashListener) throw new Error("no hashchange listener registered");
+    hashListener();
+  }
+
+  it("keeps the newer rows when an older request's response arrives last", async () => {
+    await loadModule();
+    await stamped(GET_TABLE_BODY, 200);
+    await stamped(THREE_ROWS, 100);
+    expect(status().rowCount).toBe(2);
+  });
+
+  it("keeps a newer empty result over a late older response", async () => {
+    await loadModule();
+    await stamped(GET_TABLE_BODY, 100);
+    await stamped(EMPTY, 200);
+    expect(status().rowCount).toBe(0);
+    await stamped(THREE_ROWS, 150);
+    expect(status().rowCount).toBe(0);
+  });
+
+  it("lets the last unstamped message win, as before", async () => {
+    await loadModule();
+    await stamped(THREE_ROWS);
+    await stamped(GET_TABLE_BODY);
+    expect(status().rowCount).toBe(2);
+  });
+
+  it("does not let an ignored internal table move the order", async () => {
+    await loadModule();
+    await stamped(FLOW_LIST, 300);
+    await stamped(GET_TABLE_BODY, 200);
+    expect(status().rowCount).toBe(2);
+  });
+
+  it("clears the rows when the analyst moves to another Velociraptor page", async () => {
+    await loadModule(RESULTS_URL);
+    await stamped(GET_TABLE_BODY, 100);
+    navigate("#/host/C.1");
+    expect(status().rowCount).toBe(0);
+    expect(elements.get("dfir-companion-push-btn")?.textContent).not.toContain("Push 2");
+    await stamped(THREE_ROWS, 150); // started before the navigation
+    expect(status().rowCount).toBe(0);
+  });
+
+  it("does not clear when only the part after ? changes", async () => {
+    await loadModule(`${RESULTS_URL}?page=1`);
+    await stamped(GET_TABLE_BODY, 100);
+    navigate("#/collected/C.1/F.1/results?page=2");
+    expect(status().rowCount).toBe(2);
+  });
+
+  it("does not clear on a hash change for a console with no route key", async () => {
+    await loadModule("https://so.example.test/#/hunt?q=*");
+    const so = JSON.stringify({
+      events: [{ id: "1", timestamp: "2026-01-01T00:00:00Z", payload: { "process.name": "a" } }],
+    });
+    await stamped(so, 100, "https://so.example.test/api/events/");
+    expect(status().rowCount).toBe(1);
+    navigate("#/alerts");
+    expect(status().rowCount).toBe(1);
   });
 });

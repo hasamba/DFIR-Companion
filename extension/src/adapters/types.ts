@@ -43,6 +43,11 @@ export interface Adapter {
    */
   isEmptyResult?(url: string, body: unknown): boolean;
   /**
+   * Optional: the part of the page address that names the view. A change means the rows on screen
+   * belong to another view, so the capture is cleared (#3249). Return "" to opt out.
+   */
+  routeKey?(pageUrl: string): string;
+  /**
    * Optional CSS selector narrowing the DOM-scrape fallback to the results table. When absent the
    * scraper picks the largest visible <table> on the page.
    */

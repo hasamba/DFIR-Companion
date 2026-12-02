@@ -37,6 +37,11 @@ let activeAdapter: Adapter | null = null;
 let detectedAdapterId: string | null = null;
 let overrideAdapterId = ""; // "" | OVERRIDE_NONE | an adapter id — see adapters/override.ts
 let latest: CapturedArtifact | null = null;
+// When the request behind `latest` STARTED (#3249), from the page hook's stamp; undefined = unknown.
+// A response to a request that started earlier is older than the rows on screen and is dropped.
+let latestStartedAt: number | undefined;
+// The adapter's route key when `latest` was set (#3249): a route change clears the capture.
+let routeKeyAt = "";
 let busy = false;
 // Cached case id — kept in sync so the MutationObserver below can re-inject the button
 // synchronously without an async storage read.
@@ -53,6 +58,7 @@ export async function initArtifactCapture(): Promise<void> {
   // Attach listeners BEFORE activating so we never miss the hook's "ready" handshake or a popup
   // override sent immediately after injection.
   window.addEventListener("message", onPageMessage);
+  window.addEventListener("hashchange", onRouteChange);
   browserApi.runtime.onMessage.addListener(onExtensionMessage);
   applyAdapter();
 
@@ -92,7 +98,7 @@ export async function initArtifactCapture(): Promise<void> {
 
 export function setArtifactCaptureEnabled(enabled: boolean): void {
   disabled = !enabled;
-  latest = null;
+  clearCapture();
   if (!enabled) {
     activeAdapter = null;
     document.getElementById(BTN_ID)?.remove();
@@ -118,7 +124,7 @@ function applyAdapter(): void {
   const id = resolveActiveAdapter(detectedAdapterId, overrideAdapterId);
   if (id !== (activeAdapter?.id ?? null)) {
     activeAdapter = id ? adapterById(id) : null;
-    latest = null;
+    clearCapture();
   }
   if (activeAdapter) {
     requestHookInjection();
@@ -193,7 +199,7 @@ function sendConfig(): void {
 
 function onPageMessage(ev: MessageEvent): void {
   if (ev.source !== window || !activeAdapter) return;
-  const d = ev.data as { source?: string; url?: string; body?: string } | null;
+  const d = ev.data as { source?: string; url?: string; body?: string; startedAt?: unknown } | null;
   if (!d || typeof d.source !== "string") return;
 
   if (d.source === DFIR_READY_MSG) { sendConfig(); return; }
@@ -203,18 +209,50 @@ function onPageMessage(ev: MessageEvent): void {
   // the bound rather than assuming the sender did (#430).
   if (d.source === DFIR_CAPTURE_MSG && isAcceptableCaptureBody(d.body)) {
     // Decoding may be async (compressed bfetch) — kick it off and don't block the message handler.
-    void ingestCapturedBody(String(d.url ?? ""), d.body);
+    // An unstamped message (an older hook, or a forged one) is accepted as before: forging could
+    // already set the rows, so the stamp adds no new trust (#3249).
+    const startedAt = typeof d.startedAt === "number" && Number.isFinite(d.startedAt) ? d.startedAt : undefined;
+    void ingestCapturedBody(String(d.url ?? ""), d.body, startedAt);
   }
+}
+
+function clearCapture(startedAt?: number): void {
+  latest = null;
+  latestStartedAt = startedAt;
+  routeKeyAt = "";
+}
+
+function currentRouteKey(): string {
+  try { return activeAdapter?.routeKey?.(location.href) ?? ""; } catch { return ""; }
+}
+
+// The analyst moved to another view (#3249): the captured rows belong to the page left behind. The
+// navigation time becomes the order floor, so a late response from the old page is dropped too.
+function onRouteChange(): void {
+  if (!activeAdapter?.routeKey) return;
+  if (latest && currentRouteKey() === routeKeyAt) return;
+  clearCapture(Date.now());
+  renderButton();
+}
+
+// Remember `artifact` as the capture, unless a newer request already filled it (#3249).
+function remember(artifact: CapturedArtifact, startedAt: number | undefined): void {
+  latest = artifact;
+  if (startedAt !== undefined) latestStartedAt = startedAt;
+  routeKeyAt = currentRouteKey();
+  renderButton();
 }
 
 // Decode a captured API body (single JSON, streamed NDJSON, or compressed bfetch — see
 // decodeCapturedBodies) and accumulate the clean rows across every object the stream carried. On a
 // non-empty result we remember it as `latest` and turn the push button green.
-async function ingestCapturedBody(url: string, body: string): Promise<void> {
+async function ingestCapturedBody(url: string, body: string, startedAt?: number): Promise<void> {
   if (!activeAdapter) return;
   let bodies: unknown[];
   try { bodies = await decodeCapturedBodies(body); } catch { return; }
-  if (!bodies.length) return;
+  if (!bodies.length || !activeAdapter) return;
+  // Equal stamps pass, so two requests in the same millisecond behave as before.
+  if (startedAt !== undefined && latestStartedAt !== undefined && startedAt < latestStartedAt) return;
   const rows: unknown[] = [];
   for (const parsed of bodies) {
     let part: unknown[] | null = null;
@@ -223,14 +261,12 @@ async function ingestCapturedBody(url: string, body: string): Promise<void> {
   }
   if (rows.length) {
     const label = labelRows(rows, url);
-    latest = { adapterId: activeAdapter.id, rows, sourceUrl: location.href, via: "intercept", label };
-    renderButton();
+    remember({ adapterId: activeAdapter.id, rows, sourceUrl: location.href, via: "intercept", label }, startedAt);
   } else if (bodies.some((b) => isEmptyResultBody(url, b))) {
     // The query on screen came back empty (#3218). Remember a recognised-empty result rather than
     // `null`, so Push reports "no results" instead of re-sending the previous query's rows or
     // scraping the page (which would pick the largest table, often the flow list).
-    latest = { adapterId: activeAdapter.id, rows: [], sourceUrl: location.href, via: "intercept", label: "" };
-    renderButton();
+    remember({ adapterId: activeAdapter.id, rows: [], sourceUrl: location.href, via: "intercept", label: "" }, startedAt);
   }
 }
 
