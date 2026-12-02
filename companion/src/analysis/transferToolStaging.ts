@@ -27,6 +27,7 @@ import { worstSeverity, type ForensicEvent, type Severity } from "./stateTypes.j
 import { appendDerivedNote } from "./derivedNote.js";
 import { filePath, hashVeto, sameLocation, type FilePath } from "./downloadExecution.js";
 import { excerpt, hostOf, ms, neutral, veloAction } from "./downloadCorroborationShared.js";
+import { machineKeyer } from "./correlateHost.js";
 
 export const TRANSFER_TOOL_STAGED_MARKER = "[transfer tool staged:";
 
@@ -99,9 +100,9 @@ interface Row {
   time: number | null;
 }
 
-function rowOf(e: ForensicEvent): Row | null {
+function rowOf(e: ForensicEvent, keyOf: (asset: string | undefined) => string): Row | null {
   if (!e.path || !isTransferToolRow(e)) return null;
-  const host = hostOf(e);
+  const host = hostOf(e) && keyOf(e.asset);
   const file = filePath(e.path);
   if (!host || !file) return null;
   const parent = file.relative.slice(0, Math.max(0, file.relative.lastIndexOf("\\")));
@@ -203,8 +204,17 @@ function findStaging(rows: Row[]): Map<ForensicEvent, { words: string[]; raiseTo
  * Raise a transfer tool and its config staged in one folder on one host to Medium, and the record
  * that the tool ran to High. Only ever raises; recomputes its own notes on every merge.
  */
-export function linkTransferToolStaging(events: ForensicEvent[]): ForensicEvent[] {
-  const rows = events.map(rowOf).filter((r): r is Row => r !== null);
+export function linkTransferToolStaging(
+  events: ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed in Duplicate Hosts (#3250)
+): ForensicEvent[] {
+  // One machine per FQDN (#3272, as #3245), keyed from this pass's own rows: all LOAD rows, so the
+  // incremental merge keys exactly as the full merge does.
+  const keyOf = machineKeyer(
+    events.filter((e) => e.path && isTransferToolRow(e)).map((e) => e.asset),
+    distinctBareHosts,
+  );
+  const rows = events.map((e) => rowOf(e, keyOf)).filter((r): r is Row => r !== null);
   if (!rows.length) return events;
   const found = findStaging(rows);
   return events.map((e): ForensicEvent => {

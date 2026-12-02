@@ -87,8 +87,8 @@ export function timelinePasses(
     // upload is raised to High and tagged — a deterministic, destination-agnostic "Data Exfiltration"
     // signal instead of relying on the synthesis model to notice the pairing. Conservative + idempotent.
     linkArchiveToExfil,
-    linkTransferToolStaging, // + staged kits (#1955, #1970)
-    linkToolStoreFolders,
+    (events) => linkTransferToolStaging(events, distinct), // + staged kits (#1955, #1970)
+    (events) => linkToolStoreFolders(events, distinct), // one machine per FQDN (#3272)
     // Raise a process whose parent is not the one that ordinarily starts it, and an argument-free
     // host that something else already makes odd (#909 item 6). Runs here,
     // beside the other deterministic correlations, because parentage is only judgeable once the
@@ -115,8 +115,8 @@ export function timelinePasses(
     // The same record against the browser visits that precede its origin page / download URL, and
     // the marked file against the rows that say it ran or was used (#1037 links 3 and 2). Here for
     // the same reason; only ever raise; notes recomputed on every merge.
-    linkQuarantineVisitOrigin,
-    linkQuarantineExecution,
+    (events) => linkQuarantineVisitOrigin(events, distinct), // one machine per FQDN (#3272)
+    (events) => linkQuarantineExecution(events, distinct),
     // A share write of an executable-shaped file, then the evidence it ran; a service-control or
     // task-scheduling pipe call, then the service/task it may have created — host+time joins across
     // separate imports (#933 item 4, correlation half — #1092). Only ever raises.
