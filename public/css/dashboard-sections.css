@@ -410,6 +410,7 @@
   #sec-velohunts #mainSourceSelect{max-width:100%}
   #sec-velohunts .vhs-empty{color:var(--text-muted);font-size:12px}
   #sec-velohunts .vhs-caveat,#sec-playbook .vhs-caveat{color:var(--badge-warning-text);font-size:12px;margin-bottom:8px}
+  .vhs-artifact-flag{color:var(--badge-warning-text);font-size:12px;margin:4px 0}
   #sec-velohunts .vhs-list,#sec-playbook .vhs-list{display:flex;flex-direction:column;gap:10px}
   #sec-velohunts .vhs-card,#sec-playbook .vhs-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--success);border-radius:6px;padding:8px 10px}
   #sec-velohunts .vhs-head,#sec-playbook .vhs-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
