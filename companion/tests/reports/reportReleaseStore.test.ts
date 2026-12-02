@@ -206,6 +206,25 @@ describe("ReportReleaseStore", () => {
         },
       }),
     ).rejects.toThrow("could not be verified");
+    // #3241: an artifact the companion could not read (EACCES, EIO) was not verified either.
+    await expect(
+      releases.create("c1", {
+        ...base,
+        custody: {
+          ...base.custody,
+          chainBreaks: [],
+          mismatches: [
+            {
+              artifactPath: "/evidence/image.E01",
+              recordedSha256: HASH,
+              actualSha256: null,
+              reason: "unreadable" as const,
+              detail: "EACCES",
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow("artifact recorded in custody could not be read");
     await expect(
       releases.create("c1", {
         ...base,

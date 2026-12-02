@@ -76,7 +76,7 @@ That last field is what makes the log a chain rather than a list. Editing or rem
 
 Two questions get asked, and both matter:
 
-- **Did the evidence change?** Every stored artifact is re-hashed and compared (SHA-256, and SHA-1 when the record has one). `received` entries have no stored file and are skipped, so a rejected import never shows as missing.
+- **Did the evidence change?** Every stored artifact is re-hashed and compared (SHA-256, and SHA-1 when the record has one). `received` entries have no stored file and are skipped, so a rejected import never shows as missing. An artifact the Companion cannot read (a permissions change, a locked file, a disk error) is reported as a failed check with the reason (for example `EACCES`), and the rest of the case is still verified.
 - **Did the log change?** The chain is walked link by link, and its end is compared against the **pinned head** — the record count and the hash of the last line, saved next to the log (`metadata/custody-head.json`) every time an entry is written. If entries are cut off the end, or the last entries are rewritten, the check reports a `head-regression` break. A log that is *longer* than its pin is fine: that is what an interrupted write leaves behind. Once a regression is detected, later entries are still recorded but the pin is not moved, so the break keeps being reported after every later append instead of being hidden by the next import.
 
 !!! note "Limits of the pinned head"
@@ -96,7 +96,7 @@ The on-open check is the default because it gives you a fresh answer at the mome
 !!! warning "What the default does not cover"
     On-open verification cannot see corruption in a case nobody opens — you find out when you next open it. If you want unattended assurance across the whole store, switch the scheduled sweep on (see [Settings](settings.md)).
 
-Failures raise a warning in the server log and a notification on the affected case, and show up in **Diagnostics**:
+Failures raise a warning in the server log and a notification on the affected case, and show up in **Diagnostics**. A case the sweep cannot verify at all (for example, its custody log cannot be read) is reported the same way, with the error, and is not counted among the cases checked:
 
 ```
 -- Evidence integrity --

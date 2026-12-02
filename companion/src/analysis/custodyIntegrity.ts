@@ -62,6 +62,11 @@ export interface IntegritySweep {
   failedArtifacts: number;
   chainBreaks: number;
   problemCases: CaseIntegrityProblem[];
+  /**
+   * Cases the sweep could not verify at all (the custody log itself unreadable, …). Not counted in
+   * casesChecked, and a problem in their own right: silence about them would read as "clean" (#3241).
+   */
+  unverifiedCases: { caseId: string; error: string }[];
 }
 
 /** What /diagnostics shows: the aggregate of what is currently known, without the per-record detail. */
@@ -184,23 +189,25 @@ export class EvidenceIntegrityMonitor {
 
   /**
    * Verify every case, archived included. A case that throws is skipped rather than abandoning the
-   * run — one unreadable case must not hide the verification state of every other one.
+   * run — one unreadable case must not hide the verification state of every other one — but it is
+   * reported as unverified and alerted on, never counted as checked (#3241).
    */
   async runSweep(): Promise<IntegritySweep> {
     const startedAt = Date.now();
     const metas = await this.cases.listCases().catch(() => []);
     const results: CaseVerification[] = [];
+    const unverified: { caseId: string; error: string }[] = [];
     for (const meta of metas) {
       try {
         results.push(await this.verifyCaseQuietly(meta.caseId));
-      } catch {
-        continue;
+      } catch (err) {
+        unverified.push({ caseId: meta.caseId, error: (err as Error).message });
       }
     }
     const finishedAt = Date.now();
     const problems = results.filter((r) => r.mismatches.length > 0 || r.chainBreaks.length > 0);
-    const sweep = this.buildSweep(results, problems, startedAt, finishedAt, metas.length);
-    if (problems.length > 0) this.onProblem?.(sweep);
+    const sweep = this.buildSweep(results, problems, startedAt, finishedAt, results.length, unverified);
+    if (problems.length > 0 || unverified.length > 0) this.onProblem?.(sweep);
     return sweep;
   }
 
@@ -253,6 +260,7 @@ export class EvidenceIntegrityMonitor {
     startedAt: number,
     finishedAt: number,
     casesChecked: number,
+    unverifiedCases: { caseId: string; error: string }[] = [],
   ): IntegritySweep {
     return {
       startedAt: new Date(startedAt).toISOString(),
@@ -267,6 +275,7 @@ export class EvidenceIntegrityMonitor {
         mismatches: r.mismatches,
         chainBreaks: r.chainBreaks,
       })),
+      unverifiedCases,
     };
   }
 }

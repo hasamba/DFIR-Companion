@@ -41,7 +41,7 @@
       const state = receiptOnly
         ? "<span data-safe-style='color:var(--text-muted)' title='The file was hashed on arrival but its bytes were not stored'>received — not stored</span>"
         : failed
-        ? "<span data-safe-style='color:#e5484d;font-weight:600' title='This artifact no longer matches its recorded hash, or is missing'>&#9888; FAILED</span>"
+        ? "<span data-safe-style='color:#e5484d;font-weight:600' title='This artifact no longer matches its recorded hash, is missing, or could not be read'>&#9888; FAILED</span>"
         : (custodyVerifiedAt ? "<span data-safe-style='color:#46a758' title='Re-hashed and matching'>&#10003; verified</span>" : "<span data-safe-style='color:var(--text-muted)'>&mdash;</span>");
       const events = chain.map(r => `<tr data-safe-style="border-bottom:1px solid var(--border-color)">
           <td data-safe-style="padding:3px 8px;white-space:nowrap;color:var(--text-muted)">${esc(String(r.seq ?? ""))}</td>

@@ -52,8 +52,12 @@ export function custodyPathPolicy(
   };
 }
 
-/** What re-hashing a recorded path found. `refused` carries the guard's reason; no hash is taken. */
-type Rehash = { sha256: string; sha1?: string } | { refused: string } | { missing: true };
+/**
+ * What re-hashing a recorded path found. `refused` carries the guard's reason; `unreadable` the
+ * open/read error code (EACCES, EIO, …) — distinct from missing (#3241). No hash is taken for either.
+ */
+type Rehash =
+  { sha256: string; sha1?: string } | { refused: string } | { missing: true } | { unreadable: string };
 
 /** An artifact recordExport could not attest to, and so recorded no `exported` entry for (#3180). */
 export interface CustodyExportSkip {
@@ -94,7 +98,9 @@ async function rehashRecorded(policy: ServerPathPolicy, artifactPath: string): P
     if (code === "ENOENT" || code === "ENOTDIR") return { missing: true };
     // O_NOFOLLOW met a link swapped in after the guard resolved the path.
     if (code === "ELOOP") return { refused: CHANGED_WHILE_CHECKED };
-    throw err;
+    // Any other open/read error (a changed ACL, a locked file, a failing disk): one artifact's answer,
+    // never a throw that takes the whole verification down with it (#3241).
+    return { unreadable: code ?? (err as Error).message };
   }
 }
 
@@ -237,9 +243,12 @@ export interface CustodyMismatch {
   actualSha256: string | null;
   recordedSha1?: string;
   actualSha1?: string;
-  /** `refused`: the recorded path now names something the server-path guard will not read (#1841). */
-  reason: "hash-mismatch" | "missing" | "refused";
-  /** Why a `refused` artifact was not read. */
+  /**
+   * `refused`: the recorded path now names something the server-path guard will not read (#1841).
+   * `unreadable`: opening or reading it failed — permissions, a lock, an I/O error (#3241).
+   */
+  reason: "hash-mismatch" | "missing" | "refused" | "unreadable";
+  /** Why a `refused` or `unreadable` artifact was not read (the guard's reason, or the error code). */
   detail?: string;
 }
 
@@ -590,9 +599,7 @@ export class CustodyStore {
     for (const artifactPath of artifactPaths) {
       // Missing, refused by the server-path guard (#1841), or unreadable (an open/read error such
       // as EACCES or EIO — distinct from missing): no entry, but the caller hears about it (#3180).
-      const found = await rehash(artifactPath).catch((err: unknown) => ({
-        unreadable: (err as NodeJS.ErrnoException).code ?? (err as Error).message,
-      }));
+      const found = await rehash(artifactPath);
       if (!("sha256" in found)) {
         opts.onSkipped?.(exportSkip(artifactPath, found));
         continue;
@@ -662,6 +669,8 @@ export class CustodyStore {
       if ("missing" in found) throw new Error(`cannot record transfer of "${artifactPath}": file not found`);
       if ("refused" in found)
         throw new Error(`cannot record transfer of "${artifactPath}": ${found.refused}`);
+      if ("unreadable" in found)
+        throw new Error(`cannot record transfer of "${artifactPath}": ${found.unreadable}`);
       inputs.push({
         artifactPath,
         sha256: found.sha256,
@@ -750,6 +759,8 @@ export class CustodyStore {
       // No hash for a refused path: it would be the hash of whatever protected file it now names.
       else if ("refused" in found)
         mismatches.push({ ...base, actualSha256: null, reason: "refused", detail: found.refused });
+      else if ("unreadable" in found)
+        mismatches.push({ ...base, actualSha256: null, reason: "unreadable", detail: found.unreadable });
       else if (found.sha256 !== record.sha256)
         mismatches.push({ ...base, actualSha256: found.sha256, reason: "hash-mismatch" });
       // SHA-1 is checked only when the record has one, and only reached when SHA-256 agrees.

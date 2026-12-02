@@ -202,27 +202,34 @@ export function startMaintenanceTasks({
     const problems = [
       sweep.failedArtifacts ? `${sweep.failedArtifacts} artifact(s) failed verification` : "",
       sweep.chainBreaks ? `${sweep.chainBreaks} custody-log chain break(s)` : "",
+      sweep.unverifiedCases.length ? `${sweep.unverifiedCases.length} case(s) could not be verified` : "",
     ]
       .filter(Boolean)
       .join(", ");
     warnLine(
-      `[custody] EVIDENCE INTEGRITY ALERT — ${problems} across ${sweep.problemCases.length} case(s): ${sweep.problemCases.map((c) => c.caseId).join(", ")}`,
+      `[custody] EVIDENCE INTEGRITY ALERT — ${problems} across ${sweep.problemCases.length + sweep.unverifiedCases.length} case(s): ${[...sweep.problemCases, ...sweep.unverifiedCases].map((c) => c.caseId).join(", ")}`,
     );
     // One notification per affected case, so it lands in that case's feed where an analyst will
     // see it rather than in a global channel nobody is watching. Fully guarded, like onSynth
     // below: notifications are a side channel and must never break the sweep.
     try {
-      for (const problem of sweep.problemCases) {
-        const url = `${dashboardBaseUrl}/dashboard?caseId=${encodeURIComponent(problem.caseId)}`;
-        const event = milestoneEvent(
-          problem.caseId,
-          "Evidence integrity check FAILED",
-          [
+      const perCase = [
+        ...sweep.problemCases.map((problem) => ({
+          caseId: problem.caseId,
+          lines: [
             `${problem.mismatches.length} artifact(s) failed verification, ${problem.chainBreaks.length} custody-log chain break(s).`,
             ...problem.mismatches.slice(0, 5).map((m) => `${m.reason}: ${m.artifactPath}`),
           ],
-          sweep.finishedAt,
-        );
+        })),
+        // #3241: a case the sweep could not verify at all is a problem, not a clean result.
+        ...sweep.unverifiedCases.map((u) => ({
+          caseId: u.caseId,
+          lines: [`custody could not be verified: ${u.error}`],
+        })),
+      ];
+      for (const { caseId, lines } of perCase) {
+        const url = `${dashboardBaseUrl}/dashboard?caseId=${encodeURIComponent(caseId)}`;
+        const event = milestoneEvent(caseId, "Evidence integrity check FAILED", lines, sweep.finishedAt);
         notifier
           .dispatch({ ...event, url })
           .catch((err) => logLine(`[notify] dispatch error: ${(err as Error).message}`));

@@ -244,6 +244,10 @@ function releaseProblems(input: ReportReleaseInput): string[] {
   if (input.custody.mismatches.some((item) => item.reason === "refused")) {
     problems.push("artifact recorded in custody could not be verified (refused)");
   }
+  // An artifact the companion could not open or read (EACCES, EIO) was not verified either (#3241).
+  if (input.custody.mismatches.some((item) => item.reason === "unreadable")) {
+    problems.push("artifact recorded in custody could not be read");
+  }
   return problems;
 }
 
