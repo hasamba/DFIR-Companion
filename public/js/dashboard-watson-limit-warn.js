@@ -10,7 +10,7 @@
     "Watson can make several lookups for each question, and no Watson cost or token limit is set. Set a limit to control cost.";
   const PROVIDER_TEXT =
     "Watson provider is set, but its model or key is missing. Watson will not answer until you set them.";
-  const NO_KEY = new Set(["claude-code", "codex", "bedrock"]); // bedrock: the AWS credential chain needs no key (#3112)
+  const NO_KEY = new Set(["claude-code", "codex", "bedrock", "vertex"]); // bedrock/vertex: the cloud credential chain needs no key (#3112, #3155)
   const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i;
   const SAVED = "(already set)";
 

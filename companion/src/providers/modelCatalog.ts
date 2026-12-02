@@ -5,6 +5,7 @@ import { type CodexRunner, defaultCodexRunner } from "./codexRunner.js";
 import { validateBaseUrl } from "./urlValidation.js";
 import { isFoundryHost } from "./azureEndpoint.js";
 import { BEDROCK_CATALOG_NOTE, bedrockCatalog } from "./bedrockModels.js";
+import { VERTEX_CATALOG_NOTE, vertexCatalog } from "./vertexModels.js";
 import { readBoundedJson, RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "./boundedResponse.js";
 import { isRefusedRedirect, REFUSED_REDIRECT_MESSAGE } from "./provider.js";
 
@@ -19,6 +20,7 @@ export type ModelCatalogProvider =
   | "anthropic"
   | "azure"
   | "bedrock"
+  | "vertex"
   | "claude-code"
   | "codex";
 
@@ -51,7 +53,7 @@ export class ModelCatalogError extends Error {
 }
 
 const DEFAULT_BASE_URL: Record<
-  Exclude<ModelCatalogProvider, "claude-code" | "codex" | "azure" | "bedrock">,
+  Exclude<ModelCatalogProvider, "claude-code" | "codex" | "azure" | "bedrock" | "vertex">,
   string
 > = {
   openai: "https://api.openai.com/v1",
@@ -314,6 +316,10 @@ const FOUNDRY_DEPLOYMENT_NOTE =
   "Claude in Microsoft Foundry does not list models. Type your deployment name (keep the default name, the model ID).";
 
 export async function listProviderModels(opts: ModelCatalogOptions): Promise<ModelCatalogResult> {
+  if (opts.provider === "vertex") {
+    // #3155: a static starting list of current Gemini models; any Gemini ID can be typed.
+    return { models: vertexCatalog(), manualEntry: true, note: VERTEX_CATALOG_NOTE };
+  }
   if (opts.provider === "bedrock") {
     // #3112: a static starting list — listing an account's models needs the control-plane API.
     return { models: bedrockCatalog(opts.role), manualEntry: true, note: BEDROCK_CATALOG_NOTE };
