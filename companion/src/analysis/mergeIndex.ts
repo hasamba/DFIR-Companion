@@ -27,6 +27,7 @@ import { commandOf, configRisks, escapeBehavior } from "./containerEscape.js";
 import { isTransferToolRow } from "./transferToolStaging.js";
 import { isToolStoreRow } from "./toolStoreFolder.js";
 import { isRunKeyValueRow } from "./runKeyExecution.js";
+import { isJndiInput } from "./jndiInjection.js";
 
 /**
  * What the incremental importer merge keeps per forensic row (#1874), computed from the row exactly
@@ -207,6 +208,9 @@ export function mergeLoadAlways(e: ForensicEvent): boolean {
   if (isPrecursorChange(e) || isOpenPrecursorCheck(e)) return true;
   // The M365 BEC pairings across batches and uploads (#2570): every side, partner and target alike.
   if (e.canonical?.m365Bec) return true;
+  // The JNDI join (#3273): a stored JVM lookup and a shell child a later import adds — before the
+  // asset test, since two rows with no host still pair on the empty host key.
+  if (isJndiInput(e)) return true;
   if (!e.asset) return false;
   const mitre = e.mitreTechniques ?? [];
   if (mitre.includes("T1560.001") || mitre.includes("T1041")) return true;

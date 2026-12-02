@@ -67,6 +67,15 @@ function jvmName(e: ForensicEvent): string | undefined {
   return JVM_RE.test(name) ? name : undefined;
 }
 
+/**
+ * Whether this pass reads the row: a JVM's own row (a lookup, a class fetch) or a JVM's child. The
+ * incremental merge loads every such row on every merge (mergeIndex.ts mergeLoadAlways, #3273), so a
+ * stored lookup meets a shell child that a later import adds.
+ */
+export function isJndiInput(e: ForensicEvent): boolean {
+  return jvmName(e) !== undefined || JVM_RE.test(baseName(e.parentName));
+}
+
 interface Lookup {
   event: ForensicEvent;
   host: string;
@@ -208,7 +217,7 @@ export function markJndiInjection(
   // One key per machine, from the JVM and child rows this pass reads: two different FQDNs with one
   // short name are two hosts; a bare name joins the one FQDN of its name (#3245).
   const keyOf = machineKeyer(
-    events.filter((e) => jvmName(e) || JVM_RE.test(baseName(e.parentName))).map((e) => e.asset),
+    events.filter(isJndiInput).map((e) => e.asset),
     distinctBareHosts,
   );
   const lookups = events.map((e) => asLookup(e, keyOf)).filter((l): l is Lookup => l !== undefined);

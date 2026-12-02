@@ -80,7 +80,9 @@ import {
 // 10: every row carries the hash of its own exact key, and a merged row the hashes of the readings it
 //    hides (#3261). Rows indexed under 9 lack them, so a re-imported hidden reading would not be held
 //    beside the row that hides it.
-export const MERGE_INDEX_VERSION = 10;
+// 11: JVM rows and JVM children (the JNDI join's input) are LOAD rows (#3273). Rows indexed under 10
+//    lack that bit, so a stored lookup would not be held when its shell child arrives.
+export const MERGE_INDEX_VERSION = 11;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };
