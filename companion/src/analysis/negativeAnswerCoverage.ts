@@ -271,7 +271,9 @@ function earlyQualification(gap: CoverageGap, early: EarlyHunt): string {
   const rest = gap.missing.slice(1);
   return (
     `${QUALIFICATION_MARK}the empty ${early.artifact} hunt on ${hostsText(gap, "any host in this case")} ` +
-    `${when}; collect ${early.artifact} again.${rest.length ? ` Also not collected raw in full: ${rest.join(", ")}.` : ""}`
+    `${when}; hunt ${early.artifact} again on every client, launched after ${early.windowEnd}, with the time ` +
+    `scope set to All time (a time-bounded empty settles nothing).` +
+    `${rest.length ? ` Also not collected raw in full: ${rest.join(", ")}.` : ""}`
   );
 }
 
@@ -345,10 +347,16 @@ function earlyHuntStep(q: InvestigationQuestion, gap: CoverageGap, where: string
   return {
     id: `${STEP_ID_PREFIX}${slug(q.id)}-${slug(gap.uncoveredHosts[0] ?? "")}`,
     priority: "high",
-    action: `Collect ${gap.artifact} again on ${where} — the empty hunt ${ran} the end of the case window — to settle: ${q.question}`,
+    action:
+      `Hunt ${gap.artifact} again on every client, with the time scope set to All time — the empty hunt on ` +
+      `${where} ${ran} the end of the case window — to settle: ${q.question}`,
+    // #3269: only an empty from a hunt to every client with no time window settles; the run form
+    // fills the window from the case scope (#1969) and a bounded empty settles nothing (#1604).
     rationale:
       `The answer says the activity was not observed, but the only ${gap.missing[0]} evidence on ${where} is an ` +
-      `empty ${gap.artifact} hunt ${launched} the case window ended; it may not have seen what came after.`,
+      `empty ${gap.artifact} hunt ${launched} the case window ended; it may not have seen what came after. ` +
+      `The hunt run form fills its time scope from the case window: set it to All time, because a ` +
+      `time-bounded empty, or an empty collection on one host, settles nothing.`,
     pointer: gap.artifact,
     collect: directive(gap),
     relatedFindingIds: [...(q.relatedFindingIds ?? [])],

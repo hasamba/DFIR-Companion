@@ -21,6 +21,11 @@ const LATE = `${DAY}T21:00:00.000Z`;
 const WS01 = { clientId: "C.1", hostname: "WS01", fqdn: "", os: "windows" };
 const WS02 = { clientId: "C.2", hostname: "WS02", fqdn: "", os: "windows" };
 
+/** How the answer says to launch the re-collect so its empty result can settle (#3269). */
+const RERUN =
+  `hunt ${MFT} again on every client, launched after ${END}, with the time scope set to All time ` +
+  "(a time-bounded empty settles nothing).";
+
 const sigma = (id: string, host: string): ForensicEvent => ({
   id,
   timestamp: `${DAY}T19:00:00.000Z`,
@@ -69,12 +74,18 @@ describe("negative-answer coverage and the hunt's launch time (#3204)", () => {
     const out = run([hunt("H.1", EARLY)], END);
     expect(out.keyQuestions[0].status).toBe("partial");
     expect(out.keyQuestions[0].answer).toContain(
-      `Not settled — the empty ${MFT} hunt on WS01 ran before the end of the case window (${END}); collect ${MFT} again.`,
+      `Not settled — the empty ${MFT} hunt on WS01 ran before the end of the case window (${END}); ${RERUN}`,
     );
     expect(out.keyQuestions[0].collect?.artifact).toBe(MFT);
     expect(out.nextSteps).toHaveLength(1);
     expect(out.nextSteps[0].id).toMatch(/^ns-coverage-/);
-    expect(out.nextSteps[0].action).toMatch(new RegExp(`^Collect ${MFT} again on WS01`));
+    expect(out.nextSteps[0].action).toMatch(
+      new RegExp(`^Hunt ${MFT} again on every client, with the time scope set to All time`),
+    );
+    // #3269: the run form fills the time scope from the case window, so the step says to clear it.
+    expect(out.nextSteps[0].rationale).toContain(
+      "The hunt run form fills its time scope from the case window: set it to All time",
+    );
     expect(out.nextSteps[0].collect?.artifact).toBe(MFT);
     // Running the pass again changes nothing more.
     const inv = buildCollectionInventory({ events: out.forensicTimeline, hunts: [hunt("H.1", EARLY)] });
@@ -112,10 +123,10 @@ describe("negative-answer coverage and the hunt's launch time (#3204)", () => {
     const out = run([hunt("H.1", "")], END);
     expect(out.keyQuestions[0].status).toBe("partial");
     expect(out.keyQuestions[0].answer).toContain(
-      `Not settled — the empty ${MFT} hunt on WS01 has no recorded launch time, so it may have run before the end of the case window (${END}); collect ${MFT} again.`,
+      `Not settled — the empty ${MFT} hunt on WS01 has no recorded launch time, so it may have run before the end of the case window (${END}); ${RERUN}`,
     );
     expect(out.nextSteps[0].action).toContain(
-      "the empty hunt may have run before the end of the case window",
+      "the empty hunt on WS01 may have run before the end of the case window",
     );
     expect(out.nextSteps[0].rationale).toContain("with no recorded launch time");
     expect(out.nextSteps[0].rationale).not.toMatch(/hunt launched before/);
