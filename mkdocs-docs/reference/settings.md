@@ -1035,8 +1035,9 @@ on.
 ### After an outage
 
 The export remembers how far it got in each case, per destination, and writes that position only
-after a send is accepted — and for Elasticsearch, only when the cluster's reply actually accounts for
-every record sent. A collector that is down holds the position where it was, so the next action
+after a send is accepted — for Splunk, only when the collector answers with HEC success (code 0); for
+Elasticsearch, only when the cluster's reply accounts for every record sent, one result each. A proxy
+that answers "OK" with an error page does not count. A collector that is down holds the position where it was, so the next action
 re-sends from there rather than skipping, and the companion also drains everything still pending once
 at startup. That second part matters for a case that has gone quiet or been closed: it will never see
 another action to trigger a send of its own. Splunk and Elasticsearch

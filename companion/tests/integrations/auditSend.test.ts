@@ -96,6 +96,43 @@ describe("sendAuditBatch — splunk", () => {
     expect(r.error).toContain("[redacted]");
     expect(r.error).not.toContain("super-secret-token");
   });
+
+  describe("#3192 -- a 2xx counts only when HEC confirms success (code 0)", () => {
+    it("fails on a 200 HTML page from a proxy in front of the collector", async () => {
+      const fetchFn = vi.fn(
+        async () =>
+          new Response("<html>Down for maintenance</html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+      );
+      const r = await sendAuditBatch(dest(), [ev()], transport(fetchFn));
+      expect(r.ok).toBe(false);
+      expect(r.sent).toBe(0);
+      expect(r.error).toContain("delivery unconfirmed");
+    });
+
+    it("fails on a 200 JSON body that carries no HEC code", async () => {
+      const fetchFn = vi.fn(async () => res(200, {}));
+      const r = await sendAuditBatch(dest(), [ev()], transport(fetchFn));
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain("delivery unconfirmed");
+    });
+
+    it("fails on a 200 that carries a non-zero HEC code, quoting it", async () => {
+      const fetchFn = vi.fn(async () => res(200, { text: "Server is busy", code: 9 }));
+      const r = await sendAuditBatch(dest(), [ev()], transport(fetchFn));
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain("code 9");
+      expect(r.error).toContain("Server is busy");
+    });
+
+    it("succeeds on HEC success with an indexer ackId", async () => {
+      const fetchFn = vi.fn(async () => res(200, { text: "Success", code: 0, ackId: 7 }));
+      const r = await sendAuditBatch(dest(), [ev(), ev({ id: "e2" })], transport(fetchFn));
+      expect(r).toMatchObject({ ok: true, sent: 2 });
+    });
+  });
 });
 
 describe("sendAuditBatch — elastic", () => {
@@ -110,6 +147,23 @@ describe("sendAuditBatch — elastic", () => {
     const r = await sendAuditBatch(elastic, [ev()], transport(fetchFn));
     expect(r.ok).toBe(true);
     expect(r.sent).toBe(1);
+  });
+
+  it("#3192: fails when a bulk item carries no outcome", async () => {
+    const fetchFn = vi.fn(async () => res(200, { errors: false, items: [{}] }));
+    const r = await sendAuditBatch(elastic, [ev()], transport(fetchFn));
+    expect(r.ok).toBe(false);
+    expect(r.sent).toBe(0);
+    expect(r.error).toContain("delivery unconfirmed");
+  });
+
+  it("#3192: fails when a bulk item carries more than one outcome", async () => {
+    const fetchFn = vi.fn(async () =>
+      res(200, { errors: false, items: [{ create: { status: 201 }, index: { status: 201 } }] }),
+    );
+    const r = await sendAuditBatch(elastic, [ev()], transport(fetchFn));
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("delivery unconfirmed");
   });
 
   it("treats a 409 on create as already-stored, not as a failure", async () => {
