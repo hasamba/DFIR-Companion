@@ -63,6 +63,8 @@ export interface BackupPruneResult {
   totalBytes: number;
   /** True when the survivors still exceed maxBytes because every one of them is exempt. */
   overBudget: boolean;
+  /** Database copies with no manifest (and crashed snapshot temps) removed by this pass (#3179). */
+  orphansRemoved: number;
 }
 
 export function resolveBackupConfig(env: NodeJS.ProcessEnv = process.env): BackupConfig {
@@ -138,6 +140,15 @@ function parseBackupFilename(filename: string): { createdAt: string; trigger: Ba
   return { createdAt: unsafeTimestamp(m[1]), trigger: m[2] as BackupTrigger };
 }
 
+// A backup's database copy (group 1 = the manifest name without ".json"), or the snapshot temp the
+// worker writes beside it (group 2). Same timestamp/trigger shape as parseBackupFilename.
+const ORPHAN_SIDECAR_RE =
+  /^(\d{4}-\d{2}-\d{2}T[\d-]+Z_[a-z-]+)\.investigation\.sqlite(\.snapshot-[0-9a-f-]+)?$/;
+
+// Manifest paths (without ".json") of backups being built right now. Module-level, not per instance,
+// so two BackupManagers for the same cases root never sweep each other's half-built copy (#3179).
+const backupsInFlight = new Set<string>();
+
 // Dependency injection surface so tests can swap out disk I/O.
 export interface BackupManagerDeps {
   mkdir?: (path: string, opts: { recursive: boolean }) => Promise<unknown>;
@@ -208,6 +219,11 @@ export class BackupManager {
     const filename = backupFilename(now, trigger);
     const binaryFiles: Record<string, string> = {};
     const writtenBinary: string[] = [];
+    // The database copy is written before the manifest that lists it, so until the manifest lands it
+    // looks like an orphan. Mark it in flight so a concurrent prune's sweep leaves it alone (#3179).
+    const inFlightKey = join(dir, filename.slice(0, -".json".length));
+    backupsInFlight.add(inFlightKey);
+    let json: string;
     try {
       for (const name of SNAPSHOT_BINARY_STATE_FILES) {
         try {
@@ -230,48 +246,24 @@ export class BackupManager {
           if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
         }
       }
-    } catch (err) {
-      for (const sidecar of writtenBinary) {
-        await unlink(join(dir, sidecar)).catch(() => {});
-      }
-      throw err;
-    }
-
-    const files: Record<string, unknown> = {};
-    for (const name of SNAPSHOT_STATE_FILES) {
-      // Once SQLite is authoritative, the retained migration source must not be parsed and copied
-      // into every backup. It can be near V8's string ceiling; the consistent database snapshot
-      // above is the complete current state. Pre-migration cases still back up the legacy JSON.
-      if (name === "investigation.json" && binaryFiles[INVESTIGATION_DB_FILENAME]) continue;
-      // The tags live in the case database once migrated (#1874); the entry keeps its old name.
-      if (name === TAGS_FILENAME) {
-        const tags = await tagsForBackup(stateDir, (path) => this.deps.readFile(path, "utf8"));
-        if (tags.present) files[name] = tags.value;
-        continue;
-      }
-      try {
-        const content = await this.deps.readFile(join(stateDir, name), "utf8");
-        files[name] = JSON.parse(content) as unknown;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-        // File absent for this case — skip
-      }
-    }
-
-    const bundle: BackupBundle = {
-      createdAt: now,
-      trigger,
-      files,
-      ...(Object.keys(binaryFiles).length ? { binaryFiles } : {}),
-    };
-    const json = JSON.stringify(bundle);
-    try {
+      const hasDatabase = Boolean(binaryFiles[INVESTIGATION_DB_FILENAME]);
+      const bundle: BackupBundle = {
+        createdAt: now,
+        trigger,
+        files: await this.readStateFilesForBackup(stateDir, hasDatabase),
+        ...(Object.keys(binaryFiles).length ? { binaryFiles } : {}),
+      };
+      json = JSON.stringify(bundle);
       await this.deps.atomicWrite(join(dir, filename), json);
     } catch (err) {
+      // Nothing lists a database copy without its manifest, so a leaked one would never be counted
+      // or pruned (#3179). Remove every copy this attempt wrote.
       for (const sidecar of writtenBinary) {
         await unlink(join(dir, sidecar)).catch(() => {});
       }
       throw err;
+    } finally {
+      backupsInFlight.delete(inFlightKey);
     }
 
     let sizeBytes = Buffer.byteLength(json, "utf8");
@@ -280,6 +272,76 @@ export class BackupManager {
     }
     const prune = await this.pruneBackups(caseId);
     return { filename, createdAt: now, trigger, sizeBytes, prune };
+  }
+
+  // The JSON side files of a backup. A damaged one blocks the backup; the error names it (#3179).
+  private async readStateFilesForBackup(
+    stateDir: string,
+    hasDatabase: boolean,
+  ): Promise<Record<string, unknown>> {
+    const files: Record<string, unknown> = {};
+    for (const name of SNAPSHOT_STATE_FILES) {
+      // Once SQLite is authoritative, the retained migration source must not be parsed and copied
+      // into every backup. It can be near V8's string ceiling; the consistent database snapshot
+      // is the complete current state. Pre-migration cases still back up the legacy JSON.
+      if (name === "investigation.json" && hasDatabase) continue;
+      // The tags live in the case database once migrated (#1874); the entry keeps its old name.
+      if (name === TAGS_FILENAME) {
+        const tags = await tagsForBackup(stateDir, (path) => this.deps.readFile(path, "utf8"));
+        if (tags.present) files[name] = tags.value;
+        continue;
+      }
+      let content: string;
+      try {
+        content = await this.deps.readFile(join(stateDir, name), "utf8");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        continue; // File absent for this case — skip
+      }
+      try {
+        files[name] = JSON.parse(content) as unknown;
+      } catch (err) {
+        throw new Error(`cannot back up case state: ${name} is not valid JSON (${(err as Error).message})`);
+      }
+    }
+    return files;
+  }
+
+  // Removes database copies a crash left without their manifest, and crashed snapshot temps (#3179).
+  // Best effort, never throws; skips a copy whose backup is still being built.
+  private async sweepOrphans(caseId: string): Promise<number> {
+    const dir = this.backupDir(caseId);
+    let entries: string[];
+    try {
+      entries = await this.deps.readdir(dir);
+    } catch {
+      return 0;
+    }
+    const present = new Set(entries);
+    const orphans = entries.filter((name) => {
+      const m = name.match(ORPHAN_SIDECAR_RE);
+      if (!m || backupsInFlight.has(join(dir, m[1]))) return false;
+      return m[2] !== undefined || !present.has(`${m[1]}.json`);
+    });
+    if (!orphans.length) return 0;
+    let release: () => void;
+    try {
+      release = beginCaseWrite(dir); // #1855
+    } catch {
+      return 0;
+    }
+    let removed = 0;
+    try {
+      for (const name of orphans) {
+        await this.deps.unlink(join(dir, name)).then(
+          () => removed++,
+          () => undefined, // held or already gone: the next prune retries
+        );
+      }
+    } finally {
+      release();
+    }
+    return removed;
   }
 
   /** List all backups for a case, newest first. */
@@ -438,6 +500,7 @@ export class BackupManager {
    * nothing more is deleted and the result reports `overBudget` for the caller to surface.
    */
   async pruneBackups(caseId: string): Promise<BackupPruneResult> {
+    const orphansRemoved = await this.sweepOrphans(caseId);
     const list = await this.listBackups(caseId); // newest first
     const doomed = new Set<string>();
 
@@ -497,6 +560,6 @@ export class BackupManager {
       }
     }
     release();
-    return { deleted, totalBytes, overBudget };
+    return { deleted, totalBytes, overBudget, orphansRemoved };
   }
 }

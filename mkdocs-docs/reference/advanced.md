@@ -212,6 +212,8 @@ Configure in the same tab: `DFIR_STATE_BACKUP_RETAIN` (max backups kept per case
 
 The two retention numbers bound how *many* backups a case keeps, not how much disk they take — a single bundle can run to hundreds of megabytes, so 34 of them is tens of gigabytes. `DFIR_STATE_BACKUP_MAX_BYTES` bounds the total: once a case's backups exceed it, the oldest are evicted until they fit. Two are never evicted — the newest backup, so a case always keeps a recovery point, and the newest pre-synthesis backup, so the rollback path survives. That means a case whose newest snapshot alone exceeds the budget stays over it; **Settings → Diagnostics → State backups** reports the budget and flags any case in that position. The budget is per case, not per host: a global one would delete one investigation's snapshots because a different case grew. For host-level disk pressure see `DFIR_DISK_WARN_PCT`.
 
+A backup that fails partway leaves nothing behind, and the next prune removes any database copy a crash left without its backup file. If a backup fails because one of the case's state files is damaged, the server log names that file.
+
 ---
 
 ## Restart-safe Background Jobs
