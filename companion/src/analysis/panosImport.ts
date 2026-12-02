@@ -107,8 +107,16 @@ const base = (r: Rec, gateway: string, ts: string) => ({
 function columnsCheckOut(r: Rec): boolean {
   const ipOk = (v: string | undefined) => !v || /^[0-9a-f.:]+$/i.test(v);
   const portOk = (v: string | undefined) => !v || /^\d{1,5}$/.test(v);
-  return ipOk(r.src) && ipOk(r.dst) && portOk(r.sport) && portOk(r.dport) && Boolean(r.src || r.dst);
+  const actionOk = /^[a-z][a-z -]*$/i.test(r.action ?? ""); // allow, deny, reset-both, drop ICMP …
+  return (
+    ipOk(r.src) && ipOk(r.dst) && portOk(r.sport) && portOk(r.dport) && Boolean(r.src || r.dst) && actionOk
+  );
 }
+
+// The fewest columns a record must carry for its documented layout to be read positionally: up to
+// bytes received (TRAFFIC), severity (THREAT) and status (GLOBALPROTECT).
+const MIN_COLUMNS: Record<string, number> = { TRAFFIC: 34, THREAT: 35, GLOBALPROTECT: 29 };
+const COMMON_HEAD = ["futureuse0", "receivetime", "serial", "type", "subtype", "futureuse1", "generatedtime"];
 
 function flowOf(r: Rec) {
   return {
@@ -265,15 +273,9 @@ function createPanosMapper(): (
     const start = m.index + (m[0].length - m[1].length);
     const values = splitCsvLine(line.slice(start));
     const type = (values[3] ?? "").toUpperCase();
-    const names = PANOS_FIELDS[type] ?? [
-      "futureuse0",
-      "receivetime",
-      "serial",
-      "type",
-      "subtype",
-      "futureuse1",
-      "generatedtime",
-    ];
+    // Too few columns for the documented layout: read only the common head, never a shifted tail.
+    const full = PANOS_FIELDS[type];
+    const names = full && values.length >= MIN_COLUMNS[type] ? full : COMMON_HEAD;
     const r = zip(names, values);
     const gw = r.devicename || headerHost(line.slice(0, start).trim()) || r.serial || "PAN-OS";
     return mapRecord(r, values.slice(7).join(","), gw, lineNo, sink);

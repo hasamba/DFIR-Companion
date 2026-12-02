@@ -194,6 +194,13 @@ describe("parsePanosLog — syslog CSV", () => {
     expect(r.events[0].severity).toBe("Info");
     expect(r.events[0].srcIp).toBeUndefined();
   });
+  it("a record with a shifted column (action is not an action) is a generic row, not misread fields", () => {
+    const shifted = traffic(1).replace(",tcp,allow,", ",tcp,9999,allow,");
+    const r = parsePanosLog(shifted);
+    expect(r.events[0].severity).toBe("Info");
+    expect(r.events[0].description).toMatch(/^PAN-OS TRAFFIC\//);
+    expect(r.events[0].srcIp).toBeUndefined();
+  });
   it("keeps other log types as Info rows", () => {
     const sys = `1,${t(1)},${SERIAL},SYSTEM,general,0,${t(1)},,general,,0,0,general,informational,"User admin logged in via Web from 192.0.2.50",1,0x0`;
     const r = parsePanosLog(sys);
