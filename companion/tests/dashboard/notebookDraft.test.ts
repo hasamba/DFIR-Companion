@@ -26,10 +26,11 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 type Listener = (e: { preventDefault: () => void; returnValue?: unknown }) => void;
 
 function page() {
+  const focused: string[] = [];
   const els: Record<string, Record<string, unknown>> = {
     caseId: { value: "A" },
     nbList: { innerHTML: "" },
-    nbText: { value: "", focus: () => undefined },
+    nbText: { value: "", focus: () => focused.push("nbText") },
     nbType: { value: "note" },
     nbAddBtn: { textContent: "Add entry", onclick: null },
     nbMsg: { textContent: "" },
@@ -66,7 +67,16 @@ function page() {
     reply("GET", `/cases/${caseId}/notebook`, list);
     await settle();
   };
-  return { mod, els, calls, reply, open, listeners, reset: (id: string | null) => resetHandler?.(id) };
+  return {
+    mod,
+    els,
+    calls,
+    reply,
+    open,
+    listeners,
+    focused,
+    reset: (id: string | null) => resetHandler?.(id),
+  };
 }
 
 const e1 = { id: "e1", type: "note", text: "case A note" };
@@ -192,5 +202,29 @@ describe("notebook draft kept per case (#3225)", () => {
     unload(loud);
     expect(loud.preventDefault).toHaveBeenCalled();
     expect(loud.returnValue).toBe("");
+  });
+});
+
+// #3252: putting a kept edit back went through the Edit button's routine, which focuses the text
+// box — so the notebook grabbed focus (and could scroll into view) while the analyst was elsewhere.
+describe("restoring a kept edit does not steal focus (#3252)", () => {
+  it("puts the edit back without focusing the text box", async () => {
+    const p = page();
+    await p.open("A", [e1]);
+    p.mod.nbStartEdit("e1");
+    p.els.nbText.value = "case A note, revised";
+    await p.open("B", []);
+    p.focused.length = 0;
+    await p.open("A", [e1]);
+    expect(p.els.nbText.value).toBe("case A note, revised");
+    expect(p.els.nbAddBtn.textContent).toBe("Save edit");
+    expect(p.focused).toEqual([]);
+  });
+
+  it("pressing Edit still focuses the text box", async () => {
+    const p = page();
+    await p.open("A", [e1]);
+    p.mod.nbStartEdit("e1");
+    expect(p.focused).toEqual(["nbText"]);
   });
 });

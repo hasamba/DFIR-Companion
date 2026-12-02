@@ -43,7 +43,7 @@
     const box = document.getElementById("nbText");
     if (!draft || !box || String(box.value || "").trim()) return;
     const kept = draft.editingId && notebookEntries.some((e) => e.id === draft.editingId);
-    if (kept) nbStartEdit(draft.editingId);
+    if (kept) nbStartEdit(draft.editingId, { focus: false }); // #3252: a restore must not grab focus
     box.value = draft.text;
     document.getElementById("nbType").value = draft.type;
     document.getElementById("nbMsg").textContent =
@@ -155,7 +155,8 @@
       .join("");
   }
 
-  function nbStartEdit(id) {
+  // The Edit button focuses the box; putting a kept draft back passes { focus: false } (#3252).
+  function nbStartEdit(id, opts = {}) {
     const entry = notebookEntries.find((e) => e.id === id);
     if (!entry) return;
     nbEditingId = id;
@@ -163,7 +164,7 @@
     document.getElementById("nbType").value = entry.type;
     document.getElementById("nbAddBtn").textContent = "Save edit";
     document.getElementById("nbMsg").textContent = "";
-    document.getElementById("nbText").focus();
+    if (opts.focus !== false) document.getElementById("nbText").focus();
   }
 
   function nbCancelEdit() {
