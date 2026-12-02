@@ -34,6 +34,10 @@ import {
   WATSON_MARKER,
 } from "../../../src/analysis/timeline/watsonItems.js";
 
+// #3238: evidence fence ids are keyed per process; the snapshot pins the prompt, not the key.
+const stableFences = (text: string): string =>
+  text.replace(/(EVIDENCE(?: kind=[a-z-]+)? id=)[a-z]{8}/g, "$1xxxxxxxx");
+
 // Findings and next steps the analyst applied from Watson survive every path that replaces findings
 // or next steps: the synthesis fold and its locked persist, grading, import/MCP merges, the
 // incident-type apply and the false-positive cascade. Synthesis may say it disagrees; it never
@@ -559,7 +563,7 @@ describe("synthesize end to end", () => {
       forensicTimeline: [ev("e1"), ev("e2", { relatedFindingIds: ["f-prior"] })],
     });
     const { prompt } = await run(seed, [synthFinding("f-1")]);
-    await expect(prompt).toMatchFileSnapshot("./__snapshots__/synthesisPromptNoWatson.txt");
+    await expect(stableFences(prompt)).toMatchFileSnapshot("./__snapshots__/synthesisPromptNoWatson.txt");
   });
 
   it("shows Watson findings to the model once and saves them unchanged, ungraded", async () => {

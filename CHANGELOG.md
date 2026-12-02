@@ -16,9 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Google Vertex AI provider** — every AI role can call Gemini models on Vertex AI directly with the server's Google Application Default Credentials, a project and a region; quota, permission and region errors say what to change (closes #3155)
+- **Data leaving the network** — a panel and report section that add up imported byte counters per host, process and external destination, open the events behind every number, link staged archives to the upload, and say "volume unknown" for a host with no byte telemetry (closes #3235)
+- **FortiGate and PAN-OS / GlobalProtect logs without AI** — VPN log-ins become logon events (Login Graph, GeoIP, brute-force-then-success), traffic rows network events, threat/IPS rows keep the device severity (closes #3237)
+- **Faster finding triage** — pick an assignee from the names already on the case, set a status or assignee on every selected finding from the bulk bar (failures named), and triage the findings list from the keyboard (j/k, 1-4/0, a, u for the next finding with no status) (closes #3219)
+- **Track a collection lead** — each second-look lead has a "Track as collection task" button that adds a Playbook task linked to the synthesis run; pressing twice makes one task, and the lead shows as tracked (closes #3212)
+- **Explicit-credential lateral paths** — a 4648 keeps its target server name, and a 4648 on the source confirms a target network logon that records no workstation and no IP as a medium-confidence path; old cases need a re-import (closes #3091)
 - **False-positive preview** — before a mark is saved, see which key questions reopen, which next steps lose support and which hypotheses change; recent dismissals with reasons in the Handoff Brief (closes #3233)
 - **Evidence trail in event details** — Windows logons and M365/Azure events show the source file hash (with a custody check), record locator, field origins and paged source records (closes #3234)
+- **Finding origin in reports** — each finding says Rule-based, AI synthesis, Watson (analyst-approved) or Watson (Auto mode), and the disclaimer says when AI assistance was used (closes #3227)
 - **AI preview leak marks follow the masking policy** — phone, card and national ID values left in clear are marked, the tip names the category, and a kind is marked only when its masking category is on, so IP, email, domain and host marks no longer appear for a category that is off (closes #3213)
+- **Event text is evidence, never instructions** — every AI pass (synthesis, second opinion, deep pass, explain event, AI log/CSV triage, finding tasks, hunt suggestions, reports) is told so and gets event and log blocks in markers the evidence cannot fake; custom prompt files get the rule too (closes #3238)
+- **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
 
 ### Changed
 

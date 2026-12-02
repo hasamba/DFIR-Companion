@@ -41,6 +41,7 @@ import { uploadOutcomeFields } from "./veloUploadFields.js";
 import { NOTEBOOK_URL_ERROR } from "./veloPriorImport.js";
 import { flowReimportGate, huntReimportGate } from "./veloReimport.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
+import { withArtifactFlags } from "./huntArtifactFlags.js";
 
 /**
  * Velociraptor endpoint-integration routes: the top-level /velociraptor/* API surface (run VQL, launch
@@ -293,7 +294,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         excludeQuery,
       });
       logLine(`[velociraptor] suggested ${result.suggestions.length} fleet-hunt(s) for ${req.params.id}`);
-      return res.status(200).json(result);
+      return res.status(200).json(await withArtifactFlags(ctx, req.params.id, result)); // #3211
     } catch (err) {
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }

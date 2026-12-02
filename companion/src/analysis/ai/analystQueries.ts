@@ -13,6 +13,7 @@ import type { HuntOutcomeStore } from "../huntOutcomeStore.js";
 import type { HypothesisStore } from "../hypothesisStore.js";
 import type { NotebookStore } from "../notebookStore.js";
 import type { AnalystDecisionStores } from "./analystContext.js";
+import { fenceEvidence } from "./evidenceRule.js";
 
 /**
  * The "answer this specific question" AI calls (#418).
@@ -145,9 +146,9 @@ export async function explainEvent(
     contextBlock +
     `CASE FINDINGS (summary):\n${findingsText}\n\n` +
     `ATTACKER PATH: ${loaded.attackerPath || "(not reconstructed)"}\n\n` +
-    `FOCAL EVENT TO EXPLAIN:\n${renderEv(event, true)}\n\n` +
+    `FOCAL EVENT TO EXPLAIN:\n${fenceEvidence("event", renderEv(event, true))}\n\n` +
     `CONTEXT EVENTS (nearby / same asset):\n` +
-    (contextEvents.map((e) => renderEv(e)).join("\n") || "(no context events)") +
+    fenceEvidence("events", contextEvents.map((e) => renderEv(e)).join("\n") || "(no context events)") +
     `\n\nExplain the focal event as JSON.`;
 
   return callAiJson(

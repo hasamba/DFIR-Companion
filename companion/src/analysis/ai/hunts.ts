@@ -53,6 +53,7 @@ import { getHuntSuggestPrompt, getPlaybookHuntPrompt, getQueryTranslatePrompt } 
 import { callAiJson, loadCtxAliasIndex, loadScopedEvents, retryPolicy } from "./aiContext.js";
 import { knownUnknownsBlock, type PromptBlockContext } from "./promptBlocks.js";
 import { promptDescription } from "./promptDescription.js";
+import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * The four AI calls that produce something the analyst RUNS (#418).
@@ -217,10 +218,13 @@ function renderHuntTimeline(
   overheadText: string,
 ): string {
   let events = selectSynthesisEvents(scoped, max);
-  const overhead = estimateTokens(systemPrompt) + estimateTokens(overheadText) + HUNT_OVERHEAD_SLACK_TOKENS;
+  const overhead =
+    estimateTokens(withEvidenceRule(systemPrompt)) +
+    estimateTokens(overheadText) +
+    HUNT_OVERHEAD_SLACK_TOKENS;
   const fit = fitItemsToBudget(events, renderEvent, remainingBudget(overhead));
   if (fit < events.length) events = selectSynthesisEvents(scoped, fit);
-  return events.map(renderEvent).join("\n") || "(no events yet)";
+  return fenceEvidence("timeline", events.map(renderEvent).join("\n") || "(no events yet)");
 }
 
 /**

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
 import { tagNaiveAsUtc } from "./naiveTimestamp.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
+import { transferVolumeSchema } from "./transferVolume.js";
 
 // Shared parser for a key-question status; junk falls back to "unknown".
 export const questionStatusSchema = z
@@ -274,6 +275,7 @@ export const deltaSchema = z.object({
         // Importer-only (#2731): the Amcache SHA1 + size and the Autoruns signer verdict a client
         // approval can match. Stripped from model deltas by stripAiExtractedFrom.
         fileIdentity: fileIdentitySchema.optional().catch(undefined),
+        transfer: transferVolumeSchema.optional().catch(undefined), // #3235 importer-only byte counters
         chainSignature: z.string().optional(), // time-independent process-creation identity (#68)
         // Set only by a deterministic importer whose source genuinely carries a distribution
         // marking (currently theHiveImport.ts). A model has no way to know an external system's
@@ -654,10 +656,28 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
     // `sourceRecords` (#2301) is provenance too: a model must never point an event at source records.
     // `timeBasis` (#2684) likewise: a model claiming "scan time" would mute a gap's tampering grade.
     // `fileIdentity` (#2731) likewise: a model-asserted signer or hash could match a client approval.
+    // `transfer` (#3235) likewise: a byte count is the importer's reading, never the model's claim.
     forensicEvents: (delta.forensicEvents ?? []).map(
-      ({ origin, assetRecord, partlyReadArtifact, sourceRecords, timeBasis, fileIdentity, ...rest }) => rest,
+      ({
+        origin,
+        assetRecord,
+        partlyReadArtifact,
+        sourceRecords,
+        timeBasis,
+        fileIdentity,
+        transfer,
+        ...rest
+      }) => withoutModelCounters(rest),
     ),
   };
+}
+
+// #3235: nfdump's exporter-flow block carries a byte counter the Data leaving rollup reads, so a
+// model may not assert one through the envelope either.
+function withoutModelCounters<T extends { canonical?: { exporterFlow?: unknown } }>(e: T): T {
+  if (!e.canonical?.exporterFlow) return e;
+  const { exporterFlow: _dropped, ...canonical } = e.canonical;
+  return { ...e, canonical };
 }
 
 // Management-facing executive summary of the whole case (plain-language, no T-codes/hashes).

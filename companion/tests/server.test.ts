@@ -26,6 +26,7 @@ import { DropStatusStore } from "../src/analysis/dropStatus.js";
 import { pollFor, POLL_TIMEOUT_MS } from "./helpers/poll.js";
 import { enableCaseAi } from "./helpers/enableCaseAi.js";
 import { pollForFinding, pollForForensicEvents, pollForFirstIocEnrichment } from "./helpers/caseWaits.js";
+import { withEvidenceRule } from "../src/analysis/ai/evidenceRule.js";
 
 let app: ReturnType<typeof createApp>;
 
@@ -49,7 +50,9 @@ class TextModelStub implements AIProvider {
     private readonly canned: { extract: string; synth: string },
   ) {}
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
-    const isExtraction = req.systemPrompt === getCsvPrompt() || req.systemPrompt === getLogPrompt();
+    const sent = req.systemPrompt;
+    const isExtraction =
+      sent === withEvidenceRule(getCsvPrompt()) || sent === withEvidenceRule(getLogPrompt());
     return { rawText: isExtraction ? this.canned.extract : this.canned.synth };
   }
 }

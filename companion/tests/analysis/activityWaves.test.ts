@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import {
   detectActivityWaves,
@@ -134,6 +135,7 @@ describe("backfillActivityWaveFinding", () => {
     expect(next.findings).toHaveLength(1);
     const f = next.findings[0];
     expect(f.id).toBe("f-waves");
+    expect(isRuleFindingReason(f.confidenceReason)).toBe(true); // #3227
     expect(f.title).toContain("3 separate waves");
     expect(f.description).toContain("18d 23h");
     expect(f.severity).toBe("High");

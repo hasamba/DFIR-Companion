@@ -6,6 +6,7 @@ import { annotateBidiMasquerade } from "./bidiMasquerade.js";
 import { combineMarkings } from "./tlp.js";
 import { carryNoteMark, neutraliseRowNotes } from "./derivedNote.js";
 import { mergeFileIdentity } from "./fileIdentity.js";
+import { foldTransfer } from "./transferVolume.js";
 
 /**
  * The aggregation half of the shared import path: collapse mapped rows into counted events, apply
@@ -236,6 +237,9 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
         }
         if (fileIdentity) existing.fileIdentity = fileIdentity;
         else delete existing.fileIdentity;
+        // Every collapsed row is its own record, so its bytes ADD — whichever row the text shows (#3235).
+        const transfer = foldTransfer(existing.transfer, m.transfer);
+        if (transfer) existing.transfer = transfer;
         // `count` records repeats; retaining one instance's identity avoids unbounded provenance arrays.
         noteMember(existing, key, m, opts.provenance);
       } else {
@@ -255,6 +259,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
           // Sandbox rows must stay recognisable as lab evidence through aggregation — the origin is
           // what keeps them out of host correlation. Rows sharing a key share an origin by construction.
           ...(m.origin ? { origin: m.origin } : {}),
+          ...(m.transfer ? { transfer: m.transfer } : {}), // #3235, folded per row above
         };
         applyEventIdentity(e, m);
         carryNoteMark(m, e); // a second aggregation must not rewrite this row's own notes

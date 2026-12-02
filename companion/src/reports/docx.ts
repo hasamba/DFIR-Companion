@@ -1,4 +1,5 @@
 import type { HuntReportData } from "../analysis/huntReport.js";
+import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import {
   AlignmentType,
   BorderStyle,
@@ -491,6 +492,7 @@ export async function renderDocxReportChecked(
   template: ReportTemplate = defaultReportTemplate(),
   hostScope?: HostScopeLedger | null,
   hunt?: HuntReportData, // #2670: the Threat hunt summary's data
+  dataLeaving?: DataLeavingSummary, // #3235
 ): Promise<{ buffer: Buffer; evidenceSafety: EvidenceSafetyFinding[] }> {
   // Positional pass-through: the scoping statement is the 17th argument. The .docx must carry the
   // same canonical report as report.md — a Word deliverable that silently omits the scope section
@@ -512,6 +514,7 @@ export async function renderDocxReportChecked(
     undefined,
     undefined,
     hunt,
+    dataLeaving,
   );
   // The scoping statement is appended rather than threaded through renderMarkdownReport:
   // markdown.ts sits at its size cap, and every format must carry the same canonical report.

@@ -79,6 +79,7 @@ import type { PromotionIntent } from "../ingest/timelineImports.js";
 import type { DiscoveredEntitiesStore } from "../anonDiscovered.js";
 import type { AiAuthoredTextStore } from "../aiAuthoredText.js";
 import { withAiSpans } from "./aiSpan.js";
+import { withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * Synthesis: the AI call that turns the case's timeline into its conclusions (#418).
@@ -484,7 +485,7 @@ async function recordSynthesisOutcome(
     eventIds: [...o.prompt.shownIds],
     inputState: o.run.state,
     outputState: o.next,
-    prompt: getSynthesisPrompt(),
+    prompt: withEvidenceRule(getSynthesisPrompt()), // #3238: as sent, rule included
     maxEvents: o.prompt.maxEvents,
     thinkingTokens: o.call.thinkingTokens,
     thinkingSource: o.call.thinkingSource,

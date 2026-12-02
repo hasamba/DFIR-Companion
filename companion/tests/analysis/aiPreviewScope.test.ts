@@ -18,6 +18,7 @@ import {
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
 
 // #2491 — the mechanics under "Preview what the AI will see": the read-only scope, the capture at
 // the AI-call gate, and the paths that must not swallow the stop.
@@ -69,7 +70,11 @@ describe("the AI-call gate inside a preview", () => {
     expect(provider.sent).toHaveLength(0);
     expect(result.outcome).toBe("captured");
     if (result.outcome !== "captured") return;
-    expect(result.call).toMatchObject({ kind: "narrative", systemPrompt: "SYS", maskedPrompt: "first" });
+    expect(result.call).toMatchObject({
+      kind: "narrative",
+      systemPrompt: withEvidenceRule("SYS"),
+      maskedPrompt: "first",
+    });
   });
 
   it("does not intercept a real call running at the same time outside the preview", async () => {

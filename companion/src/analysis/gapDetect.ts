@@ -1,3 +1,4 @@
+import { GAP_FINDING_REASON } from "./ruleFindingReasons.js";
 import { GAP_FINDING_ID_PREFIX } from "./responseSchema.js";
 import {
   SEVERITY_RANK,
@@ -546,6 +547,7 @@ export function backfillSilenceGapFindings(
       id,
       severity: gap.betweenWaves ? "Medium" : gap.severity,
       confidence: 50,
+      confidenceReason: GAP_FINDING_REASON,
       title,
       description,
       relatedIocs: [],

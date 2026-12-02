@@ -1,4 +1,5 @@
 import type { HuntReportData } from "../analysis/huntReport.js";
+import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import { Marked } from "marked";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { CustomerExposureSummary } from "../analysis/customerExposure.js";
@@ -136,6 +137,7 @@ export function renderHtmlReport(
   custody?: CustodyRecord[],
   hostScope?: HostScopeLedger | null,
   hunt?: HuntReportData, // #2670
+  dataLeaving?: DataLeavingSummary, // #3235
 ): string {
   const markdown = renderMarkdownReport(
     state,
@@ -154,6 +156,7 @@ export function renderHtmlReport(
     undefined,
     custody,
     hunt,
+    dataLeaving,
   );
   // The scoping statement is appended rather than threaded through renderMarkdownReport:
   // markdown.ts sits at its size cap, and every format must carry the same canonical report.

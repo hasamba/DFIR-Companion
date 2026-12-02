@@ -22,6 +22,7 @@ import { settleImportOrRecoverThenThrow } from "./importRowRecovery.js";
 import { routeSettleDeps } from "./routeSettleDeps.js";
 import { sendAiOff } from "./aiOffRefusal.js";
 import { isAiDependent } from "./importKinds.js";
+import { withEvidenceRule } from "../analysis/ai/evidenceRule.js";
 
 // The replay-preflight inventory of every builtin importer's own pinned version. Derived from
 // `IMPORT_KINDS` — the SAME single source of truth `importDetect.ts`'s own `ImportKind` union and
@@ -114,10 +115,15 @@ async function replayEnvironment(
     eventIds: [...foundEvents],
     providerModels: options.pipeline?.analysisProviderModels() ?? [],
     promptHashes: [
-      hashManifestValue(getSynthesisPrompt()),
-      hashManifestValue({ observe: getObservePrompt(), synthesis: getSynthesisPrompt() }),
-      hashManifestValue(getCsvPrompt()),
-      hashManifestValue(getLogPrompt()),
+      // #3238: the prompt as SENT — with the evidence rule the AI-call gate adds — so a run recorded
+      // before the rule existed reads as a different prompt, which it was.
+      hashManifestValue(withEvidenceRule(getSynthesisPrompt())),
+      hashManifestValue({
+        observe: withEvidenceRule(getObservePrompt()),
+        synthesis: withEvidenceRule(getSynthesisPrompt()),
+      }),
+      hashManifestValue(withEvidenceRule(getCsvPrompt())),
+      hashManifestValue(withEvidenceRule(getLogPrompt())),
     ],
     templateHashes: [await selectedTemplateHash(ctx, caseId)],
     ruleHashes,

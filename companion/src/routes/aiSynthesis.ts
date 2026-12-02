@@ -31,6 +31,7 @@ import type { RouteContext } from "./context.js";
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { yieldToEventLoop } from "../analysis/yieldToEventLoop.js";
+import { flagHuntArtifacts } from "./huntArtifactFlags.js";
 
 /**
  * AI synthesis / Q&A / summary domain: the large cluster of LLM-backed (and LLM-adjacent) endpoints
@@ -647,10 +648,11 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     if (!technique) return res.status(400).json({ error: "valid ATT&CK techniqueId required" });
     const { techniqueId, techniqueName } = technique;
     try {
-      const suggestions = await options.pipeline.suggestTechniqueHunts(
+      // #3211: a hunt calling an artifact this case's server lacks is kept but flagged.
+      const suggestions = await flagHuntArtifacts(
+        ctx,
         req.params.id,
-        techniqueId,
-        techniqueName,
+        await options.pipeline.suggestTechniqueHunts(req.params.id, techniqueId, techniqueName),
       );
       logLine(
         `[adversary] suggested ${suggestions.length} hunt(s) for technique ${techniqueId} (${req.params.id})`,

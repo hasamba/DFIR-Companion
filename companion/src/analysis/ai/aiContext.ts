@@ -18,6 +18,7 @@ import type { PresidioCoverage } from "./providerCall.js";
 import type { GatedAnalyzeRequest, PromptEntities } from "./maskRequest.js";
 import { SynthesisModelChoice, type SynthesisFallback } from "./synthesisFallback.js";
 import { toReadableAiError } from "./aiReplyUnreadable.js";
+import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * What an AI-backed pipeline method needs from AnalysisPipeline, and nothing else (#418).
@@ -315,9 +316,11 @@ export function fitTimelineText(
   renderEvent: (e: ForensicEvent) => string,
   overheadTokens: number,
 ): string {
-  return (
+  // #3238: the rows are case data — fenced so a row cannot pose as an instruction or close the block.
+  return fenceEvidence(
+    "timeline",
     fitTimelineEvents(scopedEvents, renderEvent, overheadTokens).map(renderEvent).join("\n") ||
-    "(no events yet)"
+      "(no events yet)",
   );
 }
 
@@ -337,5 +340,5 @@ export function fitTimelineEvents(
 
 /** The fixed overhead of a report prompt: the system prompt plus its non-timeline blocks. */
 export function promptOverhead(systemPrompt: string, ...blocks: string[]): number {
-  return estimateTokens(systemPrompt) + estimateTokens(blocks.join("")) + 300;
+  return estimateTokens(withEvidenceRule(systemPrompt)) + estimateTokens(blocks.join("")) + 300;
 }

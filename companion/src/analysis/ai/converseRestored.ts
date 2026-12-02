@@ -1,4 +1,5 @@
 import { ProviderError, type AIProvider } from "../../providers/provider.js";
+import { withEvidenceRule } from "./evidenceRule.js";
 import {
   ToolsUnsupportedError,
   type ConverseRequest,
@@ -146,10 +147,12 @@ export async function converseRestored(
   caseId: string,
   state: InvestigationState,
   provider: AIProvider,
-  req: GatedConverseRequest,
+  input: GatedConverseRequest,
   session: ConverseSession,
   label = "watson",
 ): Promise<ConverseRestoredSend> {
+  // #3238: every tool-calling turn carries the evidence rule, the preview included.
+  const req = { ...input, systemPrompt: withEvidenceRule(input.systemPrompt) };
   // "Preview what the AI will see": the first request's prompt, through the same masking; no send.
   if (activeAiPreview()) {
     const { systemPrompt, userPrompt, promptEntities } = req;

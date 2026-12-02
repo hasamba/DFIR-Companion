@@ -10,7 +10,6 @@ interface Api {
   loadFindingWorkflow(caseId: string): void;
   findingWorkflowControls(fid: string): string;
   setFindingWorkflowStatus(fid: string, value: string): void;
-  assignFinding(fid: string): void;
 }
 
 interface Pending {
@@ -24,7 +23,6 @@ function harness() {
   const renders: number[] = [];
   const toasts: { text: string; kind?: string }[] = [];
   let caseInput = "";
-  let promptAnswer: string | null = null;
   const globals = {
     document: { getElementById: () => ({ value: caseInput }) },
     fetch: (url: string) =>
@@ -52,7 +50,6 @@ function harness() {
     ICON_USER: "<svg/>",
   };
   const api = loadDashboardModule<Api>("dashboard-finding-workflow.js", [], globals);
-  (api as unknown as { prompt: () => string | null }).prompt = () => promptAnswer;
   return {
     api,
     pending,
@@ -60,9 +57,6 @@ function harness() {
     toasts,
     setCase: (id: string) => {
       caseInput = id;
-    },
-    setPrompt: (v: string | null) => {
-      promptAnswer = v;
     },
   };
 }
@@ -103,15 +97,13 @@ describe("finding workflow save failures (#3229)", () => {
     expect(h.toasts[0].text).toContain("502");
   });
 
-  it("a network failure says 'network error' and names the assignee field", async () => {
+  it("a network failure says 'network error'", async () => {
     const h = harness();
     await opened(h);
-    h.setPrompt("bob");
-    h.api.assignFinding("f1");
+    h.api.setFindingWorkflowStatus("f1", "resolved");
     h.pending.shift()!.reject(new TypeError(""));
     await tick();
     expect(h.toasts).toHaveLength(1);
-    expect(h.toasts[0].text).toContain("assignee");
     expect(h.toasts[0].text).toContain("network error");
   });
 
@@ -125,31 +117,35 @@ describe("finding workflow save failures (#3229)", () => {
     expect(h.toasts).toEqual([]);
   });
 
-  it("an older PATCH failing after a newer one succeeded neither reverts nor toasts", async () => {
+  // #3219: workflow writes now go out one at a time in the order the analyst made them, so the
+  // newer edit is not even sent until the older one has answered — it cannot be overtaken.
+  it("a second edit waits for the first answer; an older failure then neither reverts nor toasts", async () => {
     const h = harness();
     await opened(h, [rec("f1", "new")]);
     h.api.setFindingWorkflowStatus("f1", "in_progress");
     h.api.setFindingWorkflowStatus("f1", "resolved");
-    const [first, second] = [h.pending.shift()!, h.pending.shift()!];
-    second.resolve({ record: rec("f1", "resolved") });
-    await tick();
+    expect(h.pending).toHaveLength(1);
     const before = h.renders.length;
-    first.resolve({ error: "late" }, { ok: false, status: 400 });
+    h.pending.shift()!.resolve({ error: "late" }, { ok: false, status: 400 });
     await tick();
-    expect(statusOf(h.api.findingWorkflowControls("f1"))).toBe("resolved");
+    await tick();
     expect(h.renders.length).toBe(before);
     expect(h.toasts).toEqual([]);
+    expect(h.pending).toHaveLength(1);
+    h.pending.shift()!.resolve({ record: rec("f1", "resolved") });
+    await tick();
+    expect(statusOf(h.api.findingWorkflowControls("f1"))).toBe("resolved");
   });
 
-  it("an older PATCH succeeding after a newer one does not overwrite the newer value", async () => {
+  it("an older PATCH succeeding before the newer one is sent does not leave the older value", async () => {
     const h = harness();
     await opened(h, [rec("f1", "new")]);
     h.api.setFindingWorkflowStatus("f1", "in_progress");
     h.api.setFindingWorkflowStatus("f1", "resolved");
-    const [first, second] = [h.pending.shift()!, h.pending.shift()!];
-    second.resolve({ record: rec("f1", "resolved") });
+    h.pending.shift()!.resolve({ record: rec("f1", "in_progress") });
     await tick();
-    first.resolve({ record: rec("f1", "in_progress") });
+    await tick();
+    h.pending.shift()!.resolve({ record: rec("f1", "resolved") });
     await tick();
     expect(statusOf(h.api.findingWorkflowControls("f1"))).toBe("resolved");
   });

@@ -978,12 +978,18 @@ describe("detectImportKindEx — short inputs are not YARA results", () => {
   const header = "Receive Time,Serial,Type,Threat/Content Type,Source address,Destination address";
   const row = (n: number) =>
     `2026/01/01 10:00:${String(n % 60).padStart(2, "0")},00000000000${n % 10},THREAT,url,198.51.100.${n % 250},203.0.113.20`;
-  it("a CSV header + one row with a '/' in the header is csv, not yara", () => {
-    expect(detectImportKindEx("export.csv", `${header}\n${row(1)}`).kind).toBe("csv");
+  // This header + rows is a PAN-OS THREAT export; since #3237 it goes to the PAN-OS importer. The
+  // invariant this block guards is unchanged: a short CSV is never read as YARA output.
+  it("a CSV header + one row with a '/' in the header is not yara (a PAN-OS export, #3237)", () => {
+    expect(detectImportKindEx("export.csv", `${header}\n${row(1)}`).kind).toBe("panos");
   });
-  it("the same CSV with 20 rows is still csv", () => {
+  it("the same CSV with 20 rows is still not yara", () => {
     const rows = Array.from({ length: 20 }, (_, i) => row(i + 1));
-    expect(detectImportKindEx("export.csv", [header, ...rows].join("\n")).kind).toBe("csv");
+    expect(detectImportKindEx("export.csv", [header, ...rows].join("\n")).kind).toBe("panos");
+  });
+  it("the same shape with a non-PAN-OS header is csv, not yara", () => {
+    const generic = "Received At,Host,Kind,Category/Sub,Source,Destination";
+    expect(detectImportKindEx("export.csv", `${generic}\n${row(1)}`).kind).toBe("csv");
   });
   it("a one- or two-line sshd auth.log is syslog, not yara", () => {
     const l1 =

@@ -29,6 +29,7 @@ import { presidioEnabledFor } from "./presidioScan.js";
 import { activeAiPreview, noteAiPreviewPreScan } from "./aiPreviewScope.js";
 import { presidioOutcome } from "./aiPreviewCall.js";
 import { toReadableAiError } from "./aiReplyUnreadable.js";
+import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * The three AI EXTRACTION calls (#418): screenshots, CSV rows, log lines → forensic events.
@@ -201,7 +202,8 @@ function buildScreenshotPrompt(state: InvestigationState, analyzable: CaptureMet
     .join("\n");
   return (
     `${buildStateSummary(state)}\n\nNEW SCREENSHOTS (read each artifact's OWN timestamp column ` +
-    `for event times — do not use any capture/current time):\n${contextLines}\n\nReturn the JSON delta.`
+    `for event times — do not use any capture/current time):\n${fenceEvidence("screenshots", contextLines)}\n\n` +
+    `Return the JSON delta.`
   );
 }
 
@@ -467,7 +469,7 @@ export async function analyzeCsv(
     // system prompt, the state summary prepended to every batch, and the repeated header row.
     planBatches: (state) => {
       const overhead =
-        estimateTokens(getCsvPrompt()) +
+        estimateTokens(withEvidenceRule(getCsvPrompt())) +
         estimateTokens(buildStateSummary(state)) +
         estimateTokens(chunkToCsvText(headers, [])) +
         64;
@@ -475,9 +477,9 @@ export async function analyzeCsv(
       return batchByBudget(rows, opts.rowsPerBatch ?? 50, (r) => r.join(","), budget);
     },
     buildPrompt: (state, batch, index, total) =>
-      `${buildStateSummary(state)}\n\nCSV ARTIFACT ROWS (source: ${opts.label}; batch ${index + 1}/${total}). ` +
-      `Read each row's OWN time column for event times — do not use the current time:\n\n` +
-      `${chunkToCsvText(headers, batch)}\n\nReturn the JSON delta.`,
+      `${buildStateSummary(state)}\n\nCSV ARTIFACT ROWS (batch ${index + 1}/${total}; the source file name is the ` +
+      `first line of the block). Read each row's OWN time column for event times — do not use the current time:\n\n` +
+      `${fenceEvidence("csv", `source: ${opts.label}\n${chunkToCsvText(headers, batch)}`)}\n\nReturn the JSON delta.`,
   });
 }
 
@@ -523,15 +525,16 @@ export async function analyzeLog(
     planBatches: (state) => {
       const render = (t: (typeof templates)[number]) =>
         `×${t.count} ${t.firstTimestamp ?? ""} ${t.lastTimestamp ?? ""} ${t.example}`;
-      const overhead = estimateTokens(getLogPrompt()) + estimateTokens(buildStateSummary(state)) + 96;
+      const overhead =
+        estimateTokens(withEvidenceRule(getLogPrompt())) + estimateTokens(buildStateSummary(state)) + 96;
       const budget = remainingBudget(overhead);
       return batchByBudget(templates, opts.patternsPerBatch ?? 120, render, budget);
     },
     buildPrompt: (state, batch, index, total) =>
-      `${buildStateSummary(state)}\n\nDEDUPLICATED LOG PATTERNS (source: ${opts.label}; ` +
-      `batch ${index + 1}/${total}; ${lines.length} raw line(s) → ${templates.length} pattern(s)). ` +
-      `Emit an aggregated event ONLY for security-relevant patterns; skip routine noise:\n\n` +
-      `${renderPatternBatch(batch)}\n\nReturn the JSON delta.`,
+      `${buildStateSummary(state)}\n\nDEDUPLICATED LOG PATTERNS (batch ${index + 1}/${total}; ` +
+      `${lines.length} raw line(s) → ${templates.length} pattern(s); the source file name is the first line ` +
+      `of the block). Emit an aggregated event ONLY for security-relevant patterns; skip routine noise:\n\n` +
+      `${fenceEvidence("log", `source: ${opts.label}\n${renderPatternBatch(batch)}`)}\n\nReturn the JSON delta.`,
   });
 }
 
