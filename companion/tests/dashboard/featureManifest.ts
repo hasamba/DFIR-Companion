@@ -552,6 +552,16 @@ export const FEATURES: Feature[] = [
     ],
   },
   {
+    // Second-look collection leads (#3212): the last sweep's leads, each trackable as a Playbook
+    // task. Its own module so dashboard-second-look.js does not grow; that module calls
+    // loadSecondLookLeads whenever it re-measures. The in-flight set and the visit counter are
+    // private: a copy reachable from outside could unlock a press that is still pending.
+    file: "dashboard-second-look-leads.js",
+    initializer: "initSecondLookLeads",
+    publish: ["initSecondLookLeads", "loadSecondLookLeads", "trackSecondLookLead", "refreshSecondLookLeads"],
+    private: ["leCaseId", "leData", "leLoadError", "leMessage", "leGen", "leVisit", "lePending"],
+  },
+  {
     // Host & Account Ranking (#202). One delegated listener rather than per-row handlers, because
     // the rows are re-rendered on every refresh.
     file: "dashboard-host-ranking.js",
@@ -927,8 +937,20 @@ export const FEATURES: Feature[] = [
     // Finding assignment + workflow status (#87). Split out of a banner that also covered Pinned
     // findings; the cohesion check reported clusters of 7 and 10 and was right.
     file: "dashboard-finding-workflow.js",
-    publish: ["loadFindingWorkflow", "findingWorkflowControls", "setFindingWorkflowStatus", "assignFinding"],
-    private: ["workflowByFinding", "FINDING_WF_STATUS_LABELS"],
+    // #3219 added the assignee picker, bulk status/assign and the reads the findings keys need.
+    publish: [
+      "loadFindingWorkflow",
+      "findingWorkflowControls",
+      "setFindingWorkflowStatus",
+      "assignFinding",
+      "bulkAssignFindings",
+      "bulkSetFindingWorkflow",
+      "knownFindingAssignees",
+      "findingWorkflowStatus",
+      "findingWorkflowLoaded",
+      "findingAssigneePickerOpen",
+    ],
+    private: ["workflowByFinding", "FINDING_WF_STATUS_LABELS", "patchSeq", "picker"],
   },
   {
     // Finding attack outcome (#930 item 8): two analyst-set axes (execution, control) per finding,
@@ -1827,7 +1849,10 @@ export const FEATURES: Feature[] = [
       "baseName",
       "bulkCopyIocs",
       "bulkExcludeIocs",
+      "bulkAssignSelectedFindings",
       "bulkMarkFindingsFalsePositive",
+      "bulkSetFindingsStatus",
+      "bulkStatusChosen",
       "bulkTagFindings",
       "cleanWinPath",
       "clearFindingSelection",
@@ -2339,7 +2364,7 @@ export const FEATURES: Feature[] = [
     file: "dashboard-keyboard-nav.js",
     initializer: "initKeyboardNav",
     publish: ["initKeyboardNav", "kbdShortcutsEnabled", "setKbdShortcutsEnabled", "kbdOpenHelp"],
-    private: ["KBD_SHORTCUTS_KEY", "focusedEventId", "_kbdIocFormAutoOpened"],
+    private: ["KBD_SHORTCUTS_KEY", "focusedEventId", "_kbdIocFormAutoOpened", "kbdScope", "focusedFinding"],
   },
   {
     // CP_MARK moved here from the inline block: declared under a keyboard-navigation banner and
