@@ -414,16 +414,15 @@ function migrateSuper(dbPath, eventsPath, labelsPath, tagsPath, excludeAuthorPre
       ensureSuperContentStamp(db);
       return;
     }
-    let events = [];
-    let labels = {};
-    try {
-      const parsed = JSON.parse(readFileSync(eventsPath, "utf8"));
-      if (Array.isArray(parsed)) events = parsed;
-    } catch {}
-    try {
-      const parsed = JSON.parse(readFileSync(labelsPath, "utf8"));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) labels = parsed;
-    } catch {}
+    // #3185: an unreadable or malformed legacy file still degrades to empty (the pre-SQLite store's own
+    // choice — never break the case), but is REPORTED: the caller logs what was skipped. The file stays.
+    const skipped = [];
+    const eventsRead = readLegacyJson(eventsPath, (v) => Array.isArray(v), "not an array");
+    const labelsRead = readLegacyJson(labelsPath, (v) => !!v && typeof v === "object" && !Array.isArray(v), "not an object");
+    if (eventsRead.error) skipped.push({ file: "events", reason: eventsRead.error });
+    if (labelsRead.error) skipped.push({ file: "labels", reason: labelsRead.error });
+    const events = eventsRead.value || [];
+    const labels = labelsRead.value || {};
     const legacyMs = (e) => { const t = Date.parse(e && e.timestamp); return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t; }; // row_id is retention age; a legacy array has none
     writeSuperEvents(db, events.map((e, i) => [legacyMs(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]), max,
       readProtectedTagIds(db, excludeAuthorPrefix), setAsideMarkers); // protected BEFORE the cap is enforced
@@ -442,9 +441,29 @@ function migrateSuper(dbPath, eventsPath, labelsPath, tagsPath, excludeAuthorPre
           "ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(setAsideVersion);
       }
     });
+    return { skipped };
   } finally {
     db.close();
   }
+}
+
+// #3185: { value } | { missing: true } | { error }. The reason is a short code, never the file's content
+// (adversary-controlled evidence; newer V8 quotes the text around a JSON syntax error).
+function readLegacyJson(path, isValid, shapeReason) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return { missing: true };
+    return { error: "unreadable (" + String((error && (error.code || error.name)) || "error") + ")" };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "invalid JSON" };
+  }
+  return isValid(parsed) ? { value: parsed } : { error: shapeReason };
 }
 
 // Returns { retained, evicted } so a caller that reports can have BOTH from one atomic call.

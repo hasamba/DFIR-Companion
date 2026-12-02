@@ -1,5 +1,6 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { EntityPage, EntityQuery } from "./stateStore.js";
 import type { ForensicEvent } from "./stateTypes.js";
@@ -24,6 +25,11 @@ import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRo
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
 import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.js";
+
+/** What the legacy migration skipped (#3185): which file, and a short reason with no file content. */
+interface MigrateSuperResult {
+  skipped?: { file: "events" | "labels"; reason: string }[];
+}
 
 // The super-timeline remains logically separate from the forensic timeline: it has a distinct
 // entity kind, query API, labels, cap, and no path into synthesis. Sharing the case database is a
@@ -259,7 +265,18 @@ export class SuperTimelineStore {
       setAsideVersion: SET_ASIDE_REGISTRY_VERSION,
     };
     if (!(await caseSqliteWorker.request<boolean>({ ...message, op: "superMigrateNeeded" }))) return;
-    await caseSqliteWorker.request<void>({ ...message, op: "migrateSuper" });
+    const result = await caseSqliteWorker.request<MigrateSuperResult | undefined>({
+      ...message,
+      op: "migrateSuper",
+    });
+    // #3185: once — the migration sets its marker either way, so this path does not run again.
+    for (const { file, reason } of result?.skipped ?? []) {
+      const name = basename(file === "labels" ? message.labelsPath : message.eventsPath);
+      getServerLogger().warn(
+        `[super-timeline] ${caseId}: legacy ${name} could not be migrated (${reason}) — the raw record starts without it; the file is left in the case's state folder`,
+        { caseId },
+      );
+    }
   }
 
   /**
