@@ -216,3 +216,41 @@ describe("pushFindingsToServiceNow", () => {
     expect(result.incidents).toEqual([]);
   });
 });
+
+describe("#3199 -- ServiceNow push files a dismissed finding at its effective severity", () => {
+  it("files a dismissed Critical at urgency 3 / impact 3 and says it was dismissed", async () => {
+    const { client, calls } = mockClient();
+    await pushFindingToServiceNow(client, inMemoryStore(), {
+      caseId: "case-b",
+      finding: makeFinding({ severity: "Critical", status: "dismissed" }),
+    });
+    const body = calls[1] as { urgency?: number; impact?: number; description: string };
+    expect(body.urgency).toBe(3);
+    expect(body.impact).toBe(3);
+    expect(body.description).toContain("Severity: Info (dismissed — originally graded Critical)");
+    expect(body.description).toContain("Status: dismissed");
+  });
+
+  it("lowers an already-open incident on re-push", async () => {
+    const { client, calls, updated } = mockClient();
+    const store = inMemoryStore({
+      incidentRefs: { "finding-1": { id: "sys-9", number: "INC0000009" } },
+      lastExportedAt: "",
+    });
+    await pushFindingToServiceNow(client, store, {
+      caseId: "case-b",
+      finding: makeFinding({ severity: "Critical", status: "dismissed" }),
+    });
+    expect(updated).toEqual(["sys-9"]);
+    expect(calls[1]).toMatchObject({ urgency: 3, impact: 3 });
+  });
+
+  it("keeps an open High at 1/1", async () => {
+    const { client, calls } = mockClient();
+    await pushFindingToServiceNow(client, inMemoryStore(), {
+      caseId: "case-b",
+      finding: makeFinding({ severity: "High", status: "open" }),
+    });
+    expect(calls[1]).toMatchObject({ urgency: 1, impact: 1 });
+  });
+});

@@ -275,6 +275,33 @@ describe("pushCaseToMisp", () => {
     expect(m3.createdEvents[0].threat_level_id).toBe("4"); // Undefined
   });
 
+  it("#3199: a dismissed finding does not raise the event threat level", async () => {
+    const m = new MockMispClient();
+    await pushCaseToMisp(m, {
+      caseId: "c3d",
+      state: {
+        ...emptyState("c3d"),
+        iocs: [],
+        findings: [
+          finding({ id: "f1", title: "t", severity: "Critical", status: "dismissed" }),
+          finding({ id: "f2", title: "u", severity: "Low" }),
+        ],
+      },
+    });
+    expect(m.createdEvents[0].threat_level_id).toBe("3");
+
+    const m2 = new MockMispClient();
+    await pushCaseToMisp(m2, {
+      caseId: "c3e",
+      state: {
+        ...emptyState("c3e"),
+        iocs: [],
+        findings: [finding({ id: "f1", title: "t", severity: "Critical", status: "dismissed" })],
+      },
+    });
+    expect(m2.createdEvents[0].threat_level_id).toBe("4");
+  });
+
   it("respects distribution and analysis options", async () => {
     const m = new MockMispClient();
     await pushCaseToMisp(m, { caseId: "c6", state: emptyState("c6") }, { distribution: "1", analysis: "2" });

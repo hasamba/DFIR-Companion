@@ -1,9 +1,9 @@
 // Orchestrates a Companion finding → Jira issue push. Re-push is idempotent by remembering the
 // created issue key per (caseId, findingId) in a per-case store.
 
-import type { Finding } from "../../analysis/stateTypes.js";
+import { getEffectiveSeverity, type Finding } from "../../analysis/stateTypes.js";
 import type { JiraClientLike, JiraIssueRef } from "./jiraClient.js";
-import { simulationSeverityLabel } from "../../analysis/simulationVerdict.js";
+import { ticketSeverityLines } from "../ticketSeverity.js";
 
 export interface JiraPushInput {
   caseId: string;
@@ -24,7 +24,8 @@ export interface JiraExportStoreLike {
   save(caseId: string, refs: Record<string, JiraIssueRef>): Promise<void>;
 }
 
-// Map Companion severity to Jira priority names.
+// Map Companion severity to Jira priority names. Info maps to a real priority (#3199): an omitted
+// priority would leave an already-open ticket at its old, higher priority on re-push.
 function jiraPriority(severity: string): string | undefined {
   switch (severity.toLowerCase()) {
     case "critical":
@@ -35,6 +36,8 @@ function jiraPriority(severity: string): string | undefined {
       return "Medium";
     case "low":
       return "Low";
+    case "info":
+      return "Lowest";
     default:
       return undefined;
   }
@@ -47,7 +50,7 @@ function issueSummary(caseId: string, finding: Finding): string {
 function issueDescription(finding: Finding, _caseId: string): string {
   const lines = [
     `Finding ID: ${finding.id}`,
-    `Severity: ${finding.severity}${finding.simulation ? ` ${simulationSeverityLabel(finding)}` : ""}`,
+    ...ticketSeverityLines(finding),
     `Confidence: ${finding.confidence ?? "unknown"}`,
     `MITRE: ${finding.mitreTechniques.join(", ") || "none"}`,
     `IOCs: ${finding.relatedIocs.join(", ") || "none"}`,
@@ -74,7 +77,7 @@ export async function pushFindingToJira(
     issueType: input.issueType,
     summary: issueSummary(input.caseId, input.finding),
     description: issueDescription(input.finding, input.caseId),
-    priority: jiraPriority(input.finding.severity),
+    priority: jiraPriority(getEffectiveSeverity(input.finding)),
     labels: ["dfir-companion", input.caseId],
   };
 

@@ -1,9 +1,9 @@
 // Orchestrates a Companion finding → ServiceNow incident push. Re-push is idempotent by
 // remembering the created incident number per (caseId, findingId).
 
-import type { Finding } from "../../analysis/stateTypes.js";
+import { getEffectiveSeverity, type Finding } from "../../analysis/stateTypes.js";
 import type { ServiceNowClientLike, ServiceNowIncidentRef } from "./servicenowClient.js";
-import { simulationSeverityLabel } from "../../analysis/simulationVerdict.js";
+import { ticketSeverityLines } from "../ticketSeverity.js";
 
 export interface ServiceNowPushInput {
   caseId: string;
@@ -27,6 +27,8 @@ export interface ServiceNowExportStoreLike {
   save(caseId: string, refs: Record<string, ServiceNowIncidentRef>): Promise<void>;
 }
 
+// Info maps to 3 rather than nothing (#3199): an omitted urgency/impact would leave an already-open
+// incident at its old, higher values on re-push. A dismissed finding counts as Info.
 function snowUrgency(severity: string): number | undefined {
   switch (severity.toLowerCase()) {
     case "critical":
@@ -36,6 +38,7 @@ function snowUrgency(severity: string): number | undefined {
     case "medium":
       return 2;
     case "low":
+    case "info":
       return 3;
     default:
       return undefined;
@@ -51,6 +54,7 @@ function snowImpact(severity: string): number | undefined {
     case "medium":
       return 2;
     case "low":
+    case "info":
       return 3;
     default:
       return undefined;
@@ -64,7 +68,7 @@ function shortDescription(caseId: string, finding: Finding): string {
 function description(finding: Finding, _caseId: string): string {
   const lines = [
     `Finding ID: ${finding.id}`,
-    `Severity: ${finding.severity}${finding.simulation ? ` ${simulationSeverityLabel(finding)}` : ""}`,
+    ...ticketSeverityLines(finding),
     `Confidence: ${finding.confidence ?? "unknown"}`,
     `MITRE: ${finding.mitreTechniques.join(", ") || "none"}`,
     `IOCs: ${finding.relatedIocs.join(", ") || "none"}`,
@@ -88,8 +92,8 @@ export async function pushFindingToServiceNow(
   const body = {
     shortDescription: shortDescription(input.caseId, input.finding),
     description: description(input.finding, input.caseId),
-    urgency: snowUrgency(input.finding.severity),
-    impact: snowImpact(input.finding.severity),
+    urgency: snowUrgency(getEffectiveSeverity(input.finding)),
+    impact: snowImpact(getEffectiveSeverity(input.finding)),
     caller: input.caller,
     category: input.category,
     subcategory: input.subcategory,

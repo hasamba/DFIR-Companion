@@ -6,7 +6,12 @@
 // The client is injected as a structural interface so this is unit-testable with a mock (no
 // network), matching the IRIS/Timesketch push pattern.
 
-import type { ForensicEvent, InvestigationState, IOC } from "../../analysis/stateTypes.js";
+import {
+  getEffectiveSeverity,
+  type ForensicEvent,
+  type InvestigationState,
+  type IOC,
+} from "../../analysis/stateTypes.js";
 import type { MispPushClientLike, MispEventCreate, MispAttrBody } from "./mispPushClient.js";
 import { byEventTime } from "../../analysis/forensicSort.js";
 import { severityRank } from "../../analysis/dashboardViews.js";
@@ -78,10 +83,10 @@ function lookupFailed(step: string, err: unknown): Error {
 }
 
 // Derive the worst severity across all findings → MISP threat_level_id.
-// MISP: 1=High, 2=Medium, 3=Low, 4=Undefined.
+// MISP: 1=High, 2=Medium, 3=Low, 4=Undefined. Effective severity (#3199): a dismissed finding counts as Info.
 function worstThreatLevel(state: InvestigationState): string {
   for (const sev of ["Critical", "High", "Medium", "Low"]) {
-    if (state.findings.some((f) => f.severity === sev)) {
+    if (state.findings.some((f) => getEffectiveSeverity(f) === sev)) {
       if (sev === "Critical" || sev === "High") return "1";
       if (sev === "Medium") return "2";
       return "3"; // Low

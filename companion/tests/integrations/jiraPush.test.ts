@@ -232,3 +232,51 @@ describe("pushFindingsToJira", () => {
     expect(result.issues).toEqual([]);
   });
 });
+
+describe("#3199 -- Jira push files a dismissed finding at its effective severity", () => {
+  it("files a dismissed Critical at Lowest and says it was dismissed", async () => {
+    const { client, calls } = mockClient();
+    await pushFindingToJira(client, inMemoryStore(), {
+      caseId: "case-a",
+      projectKey: "IR",
+      finding: makeFinding({ severity: "Critical", status: "dismissed" }),
+    });
+    const body = calls[1] as { priority?: string; description: string };
+    expect(body.priority).toBe("Lowest");
+    expect(body.description).toContain("Severity: Info (dismissed — originally graded Critical)");
+    expect(body.description).toContain("Status: dismissed");
+  });
+
+  it("lowers an already-open ticket on re-push (the update body carries Lowest, not nothing)", async () => {
+    const { client, calls, updated } = mockClient();
+    const store = inMemoryStore({ issueRefs: { "finding-1": { id: "1", key: "IR-7" } }, lastExportedAt: "" });
+    await pushFindingToJira(client, store, {
+      caseId: "case-a",
+      projectKey: "IR",
+      finding: makeFinding({ severity: "Critical", status: "dismissed" }),
+    });
+    expect(updated).toEqual(["IR-7"]);
+    expect((calls[1] as { priority?: string }).priority).toBe("Lowest");
+  });
+
+  it("keeps an open Critical at Highest and maps an open Info finding to Lowest", async () => {
+    const a = mockClient();
+    await pushFindingToJira(a.client, inMemoryStore(), {
+      caseId: "case-a",
+      projectKey: "IR",
+      finding: makeFinding({ severity: "Critical", status: "open" }),
+    });
+    const crit = a.calls[1] as { priority?: string; description: string };
+    expect(crit.priority).toBe("Highest");
+    expect(crit.description).toContain("Severity: Critical");
+    expect(crit.description).toContain("Status: open");
+
+    const b = mockClient();
+    await pushFindingToJira(b.client, inMemoryStore(), {
+      caseId: "case-a",
+      projectKey: "IR",
+      finding: makeFinding({ severity: "Info", status: "open" }),
+    });
+    expect((b.calls[1] as { priority?: string }).priority).toBe("Lowest");
+  });
+});
