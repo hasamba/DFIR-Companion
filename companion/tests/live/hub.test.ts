@@ -362,3 +362,83 @@ describe("LiveHub.authEpoch (#2441)", () => {
     expect(hub.authEpoch("c2")).toBe(0);
   });
 });
+
+// #3193: in team mode the capture/import pings named a case to every open dashboard, including
+// analysts with no role on it. The manual promises such a user never learns the case exists.
+describe("LiveHub.broadcastCaseSignal (#3193)", () => {
+  it("reaches only sockets whose reader allows the case; single-user sockets always get it", () => {
+    const hub = new LiveHub();
+    const a = fakeSocket();
+    const b = fakeSocket();
+    const c = fakeSocket();
+    hub.subscribe(
+      "c1",
+      a,
+      () => true,
+      (id) => id === "c1",
+    );
+    hub.subscribe(
+      "c2",
+      b,
+      () => true,
+      () => true,
+    );
+    hub.subscribe("c3", c);
+
+    hub.broadcastCaseSignal("c2", { type: "capture_ingest", caseId: "c2" });
+    expect(a.sent).toHaveLength(0);
+    expect(JSON.parse(b.sent[0])).toEqual({ type: "capture_ingest", caseId: "c2" });
+    expect(c.sent).toHaveLength(1);
+  });
+
+  it("a reader that throws counts as no access (fails closed)", () => {
+    const hub = new LiveHub();
+    const a = fakeSocket();
+    hub.subscribe(
+      "c1",
+      a,
+      () => true,
+      () => {
+        throw new Error("session store gone");
+      },
+    );
+    hub.broadcastCaseSignal("c2", { type: "import_ingest", caseId: "c2" });
+    expect(a.sent).toHaveLength(0);
+  });
+
+  it("asks the reader on every signal, so a revoked role takes effect at once", () => {
+    const hub = new LiveHub();
+    const a = fakeSocket();
+    let allowed = true;
+    hub.subscribe(
+      "c1",
+      a,
+      () => true,
+      () => allowed,
+    );
+    hub.broadcastCaseSignal("c2", { type: "capture_ingest", caseId: "c2" });
+    allowed = false;
+    hub.broadcastCaseSignal("c2", { type: "capture_ingest", caseId: "c2" });
+    expect(a.sent).toHaveLength(1);
+  });
+
+  it("drops closed sockets and contains a send() that throws, like broadcastAll", () => {
+    const hub = new LiveHub();
+    const closed = fakeSocket();
+    closed.readyState = 3;
+    const dead = fakeSocket();
+    let terminated = false;
+    dead.send = () => {
+      throw new Error("not open");
+    };
+    dead.terminate = () => {
+      terminated = true;
+    };
+    hub.subscribe("c1", closed);
+    hub.subscribe("c1", dead);
+    expect(() => hub.broadcastCaseSignal("c1", { type: "capture_ingest", caseId: "c1" })).not.toThrow();
+    expect(closed.sent).toHaveLength(0);
+    expect(terminated).toBe(true);
+    expect(hub.connectionCount()).toBe(0);
+  });
+});

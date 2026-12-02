@@ -68,16 +68,27 @@ export class LiveHub {
   // disabled, signed out, or lost the case. A WeakMap, so every removal path needs no cleanup.
   private readonly guards = new WeakMap<SocketLike, () => boolean>();
 
+  // #3193: team mode also hands over "can this socket's user read case X?" (the same check, same
+  // cookie, any case id), so a cross-case signal naming a case reaches only users with a role on it.
+  // Asked on every signal and never cached: a revoked role must take effect at once.
+  private readonly readers = new WeakMap<SocketLike, (caseId: string) => boolean>();
+
   /**
    * Subscribe the socket; returns false (and closes it) when its re-check already fails. A
    * revocation that landed after the upgrade check but before this call ran its revalidate()
    * without this socket. Revocations change the store before they signal, so one check here,
    * after the socket joins the set, leaves no window: later revocations reach it via revalidate().
    */
-  subscribe(caseId: string, socket: SocketLike, stillAllowed?: () => boolean): boolean {
+  subscribe(
+    caseId: string,
+    socket: SocketLike,
+    stillAllowed?: () => boolean,
+    canReadCase?: (caseId: string) => boolean,
+  ): boolean {
     const set = this.subs.get(caseId) ?? new Set<SocketLike>();
     set.add(socket);
     this.subs.set(caseId, set);
+    if (canReadCase) this.readers.set(socket, canReadCase);
     if (!stillAllowed) return true;
     this.guards.set(socket, stillAllowed);
     if (passes(stillAllowed)) return true;
@@ -206,17 +217,34 @@ export class LiveHub {
     }
   }
 
-  // Send a message to EVERY live subscriber, regardless of which case they're viewing. Used for
-  // cross-case signals — e.g. warning a dashboard that captures are arriving for a different case
-  // than the one it's connected to. A socket subscribed to one case receives it once.
+  // Send a message to EVERY live subscriber, regardless of which case they're viewing. Only for
+  // cross-case signals that name no case (the bare case-lifecycle and importer pushes). A signal that
+  // carries a case id goes through broadcastCaseSignal instead (#3193).
   broadcastAll(message: unknown): void {
-    const data = JSON.stringify(message);
+    this.sendToEvery(JSON.stringify(message), () => true);
+  }
+
+  // A cross-case signal about one case — e.g. warning a dashboard that captures are arriving for a
+  // different case than the one it's connected to. It reaches every socket whose user can read that
+  // case (#3193): in team mode an analyst with no role on it must not learn the case exists, which is
+  // what the manual and the 404-not-403 auth design promise. Single-user sockets have no reader and
+  // always receive it. A reader that throws fails CLOSED.
+  broadcastCaseSignal(caseId: string, message: unknown): void {
+    this.sendToEvery(JSON.stringify(message), (socket) => {
+      const reader = this.readers.get(socket);
+      return !reader || passes(() => reader(caseId));
+    });
+  }
+
+  /** Send to every live socket the filter admits; a socket subscribed to one case receives it once. */
+  private sendToEvery(data: string, admits: (socket: SocketLike) => boolean): void {
     for (const set of this.subs.values()) {
       for (const socket of set) {
         if (socket.readyState !== socket.OPEN) {
           set.delete(socket);
           continue;
         }
+        if (!admits(socket)) continue;
         try {
           socket.send(data);
         } catch {
