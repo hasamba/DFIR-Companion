@@ -279,7 +279,12 @@
     const token = { caseId };
     tagsLoad = token;
     fetchTags(caseId, token)
-      .catch(() => {})
+      .catch((e) => {
+        // #3229: a background reload that fails keeps the old pills; say so once on the console.
+        if (tagReloadWarned) return;
+        tagReloadWarned = true;
+        if (typeof console !== "undefined") console.warn((e && e.message) || "tag list reload failed");
+      })
       .then(() => {
         if (tagsLoad !== token) return; // abandoned meanwhile: the lock is no longer this fetch's
         tagsLoad = null;
@@ -288,6 +293,7 @@
         if (next !== null) loadTags(next);
       });
   }
+  let tagReloadWarned = false;
   function resetTagLoads() {
     tagsLoad = null;
     tagsAgain = null;
@@ -299,6 +305,8 @@
     taggerForCase(caseId);
     return fetch(`/cases/${caseId}/tags`)
       .then((r) => {
+        // #3229: a refused reload must not touch the index — the pills already held stay.
+        if (!r.ok) throw new Error("tag list reload failed: HTTP " + r.status);
         const version = r.headers && r.headers.get ? r.headers.get("X-Tagger-Tags-Version") : null;
         return r.json().then((list) => ({ list, version }));
       })
@@ -306,9 +314,10 @@
         if (token && tagsLoad !== token) return; // abandoned — a newer load owns the tag list now
         if (tagsAgain !== null && tagsAgain !== caseId) return; // the analyst moved to another case meanwhile
         if (!tagsOnScreen(caseId)) return; // #2904: the same, when no newer load was queued
+        if (!Array.isArray(list)) throw new Error("tag list reload failed: not a list");
         noteTaggerVersion(version);
         tagsByTarget = new Map();
-        (list || []).forEach((t) => {
+        list.forEach((t) => {
           // A tag on an event correlation later folded into another (#1715) shows on both: the raw
           // super-timeline row keeps its own id, and the forensic event lives on as resolvedTargetId.
           annotationKeys(t).forEach((k) => {
@@ -460,9 +469,19 @@
   function deleteTag(id) {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId) return;
+    // #3229: a refused delete used to be silent and reload as if it had worked. Say why in the
+    // modal the ✕ lives in, as addTag does, while that case is still on screen.
+    const gen = tagsGen;
+    const live = () => gen === tagsGen && tagsOnScreen(caseId);
     fetch(`/cases/${caseId}/tags/${id}`, { method: "DELETE" })
-      .then(() => loadTags(caseId))
-      .catch(() => {});
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        loadTags(caseId);
+      })
+      .catch((e) => {
+        const msg = document.getElementById("tagMsg");
+        if (live() && msg) msg.textContent = "remove failed: " + ((e && e.message) || "network error");
+      });
   }
 
   // The modal's four controls, which had been left in the page's wiring block and read their
