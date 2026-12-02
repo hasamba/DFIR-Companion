@@ -106,9 +106,11 @@
   // Deliberately not inside render(): a case load relies on render's throw reaching abandonCaseLoad.
   const LIVE_ERROR_NOTE_ID = "liveErrorNote";
   const liveErrorsLogged = new Set();
-  function deliverLive(msg) {
+  // `ctx` is only ever the reconnect catch-up's shared context (#1709, #3251); a real push passes
+  // none, so it always reloads.
+  function deliverLive(msg, ctx) {
     try {
-      liveOnMessage(msg);
+      liveOnMessage(msg, ctx);
     } catch (err) {
       reportLiveError(err, msg && msg.type);
     }
@@ -339,7 +341,9 @@
     const pushesAtStart = statePushes;
     const ctx = { source: "catch-up", ran: new Set() };
     const send = (msg) => {
-      if (stillCurrent(sock, caseId)) liveOnMessage(msg, ctx);
+      // #3251: the guarded delivery, so a panel that throws on the replay shows the note and the
+      // state replay still goes on to recover the status line.
+      if (stillCurrent(sock, caseId)) deliverLive(msg, ctx);
     };
     const entries = [
       ["jobs", () => typeof loadJobs === "function" && loadJobs(caseId)],
