@@ -119,6 +119,8 @@ The **Chain of Custody** panel (see [Dashboard Panels](dashboard.md)) has a **Ve
 
 An import whose bytes match a `received` entry is listed even when the rules above would treat it as older: it arrived after custody began. This catches a case's very first import failing its entry and the retry succeeding. A screenshot has no `received` entry, so a case's very first capture that failed its entry, followed by a recorded retry, is not listed; neither is any file in a case whose custody log is still empty.
 
+On Windows, a custody entry matches a stored file even when its path is typed with different capital letters (for example `Imports\0007_ALERTS.CSV` for `imports\0007_alerts.csv`), because Windows file names ignore letter case. On Linux and macOS the match is exact.
+
 ---
 
 ## The signed manifest

@@ -17,6 +17,17 @@ export const EVIDENCE_DIRS = ["imports", "screenshots"] as const;
  */
 export const UNRECORDED_GRACE_MS = 2 * 60 * 1000;
 
+/**
+ * The comparison key for a path. Windows file names ignore letter case, and a recorded path can be
+ * spelled differently from the stored name (a hand-typed path the server-path guard accepted, or a
+ * pre-#349 absolute record from a differently typed cases root), so on win32 both sides are
+ * lowercased, the same rule the guard's inside() uses (#3270). Read at call time, not cached.
+ */
+function pathKey(p: string): string {
+  const resolved = resolve(p);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 /** The reserved sequence number a stored name starts with (`0007_alerts.csv`, `000123_<ts>_…webp`). */
 function sequenceOf(name: string): number | null {
   const match = /^(\d+)_/.exec(name);
@@ -96,14 +107,14 @@ export async function findUnrecordedEvidence(
     rehash,
   };
   const recorded = new Set(
-    input.records.filter((r) => !input.isVirtualPath(r.artifactPath)).map((r) => resolve(r.artifactPath)),
+    input.records.filter((r) => !input.isVirtualPath(r.artifactPath)).map((r) => pathKey(r.artifactPath)),
   );
   const found: CustodyMismatch[] = [];
   for (const subdir of EVIDENCE_DIRS) {
     const dir = join(input.caseDir, subdir);
     const names = await regularFiles(dir, subdir);
     const recordedSeqs = names
-      .filter((n) => recorded.has(resolve(join(dir, n))))
+      .filter((n) => recorded.has(pathKey(join(dir, n))))
       .map(sequenceOf)
       .filter((s): s is number => s !== null);
     const firstRecordedSeq = recordedSeqs.reduce<number | null>(
@@ -112,7 +123,7 @@ export async function findUnrecordedEvidence(
     );
     for (const name of names) {
       const artifactPath = join(dir, name);
-      if (recorded.has(resolve(artifactPath))) continue;
+      if (recorded.has(pathKey(artifactPath))) continue;
       const mismatch = await judge(artifactPath, sequenceOf(name), firstRecordedSeq, ctx);
       if (mismatch) found.push(mismatch);
     }

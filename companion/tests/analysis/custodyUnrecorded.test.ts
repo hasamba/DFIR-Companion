@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile, utimes, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,5 +156,35 @@ describe("verifyIntegrity lists evidence files with no custody record (#3182)", 
     await recordCollected(recorded, "new\n", Date.now() - HOUR);
 
     expect(await unrecorded()).toEqual([]);
+  });
+
+  describe("a record spelled with different letter case (#3270)", () => {
+    const realPlatform = process.platform;
+    afterEach(() => {
+      Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
+    });
+
+    // An analyst recording a file by hand (POST /cases/:id/custody) types the path; the guard accepts
+    // it case-insensitively on Windows and the store keeps the typed spelling.
+    async function recordUpperCaseSpelling(): Promise<string> {
+      const stored = join(cases.importsDir("c1"), "0001_alerts.csv");
+      await writeAged(stored, "a,b\n", HOUR);
+      // Recorded before the file's mtime, so neither pre-custody exemption can hide a mismatch.
+      await recordCollected(join(cases.importsDir("c1"), "0001_ALERTS.CSV"), "a,b\n", Date.now() - 3 * HOUR);
+      return stored;
+    }
+
+    it("matches it to the stored file on Windows, whose file names ignore case", async () => {
+      await recordUpperCaseSpelling();
+      Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+
+      expect(await unrecorded()).toEqual([]);
+    });
+
+    it("keeps comparing exactly on a case-sensitive platform", async () => {
+      const stored = await recordUpperCaseSpelling();
+
+      expect((await unrecorded()).map((m) => m.artifactPath)).toEqual([stored]);
+    });
   });
 });
