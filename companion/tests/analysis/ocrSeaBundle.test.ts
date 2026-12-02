@@ -22,6 +22,7 @@ function runBundle(env: Record<string, string | undefined>): string {
     // sharp is external (as in build-sea); NODE_PATH lets the bundle's require find it here.
     env: { ...env, NODE_PATH: join(COMPANION_DIR, "node_modules") },
     encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"], // a child's stderr stays out of the run's (childStderr.test.ts)
     timeout: 30_000,
   }).trim();
 }
