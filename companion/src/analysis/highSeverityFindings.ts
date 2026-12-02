@@ -1,3 +1,4 @@
+import { AUTO_FINDING_REASON_LEAD } from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { absorbedHighRowIds } from "./absorbedHighRows.js";
 import { capAtWord } from "./wordSafeCap.js";
@@ -366,8 +367,8 @@ function buildFinding(findingId: string, title: string, events: ForensicEvent[],
   const sourceCount = new Set(events.flatMap((e) => e.sources ?? [])).size;
   const confidenceReason =
     sourceCount > 1
-      ? `Deterministic backfill of an uncovered ${severity} event corroborated by ${sourceCount} distinct tools.`
-      : `Deterministic backfill of an uncovered ${severity} event — a graded artifact row is treated as a confirmed finding.`;
+      ? `${AUTO_FINDING_REASON_LEAD} ${severity} event corroborated by ${sourceCount} distinct tools.`
+      : `${AUTO_FINDING_REASON_LEAD} ${severity} event — a graded artifact row is treated as a confirmed finding.`;
   return {
     id: findingId,
     severity,

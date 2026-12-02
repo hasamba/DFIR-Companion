@@ -1,3 +1,4 @@
+import { HOST_HISTORY_FINDING_REASON } from "./ruleFindingReasons.js";
 import { GAP_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { SEVERITY_RANK, type Finding, type ForensicEvent, type InvestigationState } from "./stateTypes.js";
 import type { HostRenameRecord } from "./hostRenameRecord.js";
@@ -145,6 +146,7 @@ export function backfillHostHistoryNote(
     id: HOST_HISTORY_FINDING_ID,
     severity: "Info",
     confidence: 60,
+    confidenceReason: HOST_HISTORY_FINDING_REASON,
     title: `Host history before provisioning: ${parts.join("; ")}`,
     description:
       `These rows predate the host's own provisioning boundary — the earliest point the case saw the ` +

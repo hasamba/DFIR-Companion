@@ -7,7 +7,7 @@
   "analysis/velociraptorImport.ts": 1772,
   "integrations/velociraptor/velociraptorApi.ts": 1234,
   "public/dashboard.html#inline-js": 1894,
-  "reports/markdown.ts": 1469,
+  "reports/markdown.ts": 1437,
   "reports/reportWriter.ts": 827,
   "routes/caseLifecycle.ts": 826,
   "routes/findings.ts": 815,

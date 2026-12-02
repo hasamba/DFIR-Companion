@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "./ruleFindingReasons.js";
 import {
   citesEvents,
   renameForgedFindingIds,
@@ -466,6 +467,9 @@ export function assembleMerge(
       existing.severity = incoming.severity;
       if (incoming.confidence !== undefined) existing.confidence = Math.round(incoming.confidence);
       if (incoming.confidenceReason !== undefined) existing.confidenceReason = incoming.confidenceReason;
+      // A rule's reason describes the rule's text, which this update replaces (#3227): left behind, it
+      // would let the report call the model's rewrite rule-based.
+      else if (isRuleFindingReason(existing.confidenceReason)) delete existing.confidenceReason;
       existing.title = incoming.title;
       existing.description = incoming.description;
       existing.status = incoming.status;

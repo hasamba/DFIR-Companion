@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import { backfillScriptC2Findings } from "../../src/analysis/scriptBlockC2Findings.js";
 import {
@@ -74,6 +75,7 @@ describe("backfillScriptC2Findings", () => {
     expect(out).toHaveLength(1);
     const f = out[0];
     expect(f.id).toBe(`${SCRIPT_C2_FINDING_ID_PREFIX}2e71`);
+    expect(isRuleFindingReason(f.confidenceReason)).toBe(true); // #3227
     expect(f.severity).toBe("Medium");
     expect(f.mitreTechniques).toEqual([]);
     expect(f.title).toContain("ws01.example.com");

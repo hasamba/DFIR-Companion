@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import { backfillHighSeverityFindings, shortTitle } from "../../src/analysis/highSeverityFindings.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -57,6 +58,7 @@ describe("backfillHighSeverityFindings", () => {
     // A deterministic backfill is maximally confident — it's a graded artifact row, not a guess.
     expect(out.findings[0].confidence).toBe(100);
     expect(out.findings[0].confidenceReason).toMatch(/backfill/i);
+    expect(isRuleFindingReason(out.findings[0].confidenceReason)).toBe(true); // #3227
     // The event is linked back to the new finding.
     expect(out.forensicTimeline[0].relatedFindingIds).toEqual(["f-auto-e1"]);
   });
