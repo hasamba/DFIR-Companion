@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtemp, writeFile, appendFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -173,5 +173,76 @@ describe("CustodyStore.chainHead", () => {
     const head = await custody.chainHead("c1");
 
     expect(head).toMatchObject({ records: 1, headSeq: 1 });
+  });
+});
+
+describe("one consistent snapshot of the log (#3181)", () => {
+  const accessed = (path: string) => ({
+    artifactPath: path,
+    sha256: sha("first\n"),
+    collectedBy: "alice",
+    collectedAt: "2026-07-28T11:00:00.000Z",
+    source: "host-a",
+    trigger: "import",
+    caseId: "c1",
+    event: "accessed" as const,
+  });
+
+  it("signs records and a chain head taken from the same read, even when an append lands mid-build", async () => {
+    await collect(one, "first\n");
+    await collect(two, "second\n");
+    const original = custody.chainHead.bind(custody);
+    // Inject an append between the reads the manifest used to make separately.
+    vi.spyOn(custody, "chainHead").mockImplementation(async (id: string) => {
+      await custody.recordMany("c1", [accessed(one)]);
+      return original(id);
+    });
+
+    const manifest = await build();
+
+    const chained = manifest.artifacts.reduce((n, a) => n + a.chain.length, 0);
+    expect(chained).toBe(manifest.chain.records);
+    const lastSeq = Math.max(...manifest.artifacts.flatMap((a) => a.chain.map((r) => r.seq ?? 0)));
+    expect(lastSeq).toBe(manifest.chain.headSeq);
+  });
+
+  it("stays consistent when a real append races the build", async () => {
+    await collect(one, "first\n");
+    const [manifest] = await Promise.all([build(), custody.recordMany("c1", [accessed(two)])]);
+
+    const chained = manifest.artifacts.reduce((n, a) => n + a.chain.length, 0);
+    expect(chained).toBe(manifest.chain.records);
+    expect(await custody.verifyChain("c1")).toEqual([]);
+  });
+
+  it("snapshot() answers exactly what load(), chainHead() and verifyChain() answer on a quiet log", async () => {
+    const log = cases.custodyLogPath("c1");
+    // A legacy record with no prevHash and no seq, then chained records, then a malformed line.
+    const { event: _event, ...legacy } = accessed(one);
+    await writeFile(log, JSON.stringify(legacy) + "\n", "utf8");
+    await collect(two, "second\n");
+    await collect(one, "first\n");
+    await appendFile(log, "{not json\n", "utf8");
+
+    const snap = await custody.snapshot("c1");
+
+    expect(snap.records).toEqual(await custody.load("c1"));
+    expect(snap.head).toEqual(await custody.chainHead("c1"));
+    expect(snap.breaks).toEqual(await custody.verifyChain("c1"));
+    expect(snap.breaks.map((b) => b.reason)).toContain("unparseable");
+    expect(snap.records).toHaveLength(3);
+  });
+
+  it("snapshot() reports a regressed pin the same way verifyChain does", async () => {
+    await collect(one, "first\n");
+    await collect(two, "second\n");
+    const log = cases.custodyLogPath("c1");
+    const lines = (await readFile(log, "utf8")).split("\n").filter(Boolean);
+    await writeFile(log, lines[0] + "\n", "utf8"); // cut the tail off
+
+    const snap = await custody.snapshot("c1");
+
+    expect(snap.breaks).toEqual(await custody.verifyChain("c1"));
+    expect(snap.breaks.map((b) => b.reason)).toEqual(["head-regression"]);
   });
 });

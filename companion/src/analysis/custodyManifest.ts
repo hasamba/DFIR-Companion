@@ -75,11 +75,8 @@ export async function buildCustodyManifest(
   caseId: string,
   secret: Buffer,
 ): Promise<CustodyManifest> {
-  const [records, head, breaks] = await Promise.all([
-    custody.load(caseId),
-    custody.chainHead(caseId),
-    custody.verifyChain(caseId),
-  ]);
+  // One read under the append lock, so the signed head describes exactly the records listed (#3181).
+  const { records, head, breaks } = await custody.snapshot(caseId);
   return assembleCustodyManifest({ caseId, records, head, breaks, caseDir: cases.caseDir(caseId), secret });
 }
 

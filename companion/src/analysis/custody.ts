@@ -281,6 +281,59 @@ function hashLine(line: string): string {
   return createHash("sha256").update(line, "utf8").digest("hex");
 }
 
+/** Records, head and breaks read together under the append lock (#3181). */
+export interface CustodySnapshot {
+  records: CustodyRecord[];
+  head: CustodyChainHead;
+  breaks: CustodyChainBreak[];
+}
+
+/** Where the stored lines end — see CustodyStore.chainHead. */
+function headFromLines(lines: readonly string[]): CustodyChainHead {
+  if (lines.length === 0) return { records: 0, headSeq: null, headHash: "" };
+  let headSeq: number | null = null;
+  try {
+    const tail = JSON.parse(lines[lines.length - 1]) as StoredCustodyRecord;
+    if (typeof tail.seq === "number") headSeq = tail.seq;
+  } catch {
+    // a malformed tail still has a hash, which is what the chain actually links
+  }
+  return { records: lines.length, headSeq, headHash: hashLine(lines[lines.length - 1]) };
+}
+
+/** The chain walk of CustodyStore.verifyChain over lines already read, plus the pin check. */
+function breaksFromLines(pin: unknown, lines: readonly string[]): CustodyChainBreak[] {
+  const breaks: CustodyChainBreak[] = [];
+  let lastSeq: number | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    let stored: StoredCustodyRecord;
+    try {
+      stored = JSON.parse(lines[i]) as StoredCustodyRecord;
+    } catch {
+      // NOT load()'s tolerance. load() skips a bad line because a reader wants the records it can
+      // still show; this walk exists to answer "was the log altered", and a line that is present
+      // and unreadable is exactly that. Skipping it let a corrupted tail report "chain intact".
+      // Recorded and then skipped, so one bad line does not blind the walk to breaks after it —
+      // lastSeq is left alone so the next record still compares against the last GOOD seq.
+      breaks.push({ line: i + 1, seq: null, reason: "unparseable" });
+      continue;
+    }
+    const seq = typeof stored.seq === "number" ? stored.seq : null;
+
+    if (typeof stored.prevHash === "string") {
+      const expected = i === 0 ? "" : hashLine(lines[i - 1]);
+      if (stored.prevHash !== expected) breaks.push({ line: i + 1, seq, reason: "prev-hash-mismatch" });
+    }
+    if (seq !== null && lastSeq !== null && seq <= lastSeq) {
+      breaks.push({ line: i + 1, seq, reason: "seq-out-of-order" });
+    }
+    if (seq !== null) lastSeq = seq;
+  }
+  const regression = headRegression(pin, lines);
+  return regression ? [...breaks, regression] : breaks;
+}
+
 /** Prefix of the virtual path a `received` entry carries — never a filesystem location (#2111). */
 export const RECEIVED_PATH_PREFIX = "received:";
 /** Prefix of the virtual path a `credential-deleted` or `credential-detached` entry carries (#2347). */
@@ -382,16 +435,26 @@ export class CustodyStore {
    * shape is also pinned beside the log on every append (#2150), which verifyChain checks at rest.
    */
   async chainHead(caseId: string): Promise<CustodyChainHead> {
-    const lines = await this.storedLines(caseId);
-    if (lines.length === 0) return { records: 0, headSeq: null, headHash: "" };
-    let headSeq: number | null = null;
-    try {
-      const tail = JSON.parse(lines[lines.length - 1]) as StoredCustodyRecord;
-      if (typeof tail.seq === "number") headSeq = tail.seq;
-    } catch {
-      // a malformed tail still has a hash, which is what the chain actually links
-    }
-    return { records: lines.length, headSeq, headHash: hashLine(lines[lines.length - 1]) };
+    return headFromLines(await this.storedLines(caseId));
+  }
+
+  /**
+   * Records, chain head and chain breaks from ONE read of the log, taken while no append is running
+   * (#3181). The signed manifest pins the head beside the records it lists; three separate reads let
+   * an append land between them and sign a head that does not match the records. The pin is read
+   * before the log, as in verifyChain. Never call this from inside appendChained — the lock is not
+   * re-entrant.
+   */
+  async snapshot(caseId: string): Promise<CustodySnapshot> {
+    return this.appendLock.runExclusive(caseId, async () => {
+      const pin = await this.pinnedHead(caseId);
+      const lines = await this.storedLines(caseId);
+      return {
+        records: this.recordsFromLines(caseId, lines),
+        head: headFromLines(lines),
+        breaks: breaksFromLines(pin, lines),
+      };
+    });
   }
 
   async record(caseId: string, input: CustodyRecordInput): Promise<CustodyRecord> {
@@ -595,16 +658,12 @@ export class CustodyStore {
   }
 
   async load(caseId: string): Promise<CustodyRecord[]> {
-    let text: string;
-    try {
-      text = await readFile(this.path(caseId), "utf8");
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    return this.recordsFromLines(caseId, await this.storedLines(caseId));
+  }
+
+  private recordsFromLines(caseId: string, lines: readonly string[]): CustodyRecord[] {
     const records: CustodyRecord[] = [];
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
+    for (const line of lines) {
       try {
         records.push(this.resolve(caseId, JSON.parse(line) as StoredCustodyRecord));
       } catch {
@@ -651,35 +710,7 @@ export class CustodyStore {
     // (benign), never a pin ahead of the log (which would read as a truncation).
     const pin = await this.pinnedHead(caseId);
     const lines = await this.storedLines(caseId);
-    const breaks: CustodyChainBreak[] = [];
-    let lastSeq: number | null = null;
-
-    for (let i = 0; i < lines.length; i++) {
-      let stored: StoredCustodyRecord;
-      try {
-        stored = JSON.parse(lines[i]) as StoredCustodyRecord;
-      } catch {
-        // NOT load()'s tolerance. load() skips a bad line because a reader wants the records it can
-        // still show; this walk exists to answer "was the log altered", and a line that is present
-        // and unreadable is exactly that. Skipping it let a corrupted tail report "chain intact".
-        // Recorded and then skipped, so one bad line does not blind the walk to breaks after it —
-        // lastSeq is left alone so the next record still compares against the last GOOD seq.
-        breaks.push({ line: i + 1, seq: null, reason: "unparseable" });
-        continue;
-      }
-      const seq = typeof stored.seq === "number" ? stored.seq : null;
-
-      if (typeof stored.prevHash === "string") {
-        const expected = i === 0 ? "" : hashLine(lines[i - 1]);
-        if (stored.prevHash !== expected) breaks.push({ line: i + 1, seq, reason: "prev-hash-mismatch" });
-      }
-      if (seq !== null && lastSeq !== null && seq <= lastSeq) {
-        breaks.push({ line: i + 1, seq, reason: "seq-out-of-order" });
-      }
-      if (seq !== null) lastSeq = seq;
-    }
-    const regression = headRegression(pin, lines);
-    return regression ? [...breaks, regression] : breaks;
+    return breaksFromLines(pin, lines);
   }
 
   async verifyIntegrity(caseId: string): Promise<CustodyMismatch[]> {

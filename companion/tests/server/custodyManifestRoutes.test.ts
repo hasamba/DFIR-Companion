@@ -1,5 +1,17 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
+
+const atomicWriteSpy = vi.hoisted(() => vi.fn());
+vi.mock("../../src/storage/atomicWrite.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/storage/atomicWrite.js")>();
+  return {
+    ...actual,
+    atomicWrite: (...args: Parameters<typeof actual.atomicWrite>) => {
+      atomicWriteSpy(...args);
+      return actual.atomicWrite(...args);
+    },
+  };
+});
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -62,6 +74,16 @@ describe("custody manifest in the report", () => {
     expect(verifyCustodyManifest(JSON.parse(raw) as CustodyManifest, loadOrCreateInstanceSecret(root))).toBe(
       true,
     );
+  });
+
+  it("is written through temp + rename, never in place (#3181)", async () => {
+    atomicWriteSpy.mockClear();
+    const res = await request(app).post("/cases/c1/report").send({});
+    expect(res.status).toBe(200);
+
+    const target = join(cases.reportsDir("c1"), CUSTODY_MANIFEST_FILENAME);
+    expect(atomicWriteSpy.mock.calls.some(([path]) => path === target)).toBe(true);
+    expect((await readdir(cases.reportsDir("c1"))).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
 });
 

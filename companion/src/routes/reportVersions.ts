@@ -382,10 +382,10 @@ export function registerReportVersionsRoutes(app: Express, ctx: RouteContext): v
       const runs = (
         await Promise.all(runIds.map((id) => options.analysisRunStore!.get(req.params.id, id)))
       ).filter((run): run is NonNullable<typeof run> => run !== null);
-      const [analysisIntegrity, head, chainBreaks, mismatches] = await Promise.all([
+      // Head and breaks from one read of the log, so they describe the same chain (#3181).
+      const [analysisIntegrity, { head, breaks: chainBreaks }, mismatches] = await Promise.all([
         options.analysisRunStore.verify(req.params.id),
-        options.custodyStore.chainHead(req.params.id),
-        options.custodyStore.verifyChain(req.params.id),
+        options.custodyStore.snapshot(req.params.id),
         options.custodyStore.verifyIntegrity(req.params.id),
       ]);
       const release = await options.reportVersionStore.release(req.params.id, req.params.versionId, {

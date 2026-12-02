@@ -780,20 +780,20 @@ export class ReportWriter {
     // Custody records (custody.jsonl) never passed through applyAnonDeep(state): redacting them here
     // keeps real hostnames, analyst names and paths out of an external party's appendix (#231). Field
     // by field, so the artifact hashes survive and the recipient can check the chain (#362).
-    const custody = this.custodyStore
-      ? redactCustodyRecords(await this.custodyStore.load(caseId), redact)
-      : undefined;
+    // One snapshot, so the signed head below matches the records the appendix lists (#3181).
+    const custodySnap = this.custodyStore ? await this.custodyStore.snapshot(caseId) : undefined;
+    const custody = custodySnap ? redactCustodyRecords(custodySnap.records, redact) : undefined;
     // A manifest describing the REDACTED appendix, signed so this installation can later prove what
     // it sent. Built from the redacted records, never the store's: handing the real ones to an
     // external party is precisely what this export exists to prevent (#362 follow-up). The chain head
     // and any breaks come from the real log — hashes, line numbers and an enum carry no case data.
     const custodyManifest =
-      this.custodyStore && this.instanceSecret && custody
+      custodySnap && this.instanceSecret && custody
         ? assembleCustodyManifest({
             caseId,
             records: custody,
-            head: await this.custodyStore.chainHead(caseId),
-            breaks: await this.custodyStore.verifyChain(caseId),
+            head: custodySnap.head,
+            breaks: custodySnap.breaks,
             secret: this.instanceSecret,
           })
         : undefined;
