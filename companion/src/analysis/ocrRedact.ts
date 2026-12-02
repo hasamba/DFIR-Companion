@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isSeaRuntime } from "../serverAssets.js";
 import { createAnonymizer } from "./anonymize.js";
 import type { AnonPolicy, KnownEntities, CustomEntity } from "./anonymize.js";
 import sharp from "sharp";
@@ -127,17 +128,20 @@ export async function ocrRedactImage(
  * the first candidate that has it — the package root (`companion/`) or the repo root one
  * level up, since a source clone may keep it at either; else downloads cache under the OS
  * temp dir, never the cwd. `bundledDir` is the package root; its parent is the repo root.
+ * It is resolved only after the DFIR_OCR_CACHE check (#3197): in the portable (SEA) build the
+ * bundle is CommonJS, `import.meta.url` is empty, and the package root is the EXE's folder.
  */
 export function tesseractDataOptions(
   env: Record<string, string | undefined> = process.env,
-  bundledDir: string = fileURLToPath(new URL("../..", import.meta.url)),
+  bundledDir?: string,
 ): { langPath: string; gzip: false; cacheMethod: "none" } | { cachePath: string } {
   const explicit = env.DFIR_OCR_CACHE?.trim();
   if (explicit) {
     mkdirSync(explicit, { recursive: true });
     return { cachePath: explicit };
   }
-  for (const dir of [bundledDir, dirname(bundledDir)]) {
+  const root = bundledDir ?? defaultOcrPackageDir();
+  for (const dir of [root, dirname(root)]) {
     if (existsSync(join(dir, "eng.traineddata"))) {
       return { langPath: dir, gzip: false, cacheMethod: "none" };
     }
@@ -145,6 +149,19 @@ export function tesseractDataOptions(
   const fallback = join(tmpdir(), "dfir-companion-ocr");
   mkdirSync(fallback, { recursive: true });
   return { cachePath: fallback };
+}
+
+/**
+ * The package root (`companion/`) in tsx and tsc runs; the EXE's folder in the portable (SEA)
+ * build, where `import.meta.url` is an empty stub in the CommonJS bundle (#3197).
+ */
+function defaultOcrPackageDir(): string {
+  if (isSeaRuntime()) return dirname(process.execPath);
+  try {
+    return fileURLToPath(new URL("../..", import.meta.url));
+  } catch {
+    return dirname(process.execPath);
+  }
 }
 
 /** Options for TesseractOcrRunner. All optional; tests inject a fake starter. */

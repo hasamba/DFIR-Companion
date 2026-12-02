@@ -7,7 +7,8 @@
 //   4. postject injects the blob into that binary.
 //   5. An ICO is built from public/DFIR_Companion_favicon.png and embedded via rcedit (Windows).
 //   6. dist-sea/ is staged with the EXE + public/ + node_modules/sharp (+ @img/* + all transitive
-//      runtime deps: detect-libc, color, semver, …) + a sample .env.
+//      runtime deps: detect-libc, color, semver, …) + node_modules/tesseract.js and its runtime
+//      deps (the OCR worker script and WASM load from disk) + a sample .env.
 //
 // Run with:  npm run package:sea
 //
@@ -114,10 +115,11 @@ async function bundleServer() {
       "process.env.NODE_ENV": JSON.stringify("production"),
       "process.env.DFIR_BUILD_VERSION": JSON.stringify(pkg.version),
     },
-    // `import.meta.url` becomes empty in CJS — esbuild warns. The two call sites that
-    // consult it (`detectSea` + the URL fallback in serverAssets.ts) are guarded by the
-    // SEA check at runtime and never fire from inside the SEA blob, so the warning is
-    // a false positive. Silence it.
+    // `import.meta.url` becomes empty in CJS — esbuild warns. Every reader the bundle reaches
+    // is guarded: a SEA check, a try/catch, or a `dirname(process.execPath)` fallback (the data
+    // loaders, version.ts, the OCR data folder, the Watson mirror install folder). The OCR one
+    // is pinned by tests/analysis/ocrSeaBundle.test.ts (#3197). Silence the warning; a NEW
+    // unguarded reader must follow the same pattern.
     logOverride: {
       "empty-import-meta": "silent",
     },
@@ -212,6 +214,37 @@ async function findSharpRoots() {
     return sources;
   }
   throw new Error("sharp not found in companion/ or repo-root node_modules; run `npm install` first.");
+}
+
+// tesseract.js's main-thread code is bundled, but its worker runs a script from disk and
+// tesseract.js-core loads its .wasm from its own folder (#3197). Stage tesseract.js plus every
+// runtime dependency, read recursively from each package.json so an upgrade cannot leave one out.
+// A dependency nested under its parent's own node_modules travels with the parent's copy.
+async function findTesseractRoots() {
+  const roots = [join(COMPANION_DIR, "node_modules"), join(REPO_DIR, "node_modules")];
+  const sources = new Map();
+  const pending = ["tesseract.js"];
+  while (pending.length > 0) {
+    const name = pending.shift();
+    if (sources.has(name)) continue;
+    const root = roots.find((r) => existsSync(join(r, name, "package.json")));
+    if (!root) {
+      if (name === "tesseract.js") {
+        throw new Error(
+          "tesseract.js not found in companion/ or repo-root node_modules; run `npm install` first.",
+        );
+      }
+      console.warn(`[sea] warning: tesseract.js runtime dep "${name}" not found`);
+      continue;
+    }
+    const from = join(root, name);
+    sources.set(name, { kind: "package", name, from });
+    const pkg = JSON.parse(await readFile(join(from, "package.json"), "utf8"));
+    for (const dep of Object.keys(pkg.dependencies ?? {})) {
+      if (!existsSync(join(from, "node_modules", dep, "package.json"))) pending.push(dep);
+    }
+  }
+  return [...sources.values()];
 }
 
 // Build a Windows ICO file from an array of {size, data: Buffer} PNG frames.
@@ -330,9 +363,10 @@ async function stageRuntimeAssets(icoPath) {
   }
 
   const sharpSources = await findSharpRoots();
+  const tesseractSources = await findTesseractRoots();
   const nodeModulesDest = join(DIST_DIR, "node_modules");
   await ensureDir(nodeModulesDest);
-  for (const src of sharpSources) {
+  for (const src of [...sharpSources, ...tesseractSources]) {
     const dest = join(nodeModulesDest, src.name);
     await copyTree(src.from, dest);
   }

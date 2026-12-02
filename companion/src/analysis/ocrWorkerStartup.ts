@@ -1,3 +1,6 @@
+import { dirname, join } from "node:path";
+import { isSeaRuntime } from "../serverAssets.js";
+
 /**
  * Time-bounded Tesseract worker start-up (#3125).
  *
@@ -47,6 +50,8 @@ export interface OcrWorker {
 /** The raw worker thread, available before the worker is ready. */
 export interface OcrThread {
   terminate(): unknown;
+  /** A node Worker emits "error" when its script cannot load; unheard, that kills the process. */
+  on?(event: "error", listener: (err: unknown) => void): unknown;
 }
 
 /** One start-up attempt: the readiness promise plus the thread it spawned, if it was captured. */
@@ -101,6 +106,9 @@ export function startOcrWorkerWithin(
       (starter) => {
         if (settled) return; // deadline passed while loading: never spawn a thread nobody awaits
         started = starter((d) => fail(`: ${describe(d)}`)); // no-op once ready: recognize() rejects itself
+        // #3197: a thread that cannot start (missing worker script) emits "error". Listen for the
+        // thread's whole life so it fails closed here, and a later error is never uncaught.
+        started.thread?.on?.("error", (e) => fail(`: ${describe(e)}`));
         started.ready.then(
           (worker) => {
             if (settled) {
@@ -203,9 +211,24 @@ async function installSpawnCapture(): Promise<void> {
   impl[CAPTURE_MARK] = true;
 }
 
+/**
+ * In the portable (SEA) build tesseract.js's main-thread code is bundled, so its default worker
+ * path (relative to `__dirname`) points nowhere. build-sea.mjs stages the worker tree into
+ * `node_modules` next to the EXE; point the worker there (#3197). Elsewhere, keep the default.
+ */
+export function tesseractWorkerOptions(
+  sea: boolean = isSeaRuntime(),
+  execPath: string = process.execPath,
+): { workerPath?: string } {
+  if (!sea) return {};
+  const workerTree = ["node_modules", "tesseract.js", "src", "worker-script", "node", "index.js"];
+  return { workerPath: join(dirname(execPath), ...workerTree) };
+}
+
 /** Load tesseract.js and return a starter for `eng` workers reading from `dataOptions`. */
 export async function loadTesseractStarter(dataOptions: TesseractDataOptions): Promise<OcrWorkerStarter> {
   await installSpawnCapture();
+  const workerOptions = tesseractWorkerOptions();
   // tesseract.js is CommonJS: under ESM dynamic import `createWorker` is on the default export.
   const mod = await import("tesseract.js");
   const createWorker = mod.default?.createWorker ?? mod.createWorker;
@@ -215,7 +238,8 @@ export async function loadTesseractStarter(dataOptions: TesseractDataOptions): P
     try {
       // errorHandler goes in the OPTIONS (3rd) arg, not config (4th, postMessaged → DataCloneError).
       // Without it a worker-side abort throws uncaught on the message loop and kills the server.
-      const ready = createWorker("eng", 1, { ...dataOptions, errorHandler: onStartupError });
+      const options = { ...dataOptions, ...workerOptions, errorHandler: onStartupError };
+      const ready = createWorker("eng", 1, options);
       return { ready: ready, thread: capture.thread };
     } finally {
       capture.armed = false;
