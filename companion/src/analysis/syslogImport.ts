@@ -144,9 +144,13 @@ export function parseSyslogLine(line: string, year: number): ParsedSyslog | null
   return null;
 }
 
+// Matching lines needed before a file counts as syslog (fewer only when the file is shorter).
+const SYSLOG_MIN_HITS = 3;
+
 // Is this text a plain syslog export? True when a meaningful share of the first non-blank lines
 // carry the RFC 5424 or RFC 3164 framing. Conservative (>=3 hits and >=50%) so an arbitrary log
-// that isn't syslog is left to the generic (AI) line-triage path.
+// that isn't syslog is left to the generic (AI) line-triage path. A one- or two-line excerpt
+// counts only when every line matches (#3263).
 export function looksLikeSyslog(text: string): boolean {
   const lines = text
     .split(/\r?\n/)
@@ -155,7 +159,8 @@ export function looksLikeSyslog(text: string): boolean {
     .slice(0, 50);
   if (!lines.length) return false;
   const hits = lines.filter((l) => RFC5424_RE.test(l) || RFC3164_RE.test(l)).length;
-  return hits >= 3 && hits >= lines.length * 0.5;
+  const need = Math.min(SYSLOG_MIN_HITS, lines.length);
+  return hits >= need && hits >= lines.length * 0.5;
 }
 
 // Map one parsed syslog line to a forensic event (collecting IOCs).
