@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getServerLogger } from "../../../logging/serverLogger.js";
 import { questionStatusSchema } from "../../responseSchema.js";
 import type { QuestionStatus } from "../../stateTypes.js";
 import { MAX_VQL_BYTES } from "../../vqlInput.js";
@@ -148,6 +149,23 @@ function queryCard(language: string, query: string, why: string): WatsonRequest 
   return query.length > MAX_QUERY_CHARS ? null : { kind: "query", language, query, why };
 }
 
+// #3266: a withheld card is never silent — the reply says so and the server logs it once.
+const WITHHELD_QUERY_NOTE = "a query longer than 20,000 characters was withheld — ask for a narrower one";
+
+/** The reply text cut to the turn cap, with room kept at its end for the withheld-card note. */
+function messageWithNote(message: string, withheld: boolean): string {
+  if (!withheld) return message.slice(0, WATSON_TURN_TEXT_MAX);
+  const room = WATSON_TURN_TEXT_MAX - WITHHELD_QUERY_NOTE.length - 2;
+  const base = message.slice(0, room).trimEnd();
+  return base ? `${base}\n\n${WITHHELD_QUERY_NOTE}` : WITHHELD_QUERY_NOTE;
+}
+
+/** The length of the query a card was built from (never its text: it is model output). */
+function requestQueryLength(req: WatsonRequest): number {
+  if (req.kind === "velociraptor") return req.vql.length;
+  return req.kind === "import" ? 0 : req.query.length;
+}
+
 /** #2666: a CrowdStrike search; with no SIEM client set up, the same CQL is a copy-ready query. */
 function sanitizeCsRequest(
   req: Extract<WatsonRequest, { kind: "crowdstrike_search" }>,
@@ -244,14 +262,22 @@ export function sanitizeWatsonReply(
     search && reply.lookup
       ? { ok: false, why: "Watson can do only one search or lookup in each round" }
       : (reply.lookup ?? null);
+  const request = sanitizeRequest(reply.request, veloConnected, csOn);
+  // Only the query-card cap turns a non-null request into null.
+  const withheld = reply.request !== null && request === null;
+  if (withheld && reply.request) {
+    getServerLogger().warn(
+      `[watson] a ${reply.request.kind} query card of ${requestQueryLength(reply.request)} characters was withheld (over ${MAX_QUERY_CHARS})`,
+    );
+  }
   return {
     ...reply,
     lookup,
-    message: reply.message.slice(0, WATSON_TURN_TEXT_MAX),
+    message: messageWithNote(reply.message, withheld),
     memory: reply.memory.slice(0, MAX_MEMORY_CHARS),
     questionUpdates: reply.questionUpdates.filter((u) => knownQuestionIds.has(u.questionId)),
     newQuestions: reply.newQuestions.filter((q) => q.question.trim() !== "").slice(0, MAX_NEW_QUESTIONS),
-    request: sanitizeRequest(reply.request, veloConnected, csOn),
+    request,
     search,
     answer: sanitizeAnswer(reply.answer, knownEventIds, knownQuestionIds),
     writes: sanitizeWrites(reply.writes, knownEventIds, citations),

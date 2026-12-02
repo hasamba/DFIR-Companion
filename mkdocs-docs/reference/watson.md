@@ -83,7 +83,7 @@ Each time you send a message, Watson answers with three parts:
 1. **Working on** — the question or lead Watson is following.
 2. **Learned** — what it found out from the case data and from what you sent.
 3. **One request** — the one thing Watson needs next. This is one of two kinds:
-    - A **copy-ready query** that you run on your own platform. Watson writes it in the query language of the case's platform.
+    - A **copy-ready query** that you run on your own platform. Watson writes it in the query language of the case's platform. Watson does not show a query that is longer than 20,000 characters, because a cut query is broken. In that case its reply says that the query was withheld. Ask Watson for a narrower query.
     - A **file to import**. Import it as usual.
 
 Watson asks for one request at a time so that you always know the next step.
