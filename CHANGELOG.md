@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **AI preview leak marks follow the masking policy** — phone, card and national ID values left in clear are marked, the tip names the category, and a kind is marked only when its masking category is on, so IP, email, domain and host marks no longer appear for a category that is off (closes #3213)
+
 ### Fixed
 
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)
