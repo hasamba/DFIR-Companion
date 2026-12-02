@@ -24,8 +24,10 @@ PIVOTABLE INDICATORS:
 (no pivotable IOCs)
 
 FORENSIC TIMELINE (2 in-scope events):
+<<<EVIDENCE kind=timeline id=mppxxjhp>>>
 [2026-04-22T11:41:00Z] [High] Suspicious Windows.EventLogs.Evtx row
 [2026-04-22T11:41:00Z] [High] Suspicious Windows.System.Pslist row
+<<<END EVIDENCE id=mppxxjhp>>>
 
 Propose the fleet-hunts as JSON."
 `;
@@ -50,8 +52,10 @@ FINDINGS:
 [f1] [High] PowerShell download cradle ATT&CK: T1059.001 — Encoded PowerShell on WS01
 
 FORENSIC TIMELINE (2 in-scope events):
+<<<EVIDENCE kind=timeline id=jlvrvhnu>>>
 [2026-04-22T11:41:00Z] [High] <WS01> Suspicious Windows.EventLogs.Evtx row
 [2026-04-22T11:41:00Z] [High] <WS01> Suspicious Windows.System.Pslist row
+<<<END EVIDENCE id=jlvrvhnu>>>
 
 Propose the per-task hunts as JSON."
 `;

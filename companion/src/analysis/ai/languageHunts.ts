@@ -25,6 +25,7 @@ import type { HuntContext } from "./hunts.js";
 import { LANGUAGE_HUNT_PROMPT, PLAYBOOK_LANGUAGE_HUNT_PROMPT } from "./prompts/languageHunt.js";
 import { promptDescription } from "./promptDescription.js";
 import { smallTaskProvider } from "./smallTaskModel.js";
+import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * AI-written behaviour hunts in a non-VQL language (#2559): the sibling of suggestHunts /
@@ -80,10 +81,11 @@ function renderTimeline(
   const render = (e: ForensicEvent): string =>
     `[${e.timestamp || "(undated)"}] [${e.severity}]${e.asset ? ` <${e.asset}>` : ""} ${promptDescription(e.description)}`;
   let events = selectSynthesisEvents(scoped, max);
-  const used = estimateTokens(systemPrompt) + estimateTokens(overhead) + HUNT_OVERHEAD_SLACK_TOKENS;
+  const used =
+    estimateTokens(withEvidenceRule(systemPrompt)) + estimateTokens(overhead) + HUNT_OVERHEAD_SLACK_TOKENS;
   const fit = fitItemsToBudget(events, render, remainingBudget(used));
   if (fit < events.length) events = selectSynthesisEvents(scoped, fit);
-  return events.map(render).join("\n") || "(no events yet)";
+  return fenceEvidence("timeline", events.map(render).join("\n") || "(no events yet)");
 }
 
 function fleetPrompt(

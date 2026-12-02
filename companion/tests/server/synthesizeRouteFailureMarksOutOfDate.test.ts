@@ -17,6 +17,7 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
 import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { AnalysisRunStore } from "../../src/analysis/analysisRunStore.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
 import { hashManifestValue } from "../../src/analysis/analysisRunHash.js";
 import { getSynthesisPrompt } from "../../src/analysis/pipeline.js";
 import { HostMergeDecisionRequired } from "../../src/analysis/hostDuplicateGate.js";
@@ -185,7 +186,7 @@ describe("a failed synthesis replay (#1976)", () => {
       finishedAt: "2026-10-01T10:00:01.000Z",
       versions: { schema: "synthesis/v1" },
       input: { artifacts: [], eventIds: [], entityIds: [] },
-      configuration: { promptHash: hashManifestValue(getSynthesisPrompt()) },
+      configuration: { promptHash: hashManifestValue(withEvidenceRule(getSynthesisPrompt())) },
       output: { entityIds: [], hashes: [], claims: [] },
     });
     const res = await request(app).post(`/cases/${CASE_ID}/analysis-runs/synth-parent/replay`);

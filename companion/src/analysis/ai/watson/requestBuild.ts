@@ -3,6 +3,7 @@ import type { AIProvider } from "../../../providers/provider.js";
 import type { InvestigationState } from "../../stateTypes.js";
 import { callAiJson } from "../aiContext.js";
 import { getWatsonPrompt } from "../prompts/index.js";
+import { withEvidenceRule } from "../evidenceRule.js";
 import { assertCanContinue } from "./guardedCall.js";
 import { WATSON_HISTORY_ID, WATSON_HISTORY_NAME } from "./historyStore.js";
 import { promptEntities } from "./pasteEntities.js";
@@ -158,7 +159,9 @@ export async function watsonBaseInput(
   };
   // #2658: the timeline takes what the model's window leaves once the system prompt and the rest of
   // THIS prompt are measured (watsonBudget.ts), and it goes first so a provider can cache it.
-  const budget = watsonTimelineBudget(getWatsonPrompt().length, buildWatsonUserPrompt(rest).length, toolCap);
+  // #3238: measure the system prompt as sent, with the evidence rule the AI-call gate adds.
+  const systemChars = withEvidenceRule(getWatsonPrompt()).length;
+  const budget = watsonTimelineBudget(systemChars, buildWatsonUserPrompt(rest).length, toolCap);
   const timeline = watsonTimelineBlock(state, head.scoped, budget, head.aliasIndex);
   return { base: { ...rest, caseTimeline: timeline.text }, cover: coverageOf(head, timeline) };
 }

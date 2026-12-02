@@ -14,6 +14,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { emptyState, type Finding, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
 
 // #2559: the hunt routing by the case's main evidence source.
 
@@ -112,7 +113,7 @@ describe("fleet hunts by main source (#2559)", () => {
     expect(res).toEqual({ suggestions: [] });
     await pipeline().suggestHunts("c1");
     expect(requests).toHaveLength(2);
-    expect(requests[0].systemPrompt).toBe(HUNT_SUGGEST_PROMPT);
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(HUNT_SUGGEST_PROMPT));
     expect(requests[0]).toEqual(requests[1]);
   });
 
@@ -130,7 +131,7 @@ describe("fleet hunts by main source (#2559)", () => {
     });
     const res = await pipeline().caseHunts.suggest("c1");
     expect(requests).toHaveLength(1);
-    expect(requests[0].systemPrompt).toBe(LANGUAGE_HUNT_PROMPT);
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(LANGUAGE_HUNT_PROMPT));
     expect(requests[0].userPrompt).toContain("TARGET LANGUAGE: cql");
     expect(res.suggestions).toEqual([]);
     expect(res.languageHunts).toHaveLength(1);
@@ -172,7 +173,7 @@ describe("fleet hunts by main source (#2559)", () => {
     await seed(csFiles(2), [finding("f1", ["c0"])]);
     const res = await pipeline().caseHunts.suggest("c1");
     expect(requests).toHaveLength(1);
-    expect(requests[0].systemPrompt).toBe(HUNT_SUGGEST_PROMPT);
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(HUNT_SUGGEST_PROMPT));
     expect(res.notes?.join(" ")).toMatch(/disabled/);
   });
 
@@ -182,7 +183,7 @@ describe("fleet hunts by main source (#2559)", () => {
       [finding("f1", ["c0"]), finding("f2", ["v1"])],
     );
     reply = (sys) =>
-      sys === HUNT_SUGGEST_PROMPT
+      sys === withEvidenceRule(HUNT_SUGGEST_PROMPT)
         ? {
             suggestions: [
               { title: "keep", vql: "SELECT * FROM pslist()", relatedFindingIds: ["f2"] },
@@ -195,7 +196,9 @@ describe("fleet hunts by main source (#2559)", () => {
             ],
           };
     const res = await pipeline().caseHunts.suggest("c1");
-    expect(requests.map((r) => r.systemPrompt)).toEqual([HUNT_SUGGEST_PROMPT, LANGUAGE_HUNT_PROMPT]);
+    expect(requests.map((r) => r.systemPrompt)).toEqual(
+      [HUNT_SUGGEST_PROMPT, LANGUAGE_HUNT_PROMPT].map(withEvidenceRule),
+    );
     expect(requests[1].userPrompt).toContain("[f1]");
     expect(requests[1].userPrompt).not.toContain("[f2]");
     expect(res.suggestions.map((s) => s.title)).toEqual(["keep"]);
@@ -247,8 +250,8 @@ describe("playbook hunt languages (#2559)", () => {
       suggestions: [{ taskId: "t1", relevant: true, title: "x", query: "#event_simpleName=ProcessRollup2" }],
     });
     const out = await pipeline().caseHunts.suggestPlaybook("c1", [task("t1", "f1")], "cql");
-    expect(requests[0].systemPrompt).toBe(PLAYBOOK_LANGUAGE_HUNT_PROMPT);
-    expect(requests[0].systemPrompt).not.toBe(PLAYBOOK_HUNT_PROMPT);
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(PLAYBOOK_LANGUAGE_HUNT_PROMPT));
+    expect(requests[0].systemPrompt).not.toBe(withEvidenceRule(PLAYBOOK_HUNT_PROMPT));
     expect(out).toEqual([expect.objectContaining({ taskId: "t1", language: "cql" })]);
   });
 });

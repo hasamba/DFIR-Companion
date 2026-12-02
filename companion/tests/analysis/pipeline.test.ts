@@ -12,6 +12,7 @@ import type { CaptureMetadata } from "../../src/types.js";
 import { AiCostStore } from "../../src/analysis/aiCost.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { lastCommittedImportBatch } from "../../src/analysis/importResume.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
 
 let caseStore: CaseStore;
 let stateStore: StateStore;
@@ -1535,7 +1536,7 @@ describe("AnalysisPipeline", () => {
         importedAt: "2026-06-01T00:00:00Z",
         rowsPerBatch: 1,
       });
-      expect(seen).toEqual(["PROMPT VERSION ONE", "PROMPT VERSION TWO"]);
+      expect(seen).toEqual(["PROMPT VERSION ONE", "PROMPT VERSION TWO"].map(withEvidenceRule));
     } finally {
       delete process.env.DFIR_AI_CSV_PROMPT_FILE;
       await rm(dir, { recursive: true, force: true });

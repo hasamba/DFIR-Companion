@@ -25,6 +25,7 @@ import { getObservePrompt, getSynthesisPrompt } from "./prompts/index.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
 import { promptDescription } from "./promptDescription.js";
 import { deepPassObserver, type DeepPassFallbackTally } from "./deepPassObserve.js";
+import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
  * Deep Pass (#418): read the whole graded timeline in batches, then synthesize over the digest.
@@ -206,7 +207,7 @@ async function observeAllBatches(
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
     ...(opts.onCheckpoint ? { onCheckpoint: opts.onCheckpoint } : {}),
-    renderBatch: (batch) => renderBatchRows(batch),
+    renderBatch: (batch) => fenceEvidence("timeline", renderBatchRows(batch)),
     observe: observer.observe,
     onFailure: (message) => ctx.log.warn(`deep pass: ${message}`, { caseId }),
   });
@@ -247,8 +248,9 @@ function buildRunRecord(
       ? { fallbackModel: run.fallback.fallbackModel, primaryLabel: run.fallback.primaryLabel }
       : {}),
     falsePositiveMarkers: plan.markers.length,
-    observePrompt: getObservePrompt(),
-    synthesisPrompt: getSynthesisPrompt(),
+    // #3238: as sent, with the evidence rule the AI-call gate adds.
+    observePrompt: withEvidenceRule(getObservePrompt()),
+    synthesisPrompt: withEvidenceRule(getSynthesisPrompt()),
   };
 }
 

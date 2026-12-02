@@ -35,6 +35,7 @@ import {
   knownUnknownsBlock,
   type PromptBlockContext,
 } from "./promptBlocks.js";
+import { fenceEvidence } from "./evidenceRule.js";
 
 /**
  * The narrative blocks that surround the synthesis timeline, and the two places they are
@@ -447,7 +448,7 @@ export interface TimelineSection {
 export function assembleUserPrompt(b: SynthesisBlocks, t: TimelineSection): string {
   return (
     leadingBlocks(b) +
-    `FORENSIC TIMELINE (${t.scopedCount} dated events${t.truncatedNote}).${t.contextLegend}\n${t.timelineText}\n\n` +
+    `FORENSIC TIMELINE (${t.scopedCount} dated events${t.truncatedNote}).${t.contextLegend}\n${fenceEvidence("timeline", t.timelineText)}\n\n` +
     `${EXISTING_FINDINGS_HEADER}\n${b.existingFindings}\n\n` +
     (t.promotedBlock ? `${t.promotedBlock}\n\n` : "") +
     `CURRENTLY OPEN THREADS (close by id in threadsClosed when the evidence resolves them):\n${b.openThreads}\n\n` +

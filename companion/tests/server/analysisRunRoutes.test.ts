@@ -6,6 +6,7 @@ import request from "supertest";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisRunStore } from "../../src/analysis/analysisRunStore.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
 import { hashManifestValue } from "../../src/analysis/analysisRunHash.js";
 import { getSynthesisPrompt } from "../../src/analysis/pipeline.js";
 import { IMPORT_KINDS } from "../../src/analysis/importerSpec.js";
@@ -53,7 +54,7 @@ describe("analysis-run routes", () => {
       finishedAt: "2026-07-31T10:00:01.000Z",
       versions: { schema: "synthesis/v1" },
       input: { artifacts: [], eventIds: [], entityIds: [] },
-      configuration: { promptHash: hashManifestValue(getSynthesisPrompt()) },
+      configuration: { promptHash: hashManifestValue(withEvidenceRule(getSynthesisPrompt())) },
       output: {
         entityIds: ["f1"],
         hashes: [],
@@ -67,7 +68,7 @@ describe("analysis-run routes", () => {
       finishedAt: "2026-07-31T10:01:01.000Z",
       versions: { schema: "synthesis/v1" },
       input: { artifacts: [], eventIds: [], entityIds: [] },
-      configuration: { promptHash: hashManifestValue(getSynthesisPrompt()) },
+      configuration: { promptHash: hashManifestValue(withEvidenceRule(getSynthesisPrompt())) },
       output: {
         entityIds: ["f1", "f2"],
         hashes: [],
@@ -165,7 +166,7 @@ describe("analysis-run routes", () => {
       configuration: {
         provider: "missing-provider",
         model: "missing-model",
-        promptHash: hashManifestValue(getSynthesisPrompt()),
+        promptHash: hashManifestValue(withEvidenceRule(getSynthesisPrompt())),
       },
       output: { entityIds: [], hashes: [], claims: [] },
     });
@@ -174,6 +175,26 @@ describe("analysis-run routes", () => {
     expect(replay.status).toBe(409);
     expect(replay.body.blockers).toContain("provider/model unavailable: missing-provider/missing-model");
     expect(await analysisRunStore.list("c1")).toHaveLength(1);
+  });
+
+  it("a run recorded before the evidence rule (#3238) reads as another prompt version", async () => {
+    const { app, analysisRunStore } = await harness();
+    await analysisRunStore.record("c1", {
+      id: "synth-pre-rule",
+      kind: "synthesis",
+      startedAt: "2026-07-31T10:00:00.000Z",
+      finishedAt: "2026-07-31T10:00:01.000Z",
+      versions: { schema: "synthesis/v1" },
+      input: { artifacts: [], eventIds: [], entityIds: [] },
+      // The prompt without the rule the AI-call gate now adds: what an older run really sent.
+      configuration: { promptHash: hashManifestValue(getSynthesisPrompt()) },
+      output: { entityIds: [], hashes: [], claims: [] },
+    });
+    const replay = await request(app).post("/cases/c1/analysis-runs/synth-pre-rule/replay");
+    expect(replay.status).toBe(409);
+    expect(replay.body.blockers).toContain(
+      `prompt version unavailable: ${hashManifestValue(getSynthesisPrompt())}`,
+    );
   });
 
   it("refuses to read or replay a run whose manifest names another case", async () => {
@@ -185,7 +206,7 @@ describe("analysis-run routes", () => {
       finishedAt: "2026-07-31T10:00:01.000Z",
       versions: { schema: "synthesis/v1" },
       input: { artifacts: [], eventIds: [], entityIds: [] },
-      configuration: { promptHash: hashManifestValue(getSynthesisPrompt()) },
+      configuration: { promptHash: hashManifestValue(withEvidenceRule(getSynthesisPrompt())) },
       output: { entityIds: [], hashes: [], claims: [] },
     });
     await request(app).post("/cases").send({

@@ -22,6 +22,7 @@ import { rejectedTechniqueIds, withRejectedTechniqueIds } from "./rejectedTechni
 import { projectScope } from "./scopeProject.js";
 import type { ScopeWindow } from "./scope.js";
 import { aiSpan } from "./ai/aiSpan.js";
+import { fenceEvidence } from "./ai/evidenceRule.js";
 
 // Second LLM opinion (issue #116). A QA control: a DIFFERENT model independently re-synthesizes
 // the same case, and we surface where it disagrees with the primary synthesis so the analyst can
@@ -516,7 +517,10 @@ function renderDeltaWithEvents(
     return { text: lines.join("\n"), used: 0 };
   }
   const shown = events.slice(0, Math.max(0, Math.min(RECONCILE_EVENTS_PER_DELTA, budget)));
-  for (const e of shown) lines.push(`${EVENT_INDENT}${renderTaggedEventLine(e)}`);
+  if (shown.length)
+    lines.push(
+      fenceEvidence("events", shown.map((e) => `${EVENT_INDENT}${renderTaggedEventLine(e)}`).join("\n")),
+    );
   const left = events.length - shown.length;
   if (left > 0) {
     const why = shown.length < RECONCILE_EVENTS_PER_DELTA ? " (run-wide event budget reached)" : "";

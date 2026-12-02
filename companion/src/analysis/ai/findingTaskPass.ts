@@ -12,6 +12,7 @@ import { estimateTokens, remainingBudget, fitItemsToBudget } from "../promptBudg
 import type { Finding, ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { getFindingTaskPrompt } from "./prompts/index.js";
 import { callAiJson, type AiCallContext } from "./aiContext.js";
+import { fenceEvidence } from "./evidenceRule.js";
 
 /**
  * The per-finding analyst-task pass (#1418). Runs once after synthesis, over the Critical/High
@@ -91,7 +92,8 @@ function renderFinding(state: InvestigationState, f: Finding): string {
 // lowest-ranked ones rather than overflowing the model.
 export function buildFindingTaskPrompt(state: InvestigationState, candidates: readonly Finding[]): string {
   const budget = remainingBudget(estimateTokens(getFindingTaskPrompt()) + 300);
-  const blocks = candidates.map((f) => renderFinding(state, f));
+  // #3238: finding text, cited events and indicators all quote case data — fenced per finding.
+  const blocks = candidates.map((f) => fenceEvidence("finding", renderFinding(state, f)));
   const keep = fitItemsToBudget(blocks, (b) => b, budget);
   return ["FINDINGS:", ...blocks.slice(0, keep)].join("\n\n");
 }

@@ -21,6 +21,7 @@ import { applySeverityFloor } from "./severityFloor.js";
 import { collapseForPrompt, groupEnvOptions, promptCandidates } from "./synthGroup.js";
 import { estimateTokens } from "./promptBudget.js";
 import { byEventTime } from "./forensicSort.js";
+import { fenceEvidence } from "./ai/evidenceRule.js";
 
 // Refuse rather than silently start a very expensive job. The analyst is told which floor would fit.
 export const DEFAULT_MAX_BATCHES = 30;
@@ -261,7 +262,7 @@ export function renderObservationDigest(observations: readonly Observation[]): s
     "copy those ids into that finding's relatedEventIds exactly as written. A finding built on an " +
     "observation but left with no relatedEventIds cannot be verified by the analyst and will have its " +
     "confidence capped, so do not omit them.\n" +
-    lines.join("\n") +
+    fenceEvidence("observations", lines.join("\n")) +
     "\n\n"
   );
 }
