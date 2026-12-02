@@ -391,7 +391,7 @@ The **Hunting Profile** panel tracks every hunt's outcome:
 - Did it find anything (rows returned vs. new events added)?
 - Has it been re-collected?
 
-This prevents running the same hunt twice and helps you see what's been covered. Already-deployed hunts are excluded from new suggestions.
+This prevents running the same hunt twice and helps you see what's been covered. Already-deployed hunts are excluded from new suggestions. This check reads the case's full deploy record, so it still holds after more than 50 deploys. A copy of the same query with only comments or keyword case changed is also excluded. If that record is damaged, suggestions fall back to the 50 most recent deploys and the server log shows a warning.
 
 ---
 

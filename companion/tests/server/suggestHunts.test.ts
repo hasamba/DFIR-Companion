@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -9,13 +9,18 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { MockProvider } from "../../src/providers/provider.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import {
+  fingerprintStoreFor,
+  launchFingerprints,
+} from "../../src/analysis/ai/watson/velo/fingerprintIndex.js";
 
+const CANNED_VQL = "SELECT FullPath FROM glob(globs='C:/inetpub/wwwroot/**/*.aspx')";
 const cannedSuggestions = JSON.stringify({
   suggestions: [
     {
       title: "Hunt ASPX webshells fleet-wide",
       rationale: "spread check",
-      vql: "SELECT FullPath FROM glob(globs='C:/inetpub/wwwroot/**/*.aspx')",
+      vql: CANNED_VQL,
       severity: "High",
       mitreTechniques: ["T1505.003"],
       relatedFindingIds: ["f1"],
@@ -39,7 +44,7 @@ async function makeApp(provider: MockProvider | undefined) {
     .post("/cases")
     .send({ caseId: "c1", name: "n", investigator: "i", aiProvider: provider ? "mock" : null });
   await enableCaseAi(store, "c1");
-  return { app, stateStore };
+  return { app, stateStore, store };
 }
 
 async function seedFinding(stateStore: StateStore) {
@@ -92,5 +97,25 @@ describe("POST /cases/:id/velociraptor/suggest-hunts", () => {
       .send({ excludeVql: "SELECT * FROM pslist()" });
     expect(res.status).toBe(200);
     expect(res.body.suggestions).toHaveLength(1); // regen still returns a suggestion (the model is asked to vary it)
+  });
+
+  // #3208: the runtime pipeline reads the case's real, uncapped deploy index.
+  it("excludes a hunt the case's deploy index says already ran", async () => {
+    const { app, stateStore, store } = await makeApp(new MockProvider("mock", cannedSuggestions));
+    await seedFinding(stateStore);
+    await fingerprintStoreFor(store).add("c1", launchFingerprints(CANNED_VQL));
+    const res = await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.suggestions).toEqual([]);
+  });
+
+  it("still answers, from the ledger alone, when the deploy index file is corrupt", async () => {
+    const { app, stateStore, store } = await makeApp(new MockProvider("mock", cannedSuggestions));
+    await seedFinding(stateStore);
+    await mkdir(store.stateDir("c1"), { recursive: true });
+    await writeFile(join(store.stateDir("c1"), "hunt-fingerprints.json"), "{not json", "utf8");
+    const res = await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.suggestions).toHaveLength(1);
   });
 });

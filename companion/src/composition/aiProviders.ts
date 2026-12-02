@@ -54,6 +54,7 @@ import { ImportMetaStore } from "../analysis/importMeta.js";
 import { CloudCoverageStore } from "../analysis/cloudCoverage.js";
 import { AiControlStore } from "../analysis/aiControl.js";
 import { HuntOutcomeStore } from "../analysis/huntOutcomeStore.js";
+import { fingerprintStoreFor } from "../analysis/ai/watson/velo/fingerprintIndex.js";
 import { TagsStore } from "../analysis/tags.js";
 import { CommentsStore } from "../analysis/comments.js";
 import { HostScopeStore } from "../analysis/hostScopeStore.js";
@@ -439,6 +440,7 @@ export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPip
     cloudCoverageStore: new CloudCoverageStore(params.store), // #1063 per-upload cloud coverage for synthesis + the panel
     aiControlStore: new AiControlStore(params.store),
     huntOutcomeStore: new HuntOutcomeStore(params.store), // #157 hunting feedback loop
+    huntFingerprintIndex: fingerprintStoreFor(params.store), // #3208 uncapped deploy index for the exclusion
     // #1411 Watson reads the analyst's marks, host-scope decisions and dwell windows. Read-only
     // instances: TagsStore gets no protection sink because nothing here writes a tag.
     tagsStore: new TagsStore(params.store),

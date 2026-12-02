@@ -3,6 +3,7 @@ import { smallTaskProvider } from "./smallTaskModel.js";
 import type { AIProvider } from "../../providers/provider.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
 import { buildGraphContext, DEFAULT_MAX_GRAPH_EDGES } from "../graphContext.js";
+import { launchFingerprints } from "./watson/velo/launchFingerprint.js";
 import {
   deployedFingerprints,
   renderPriorHuntsBlock,
@@ -69,11 +70,18 @@ import { promptDescription } from "./promptDescription.js";
  * (see `loadCtxAliasIndex` in aiContext.ts), so a suggested hunt reads a merged near-duplicate as
  * one machine.
  */
+/** The read side of the durable deploy index — a local shape, so the seam stays small. */
+export interface HuntFingerprintIndex {
+  load(caseId: string): Promise<ReadonlySet<string>>;
+}
+
 export interface HuntContext extends PromptBlockContext {
   readonly opts: PromptBlockContext["opts"] & {
     velociraptorProvider?: AIProvider;
     lightProvider?: AIProvider; // #2593 light-task model — see smallTaskModel.ts
     huntOutcomeStore?: HuntOutcomeStore;
+    /** #3208: the case's uncapped deploy index (huntFingerprintStore.ts); absent in scripts/*. */
+    huntFingerprintIndex?: HuntFingerprintIndex;
     assetOverridesStore?: AssetOverridesStore;
     velociraptorClientStore?: CaseFleetInventory;
   };
@@ -90,16 +98,44 @@ export async function loadHuntOutcomes(ctx: HuntContext, caseId: string): Promis
   }
 }
 
-// Drop any suggestion whose VQL was already deployed in this case (#157) — the deterministic guarantee
-// that a hunt the analyst already ran is never re-proposed (the "PRIOR HUNTS" prompt block is the soft
-// signal; this is the hard one). Bundles contribute no fingerprint, so they never exclude a suggestion.
-function excludeDeployedHunts<T extends { vql: string }>(
+/**
+ * #3208: the case's durable deploy index — every deploy since the index existed, never capped. Empty
+ * when no index is wired (scripts/*). A corrupt index is logged and read as empty: suggestions are a
+ * soft path, so they fall back to the ledger; the fail-closed refusal is Watson's launch check.
+ */
+export async function loadDeployedIndex(ctx: HuntContext, caseId: string): Promise<ReadonlySet<string>> {
+  if (!ctx.opts.huntFingerprintIndex) return new Set();
+  try {
+    return await ctx.opts.huntFingerprintIndex.load(caseId);
+  } catch (e) {
+    ctx.log?.warn(`[hunts] fingerprint index unreadable, using the ledger only: ${(e as Error).message}`, {
+      caseId,
+    });
+    return new Set();
+  }
+}
+
+/**
+ * Drop any suggestion that already ran on this case (#157) — the deterministic guarantee that a hunt
+ * the analyst already deployed is never re-proposed (the "PRIOR HUNTS" prompt block is the soft
+ * signal; this is the hard one). Two sources, unioned (#3208): the hunt-outcome ledger (capped at
+ * DFIR_HUNT_OUTCOME_MAX, kept because an index write can fail) and the uncapped deploy index. A
+ * suggestion is dropped when (a) its VQL is in the ledger, (b) any fleet key of its VQL (primary or
+ * canonical, so a comment-only variant too) is in the index, or (c) it targets a host and that
+ * host's collection key is in the index. Bundles contribute no fingerprint and exclude nothing.
+ */
+export function excludeDeployedHunts<T extends { vql: string; targetHost?: string }>(
   suggestions: T[],
   outcomes: readonly HuntOutcome[],
+  indexed: ReadonlySet<string> = new Set(),
 ): T[] {
-  const fps = deployedFingerprints(outcomes);
-  if (!fps.size) return suggestions;
-  return suggestions.filter((s) => !fps.has(vqlFingerprint(s.vql)));
+  const ledger = deployedFingerprints(outcomes);
+  if (!ledger.size && !indexed.size) return suggestions;
+  const ran = (s: T): boolean =>
+    ledger.has(vqlFingerprint(s.vql)) ||
+    launchFingerprints(s.vql).some((k) => indexed.has(k)) ||
+    (!!s.targetHost?.trim() && launchFingerprints(s.vql, s.targetHost).some((k) => indexed.has(k)));
+  return suggestions.filter((s) => !ran(s));
 }
 
 /**
@@ -162,8 +198,9 @@ async function callHuntModel<T extends { vql: string }>(
   outcomes: readonly HuntOutcome[],
   parse: (raw: unknown) => T[],
 ): Promise<T[]> {
+  const indexed = await loadDeployedIndex(ctx, caseId); // #3208: once per call, next to the ledger
   return callAiJson(ctx, caseId, loaded, provider, kind, systemPrompt, userPrompt, (raw) =>
-    excludeDeployedHunts(parse(raw), outcomes),
+    excludeDeployedHunts(parse(raw), outcomes, indexed),
   );
 }
 
