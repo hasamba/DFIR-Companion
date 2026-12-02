@@ -16,6 +16,43 @@ describe("looksLikeYara", () => {
   it("rejects empty", () => {
     expect(looksLikeYara("")).toBe(false);
   });
+  // #3240 — a CSV header + one data row whose first column name is two words and whose header holds
+  // a "/" or a dotted name read as a YARA match header (rule = first word, path = the rest).
+  it("rejects a two-line CSV whose header holds a '/'", () => {
+    const csv =
+      "Receive Time,Serial,Type,Threat/Content Type,Source address,Destination address\n" +
+      "2026/01/01 10:00:00,000000000001,THREAT,url,198.51.100.10,203.0.113.20";
+    expect(looksLikeYara(csv)).toBe(false);
+  });
+  it("rejects a two-line CSV whose header holds a dotted name", () => {
+    expect(looksLikeYara("Event Time,Host,src.ip\n2026-01-01,WS-A,198.51.100.10")).toBe(false);
+  });
+  it("rejects a CSV whose data row quotes a comma", () => {
+    expect(looksLikeYara('Event Time,Host,Path/Name\n2026-01-01,WS-A,"C:\\a,b\\x.dll"')).toBe(false);
+  });
+  // The same family (#3223 sample): a BSD syslog line reads as rule "Jan" + a path-ish tail, because
+  // the last IPv4 octet followed by a space looks like a dotted extension.
+  it("rejects one or two BSD syslog lines that carry an IPv4 address", () => {
+    const l1 =
+      "Jan  1 10:00:00 host-a sshd[123]: Accepted password for alice from 198.51.100.10 port 22 ssh2";
+    const l2 = "Jan  1 10:00:05 host-a sshd[124]: Failed password for alice from 198.51.100.11 port 22 ssh2";
+    expect(looksLikeYara(l1)).toBe(false);
+    expect(looksLikeYara(`${l1}\n${l2}`)).toBe(false);
+  });
+  it("still recognizes YARA output that the CSV guard must not catch", () => {
+    expect(looksLikeYara('EvilRule [author="a,b",score=90,x=1] C:\\e\\a.dll\n0x1a:$s1: 4d 5a')).toBe(true);
+    expect(looksLikeYara("R C:\\a,b\\x.dll")).toBe(true);
+    expect(looksLikeYara("EvilRule C:\\e\\a.dll")).toBe(true);
+  });
+  it("still recognizes two match headers in a row whose [meta] / [tags] blocks hold commas", () => {
+    const meta =
+      'EvilRule [author="x",score=85,sha256="ab"] C:\\e\\a.dll\nEvilRule [author="x",score=85,sha256="ab"] C:\\e\\b.dll';
+    const tags = "EvilRule [apt,trojan,ransom] C:\\e\\a.dll\nEvilRule [apt,trojan,ransom] C:\\e\\b.dll";
+    expect(looksLikeYara(meta)).toBe(true);
+    expect(looksLikeYara(tags)).toBe(true);
+    expect(detectImportKind("scan.txt", meta)).toBe("yara");
+    expect(detectImportKind("scan.txt", tags)).toBe("yara");
+  });
 });
 
 describe("parseYaraOutput", () => {

@@ -110,6 +110,36 @@ function parseHeader(line: string): YaraMatch | null {
   return { rule, file, tags, meta, strings: [] };
 }
 
+// A CSV header + data row has at least this many comma fields on both lines (#3240).
+const MIN_CSV_FIELDS = 3;
+// A BSD syslog line (`Jan  1 10:00:00 host …`): its month reads as a rule name and a trailing IPv4
+// octet as a dotted extension, so it is never counted as a match header (#3240, sample from #3223).
+const BSD_SYSLOG_PREFIX = /^[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s/;
+
+// Comma field count of one line, honoring double-quoted values (same quoting idea as splitMeta) and
+// skipping commas inside `[…]`, so a YARA header's comma-separated tag / meta blocks never count.
+function csvFieldCount(line: string): number {
+  let count = 1;
+  let inQ = false;
+  let depth = 0;
+  for (const ch of line) {
+    if (ch === '"') inQ = !inQ;
+    else if (inQ) continue;
+    else if (ch === "[") depth++;
+    else if (ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) count++;
+  }
+  return count;
+}
+
+// A CSV header followed by a data row of the same width (≥ MIN_CSV_FIELDS). Its two-word first column
+// name plus a "/" or dotted header name otherwise passes as a YARA header when the file has one row.
+function looksLikeCsvHeaderRow(lines: readonly string[]): boolean {
+  if (lines.length < 2 || STRING_LINE.test(lines[1])) return false;
+  const width = csvFieldCount(lines[0]);
+  return width >= MIN_CSV_FIELDS && csvFieldCount(lines[1]) === width;
+}
+
 // Is this text YARA CLI scan output? True when a meaningful share of the first lines are match-headers
 // (with a path-ish target) or `-s` string lines. Pure. Conservative so a stray log line doesn't trip it.
 export function looksLikeYara(text: string): boolean {
@@ -118,7 +148,7 @@ export function looksLikeYara(text: string): boolean {
     .map((l) => l.replace(/\s+$/, ""))
     .filter((l) => l.trim())
     .slice(0, 100);
-  if (!lines.length) return false;
+  if (!lines.length || looksLikeCsvHeaderRow(lines)) return false;
   let headers = 0;
   let strings = 0;
   for (const l of lines) {
@@ -126,7 +156,7 @@ export function looksLikeYara(text: string): boolean {
       strings++;
       continue;
     }
-    if (HEADER_LINE.test(l)) {
+    if (HEADER_LINE.test(l) && !BSD_SYSLOG_PREFIX.test(l)) {
       const h = parseHeader(l.trim());
       if (h && PATHISH.test(h.file)) headers++;
     }

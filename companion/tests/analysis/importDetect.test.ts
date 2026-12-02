@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectImportKind } from "../../src/analysis/importDetect.js";
+import { detectImportKind, detectImportKindEx } from "../../src/analysis/importDetect.js";
 import { detectImportWithCustom } from "../../src/analysis/importDecision.js";
 import { buildImporter } from "../../src/analysis/declarativeImporter.js";
 import { EXAMPLE_IMPORTER_SPEC, parseImporterSpec } from "../../src/analysis/importerSpec.js";
@@ -961,6 +961,27 @@ describe("detectImportKind — Linux evidence sources (#62)", () => {
     expect(detectImportKind("auth.log", "Jan  1 00:00:01 host sshd[1]: Failed password for root")).toBe(
       "log",
     );
+  });
+});
+
+// #3240 — short inputs whose first line reads like a YARA match header ("Word path-ish-tail").
+describe("detectImportKindEx — short inputs are not YARA results", () => {
+  const header = "Receive Time,Serial,Type,Threat/Content Type,Source address,Destination address";
+  const row = (n: number) =>
+    `2026/01/01 10:00:${String(n % 60).padStart(2, "0")},00000000000${n % 10},THREAT,url,198.51.100.${n % 250},203.0.113.20`;
+  it("a CSV header + one row with a '/' in the header is csv, not yara", () => {
+    expect(detectImportKindEx("export.csv", `${header}\n${row(1)}`).kind).toBe("csv");
+  });
+  it("the same CSV with 20 rows is still csv", () => {
+    const rows = Array.from({ length: 20 }, (_, i) => row(i + 1));
+    expect(detectImportKindEx("export.csv", [header, ...rows].join("\n")).kind).toBe("csv");
+  });
+  it("a one- or two-line sshd auth.log is the generic log, not yara", () => {
+    const l1 =
+      "Jan  1 10:00:00 host-a sshd[123]: Accepted password for alice from 198.51.100.10 port 22 ssh2";
+    const l2 = "Jan  1 10:00:05 host-a sshd[124]: Failed password for alice from 198.51.100.11 port 22 ssh2";
+    expect(detectImportKindEx("auth.log", l1).kind).toBe("log");
+    expect(detectImportKindEx("auth.log", `${l1}\n${l2}`).kind).toBe("log");
   });
 });
 
