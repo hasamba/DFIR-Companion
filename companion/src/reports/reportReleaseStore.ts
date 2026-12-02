@@ -7,6 +7,10 @@ import type { AnalysisRunIntegrity, AnalysisRunManifest } from "../analysis/anal
 import { StateLock } from "../analysis/stateLock.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
+import type { Finding } from "../analysis/stateTypes.js";
+import { simulationSeverityLabel } from "../analysis/simulationVerdict.js";
+import { findingCautionLabel } from "./findingCaution.js";
+import { oneLineMd } from "./mdText.js";
 import { defaultReportTemplate, orderedEnabledSections } from "./reportTemplate.js";
 import type { ReportVersionRecord } from "./reportVersionStore.js";
 import type { ReportActor, ReportWorkflow } from "./reportWorkflowTypes.js";
@@ -133,11 +137,28 @@ function iocPack(version: ReportVersionRecord): string {
   return ["id,type,value,firstSeen,note", ...rows].join("\n") + "\n";
 }
 
+/**
+ * One brief line per material finding (#3216): severity (with any simulation label), status,
+ * confidence and the grounding caution, then the escaped title and description on one line, and
+ * the finding id. An open, single-source High must not read like a confirmed one. Nothing is cut.
+ */
+function executiveFindingLine(finding: Finding): string {
+  const head = [
+    [finding.severity, simulationSeverityLabel(finding)].filter(Boolean).join(" "),
+    finding.status,
+    typeof finding.confidence === "number" ? `${finding.confidence}%` : "",
+    findingCautionLabel(finding),
+  ].filter(Boolean);
+  const title = oneLineMd(finding.title) || "_untitled_";
+  const description = oneLineMd(finding.description) || "_no description_";
+  return `- **${head.join(" · ")}** — ${title}: ${description} (${finding.id})`;
+}
+
 function executivePack(version: ReportVersionRecord): string {
   const findings = version.state.findings
     .filter((finding) => finding.status !== "dismissed")
     .filter((finding) => finding.severity === "Critical" || finding.severity === "High")
-    .map((finding) => `- **${finding.severity}: ${finding.title}** — ${finding.description}`);
+    .map(executiveFindingLine);
   return [
     "# Executive Incident Brief",
     "",
