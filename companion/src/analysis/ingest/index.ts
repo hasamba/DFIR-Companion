@@ -14,6 +14,7 @@ export * from "./crowdstrikeImports.js";
 export * from "./ecarImports.js";
 export * from "./guardDutyImports.js";
 export * from "./endpointImports.js";
+export * from "./firewallImports.js";
 export * from "./hayabusaIngest.js";
 export * from "./logImports.js";
 export * from "./macFileActivityImports.js";

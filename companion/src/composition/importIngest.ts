@@ -439,6 +439,10 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importCombinedLog(caseId, text, base));
       case "asa":
         return observe(pipeline.importCiscoAsa(caseId, text, base));
+      case "fortigate":
+        return observe(pipeline.importFirewall(caseId, text, { ...base, kind: "fortigate" }));
+      case "panos":
+        return observe(pipeline.importFirewall(caseId, text, { ...base, kind: "panos" }));
       case "syslog":
         return observe(pipeline.importSyslog(caseId, text, base));
       case "wer":
