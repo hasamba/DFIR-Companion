@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Track a collection lead** — each second-look lead has a "Track as collection task" button that adds a Playbook task linked to the synthesis run; pressing twice makes one task, and the lead shows as tracked (closes #3212)
 - **False-positive preview** — before a mark is saved, see which key questions reopen, which next steps lose support and which hypotheses change; recent dismissals with reasons in the Handoff Brief (closes #3233)
 - **Evidence trail in event details** — Windows logons and M365/Azure events show the source file hash (with a custody check), record locator, field origins and paged source records (closes #3234)
+- **Finding origin in reports** — each finding says Rule-based, AI synthesis, Watson (analyst-approved) or Watson (Auto mode), and the disclaimer says when AI assistance was used (closes #3227)
 - **AI preview leak marks follow the masking policy** — phone, card and national ID values left in clear are marked, the tip names the category, and a kind is marked only when its masking category is on, so IP, email, domain and host marks no longer appear for a category that is off (closes #3213)
 - **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
 
