@@ -275,8 +275,20 @@
       wNotice = { text: refuse };
       return renderWatson();
     }
-    const text = await f.text();
-    return post(caseId, "/paste", { text, filename: f.name }, "paste", undefined, ok);
+    // The file's bytes, not its decoded text (#3243): the server stores them as they are, so the
+    // custody hash matches the analyst's copy, and decodes a BOM or UTF-16 file for Watson itself.
+    let fileBase64;
+    try {
+      fileBase64 = await fileToBase64(f);
+    } catch {
+      fileBase64 = "";
+    }
+    if (!fileBase64) {
+      if (!ok()) return;
+      wNotice = { text: "Watson could not read that file." };
+      return renderWatson();
+    }
+    return post(caseId, "/paste", { fileBase64, filename: f.name }, "paste", undefined, ok);
   }
 
   // A write that answers { chat, state?: { keyQuestions } } (a proposal decision, an added answer).

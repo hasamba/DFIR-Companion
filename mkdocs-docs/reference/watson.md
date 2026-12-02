@@ -171,7 +171,7 @@ If no Watson cost or token limit is set, Settings shows a warning, because each 
 
 ## Giving Watson evidence
 
-You can paste text into the chat or attach a text file. Watson stores it as evidence in the case.
+You can paste text into the chat or attach a text file. Watson stores it as evidence in the case. An attached file is stored exactly as it is, so its hash in the chain of custody matches your copy, a UTF-8-with-BOM or UTF-16 file included. Text you paste is stored as UTF-8 text.
 
 - Watson searches the stored text in short, bounded excerpts. It never sends a whole large paste to the model.
 - A paste does not start a synthesis, and it does not count as a normal import.
