@@ -61,6 +61,8 @@ export const IMPORT_KINDS = [
   "yara",
   "combinedlog",
   "asa",
+  "fortigate",
+  "panos",
   "syslog",
   "csv",
   "log",
