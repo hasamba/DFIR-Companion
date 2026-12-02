@@ -144,6 +144,18 @@ describe("evidence trail — Windows logon (#3234)", () => {
   });
 });
 
+describe("evidence trail — joined records (#3234)", () => {
+  it("says the hash describes one source when the event joins records from several", () => {
+    const e = logon();
+    e.canonical.evidence.rawRecords = [
+      { source: "Security.xml", locator: "row:5", recordId: "4711" },
+      { source: "hayabusa.csv", locator: "row:2", recordId: "4711" },
+    ];
+    expect(load().html(e)).toContain("the hash and producer describe one of them");
+    expect(load().html(logon())).not.toContain("describe one of them");
+  });
+});
+
 describe("evidence trail — custody check (#3234)", () => {
   function btn(over: Record<string, string> = {}) {
     return { dataset: { case: "CASE-A", hash: HEX, target: "trail-c", ...over }, disabled: false };
@@ -183,6 +195,21 @@ describe("evidence trail — custody check (#3234)", () => {
     expect(out).toContain("0002_copy.xml");
     expect(out).not.toContain("0003_other.xml");
     expect(out).toContain("1234");
+  });
+
+  it("ignores export, transfer and access entries that share the hash", async () => {
+    const { p, api } = load();
+    api.evTrailCheckCustody(btn());
+    p.requests[0].answer({
+      records: [
+        { artifactPath: "/c/out/report.zip", sha256: HEX, event: "exported", collectedAt: "x" },
+        { artifactPath: "/c/out/sent.zip", sha256: HEX, event: "transferred", collectedAt: "x" },
+      ],
+    });
+    await drainAll();
+    const out = p.el("trail-c").innerHTML;
+    expect(out).not.toContain("report.zip");
+    expect(out).toContain("No custody receipt has this hash");
   });
 
   it("explains a missing match without calling it tampering", async () => {

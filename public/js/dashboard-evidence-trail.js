@@ -26,6 +26,7 @@
   const KEY_FIELD = /^(host|account|actor|subject|target|user|process|network\.(source|destination))\.|^time\.normalized$/;
   const MAX_FIELDS = 24;
   const PAGE = 500;
+  const INTAKE = ["received", "collected"]; // custody events that record evidence arriving
   const NO_LOCATOR = "No source locator recorded for this import.";
   const NO_HASH = "No source file hash recorded for this import.";
   const MUTED = "color:var(--text-muted)";
@@ -81,10 +82,14 @@
     const h = c.evidence && c.evidence.sourceArtifactHash;
     const hex = typeof h === "string" ? h.replace(/^sha256:/, "") : "";
     if (!hex) return [line("Source file", esc(NO_HASH))];
+    const files = new Set(((c.evidence && c.evidence.rawRecords) || []).map((p) => p && p.source));
+    const joined = files.size > 1
+      ? `<div data-safe-style="${MUTED}">This event joins records from more than one source; the hash and producer describe one of them.</div>`
+      : "";
     const check = caseId
       ? ` <button type="button" class="ev-jump" data-act="evTrailCustody" data-case="${escAttr(caseId)}" data-hash="${escAttr(hex)}" data-target="${escAttr(uid)}-custody">[check custody]</button><div id="${escAttr(uid)}-custody"></div>`
       : "";
-    return [line("SHA-256 of the text the importer read", code(hex) + check)];
+    return [line("SHA-256 of the text the importer read", code(hex) + check) + joined];
   }
 
   function recordLines(e, c) {
@@ -177,7 +182,10 @@
         const want = hash.toLowerCase();
         const seen = new Map();
         ((j && j.records) || []).forEach((r) => {
-          if (r && typeof r.sha256 === "string" && r.sha256.toLowerCase() === want && !seen.has(r.artifactPath)) seen.set(r.artifactPath, r);
+          // Intake entries only: an export or transfer of the case's own output can share no file
+          // with the evidence, and a later access entry would show the wrong date.
+          if (!r || INTAKE.indexOf(r.event) === -1 || typeof r.sha256 !== "string") return;
+          if (r.sha256.toLowerCase() === want && !seen.has(r.artifactPath)) seen.set(r.artifactPath, r);
         });
         if (!seen.size) {
           box.innerHTML = `<div>No custody receipt has this hash. The importer hashes the decoded text, so a file with a byte-order mark or in UTF-16 does not match its receipt, which hashes the original bytes.</div>`;
