@@ -60,6 +60,23 @@
       });
   }
 
+  // #3211: the VQL calls an artifact this case's server does not have. Kept, flagged, and Deploy waits
+  // until the analyst edits the VQL (Velociraptor would refuse it at compile as written).
+  function vhsArtifactFlagHtml(missing, idx) {
+    return missing.length
+      ? `<div class="vhs-artifact-flag" id="vhsArt${idx}">⚠ Artifact not on this server: ${missing.map(esc).join(", ")}. Velociraptor would refuse this hunt as written — edit the VQL to deploy it.</div>`
+      : "";
+  }
+
+  function vhsDeployBtnHtml(missing, idx) {
+    const label = "▶ Deploy hunt (all clients)";
+    if (!veloEnabled)
+      return `<button class="vhs-deploy" disabled title="Velociraptor API not configured — set the API config path in Settings → Integrations, then restart the server">${label}</button>`;
+    return missing.length
+      ? `<button class="vhs-deploy" data-idx="${idx}" data-artifact-blocked="1" disabled title="This VQL calls an artifact that is not on this Velociraptor server — edit the VQL to enable Deploy">${label}</button>`
+      : `<button class="vhs-deploy" data-idx="${idx}" title="Launch this hunt across ALL enrolled Velociraptor clients">${label}</button>`;
+  }
+
   function renderVeloHuntSuggest(suggestions) {
     const el = document.getElementById("veloHuntSuggest");
     if (!el) return;
@@ -90,9 +107,9 @@
           ? `<div class="vhs-rationale">${esc(s.rationale)}</div>`
           : "";
         const cites = citeFindings(s.relatedFindingIds);
-        const deployBtn = veloEnabled
-          ? `<button class="vhs-deploy" data-idx="${idx}" title="Launch this hunt across ALL enrolled Velociraptor clients">▶ Deploy hunt (all clients)</button>`
-          : `<button class="vhs-deploy" disabled title="Velociraptor API not configured — set the API config path in Settings → Integrations, then restart the server">▶ Deploy hunt (all clients)</button>`;
+        const missing = Array.isArray(s.unknownArtifacts) ? s.unknownArtifacts : []; // #3211
+        const artifactFlag = vhsArtifactFlagHtml(missing, idx);
+        const deployBtn = vhsDeployBtnHtml(missing, idx);
         // Per-card regenerate (fleet hunts only — technique hunts come from the adversary panel's "hunt
         // this"): ask the AI for a DIFFERENT take when this VQL is bad/won't compile. Mirrors the playbook.
         const regenBtn =
@@ -107,6 +124,7 @@
             ? `<div class="vhs-rationale" data-safe-style="color:var(--text-muted)">Cites: ${cites}</div>`
             : "") +
           (techs ? `<div class="vhs-techs">${techs}</div>` : "") +
+          artifactFlag +
           `<textarea class="vhs-vql" id="vhsQ${idx}" spellcheck="false">${esc(s.vql)}</textarea>` +
           `<div class="vhs-actions"><button class="vhs-copy" data-idx="${idx}">Copy VQL</button>${regenBtn}${deployBtn}${huntSnapshotToggleHtml("vhs-snapshot", idx, s.vql)}</div>` +
           `<div class="vhs-res" id="vhsRes${idx}"></div>` +
@@ -135,7 +153,10 @@
             });
         }),
     );
-    el.querySelectorAll(".vhs-deploy:not([disabled])").forEach(
+    el.querySelectorAll(".vhs-deploy[data-artifact-blocked]").forEach((b) =>
+      unblockDeployOnEdit(b, ordered[b.dataset.idx]),
+    );
+    el.querySelectorAll(".vhs-deploy:not([disabled]), .vhs-deploy[data-artifact-blocked]").forEach(
       (b) =>
         (b.onclick = () => {
           const idx = b.dataset.idx;
@@ -156,6 +177,23 @@
     el.querySelectorAll(".vhs-regen").forEach(
       (b) => (b.onclick = () => regenVeloHunt(b.dataset.idx, b)),
     );
+  }
+
+  // #3211: a card whose VQL calls an artifact the server lacks keeps Deploy disabled until the analyst
+  // changes the VQL. The first change unblocks it for good — never re-disabled here, so a launch in
+  // progress (which disables the button itself) is never overridden.
+  function unblockDeployOnEdit(btn, sug) {
+    const q = document.getElementById("vhsQ" + btn.dataset.idx);
+    if (!q || !sug) return;
+    const original = String(sug.vql || "").trim();
+    q.oninput = () => {
+      if (!btn.dataset.artifactBlocked || q.value.trim() === original) return;
+      delete btn.dataset.artifactBlocked;
+      btn.disabled = false;
+      btn.title = "Launch this hunt across ALL enrolled Velociraptor clients";
+      const flag = document.getElementById("vhsArt" + btn.dataset.idx);
+      if (flag) flag.textContent = "⚠ VQL edited — check it no longer calls an artifact that is not on this server before deploying.";
+    };
   }
 
   // Regenerate ONE fleet-hunt suggestion — asks the AI for a different VQL (excluding the current,

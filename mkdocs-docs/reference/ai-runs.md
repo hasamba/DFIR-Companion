@@ -316,6 +316,9 @@ Nothing these do reaches your case file. Press them as often as you like; the on
 !!! warning "Know this"
     Any suggestion matching a hunt already deployed in this case is **silently dropped**. You can get fewer than 8, or none, and nothing tells you why.
 
+!!! note "Artifact not on this server"
+    The model is not given your server's artifact list here. After it answers, each `Artifact.<Name>()` the VQL calls is checked against the connected Velociraptor server's client artifacts. A hunt that calls one the server does not have is kept, marked **Artifact not on this server**, and its Deploy button stays off until you edit the VQL. With no Velociraptor connected, or when the list cannot be read, nothing is marked.
+
 ### Playbook hunts
 
 **Where.** ✨ Suggest Velociraptor hunts — you press it.
@@ -341,6 +344,9 @@ Nothing these do reaches your case file. Press them as often as you like; the on
 
 !!! warning "Know this"
     By definition the technique has *not* been observed in your case. The query is generic detection, not case evidence.
+
+!!! note "Artifact not on this server"
+    As with Suggest hunts, the model is not given your server's artifact list here. After it answers, each `Artifact.<Name>()` the VQL calls is checked against the connected Velociraptor server's client artifacts. A hunt that calls one the server does not have is kept, marked **Artifact not on this server**, and its Deploy button stays off until you edit the VQL. With no Velociraptor connected, or when the list cannot be read, nothing is marked.
 
 ### Query translation
 
