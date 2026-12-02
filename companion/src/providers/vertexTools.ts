@@ -6,8 +6,9 @@
 //   - changed history may carry the documented dummy `skip_thought_signature_validator` instead.
 // So `opaque` keeps each call's id, name, canonical arguments and signature. On the next send the real
 // signatures go back only when the assistant turn's calls are exactly the ones Vertex sent (same ids,
-// order and arguments); otherwise the first call carries the dummy one, as the native Gemini adapter
-// does. Tool turns send no JSON mode (preview-only with function calling on Gemini 3) and the tool
+// order and arguments, none repaired by the parser); otherwise — a changed, reordered or repaired
+// call, or no stored record at all — the first call carries the dummy one, as the native Gemini
+// adapter does. Tool turns send no JSON mode (preview-only with function calling on Gemini 3) and the tool
 // schemas are cut to Gemini's Schema fields.
 import type { ConverseRequest, ConverseResult } from "./toolCalling.js";
 import type { ChatMessageWire, WireToolCall } from "./openaiTools.js";
@@ -30,6 +31,8 @@ interface VertexOpaque {
   v: 1;
   model: string;
   calls: SignedCall[];
+  /** The parser renamed an id or could not read arguments: what is stored is not what Vertex sent. */
+  altered?: boolean;
 }
 
 function readOpaque(value: unknown, model: string): VertexOpaque | undefined {
@@ -71,8 +74,8 @@ function sameCalls(orig: SignedCall[], sent: VertexWireCall[]): boolean {
 function signMessage(m: Record<string, unknown>, opaque: unknown, model: string): Record<string, unknown> {
   const op = readOpaque(opaque, model);
   const sent = m.tool_calls as VertexWireCall[] | undefined;
-  if (!op || !sent?.length || !op.calls.some((c) => c.sig)) return m;
-  if (sameCalls(op.calls, sent)) {
+  if (!sent?.length) return m;
+  if (op && !op.altered && sameCalls(op.calls, sent)) {
     return {
       ...m,
       tool_calls: sent.map((w, i) => (op.calls[i].sig ? withSignature(w, op.calls[i].sig) : w)),
@@ -110,17 +113,24 @@ export function withVertexSignatures(
   model: string,
 ): Omit<ConverseResult, "usage"> {
   const wire = (message.tool_calls ?? []).filter((w) => w && typeof w === "object") as VertexWireCall[];
+  if (wire.length === 0) return turn;
   const sigs = wire.map(signatureOf);
-  if (!sigs.some(Boolean) || wire.length !== turn.calls.length) return turn;
+  // Compared with the reply as sent, before the parser's repairs (a renamed id, unreadable arguments).
+  const altered =
+    wire.length !== turn.calls.length ||
+    turn.calls.some(
+      (c, i) => c.id !== wire[i].id || argsKey(wire[i].function?.arguments) !== canonical(c.input),
+    );
   const opaque: VertexOpaque = {
     p: "vertex",
     v: 1,
     model,
+    ...(altered ? { altered: true } : {}),
     calls: turn.calls.map((c, i) => ({
       id: c.id,
       name: c.name,
       args: canonical(c.input),
-      ...(sigs[i] ? { sig: sigs[i] } : {}),
+      ...(sigs[i] && !altered ? { sig: sigs[i] } : {}),
     })),
   };
   return { ...turn, opaque };

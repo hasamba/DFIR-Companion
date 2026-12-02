@@ -1,6 +1,6 @@
 import { OpenAIProvider, type OpenAIOptions } from "./openai.js";
 import { type ChatMessageWire } from "./openaiTools.js";
-import { ProviderConfigError, type ProviderError } from "./provider.js";
+import { ProviderConfigError, requestSignal, type ProviderError } from "./provider.js";
 import type { ConverseRequest, ConverseResult } from "./toolCalling.js";
 import { defaultVertexAuth, vertexAuthHeaders, type VertexHeaderSource } from "./vertexAuth.js";
 import { vertexHttpError } from "./vertexErrors.js";
@@ -19,7 +19,16 @@ export interface VertexOptions extends Omit<OpenAIOptions, "apiKey" | "baseUrl">
 // `domain:` prefix. Regions are `<area>-<place><n>` or `global`. Both are checked strictly because
 // they go into the hostname and path the bearer token is sent to.
 const PROJECT = /^(?:[a-z0-9][a-z0-9.-]{0,61}[a-z0-9]:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-const REGION = /^(?:global|[a-z]+(?:-[a-z]+)+[0-9]{1,2})$/;
+const REGION = /^(?:global|us|eu|[a-z]+(?:-[a-z]+)+[0-9]{1,2})$/;
+// Gemini models only (#3155 scope): Gemma and other Google-published models are refused too.
+const GEMINI = /^google\/gemini-[a-z0-9][a-z0-9.@-]*$/i;
+
+/** The Vertex host for a location: global, the `us`/`eu` multi-regions, or a region. */
+export function vertexHost(region: string): string {
+  if (region === "global") return "aiplatform.googleapis.com";
+  if (region === "us" || region === "eu") return `aiplatform.${region}.rep.googleapis.com`;
+  return `${region}-aiplatform.googleapis.com`;
+}
 
 function configError(message: string): ProviderError {
   return new ProviderConfigError(`Google Vertex AI: ${message}`, "other");
@@ -57,11 +66,10 @@ export function vertexChatUrl(
       "Claude on Vertex AI is not served by this provider. Use the Claude Code provider with its Vertex AI setting.",
     );
   }
-  if (!model.startsWith("google/")) {
+  if (!GEMINI.test(model)) {
     throw configError(`this provider runs Gemini models only ("${model.slice(0, 64)}").`);
   }
-  const host = r === "global" ? "aiplatform.googleapis.com" : `${r}-aiplatform.googleapis.com`;
-  return `https://${host}/v1/projects/${encodeURIComponent(p).replace(/%3A/g, ":")}/locations/${r}/endpoints/openapi/chat/completions`;
+  return `https://${vertexHost(r)}/v1/projects/${encodeURIComponent(p).replace(/%3A/g, ":")}/locations/${r}/endpoints/openapi/chat/completions`;
 }
 
 // Gemini on Vertex AI over the OpenAI-compatible chat-completions endpoint (#3155), signed with a
@@ -75,6 +83,9 @@ export class VertexProvider extends OpenAIProvider {
   private readonly region: string | undefined;
   private readonly makeAuth: (project: string) => VertexHeaderSource;
   private source: VertexHeaderSource | undefined;
+  // Headers fetched by readyToSend(), used once by the next send so no await separates the caller's
+  // final masking check from the request leaving (#3155 review).
+  private ready: Record<string, string> | undefined;
 
   constructor(opts: VertexOptions) {
     super({ ...opts, model: vertexModelId(opts.model), apiKey: "", baseUrl: "" });
@@ -82,9 +93,7 @@ export class VertexProvider extends OpenAIProvider {
     this.region = opts.region?.trim() || undefined;
     this.makeAuth = opts.auth ?? defaultVertexAuth;
     const r = this.region ?? "";
-    this.endpoint = REGION.test(r)
-      ? `https://${r === "global" ? "" : `${r}-`}aiplatform.googleapis.com`
-      : "https://aiplatform.googleapis.com";
+    this.endpoint = `https://${vertexHost(REGION.test(r) ? r : "global")}`;
   }
 
   protected override chatUrl(): string {
@@ -95,9 +104,21 @@ export class VertexProvider extends OpenAIProvider {
     return {};
   }
 
+  // The token is fetched here, before the caller's last anonymization check, not inside the send.
+  async readyToSend(signal?: AbortSignal): Promise<void> {
+    this.ready = await this.fetchHeaders(requestSignal(this.opts.timeoutMs ?? 60_000, signal));
+  }
+
   protected override requestAuthHeaders(signal: AbortSignal): Promise<Record<string, string>> {
+    const ready = this.ready;
+    this.ready = undefined;
+    return ready ? Promise.resolve(ready) : this.fetchHeaders(signal);
+  }
+
+  private fetchHeaders(signal: AbortSignal): Promise<Record<string, string>> {
+    const url = this.chatUrl(); // a configuration error first, before any credential lookup
     this.source ??= this.makeAuth(this.project ?? "");
-    return vertexAuthHeaders(this.source, this.chatUrl(), signal);
+    return vertexAuthHeaders(this.source, url, signal);
   }
 
   protected override providerHttpError(

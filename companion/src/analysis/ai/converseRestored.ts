@@ -164,6 +164,7 @@ export async function converseRestored(
     if (anonRevision(caseId) !== revision) throw new AnonymizationChangedError(MASKING_CHANGED);
     const prepared = await prepareSend(ctx, caseId, state, provider, req, session.pairs, label);
     // F4: masking and Presidio can take a while; AI off or a closed case in that time stops the send.
+    await provider.readyToSend?.(req.signal); // #3155: a cloud token is fetched before the check below
     await req.beforeSend?.();
     // #1840: no await between this check and the provider call.
     if (anonRevision(caseId) === revision)

@@ -58,6 +58,15 @@ describe("Vertex endpoint and model", () => {
     );
   });
 
+  it("routes the us and eu multi-regions to Google's fixed hostnames", () => {
+    expect(vertexChatUrl("ir-lab-123", "eu", "google/gemini-3.5-flash")).toBe(
+      "https://aiplatform.eu.rep.googleapis.com/v1/projects/ir-lab-123/locations/eu/endpoints/openapi/chat/completions",
+    );
+    expect(vertexChatUrl("ir-lab-123", "us", "google/gemini-3.5-flash")).toMatch(
+      /^https:\/\/aiplatform\.us\.rep\.googleapis\.com\/v1\/projects\/ir-lab-123\/locations\/us\//,
+    );
+  });
+
   it("adds the google/ prefix to a bare Gemini ID and keeps a prefixed one", () => {
     expect(vertexModelId("gemini-3.5-flash")).toBe("google/gemini-3.5-flash");
     expect(vertexModelId("google/gemini-4-argon")).toBe("google/gemini-4-argon");
@@ -71,6 +80,8 @@ describe("Vertex endpoint and model", () => {
     ["Bad/Project", "europe-west4", "gemini-3.5-flash", /not a Google Cloud project ID/],
     ["ir-lab-123", "europe-west4", "claude-sonnet-4-6", /Claude Code provider/],
     ["ir-lab-123", "europe-west4", "meta/llama-4", /Gemini models only/],
+    ["ir-lab-123", "europe-west4", "gemma-4-26b-a4b-it-maas", /Gemini models only/],
+    ["ir-lab-123", "europe-west4", "google/gemma-4-26b-a4b-it-maas", /Gemini models only/],
   ])("refuses project %s region %s model %s before anything is sent", async (project, region, model, msg) => {
     const fetchFn = vi.fn();
     const src = tokens("tok");
@@ -170,7 +181,7 @@ describe("Vertex analyze", () => {
     [
       404,
       { error: { code: 404, status: "NOT_FOUND", message: "Publisher model not found" } },
-      "other",
+      "model",
       /DFIR_AI_VERTEX_REGION/,
     ],
     [401, { error: { code: 401, status: "UNAUTHENTICATED" } }, "auth", /refused the credentials/],
@@ -290,7 +301,52 @@ describe("Vertex tool turns and thought signatures", () => {
     expect(JSON.stringify(assistant)).not.toContain("SIG_A");
   });
 
-  it("sends a turn with no stored signatures as given", async () => {
+  it("gets the token in readyToSend and uses it once, with no second lookup in the send", async () => {
+    const fetchFn = vi.fn().mockImplementation(async () => reply({ content: "{}" }));
+    const src = tokens("tok-ready", "tok-later");
+    const p = provider(fetchFn, {}, src);
+    await p.readyToSend();
+    expect(src.calls).toBe(1);
+    await p.analyze(analyzeReq);
+    expect(src.calls).toBe(1);
+    expect(fetchFn.mock.calls[0][1].headers.authorization).toBe("Bearer tok-ready");
+    await p.analyze(analyzeReq);
+    expect(fetchFn.mock.calls[1][1].headers.authorization).toBe("Bearer tok-later");
+  });
+
+  it("puts the dummy signature on a signed call the parser had to repair", async () => {
+    const repaired = {
+      content: null,
+      tool_calls: [
+        {
+          id: "c1",
+          type: "function",
+          function: { name: "search", arguments: "null" },
+          extra_content: { google: { thought_signature: "SIG_A" } },
+        },
+      ],
+    };
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(reply(repaired, "tool_calls"))
+      .mockResolvedValueOnce(reply({ content: "{}" }));
+    const p = provider(fetchFn);
+    const turn = await p.converse(converseReq());
+    const transcript = [
+      { role: "assistant", text: "", calls: turn.calls, opaque: turn.opaque },
+      { role: "tool", results: [{ id: "c1", content: "r" }] },
+    ];
+    await p.converse(converseReq(transcript as ConverseRequest["transcript"]));
+    const assistant = JSON.parse(fetchFn.mock.calls[1][1].body).messages.find(
+      (m: { role: string }) => m.role === "assistant",
+    );
+    expect(assistant.tool_calls[0].extra_content).toEqual({
+      google: { thought_signature: "skip_thought_signature_validator" },
+    });
+    expect(JSON.stringify(assistant)).not.toContain("SIG_A");
+  });
+
+  it("puts the dummy signature on a tool turn with no stored record", async () => {
     const fetchFn = vi.fn().mockResolvedValue(reply({ content: "{}" }));
     const transcript = [
       { role: "assistant", text: "", calls: [{ id: "c1", name: "search", input: { q: "a" } }] },
@@ -300,7 +356,9 @@ describe("Vertex tool turns and thought signatures", () => {
     const assistant = JSON.parse(fetchFn.mock.calls[0][1].body).messages.find(
       (m: { role: string }) => m.role === "assistant",
     );
-    expect(assistant.tool_calls[0].extra_content).toBeUndefined();
+    expect(assistant.tool_calls[0].extra_content).toEqual({
+      google: { thought_signature: "skip_thought_signature_validator" },
+    });
   });
 
   it("a signature-validation 400 on a tool turn falls back for this question only", async () => {

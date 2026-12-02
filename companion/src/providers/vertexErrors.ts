@@ -61,7 +61,7 @@ export function vertexHttpError(
   if (status === 404 || e.status === "NOT_FOUND") {
     return new ProviderError(
       `${detail}. Model ${ctx.model} was not found in ${ctx.region}: check the model ID, or pick a region that offers it (DFIR_AI_VERTEX_REGION).`,
-      "other",
+      "model",
     );
   }
   return undefined;

@@ -511,6 +511,7 @@ export async function analyzeRestored(
       label,
       presidioCovered(skipPresidioGate, revision),
     );
+    await provider.readyToSend?.(req.signal); // #3155: a cloud token is fetched before the check, not after
     await req.beforeSend?.(); // AI off or case closed during preparation; then the synchronous check below
     if (anonRevision(caseId) === revision) return sendPrepared(ctx, caseId, provider, prepared, label);
     ctx.log.warn(
