@@ -13,6 +13,7 @@
 // hundreds/thousands of IOCs a real case produces.
 
 import type { ForensicEvent, IOC } from "./stateTypes.js";
+import { independentToolCount } from "./observationCount.js";
 
 const UNKNOWN_SOURCE = "unknown source";
 
@@ -63,6 +64,39 @@ export function deriveIocSources(
     if (v.length < 3) continue;
     const set = index.get(v);
     if (set && set.size > 0) out[ioc.id] = [...set].sort();
+  }
+  return out;
+}
+
+// iocId → how many tools observed the value INDEPENDENTLY (#3244): one record read by two parsers is
+// one observation (observationCount.ts), so the 2+ cross-tool rules never credit a re-parse. Only the
+// IOCs' own values are indexed, and each holds the matching event indices — never a per-token event
+// list for the whole case. The tool NAMES (deriveIocSources) are unchanged: they are true.
+export function deriveIocIndependentTools(
+  iocs: readonly IOC[],
+  events: readonly ForensicEvent[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  const wanted = new Map<string, number[]>();
+  for (const ioc of iocs) {
+    const v = ioc.value.trim().toLowerCase();
+    if (v.length >= 3) wanted.set(v, []);
+  }
+  if (wanted.size === 0 || events.length === 0) return out;
+  events.forEach((e, i) => {
+    if (realSources(e).length === 0) return;
+    const hit = new Set<string>();
+    const add = (raw: string | undefined): void => {
+      const key = raw?.trim().toLowerCase();
+      if (key && wanted.has(key)) hit.add(key);
+    };
+    [e.sha256, e.md5, e.srcIp, e.dstIp, e.path].forEach(add);
+    for (const t of (e.description || "").match(TOKEN_RE) ?? []) add(t);
+    for (const k of hit) wanted.get(k)!.push(i);
+  });
+  for (const ioc of iocs) {
+    const idxs = wanted.get(ioc.value.trim().toLowerCase());
+    if (idxs?.length) out[ioc.id] = independentToolCount(idxs.map((i) => events[i])).independent;
   }
   return out;
 }

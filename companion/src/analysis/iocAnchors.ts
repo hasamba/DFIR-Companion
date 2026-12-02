@@ -11,7 +11,7 @@
 
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { buildAssetGraph } from "./assetGraph.js";
-import { deriveIocSources } from "./iocCorroboration.js";
+import { deriveIocIndependentTools, deriveIocSources } from "./iocCorroboration.js";
 import type { HostAliasIndex } from "./hostAlias.js";
 import { intelOrigins, type LineageInput } from "./intelLineage.js";
 import { MENTIONED_NOTE } from "./iocMentioned.js";
@@ -151,6 +151,7 @@ export function rankConnectiveIocs(
   const graph = buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, opts.aliasIndex);
   const assetById = new Map(graph.assets.map((a) => [a.id, a] as const));
   const toolsByIocId = deriveIocSources(state.iocs, scopedEvents);
+  const independentByIocId = deriveIocIndependentTools(state.iocs, scopedEvents); // #3244
   // The FULL set of the case's own host assets (not just this IOC's touched hosts) — used to catch
   // a verdict on the org's OWN shared infrastructure (see isKnownHostAsset above).
   const hostNames = new Set(graph.assets.filter((a) => a.type === "host").map((a) => shortHost(a.name)));
@@ -170,7 +171,8 @@ export function rankConnectiveIocs(
     const suspicious = (gi.type === "domain" || gi.type === "url") && looksSuspiciousDomain(gi.value);
     const internalConflict = (malicious || suspicious) && isKnownHostAsset(gi.value, hostNames);
 
-    const connective = hosts.size >= minHosts || tools.length >= minTools;
+    // Two parsers of one record are one observation, not a cross-tool anchor (#3244).
+    const connective = hosts.size >= minHosts || (independentByIocId[gi.id] ?? 0) >= minTools;
     if (!connective && !malicious && !suspicious) continue;
 
     // Cross-host reach is the strongest signal (a C2 touching N hosts IS the backbone), so it
