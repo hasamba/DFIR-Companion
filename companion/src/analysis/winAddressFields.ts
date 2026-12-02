@@ -130,3 +130,18 @@ export function windowsNetworkProvenance(keys: WinAddressKeys, p: WinNetworkPart
     ...(p.destinationHost ? { "network.destination.hostname": eventDataFields(keys.destinationHost) } : {}),
   };
 }
+
+const LOOPBACK_SOURCE = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i;
+
+/**
+ * A Windows record's source address for the canonical event. `clean` is the IOC address filter; a
+ * loopback source it drops is still kept here, as a fact about the connection (#3091: a logon from
+ * loopback is a local logon, and the lateral-path rule must see that). It never becomes an IOC.
+ */
+export function windowsSourceAddress(raw: string, clean: (v: string) => string): string {
+  const v = raw.trim();
+  const kept = clean(v);
+  if (kept) return kept;
+  if (!LOOPBACK_SOURCE.test(v)) return "";
+  return v.toLowerCase().startsWith("::ffff:") ? v.slice(7) : v.toLowerCase();
+}

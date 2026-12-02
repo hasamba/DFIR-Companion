@@ -113,10 +113,7 @@ const pairs = (s: InvestigationState, window?: { from?: string; until?: string }
 
 describe("explicit-credential lateral hops (#3091)", () => {
   it("the issue's shape: a 4648 on the source confirms the target's unattributed network logon", () => {
-    const s = caseOf(
-      explicitCred("x1", "HOST-SRC", "08:00", "HOST-DST"),
-      logon("l1", "HOST-DST", "08:01", { ip: "192.0.2.50" }),
-    );
+    const s = caseOf(explicitCred("x1", "HOST-SRC", "08:00", "HOST-DST"), logon("l1", "HOST-DST", "08:01"));
     const h = hops(s);
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({
@@ -169,6 +166,14 @@ describe("explicit-credential lateral hops (#3091)", () => {
     const s = caseOf(
       explicitCred("x1", "HOST-SRC", "08:00", "HOST-DST"),
       logon("l1", "HOST-DST", "08:01", { ws: "UNKNOWN-BOX" }),
+    );
+    expect(hops(s)).toEqual([]);
+  });
+
+  it("never confirms a logon that records a client IP, even one no record binds to a host", () => {
+    const s = caseOf(
+      explicitCred("x1", "HOST-SRC", "08:00", "HOST-DST"),
+      logon("l1", "HOST-DST", "08:01", { ip: "192.0.2.50" }),
     );
     expect(hops(s)).toEqual([]);
   });
@@ -254,7 +259,7 @@ describe("explicit-credential lateral hops (#3091)", () => {
   it("keeps a confirmed hop at medium — a nearby remote-service install does not raise it", () => {
     const s = caseOf(
       explicitCred("x1", "HOST-SRC", "08:00", "HOST-DST"),
-      logon("l1", "HOST-DST", "08:01", { ip: "192.0.2.50" }),
+      logon("l1", "HOST-DST", "08:01"),
       serviceInstall("svc", "HOST-DST", "08:02"),
     );
     const h = hops(s);

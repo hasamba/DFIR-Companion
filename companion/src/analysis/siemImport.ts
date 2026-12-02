@@ -31,6 +31,7 @@ import {
   windowsDestinationHost,
   windowsNetworkBlock,
   windowsNetworkProvenance,
+  windowsSourceAddress,
 } from "./winAddressFields.js";
 import {
   createCanonicalEvent,
@@ -838,7 +839,7 @@ export function mapWindows(
   const observedTimestamp = str(getCI(ed, "UtcTime")).trim() || firstStr(rec, TIME_KEYS);
   const normalizedTimestamp = pickTimestamp(rec, ed);
   const addrKeys = windowsAddressKeys(eid); // #996 #1213 #3096: 5156 spellings; a 4648's IpAddress is its target
-  const sourceIp = cleanIp(firstStr(ed, [...addrKeys.source]));
+  const sourceIp = windowsSourceAddress(firstStr(ed, [...addrKeys.source]), cleanIp); // keeps loopback (#3091)
   const destinationIp = cleanIp(firstStr(ed, [...addrKeys.destination]));
   const destinationPort = Number(firstStr(ed, [addrKeys.port]));
   const destinationHost = windowsDestinationHost(addrKeys, (k) => str(getCI(ed, k)), host ?? "");

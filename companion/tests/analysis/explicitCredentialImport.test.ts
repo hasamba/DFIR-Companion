@@ -36,14 +36,23 @@ const CRED_4648 = sec("HOST-SRC", 4648, "08:00", {
   TargetServerName: "HOST-DST",
   IpAddress: "192.0.2.20",
 });
-// The target's own record: Workstation Name "-" and an address no record binds to a workstation.
+// The target's own record: Workstation Name "-" and no client address.
 const LOGON_4624 = sec("HOST-DST", 4624, "08:01", {
   TargetUserName: "opsadmin",
   TargetDomainName: "CORP",
   LogonType: "3",
   WorkstationName: "-",
-  IpAddress: "192.0.2.50",
+  IpAddress: "-",
 });
+const logonFrom = (ip: string) => ({
+  ...LOGON_4624,
+  event_data: { ...LOGON_4624.event_data, IpAddress: ip },
+});
+const pathsOf = (...rows: object[]) => {
+  const s = emptyState("c1");
+  s.forensicTimeline.push(...imported(...rows));
+  return buildLateralPaths(s).flatMap((p) => p.hops);
+};
 
 const imported = (...rows: object[]) => parseSiemExport(elastic(...rows)).events.map(toForensic);
 
@@ -75,6 +84,38 @@ describe("importer → lateral movement path (#3091)", () => {
       rule: "explicit-credential",
       confidence: "medium",
     });
+  });
+
+  it("a logon that records any client IP is never confirmed — bound or not", () => {
+    expect(pathsOf(CRED_4648, logonFrom("192.0.2.50"))).toEqual([]);
+  });
+
+  it("a loopback logon is kept as a source fact and never confirmed", () => {
+    for (const ip of ["127.0.0.1", "::1"]) {
+      const [logon] = imported(logonFrom(ip));
+      expect(logon.canonical?.network?.source?.address).toBe(ip);
+      expect(pathsOf(CRED_4648, logonFrom(ip))).toEqual([]);
+    }
+  });
+
+  it("a loopback source never becomes an IOC", () => {
+    const r = parseSiemExport(elastic(logonFrom("127.0.0.1")));
+    expect(JSON.stringify(r.iocs ?? [])).not.toContain("127.0.0.1");
+  });
+
+  it("a UPN credential matches the logon by its recorded domain", () => {
+    const upn = {
+      ...CRED_4648,
+      event_data: {
+        ...CRED_4648.event_data,
+        TargetUserName: "opsadmin@brand.example",
+        TargetDomainName: "CORP",
+      },
+    };
+    const hops = pathsOf(upn, LOGON_4624);
+    expect(hops.map((h) => `${h.from} > ${h.to} ${h.rule}`)).toEqual([
+      "host:host-src > host:host-dst explicit-credential",
+    ]);
   });
 
   it("the 4648 alone draws no path", () => {

@@ -5,6 +5,7 @@ import {
   windowsDestinationHost,
   windowsNetworkBlock,
   windowsNetworkProvenance,
+  windowsSourceAddress,
 } from "../../src/analysis/winAddressFields.js";
 
 describe("windowsAddressKeys (#3096)", () => {
@@ -106,5 +107,16 @@ describe("windowsNetworkBlock / windowsNetworkProvenance (#3091)", () => {
       },
     });
     expect(windowsNetworkBlock({ destinationPort: 0 })).toEqual({});
+  });
+});
+
+describe("windowsSourceAddress (#3091)", () => {
+  const clean = (v: string) => (v.startsWith("127.") || v === "::1" || v.startsWith("::ffff:127.") ? "" : v);
+  it("keeps a loopback source the IOC filter drops, and passes others through the filter", () => {
+    expect(windowsSourceAddress("127.0.0.1", clean)).toBe("127.0.0.1");
+    expect(windowsSourceAddress("::1", clean)).toBe("::1");
+    expect(windowsSourceAddress("::ffff:127.0.0.1", clean)).toBe("127.0.0.1");
+    expect(windowsSourceAddress("192.0.2.5", clean)).toBe("192.0.2.5");
+    expect(windowsSourceAddress("-", () => "")).toBe("");
   });
 });

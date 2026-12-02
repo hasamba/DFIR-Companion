@@ -286,7 +286,7 @@ function collectEvidence(
       out.push({ ...base, kind: "corroboration", actor: "", note: note!, eventIds: [e.id] });
     }
   }
-  return [...out, ...explicitCredentialEvidence(timeline, fullTimeline, hosts, bindings)];
+  return [...out, ...explicitCredentialEvidence(timeline, fullTimeline, hosts)];
 }
 
 // ── explicit-credential confirmation (#3091) ─────────────────────────────────────────────
@@ -303,10 +303,12 @@ function accountId(name: string, domain?: string): AccountId {
   const n = name.trim().toLowerCase();
   const slash = n.lastIndexOf("\\");
   if (slash >= 0) return { user: n.slice(slash + 1), realm: n.slice(0, slash) };
-  const at = n.lastIndexOf("@");
-  if (at >= 0) return { user: n.slice(0, at), realm: n.slice(at + 1) };
   const d = (domain ?? "").trim().toLowerCase();
-  return { user: n, realm: d === "-" || d === "*" ? "" : d };
+  const recorded = d === "-" || d === "*" ? "" : d;
+  // A UPN's user is before the @; a separately recorded domain wins over its suffix (#1253).
+  const at = n.lastIndexOf("@");
+  if (at >= 0) return { user: n.slice(0, at), realm: recorded || n.slice(at + 1) };
+  return { user: n, realm: recorded };
 }
 
 // One account: same user; when both state a realm, the same realm (a NetBIOS label matches its DNS
@@ -354,24 +356,22 @@ function explicitCredential(hosts: CaseHosts, e: ForensicEvent): ExplicitCredent
   return { source, target, account, time, event: e };
 }
 
-// The logon's own record names no usable source: no identifying client name, and no address, or a
-// non-loopback one no record binds to any host.
-function unattributed(bindings: HostBindingIndex, e: ForensicEvent): boolean {
+// The logon's own record names no source at all: no identifying client name and no client address.
+// Any recorded address — bound to a host or not — may be another machine's, so a 4648 never replaces
+// it; a loopback address means a local logon (#3091 review).
+function unattributed(e: ForensicEvent): boolean {
   const c = e.canonical;
   const net = c?.network?.source;
   const named = [c?.session?.terminal, net?.hostname].some((n) => !!n?.trim() && isIdentifyingClientName(n));
   if (named || readFrom(e, "EventData.SubjectUserName")) return false;
   const address = (net?.address ?? "").trim();
-  if (LOOPBACK.test(address)) return false;
-  if (!address || !isIdentifyingIp(address)) return true;
-  return resolveIpAtTime(bindings, address, e.timestamp, BINDING_TOLERANCE_MS).length === 0;
+  return !LOOPBACK.test(address) && !(address && isIdentifyingIp(address));
 }
 
 function explicitCredentialEvidence(
   timeline: readonly ForensicEvent[],
   fullTimeline: readonly ForensicEvent[],
   hosts: CaseHosts,
-  bindings: HostBindingIndex,
 ): Evidence[] {
   // Competing 4648s come from the WHOLE timeline, so narrowing the window cannot make one unique.
   const creds = fullTimeline.flatMap((e) => explicitCredential(hosts, e) ?? []);
@@ -381,7 +381,7 @@ function explicitCredentialEvidence(
     const account = networkLogonAccount(e);
     const target = hosts.resolve(eventAsset(e));
     const time = validTime(e.timestamp);
-    if (!account || !target || time === undefined || !unattributed(bindings, e)) continue;
+    if (!account || !target || time === undefined || !unattributed(e)) continue;
     const id = accountId(account, e.canonical?.account?.domain);
     const fits = creds.filter(
       (x) => x.target === target && Math.abs(x.time - time) <= SERVICE_PAIR_MS && sameAccount(x.account, id),
