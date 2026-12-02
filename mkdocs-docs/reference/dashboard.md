@@ -359,7 +359,29 @@ The dashboard loads the first 10,000 events of a large case. The heading then sh
 
 The Lead and Executive views show only High and above in the timeline. A decision-cockpit link can switch to one of them. When that floor hides rows, the heading names it, for example "10 of 23 events, 13 hidden by filters (Lead view: High+)". Switch to the Analyst view to see every severity.
 
-Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row. Row actions:
+Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row.
+
+**Evidence trail.** For a Windows logon or a Microsoft 365 / Azure event, the details panel also
+shows where the event came from, so a second examiner can find the source record without asking
+the author:
+
+- the SHA-256 of the text the importer read, with a **[check custody]** button that lists every
+  custody receipt with the same hash. The importer hashes the decoded text and a receipt hashes
+  the original bytes, so a file with a byte-order mark or in UTF-16 does not match its receipt;
+  the panel says so rather than calling it a mismatch;
+- the record's place in that file (row or record number) and its record id, the Windows log record
+  identity (`evtx:<channel>:<record id>`), and which tools read that same record;
+- the importer, parser and mapping versions;
+- for each key field (host, account, time, address, process): the value, the source field names it
+  came from or the rule that derived it, its confidence and the record it rests on, plus the time as
+  the record wrote it;
+- for an aggregated cloud event: how many source records it stands for, a sample, and a
+  **[show source records]** button that pages through all of them (500 at a time).
+
+An event imported before these details were recorded says *No source locator recorded for this
+import* (or *No source file hash recorded*) instead of showing a blank or a guess.
+
+Row actions:
 
 - **💡 Explain** button — AI explains this event, gives ATT&CK context, and suggests pivot queries
 - **🚫 Mark False Positive** — excludes this event from analysis

@@ -46,6 +46,8 @@ per-field record, so the provenance you see, including `state-export.json`, has 
 
 Importer conformance tests reject an envelope that contains an untraceable normalized field. This
 provenance is internal evidence lineage; it does not replace the case's Chain of Custody record.
+The dashboard shows it for Windows logons and Microsoft 365 / Azure events as the **Evidence
+trail** in an event's details panel (see the Dashboard reference).
 It is also distinct from the `network.source.provenance` trust stamp, a developer-facing contract
 between importers and host-attribution readers that is documented in the repository's
 `ARCHITECTURE.md`.

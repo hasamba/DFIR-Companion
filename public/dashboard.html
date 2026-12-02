@@ -203,6 +203,7 @@
   <script src="/js/dashboard-d3fend.js"></script>
   <script src="/js/dashboard-geo.js"></script>
   <script src="/js/dashboard-custody.js"></script>
+  <script src="/js/dashboard-evidence-trail.js"></script>
   <script src="/js/dashboard-intel-retirement.js"></script>
   <script src="/js/dashboard-remediation.js"></script>
   <script src="/js/dashboard-campaign-scope.js"></script>
@@ -5359,7 +5360,7 @@
       const lowSigChip = lowSignalChip(e);
       if (lowSigChip) parts.push(lowSigChip);
       const ev = (show("evidence") && caseId) ? evidenceLinks(caseId, e.sourceScreenshots) : "";
-      if (ev) parts.push(ev.replace(/^<br>/, ""));
+      parts.push(...[ev ? ev.replace(/^<br>/, "") : "", typeof evidenceTrailHtml === "function" ? evidenceTrailHtml(e, caseId) : ""].filter(Boolean));   // + the evidence trail, js/dashboard-evidence-trail.js (#3234)
       if (!parts.length) return { title, toggle: "", panel: "" };
       const uid = `evdetails-${escAttr(id)}`;
       return {
