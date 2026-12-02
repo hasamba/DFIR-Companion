@@ -247,3 +247,71 @@ describe("setArtifactCaptureEnabled", () => {
     expect(status().rowCount).toBe(2);
   });
 });
+
+// #3218: an empty result must replace the previous rows, so Push never sends rows the screen no
+// longer shows, and it must not fall back to scraping the page (which would pick the flow list).
+describe("an empty Velociraptor result (#3218)", () => {
+  const BTN = "dfir-companion-push-btn";
+  const EMPTY = JSON.stringify({ columns: ["Name", "Pid"], rows: [] });
+
+  function button(): FakeElement {
+    const b = elements.get(BTN);
+    if (!b) throw new Error("no push button");
+    return b;
+  }
+
+  async function click(): Promise<void> {
+    const calls = (button().addEventListener as ReturnType<typeof vi.fn>).mock.calls;
+    const handler = calls.find((c) => c[0] === "click")?.[1] as (() => Promise<void>) | undefined;
+    if (!handler) throw new Error("no click handler");
+    await handler();
+  }
+
+  async function capture(body: string): Promise<void> {
+    dispatchPage(window, { source: DFIR_CAPTURE_MSG, url: "/api/v1/GetTable", body });
+    await flush();
+  }
+
+  it.each([
+    ["rows: []", EMPTY],
+    ["no rows field", JSON.stringify({ columns: ["Name", "Pid"] })],
+  ])("clears the previous rows on an empty result (%s)", async (_label, empty) => {
+    await loadModule();
+    await capture(GET_TABLE_BODY);
+    expect(status().rowCount).toBe(2);
+    expect(button().textContent).toContain("Push 2");
+    await capture(empty);
+    expect(status().rowCount).toBe(0);
+    expect(button().textContent).not.toContain("Push 2");
+    expect(button().textContent).toContain("No Velociraptor rows");
+  });
+
+  it.each([
+    ["an empty flow list", JSON.stringify({ columns: ["State", "FlowId", "Artifacts"], rows: [] })],
+    ["an empty value facet", JSON.stringify({ columns: ["value", "idx", "c"], rows: [] })],
+    ["a body with no columns", JSON.stringify({})],
+  ])("keeps the previous rows on %s", async (_label, internal) => {
+    await loadModule();
+    await capture(GET_TABLE_BODY);
+    await capture(internal);
+    expect(status().rowCount).toBe(2);
+  });
+
+  it("Push after an empty result sends nothing and does not scrape the page", async () => {
+    await loadModule();
+    await capture(GET_TABLE_BODY);
+    await capture(EMPTY);
+    sendMessage.mockClear();
+    await click();
+    expect(button().textContent).toBe("No results found on this page");
+    expect(sendMessage.mock.calls.some((c) => (c[0] as { kind?: string }).kind === "push_artifact")).toBe(false);
+  });
+
+  it("a later non-empty result replaces the empty state", async () => {
+    await loadModule();
+    await capture(EMPTY);
+    await capture(GET_TABLE_BODY);
+    expect(status().rowCount).toBe(2);
+    expect(button().textContent).toContain("Push 2");
+  });
+});

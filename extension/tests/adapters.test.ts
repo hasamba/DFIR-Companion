@@ -306,6 +306,43 @@ describe("velociraptor.extractRows", () => {
   });
 });
 
+// #3218: an empty results grid must be told apart from "not a result" and from an empty UI table.
+describe("velociraptor.isEmptyResult", () => {
+  const isEmpty = (url: string, body: unknown) => velociraptorAdapter.isEmptyResult!(url, body);
+
+  it("is true for a results envelope with zero rows", () => {
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: [] })).toBe(true);
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"] })).toBe(true);
+    expect(isEmpty("/api/v1/GetHuntResults", { columns: ["Name", "Pid"], rows: [] })).toBe(true);
+  });
+
+  it("is false when there are rows, or the body is not a results envelope", () => {
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: [{ cell: ["x"] }] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", {})).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { rows: [] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { columns: [], rows: [] })).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", [])).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", null)).toBe(false);
+    expect(isEmpty("/api/v1/GetTable", { columns: ["Name"], rows: "x" })).toBe(false);
+  });
+
+  it.each([
+    [["State", "FlowId", "Artifacts"]],
+    [["_Flow", "Name"]],
+    [["_ArtifactsWithResults"]],
+    [["HuntId", "artifacts"]],
+    [["NotebookId", "Name"]],
+    [["Name", "Collaborators"]],
+    [["value", "idx", "c"]],
+  ])("is false for an empty GUI-internal table %j", (columns) => {
+    expect(isEmpty("/api/v1/GetTable", { columns, rows: [] })).toBe(false);
+  });
+
+  it("is false for the flow list endpoint", () => {
+    expect(isEmpty("/api/v1/GetClientFlows/C.123", { columns: ["Name"], rows: [] })).toBe(false);
+  });
+});
+
 // A forged DFIR_CAPTURE_MSG can name columns whatever the attacker likes. zipColumnsRows /
 // unflattenDotted must never let a "__proto__"/"constructor"/"prototype" column (or dotted segment)
 // reach a global/object prototype (CWE-1321); benign dotted columns must still nest exactly as before.

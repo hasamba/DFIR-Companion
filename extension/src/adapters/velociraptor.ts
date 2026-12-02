@@ -49,6 +49,17 @@ export const velociraptorAdapter: Adapter = {
     return rows;
   },
 
+  // A zero-row results grid (#3218). The envelope still carries `columns` when `rows` is empty (or
+  // omitted by the gRPC gateway), and the column names are exactly the row keys isInternalTable
+  // checks, so an empty flow list / hunt list / notebook list / facet is not mistaken for a result.
+  isEmptyResult(url: string, body: unknown): boolean {
+    if (/GetClientFlows/i.test(url) || !isObject(body)) return false;
+    const { columns, rows } = body as Record<string, unknown>;
+    if (!Array.isArray(columns) || columns.length === 0) return false;
+    if (rows !== undefined && !(Array.isArray(rows) && rows.length === 0)) return false;
+    return !isInternalKeys(columns.map(String));
+  },
+
   tableSelector: "table",
 
   sourceLabel: velociraptorSourceLabel,
@@ -101,8 +112,15 @@ export function velociraptorSourceLabel(opts: {
 function isInternalTable(rows: unknown[]): boolean {
   const first = rows.find((r) => isObject(r)) as Record<string, unknown> | undefined;
   if (!first) return false;
-  if ("FlowId" in first || "_Flow" in first || "_ArtifactsWithResults" in first || "HuntId" in first) return true;
-  if ("NotebookId" in first || "Collaborators" in first) return true;
-  if ("value" in first && "c" in first && Object.keys(first).length <= 3) return true;
+  return isInternalKeys(Object.keys(first));
+}
+
+// The key test behind isInternalTable, on a plain key list so an empty table can be checked by its
+// column names (#3218).
+function isInternalKeys(keys: readonly string[]): boolean {
+  const has = (k: string) => keys.includes(k);
+  if (has("FlowId") || has("_Flow") || has("_ArtifactsWithResults") || has("HuntId")) return true;
+  if (has("NotebookId") || has("Collaborators")) return true;
+  if (has("value") && has("c") && keys.length <= 3) return true;
   return false;
 }

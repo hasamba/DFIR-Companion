@@ -225,7 +225,17 @@ async function ingestCapturedBody(url: string, body: string): Promise<void> {
     const label = labelRows(rows, url);
     latest = { adapterId: activeAdapter.id, rows, sourceUrl: location.href, via: "intercept", label };
     renderButton();
+  } else if (bodies.some((b) => isEmptyResultBody(url, b))) {
+    // The query on screen came back empty (#3218). Remember a recognised-empty result rather than
+    // `null`, so Push reports "no results" instead of re-sending the previous query's rows or
+    // scraping the page (which would pick the largest table, often the flow list).
+    latest = { adapterId: activeAdapter.id, rows: [], sourceUrl: location.href, via: "intercept", label: "" };
+    renderButton();
   }
+}
+
+function isEmptyResultBody(url: string, body: unknown): boolean {
+  try { return activeAdapter?.isEmptyResult?.(url, body) === true; } catch { return false; }
 }
 
 // Stamp the artifact/notebook the rows came from onto each row (as `_Source`, which the companion's
@@ -394,7 +404,10 @@ function renderButton(state?: { text: string; color: string }): void {
   const btn = document.getElementById(BTN_ID) as HTMLButtonElement | null;
   if (!btn || !activeAdapter) return;
   if (state) { btn.textContent = state.text; btn.style.background = state.color; return; }
-  if (latest) {
+  if (latest && latest.rows.length === 0) {
+    btn.textContent = `📤 No ${activeAdapter.label} rows in this result`;
+    btn.style.background = "#555"; // grey — the result on screen is empty, nothing to push
+  } else if (latest) {
     btn.textContent = `📤 Push ${latest.rows.length} ${activeAdapter.label} rows → DFIR-Companion`;
     btn.style.background = "#1a7f37"; // green — data ready to push
   } else {

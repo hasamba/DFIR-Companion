@@ -36,6 +36,13 @@ export interface Adapter {
    */
   extractRows(url: string, body: unknown): unknown[] | null;
   /**
+   * Optional: true only when the body is this tool's results envelope carrying ZERO rows (never for
+   * UI-internal tables or unrelated traffic). `extractRows` returns `null` for both "not a result"
+   * and "an empty result", so without this the capture cannot tell that the analyst's query came
+   * back empty and would keep offering the previous query's rows (#3218).
+   */
+  isEmptyResult?(url: string, body: unknown): boolean;
+  /**
    * Optional CSS selector narrowing the DOM-scrape fallback to the results table. When absent the
    * scraper picks the largest visible <table> on the page.
    */

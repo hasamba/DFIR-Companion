@@ -18,7 +18,7 @@ extension controls.
 | **One-off screenshot** | Click the extension icon → select case → **Capture this tab once**. Uses temporary tab access; no site grant is retained. |
 | **Ongoing screenshots** | Approve the console origin → select case → **Start**. Timer/navigation/tab-switch capture is limited to approved origins. |
 | **Hotkey** | `Ctrl+Shift+S` toggles ongoing capture; an unapproved site fails closed and tells you to use the popup. |
-| **Floating push button** | Injected only into an approved, recognised DFIR console; a click sends the current rows. |
+| **Floating push button** | Injected only into an approved, recognised DFIR console; a click sends the rows of the result now on screen. On Velociraptor, an empty result clears the previous rows, so the button says there are none and Push sends nothing. |
 
 Browser-internal pages, local files, data URLs, and private/incognito tabs cannot be captured.
 
