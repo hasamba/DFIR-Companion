@@ -6,6 +6,10 @@ import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
 import { NO_SCOPE, type ScopeStore } from "../analysis/scope.js";
 import type { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { projectAlignment } from "../analysis/clockSkew.js";
+import {
+  loadDistinctBareHosts,
+  type HostDuplicateDismissalStore,
+} from "../analysis/hostDuplicateDismissals.js";
 import { projectScope } from "../analysis/scopeProject.js";
 import { applyFalsePositive, filterFalsePositiveEvents } from "../analysis/falsePositive.js";
 import { withEventTechniques } from "../analysis/eventTechniques.js";
@@ -35,6 +39,7 @@ export interface FilteredStateSources {
   clockSkew?: ClockSkewStore;
   scope?: ScopeStore;
   falsePositives?: FalsePositiveStore;
+  dismissals?: Pick<HostDuplicateDismissalStore, "load">; // keeps two names' clocks apart (#3250)
 }
 
 /**
@@ -44,6 +49,7 @@ export interface FilteredStateSources {
  */
 export const FILTERED_STATE_SIDE_FILES: readonly string[] = [
   "clock-skew.json",
+  "host-duplicate-dismissals.json", // #3250: alignment keys a dismissed bare name apart
   "scope.json",
   "false-positive.json",
   "legitimate.json", // the pre-rename false-positive file, still read when it is the only one
@@ -74,7 +80,11 @@ export async function loadFilteredState(
   // shifted event keeps its recorded time in `originalTimestamp`. Scope filtering follows, so an
   // alignment that moves an event across the investigation window is honoured by the window too.
   const skew = src.clockSkew ? await src.clockSkew.load(caseId) : undefined;
-  const aligned = { ...loaded, forensicTimeline: projectAlignment(skew, loaded.forensicTimeline) };
+  const distinctBareHosts = skew?.alignEnabled
+    ? await loadDistinctBareHosts(src.dismissals, caseId)
+    : undefined;
+  const timeline = projectAlignment(skew, loaded.forensicTimeline, { distinctBareHosts });
+  const aligned = { ...loaded, forensicTimeline: timeline };
   const scoped = projectScope(aligned, src.scope ? await src.scope.load(caseId) : NO_SCOPE);
   const markers = src.falsePositives ? await src.falsePositives.load(caseId) : [];
   // #2909: the grade mark is internal bookkeeping (analysis/gradeMark.ts), never part of a report.

@@ -437,7 +437,7 @@
           ${why}${src}
         </div>
         <div data-safe-style="display:flex;gap:5px;align-items:center;white-space:nowrap">
-          <input type="number" step="1" class="clock-skew-override" data-host="${esc(r ? r.host : key)}"
+          <input type="number" step="1" class="clock-skew-override" data-host="${esc(key)}"
             value="${ov === null ? "" : ov / 1000}" placeholder="${r ? (r.offsetMs / 1000).toFixed(0) : "0"}"
             title="Manual offset in seconds. Overrides the measurement; 0 pins this clock as correct; empty clears it."
             data-safe-style="width:74px;text-align:right" />

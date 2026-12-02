@@ -139,13 +139,13 @@ describe("clock-skew routes (#228)", () => {
     const { app } = await makeApp({ timeline: anchoredTimeline(120) });
     const set = await request(app)
       .put("/cases/c1/clock-skew/override")
-      .send({ host: "WS-01.corp.local", offsetMs: 45_000 });
+      .send({ host: "WS-01.Example.Test", offsetMs: 45_000 });
     expect(set.status).toBe(200);
-    expect(set.body.overrides).toEqual({ "ws-01": 45_000 });
+    expect(set.body.overrides).toEqual({ "ws-01.example.test": 45_000 }); // keyed by full host (#3247)
 
     const cleared = await request(app)
       .put("/cases/c1/clock-skew/override")
-      .send({ host: "ws-01", offsetMs: null });
+      .send({ host: "ws-01.example.test", offsetMs: null }); // the panel posts the key
     expect(cleared.body.overrides).toEqual({});
   });
 

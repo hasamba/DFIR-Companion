@@ -116,6 +116,7 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
           ...(options.importMetaStore ? { importMeta: options.importMetaStore } : {}),
           ...(options.assetOverridesStore ? { assetOverrides: options.assetOverridesStore } : {}),
           ...(options.velociraptorClientStore ? { fleet: options.velociraptorClientStore } : {}),
+          ...(options.hostDuplicateDismissalStore ? { dismissals: options.hostDuplicateDismissalStore } : {}),
         },
         req.params.id,
         boundary,

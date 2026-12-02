@@ -18,6 +18,7 @@ import { FILTERED_STATE_SIDE_FILES } from "../../src/reports/filteredState.js";
 import { ReportLiteCache, caseReadRevision, REPORT_LITE_IDLE_MS } from "../../src/reports/reportLiteCache.js";
 import { CaseLoadCoalescer } from "../../src/reports/stateLoadGate.js";
 import { LoadLimiter } from "../../src/analysis/wholeCaseLoadLimit.js";
+import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDismissals.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // #2057: the five report-lite surfaces (timeline gaps, swimlane, IOC blocklist, STIX, interactive
@@ -122,6 +123,7 @@ describe("report-lite cache (#2057)", () => {
       SensitiveLocationStore: [priv(new SensitiveLocationStore(caseStore), "path", "c1")],
       IocAttributionStore: [priv(new IocAttributionStore(caseStore), "path", "c1")],
       CloudWeaknessStore: [priv(new CloudWeaknessStore(caseStore), "path", "c1")], // #2560
+      dismissals: [priv(new HostDuplicateDismissalStore(caseStore), "path", "c1")], // #3250 alignment
     };
     expect([...read].sort()).toEqual(Object.keys(table).sort());
     const files = Object.values(table).flat();

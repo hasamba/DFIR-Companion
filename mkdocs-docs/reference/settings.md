@@ -1160,7 +1160,12 @@ comparing releases.
   axis — affecting the Forensic Timeline, correlation windows, the evidence graph, and reports while
   it's on. Alignment never rewrites recorded evidence: each row keeps its original timestamp for
   display, alongside the corrected one. An analyst can manually override any host's offset; an
-  explicit `0` pins that host's clock as already correct.
+  explicit `0` pins that host's clock as already correct. Machines with the same short name in
+  different domains are measured and aligned separately. A short name shares a row with a full name
+  only when the case has one machine by that name, and when you have not dismissed the two as
+  different hosts in Duplicate Hosts. An offset saved under the short name applies to that one
+  machine; once the case has two full names with that short name, it applies only to the rows that
+  carry the short name. Offsets saved before this version are not converted.
 
     A **large** offset — beyond about two days — is measured and flagged but never applied on its
     own. A VM restored from an old snapshot can be months out, and a fictional offset that size

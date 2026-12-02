@@ -573,6 +573,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
     analysisRuns: analysisRunStore,
     complianceControl: complianceControlStore,
     clockSkew: clockSkewStore,
+    hostDuplicateDismissals: hostDuplicateDismissalStore,
   });
 
   return {

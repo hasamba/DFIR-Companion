@@ -415,4 +415,16 @@ describe("verifyBoundary — facts, never a verdict", () => {
     expect(hosts.truncated).toBe(true);
     expect(hosts.truncatedBy).toContain("distinct host spellings");
   });
+
+  // #3247: offsets are keyed by the full host; the boundary reads its machine's own, or a bare-name
+  // entry when the case holds that one machine by the name.
+  it("resolves the boundary's offset by its FQDN key, and by a bare-name key for its one machine", () => {
+    const fqdn = "ws-042.east.example.test";
+    const forensic = [start({ id: "s1", timestamp: at(5), asset: fqdn })];
+    const run = (offsets: Map<string, number>) =>
+      verifyBoundary(input({ boundary: boundary({ host: fqdn }), forensic, offsets })).clock;
+    expect(run(new Map([[fqdn, 3_600_000]]))).toMatchObject({ offsetMs: 3_600_000 });
+    expect(run(new Map([["ws-042", 3_600_000]]))).toMatchObject({ offsetMs: 3_600_000 });
+    expect(run(new Map([["ws-042.west.example.test", 3_600_000]])).offsetMs).toBeUndefined();
+  });
 });

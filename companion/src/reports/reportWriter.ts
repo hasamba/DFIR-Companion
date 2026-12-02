@@ -27,6 +27,7 @@ import { buildAssetGraph, type AssetGraph, type TimeWindow } from "../analysis/a
 import { buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
 import { evidenceGraphRead, type EvidenceGraphRead } from "../analysis/sharedHostLinks.js";
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
+import type { HostDuplicateDismissalStore } from "../analysis/hostDuplicateDismissals.js";
 import { buildAttackPhases, DEFAULT_GAP_SECONDS, type AttackPhase } from "../analysis/burstDetect.js";
 import { detectBeacons, beaconEnvOptions, type BeaconCandidate } from "../analysis/beaconDetect.js";
 import type { TimelineGap } from "../analysis/gapDetect.js";
@@ -154,6 +155,7 @@ export interface ReportWriterOptions {
   analysisRuns?: AnalysisRunStore; // #377 reproducible analysis manifests + report pinning
   complianceControl?: ComplianceControlStore; // #336 discovery date + framework filter
   clockSkew?: ClockSkewStore; // #228 per-host clock offsets + the alignment toggle
+  hostDuplicateDismissals?: HostDuplicateDismissalStore; // #3250: alignment keeps those names apart
   custodyStore?: CustodyStore; // #231 chain-of-custody appendix
   /** Signs the custody manifest that travels with a redacted package. Without it, none is produced. */
   instanceSecret?: Buffer;
@@ -176,6 +178,7 @@ export class ReportWriter {
   private readonly hypothesisStore?: HypothesisStore;
   private readonly synthMeta?: SynthMetaStore;
   private readonly clockSkew?: ClockSkewStore;
+  private readonly hostDuplicateDismissals?: HostDuplicateDismissalStore;
   private readonly lateralPathDismissals?: LateralPathDismissStore;
   private readonly reportVersions?: ReportVersionStore;
   private readonly analysisRuns?: AnalysisRunStore;
@@ -212,6 +215,7 @@ export class ReportWriter {
     this.analysisRuns = opts.analysisRuns;
     this.complianceControl = opts.complianceControl;
     this.clockSkew = opts.clockSkew;
+    this.hostDuplicateDismissals = opts.hostDuplicateDismissals;
   }
 
   // Second-look collection leads (investigation-guidance #11, deferred): requests the raw re-query made
@@ -263,9 +267,9 @@ export class ReportWriter {
   // so every export agrees even before AI re-synthesis. Concurrent calls share a load and slim ones are
   // cached (reportLiteCache.ts); `signal` ends only this caller's wait, never a shared load (#1915).
   private loadFilteredState(caseId: string, slim = false, signal?: AbortSignal): Promise<InvestigationState> {
-    const { state, cases, clockSkew, scope, falsePositives } = this;
+    const { state, cases, clockSkew, scope, falsePositives, hostDuplicateDismissals: dismissals } = this;
     const read = () =>
-      loadFilteredState({ state, cases, clockSkew, scope, falsePositives }, caseId, { slim });
+      loadFilteredState({ state, cases, clockSkew, scope, falsePositives, dismissals }, caseId, { slim });
     return (slim ? this.filteredLiteLoads : this.filteredLoads).load(caseId, read, signal);
   }
 

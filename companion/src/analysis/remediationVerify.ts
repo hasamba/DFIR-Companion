@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ForensicEvent } from "./stateTypes.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
-import { alignedEpoch } from "./clockSkew.js";
+import { alignedEpoch, offsetOf, skewKeyer, type SkewKeyer } from "./clockSkew.js";
 import {
   boundaryWindow,
   TELEMETRY_FAMILIES,
@@ -94,6 +94,8 @@ export interface VerifyInput {
   aliasIndex?: HostAliasIndex;
   /** Present only when alignment is enabled and has offsets. */
   offsets?: ReadonlyMap<string, number>;
+  /** How a host maps onto its clock's key (clockSkew.ts skewKeyer); built from `forensic` if absent. */
+  skewKeyOf?: SkewKeyer;
   lastImportedAt: string;
 }
 
@@ -269,6 +271,7 @@ export function verifyBoundary(input: VerifyInput): VerifyFacts {
   const spellings = resolveSpellings(boundary.host, known, input.aliasIndex);
   const spellingSet = new Set(spellings);
   const onHost = (e: ForensicEvent) => !!e.asset && spellingSet.has(e.asset);
+  const skewKeyOf = input.skewKeyOf ?? skewKeyer(input.forensic.map((e) => e.asset)); // #3247
 
   // Union by id, the forensic copy winning.
   const rows = new Map<string, { store: "forensic" | "super"; e: ForensicEvent }>();
@@ -368,7 +371,7 @@ export function verifyBoundary(input: VerifyInput): VerifyFacts {
       description: e.description.slice(0, 300),
     };
     if (input.offsets) {
-      const aligned = alignedEpoch(e, input.offsets);
+      const aligned = alignedEpoch(e, input.offsets, skewKeyOf);
       if (aligned !== undefined && aligned <= boundaryMs) hit.changesSideWhenAligned = true;
     }
     hits.push(hit);
@@ -382,7 +385,7 @@ export function verifyBoundary(input: VerifyInput): VerifyFacts {
     input.superMeta.rows !== input.superMetaAfter.rows ||
     input.forensicMeta.rows !== input.forensicMetaAfter.rows ||
     input.forensicMeta.updatedAt !== input.forensicMetaAfter.updatedAt;
-  const offsetMs = input.offsets?.get(hostKeyOf(boundary.host));
+  const offsetMs = input.offsets ? offsetOf(input.offsets, skewKeyOf, boundary.host) : undefined;
   const window = {
     from: new Date(win.fromMs).toISOString(),
     to: new Date(win.toMs).toISOString(),
@@ -463,11 +466,6 @@ export function verifyBoundary(input: VerifyInput): VerifyFacts {
     receipt,
     sentence: "The check lists what was seen and what was covered. Only you can say the foothold is gone.",
   };
-}
-
-// The alignment feature keys offsets by short host (clockSkew.ts hostKey); read as it keys them.
-function hostKeyOf(asset: string): string {
-  return canonicalHostName(asset).split(".")[0];
 }
 
 /** A receipt is stale when either store's high-water mark moved since it was written. */
