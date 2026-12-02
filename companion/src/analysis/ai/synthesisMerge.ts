@@ -170,6 +170,8 @@ export interface DeltaFoldInput {
   cloudOnly?: boolean;
   /** The case's main evidence source (#2559): which tool the coverage backstop's steps name. */
   mainSource?: Pick<MainSourceResult, "effective">;
+  /** The case scope window's end (#3204): an empty hunt launched before it settles no negative answer. */
+  windowEnd?: string;
 }
 
 export interface DeltaFoldResult {
@@ -307,6 +309,7 @@ export async function foldSynthesisDelta(
       scopedEvents,
       ...(hostOf ? { hostOf } : {}),
       ...(input.mainSource ? { mainSource: input.mainSource } : {}),
+      ...(input.windowEnd ? { windowEnd: input.windowEnd } : {}),
     });
   // LAST: nothing after this changes a key question. Every pass above may have rewritten a Watson
   // answer the analyst applied; restore each one, keeping synthesis's view as a disagreement.

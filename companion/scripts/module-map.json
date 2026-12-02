@@ -266,6 +266,7 @@
     "guardDutyRecord.ts": "analysis/ingest",
     "azureFlowLogImport.ts": "analysis/ingest",
     "collectionInventory.ts": "analysis/ai",
+    "huntSettleTime.ts": "analysis/ai",
     "gcpFlowLogImport.ts": "analysis/ingest",
     "cloudJsonDetect.ts": "analysis/ingest",
     "awsFlowResourceAttribution.ts": "analysis/timeline",

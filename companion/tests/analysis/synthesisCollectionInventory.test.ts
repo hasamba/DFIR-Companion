@@ -8,6 +8,7 @@ import { VeloHuntStore, type VeloHuntJob } from "../../src/analysis/veloHuntStor
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { CaseMainSourceStore } from "../../src/analysis/caseMainSourceStore.js";
+import { ScopeStore } from "../../src/analysis/scope.js";
 
 // #1588 — the collection inventory reaches the synthesis prompt, and a hunt whose outcome changes the
 // inventory (no new timeline row) still triggers a fresh synthesis instead of a skip.
@@ -202,6 +203,33 @@ describe("the collection inventory in the synthesis prompt (#1588)", () => {
       if (saved === undefined) delete process.env.DFIR_HUNT_PLATFORMS;
       else process.env.DFIR_HUNT_PLATFORMS = saved;
     }
+  });
+
+  it("#3204: an empty hunt launched before the case scope end does not settle a negative answer", async () => {
+    const ws01 = { clientId: "C.1", hostname: "WS01", fqdn: "", os: "windows" };
+    await hunts.upsert("c1", { ...JOB, emptyArtifacts: [JOB.artifacts[0]], reachedClients: [ws01] });
+    reply = {
+      keyQuestions: [
+        {
+          id: "q_impact",
+          question: "What was the impact?",
+          status: "answered",
+          answer: "No confirmed data encryption or destruction was observed.",
+          pointer: "",
+        },
+      ],
+      nextSteps: [],
+    };
+    const statusWith = async (end: string | null): Promise<string | undefined> => {
+      const scopeStore = new ScopeStore(cases);
+      await scopeStore.save("c1", { start: "2026-08-28T00:00:00Z", end });
+      await pipeline({ scopeStore }).synthesize("c1", { force: true });
+      return (await stateStore.load("c1")).keyQuestions.find((k) => k.id === "q_impact")?.status;
+    };
+    expect(await statusWith(null)).toBe("answered"); // no window end: today's settlement stands
+    expect(await statusWith("2026-08-28T12:00:00Z")).toBe("partial"); // launched 10:00, before the end
+    const q = (await stateStore.load("c1")).keyQuestions.find((k) => k.id === "q_impact");
+    expect(q?.answer).toContain("ran before the end of the case window (2026-08-28T12:00:00Z)");
   });
 
   it("a malformed hunt file never stops synthesis; the bad jobs are dropped", async () => {
