@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { mkdtemp, readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { keepDamagedCopy, lenientRows, preserveIfDamaged } from "../../src/storage/lenientRows.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -42,7 +42,7 @@ describe("preserveIfDamaged (#3188)", () => {
     await writeFile(path, bytes);
     const copy = await preserveIfDamaged(path, row);
     expect(copy).not.toBeNull();
-    expect(copy).not.toContain(":");
+    expect(basename(copy as string)).not.toContain(":"); // the stamp has no colons (Windows file names)
     expect(await copiesIn(dir)).toHaveLength(1);
     expect(await readFile(copy as string, "utf8")).toBe(bytes);
   });
