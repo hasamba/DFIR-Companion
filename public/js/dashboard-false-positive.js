@@ -38,6 +38,7 @@
 
   function openFalsePositiveModal(kind, ref, label, extraRefs, onDone) {
     fpOpenSeq++;
+    document.getElementById("fpConfirmBtn").disabled = false; // #3233: an earlier modal's save no longer holds it
     fpModalCase = document.getElementById("caseId").value.trim();
     if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function") DfirPanelDefer.onReset(fpOnReset);
     const ask = document.getElementById("fpAskAiBtn");
@@ -147,6 +148,7 @@
 
   function closeFalsePositiveModal() {
     fpOpenSeq++; // #3233: a preview or save answer for the modal being closed touches nothing
+    document.getElementById("fpConfirmBtn").disabled = false; // the next open starts usable
     if (typeof fpPreviewCancel === "function") fpPreviewCancel(); // its open preview saves nothing
     fpTarget = null;
     fpModalCase = null;
@@ -248,16 +250,19 @@
         // #3233: show what the mark changes first. The preview gets the exact items, reason and note the
         // save sends below (one combined preview for a bulk mark); Cancel there saves nothing.
         const markedBy = investigatorName();
+        // Confirm stays disabled from the preview until the save answers, so one selection saves once.
         const confirmBtn = document.getElementById("fpConfirmBtn");
+        if (confirmBtn.disabled) return;
         confirmBtn.disabled = true;
+        const release = () => { if (seq === fpOpenSeq) confirmBtn.disabled = false; };
         let ok = false;
         try {
           ok = await fpPreviewConfirm(caseId, { items, reason, note, markedBy },
             `${items.length} item(s) will be marked false positive. This also changes:`);
-        } finally {
-          confirmBtn.disabled = false;
+        } catch (_err) {
+          ok = false;
         }
-        if (!ok || seq !== fpOpenSeq || !live()) return; // cancelled, or the modal/case moved on
+        if (!ok || seq !== fpOpenSeq || !live()) return release(); // cancelled, or the modal/case moved on
         const fpg = typeof falsePositiveGen === "function" ? falsePositiveGen() : undefined; // #2933
         document.getElementById("fpMsg").textContent =
           `marking ${items.length} false positive…`;
@@ -295,6 +300,8 @@
             "marked false positive — conclusions out of date (see AI status)";
         } catch (err) {
           if (seq === fpOpenSeq && live()) document.getElementById("fpMsg").textContent = `error: ${err.message}`;
+        } finally {
+          release();
         }
       });
   }

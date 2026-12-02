@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { clientGone } from "../http/requestAbort.js";
 import { buildHandoffBrief } from "../analysis/handoffBrief.js";
-import { FalsePositiveStore } from "../analysis/falsePositive.js";
+import { applyFalsePositive, FalsePositiveStore } from "../analysis/falsePositive.js";
 import { renderHandoffMarkdown } from "../reports/handoffMarkdown.js";
 import type { RouteContext } from "./context.js";
 
@@ -32,7 +32,9 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
         falsePositives.peek(caseId), // a read: never the legacy marker migration's write
       ]);
       if (clientGone(res)) return; // #2121
-      const brief = buildHandoffBrief(state, {
+      // #3233: a finding marked false positive is a dismissal, not open work — the brief counts and lists
+      // the findings the rest of the dashboard shows, and the mark appears under "Recent dismissals".
+      const brief = buildHandoffBrief(applyFalsePositive(state, markers), {
         ...(notebook ? { notebook } : {}),
         ...(hypotheses ? { hypotheses } : {}),
         ...(workflow ? { workflow } : {}),

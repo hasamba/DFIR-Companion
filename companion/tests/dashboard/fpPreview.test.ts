@@ -24,6 +24,7 @@ function fakeElement(id: string) {
     id,
     handlers,
     disabled: false,
+    value: id === "caseId" ? "c1" : "",
     textContent: "",
     innerHTML: "",
     classList: {

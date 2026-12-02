@@ -74,7 +74,7 @@
       <b>Threads open</b>
       ${list(b.threads, (t) => `<li>${esc(t.description)} <span data-safe-style="color:var(--text-muted)">(since ${esc(when(t.openedAt))})</span></li>`, b.threadsNotShown, "threads", "none")}</div>
       <h3 data-safe-style="font-size:13px;margin:10px 0 4px">Check next</h3>
-      <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>` +
+      <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${n.stale ? `<span data-safe-style="color:var(--sev-medium)">(stale — its support was marked false positive)</span> ` : ""}${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>` +
       dismissalsHtml(b);
   }
 

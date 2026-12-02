@@ -518,7 +518,9 @@ describe("false-positive dialog (#2940)", () => {
     const before = p.requests.length;
     p.el("fpConfirmBtn").fire("click");
     await drainAll();
-    expect(p.requests.length).toBe(before + 1);
+    // #3233: the dialog is kept, but its first Save has not answered yet, so a second press does not
+    // save the same selection twice (two log entries, a double learned-pattern count).
+    expect(p.requests.length).toBe(before);
     p.cancel(api);
     expect(p.el("fpMsg").textContent).toBe("");
   });

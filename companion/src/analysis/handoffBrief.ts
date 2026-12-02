@@ -73,7 +73,8 @@ export interface HandoffBrief {
   hypothesesNotShown: number;
   threads: { description: string; openedAt: string }[];
   threadsNotShown: number;
-  nextSteps: { priority: string; action: string; pointer: string }[];
+  /** `stale`: its supporting finding was marked false positive since the last synthesis (#3233). */
+  nextSteps: { priority: string; action: string; pointer: string; stale?: true }[];
   nextStepsNotShown: number;
   iocs: { total: number; unenriched: number };
   handoffNotes: { author: string; timestamp: string; text: string }[];
@@ -141,7 +142,12 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
     state.nextSteps
       .filter((n) => n.priority === "critical" || n.priority === "high")
       .sort((a, b) => (a.priority === b.priority ? 0 : a.priority === "critical" ? -1 : 1))
-      .map((n) => ({ priority: n.priority, action: clip(n.action), pointer: clip(n.pointer) })),
+      .map((n) => ({
+        priority: n.priority,
+        action: clip(n.action),
+        pointer: clip(n.pointer),
+        ...(n.staleReSynth ? { stale: true as const } : {}),
+      })),
   );
   const notesAll = (extras.notebook ?? [])
     .filter((n) => n.type === "handoff")

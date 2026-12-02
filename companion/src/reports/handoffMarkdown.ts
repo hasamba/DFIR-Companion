@@ -86,11 +86,17 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
   out.push("### Check next", "");
   if (!b.nextSteps.length) out.push("- _no critical or high next step recorded_");
   for (const n of b.nextSteps)
-    out.push(`- [${line(n.priority)}] ${line(n.action)}${n.pointer ? ` — ${line(n.pointer)}` : ""}`);
+    out.push(
+      `- [${line(n.priority)}] ${n.stale ? `${STALE_STEP} ` : ""}${line(n.action)}${n.pointer ? ` — ${line(n.pointer)}` : ""}`,
+    );
   out.push(...more(b.nextStepsNotShown, "steps"), "");
   if (b.dismissals) out.push(...dismissalLines(b, line));
   return out.join("\n");
 }
+
+const STALE_STEP = "_(stale — its support was marked false positive)_";
+// Link and image syntax in a dismissal's label or note stays literal text in a pasted shift log.
+const literal = (s: string): string => s.replace(/[[\]()!]/g, (c) => `\\${c}`);
 
 // #3233: the analyst's false-positive marks and the reason given for each, newest first.
 function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] {
@@ -98,7 +104,7 @@ function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] 
   if (!b.dismissals?.length) out.push("- _none_");
   for (const d of b.dismissals ?? [])
     out.push(
-      `- ${line(d.kind)}: ${line(d.what)} — ${line(d.reason)}${d.note ? `: ${line(d.note)}` : ""} _(${line(d.by)}, ${when(d.at)})_`,
+      `- ${line(d.kind)}: ${literal(line(d.what))} — ${line(d.reason)}${d.note ? `: ${literal(line(d.note))}` : ""} _(${literal(line(d.by))}, ${when(d.at)})_`,
     );
   out.push(...more(b.dismissalsNotShown ?? 0, "dismissals"));
   if (b.automaticDismissals)

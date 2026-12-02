@@ -12,7 +12,8 @@
 (function () {
   "use strict";
 
-  let pending = null; // { resolve } of the preview open now
+  let pending = null; // { resolve, caseId } of the preview open now
+  const caseOnScreen = () => document.getElementById("caseId").value.trim();
 
   const outcomeText = {
     reopens: "reopens — answer cleared, re-evaluate",
@@ -62,7 +63,7 @@
     bindOnce();
     if (pending) finish(false); // a newer preview replaces an older one; the older one saves nothing
     return new Promise((resolve) => {
-      pending = { resolve };
+      pending = { resolve, caseId };
       const mine = pending;
       const apply = document.getElementById("fpPreviewApplyBtn");
       const out = document.getElementById("fpPreviewBody");
@@ -81,6 +82,7 @@
         })
         .then((res) => {
           if (pending !== mine) return; // closed or replaced while it was loading
+          if (caseOnScreen() !== caseId) return finish(false); // another case opened meanwhile
           out.innerHTML = renderPreview(res.affected || {});
           apply.disabled = false;
         })
@@ -99,12 +101,24 @@
     document.getElementById("fpPreviewApplyBtn").addEventListener("click", (e) => {
       if (!pending || e.currentTarget.disabled) return;
       e.currentTarget.disabled = true; // a double click applies once
-      finish(true);
+      finish(pending.caseId === caseOnScreen()); // a preview for a case no longer open saves nothing
     });
     document.getElementById("fpPreviewCancelBtn").addEventListener("click", () => finish(false));
-    document.getElementById("fpPreviewOverlay").addEventListener("click", (e) => {
+    const overlay = document.getElementById("fpPreviewOverlay");
+    overlay.addEventListener("click", (e) => {
       if (e.target.id === "fpPreviewOverlay") finish(false);
     });
+    // The page's shared modal handler closes an overlay on Escape by dropping its "open" class; treat
+    // that as Cancel so the caller is answered and its Confirm button comes back.
+    if (typeof MutationObserver === "function")
+      new MutationObserver(() => {
+        if (pending && !overlay.classList.contains("open")) finish(false);
+      }).observe(overlay, { attributes: true, attributeFilter: ["class"] });
+    // Another case opening (or a cancelled load) cancels a preview for the case left.
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(() => {
+        if (pending && pending.caseId !== caseOnScreen()) finish(false);
+      });
   }
 
   window.fpPreviewConfirm = confirmCascade;

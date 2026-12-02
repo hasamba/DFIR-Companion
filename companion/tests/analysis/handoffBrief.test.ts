@@ -229,6 +229,28 @@ describe("buildHandoffBrief", () => {
       expect(renderHandoffMarkdown(buildHandoffBrief(state(), {}))).not.toContain("Recent dismissals");
     });
 
+    it("keeps link and image syntax in a dismissal literal, and labels a stale next step", () => {
+      const b = buildHandoffBrief(
+        state({
+          nextSteps: [
+            {
+              id: "s1",
+              priority: "high",
+              action: "Pull the dump",
+              rationale: "",
+              pointer: "",
+              staleReSynth: true,
+            },
+          ],
+        }),
+        { falsePositives: [m("r", "2026-09-01T00:00:00Z", { label: "![x](http://evil.example/p.png)" })] },
+      );
+      const md = renderHandoffMarkdown(b);
+      expect(md).not.toMatch(/(^|[^\\])!\[x\]\(/);
+      expect(md).toContain("(stale — its support was marked false positive)");
+      expect(b.nextSteps[0].stale).toBe(true);
+    });
+
     it("escapes the analyst's note and the adversary-controlled label in the Markdown", () => {
       const b = buildHandoffBrief(state(), {
         falsePositives: [m("r", "2026-09-01T00:00:00Z", { label: "<img src=x>|pipe", note: "**bold** <b>" })],

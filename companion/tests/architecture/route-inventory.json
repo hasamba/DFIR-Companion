@@ -910,6 +910,7 @@
     "ROUTE GET /js/dashboard-starred.js",
     "ROUTE GET /js/dashboard-heatmap.js",
     "ROUTE GET /js/dashboard-false-positive.js",
+    "ROUTE GET /js/dashboard-fp-preview.js",
     "ROUTE GET /js/dashboard-bulk-findings.js",
     "ROUTE GET /js/dashboard-notebook.js",
     "ROUTE GET /js/dashboard-collapsible.js",
