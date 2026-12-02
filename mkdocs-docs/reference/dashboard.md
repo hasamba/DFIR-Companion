@@ -1298,6 +1298,9 @@ checked, and the last import. Nothing is stored beyond the note.
 - **Copy brief as Markdown** puts the whole brief on the clipboard for a shift log or chat.
 - The same brief is an optional report section — off everywhere by default, on in the Technical
   Detail template (see [Reports](reports.md#whats-in-the-report)).
+- **Recent dismissals** lists your false-positive marks, newest first, with the reason and note given,
+  who marked each and when. Marks the IOC-whitelist and NSRL sweeps make on their own are only
+  counted. The report section does not carry this list; it is on the panel and in the copied Markdown.
 - A count is a count: the brief never says contained, clean or done. Lists are bounded (10 per
   section, 5 notes) and say how many they left out.
 
@@ -1520,6 +1523,23 @@ the push. The status line says how many — `2 undated row(s) left out` before a
 Everything you have marked as a false positive or known-good. Shows findings, events, and IOCs with their exclusion reason and analyst attribution. Click any item to reinstate it.
 
 Marking an item asks for a **structured reason** (known-good tool / authorized test / detection misfire / duplicate / other) and offers ranked **"find similar items"** suggestions (shared MITRE technique, process, hash, asset, or IOCs) so the same recurring pattern can be dismissed in one pass — deterministic by default, or AI-assisted for less obvious matches. Marking a single IOC can also **one-click-promote** it to the global IOC whitelist so future imports auto-exclude it.
+
+**Preview before the mark is saved.** When you press **Confirm**, a short preview shows what the mark
+will change before anything is saved:
+
+- **Key questions that reopen** — their answer is cleared and they show "re-evaluate". An answer you
+  applied from Watson is kept; the preview says the disagreement is recorded beside it.
+- **Next steps that lose support** — they get the stale badge.
+- **Hypotheses that change** — a hypothesis that rests on a marked event or IOC is flagged for review,
+  and its status may change to unknown.
+- **Also review — not changed automatically** — open hypotheses that cite a finding you are marking
+  (they share an event or an IOC with it, or name it). The mark does not change these; review them
+  yourself.
+
+**Apply** saves the mark exactly as before. **Cancel** saves nothing: no marker, no Investigation Log
+entry, no stale badge. A bulk mark shows one combined preview. The anomaly-spike "suppress" action and
+the recurring-pattern "bulk-mark" in the import summary show the same preview. The preview uses the
+same rules as the save, so it lists the same items.
 
 **Learned patterns** — repeated reasoned dismissals of the same activity pattern accumulate into a per-case ledger. New activity resembling a repeatedly-dismissed pattern is surfaced here with lowered (not zero) confidence unless independently corroborated, and the case's prevalence baseline (how often each normalized activity pattern occurs across the timeline) gives rare events a selection seat over common noise during synthesis.
 

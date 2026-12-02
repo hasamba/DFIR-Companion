@@ -109,4 +109,56 @@ describe("GET /cases/:id/handoff", () => {
     full.mockRestore();
     overview.mockRestore();
   });
+
+  it("lists a false-positive mark with its reason under recent dismissals (#3233)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-handoff-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const app = createApp(store, { stateStore });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    await stateStore.save(emptyState("c1"));
+    await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "ioc", ref: "10.0.0.5", reason: "other", note: "scanner VLAN", markedBy: "bob" });
+    const res = await request(app).get("/cases/c1/handoff");
+    expect(res.status).toBe(200);
+    expect(res.body.brief.dismissals).toEqual([
+      expect.objectContaining({
+        kind: "ioc",
+        what: "10.0.0.5",
+        reason: "other",
+        note: "scanner VLAN",
+        by: "bob",
+      }),
+    ]);
+    expect(res.body.markdown).toContain("scanner VLAN");
+  });
+
+  it("a finding marked false positive is a dismissal, not open work (#3233)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-handoff-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const app = createApp(store, { stateStore });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const f = (id: string, title: string) =>
+      ({
+        id,
+        title,
+        description: "d",
+        severity: "High",
+        status: "open",
+        relatedIocs: [],
+        mitreTechniques: [],
+      }) as unknown as Finding;
+    await stateStore.save({
+      ...emptyState("c1"),
+      findings: [f("f1", "Beacon on WS-01"), f("f2", "PsExec to WS-02")],
+    });
+    await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "finding", ref: "Beacon on WS-01", reason: "authorized-test", markedBy: "bob" });
+    const brief = (await request(app).get("/cases/c1/handoff")).body.brief;
+    expect(brief.findings.open.map((x: { id: string }) => x.id)).toEqual(["f2"]);
+    expect(brief.dismissals.map((d: { what: string }) => d.what)).toEqual(["Beacon on WS-01"]);
+  });
 });

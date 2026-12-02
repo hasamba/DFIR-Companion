@@ -13,6 +13,7 @@
 
 import type { Finding, InvestigationState, Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
+import { isSweepMarker } from "./falsePositive.js";
 
 /** Items listed per section; the rest are counted. */
 export const HANDOFF_LIST_MAX = 10;
@@ -25,6 +26,17 @@ export interface HandoffExtras {
   notebook?: readonly { id: string; timestamp: string; text: string; type: string; author?: string }[];
   hypotheses?: readonly { title: string; status: string }[];
   workflow?: readonly { findingId: string; assignee: string; status: string | null }[];
+  /** #3233: false-positive marks, for "recent dismissals". Absent → the brief carries no dismissal list. */
+  falsePositives?: readonly {
+    kind: string;
+    ref: string;
+    label?: string;
+    reason: string;
+    note: string;
+    markedAt: string;
+    markedBy: string;
+    source?: string;
+  }[];
   importMeta?: {
     lastImportedAt: string;
     lastImportKind: string;
@@ -61,11 +73,19 @@ export interface HandoffBrief {
   hypothesesNotShown: number;
   threads: { description: string; openedAt: string }[];
   threadsNotShown: number;
-  nextSteps: { priority: string; action: string; pointer: string }[];
+  /** `stale`: its supporting finding was marked false positive since the last synthesis (#3233). */
+  nextSteps: { priority: string; action: string; pointer: string; stale?: true }[];
   nextStepsNotShown: number;
   iocs: { total: number; unenriched: number };
   handoffNotes: { author: string; timestamp: string; text: string }[];
   handoffNotesNotShown: number;
+  /**
+   * #3233: the analyst's false-positive marks, newest first, with the reason given. Automatic sweeps
+   * (IOC whitelist, NSRL) are only counted. Present only when the caller supplied the markers.
+   */
+  dismissals?: { kind: string; what: string; reason: string; note: string; by: string; at: string }[];
+  dismissalsNotShown?: number;
+  automaticDismissals?: number;
 }
 
 const clip = (s: string, max = TEXT_MAX): string => {
@@ -122,7 +142,12 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
     state.nextSteps
       .filter((n) => n.priority === "critical" || n.priority === "high")
       .sort((a, b) => (a.priority === b.priority ? 0 : a.priority === "critical" ? -1 : 1))
-      .map((n) => ({ priority: n.priority, action: clip(n.action), pointer: clip(n.pointer) })),
+      .map((n) => ({
+        priority: n.priority,
+        action: clip(n.action),
+        pointer: clip(n.pointer),
+        ...(n.staleReSynth ? { stale: true as const } : {}),
+      })),
   );
   const notesAll = (extras.notebook ?? [])
     .filter((n) => n.type === "handoff")
@@ -133,6 +158,7 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
       text: clip(n.text, NOTE_MAX),
     }));
   const im = extras.importMeta;
+  const dismissals = extras.falsePositives ? dismissalsOf(extras.falsePositives) : null;
   return {
     caseId: state.caseId,
     generatedAt: new Date().toISOString(),
@@ -161,5 +187,28 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
     iocs: { total: state.iocs.length, unenriched: state.iocs.filter((i) => !i.enrichedBy?.length).length },
     handoffNotes: notesAll.slice(0, HANDOFF_NOTES_MAX),
     handoffNotesNotShown: Math.max(0, notesAll.length - HANDOFF_NOTES_MAX),
+    ...(dismissals ?? {}),
+  };
+}
+
+function dismissalsOf(
+  markers: NonNullable<HandoffExtras["falsePositives"]>,
+): Pick<HandoffBrief, "dismissals" | "dismissalsNotShown" | "automaticDismissals"> {
+  const analyst = markers
+    .filter((m) => !isSweepMarker(m))
+    .sort((a, b) => (b.markedAt ?? "").localeCompare(a.markedAt ?? ""))
+    .map((m) => ({
+      kind: m.kind,
+      what: clip(m.label?.trim() || m.ref, 160),
+      reason: m.reason,
+      note: clip(m.note ?? ""),
+      by: clip(m.markedBy || "anonymous", 80),
+      at: m.markedAt,
+    }));
+  const list = take(analyst);
+  return {
+    dismissals: list.shown,
+    dismissalsNotShown: list.notShown,
+    automaticDismissals: markers.length - analyst.length,
   };
 }

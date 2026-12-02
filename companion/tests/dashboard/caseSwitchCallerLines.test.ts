@@ -66,6 +66,8 @@ describe("false-positive modal (#2937)", () => {
     const api = loadDashboardModule<Api>("dashboard-false-positive.js", ESC, {
       ...p.globals,
       commitFalsePositives: () => {},
+      fpPreviewConfirm: async () => true, // #3233: the cascade preview answers Apply
+      fpPreviewCancel: () => {},
       investigatorName: () => "analyst",
     });
     api.initFalsePositiveModal();

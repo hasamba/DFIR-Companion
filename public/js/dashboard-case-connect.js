@@ -672,8 +672,10 @@
     else if (msg.type === "push_token_changed") loadPushToken(caseId);
     else if (msg.type === "importers_changed") {
       if (document.getElementById("stab-importers")) loadImporters();
-    } else if (msg.type === "false_positive_changed")
+    } else if (msg.type === "false_positive_changed") {
       loadFalsePositives(caseId);
+      if (typeof loadHandoff === "function") loadHandoff(caseId); // #3233 its dismissal list
+    }
     else if (msg.type === "learned_patterns_changed")
       loadLearnedPatterns(caseId);
     else if (msg.type === "source_trust_changed") loadSourceTrust(caseId);

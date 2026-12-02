@@ -351,6 +351,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-starred.js": "application/javascript; charset=utf-8",
   "/js/dashboard-heatmap.js": "application/javascript; charset=utf-8",
   "/js/dashboard-false-positive.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-fp-preview.js": "application/javascript; charset=utf-8", // #3233
   "/js/dashboard-bulk-findings.js": "application/javascript; charset=utf-8",
   "/js/dashboard-notebook.js": "application/javascript; charset=utf-8",
   "/js/dashboard-collapsible.js": "application/javascript; charset=utf-8",

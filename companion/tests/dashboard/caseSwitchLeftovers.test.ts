@@ -33,6 +33,8 @@ describe("import changes (#2937)", () => {
     const cleared: number[] = [];
     const api = loadDashboardModule<Api>("dashboard-import-changes.js", ESC, {
       ...p.globals,
+      fpPreviewConfirm: async () => true,
+      fpPreviewCancel: () => {}, // #3233 preview answers Apply
       FileReader: class {
         result = "data:x;base64,QUFB";
         onload: () => void = () => {};
@@ -213,7 +215,7 @@ describe("import changes (#2937)", () => {
 
   it("false-positive spread: the follow-up refresh reads the case on screen, never the case left", async () => {
     const { p, api } = importChanges();
-    api.propagateFalsePositive(["e1"], "pattern");
+    await api.propagateFalsePositive(["e1"], "pattern"); // #3233: after the preview's Apply
     const old = last(p);
     p.switchCase("CASE-B", api);
     p.requests[old].answer({});

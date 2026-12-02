@@ -466,6 +466,9 @@
     "zoomToTimeWindow",
     // Mark-false-positive modal. `initFalsePositiveModal` is the sentinel.
     "openFalsePositiveModal",
+    "fpPreviewConfirm", // #3233: a missing preview module answers nothing, so nothing is saved
+    "fpPreviewCancel",
+    "fpPreviewRender",
     "closeFalsePositiveModal",
     "renderFpCandidates",
     // Bulk finding operations. All work functions; there is no sentinel because the block has no

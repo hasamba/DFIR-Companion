@@ -691,28 +691,30 @@
     el.innerHTML = `<div class="sm-line"><span>📥 Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
   }
   // #15b: bulk-mark every new event matching a propagated FP pattern (one confirm → batch endpoint).
-  function propagateFalsePositive(ids, label) {
+  // #3233: the same cascade preview as the mark modal (in place of a bare confirm), then the batch call.
+  async function propagateFalsePositive(ids, label) {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId || !ids.length) return;
-    if (
-      !confirm(
-        `Mark all ${ids.length} new event(s) matching the “${label}” pattern as false positive?`,
-      )
-    )
-      return;
     const items = ids.map((id) => ({
       kind: "event",
       ref: id,
       reason: "duplicate",
     }));
+    const body = {
+      items,
+      reason: "duplicate",
+      note: `matches previously-marked FP pattern (${label})`,
+    };
+    const ok = await fpPreviewConfirm(
+      caseId,
+      body,
+      `Mark all ${ids.length} new event(s) matching the “${label}” pattern as false positive? This also changes:`,
+    );
+    if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        items,
-        reason: "duplicate",
-        note: `matches previously-marked FP pattern (${label})`,
-      }),
+      body: JSON.stringify(body),
     })
       // #2933: through the sequenced loader — a bare read painted whichever case it answered for.
       .then(() => {

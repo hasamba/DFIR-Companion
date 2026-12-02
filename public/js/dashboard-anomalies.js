@@ -89,14 +89,18 @@
   // Immediate FP cascade (#12): mark every event in an anomaly spike false positive in one batch call.
   // The anomalies panel recomputes over FP-filtered events, so the suppressed spike deflates/disappears
   // and stops skewing the baseline; the single batch re-synthesis (kicked by the route) folds it in.
-  function markAnomalySpikeFalsePositive(ids, label) {
+  // #3233: the same cascade preview as the mark modal (in place of a bare confirm), then the batch call.
+  async function markAnomalySpikeFalsePositive(ids, label) {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId || !ids.length) return;
-    if (!confirm(`Mark all ${ids.length} event(s) in this spike (${label}) as false positive?`)) return;
     const items = ids.map(id => ({ kind: "event", ref: id, reason: "detection-misfire" }));
+    const body = { items, reason: "detection-misfire", note: `anomaly spike suppressed (${label})` };
+    const ok = await fpPreviewConfirm(caseId, body,
+      `Mark all ${ids.length} event(s) in this spike (${label}) as false positive? This also changes:`);
+    if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ items, reason: "detection-misfire", note: `anomaly spike suppressed (${label})` }),
+      body: JSON.stringify(body),
     }).then(() => { scheduleAnomaliesReload(); }).catch(() => {});
   }
 

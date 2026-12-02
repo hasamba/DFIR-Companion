@@ -50,6 +50,9 @@ function harness(ticked: ReturnType<typeof checkbox>[]) {
     fetch,
     investigatorName: () => "Alice",
     commitFalsePositives: () => {},
+    // #3233: the cascade preview (dashboard-fp-preview.js) answers Apply.
+    fpPreviewConfirm: async () => true,
+    fpPreviewCancel: () => {},
   });
   api.initFalsePositiveModal();
   const confirmItems = async () => {
