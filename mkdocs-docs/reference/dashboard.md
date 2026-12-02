@@ -1220,7 +1220,7 @@ Status-tracked investigation hypotheses:
 
 Each hypothesis has a status: **Open / Supported / Refuted / Unknown**. Open hypotheses are fed into synthesis to steer the AI's analysis. Hypotheses with evidence links survive re-synthesis.
 
-**ACH-style tracking** — hypotheses also track contradicting evidence, a discriminating host+artifact that would settle the question, and an "exhausted" flag (set once enough linked hunts come back empty). The list is ranked fewest-contradictions-first, the classic Analysis-of-Competing-Hypotheses fix for a red herring winning unopposed.
+**ACH-style tracking** — hypotheses also track contradicting evidence, a discriminating host+artifact that would settle the question, and an "exhausted" flag (set once enough linked hunts come back empty; a hunt is linked when it was deployed for that hypothesis, or when it shares at least two of the hypothesis's techniques, or its only one; the reason names up to three of those hunts). The list is ranked fewest-contradictions-first, the classic Analysis-of-Competing-Hypotheses fix for a red herring winning unopposed.
 
 **🎯 test via hunt** — links the next Velociraptor hunt you deploy to that hypothesis, so an empty result counts against it. The link belongs to the case you pressed it in: opening another case cancels it, and a hunt deployed in another case is never linked to it.
 

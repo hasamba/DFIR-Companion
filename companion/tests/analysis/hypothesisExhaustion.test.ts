@@ -194,3 +194,61 @@ describe("hunt signals and stored records (#2415)", () => {
     );
   });
 });
+
+describe("technique-matched misses need a plausible test of the hypothesis (#3209)", () => {
+  const hyp = (relatedTechniques: string[]): Hypothesis =>
+    buildAnalystHypothesis(
+      { title: "Credential dumping", expectedOutcome: "LSASS access", relatedTechniques },
+      "h1",
+      T0,
+    );
+  const techMiss = (techniques: string[], title?: string): HypothesisHuntSignal => ({
+    techniques,
+    missed: true,
+    ...(title ? { title } : {}),
+  });
+  const run = (h: Hypothesis, signals: HypothesisHuntSignal[]): Hypothesis =>
+    markExhaustedHypotheses([h], signals, T1).hypotheses[0];
+
+  it("does not exhaust a two-technique hypothesis on misses sharing only one technique", () => {
+    const h = run(hyp(["T1003.001", "T1059.001"]), [techMiss(["T1059.001"]), techMiss(["T1059.001"])]);
+    expect(h.exhausted).toBeFalsy();
+  });
+
+  it("does not count one technique listed twice as two shared techniques", () => {
+    const twice = techMiss(["T1059.001", "T1059.001"]);
+    expect(run(hyp(["T1003.001", "T1059.001"]), [twice, twice]).exhausted).toBeFalsy();
+  });
+
+  it("exhausts on misses sharing both techniques and names those hunts", () => {
+    const h = run(hyp(["T1003.001", "T1059.001"]), [
+      techMiss(["T1003.001", "T1059.001"], "LSASS handle hunt"),
+      techMiss(["T1059.001", "T1003.001", "T1105"], "Encoded PowerShell hunt"),
+    ]);
+    expect(h.exhausted).toBe(true);
+    expect(h.exhaustedReason).toContain("LSASS handle hunt");
+    expect(h.exhaustedReason).toContain("Encoded PowerShell hunt");
+  });
+
+  it("exhausts a single-technique hypothesis on misses sharing its only technique", () => {
+    expect(run(hyp(["T1059.001"]), [techMiss(["T1059.001"]), techMiss(["T1059.001"])]).exhausted).toBe(true);
+  });
+
+  it("still counts an explicit link with no techniques", () => {
+    expect(run(hyp(["T1003.001", "T1059.001"]), [miss(T0), miss(T0)]).exhausted).toBe(true);
+  });
+
+  it("never matches a hypothesis with no techniques by technique", () => {
+    expect(run(hyp([]), [techMiss(["T1059.001"]), techMiss([])]).exhausted).toBeFalsy();
+  });
+
+  it("names at most 3 hunts, caps each title, and keeps the count first", () => {
+    const long = "x".repeat(300);
+    const signals = [1, 2, 3, 4, 5].map((i) => techMiss(["T1059.001"], `hunt-${i} ${long}`));
+    const h = run(hyp(["T1059.001"]), signals);
+    expect(h.exhaustedReason?.startsWith("5 hunt(s)")).toBe(true);
+    expect(h.exhaustedReason).toContain("hunt-3");
+    expect(h.exhaustedReason).not.toContain("hunt-4");
+    expect(h.exhaustedReason?.length ?? 0).toBeLessThan(400);
+  });
+});
