@@ -534,7 +534,10 @@ const clipNote = (s: string): string => (s.length > NOTE_MAX ? `${s.slice(0, NOT
  * every hidden stream with the command line that referenced it. Only ever raises; recomputes its
  * own notes from the current evidence on every merge.
  */
-export function corroborateDownloadExecution<T extends TimelineEventShape>(events: readonly T[]): T[] {
+export function corroborateDownloadExecution<T extends TimelineEventShape>(
+  events: readonly T[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed as different machines (#3250)
+): T[] {
   const anyMark = events.some(isMark);
   const anyStream = events.some(isHiddenStream);
   if (!anyMark && !anyStream)
@@ -545,7 +548,7 @@ export function corroborateDownloadExecution<T extends TimelineEventShape>(event
       return description === (e.description ?? "") ? e : { ...e, description };
     });
 
-  const hostOf = hostKeyerFor(events); // two FQDNs with one short name are two machines (#3245)
+  const hostOf = hostKeyerFor(events, distinctBareHosts); // two FQDNs → two machines (#3245)
   const indexed = events.map((e) => classify(e, hostOf));
   const byPath = new Map<string, Bucket<T>>();
   const byHash = new Map<string, Bucket<T>>();

@@ -1507,7 +1507,10 @@ that records only the short name (`ws01`) joins a full name only when the rows i
 one machine with that short name; the merged row then shows the full name. When the matching rows
 come from two domains, the short-name row stays on its own.
 When you dismiss a short name and a full name in Duplicate Hosts as different hosts, later imports
-keep the short name's events apart from the full name's. Rows that were already merged before the
+keep the short name's events apart from the full name's, and the detectors that pair events on one
+host (download then run, ransomware precursors, certutil transfers, process injection, the JNDI
+join, collection requests already satisfied, second-look host restrictions) treat the two names as
+two machines too. Rows that were already merged before the
 dismissal stay merged. If you undo the dismissal, the next import re-checks the whole case once.
 
 ### Cloud remote execution (AWS Systems Manager, Azure Run Command)

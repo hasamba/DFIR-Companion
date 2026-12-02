@@ -338,9 +338,15 @@ const clipNote = (s: string): string => (s.length > NOTE_MAX ? `${s.slice(0, NOT
  * carries, by process GUID (or pid + host for GUID-less feeds, worded). Only ever raises; recomputes
  * its own notes from the current evidence on every merge.
  */
-export function corroborateInjectionSequences<T extends TimelineEventShape>(events: readonly T[]): T[] {
+export function corroborateInjectionSequences<T extends TimelineEventShape>(
+  events: readonly T[],
+  distinctBareHosts?: ReadonlySet<string>,
+): T[] {
   // One key per machine: two different FQDNs with one short name are two hosts (#3245).
-  const keyOf = machineKeyer(events.map((e) => e.asset));
+  const keyOf = machineKeyer(
+    events.map((e) => e.asset),
+    distinctBareHosts,
+  );
   const recs = events.map((e) => classify(e, keyOf)).filter((r): r is Rec<T> => r !== null);
   const anyThread = recs.some((r) => r.kind === "thread");
   const anyTamper = recs.some((r) => r.kind === "tamper" && isReplaced(r.action));

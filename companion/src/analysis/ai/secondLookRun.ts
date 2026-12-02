@@ -2,6 +2,7 @@ import { abortError } from "../abortable.js";
 import { filterFalsePositiveEvents } from "../falsePositive.js";
 import { rethrowIfAiPreview } from "./aiPreviewScope.js";
 import type { HostAliasIndex } from "../hostAlias.js";
+import { loadDistinctBareHosts } from "../hostDuplicateDismissals.js";
 import { loadHostAliasIndex, type CaseStateReader } from "../hostScopeLoad.js";
 import { rankConnectiveIocs } from "../iocAnchors.js";
 import { isPendingLabRow } from "../labIntel.js";
@@ -172,7 +173,9 @@ async function sweepCase(
     promptEvents: [],
   });
   const forensicEventIds = new Set(state.forensicTimeline.map((e) => e.id));
-  const resolutions = resolveSecondLookRequests(requests, candidates, forensicEventIds);
+  // The analyst's "different hosts" decisions bound a host restriction too (#3250).
+  const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
+  const resolutions = resolveSecondLookRequests(requests, candidates, forensicEventIds, {}, distinct);
   return { state, requests, plan: buildSecondLookPlan(resolutions) };
 }
 

@@ -297,6 +297,7 @@ function chainHeld(
     ctx.timestamp,
     (events) => clampToYear(events, year),
     false,
+    ctx.distinctBareHosts,
   );
   // Rows are matched back to held rows in order; only the bulk-read pass may move its own rows (#2544).
   const rows = placeBulkTail(working, chained);
@@ -409,7 +410,7 @@ async function describeWrites(
   const stored = corr.outputs.map((o) => storedForm(o.event));
   // As the next merge will read each row back: its stored form, parsed and upgraded.
   const values = stored.map((s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent));
-  const clean = fixedPoints(values, at);
+  const clean = fixedPoints(values, at, ctx.distinctBareHosts);
   const oldKeys = new Set<string>(corr.seed);
   for (const r of corr.deletes) for (const k of r.index?.keys ?? correlationKeys(eventOf(r))) oldKeys.add(k);
   const inputRowIds = new Set(corr.input.filter((h) => h.stored).map((h) => h.stored!.rowId));

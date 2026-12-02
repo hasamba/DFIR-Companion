@@ -407,10 +407,10 @@ function restriction(host: string | undefined): string | undefined {
   return host ? fullHost(hostPart(host)) || undefined : undefined;
 }
 
-function hostMatches(e: ForensicEvent, host: string | undefined): boolean {
+function hostMatches(e: ForensicEvent, host: string | undefined, distinct?: ReadonlySet<string>): boolean {
   if (!host) return true;
   if (!e.asset) return false;
-  return shortHost(e.asset) === shortHost(host) && sameMachine(hostPart(e.asset), hostPart(host));
+  return shortHost(e.asset) === shortHost(host) && sameMachine(hostPart(e.asset), hostPart(host), distinct);
 }
 
 function eventMs(e: ForensicEvent): number {
@@ -450,11 +450,12 @@ function resolveOne(
   forensicEventIds: ReadonlySet<string>,
   hay: Map<string, string>,
   perTerm: number,
+  distinct?: ReadonlySet<string>,
 ): SecondLookResolution {
   const matched: ForensicEvent[] = [];
   for (const e of candidates) {
     if (!inWindow(e, request.from, request.to)) continue;
-    if (!hostMatches(e, request.host)) continue;
+    if (!hostMatches(e, request.host, distinct)) continue;
     let h = hay.get(e.id);
     if (h === undefined) {
       h = eventHaystack(e);
@@ -487,11 +488,13 @@ export function resolveSecondLookRequests(
   candidates: readonly ForensicEvent[],
   forensicEventIds: ReadonlySet<string>,
   caps: SecondLookCaps = {},
+  // Bare names dismissed as different machines from an FQDN of their name (#3250).
+  distinctBareHosts?: ReadonlySet<string>,
 ): SecondLookResolution[] {
   const perTerm = caps.perTerm ?? SECOND_LOOK_PER_TERM_DEFAULT;
   // Precompute haystacks once — a sweep can scan tens of thousands of raw rows per request.
   const hay = new Map<string, string>();
-  return requests.map((request) => resolveOne(request, candidates, forensicEventIds, hay, perTerm));
+  return requests.map((r) => resolveOne(r, candidates, forensicEventIds, hay, perTerm, distinctBareHosts));
 }
 
 // The normalized SHAPE of a row, for the per-shape cap. Reuses prevalence.patternKey — the case-wide

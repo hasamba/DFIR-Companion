@@ -47,8 +47,11 @@ export function runTimelineChain(
   // The coverage row is judged over the whole timeline; a caller holding only part of it (the
   // incremental merge, which has checked the case-wide condition itself) turns it off.
   metadataCoverage = true,
+  // Bare names the analyst dismissed as different machines (#3250): the host-pairing passes keep
+  // them apart from an FQDN of their name. Every chain caller passes the merge's one set.
+  distinctBareHosts?: ReadonlySet<string>,
 ): ForensicEvent[] {
-  const passes = timelinePasses(iocs, at, clamp, metadataCoverage);
+  const passes = timelinePasses(iocs, at, clamp, metadataCoverage, distinctBareHosts);
   return passes.reduce((events, pass) => pass(events), forensicTimeline as ForensicEvent[]);
 }
 
@@ -65,7 +68,9 @@ export function timelinePasses(
   at: string,
   clamp: (events: readonly ForensicEvent[]) => ForensicEvent[],
   metadataCoverage: boolean,
+  distinctBareHosts?: ReadonlySet<string>,
 ): TimelinePass[] {
+  const distinct = distinctBareHosts;
   return [
     // Re-anchor mis-dated stray events (a year-less syslog/CSV line the AI import guessed into the wrong
     // year) onto the timeline's dominant year BEFORE correlation, so they sort/correlate in the right
@@ -101,7 +106,7 @@ export function timelinePasses(
     // the command line that referenced it (#932 item 3, second half). Here for the same reason: the
     // MFT and the Prefetch / Sysmon rows arrive as separate imports. Only ever raises; its notes are
     // recomputed from the current evidence on every merge.
-    corroborateDownloadExecution,
+    (events) => corroborateDownloadExecution(events, distinct),
     // A macOS quarantine-database record against the launchd job whose program carries the same
     // event identifier (#1037 link 2). Here because the database dump and the persistence collection
     // are never one upload. Only ever raises (the database row, to Medium); its notes are recomputed
@@ -133,17 +138,17 @@ export function timelinePasses(
     // process created, its image replaced, then reached into — joined by process GUID (#932 item 9,
     // second half). Here because the records may arrive in separate imports. Only ever raises;
     // recomputed on every merge.
-    corroborateInjectionSequences,
+    (events) => corroborateInjectionSequences(events, distinct),
     // Several distinct pre-encryption behaviours on one host inside one window (#908 item 3): the steps
     // come from different importers and only the combination is the finding. Only ever raises, never on
     // one behaviour alone. Then S3 checks (#2563) and M365 BEC pairs (#2570) whose halves came apart.
-    markRansomwarePrecursors,
+    (events) => markRansomwarePrecursors(events, { distinctBareHosts: distinct }),
     raiseCasePrecursors,
     raiseCaseBecPairs,
     // Say what a certutil transfer actually did — where it connected, what it wrote — by stitching
     // the command to the network and file records of the same process (#908 item 4). Here, because
     // those three legs arrive from different importers.
-    explainCertutilTransfers,
+    (events) => explainCertutilTransfers(events, distinct),
     // Instance-metadata credential access (#908 item 7). Here rather than in an importer because the
     // request and the process that made it routinely arrive from different sources — a web access log
     // and an EDR process event — and because the second half of the finding, an instance role used
@@ -194,6 +199,6 @@ export function timelinePasses(
     // because a container-originated change to host persistence only reads as one event when both
     // halves are in the same timeline. Only raises. Then the JNDI-injection (Log4Shell) join, #2099.
     markContainerEscape,
-    markJndiInjection,
+    (events) => markJndiInjection(events, distinct),
   ];
 }

@@ -201,11 +201,15 @@ function raise(e: ForensicEvent, note: string): ForensicEvent {
  * Grade the JNDI-injection shape: a JVM's LDAP/RMI lookup followed within JNDI_WINDOW_MS, on the same
  * host, by that JVM spawning a shell or downloader. Raises both legs to at least High. Only raises.
  */
-export function markJndiInjection(events: readonly ForensicEvent[]): ForensicEvent[] {
+export function markJndiInjection(
+  events: readonly ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>,
+): ForensicEvent[] {
   // One key per machine, from the JVM and child rows this pass reads: two different FQDNs with one
   // short name are two hosts; a bare name joins the one FQDN of its name (#3245).
   const keyOf = machineKeyer(
     events.filter((e) => jvmName(e) || JVM_RE.test(baseName(e.parentName))).map((e) => e.asset),
+    distinctBareHosts,
   );
   const lookups = events.map((e) => asLookup(e, keyOf)).filter((l): l is Lookup => l !== undefined);
   if (lookups.length === 0) return events as ForensicEvent[];

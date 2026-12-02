@@ -411,10 +411,15 @@ export function mergeDelta(
   // fold correlated events and keep sorted by real time (stateMergeEvents.ts).
   const forensicTimeline = copyTimeline(state.forensicTimeline);
   upsertForensicEvents(forensicTimeline, delta, ctx);
-  const { events, absorbedInto } = correlateAndSort(
-    runTimelineChain(forensicTimeline, iocs, ctx.timestamp),
-    ctx,
+  const chained = runTimelineChain(
+    forensicTimeline,
+    iocs,
+    ctx.timestamp,
+    undefined,
+    true,
+    ctx.distinctBareHosts,
   );
+  const { events, absorbedInto } = correlateAndSort(chained, ctx);
   return assembleMerge(state, delta, ctx, {
     iocs,
     remapIocRefs,

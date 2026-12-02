@@ -9,6 +9,7 @@ import { mergeDelta, type WindowContext } from "../../src/analysis/stateMerge.js
 import { mergeDeltaYielding } from "../../src/analysis/mergeYielding.js";
 import { mergeIndexStamp, mergeIntoCase, mergeStampFor } from "../../src/analysis/caseMerge.js";
 import { deltaSchema } from "../../src/analysis/responseSchema.js";
+import { PROVENANCE_NOTE } from "../../src/analysis/ntfsStreams.js";
 import {
   HostDuplicateDismissalStore,
   withDistinctBareHosts,
@@ -116,5 +117,32 @@ describe("merge paths honour a dismissed bare/FQDN pair (#3248)", () => {
     const d = delta([bare(), east()]);
     await mergeIntoCase(store, "c1", d, ctx, (s) => mergeDeltaYielding(s, d, ctx));
     expect((await store.load("c1")).forensicTimeline).toHaveLength(2);
+  });
+
+  it("the host-pairing passes give the same notes on the incremental and the full path (#3250)", async () => {
+    const ctx: WindowContext = { ...base, distinctBareHosts: DISMISSED };
+    const seed = delta([ev("0e1", "2025-12-01T00:00:00Z", { asset: "ws09" })]);
+    await mergeIntoCase(store, "c1", seed, ctx, (s) => mergeDelta(s, seed, ctx));
+    const markRow = ev("1e1", "2026-01-01T00:00:00Z", {
+      description: `MFT: .\\Users\\x\\Downloads\\tool.exe — downloaded from the Internet zone (https://evil.example/tool.exe) — ${PROVENANCE_NOTE}`,
+      path: "C:\\Users\\x\\Downloads\\tool.exe",
+      sources: ["Sysmon"],
+      asset: EAST,
+    });
+    const run = ev("1e2", "2026-01-01T00:00:03Z", {
+      description: "Prefetch: TOOL.EXE executed (run 1×)",
+      path: "\\VOLUME{01d5c3a4b5e6f7a8-1234abcd}\\USERS\\X\\DOWNLOADS\\TOOL.EXE",
+      sources: ["Prefetch"],
+      asset: "ws01",
+    });
+    const d = delta([markRow, run]);
+    const full = mergeDelta(await store.load("c1"), d, ctx);
+    const joined = mergeDelta(await store.load("c1"), d, base).forensicTimeline.find((e) => e.id === "1e1");
+    expect(joined?.description).toContain("[download-marked file executed:"); // without the dismissal
+    await mergeIntoCase(store, "c1", d, ctx, (s) => mergeDeltaYielding(s, d, ctx));
+    const stored = (await store.load("c1")).forensicTimeline;
+    const notes = (rows: ForensicEvent[]) => rows.map((e) => [e.id, e.description, e.severity]);
+    expect(notes(stored)).toEqual(notes(full.forensicTimeline));
+    expect(stored.find((e) => e.id === "1e1")?.description).not.toContain("[download-marked file executed:");
   });
 });

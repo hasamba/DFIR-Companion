@@ -53,8 +53,14 @@ export const hostOf = (e: TimelineEventShape): string => shortHost(e.asset);
  * different FQDNs with one short name are two machines, and a bare name keys to the one FQDN of its
  * name (correlateHost.ts machineKeyer). With no FQDN in the rows it keys exactly as hostOf does.
  */
-export function hostKeyerFor(events: readonly TimelineEventShape[]): (e: TimelineEventShape) => string {
-  const keyOf = machineKeyer(events.map((e) => e.asset));
+export function hostKeyerFor(
+  events: readonly TimelineEventShape[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed bare names (#3250)
+): (e: TimelineEventShape) => string {
+  const keyOf = machineKeyer(
+    events.map((e) => e.asset),
+    distinctBareHosts,
+  );
   return (e) => keyOf(e.asset);
 }
 

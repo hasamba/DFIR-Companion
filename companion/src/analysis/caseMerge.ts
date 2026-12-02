@@ -116,7 +116,7 @@ async function indexAfterFullSave(
   // write still names `saved`, and the worker refuses it if anything committed in the meantime.
   const values = await mapYielding(rows, (e) => readBack(e));
   const staleValues = stale.positions.map((p) => values[p]);
-  const clean = await fixedPointsYielding(staleValues, at);
+  const clean = await fixedPointsYielding(staleValues, at, ctx.distinctBareHosts);
   await yieldToEventLoop();
   const opts = { distinctBareHosts: ctx.distinctBareHosts }; // the same refusals as the merge (#3248)
   const stable = !correlationGroups(values, opts).some((group) => group.length > 1);

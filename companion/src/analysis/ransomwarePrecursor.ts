@@ -132,9 +132,16 @@ export interface PrecursorGroup {
  *
  * Pure. Returns the groups; the timeline pass below applies them.
  */
+/** Window, class threshold, and the bare names dismissed as different machines (#3250). */
+export interface PrecursorOptions {
+  windowMs?: number;
+  minClasses?: number;
+  distinctBareHosts?: ReadonlySet<string>;
+}
+
 export function findPrecursorGroups(
   events: readonly ForensicEvent[],
-  opts: { windowMs?: number; minClasses?: number } = {},
+  opts: PrecursorOptions = {},
 ): PrecursorGroup[] {
   const windowMs = opts.windowMs ?? DEFAULT_WINDOW_MS;
   const minClasses = opts.minClasses ?? MIN_CLASSES;
@@ -148,7 +155,10 @@ export function findPrecursorGroups(
   // One machine per key: HOST pairs with HOST.domain.example (how one machine arrives from two
   // importers), but two different FQDNs are two machines (#3245). Built from the precursor rows
   // only — the rows the incremental merge always loads — so both merge paths key alike.
-  const keyOf = machineKeyer(rows.map((r) => r.e.asset));
+  const keyOf = machineKeyer(
+    rows.map((r) => r.e.asset),
+    opts.distinctBareHosts,
+  );
   for (const { e, cls } of rows) {
     const t = Date.parse(e.timestamp ?? "");
     if (!Number.isFinite(t)) continue; // an undated event cannot be placed in a window
@@ -220,7 +230,7 @@ export function findPrecursorGroups(
  */
 export function markRansomwarePrecursors(
   events: readonly ForensicEvent[],
-  opts: { windowMs?: number; minClasses?: number } = {},
+  opts: PrecursorOptions = {},
 ): ForensicEvent[] {
   const groups = findPrecursorGroups(events, opts);
   if (groups.length === 0) return events as ForensicEvent[];

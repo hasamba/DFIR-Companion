@@ -137,11 +137,18 @@ export function mostSpecificAsset(
 // `ws01.east.example.test` and `ws01.west.example.test` paired as one machine. Two different FQDNs
 // are two machines; a bare name still pairs with an FQDN of its short name, as before.
 
-/** Whether two recorded hosts may name one machine: same short name, and not two different FQDNs. */
-export function sameMachine(a: string | undefined, b: string | undefined): boolean {
+/**
+ * Whether two recorded hosts may name one machine: same short name, and not two different FQDNs.
+ * A bare name the analyst dismissed as a different machine (`distinct`, #3250) never matches an FQDN.
+ */
+export function sameMachine(
+  a: string | undefined,
+  b: string | undefined,
+  distinct?: ReadonlySet<string>,
+): boolean {
   if (shortHost(a) !== shortHost(b)) return false;
-  const fa = fqdnOf(a);
-  const fb = fqdnOf(b);
+  const fa = machineFact(a, distinct);
+  const fb = machineFact(b, distinct);
   return !(fa && fb && fa !== fb);
 }
 
@@ -149,9 +156,13 @@ export function sameMachine(a: string | undefined, b: string | undefined): boole
  * A bucket key per machine, built once from the hosts a detector reads. A dotted name keys to its
  * normalised FQDN; a bare name keys to the ONE FQDN with that short name, or stays its own key when
  * there are none or several (unresolved — it joins neither, as correlation does, #3202). An IP
- * literal keys whole. "" when no host is recorded.
+ * literal keys whole. "" when no host is recorded. A bare name in `distinct` (dismissed against an
+ * FQDN of its name in Duplicate Hosts, #3250) keys to itself, so it joins neither FQDN.
  */
-export function machineKeyer(assets: Iterable<string | undefined>): (asset: string | undefined) => string {
+export function machineKeyer(
+  assets: Iterable<string | undefined>,
+  distinct?: ReadonlySet<string>,
+): (asset: string | undefined) => string {
   const byShort = new Map<string, Set<string>>();
   for (const a of assets) {
     const f = fqdnOf(a);
@@ -163,7 +174,7 @@ export function machineKeyer(assets: Iterable<string | undefined>): (asset: stri
     const f = fqdnOf(asset);
     if (f) return f;
     const short = shortHost(asset);
-    const named = byShort.get(short);
+    const named = distinct?.has(short) ? undefined : byShort.get(short);
     return named?.size === 1 ? [...named][0] : short;
   };
 }

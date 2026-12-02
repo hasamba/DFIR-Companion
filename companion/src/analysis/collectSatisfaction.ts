@@ -140,7 +140,11 @@ function sourceTokens(source: string): string[] {
 // (no significant tokens), a host match alone counts — the directive only asked for "something from
 // that host". An unstamped target (persisted before stamps existed) is never satisfied: its age is
 // unknown, and the safe failure is a re-recommendation, not a fabricated result.
-export function collectSatisfiedBy(target: OpenCollectTarget, events: readonly ForensicEvent[]): string[] {
+export function collectSatisfiedBy(
+  target: OpenCollectTarget,
+  events: readonly ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>, // dismissed as different machines (#3250)
+): string[] {
   const issuedAfter = target.issuedAfterImportSeq;
   if (issuedAfter === undefined) return [];
   const host = shortHost(target.host);
@@ -152,7 +156,7 @@ export function collectSatisfiedBy(target: OpenCollectTarget, events: readonly F
     if (seq === undefined || seq <= issuedAfter) continue;
     if (!e.asset || shortHost(e.asset) !== host) continue;
     // ...and not the other domain's machine of that name (#3245).
-    if (!sameMachine(hostPart(e.asset), targetHost)) continue;
+    if (!sameMachine(hostPart(e.asset), targetHost, distinctBareHosts)) continue;
     if (!tokens.length) {
       hits.push(e.id);
       continue;
@@ -175,10 +179,11 @@ export function detectSatisfiedCollections(
   state: Pick<InvestigationState, "nextSteps" | "keyQuestions">,
   events: readonly ForensicEvent[],
   maxEventsPerTarget = 3,
+  distinctBareHosts?: ReadonlySet<string>,
 ): SatisfiedCollection[] {
   const out: SatisfiedCollection[] = [];
   for (const target of openCollectTargets(state)) {
-    const matched = collectSatisfiedBy(target, events);
+    const matched = collectSatisfiedBy(target, events, distinctBareHosts);
     if (matched.length)
       out.push({ target, matchedEventIds: matched.slice(0, Math.max(1, maxEventsPerTarget)) });
   }
