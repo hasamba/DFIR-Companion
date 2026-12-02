@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lenientRows } from "../storage/lenientRows.js";
 import {
   normalizeExhaustion,
   resetExhaustion,
@@ -103,10 +104,8 @@ export const hypothesisSchema = z.object({
   // `.catch()` sits OUTSIDE `.optional()` deliberately: a genuinely ABSENT field still parses to
   // `undefined` (optional succeeds, catch never fires), but a MALFORMED one (wrong shape, an
   // unrecognized `kind`) degrades to "unknown" for just this one record. Without this, one bad
-  // stored value fails this object's own parse, which bubbles up through hypothesesSchema's own
-  // `.catch([])` at the ARRAY level — silently discarding every OTHER analyst's hypothesis in the
-  // same file (Codex code review finding #1110-H2, reproduced: one malformed record turned a
-  // two-item stored array into `[]`).
+  // stored value fails this object's own parse and the whole hypothesis is dropped on load (the
+  // array is read per row since #3188; before that, it turned a two-item array into `[]`, #1110-H2).
   subjectScope: resolvedSubjectScopeSchema.optional().catch(UNKNOWN_SCOPE),
   exhausted: z.boolean().default(false).catch(false),
   exhaustedReason: z.string().default("").catch(""),
@@ -147,7 +146,7 @@ export const hypothesisSchema = z.object({
 });
 
 export type Hypothesis = z.infer<typeof hypothesisSchema>;
-export const hypothesesSchema = z.array(hypothesisSchema).catch([]);
+export const hypothesesSchema = lenientRows(hypothesisSchema);
 
 // One auto-generated hypothesis distilled from a synthesis response, after sanitization. Carries the
 // stable sourceKey so re-synthesis refreshes the matching stored hypothesis instead of duplicating.

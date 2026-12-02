@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { canonicalHostName } from "./hostAlias.js";
 
@@ -22,7 +23,7 @@ const dismissalSchema = z.object({
   dismissedBy: z.string(),
 });
 
-const dismissalsSchema = z.array(dismissalSchema).catch([]);
+const dismissalsSchema = lenientRows(dismissalSchema);
 
 export type HostDuplicateDismissal = z.infer<typeof dismissalSchema>;
 
@@ -44,6 +45,12 @@ export class HostDuplicateDismissalStore {
 
   private path(caseId: string): string {
     return join(this.cases.stateDir(caseId), "host-duplicate-dismissals.json");
+  }
+
+  // A damaged file (bad JSON included, which load() reads as none) is copied aside first (#3188).
+  private async save(caseId: string, next: HostDuplicateDismissal[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), dismissalSchema);
+    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
   }
 
   async load(caseId: string): Promise<HostDuplicateDismissal[]> {
@@ -68,7 +75,7 @@ export class HostDuplicateDismissalStore {
       const key = dismissalKey(normalized.canonical, normalized.other);
       if (existing.some((e) => dismissalKey(e.canonical, e.other) === key)) return existing;
       const next = [...existing, normalized];
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await this.save(caseId, next);
       return next;
     });
   }
@@ -84,7 +91,7 @@ export class HostDuplicateDismissalStore {
       const key = dismissalKey(canonical, other);
       const next = existing.filter((e) => dismissalKey(e.canonical, e.other) !== key);
       if (next.length === existing.length) return false;
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await this.save(caseId, next);
       return true;
     });
   }

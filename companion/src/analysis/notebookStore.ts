@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Per-case analyst notebook: free-form notes and open questions the investigator writes as they
@@ -36,7 +37,7 @@ export const notebookEntrySchema = z.object({
 });
 
 export type NotebookEntry = z.infer<typeof notebookEntrySchema>;
-const notebookSchema = z.array(notebookEntrySchema).catch([]);
+const notebookSchema = lenientRows(notebookEntrySchema);
 
 export interface NewNotebookEntry {
   text: string;
@@ -66,6 +67,7 @@ export class NotebookStore {
   }
 
   private async save(caseId: string, entries: NotebookEntry[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), notebookEntrySchema);
     await atomicWrite(this.path(caseId), JSON.stringify(entries, null, 2));
   }
 

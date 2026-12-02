@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import {
   type Hypothesis,
@@ -13,6 +14,7 @@ import {
   type ReconsiderHypothesesInput,
   type HypothesisHuntSignal,
   hypothesesSchema,
+  hypothesisSchema,
   mergeHypotheses,
   buildAnalystHypothesis,
   applyHypothesisPatch,
@@ -71,6 +73,7 @@ export class HypothesisStore {
   }
 
   private async save(caseId: string, hypotheses: Hypothesis[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), hypothesisSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(hypotheses, null, 2));
   }
 

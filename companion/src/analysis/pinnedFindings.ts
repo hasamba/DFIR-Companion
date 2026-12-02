@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Analyst-pinned findings (#220). The analyst pins the most important findings so they stay
@@ -24,7 +25,7 @@ export const pinnedFindingSchema = z.object({
 });
 
 export type PinnedFinding = z.infer<typeof pinnedFindingSchema>;
-const pinnedFindingsSchema = z.array(pinnedFindingSchema).catch([]);
+const pinnedFindingsSchema = lenientRows(pinnedFindingSchema);
 
 export interface NewPin {
   findingId: string;
@@ -75,6 +76,7 @@ export class PinnedFindingsStore {
   }
 
   private async save(caseId: string, pins: PinnedFinding[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), pinnedFindingSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(pins, null, 2));
   }
 

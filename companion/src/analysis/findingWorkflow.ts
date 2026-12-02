@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Analyst assignment + workflow status for findings (#87). A finding carries an AI-set tri-state
@@ -33,7 +34,7 @@ export const findingWorkflowSchema = z.object({
   updatedBy: z.string().default("").catch(""),
 });
 export type FindingWorkflow = z.infer<typeof findingWorkflowSchema>;
-const findingWorkflowsSchema = z.array(findingWorkflowSchema).catch([]);
+const findingWorkflowsSchema = lenientRows(findingWorkflowSchema);
 
 // Fields an analyst may PATCH. Each is optional: an absent field is left unchanged; a present field
 // (including an empty assignee or a null status) is applied — so a field can be explicitly cleared.
@@ -67,6 +68,7 @@ export class FindingWorkflowStore {
   }
 
   private async save(caseId: string, records: FindingWorkflow[]): Promise<void> {
+    await preserveIfDamaged(this.path(caseId), findingWorkflowSchema);
     await atomicWrite(this.path(caseId), JSON.stringify(records, null, 2));
   }
 

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows } from "../storage/lenientRows.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -57,14 +58,14 @@ export const reportMetaSchema = z.object({
   companyLogo: z.preprocess(normalizeLogo, z.string().catch("")), // optional — base64 image data URI
   organization: z.string().catch(""),
   incidentId: z.string().catch(""), // optional — omitted from the report when blank
-  investigators: z.array(z.string()).catch([]), // one or more investigators
+  investigators: lenientRows(z.string()), // one or more investigators
   reviewer: z.string().catch(""), // optional report reviewer
   incidentManager: z.string().catch(""), // optional incident manager
   restrictions: z.string().catch(""), // e.g. "CONFIDENTIAL / TLP:AMBER"
   // 1.1 Report revisions
-  revisions: z.array(revisionSchema).catch([]),
+  revisions: lenientRows(revisionSchema),
   // 1.2 Distribution list
-  distribution: z.array(distributionSchema).catch([]),
+  distribution: lenientRows(distributionSchema),
   // 1.3 Disclaimer and reading guide (static block, on by default)
   includeDisclaimer: z.boolean().catch(true),
   // 1.4 Intended audience
@@ -79,10 +80,10 @@ export const reportMetaSchema = z.object({
   investigationGoals: z.string().catch(""),
   // 2.4 Glossary of terms — auto-derived from the report text when left empty (see
   // glossary.ts); a non-empty value here overrides the automatic glossary.
-  glossary: z.array(glossarySchema).catch([]),
+  glossary: lenientRows(glossarySchema),
   // 5 Conclusions (overrides the derived conclusion when set) + recommendations
   conclusions: z.string().catch(""),
-  recommendations: z.array(z.string()).catch([]),
+  recommendations: lenientRows(z.string()),
 });
 
 // The report text Watson may write (product decision D3): never the executive summary.

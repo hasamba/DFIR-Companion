@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { lenientRows } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import type {
   CockpitActionInput,
@@ -38,9 +39,9 @@ const cockpitHistorySchema = z.object({
   value: z.string().optional().catch(undefined),
 });
 const cockpitDecisionStateSchema = z.object({
-  cards: z.array(cockpitCardDecisionSchema).catch([]),
-  reviews: z.array(cockpitReviewSchema).catch([]),
-  history: z.array(cockpitHistorySchema).catch([]),
+  cards: lenientRows(cockpitCardDecisionSchema),
+  reviews: lenientRows(cockpitReviewSchema),
+  history: lenientRows(cockpitHistorySchema),
 });
 
 const EMPTY: CockpitDecisionState = { cards: [], reviews: [], history: [] };
