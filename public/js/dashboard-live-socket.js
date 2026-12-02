@@ -99,6 +99,44 @@
   let noticeApplied = 0; // highest notice version a state read has already covered
   let stateReadGaveUp = false; // a read gave up and the unavailable notice is showing
 
+  // #3226: a renderer that throws on a live update must not take the live loop down with it. The
+  // notice path's throw used to land in the state read's catch — which skipped the rest of settle()
+  // (the pending re-read) — and a legacy frame's throw was uncaught. Both now come here: logged once
+  // per distinct message, plus a sticky note, because the panels stay stale until a reload.
+  // Deliberately not inside render(): a case load relies on render's throw reaching abandonCaseLoad.
+  const LIVE_ERROR_NOTE_ID = "liveErrorNote";
+  const liveErrorsLogged = new Set();
+  function deliverLive(msg) {
+    try {
+      liveOnMessage(msg);
+    } catch (err) {
+      reportLiveError(err, msg && msg.type);
+    }
+  }
+  function reportLiveError(err, type) {
+    const text = String((err && err.message) || err);
+    if (!liveErrorsLogged.has(text)) {
+      liveErrorsLogged.add(text);
+      console.error("live update failed while rendering (" + type + ")", err);
+    }
+    showLiveErrorNote();
+  }
+  function showLiveErrorNote() {
+    if (typeof document === "undefined" || !document.body || document.getElementById(LIVE_ERROR_NOTE_ID)) return;
+    const el = document.createElement("div");
+    el.id = LIVE_ERROR_NOTE_ID;
+    el.className = "toast error show";
+    el.setAttribute("role", "alert");
+    el.textContent = "The live view hit an internal error — panels may be out of date.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Reload";
+    button.addEventListener("click", () => location.reload());
+    el.appendChild(document.createTextNode(" "));
+    el.appendChild(button);
+    document.body.appendChild(el);
+  }
+
   // The connection line shares #status with synthesis results, report paths and import warnings. A
   // reconnect can happen at any moment, so it only replaces text that is itself about the
   // connection — never a message the analyst still needs to read.
@@ -248,7 +286,7 @@
           pushesAtStart === statePushes) {
         if (covers > noticeApplied) noticeApplied = covers;
         statePushes++;
-        liveOnMessage({ type: "state", state });
+        deliverLive({ type: "state", state }); // #3226: a throw cannot skip the re-read below
       }
       if (state) recoverStateStatus(sock, caseId);
       if (r.pending) {
@@ -402,6 +440,7 @@
 
   function openSocket(isReconnect) {
     const caseId = liveCaseId;
+    liveErrorsLogged.clear(); // #3226: once per distinct message per socket
     let sock;
     try {
       sock = new WebSocket(
@@ -459,7 +498,7 @@
       }
       if (msg.type === "state_changed") return onStateNotice(sock, caseId, msg);
       if (msg.type === "state") statePushes++; // a legacy full frame: still rendered as before
-      liveOnMessage(msg);
+      deliverLive(msg);
     };
   }
 
