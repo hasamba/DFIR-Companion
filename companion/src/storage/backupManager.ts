@@ -516,7 +516,14 @@ export class BackupManager {
       }
       committed.push(name);
     }
-    if (legacy === undefined) return;
+    if (legacy === undefined) {
+      // A bundle with tags.json but no database and no investigation.json keeps the live database,
+      // whose tag table is the authority: it follows the restored file, in one transaction.
+      if (bundleHadTags && !binaryRestores.some(({ name }) => name === INVESTIGATION_DB_FILENAME)) {
+        await restoreTagsFromFile(stateDir);
+      }
+      return;
+    }
     // A pre-SQLite backup restored over a migrated case must replace the current database too;
     // otherwise StateStore would keep serving the newer DB and silently ignore the restored JSON.
     await caseSqliteWorker.request<void>({
