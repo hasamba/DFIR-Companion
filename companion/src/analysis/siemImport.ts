@@ -26,7 +26,13 @@ export { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc };
 import { MONTHS, parseBsdTime } from "./bsdTime.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import { winRoleBlocks } from "./winAccountRoles.js";
-import { windowsAddressKeys, eventDataFields } from "./winAddressFields.js";
+import {
+  windowsAddressKeys,
+  windowsDestinationHost,
+  windowsNetworkBlock,
+  windowsNetworkProvenance,
+  windowsSourceAddress,
+} from "./winAddressFields.js";
 import {
   createCanonicalEvent,
   stampSourceArtifactHash,
@@ -88,7 +94,7 @@ export interface SiemImportOptions {
 // A delta-shaped forensic event (matches deltaSchema.forensicEvents), produced deterministically.
 export interface SiemEvent extends Pick<
   ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity"
+  "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity" | "transfer"
 > {
   id: string;
   timestamp: string;
@@ -433,6 +439,7 @@ const SUBJECT_KEYS = [
   "DestinationIp",
   "DestinationPort",
   "DestinationHostname",
+  "TargetServerName", // 4648: the server the credentials were used against (#3091)
   "Protocol",
   "ShareName",
   "RelativeTargetName",
@@ -502,7 +509,7 @@ export function isSuspiciousCmd(image: string, cmd: string): "strong" | "weak" |
 
 export interface MappedEvent extends Pick<
   ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity"
+  "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"
 > {
   timestamp: string;
   description: string;
@@ -832,9 +839,18 @@ export function mapWindows(
   const observedTimestamp = str(getCI(ed, "UtcTime")).trim() || firstStr(rec, TIME_KEYS);
   const normalizedTimestamp = pickTimestamp(rec, ed);
   const addrKeys = windowsAddressKeys(eid); // #996 #1213 #3096: 5156 spellings; a 4648's IpAddress is its target
-  const sourceIp = cleanIp(firstStr(ed, [...addrKeys.source]));
+  const sourceIp = windowsSourceAddress(firstStr(ed, [...addrKeys.source]), cleanIp); // keeps loopback (#3091)
   const destinationIp = cleanIp(firstStr(ed, [...addrKeys.destination]));
   const destinationPort = Number(firstStr(ed, [addrKeys.port]));
+  const destinationHost = windowsDestinationHost(addrKeys, (k) => str(getCI(ed, k)), host ?? "");
+  const net = {
+    sourceIp,
+    ...(sourceIp ? { source: { address: sourceIp, provenance: "edge-observed" as const } } : {}), // #1265: Windows EVTX field, OS kernel-level, never a client header
+    destinationIp,
+    destinationHost,
+    destinationPort,
+    protocol: str(getCI(ed, "Protocol")).trim(),
+  };
   const logonTypeRaw = str(getCI(ed, "LogonType")).trim();
   const logonType = logonTypeRaw && Number.isFinite(Number(logonTypeRaw)) ? Number(logonTypeRaw) : undefined;
   const isLogon = !isSysmon && (eid === 4624 || eid === 4625);
@@ -908,24 +924,7 @@ export function mapWindows(
             : {}),
         }
       : {}),
-    ...(sourceIp || destinationIp || (Number.isInteger(destinationPort) && destinationPort > 0)
-      ? {
-          network: {
-            ...(sourceIp ? { source: { address: sourceIp, provenance: "edge-observed" } } : {}), // #1265: Windows EVTX field, OS kernel-level, never a client header
-            ...(destinationIp || (Number.isInteger(destinationPort) && destinationPort > 0)
-              ? {
-                  destination: {
-                    ...(destinationIp ? { address: destinationIp } : {}),
-                    ...(Number.isInteger(destinationPort) && destinationPort > 0
-                      ? { port: destinationPort }
-                      : {}),
-                  },
-                }
-              : {}),
-            ...(str(getCI(ed, "Protocol")).trim() ? { protocol: str(getCI(ed, "Protocol")).trim() } : {}),
-          },
-        }
-      : {}),
+    ...windowsNetworkBlock(net), // winAddressFields.ts: addresses, a 4648's target host (#3091)
     ...(pa ? { process: pa.process } : {}),
     ...(dq ? { dns: dq.dns } : {}),
     // A file event carries the process that touched the file, by image and GUID, so the created
@@ -1023,8 +1022,7 @@ export function mapWindows(
       ...(roles.actorFields ? { "actor.name": roles.actorFields } : {}),
       ...(host ? { "target.name": ["Computer", "host.name"] } : {}),
       ...(logonType !== undefined ? { "authentication.logonType": ["EventData.LogonType"] } : {}),
-      ...(sourceIp ? { "network.source.address": eventDataFields(addrKeys.source) } : {}),
-      ...(destinationIp ? { "network.destination.address": eventDataFields(addrKeys.destination) } : {}),
+      ...windowsNetworkProvenance(addrKeys, net),
       ...(processName && !pa
         ? { "process.name": ["EventData.Image", "EventData.NewProcessName", "EventData.SourceImage"] }
         : {}),

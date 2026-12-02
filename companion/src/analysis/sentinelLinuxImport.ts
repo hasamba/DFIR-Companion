@@ -21,6 +21,7 @@ import { parseEvtxXml } from "./evtxXmlImport.js";
 import { parseAuditdLog } from "./auditdImport.js";
 import { mapSyslogLine } from "./syslogImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { byteCounter, flowTransfer, type TransferVolume } from "./transferVolume.js";
 
 // Deterministic adapter for Linux telemetry exported from Microsoft Sentinel / Log Analytics (#2098).
 // Two table shapes, one per row, and a file may mix them:
@@ -143,6 +144,16 @@ function num(row: Row, key: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+// #3235: VMConnection counts bytes on the VM, per process: BytesSent left the host. An inbound row's
+// source is the remote peer, so its source → destination bytes are what the host RECEIVED.
+function vmConnectionTransfer(row: Row, direction: string, host: string): { transfer?: TransferVolume } {
+  const out = byteCounter(getCI(row, "BytesSent"));
+  const back = byteCounter(getCI(row, "BytesReceived"));
+  // The key holds the row's own time, so rows that collapse onto it are one reading (measurement).
+  const onHost = { measurement: true as const, ...(host ? { onHost: true as const } : {}) };
+  return direction === "inbound" ? flowTransfer(back, out, onHost) : flowTransfer(out, back, onHost);
+}
+
 function mapVmConnection(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
   const host = firstOf(row, ["Computer", "HostName"]);
   const proc = str(getCI(row, "ProcessName")).trim();
@@ -178,6 +189,7 @@ function mapVmConnection(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
     ...portField,
+    ...vmConnectionTransfer(row, direction, host),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "flow", action: direction || "connection" },
       network: {

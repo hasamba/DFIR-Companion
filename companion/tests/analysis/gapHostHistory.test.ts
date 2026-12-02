@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
 import { describe, it, expect } from "vitest";
 import {
   HOST_HISTORY_FINDING_ID,
@@ -210,6 +211,7 @@ describe("the scenario 017 shape end to end", () => {
     const final = backfillSilenceGapFindings(withHistory, gaps, ts, opts.maxFindings);
     const history = final.findings.find((f) => f.id === HOST_HISTORY_FINDING_ID)!;
     expect(history.severity).toBe("Info");
+    expect(isRuleFindingReason(history.confidenceReason)).toBe(true); // #3227
     expect(history.title).toBe(
       `Host history before provisioning: ${HOST}: 18 events before 2025-12-05T18:00:00.000Z, first 2024-04-01T00:00:00.000Z`,
     );

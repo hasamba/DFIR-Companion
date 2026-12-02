@@ -1,3 +1,4 @@
+import { isRuleFindingReason } from "./ruleFindingReasons.js";
 import {
   citesEvents,
   renameForgedFindingIds,
@@ -293,6 +294,7 @@ export function upsertForensicEvents(
       if (incoming.commandLine) existing.commandLine = incoming.commandLine;
       if (incoming.fileModified) existing.fileModified = incoming.fileModified;
       if (incoming.fileIdentity) existing.fileIdentity = incoming.fileIdentity; // #2731
+      if (incoming.transfer) existing.transfer = incoming.transfer; // #3235: a re-import restates, never adds
       if (incoming.chainSignature) existing.chainSignature = incoming.chainSignature;
       // A re-import may restate whether this source guesses its year; nothing else may clear the
       // mark, because it describes the SOURCE, not this particular merge (#739).
@@ -337,6 +339,7 @@ export function upsertForensicEvents(
         ...(incoming.commandLine ? { commandLine: incoming.commandLine } : {}),
         ...(incoming.fileModified ? { fileModified: incoming.fileModified } : {}),
         ...(incoming.fileIdentity ? { fileIdentity: incoming.fileIdentity } : {}), // #2731
+        ...(incoming.transfer ? { transfer: incoming.transfer } : {}), // #3235
         ...(incoming.chainSignature ? { chainSignature: incoming.chainSignature } : {}),
         ...(incoming.yearInferred ? { yearInferred: true } : {}),
         ...(incoming.canonical ? { canonical: incoming.canonical } : {}),
@@ -466,6 +469,13 @@ export function assembleMerge(
       existing.severity = incoming.severity;
       if (incoming.confidence !== undefined) existing.confidence = Math.round(incoming.confidence);
       if (incoming.confidenceReason !== undefined) existing.confidenceReason = incoming.confidenceReason;
+      // A rule's reason describes the rule's text, which this update replaces (#3227): left behind, it
+      // would let the report call the model's rewrite rule-based.
+      else if (
+        isRuleFindingReason(existing.confidenceReason) &&
+        (incoming.title !== existing.title || incoming.description !== existing.description)
+      )
+        delete existing.confidenceReason;
       existing.title = incoming.title;
       existing.description = incoming.description;
       existing.status = incoming.status;

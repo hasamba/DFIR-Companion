@@ -23,6 +23,7 @@
 // other direction — seedDemoCase.ts importing from here — already exists, and a cycle between the
 // two would be exactly what scripts/check-imports.mjs exists to catch). Each literal is annotated
 // with the equivalent ts(...) call for readability against seedDemoCase.ts's own convention.
+import { AUTO_FINDING_REASON_LEAD } from "./ruleFindingReasons.js";
 import type { ForensicEvent, Finding } from "./stateTypes.js";
 
 // e044: deliberately UNCOVERED — every event in seedDemoCase.ts's forensicTimeline already carries
@@ -68,8 +69,7 @@ export const demoBackfillFindings = [
     id: "f-auto-e044",
     severity: "High",
     confidence: 100,
-    confidenceReason:
-      "Deterministic backfill of an uncovered High event — a graded artifact row is treated as a confirmed finding.",
+    confidenceReason: `${AUTO_FINDING_REASON_LEAD} High event — a graded artifact row is treated as a confirmed finding.`,
     title: "Microsoft Defender flagged a leftover web shell on WEB01 during a scheduled scan.",
     description:
       "Microsoft Defender flagged a leftover web shell on WEB01 during a scheduled scan. The file (C:\\Tomcat9\\webapps\\ROOT\\shell.aspx, ASPXSpy variant, detection name Trojan:MSIL/ASPXSpy.A) predates the Log4Shell callback and was never submitted to CrowdStrike or Suricata for cross-tool correlation. (auto-flagged from a High-severity artifact row that had no finding).",

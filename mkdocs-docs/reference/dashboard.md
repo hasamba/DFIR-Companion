@@ -175,6 +175,15 @@ straight to the event or finding it's grounded in. Citations carry through to th
 
 **Bulk actions** — select multiple findings via their checkboxes (or **Select all**) to Modify Tags or
 Mark False Positive on the whole batch at once, the same pattern used by IOCs and timeline events.
+**Set status…** and **Assign to…** change the workflow status or the assignee of every selected
+finding. Each finding is saved on its own, in order; if any fail, a message names each one and why,
+and the rest still save. The selection stays, so you can assign and then set a status.
+
+**Assigning a finding** — the person button on a finding card opens a small box with a list of the
+names already used on this case (assignees, the people who changed a status, comment authors and
+your own investigator name). Pick one or type a new name. If you type a name that differs from a
+listed one only in upper/lower case, the listed spelling is used, so one person stays one group in
+the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving.
 
 **Pinned Findings** — pin key findings (📌 on the finding card) to a sticky strip at the top of this
 panel that stays visible while you scroll the rest of the findings list. Drag to reorder, click a
@@ -418,7 +427,7 @@ Row actions:
 
 ### Vim-Style Keyboard Navigation
 
-Toggle in **Settings → General** (default on). With the timeline focused:
+Toggle in **Settings → General** (default on). On the Forensic Timeline:
 
 | Key | Action |
 |-----|--------|
@@ -428,6 +437,21 @@ Toggle in **Settings → General** (default on). With the timeline focused:
 | `p` | Pin the finding cited by the focused row |
 | `n` | Open a comment on the focused row |
 | `?` | Show the keyboard cheat sheet |
+
+**Findings list.** Click anywhere in the Findings section (or on a finding) and the keys act on the
+findings list instead. A click anywhere else gives them back to the timeline.
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Move to the next / previous finding |
+| `u` | Jump to the next finding with no status (an assignee alone does not count as triaged) |
+| `1` / `2` / `3` / `4` | Set the focused finding to New / In progress / In review / Resolved |
+| `0` | Clear the focused finding's status |
+| `a` | Open the assignee box for the focused finding |
+| `Esc` | Clear the focused finding |
+
+In the Findings section `f`, `i`, `p` and `n` do nothing, so a key never acts on a timeline row you
+cannot see.
 
 ### Event-Density Heatmap
 
@@ -583,10 +607,10 @@ A causal graph showing:
 
 - **Process trees** (parent → child process spawns)
 - **File lineage** (file written then executed)
-- **Lateral movement** — arrows for who connected to whom (a network logon or remote-service install on the target that names its source host), and dotted lines without arrows for hosts that share a binary or account
+- **Lateral movement** — arrows for who connected to whom (a network logon or remote-service install on the target that names its source host, or a network logon confirmed by an explicit-credential logon on the source), and dotted lines without arrows for hosts that share a binary or account
 - **Network flows** (host → IP connections)
 
-Below the graph, **Lateral movement paths** chains those arrows by time. A path needs direction evidence the target recorded: a successful network logon (4624, logon type 3), or a remote-execution service (PSEXESVC and similar) installed right after one, whose workstation name or source IP maps to a host in the case. A source IP counts only when a logon record in the case pairs it with a workstation name. When the source cannot be told, no path is drawn. One host reaching several targets shows as one path per target. **Hosts that share a binary or account** lists the same attacker-introduced file or account seen on several hosts: a lead, not a proven move.
+Below the graph, **Lateral movement paths** chains those arrows by time. A path needs direction evidence the target recorded: a successful network logon (4624, logon type 3), or a remote-execution service (PSEXESVC and similar) installed right after one, whose workstation name or source IP maps to a host in the case. A source IP counts only when a logon record in the case pairs it with a workstation name. When the target's network logon names no source at all (workstation name `-` and no client IP — a logon that records any IP, or a loopback one, is never confirmed this way), an explicit-credential logon (4648) on another host can confirm it: the 4648 must name that target as its target server, for the same account, within 10 minutes, and only one host's 4648s may fit. That path is shown as medium confidence. A 4648 alone is only an attempt and never draws a path, and it never replaces a source the target's record names. Cases imported before this change need their Windows event logs imported again for 4648s to name their target server. When the source cannot be told, no path is drawn. One host reaching several targets shows as one path per target. **Hosts that share a binary or account** lists the same attacker-introduced file or account seen on several hosts: a lead, not a proven move.
 
 This is the "how did we get here" graph — tracing the attack path through actual artifact relationships, not just the AI narrative. No AI — derived from structured event fields.
 
@@ -1787,4 +1811,69 @@ interval" (audit policy, SACLs and collection continuity are not in the case). B
 object-access rows per host, 50,000 process starts per host, 500 objects per location; every
 unread count is said. The report section (off in saved templates until switched on) renders the
 same tables.
+
+## Data Leaving the Network
+
+How much data left, from which host, to where — added up in code from the byte counters the case
+already holds. No AI is involved, and every number opens the events behind it.
+
+**Where the numbers come from.** Zeek `conn` logs, AWS, Azure and GCP flow logs, Microsoft Sentinel
+`VMConnection`, nfdump exporter flows, SRUM network usage and rclone run summaries. Each importer
+records its byte counters as numbers when it reads the record; a counter the record did not carry
+(Zeek writes `-`) is left out, never read as 0. Rows imported before this version carry no counters
+and are not counted: the panel says how many there are, and names the hosts whose only byte rows are
+that old.
+
+**What counts as leaving.** Bytes an internal address (RFC 1918, loopback, link-local, CGNAT, IPv6
+unique-local) sent to an external one. When the outside opened the connection, the reply bytes are
+what left. Traffic between two internal addresses is never counted; the host is listed as having
+internal-only telemetry. A rejected or denied flow (AWS `REJECT`, Azure `D`, GCP `DROPPED`) carries
+no bytes.
+
+**The tables.**
+
+- **External destinations** — the total per destination, the hosts that sent it, the sources, and
+  the first and last time.
+- **By host, process and destination** — one row per host, process or application, and destination.
+  When two sources measured the same path (for example Zeek and a flow log), the larger single-source
+  total is shown with each source's figure beside it; they are not added. Different hosts are added.
+- **Volume with no recorded destination** — SRUM per-application totals and rclone run summaries.
+  Neither records where the data went, and SRUM includes local-network traffic, so they are never
+  added to a destination. SRUM hourly rows are summed per interval: two exports of one database that
+  overlap count each hour once (the larger reading of that hour). With no host recorded, two
+  databases are kept apart by the SRUM record id. For rclone, only the last cumulative `Transferred:`
+  total of each run counts, and the summary does not say whether the run uploaded or downloaded.
+- **Staged archives and the upload that followed** — the pairing the
+  [exfiltration-correlation pass](advanced.md) made: the host's earliest archive staging, then an
+  upload in its window. This is a time association; it does not show that the archive was uploaded.
+- **Per host** — every host the case holds, with its bytes out or one of: *volume recorded with no
+  destination*, *byte telemetry present; every destination it names is internal*, *volume unknown,
+  its byte rows were imported before byte counting was added*, or **volume unknown, no byte telemetry
+  imported**. A host is never shown as 0 B because nothing was imported for it.
+
+**Opening a number.** Click any figure to list the events behind it (up to 50, with the true count).
+A forensic-timeline event has a **jump** button. A super-timeline (raw) event is shown in the list;
+search the Super-Timeline for its id to see the full row.
+
+**Host names for network rows.** A network sensor or flow log records addresses, not host names. A
+row is listed under a host name only when the case's logon evidence ties that address to exactly one
+host at both ends of the observation; otherwise it stays under the address, and the per-host table
+says that unmatched addresses may include a named host.
+
+**Limits that travel with the numbers.** Volume is not content: the panel shows what left, not what
+it was. GCP and sampled NetFlow counts are estimates from sampled packets (marked `~`). Only rows an
+import kept are counted, and when the super-timeline has dropped rows at its size cap the panel says
+so. Two Zeek logs that overlap in time and are imported separately can count their shared connections
+twice; importing the same file again counts it once. Broadcast and multicast traffic is never counted,
+and a flow record that did not record the outbound direction adds nothing (the panel says how many).
+
+**Reads the super-timeline, feeds no AI.** Most byte rows are graded Info and live only in the
+super-timeline, so the panel reads them there, like Host Scope. Nothing it reads is sent to a model.
+
+**Report section.** "Data leaving the network" renders the same tables, with the report's scope
+window and false-positive marks applied (raw rows are checked against the window at their recorded
+time; clock-skew alignment is not applied to them). It is on in a fresh Standard template and in Technical
+Detail, off in the Executive Brief and in saved templates until switched on.
+
+**Views.** Shown in the Analyst, Lead, Executive, Report and Deep-Dive views.
 

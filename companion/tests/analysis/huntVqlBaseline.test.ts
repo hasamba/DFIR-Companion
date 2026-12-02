@@ -9,6 +9,11 @@ import type { PlaybookTask } from "../../src/analysis/playbook.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
+import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
+
+// #3238: evidence fence ids are keyed per process; the snapshot pins the prompt, not the key.
+const stableFences = (text: string): string =>
+  text.replace(/(EVIDENCE(?: kind=[a-z-]+)? id=)[a-z]{8}/g, "$1xxxxxxxx");
 
 // #2559: the VQL path must stay BYTE-IDENTICAL when the case's hunt language is VQL. This file was
 // written against the code BEFORE the main-source routing existed and pins what the model is sent
@@ -92,14 +97,14 @@ describe("VQL hunt baseline (#2559)", () => {
   it("sends the same fleet-hunt user prompt for a Velociraptor case", async () => {
     await buildCapturingPipeline(stateStore).suggestHunts("c1");
     expect(requests).toHaveLength(1);
-    expect(requests[0].systemPrompt).toBe(HUNT_SUGGEST_PROMPT);
-    expect(requests[0].userPrompt).toMatchSnapshot("fleet user prompt");
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(HUNT_SUGGEST_PROMPT));
+    expect(stableFences(requests[0].userPrompt)).toMatchSnapshot("fleet user prompt");
   });
 
   it("sends the same playbook-hunt user prompt for a Velociraptor case", async () => {
     await buildCapturingPipeline(stateStore).suggestPlaybookHunts("c1", [task], ["Windows.System.Pslist"]);
     expect(requests).toHaveLength(1);
-    expect(requests[0].systemPrompt).toBe(PLAYBOOK_HUNT_PROMPT);
-    expect(requests[0].userPrompt).toMatchSnapshot("playbook user prompt");
+    expect(requests[0].systemPrompt).toBe(withEvidenceRule(PLAYBOOK_HUNT_PROMPT));
+    expect(stableFences(requests[0].userPrompt)).toMatchSnapshot("playbook user prompt");
   });
 });

@@ -74,6 +74,7 @@ export const COALESCED_PATHS: ReadonlySet<string> = new Set([
   "/kerberoast-chain",
   "/tls-graph",
   "/sensitive-access",
+  "/data-leaving", // #3235: a super-timeline scan
   "/playbook-match",
   "/hypotheses",
   "/host-scope",

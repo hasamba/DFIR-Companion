@@ -32,7 +32,9 @@
 // NetworkUsages table's AutoIncId, unique within one export and not across two, so two databases
 // merged into one file both start at 1 and keying on it would silently drop the second row.
 
+import { createHash } from "node:crypto";
 import type { Severity } from "./stateTypes.js";
+import { boundIntervals, type TransferInterval, type TransferVolume } from "./transferVolume.js";
 
 /** One SRUM network-usage row, with the attribution the artifact actually carries. */
 export interface SrumRow {
@@ -214,4 +216,39 @@ export function srumSignal(t: SrumTotal, stagingNearby = false): SrumSignal | nu
       `and this host has archive-staging evidence in the same window. The SEQUENCE is the lead, not ` +
       `the volume. ${detail} ${limits}`,
   };
+}
+
+// ─────────────────────────── per-interval byte samples (#3235) ───────────────────────────
+//
+// The "Data leaving the network" rollup adds SRUM up across imports, so it needs the INTERVALS, not a
+// per-import total: two exports of one database overlap, and only the interval tells the overlap apart.
+// One sample per row: when its interval ended, what it sent, and whose attribution it belongs to —
+// as a short hash, so no user name or SID travels in the counter field. The record id rides along so
+// two hostless databases (whose ids both start at 1) are not mistaken for one when counters differ.
+
+/** A short, stable hash of one row's attribution (application, user, interface). */
+export function srumScope(r: SrumRow): string {
+  return createHash("sha256")
+    .update(`${r.app.toLowerCase()}|${(r.sid || r.user).toLowerCase()}|${r.interfaceId}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export function srumSample(r: SrumRow): TransferInterval {
+  return {
+    end: r.timestamp,
+    sent: r.bytesSent,
+    scope: srumScope(r),
+    ...(r.id ? { row: r.id.slice(0, 32) } : {}),
+  };
+}
+
+/** The transfer field for one aggregated SRUM event: every distinct sample of its group. */
+export function srumTransfer(samples: readonly TransferInterval[]): TransferVolume | undefined {
+  if (!samples.length) return undefined;
+  const distinct = new Map<string, TransferInterval>();
+  for (const s of samples) distinct.set(`${s.scope}|${s.end}|${s.row ?? ""}|${s.sent}`, s);
+  const all = [...distinct.values()];
+  const sent = all.reduce((n, s) => n + s.sent, 0);
+  return { kind: "app", onHost: true, sent, ...boundIntervals(all) };
 }

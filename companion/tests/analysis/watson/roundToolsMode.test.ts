@@ -27,6 +27,7 @@ import {
 } from "./roundToolsFixtures.js";
 import { answer, raw } from "./superPromoteFixtures.js";
 import { runWatsonRound } from "../../../src/analysis/ai/watson/round.js";
+import { withEvidenceRule } from "../../../src/analysis/ai/evidenceRule.js";
 
 // Watson phase 5, Task 6: which mode a round runs in, and every way tool mode falls back to the
 // one-step hop (D7b, D12, the Task 2/3 carry-overs).
@@ -102,7 +103,9 @@ describe("tool mode or the one-step hop", () => {
     const p = new Scripted([final()]);
     await (await toolHarness(p)).run();
     const names = [WATSON_TOOL.forensic, WATSON_TOOL.super, WATSON_TOOL.paste];
-    expect(p.sent[0].systemPrompt).toBe(`${getWatsonPrompt()}\n\n${watsonToolsAddendum(4, names)}`);
+    expect(p.sent[0].systemPrompt).toBe(
+      withEvidenceRule(`${getWatsonPrompt()}\n\n${watsonToolsAddendum(4, names)}`),
+    );
     expect(p.sent[0].tools.map((t) => t.name)).toEqual(names);
     expect(watsonToolsAddendum(4, names)).toContain("You can make up to 4 lookups for this question.");
   });

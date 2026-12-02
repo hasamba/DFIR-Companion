@@ -150,6 +150,7 @@ describe("dashboardViews — seed integrity", () => {
       "sec-tls-graph",
       "sec-handoff",
       "sec-sensitive-access",
+      "sec-data-leaving",
       "sec-case-details",
     ]);
   });

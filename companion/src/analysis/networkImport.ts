@@ -52,6 +52,7 @@ import {
 import { mapDnsRows, tallyDnsChains } from "./dnsWireRows.js";
 import { asciiName, isIndicatorName } from "./dnsRecord.js";
 import { looksLikeZeekTsv, parseZeekTsv } from "./zeekTsv.js";
+import { addCounter, byteCounter, flowTransfer } from "./transferVolume.js";
 export { countLines } from "./zeekTsv.js";
 import {
   extractRecords,
@@ -475,9 +476,11 @@ interface FlowAgg {
   proto: string;
   service: string;
   count: number;
-  origBytes: number;
-  respBytes: number;
+  origBytes?: number; // undefined until a row carries a counter: Zeek's "-" is unknown, not 0 (#3235)
+  respBytes?: number;
   firstTs: string;
+  lastTs: string;
+  uids: Set<string>;
 }
 
 const KB = 1024,
@@ -503,14 +506,20 @@ function flowKey(row: Row): string {
 function tallyFlow(row: Row, sink: Map<string, FlowAgg>): void {
   const key = flowKey(row);
   const ts = netTime(getCI(row, "ts"));
-  const orig = Number(getCI(row, "orig_bytes")) || 0;
-  const resp = Number(getCI(row, "resp_bytes")) || 0;
   const existing = sink.get(key);
+  const orig = byteCounter(getCI(row, "orig_bytes"));
+  const resp = byteCounter(getCI(row, "resp_bytes"));
+  // The same conn record read twice (a concatenated or re-exported log) adds nothing (#3235).
+  const uidRaw = str(getCI(row, "uid"));
+  const uid = uidRaw ? `${uidRaw}|${ts}|${orig ?? ""}|${resp ?? ""}` : "";
+  if (existing && uid && existing.uids.has(uid)) return;
   if (existing) {
+    if (uid) existing.uids.add(uid);
     existing.count += 1;
-    existing.origBytes += orig;
-    existing.respBytes += resp;
+    existing.origBytes = addCounter(existing.origBytes, orig);
+    existing.respBytes = addCounter(existing.respBytes, resp);
     if (ts && ts < existing.firstTs) existing.firstTs = ts;
+    if (ts && ts > existing.lastTs) existing.lastTs = ts;
     if (!existing.service) existing.service = str(getCI(row, "service"));
     return;
   }
@@ -524,6 +533,8 @@ function tallyFlow(row: Row, sink: Map<string, FlowAgg>): void {
     origBytes: orig,
     respBytes: resp,
     firstTs: ts,
+    lastTs: ts,
+    uids: new Set(uid ? [uid] : []),
   });
 }
 
@@ -533,7 +544,7 @@ function mapFlow(f: FlowAgg, host: string): MappedEvent {
   let description =
     `Flow: ${peer}${proto ? ` (${proto})` : ""}` +
     ` — ${f.count} connection${f.count === 1 ? "" : "s"},` +
-    ` ${humanBytes(f.origBytes)} sent, ${humanBytes(f.respBytes)} received`;
+    ` ${humanBytes(f.origBytes ?? 0)} sent, ${humanBytes(f.respBytes ?? 0)} received`;
   if (host) description += ` @ ${host}`;
   const destinationPort = Number(f.port);
   const canonical = createCanonicalEvent({
@@ -594,6 +605,7 @@ function mapFlow(f: FlowAgg, host: string): MappedEvent {
     ...(f.src ? { srcIp: f.src } : {}),
     ...(f.dst ? { dstIp: f.dst } : {}),
     ...(Number.isFinite(Number(f.port)) && f.port ? { port: Number(f.port) } : {}),
+    ...flowTransfer(f.origBytes, f.respBytes, f.lastTs !== f.firstTs ? { last: f.lastTs } : {}),
   };
 }
 
@@ -730,7 +742,7 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   // the entire reason to carry flow rows at all.
   const flowBudget = opts.maxEvents ?? maxEventsDefault();
   const flows = [...flowSink.values()]
-    .sort((a, b) => b.origBytes + b.respBytes - (a.origBytes + a.respBytes))
+    .sort((a, b) => (b.origBytes ?? 0) + (b.respBytes ?? 0) - ((a.origBytes ?? 0) + (a.respBytes ?? 0)))
     .slice(0, flowBudget);
   if (flowSink.size > flows.length) opts.debug?.omitted("over_flow_budget", flowSink.size - flows.length);
   // Every telemetry family is pre-selected in its own order (flows by bytes, TLS most-seen, TLS

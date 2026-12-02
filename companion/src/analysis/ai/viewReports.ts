@@ -12,6 +12,7 @@ import { selectSynthesisEvents } from "../synthSelect.js";
 import { getSessionSummaryPrompt, getStarredReportPrompt, getViewSummaryPrompt } from "./prompts/index.js";
 import { callAiJson, type AiCallContext } from "./aiContext.js";
 import { promptDescription } from "./promptDescription.js";
+import { fenceEvidence } from "./evidenceRule.js";
 
 /**
  * The three view-scoped AI summaries (#418).
@@ -188,7 +189,7 @@ export async function starredReport(
   const userPrompt =
     `PROVENANCE LINE (copy verbatim directly under the title): ${provenance(events.length)}\n\n` +
     `STARRED EVENTS (${events.length} of ${all.length}, chronological):\n` +
-    events.map(render).join("\n") +
+    fenceEvidence("events", events.map(render).join("\n")) +
     `\n\nWrite the starred events report as JSON.`;
 
   const markdown = await callViewReport(ctx, caseId, loaded, provider, "starred-report", prompt, userPrompt);
@@ -233,7 +234,7 @@ export async function sessionSummary(
     (session.account ? `ACCOUNT: ${session.account}\n` : "") +
     `WINDOW: ${session.startTime} → ${session.endTime}\n\n` +
     `EVENTS (${events.length} of ${all.length}, chronological):\n` +
-    events.map(render).join("\n") +
+    fenceEvidence("events", events.map(render).join("\n")) +
     `\n\nWrite the session account as JSON.`;
 
   const markdown = await callViewReport(ctx, caseId, loaded, provider, "session-summary", prompt, userPrompt);
@@ -291,7 +292,7 @@ export async function viewSummary(
   const capped = total > matched.length;
   const userPrompt =
     `EVENTS (${events.length} of ${matched.length}${capped ? ` read from ${total} matching (capped at ${VIEW_SUMMARY_MAX_ROWS})` : " matching the analyst's current filters"}, chronological):\n` +
-    events.map(render).join("\n") +
+    fenceEvidence("events", events.map(render).join("\n")) +
     `\n\nWrite the overview as JSON.`;
 
   const markdown = await callViewReport(ctx, caseId, loaded, provider, "view-summary", prompt, userPrompt);

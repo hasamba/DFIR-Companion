@@ -23,6 +23,7 @@ import {
   type StoredFindingTask,
 } from "./findingTasks.js";
 import { containmentAttributionSchema } from "./playbookContainment.js";
+import { collectionLeadAttributionSchema } from "./collectionLead.js";
 
 // Playbook tracking (issue #36, Phase 1). Turns the AI's "next steps" and the
 // high-severity findings into a trackable checklist of remediation/investigation
@@ -62,6 +63,8 @@ export const playbookTaskSchema = z.object({
   // #1925: set on a task added from a Jev containment check. A damaged entry is dropped on load
   // instead of failing the task, so one bad field never drops the whole task.
   containmentCheck: containmentAttributionSchema.optional().catch(undefined),
+  // #3212: set on a task tracked from a second-look collection lead. Dropped on load when damaged.
+  collectionLead: collectionLeadAttributionSchema.optional().catch(undefined),
   order: z.number().catch(0),
   createdAt: z.string(),
   updatedAt: z.string(),

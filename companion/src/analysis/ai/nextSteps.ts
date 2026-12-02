@@ -33,6 +33,7 @@ import {
 import { getGapHypothesisPrompt, getMemoryNextStepPrompt, getTaggerRulePrompt } from "./prompts/index.js";
 import { loadScopedEvents, retryPolicy, type AiCallContext } from "./aiContext.js";
 import { promptDescription, PROMPT_DESCRIPTION_WIDE_MAX } from "./promptDescription.js";
+import { fenceEvidence } from "./evidenceRule.js";
 
 /**
  * The three AI calls that propose the analyst's NEXT move (#418).
@@ -69,7 +70,7 @@ export async function suggestMemoryNextSteps(ctx: AiCallContext, caseId: string)
 
   const userPrompt =
     `ALREADY-IMPORTED MEMORY PLUGINS (prefer suggesting plugins NOT in this list where they advance the case): ${pluginsText}\n\n` +
-    `MEMORY EVIDENCE (${memEvents.length} Volatility/Rekall events, worst-severity first):\n${evidenceText}\n\n` +
+    `MEMORY EVIDENCE (${memEvents.length} Volatility/Rekall events, worst-severity first):\n${fenceEvidence("events", evidenceText)}\n\n` +
     `Propose the next Volatility 3 commands as JSON.`;
 
   const limit = Number(process.env.DFIR_MEMORY_NEXTSTEP_MAX) || MEMORY_NEXTSTEP_MAX_DEFAULT;
@@ -123,7 +124,7 @@ export async function hypothesizeGaps(ctx: AiCallContext, caseId: string): Promi
   const userPrompt =
     `SHADOW ARTIFACTS (reference recommendedArtifactIds ONLY from these ids):\n${artifactsText}\n\n` +
     `TIMELINE GAPS (${focusGaps.length} of ${gaps.length} flagged; worst-first) with their surrounding events:\n\n` +
-    `${gapsText}\n\n` +
+    `${fenceEvidence("gaps", gapsText)}\n\n` +
     `Hypothesise the attacker activity for each gap as JSON.`;
 
   const { retries, backoffMs } = retryPolicy(ctx);

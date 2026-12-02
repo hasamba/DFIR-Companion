@@ -16,7 +16,9 @@
 import { worstSeverity, type ForensicEvent } from "./stateTypes.js";
 import { appendDerivedNote } from "./derivedNote.js";
 
-const MARKER = "[confirmed exfiltration:";
+/** The note this pass appends to the upload it pairs with staging. */
+export const CONFIRMED_EXFIL_MARKER = "[confirmed exfiltration:";
+const MARKER = CONFIRMED_EXFIL_MARKER;
 
 // "Confirmed exfiltration" must name an actual OUTBOUND TRANSFER, not merely carry a T1041 tag.
 // T1041 is applied broadly by the mappers, so on a busy host the staging→window match was decorating
@@ -39,22 +41,34 @@ export interface ExfilCorrelateOptions {
   windowMinutes?: number;
 }
 
+/**
+ * The earliest archive-staging event per host — the one this pass measures every upload against.
+ * Exported so a reader showing the pairing (the Data leaving panel, #3235) names the same archive the
+ * pass used rather than reconstructing a different match.
+ */
+export function earliestStagingByHost(
+  events: readonly ForensicEvent[],
+): Map<string, { time: number; id: string }> {
+  const out = new Map<string, { time: number; id: string }>();
+  for (const e of events) {
+    if (!e.asset || !(e.mitreTechniques ?? []).includes("T1560.001")) continue;
+    const t = Date.parse(e.timestamp ?? "");
+    if (!Number.isFinite(t)) continue;
+    const cur = out.get(e.asset);
+    if (cur === undefined || t < cur.time) out.set(e.asset, { time: t, id: e.id });
+  }
+  return out;
+}
+
 export function linkArchiveToExfil(
   events: ForensicEvent[],
   opts: ExfilCorrelateOptions = {},
 ): ForensicEvent[] {
   const windowMs = (opts.windowMinutes ?? DEFAULT_WINDOW_MINUTES) * 60_000;
 
-  // Earliest archive-staging time per host.
-  const stagedAt = new Map<string, number>();
-  for (const e of events) {
-    if (!e.asset || !(e.mitreTechniques ?? []).includes("T1560.001")) continue;
-    const t = Date.parse(e.timestamp ?? "");
-    if (!Number.isFinite(t)) continue;
-    const cur = stagedAt.get(e.asset);
-    if (cur === undefined || t < cur) stagedAt.set(e.asset, t);
-  }
-  if (stagedAt.size === 0) return events;
+  const staging = earliestStagingByHost(events);
+  if (staging.size === 0) return events;
+  const stagedAt = new Map([...staging].map(([host, s]) => [host, s.time]));
 
   return events.map((e) => {
     // A SRUM outbound TOTAL counts as a transfer candidate (#909 item 9). SRUM is graded at import

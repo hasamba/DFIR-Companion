@@ -7,6 +7,8 @@ import { cellMd, oneLineMd } from "./mdText.js";
  * An older finding applied before the name was recorded still says an analyst approved it.
  */
 export function watsonApprovalLine(f: Finding): string {
+  // Auto is not a person (#3227): it never reads as an analyst's approval.
+  if (f.approvedBy === WATSON_AUTO_NAME) return "- Added by Watson in Auto mode, without asking";
   const who = f.approvedBy ? oneLineMd(f.approvedBy) : "an analyst";
   return `- Added by Watson, approved by ${who}`;
 }
@@ -53,7 +55,7 @@ export function watsonReviewText(
 }
 
 /** The Auto actor's name as stored (ai/watson/writers/writerTypes.ts WATSON_AUTO_ACTOR). */
-const WATSON_AUTO_NAME = "Watson (Auto)";
+export const WATSON_AUTO_NAME = "Watson (Auto)";
 
 /** Every Watson line a finding carries in the report. */
 export function watsonFindingLines(f: Finding): string[] {

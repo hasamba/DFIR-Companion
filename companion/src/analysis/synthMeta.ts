@@ -6,6 +6,7 @@ import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { FindingsDiff } from "./findingsDiff.js";
 import { writeFailedAnswer, type FailedAnswer } from "./ai/failedAnswerLog.js";
+import { collectionLeadDetailSchema, leadOriginSchema } from "./collectionLead.js";
 
 // Lightweight per-case record of the LAST synthesis run: when it actually ran (the AI call, not a
 // skipped no-op) and what changed in the findings. Kept in a side file (`state/synth-meta.json`)
@@ -28,6 +29,21 @@ const secondLookSchema = z.object({
   leads: z.array(z.string()).catch([]), // reasons of requests that matched nothing (collection leads)
   summary: z.string().catch(""), // one-line human summary for the card
   at: z.string().catch(""), // when the sweep ran
+  // #3212: the leads again, with an id each, so one can be tracked as a playbook task. Parsed row by
+  // row — one damaged row is dropped, not the list. Absent on sweeps recorded before this existed.
+  leadDetails: z
+    .array(z.unknown())
+    .transform((rows) =>
+      rows.flatMap((r) => {
+        const parsed = collectionLeadDetailSchema.safeParse(r);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    )
+    .optional()
+    .catch(undefined),
+  // #3212: the synthesis whose open questions and requests this sweep searched — read BEFORE the
+  // sweep, so a re-synthesis that ran after it is not mistaken for the run that asked.
+  origin: leadOriginSchema.optional().catch(undefined),
 });
 
 export type SecondLookMeta = z.infer<typeof secondLookSchema>;

@@ -12,6 +12,7 @@
 // A finding whose evidence no longer qualifies is kept and said to be unsupported now, never
 // silently deleted.
 
+import { DEFENDER_FINDING_REASON } from "./ruleFindingReasons.js";
 import { createHash } from "node:crypto";
 import type { Finding, InvestigationState } from "./stateTypes.js";
 import { DEFENDER_FINDING_ID_PREFIX } from "./responseSchema.js";
@@ -94,8 +95,7 @@ export function backfillDefenderEpisodeFindings(
       id,
       severity: "High",
       confidence: DEFENDER_FINDING_CONFIDENCE,
-      confidenceReason:
-        "Deterministic: a Defender record with the file's own digest, and a process start with the same digest after it, on one host.",
+      confidenceReason: DEFENDER_FINDING_REASON,
       title: `Defender ${m.record.block.disposition} ${m.record.block.threat} on ${host}; the same file later started`,
       description: describe(m, hashed),
       relatedIocs: prior?.relatedIocs ?? [],

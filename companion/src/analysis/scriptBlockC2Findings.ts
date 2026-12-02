@@ -19,6 +19,7 @@
 //
 // Pure: returns a new state, never mutates. One finding per host, per config signature, per UTC day.
 
+import { SCRIPT_C2_FINDING_REASON } from "./ruleFindingReasons.js";
 import { SCRIPT_C2_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptC2Config, type ScriptC2Config } from "./scriptBlockC2Config.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
@@ -133,8 +134,7 @@ export function backfillScriptC2Findings(
       id,
       severity: "Medium",
       confidence: CONFIDENCE,
-      confidenceReason:
-        "Deterministic: the settings are read from the logged script text itself, but script content does not establish that any connection was made.",
+      confidenceReason: SCRIPT_C2_FINDING_REASON,
       title: `C2 settings defined in logged PowerShell script content${host}`,
       description: describe(g, repEvent),
       relatedIocs: [],
