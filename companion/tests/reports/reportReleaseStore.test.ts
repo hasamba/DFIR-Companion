@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AnalysisRunManifest } from "../../src/analysis/analysisRunTypes.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
+import { AUTO_FINDING_REASON_LEAD } from "../../src/analysis/ruleFindingReasons.js";
 import { defaultReportTemplate } from "../../src/reports/reportTemplate.js";
 import { ReportReleaseStore } from "../../src/reports/reportReleaseStore.js";
 import { emptyReportMeta } from "../../src/reports/reportMeta.js";
@@ -160,6 +161,14 @@ describe("ReportReleaseStore", () => {
         confidence: 80,
         simulation: { role: "verdict", originalSeverity: "Medium", appliedSeverity: "High" },
       },
+      // #3227: a backfill with its rule's reason, and the same id rewritten by the model (no label).
+      {
+        ...base,
+        id: "f-auto-e1",
+        confidence: 100,
+        confidenceReason: `${AUTO_FINDING_REASON_LEAD} High event.`,
+      },
+      { ...base, id: "f-auto-e2", confidence: 70, confidenceReason: "The model's own reason." },
     );
     const released = await releases.create("c1", {
       version: v,
@@ -172,16 +181,20 @@ describe("ReportReleaseStore", () => {
     const lines = released.packs.executive.split("\n");
     const line = (id: string) => lines.find((l) => l.endsWith(`(${id})`)) ?? "";
 
-    expect(line("fA")).toMatch(/^- \*\*High · open · 65% · single source\*\* — /);
+    expect(line("fA")).toMatch(/^- \*\*High · open · 65% · single source · AI synthesis\*\* — /);
     expect(line("fA")).toContain("First line.");
     expect(lines.some((l) => /^#{1,6}\s*Forged/.test(l))).toBe(false);
     expect(lines.some((l) => l.startsWith("| a |"))).toBe(false);
     expect(line("fB")).toBe(
-      "- **High · confirmed · 90%** — Malware execution: Malware executed on the host. (fB)",
+      "- **High · confirmed · 90% · AI synthesis** — Malware execution: Malware executed on the host. (fB)",
     );
-    expect(line("fC")).toMatch(/^- \*\*High · open · citation mismatch\*\* — /);
+    expect(line("fC")).toMatch(/^- \*\*High · open · citation mismatch · AI synthesis\*\* — /);
     expect(line("fC")).not.toContain("undefined");
-    expect(line("fD")).toMatch(/^- \*\*High \[simulation verdict; raised from Medium\] · open · 80%\*\* — /);
+    expect(line("f-auto-e1")).toMatch(/^- \*\*High · confirmed · 100% · Rule-based\*\* — /);
+    expect(line("f-auto-e2")).toMatch(/^- \*\*High · confirmed · 70%\*\* — /);
+    expect(line("fD")).toMatch(
+      /^- \*\*High \[simulation verdict; raised from Medium\] · open · 80% · AI synthesis\*\* — /,
+    );
   });
 
   it("blocks release when a material finding has no valid evidence link", async () => {
