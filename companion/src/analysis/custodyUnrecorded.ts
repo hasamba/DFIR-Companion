@@ -137,8 +137,18 @@ async function judge(
   firstRecordedSeq: number | null,
   ctx: Context,
 ): Promise<CustodyMismatch | null> {
-  const st = await stat(artifactPath).catch(() => null); // gone since the listing: nothing to report
-  if (st === null || ctx.now - st.mtimeMs < UNRECORDED_GRACE_MS) return null;
+  const base = { artifactPath, recordedSha256: "", reason: "unrecorded" as const };
+  let st: Awaited<ReturnType<typeof stat>>;
+  try {
+    st = await stat(artifactPath);
+  } catch (err) {
+    // Gone since the listing: nothing to report. Any other error (permissions, I/O) means the check
+    // is incomplete, so the file is listed with the error code rather than silently skipped.
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return null;
+    return { ...base, actualSha256: null, detail: code ?? (err as Error).message };
+  }
+  if (ctx.now - st.mtimeMs < UNRECORDED_GRACE_MS) return null;
   const exempt =
     seq !== null && firstRecordedSeq !== null ? seq < firstRecordedSeq : st.mtimeMs < ctx.startMs;
   // Only an exempt file whose size matches a receipt is hashed to test the override: cheap for an
@@ -147,7 +157,6 @@ async function judge(
   const hashed = await ctx.rehash(artifactPath);
   if ("missing" in hashed) return null;
   if (exempt && !("sha256" in hashed && ctx.receiptHashes.has(hashed.sha256))) return null;
-  const base = { artifactPath, recordedSha256: "", reason: "unrecorded" as const };
   if ("sha256" in hashed) return { ...base, actualSha256: hashed.sha256 };
   return { ...base, actualSha256: null, detail: "refused" in hashed ? hashed.refused : hashed.unreadable };
 }
