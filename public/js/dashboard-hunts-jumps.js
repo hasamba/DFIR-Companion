@@ -154,7 +154,7 @@
         }),
     );
     el.querySelectorAll(".vhs-deploy[data-artifact-blocked]").forEach((b) =>
-      unblockDeployOnEdit(b, ordered[b.dataset.idx]),
+      unblockDeployOnEdit(b, ordered[b.dataset.idx], el),
     );
     el.querySelectorAll(".vhs-deploy:not([disabled]), .vhs-deploy[data-artifact-blocked]").forEach(
       (b) =>
@@ -181,17 +181,24 @@
 
   // #3211: a card whose VQL calls an artifact the server lacks keeps Deploy disabled until the analyst
   // changes the VQL. The first change unblocks it for good — never re-disabled here, so a launch in
-  // progress (which disables the button itself) is never overridden.
-  function unblockDeployOnEdit(btn, sug) {
-    const q = document.getElementById("vhsQ" + btn.dataset.idx);
+  // progress (which disables the button itself) is never overridden. Because the analyst MUST rewrite
+  // this query, the live-snapshot box follows the edited VQL until they set it themselves — otherwise an
+  // empty result from a rewritten pslist()/glob() query would be counted as a miss.
+  function unblockDeployOnEdit(btn, sug, container) {
+    const idx = btn.dataset.idx;
+    const q = document.getElementById("vhsQ" + idx);
     if (!q || !sug) return;
     const original = String(sug.vql || "").trim();
+    const box = container.querySelector && container.querySelector(`.vhs-snapshot[data-idx="${idx}"]`);
+    if (box) box.addEventListener("change", () => (box.dataset.analystSet = "1"));
     q.oninput = () => {
+      if (box && !box.dataset.analystSet && typeof vqlReadsLiveState === "function")
+        box.checked = vqlReadsLiveState(q.value);
       if (!btn.dataset.artifactBlocked || q.value.trim() === original) return;
       delete btn.dataset.artifactBlocked;
       btn.disabled = false;
       btn.title = "Launch this hunt across ALL enrolled Velociraptor clients";
-      const flag = document.getElementById("vhsArt" + btn.dataset.idx);
+      const flag = document.getElementById("vhsArt" + idx);
       if (flag) flag.textContent = "⚠ VQL edited — check it no longer calls an artifact that is not on this server before deploying.";
     };
   }

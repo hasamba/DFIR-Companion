@@ -13,12 +13,20 @@ import {
 import type { RouteContext } from "./context.js";
 import { resolveCaseVelo } from "./veloServers.js";
 
-/** The case server's client artifact names, or [] when there is no Velociraptor or the read fails. */
+/**
+ * The case server's callable client-side artifact names, or [] when there is no Velociraptor or the
+ * CLIENT read fails. A client query may call a CLIENT_EVENT artifact by name too, so those count as
+ * present (a missing event list only narrows the set; it never blocks the check).
+ */
 async function caseArtifactNames(ctx: RouteContext, caseId: string): Promise<string[]> {
   const r = resolveCaseVelo(ctx, caseId);
   if (!r.ok) return [];
   try {
-    return (await r.vc.client.listClientArtifacts()).map((a) => a.name);
+    const [client, events] = await Promise.all([
+      r.vc.client.listClientArtifacts(),
+      r.vc.client.listClientArtifacts("client_event").catch(() => []),
+    ]);
+    return [...client, ...events].map((a) => a.name);
   } catch (err) {
     ctx.serverLogger.warn(
       `[hunts] could not read the Velociraptor artifact list, so no hunt is checked against it: ${(err as Error).message}`,

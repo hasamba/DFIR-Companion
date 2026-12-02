@@ -15,9 +15,20 @@ interface Api {
 }
 
 function setup(sug: Record<string, unknown>, veloEnabled = true) {
-  const el: { innerHTML: string; querySelectorAll: (sel: string) => Btn[] } = {
+  const box = {
+    checked: false,
+    dataset: {} as Record<string, string>,
+    onchange: undefined as undefined | (() => void),
+    addEventListener: (_e: string, fn: () => void) => (box.onchange = fn),
+  };
+  const el: {
+    innerHTML: string;
+    querySelectorAll: (sel: string) => Btn[];
+    querySelector: (sel: string) => unknown;
+  } = {
     innerHTML: "",
     querySelectorAll: () => [],
+    querySelector: (sel: string) => (sel.startsWith(".vhs-snapshot") ? box : null),
   };
   const q: { value: string; oninput?: () => void } = { value: String(sug.vql) };
   const flag = { textContent: "" };
@@ -51,9 +62,10 @@ function setup(sug: Record<string, unknown>, veloEnabled = true) {
     huntSnapshotToggleHtml: () => "",
     huntSnapshotCtx: () => ({}),
     launchHuntInto: (vql: string) => launches.push(vql),
+    vqlReadsLiveState: (vql: string) => /pslist\(/.test(vql),
   });
   api.renderVeloHuntSuggest([{ title: "T", severity: "High", ...sug }]);
-  return { el, q, flag, btn, launches };
+  return { el, q, flag, btn, launches, box };
 }
 
 describe("hunt card: artifact not on this server (#3211)", () => {
@@ -96,5 +108,17 @@ describe("hunt card: artifact not on this server (#3211)", () => {
   it("escapes an adversary-shaped artifact name", () => {
     const { el } = setup({ vql: "x", unknownArtifacts: ["<img src=x>"] });
     expect(el.innerHTML).not.toContain("<img src=x>");
+  });
+
+  it("the live-snapshot box follows the edited VQL until the analyst sets it", () => {
+    const { q, box } = setup({ vql: "SELECT * FROM Artifact.Made.Up()", unknownArtifacts: ["Made.Up"] });
+    q.value = "SELECT * FROM pslist()";
+    q.oninput!();
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    box.onchange!();
+    q.value = "SELECT * FROM pslist() WHERE Name = 'x'";
+    q.oninput!();
+    expect(box.checked).toBe(false);
   });
 });

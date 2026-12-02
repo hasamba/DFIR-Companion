@@ -37,7 +37,10 @@ function catalogRunner(names: string[] | "fail", calls: { n: number }): VqlRunne
     if (statements[0].includes("artifact_definitions(")) {
       calls.n++;
       if (names === "fail") throw new Error("server unreachable");
-      return { rows: names.map((name) => ({ name, type: "CLIENT" })), raw: "" };
+      return {
+        rows: names.map((name) => ({ name, type: name.includes(".Events.") ? "CLIENT_EVENT" : "CLIENT" })),
+        raw: "",
+      };
     }
     return { rows: [], raw: "" };
   };
@@ -125,6 +128,12 @@ describe("hunt suggestions flag artifacts not on the server (#3211)", () => {
     );
     expect((await fleet(app, "c1")).body.suggestions[0].unknownArtifacts).toEqual(["Windows.Made.Up"]);
     expect((await fleet(app, "c2")).body.suggestions[0].unknownArtifacts).toBeUndefined();
+  });
+
+  it("does not flag a call to an installed CLIENT_EVENT artifact", async () => {
+    const vql = "SELECT * FROM Artifact.Windows.Events.ProcessCreation()";
+    const app = await makeApp(perCase({ c1: veloFor(["Windows.Events.ProcessCreation"]) }), [vql]);
+    expect((await fleet(app)).body.suggestions[0].unknownArtifacts).toBeUndefined();
   });
 
   it("flags nothing when the case has no Velociraptor server", async () => {
