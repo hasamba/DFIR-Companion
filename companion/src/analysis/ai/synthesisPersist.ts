@@ -12,6 +12,7 @@ import { recordEventAliases } from "../eventAliases.js";
 import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { concurrentRejections } from "../rejectedTechniques.js";
 import { keepWatsonAnswers } from "../timeline/watsonQuestions.js";
+import { reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
 import { keepWatsonItems } from "../timeline/watsonItems.js";
 import {
   applyWatsonVerdicts,
@@ -115,20 +116,29 @@ const timelineKey = (t: TimelineEntry): string => `${t.timestamp}|${t.windowSequ
  * Carry forward every event, IOC, thread and log line that appeared BETWEEN the snapshot and now,
  * and every Watson finding and next step as stored now (`keepWatsonItems`).
  *
- * Pure. `next` keeps its own conclusions and its correlation/legitimate work on the snapshot
- * timeline; `latest` contributes only what neither the snapshot nor this run already has. An IOC
- * present in both takes the LATEST copy, so enrichment that landed during the call is not reverted.
+ * Pure. `next` keeps its own conclusions; `latest` contributes what neither the snapshot nor this run
+ * already has. A snapshot event is three-way merged (#3205, `reconcileSnapshotRows`): `next` keeps its
+ * copy only when the store's copy still equals the snapshot's; a row another writer rewrote takes the
+ * store's copy, and one it removed (a demote) stays removed. An IOC present in both takes the LATEST
+ * copy, so enrichment that landed during the call is not reverted.
  */
 export function mergeConcurrentAdditions(
   loaded: InvestigationState,
-  next: InvestigationState,
+  synthesized: InvestigationState,
   latest: InvestigationState,
 ): InvestigationState {
+  const rows = reconcileSnapshotRows(loaded, synthesized, latest);
+  const next: InvestigationState = {
+    ...synthesized,
+    forensicTimeline: rows.forensicTimeline,
+    eventAliases: withoutUndoneFolds(synthesized.eventAliases, rows.undoneFolds),
+  };
   const snapEventIds = new Set(loaded.forensicTimeline.map((e) => e.id));
-  const nextEventIds = new Set(next.forensicTimeline.map((e) => e.id));
-  const addedEvents = latest.forensicTimeline.filter(
-    (e) => !snapEventIds.has(e.id) && !nextEventIds.has(e.id),
-  );
+  const nextEventIds = new Set(synthesized.forensicTimeline.map((e) => e.id));
+  const addedEvents = [
+    ...latest.forensicTimeline.filter((e) => !snapEventIds.has(e.id) && !nextEventIds.has(e.id)),
+    ...rows.restored,
+  ];
 
   const snapIocVals = new Set(loaded.iocs.map((i) => i.value.toLowerCase()));
   const nextIocVals = new Set(next.iocs.map((i) => i.value.toLowerCase()));
