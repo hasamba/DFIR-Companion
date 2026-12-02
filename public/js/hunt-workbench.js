@@ -1,7 +1,8 @@
 import { STATIC_FIELDS, renderCatalog } from "./hunt-catalog.js";
 import { csvFromRows, exportScope, notebookTextForRun, snapshotRun } from "./hunt-results.js";
+import { escapeHtml, renderHuntHistory } from "./hunt-history.js";
 
-export { csvFromRows };
+export { csvFromRows, renderHuntHistory };
 
 const OPERATORS = [
   "=",
@@ -83,60 +84,9 @@ export function pivotButtonHost(row) {
   return (row.classList.contains("ioc-row") && row.querySelector(".ioc-actions-cell")) || row;
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/[\u202a-\u202e\u2066-\u2069]/g, function (c) { var i = c.charCodeAt(0); return "&lt;" + ["LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"][i < 0x2066 ? i - 0x202a : i - 0x2061] + "&gt;"; }); // a bidi control (RLO…) would reverse the text after it: show it as a marker (#2027)
-}
-
-// The statuses savedHuntStore records. Anything else is shown as text but never becomes a class.
-const RUN_STATUSES = new Set(["completed", "cancelled", "limited", "failed"]);
-const HISTORY_COLUMNS = ["Time", "Analyst", "Status", "Matches", "Duration"];
 // A cancelled run is recorded when the server's query unwinds, which can be after the client has
 // already seen its own abort. Wait this long before reloading, so the "cancelled" row is there.
 const CANCEL_RECORD_SETTLE_MS = 750;
-
-function formatRunTime(iso) {
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/.exec(String(iso ?? ""));
-  return match ? `${match[1]} ${match[2]} UTC` : String(iso ?? "");
-}
-
-function formatDuration(ms) {
-  const value = Number(ms) || 0;
-  return value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(1)} s`;
-}
-
-function historyParams(entry) {
-  const pairs = Object.entries(entry.parameters || {});
-  const list = pairs.length
-    ? `<ul>${pairs.map(([key, value]) => `<li><code>${escapeHtml(key)}</code> = <code>${escapeHtml(value === null ? "null" : value)}</code></li>`).join("")}</ul>`
-    : "<div class='hq-help'>No parameters</div>";
-  const error = entry.error ? `<div class="hq-error">${escapeHtml(entry.error)}</div>` : "";
-  return `<tr class="hq-history-params"><td colspan="${HISTORY_COLUMNS.length}"><details><summary>Parameters</summary>${list}${error}</details></td></tr>`;
-}
-
-function historyRow(entry) {
-  const status = RUN_STATUSES.has(entry.status) ? ` hq-run-${entry.status}` : "";
-  return `<tr class="hq-history-run${status}"><td><time datetime="${escapeHtml(entry.executedAt)}">${escapeHtml(formatRunTime(entry.executedAt))}</time></td><td>${escapeHtml(entry.executedBy)}</td><td>${escapeHtml(entry.status)}</td><td title="${escapeHtml(entry.scanned)} row(s) scanned">${escapeHtml(entry.matched)}</td><td>${escapeHtml(formatDuration(entry.durationMs))}</td></tr>${historyParams(entry)}`;
-}
-
-/**
- * The execution history of one saved hunt, newest first (#1833). "" when no hunt is selected.
- * Analyst names, parameters and error text are untrusted: every value goes through escapeHtml.
- */
-export function renderHuntHistory(hunt) {
-  if (!hunt) return "";
-  const runs = [...(Array.isArray(hunt.history) ? hunt.history : [])].sort((a, b) =>
-    String(b.executedAt).localeCompare(String(a.executedAt)),
-  );
-  const title = "<div class='hq-history-title'>Execution history</div>";
-  if (!runs.length) return `${title}<div class='hq-help'>Not run yet</div>`;
-  return `${title}<table><thead><tr>${HISTORY_COLUMNS.map((column) => `<th>${column}</th>`).join("")}</tr></thead><tbody>${runs.map(historyRow).join("")}</tbody></table>`;
-}
 
 function installStyle() {
   const style = document.createElement("style");
@@ -198,6 +148,9 @@ function initialize() {
   let lastResult = null;
   let lastRun = null;
   let lastCursor = null;
+  // The case the result on screen came from. Notebook, Attach, Export and Next act only while it
+  // is still the open case, so case A's result is never written into case B (#3264).
+  let resultCase = "";
   let mode = "table";
   let selected = new Set();
   let running = null;
@@ -399,6 +352,7 @@ function initialize() {
       setStatus(error.message, true);
       return;
     }
+    const forCase = caseId();
     running?.abort();
     running = new AbortController();
     executionId = crypto.randomUUID();
@@ -424,9 +378,12 @@ function initialize() {
           executionId,
         }),
       });
+      // The case changed while the run was in flight: its reply belongs to the old case (#3264).
+      if (caseId() !== forCase) return;
       lastRun = snapshotRun(lastRun, request, cursor);
       lastResult = body;
       lastCursor = body.nextCursor;
+      resultCase = forCase;
       setStatus(
         `${body.matched} match(es) on this result, ${body.scanned} row(s) scanned in ${body.durationMs} ms.\n${body.explanation}`,
       );
@@ -547,8 +504,13 @@ function initialize() {
     };
   }
 
+  // True while the result on screen belongs to the open case (#3264).
+  function resultIsForOpenCase() {
+    return Boolean(lastResult) && resultCase === caseId();
+  }
+
   function exportCsv() {
-    if (!lastResult) return;
+    if (!resultIsForOpenCase()) return;
     const data = rowsForExport();
     const scope = exportScope(lastRun, lastResult, caseId(), data.rows.length);
     const blob = new Blob([csvFromRows(data.columns, data.rows)], {
@@ -563,6 +525,7 @@ function initialize() {
   }
 
   async function addNotebook() {
+    if (!resultIsForOpenCase()) return;
     if (lastResult?.dataset !== "forensic" || lastRun?.dataset !== "forensic") return;
     const ids = selectedIds().slice(0, 100);
     const text = notebookTextForRun(lastRun, lastResult);
@@ -580,7 +543,7 @@ function initialize() {
   }
 
   async function attachFinding() {
-    if (lastResult?.dataset !== "forensic") return;
+    if (!resultIsForOpenCase() || lastResult?.dataset !== "forensic") return;
     const findingId = prompt("Finding ID to attach selected events to")?.trim();
     if (!findingId) return;
     const body = await jsonRequest(endpoint("/finding-evidence"), {
@@ -658,7 +621,10 @@ function initialize() {
     running?.abort();
     if (id) await cancelRequest;
   });
-  nextButton.addEventListener("click", () => run(lastCursor));
+  nextButton.addEventListener("click", () => {
+    if (!lastCursor || !resultIsForOpenCase()) return;
+    run(lastCursor);
+  });
   document.getElementById("hqSave").addEventListener("click", saveHunt);
   document.getElementById("hqDelete").addEventListener("click", () => {
     void deleteHunt().catch(reportActionError);
@@ -678,7 +644,24 @@ function initialize() {
   });
   // `change` only: the case picker replays input+change on one case change, and an input
   // listener here doubled every saved-hunts request (#1962).
-  const loadSavedForCase = () => loadSaved({ keep: false });
+  // Drop the result on screen and any run in flight. The query text and parameters stay, so the
+  // analyst can rerun the same hunt in the new case (#3264).
+  function clearResult() {
+    running?.abort();
+    lastResult = null;
+    lastRun = null;
+    lastCursor = null;
+    selected = new Set();
+    resultCase = "";
+    renderResults();
+    updateActionState();
+  }
+  // Both case-switch paths (the picker's `change` and the observer's silent-switch check) land
+  // here. A `change` that names the case already on screen keeps its result.
+  const loadSavedForCase = () => {
+    if (caseId() !== resultCase) clearResult();
+    return loadSaved({ keep: false });
+  };
   document.getElementById("caseId")?.addEventListener("change", () => {
     loadSavedForCase();
     loadCatalog();
