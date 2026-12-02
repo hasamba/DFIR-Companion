@@ -72,7 +72,7 @@ describe("handoff brief report section", () => {
     expect(md).toContain("Check WS-03 first.");
     expect(md).toContain("[High] Beacon on WS-01 `f1`");
     expect(md).toContain("- Phishing entry");
-    expect(md).toContain("Finding owners and the last import are on the dashboard");
+    expect(md).toContain("Finding owners, the last import and recent dismissals are on the dashboard");
     const off = renderMarkdownReport(state, emptyReportMeta(), undefined, undefined, notes);
     expect(off).not.toContain("## Handoff Brief");
   });

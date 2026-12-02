@@ -178,4 +178,87 @@ describe("buildHandoffBrief", () => {
     expect(md).toContain("### Check next");
     expect(md).toContain("Q \\| pipe");
   });
+
+  describe("recent dismissals (#3233)", () => {
+    const m = (ref: string, markedAt: string, over: Record<string, unknown> = {}) => ({
+      kind: "finding",
+      ref,
+      reason: "authorized-test",
+      note: "",
+      markedAt,
+      markedBy: "ana",
+      ...over,
+    });
+
+    it("lists the analyst's marks newest first with the reason, and only counts automatic sweeps", () => {
+      const b = buildHandoffBrief(state(), {
+        falsePositives: [
+          m("Old one", "2026-09-01T00:00:00Z", { note: "red team week" }),
+          m("New one", "2026-09-03T00:00:00Z", { kind: "event", label: "4688 cmd.exe" }),
+          m("198.51.100.4", "2026-09-04T00:00:00Z", {
+            kind: "ioc",
+            reason: "known-good-tool",
+            source: "nsrl",
+            markedBy: "anonymous",
+          }),
+          // A legacy sweep marker without `source`, in the exact shape the sweep always wrote.
+          m("x.example.com", "2026-09-05T00:00:00Z", {
+            kind: "ioc",
+            reason: "known-good-tool",
+            markedBy: "anonymous",
+            note: "auto-whitelist: exact x.example.com",
+          }),
+        ],
+      });
+      expect(b.dismissals?.map((d) => [d.what, d.reason, d.note])).toEqual([
+        ["4688 cmd.exe", "authorized-test", ""],
+        ["Old one", "authorized-test", "red team week"],
+      ]);
+      expect(b.automaticDismissals).toBe(2);
+      expect(b.dismissalsNotShown).toBe(0);
+    });
+
+    it("is capped, and absent when the caller supplied no markers", () => {
+      const many = Array.from({ length: HANDOFF_LIST_MAX + 3 }, (_, i) =>
+        m(`f${i}`, `2026-09-01T00:00:${String(i).padStart(2, "0")}Z`),
+      );
+      const b = buildHandoffBrief(state(), { falsePositives: many });
+      expect(b.dismissals).toHaveLength(HANDOFF_LIST_MAX);
+      expect(b.dismissalsNotShown).toBe(3);
+      expect(buildHandoffBrief(state(), {}).dismissals).toBeUndefined();
+      expect(renderHandoffMarkdown(buildHandoffBrief(state(), {}))).not.toContain("Recent dismissals");
+    });
+
+    it("keeps link and image syntax in a dismissal literal, and labels a stale next step", () => {
+      const b = buildHandoffBrief(
+        state({
+          nextSteps: [
+            {
+              id: "s1",
+              priority: "high",
+              action: "Pull the dump",
+              rationale: "",
+              pointer: "",
+              staleReSynth: true,
+            },
+          ],
+        }),
+        { falsePositives: [m("r", "2026-09-01T00:00:00Z", { label: "![x](http://evil.example/p.png)" })] },
+      );
+      const md = renderHandoffMarkdown(b);
+      expect(md).not.toMatch(/(^|[^\\])!\[x\]\(/);
+      expect(md).toContain("(stale — its support was marked false positive)");
+      expect(b.nextSteps[0].stale).toBe(true);
+    });
+
+    it("escapes the analyst's note and the adversary-controlled label in the Markdown", () => {
+      const b = buildHandoffBrief(state(), {
+        falsePositives: [m("r", "2026-09-01T00:00:00Z", { label: "<img src=x>|pipe", note: "**bold** <b>" })],
+      });
+      const md = renderHandoffMarkdown(b);
+      expect(md).toContain("### Recent dismissals");
+      expect(md).not.toContain("<img");
+      expect(md).not.toContain("<b>");
+    });
+  });
 });

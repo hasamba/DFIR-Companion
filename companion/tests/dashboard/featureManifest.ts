@@ -1811,6 +1811,14 @@ export const FEATURES: Feature[] = [
     private: ["fpTarget"],
   },
   {
+    // #3233: the false-positive cascade preview overlay — what a mark changes, before it is saved.
+    // Used by the mark modal, the anomaly-spike suppression and the recurring-pattern bulk mark.
+    // No initializer: the overlay binds its buttons on first use.
+    file: "dashboard-fp-preview.js",
+    publish: ["fpPreviewConfirm", "fpPreviewRender", "fpPreviewCancel"],
+    private: ["pending", "bound"],
+  },
+  {
     // Bulk finding operations + hunt-query builders. No initializer: nothing here runs at load.
     // Reported eight escapes for most of #415 and had none — five were const arrow helpers the
     // inventory miscounted, three belonged to other owners.

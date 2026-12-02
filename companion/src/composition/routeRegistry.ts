@@ -47,6 +47,7 @@ import { registerSourceRecordRoutes } from "../routes/sourceRecords.js";
 import { registerAttackMatrixRoutes } from "../routes/attackMatrix.js";
 import { registerSessionSegmentationRoutes } from "../routes/sessionSegmentation.js";
 import { registerFindingsRoutes } from "../routes/findings.js";
+import { registerFalsePositivePreviewRoutes } from "../routes/falsePositivePreview.js";
 import { registerCaseMainSourceRoutes } from "../routes/caseMainSource.js";
 import { registerIocAttributionRoutes } from "../routes/iocAttribution.js";
 import { registerCloudWeaknessRoutes } from "../routes/cloudWeaknesses.js";
@@ -205,6 +206,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerSessionSegmentationRoutes(app, ctx);
   registerEntityAnnotationRoutes(app, ctx); // the comment + tag lists moved out of findings.ts (#1715)
   registerFindingsRoutes(app, ctx);
+  registerFalsePositivePreviewRoutes(app, ctx); // #3233 what a false-positive mark would change
   registerCaseMainSourceRoutes(app, ctx); // #2559 the case's main evidence source + override
   registerFindingOutcomeRoutes(app, ctx);
   registerIocAttributionRoutes(app, ctx); // #2543 analyst IOC labels
