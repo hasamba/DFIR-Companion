@@ -548,7 +548,8 @@ export class ReportWriter {
   ): Promise<string | StixBundle | BlocklistSummary> {
     const state = await this.loadFilteredState(caseId, true, signal);
     const caseMeta = await this.cases.getCaseMeta(caseId);
-    return buildIocBlocklist(format, state, { ...opts, caseName: opts.caseName ?? caseMeta?.name });
+    const { caseName = caseMeta?.name, caseCreatedAt = caseMeta?.createdAt } = opts; // #3198
+    return buildIocBlocklist(format, state, { ...opts, caseName, caseCreatedAt });
   }
 
   // Build a STIX 2.1 bundle for the case (same scope/legitimate filtering as the report) — the
@@ -561,6 +562,7 @@ export class ReportWriter {
       organization: meta.organization,
       producer: meta.companyName,
       incidentId: meta.incidentId,
+      caseCreatedAt: (await this.cases.getCaseMeta(caseId))?.createdAt, // #3198
     });
   }
 
