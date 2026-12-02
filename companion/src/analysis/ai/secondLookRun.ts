@@ -10,6 +10,7 @@ import { filterEventsByScope, hasScope, NO_SCOPE, type ScopeWindow } from "../sc
 import {
   buildSecondLookPlan,
   buildSecondLookRequests,
+  collectionLeadDetails,
   deriveWindow,
   resolveSecondLookRequests,
   summarizeSecondLook,
@@ -18,6 +19,7 @@ import {
 } from "../secondLook.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import type { SecondLookMeta } from "../synthMeta.js";
+import type { LeadOrigin } from "../collectionLead.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
 
 /**
@@ -117,6 +119,18 @@ interface SweptCase {
   state: InvestigationState;
   requests: SecondLookRequest[];
   plan: SecondLookPlan;
+  origin?: LeadOrigin; // #3212: the synthesis whose questions/requests were searched
+}
+
+// #3212: read with the requests, BEFORE the sweep — a re-synthesis after it must not claim its leads.
+function originOf(
+  meta: { lastSynthesizedAt?: string; synthModel?: string } | undefined,
+): LeadOrigin | undefined {
+  if (!meta?.lastSynthesizedAt) return undefined;
+  return {
+    synthesizedAt: meta.lastSynthesizedAt,
+    ...(meta.synthModel ? { synthModel: meta.synthModel } : {}),
+  };
 }
 
 /**
@@ -164,7 +178,8 @@ async function sweepCase(
     window,
   });
   // Nothing to search for. Skip the super-timeline read entirely rather than scan it for no terms.
-  if (!requests.length) return { state, requests, plan: buildSecondLookPlan([]) };
+  const origin = originOf(meta);
+  if (!requests.length) return { state, requests, plan: buildSecondLookPlan([]), origin };
 
   // A departed preview client, or a cancelled run (#2425), skips the super-timeline read (#2128).
   if (signal?.aborted) throw abortError();
@@ -176,7 +191,7 @@ async function sweepCase(
   // The analyst's "different hosts" decisions bound a host restriction too (#3250).
   const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
   const resolutions = resolveSecondLookRequests(requests, candidates, forensicEventIds, {}, distinct);
-  return { state, requests, plan: buildSecondLookPlan(resolutions) };
+  return { state, requests, plan: buildSecondLookPlan(resolutions), origin };
 }
 
 const leadReasons = (plan: SecondLookPlan): string[] => plan.leads.map((l) => l.reason).slice(0, MAX_LEADS);
@@ -259,7 +274,7 @@ export async function secondLookRun(
 ): Promise<SecondLookRunResult | null> {
   const swept = await sweepCase(ctx, caseId, opts.signal);
   if (!swept) return null;
-  const { requests, plan } = swept;
+  const { requests, plan, origin } = swept;
   if (opts.signal?.aborted) throw abortError(); // the last stop point before the record changes
 
   const meta = (): SecondLookMeta => ({
@@ -269,6 +284,8 @@ export async function secondLookRun(
     leads: leadReasons(plan),
     summary: summarizeSecondLook(plan),
     at: new Date().toISOString(),
+    leadDetails: collectionLeadDetails(plan.leads),
+    ...(origin ? { origin } : {}),
   });
 
   // Promotion changed the in-scope timeline → the synthHash differs → this re-synthesis really runs
