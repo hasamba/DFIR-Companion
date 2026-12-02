@@ -72,7 +72,12 @@ export function windowsDestinationHost(
   selfHost: string,
 ): string | undefined {
   const raw = keys.destinationHost.map((k) => read(k).trim()).find((v) => v) ?? "";
-  const name = raw.replace(/^\\+/, "").trim();
+  // A UNC prefix (\\host) or an SPN-style service prefix and port (cifs/host:445) is not the name.
+  const name = raw
+    .replace(/^\\+/, "")
+    .replace(/^[a-z][\w-]*\//i, "")
+    .replace(/:\d+$/, "")
+    .trim();
   if (NON_HOST_NAMES.has(name.toLowerCase()) || IP_LITERAL.test(name)) return undefined;
   if (selfHost.trim() && sameMachine(name, selfHost.trim())) return undefined;
   return name;

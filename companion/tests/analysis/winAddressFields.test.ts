@@ -56,6 +56,11 @@ describe("windowsDestinationHost (#3091)", () => {
     expect(host(4648, { TargetServerName: "  \\\\host-dst.corp.example " })).toBe("host-dst.corp.example");
   });
 
+  it("strips an SPN-style service prefix and a port", () => {
+    expect(host(4648, { TargetServerName: "cifs/HOST-DST.corp.example" })).toBe("HOST-DST.corp.example");
+    expect(host(4648, { TargetServerName: "HOST/host-dst:445" })).toBe("host-dst");
+  });
+
   it("gives every other event ID no destination host key", () => {
     for (const eid of [3, 4624, 4625, 5156]) expect(windowsAddressKeys(eid).destinationHost).toEqual([]);
     expect(host(4624, { TargetServerName: "HOST-DST" })).toBeUndefined();
