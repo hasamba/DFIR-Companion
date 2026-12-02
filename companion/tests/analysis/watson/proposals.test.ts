@@ -120,7 +120,10 @@ describe("applyWatsonProposal", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "watson-proposals-"));
-    chatStore = new WatsonChatStore({ stateDir: () => dir } as unknown as CaseStore);
+    chatStore = new WatsonChatStore({
+      stateDir: () => dir,
+      withCaseWrite: <T>(_path: string, fn: () => Promise<T>) => fn(),
+    } as unknown as CaseStore);
     await chatStore.save(CASE, { ...chatWithTurns(), proposals: [updateProposal, newProposal] });
     mem = memoryStore({ ...emptyState(CASE), keyQuestions: [original] });
     entries = [];
