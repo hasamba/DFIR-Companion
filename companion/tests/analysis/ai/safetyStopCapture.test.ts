@@ -11,6 +11,7 @@ import {
   type SafetyStopCapture,
 } from "../../../src/analysis/ai/safetyStopCapture.js";
 import { emptyState } from "../../../src/analysis/stateTypes.js";
+import { withEvidenceRule } from "../../../src/analysis/ai/evidenceRule.js";
 import { createConsoleLogger } from "../../../src/logging/logger.js";
 import {
   ProviderError,
@@ -161,7 +162,8 @@ describe("analyzeRestored captures a safety-stopped prompt when the setting is o
       provider: "anthropic",
       model: "claude-opus-5",
       error: stop.message,
-      request: { systemPrompt: REQ.systemPrompt, userPrompt: REQ.userPrompt },
+      // The capture holds the request as sent, which carries the evidence rule (#3238).
+      request: { systemPrompt: withEvidenceRule(REQ.systemPrompt), userPrompt: REQ.userPrompt },
     });
   });
 
