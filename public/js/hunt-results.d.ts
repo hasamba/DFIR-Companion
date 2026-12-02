@@ -24,7 +24,22 @@ export interface HuntRunRequest {
 export interface HuntRunResult {
   matched?: number;
   nextCursor?: string | null;
+  /** More matches exist than this response carries (server-side, #3220). */
+  truncated?: boolean;
 }
+
+export interface HuntExportScope {
+  fileName: string;
+  label: string;
+}
+
+/** The CSV file name and status-line text that state what an export covers (#3220). */
+export function exportScope(
+  run: HuntRunSnapshot | null,
+  result: HuntRunResult | null,
+  caseId: string,
+  rowCount: number,
+): HuntExportScope;
 
 /** A fresh run starts at page 1; a cursor run keeps the previous run and moves one page on (#3221). */
 export function snapshotRun(

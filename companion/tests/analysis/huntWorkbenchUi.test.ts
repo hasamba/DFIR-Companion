@@ -6,7 +6,7 @@ import {
   csvFromRows,
   pivotButtonHost,
 } from "../../../public/js/hunt-workbench.js";
-import { notebookTextForRun, snapshotRun } from "../../../public/js/hunt-results.js";
+import { exportScope, notebookTextForRun, snapshotRun } from "../../../public/js/hunt-results.js";
 
 describe("hunt workbench UI helpers", () => {
   it("builds escaped, typed pivots for core entities", () => {
@@ -97,6 +97,42 @@ describe("hunt workbench UI helpers", () => {
     it("omits the parameters suffix when the run had none", () => {
       const run = snapshotRun(null, { query: 'id="e1"', dataset: "forensic", parameters: {} });
       expect(notebookTextForRun(run, { matched: 1, nextCursor: null })).not.toContain("Parameters:");
+    });
+  });
+
+  // Export CSV wrote only the page on screen, always as <case>-hunt-results.csv, and nothing said a
+  // file was partial (#3220). The file name and the status line now carry the scope.
+  describe("export scope (#3220)", () => {
+    const fresh = snapshotRun(null, { query: "severity=Low", dataset: "forensic", parameters: {} });
+    const page = (n: number) => ({ ...fresh, page: n });
+
+    it("keeps the plain name for a complete single-page result", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: false }, "case-1", 42);
+      expect(scope.fileName).toBe("case-1-hunt-results.csv");
+      expect(scope.label).toBe("Exported all 42 row(s).");
+    });
+
+    it("names page 1 of a multi-page result by page and says more pages exist", () => {
+      const scope = exportScope(fresh, { nextCursor: "c1", truncated: true }, "case-1", 100);
+      expect(scope.fileName).toBe("case-1-hunt-results-page1.csv");
+      expect(scope.label).toContain("Exported page 1 (100 row(s)); more pages exist");
+    });
+
+    it("names a later last page by page", () => {
+      const scope = exportScope(page(3), { nextCursor: null, truncated: false }, "case-1", 7);
+      expect(scope.fileName).toBe("case-1-hunt-results-page3.csv");
+      expect(scope.label).toBe("Exported page 3 (7 row(s)), the last page.");
+    });
+
+    it("names a cut sorted or grouped result by its first N rows", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: true }, "case-1", 100);
+      expect(scope.fileName).toBe("case-1-hunt-results-first100.csv");
+      expect(scope.label).toContain("Exported the first 100 row(s) only");
+    });
+
+    it("makes a safe file name from a case id with spaces or slashes", () => {
+      const scope = exportScope(fresh, { nextCursor: null, truncated: false }, "WS-A / incident 7", 1);
+      expect(scope.fileName).toBe("WS-A_incident_7-hunt-results.csv");
     });
   });
 

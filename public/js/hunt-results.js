@@ -31,6 +31,36 @@ export function snapshotRun(previous, request, cursor = null) {
   };
 }
 
+function safeFileStem(caseId) {
+  const stem = String(caseId ?? "")
+    .replace(/[^A-Za-z0-9._-]+/g, "_")
+    .replace(/^[._]+|_+$/g, "");
+  return stem || "case";
+}
+
+// What an Export CSV of the result on screen covers (#3220). The scope goes in the file name and
+// the status line, never as a line inside the CSV, which would break every CSV consumer. No total
+// page count is shown: a paged query never learns its total.
+export function exportScope(run, result, caseId, rowCount) {
+  const base = `${safeFileStem(caseId)}-hunt-results`;
+  const page = run?.page || 1;
+  if (result?.nextCursor || page > 1) {
+    return {
+      fileName: `${base}-page${page}.csv`,
+      label: result?.nextCursor
+        ? `Exported page ${page} (${rowCount} row(s)); more pages exist. Use Next page and export each page.`
+        : `Exported page ${page} (${rowCount} row(s)), the last page.`,
+    };
+  }
+  if (result?.truncated) {
+    return {
+      fileName: `${base}-first${rowCount}.csv`,
+      label: `Exported the first ${rowCount} row(s) only; the sorted or grouped result has more. Narrow the query to see the rest.`,
+    };
+  }
+  return { fileName: `${base}.csv`, label: `Exported all ${rowCount} row(s).` };
+}
+
 // A paged result's count is this page only; a sorted or grouped result has no cursor, stays on
 // page 1, and its count is the total, so it gets no page wording.
 export function notebookTextForRun(run, result) {

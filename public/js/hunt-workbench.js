@@ -1,5 +1,5 @@
 import { STATIC_FIELDS, renderCatalog } from "./hunt-catalog.js";
-import { csvFromRows, notebookTextForRun, snapshotRun } from "./hunt-results.js";
+import { csvFromRows, exportScope, notebookTextForRun, snapshotRun } from "./hunt-results.js";
 
 export { csvFromRows };
 
@@ -550,14 +550,16 @@ function initialize() {
   function exportCsv() {
     if (!lastResult) return;
     const data = rowsForExport();
+    const scope = exportScope(lastRun, lastResult, caseId(), data.rows.length);
     const blob = new Blob([csvFromRows(data.columns, data.rows)], {
       type: "text/csv;charset=utf-8",
     });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `${caseId()}-hunt-results.csv`;
+    link.download = scope.fileName;
     link.click();
     URL.revokeObjectURL(link.href);
+    setStatus(scope.label);
   }
 
   async function addNotebook() {
