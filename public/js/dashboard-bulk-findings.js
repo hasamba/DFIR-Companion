@@ -416,6 +416,9 @@
   // (#415 tier 3). showToast stayed: it is a page-wide helper that happened to sit under the
   // same banner, and js/dashboard-tickets.js calls it.
   let toastTimer = null;
+  // How long each kind stays (#3228): a failed save needs the longest read, a refusal longer than
+  // a confirmation. An error toast is also click-to-dismiss, so the long timeout never traps it.
+  const TOAST_MS = { error: 10000, warn: 6000, info: 3500 };
   function showToast(text, kind) {
     const statusEl = document.getElementById("status");
     if (statusEl) statusEl.textContent = text;
@@ -425,7 +428,9 @@
       el.id = "toast";
       document.body.appendChild(el);
     }
-    el.className = "toast" + (kind === "warn" ? " warn" : "");
+    const isError = kind === "error";
+    el.className = "toast" + (kind === "warn" ? " warn" : isError ? " error" : "");
+    el.setAttribute("role", isError ? "alert" : "status");
     el.textContent = text;
     // Force a reflow, then add .show, so the opacity transition has a frame to animate FROM.
     // Deliberately NOT requestAnimationFrame: rAF does not fire while the tab is hidden, which
@@ -433,12 +438,13 @@
     void el.offsetWidth;
     el.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(
-      () => {
-        el.classList.remove("show");
-      },
-      kind === "warn" ? 6000 : 3500,
-    ); // a refusal needs longer to read than a confirmation
+    const hide = () => {
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = null;
+      el.classList.remove("show");
+    };
+    el.onclick = isError ? hide : null;
+    toastTimer = setTimeout(hide, TOAST_MS[kind] || TOAST_MS.info);
   }
   // Velociraptor triage moved to js/dashboard-velo-triage.js (#415 tier 3). Three bindings that
   // lived here but were only used by js/dashboard-velo-bundles.js and js/dashboard-velo-monitors.js
