@@ -45,8 +45,14 @@ describe("isTransientCasePath — SQLite worker temporaries", () => {
   it("knows every temp name the worker actually writes", async () => {
     const source = await workerSourceText();
     const verbs = [
-      ...new Set([...source.matchAll(/\.(\w+)-"\s*\+\s*randomUUID\(\)/g)].map((m) => m[1])),
+      ...new Set([...source.matchAll(/\.(\w+)-["']\s*\+\s*randomUUID\(\)/g)].map((m) => m[1])),
     ].sort();
+    // No temp name may slip past that pattern: every string glued to a randomUUID() in the worker's
+    // source (fragments included) must be a recognised ".<verb>-" suffix.
+    const glued = [...source.matchAll(/(["'][^"'\n]*["'])\s*\+\s*randomUUID\(\)/g)].map((m) => m[1]);
+    for (const piece of glued) {
+      expect(piece, `unrecognised temp name ${piece} + randomUUID()`).toMatch(/^["']\.\w+-["']$/);
+    }
 
     // Both directions. A verb the worker writes but the list omits lets a temp file break the
     // export; a verb the list keeps after the worker drops it is dead code that hides the next
