@@ -266,7 +266,7 @@ describe("heavy read gate (#1915)", () => {
   });
 
   it("normal use: one dashboard's whole fan-out of heavy reads is never refused", async () => {
-    // One case open fires 33 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
+    // One case open fires 37 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
     // evidence-graph, lateral-paths, phases, timeline-gaps, beacon-candidates, anomalies,
     // adversary-hints, host-ranking, d3fend-countermeasures, attack-mitigations, geo-map, swimlane,
     // ioc-sources, ioc-provenance and ioc-provenance-chain. 16 more since #2121, the panel loaders
@@ -275,10 +275,11 @@ describe("heavy read gate (#1915)", () => {
     // playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview, known-unknowns
     // and login-graph. compliance, handoff and intel-retirement moved to the overview load (#2127)
     // and are no longer gated. 2 more since #3195: trusted-activity and attribution-gap-leads (the
-    // latter fetched inside the adversary-hints loader). Two such fan-outs together must still fit,
-    // so an analyst never sees "server busy": 2 x 35 = 70 of the 72 places. One more case-open
-    // gated path means HEAVY_READ_QUEUE_LIMIT has to move.
-    const DASHBOARD_FANOUT = 35;
+    // latter fetched inside the adversary-hints loader). 2 more since #3267: main-source and
+    // remediation. Two such fan-outs together must still fit, so an analyst never sees "server
+    // busy": 2 x 37 = 74 of the 76 places. One more case-open gated path means
+    // HEAVY_READ_QUEUE_LIMIT has to move.
+    const DASHBOARD_FANOUT = 37;
     expect(HEAVY_READ_CONCURRENCY + HEAVY_READ_QUEUE_LIMIT).toBeGreaterThanOrEqual(2 * DASHBOARD_FANOUT);
     const gate = new HeavyReadGate();
     const app = express();
@@ -373,6 +374,8 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
       ...["/stats", "/trusted-activity", "/proxy-host-identity-matches", "/resolver-endpoint-matches"],
       ...["/dns-connection-cross-upload-matches", "/endpoint-dns-connection-cross-upload-matches"],
       ...["/mobile-permission-chains", "/attribution-gap-leads", "/anon-entities"],
+      // #3267: the whole-case loads that go through a route-local helper.
+      ...["/main-source", "/coach/next-actions", "/coach/next-action", "/remediation"],
     ];
     for (const path of covered) expect(HEAVY_READ_PATHS, path).toContain(path);
     // #3195: the hunt checklist has a per-requirement id, so it is matched by pattern.
@@ -382,6 +385,8 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     // #3195: /ioc-exclude reads the overview load (no forensic rows) and the custody verify GET is
     // single-flighted per case in its route: a multi-minute re-hash must not hold a gate slot.
     for (const path of ["/ioc-exclude", "/custody/verify"]) expect(isHeavyReadPath(path), path).toBe(false);
+    // #3267: the second-opinion record reads the overview load for its findings, no forensic rows.
+    expect(isHeavyReadPath("/second-opinion")).toBe(false);
     // A pre-generated report file is a disk read, and the super-timeline is a paged, interactive
     // query with its own count ceiling (#2069): neither waits behind the case-open fan-out.
     for (const path of ["/report/report.md", "/report/report.html", "/super-timeline"])
