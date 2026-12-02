@@ -15,6 +15,7 @@ import {
   timeOf,
   type Confidence,
 } from "./evidenceFields.js";
+import { fieldProvenanceAt } from "./canonicalProvenanceCompact.js";
 
 // DIRECTED lateral-movement hops (#3085): "who connected to whom", read from evidence the TARGET
 // host itself recorded about an inbound connection. A hop exists only when the record names its
@@ -28,13 +29,19 @@ import {
 //     evidence onto that target within ±10 min that names exactly one source and no unresolved one.
 //   • A file sighting of such a binary, or any other service install, only CORROBORATES a logon
 //     episode on the same target (its event joins the hop; confidence stays medium).
+//   • explicit-credential (medium, #3091): a network logon on the target whose own record names no
+//     usable source (no Workstation Name, and no address or one no record binds to a host) is
+//     CONFIRMED by a 4648 recorded on the source that names the target in TargetServerName, for the
+//     same account, within ±10 min — when exactly one source host's 4648s fit. The target's own
+//     logon is still required: a 4648 alone is an attempt and never draws a hop. A confirmed logon
+//     does not lend its source to the remote-service pairing (a nearby PSEXESVC proves execution on
+//     the target, not that THIS source did it), so the hop stays medium.
 //
 // IP → host comes ONLY from records that state the pairing themselves (hostBinding.ts: a successful
 // logon carrying both the IP and the client's Workstation Name). Never from `asset` + `srcIp`: an
 // inbound record carries the TARGET as its asset and the SOURCE's IP. Any doubt — an IP bound to two
 // hosts or to a machine the case does not know, a name and an IP that disagree — means no hop.
-// 4648 (explicit credentials) is deliberately not read: the importer does not keep TargetServerName,
-// so its direction cannot be told from the structured fields (#3085 review).
+// A 4648's network address is never read: sources disagree on what it names (#3096, #3091 review).
 //
 // Pure + deterministic, no AI, forensic timeline only.
 
@@ -46,7 +53,7 @@ export interface LateralHop {
   fromTimestamp: string;
   toTimestamp: string;
   confidence: Confidence;
-  rule: "remote-service" | "network-logon";
+  rule: "remote-service" | "network-logon" | "explicit-credential";
   // WHO/WHAT carried this hop, as a STRUCTURED field — consumers never parse it out of `basis`.
   actor: string;
   actorKind: "account" | "binary";
@@ -197,7 +204,7 @@ interface Evidence {
   to: string;
   time: number;
   timestamp: string;
-  kind: "remote-service" | "network-logon" | "corroboration";
+  kind: "remote-service" | "network-logon" | "explicit-credential" | "corroboration";
   actor: string;
   note: string;
   eventIds: string[];
@@ -279,6 +286,121 @@ function collectEvidence(
       out.push({ ...base, kind: "corroboration", actor: "", note: note!, eventIds: [e.id] });
     }
   }
+  return [...out, ...explicitCredentialEvidence(timeline, fullTimeline, hosts, bindings)];
+}
+
+// ── explicit-credential confirmation (#3091) ─────────────────────────────────────────────
+
+const BUILTIN_LOCAL_ACCOUNTS = new Set(["administrator", "guest", "defaultaccount", "wdagutilityaccount"]);
+const LOOPBACK = /^(?:127\.|::1$|::ffff:127\.|localhost$)/i;
+
+interface AccountId {
+  user: string;
+  realm: string; // "" = no domain stated
+}
+
+function accountId(name: string, domain?: string): AccountId {
+  const n = name.trim().toLowerCase();
+  const slash = n.lastIndexOf("\\");
+  if (slash >= 0) return { user: n.slice(slash + 1), realm: n.slice(0, slash) };
+  const at = n.lastIndexOf("@");
+  if (at >= 0) return { user: n.slice(0, at), realm: n.slice(at + 1) };
+  const d = (domain ?? "").trim().toLowerCase();
+  return { user: n, realm: d === "-" || d === "*" ? "" : d };
+}
+
+// One account: same user; when both state a realm, the same realm (a NetBIOS label matches its DNS
+// name's first label, two different DNS realms never match); a bare built-in local account
+// (Administrator, Guest, …) never matches across hosts on its name alone.
+function sameAccount(a: AccountId, b: AccountId): boolean {
+  if (!a.user || a.user !== b.user) return false;
+  if (a.realm && b.realm) {
+    if (a.realm === b.realm) return true;
+    if (a.realm.includes(".") && b.realm.includes(".")) return false;
+    return a.realm.split(".")[0] === b.realm.split(".")[0];
+  }
+  return !BUILTIN_LOCAL_ACCOUNTS.has(a.user);
+}
+
+const validTime = (ts: string): number | undefined => {
+  const t = Date.parse(ts);
+  return Number.isFinite(t) ? t : undefined;
+};
+
+const readFrom = (e: ForensicEvent, field: string): boolean =>
+  (fieldProvenanceAt(e.canonical, "actor.name")?.rawFields ?? []).includes(field);
+
+interface ExplicitCredential {
+  source: string; // display names
+  target: string;
+  account: AccountId;
+  time: number;
+  event: ForensicEvent;
+}
+
+// A 4648 that names a case host other than its own, for a real user's credentials read from the
+// record's Target user fields (never the Subject fallback).
+function explicitCredential(hosts: CaseHosts, e: ForensicEvent): ExplicitCredential | undefined {
+  const c = e.canonical;
+  if (c?.event.type !== "explicit-credential-logon" || c.actor?.kind !== "account") return undefined;
+  if (!readFrom(e, "EventData.TargetUserName")) return undefined;
+  const name = (c.actor.name ?? "").trim();
+  const account = accountId(name, c.actor.domain);
+  if (!account.user || account.user.endsWith("$") || isPseudoAccount(name)) return undefined;
+  const source = hosts.resolve(eventAsset(e));
+  const target = hosts.resolve(c.network?.destination?.hostname);
+  const time = validTime(e.timestamp);
+  if (!source || !target || source === target || time === undefined) return undefined;
+  return { source, target, account, time, event: e };
+}
+
+// The logon's own record names no usable source: no identifying client name, and no address, or a
+// non-loopback one no record binds to any host.
+function unattributed(bindings: HostBindingIndex, e: ForensicEvent): boolean {
+  const c = e.canonical;
+  const net = c?.network?.source;
+  const named = [c?.session?.terminal, net?.hostname].some((n) => !!n?.trim() && isIdentifyingClientName(n));
+  if (named || readFrom(e, "EventData.SubjectUserName")) return false;
+  const address = (net?.address ?? "").trim();
+  if (LOOPBACK.test(address)) return false;
+  if (!address || !isIdentifyingIp(address)) return true;
+  return resolveIpAtTime(bindings, address, e.timestamp, BINDING_TOLERANCE_MS).length === 0;
+}
+
+function explicitCredentialEvidence(
+  timeline: readonly ForensicEvent[],
+  fullTimeline: readonly ForensicEvent[],
+  hosts: CaseHosts,
+  bindings: HostBindingIndex,
+): Evidence[] {
+  // Competing 4648s come from the WHOLE timeline, so narrowing the window cannot make one unique.
+  const creds = fullTimeline.flatMap((e) => explicitCredential(hosts, e) ?? []);
+  if (!creds.length) return [];
+  const out: Evidence[] = [];
+  for (const e of timeline) {
+    const account = networkLogonAccount(e);
+    const target = hosts.resolve(eventAsset(e));
+    const time = validTime(e.timestamp);
+    if (!account || !target || time === undefined || !unattributed(bindings, e)) continue;
+    const id = accountId(account, e.canonical?.account?.domain);
+    const fits = creds.filter(
+      (x) => x.target === target && Math.abs(x.time - time) <= SERVICE_PAIR_MS && sameAccount(x.account, id),
+    );
+    const sources = new Set(fits.map((x) => x.source));
+    if (sources.size !== 1) continue;
+    const source = fits[0].source;
+    out.push({
+      from: source,
+      to: target,
+      time,
+      timestamp: e.timestamp,
+      kind: "explicit-credential",
+      actor: account,
+      note: `network logon as ${account}, explicit credentials used on ${source} (4648)`,
+      eventIds: [e.id, ...fits.map((x) => x.event.id)],
+      severity: fits.reduce<Severity>((s, x) => worstSeverity(s, x.event.severity), e.severity),
+    });
+  }
   return out;
 }
 
@@ -286,7 +408,8 @@ function episodeHop(ev: readonly Evidence[]): DirectedLateralHop {
   const first = ev[0];
   const remote = ev.find((x) => x.kind === "remote-service");
   const logon = ev.find((x) => x.kind === "network-logon");
-  const lead = remote ?? logon ?? first;
+  const explicit = ev.find((x) => x.kind === "explicit-credential");
+  const lead = remote ?? logon ?? explicit ?? first;
   const notes = [...new Set(ev.map((x) => x.note))];
   return {
     from: hostNodeId(first.from),
@@ -296,7 +419,13 @@ function episodeHop(ev: readonly Evidence[]): DirectedLateralHop {
     fromTimestamp: first.timestamp,
     toTimestamp: first.timestamp,
     confidence: remote ? "high" : "medium",
-    rule: remote ? "remote-service" : "network-logon",
+    rule: remote
+      ? "remote-service"
+      : logon
+        ? "network-logon"
+        : explicit
+          ? "explicit-credential"
+          : "network-logon",
     actor: lead.actor,
     actorKind: remote ? "binary" : "account",
     basis:

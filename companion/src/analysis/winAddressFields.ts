@@ -7,26 +7,32 @@
 //   of the TARGET server it named, so it is a destination, never an edge-observed source (#3096).
 // - Every other record (4624/4625 logons, Sysmon 3, …) carries the remote client in IpAddress /
 //   SourceIp and the peer in DestinationIp.
+// - 4648 also names the server the credentials were used against in TargetServerName — the
+//   destination HOST (#3091). No other record carries a destination host name here.
 
 export interface WinAddressKeys {
   source: readonly string[];
   destination: readonly string[];
+  destinationHost: readonly string[];
   port: string;
 }
 
 const WFP_5156: WinAddressKeys = {
   source: ["SourceAddress"],
   destination: ["DestAddress"],
+  destinationHost: [],
   port: "DestPort",
 };
 const EXPLICIT_CRED_4648: WinAddressKeys = {
   source: [],
   destination: ["IpAddress", "DestinationIp"],
+  destinationHost: ["TargetServerName"],
   port: "DestinationPort",
 };
 const DEFAULT_KEYS: WinAddressKeys = {
   source: ["IpAddress", "SourceIp"],
   destination: ["DestinationIp"],
+  destinationHost: [],
   port: "DestinationPort",
 };
 
@@ -40,4 +46,82 @@ export function windowsAddressKeys(eid: number): WinAddressKeys {
 /** The rawFieldMap citation names for a list of EventData keys. */
 export function eventDataFields(keys: readonly string[]): string[] {
   return keys.map((k) => `EventData.${k}`);
+}
+
+const NON_HOST_NAMES = new Set(["", "-", "*", "localhost", "localhost.localdomain"]);
+const IP_LITERAL = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.%]*)$/i;
+
+// Same machine: exact name, or the short name when one side is a bare short name — so
+// "srv.east.example" and "srv.west.example" stay two machines.
+function sameMachine(a: string, b: string): boolean {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  if (x === y) return true;
+  if (x.includes(".") && y.includes(".")) return false;
+  return x.split(".")[0] === y.split(".")[0];
+}
+
+/**
+ * The destination host a record names (a 4648's TargetServerName), or undefined. Placeholders,
+ * loopback names, IP literals (the address already sits in destination.address) and the recording
+ * host itself (boot-time 4648s to localhost / self) are not a destination host.
+ */
+export function windowsDestinationHost(
+  keys: WinAddressKeys,
+  read: (key: string) => string,
+  selfHost: string,
+): string | undefined {
+  const raw = keys.destinationHost.map((k) => read(k).trim()).find((v) => v) ?? "";
+  const name = raw.replace(/^\\+/, "").trim();
+  if (NON_HOST_NAMES.has(name.toLowerCase()) || IP_LITERAL.test(name)) return undefined;
+  if (selfHost.trim() && sameMachine(name, selfHost.trim())) return undefined;
+  return name;
+}
+
+export interface WinNetworkParts {
+  sourceIp?: string;
+  destinationIp?: string;
+  destinationHost?: string;
+  destinationPort?: number;
+  protocol?: string;
+}
+
+const validPort = (p: number | undefined): p is number => Number.isInteger(p) && (p as number) > 0;
+
+/** The canonical `network` block of a Windows record, or {} when it states no network fact. */
+export function windowsNetworkBlock(p: WinNetworkParts): {
+  network?: {
+    source?: { address: string; provenance: "edge-observed" };
+    destination?: { address?: string; hostname?: string; port?: number };
+    protocol?: string;
+  };
+} {
+  const port = validPort(p.destinationPort) ? p.destinationPort : undefined;
+  const hasDestination = !!p.destinationIp || !!p.destinationHost || port !== undefined;
+  if (!p.sourceIp && !hasDestination) return {};
+  return {
+    network: {
+      // #1265: a Windows EVTX field, OS kernel-level, never a client header.
+      ...(p.sourceIp ? { source: { address: p.sourceIp, provenance: "edge-observed" as const } } : {}),
+      ...(hasDestination
+        ? {
+            destination: {
+              ...(p.destinationIp ? { address: p.destinationIp } : {}),
+              ...(p.destinationHost ? { hostname: p.destinationHost } : {}),
+              ...(port !== undefined ? { port } : {}),
+            },
+          }
+        : {}),
+      ...(p.protocol ? { protocol: p.protocol } : {}),
+    },
+  };
+}
+
+/** The rawFieldMap citations for the network facts a Windows record stated. */
+export function windowsNetworkProvenance(keys: WinAddressKeys, p: WinNetworkParts): Record<string, string[]> {
+  return {
+    ...(p.sourceIp ? { "network.source.address": eventDataFields(keys.source) } : {}),
+    ...(p.destinationIp ? { "network.destination.address": eventDataFields(keys.destination) } : {}),
+    ...(p.destinationHost ? { "network.destination.hostname": eventDataFields(keys.destinationHost) } : {}),
+  };
 }
