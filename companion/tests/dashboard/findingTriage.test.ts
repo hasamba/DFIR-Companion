@@ -156,6 +156,7 @@ function harness(opts: { comments?: { author?: string }[][]; investigator?: stri
         docListeners[t] = (docListeners[t] || []).filter((f) => f !== fn);
       },
     },
+    setTimeout,
     innerWidth: 1200,
     innerHeight: 800,
     fetch: (url: string, init?: { body?: string }) =>
@@ -273,7 +274,10 @@ describe("assignee suggestions (#3219 part 1)", () => {
     h.api.assignFinding("f1");
     h.pickerInput().value = "new-person@example.test";
     h.pickerInput().fire("keydown", { key: "Enter" });
-    expect(h.pending[0].body.assignee).toBe("new-person@example.test");
+    // Enter saves on the next tick, after a highlighted suggestion has filled the input.
+    h.pickerInput().value = "new-person@example.test (picked)";
+    await tick();
+    expect(h.pending[0].body.assignee).toBe("new-person@example.test (picked)");
   });
 
   it("Unassign clears; Escape and Cancel send nothing", async () => {

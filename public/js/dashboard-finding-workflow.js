@@ -381,10 +381,18 @@
     // stops the event, so the root never sees it twice and the page's shortcuts never see it.
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== "Escape") return;
-      e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Enter") savePicker();
-      else closeAssigneePicker(true);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeAssigneePicker(true);
+        return;
+      }
+      // Enter on a highlighted suggestion fills the input as the key's DEFAULT action, so the save
+      // waits one tick and reads the value after it — never the half-typed prefix.
+      const open = picker;
+      setTimeout(() => {
+        if (picker === open) savePicker();
+      }, 0);
     });
     root.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
