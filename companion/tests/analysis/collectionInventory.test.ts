@@ -154,6 +154,16 @@ describe("collection inventory (#1588)", () => {
     ]);
   });
 
+  it("a digest-named Companion hunt whose rows are in the timeline is not archive-only (#3323)", () => {
+    const name = `Custom.Hunt.Companion.find_x.D${"ab".repeat(16)}`;
+    const imported = ev("c1", { sources: ["Velociraptor"], artifactName: "Custom.Hunt.Companion.find_x" });
+    const inv = buildCollectionInventory({
+      events: [imported],
+      hunts: [job({ huntId: "H.9", artifacts: [name] })],
+    });
+    expect(inv.hunts.filter((h) => h.state === "archive-only")).toEqual([]);
+  });
+
   // #1982 — a super-only hunt shares DFIR_SUPERTIMELINE_MAX across its artifacts. An artifact the
   // cap cut is NOT "in the archive only": the rows past the cap are not in the archive to search.
   describe("an artifact the shared super-timeline cap cut (#1982)", () => {

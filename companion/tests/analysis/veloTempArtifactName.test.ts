@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { slugify, tempArtifactLabel, tempArtifactName } from "../../src/analysis/veloTempArtifactName.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
+import { correlateEvents } from "../../src/analysis/correlate.js";
 import { ARTIFACT_RE } from "../../src/integrations/velociraptor/artifactRefs.js";
 import {
   VelociraptorClient,
@@ -164,6 +165,11 @@ describe("importing results of digest-named launches (#3323 review)", () => {
     expect(a.length).toBeGreaterThan(0);
     expect(a.map((e) => e.description)).toEqual(b.map((e) => e.description));
     expect(a[0].description).not.toContain(".D");
+    // Both imports together are one row once correlation merges them, not two.
+    const merged = correlateEvents(
+      [...a, ...b].map((e, i) => ({ ...e, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] })),
+    );
+    expect(merged).toHaveLength(a.length);
   });
 
   it("keeps a detection-named hunt's High verdict", () => {
@@ -175,5 +181,13 @@ describe("importing results of digest-named launches (#3323 review)", () => {
     const events = parseVelociraptorJson(JSON.stringify([row])).events;
     expect(events.map((e) => e.severity)).toEqual(legacy.map((e) => e.severity));
     expect(events[0]?.severity).toBe("High");
+  });
+
+  it("stamps a partly read launch with the same label its events carry", () => {
+    const events = parseVelociraptorJson(JSON.stringify({ [nameA]: [record] }), {
+      partlyReadArtifact: nameA,
+    }).events;
+    expect(events.length).toBeGreaterThan(0);
+    for (const e of events) expect(e.partlyReadArtifact).toBe(e.artifactName);
   });
 });

@@ -1640,7 +1640,7 @@ function newVrCtx(opts: VelociraptorImportOptions): VrParseCtx {
     aliases: HostRenameMap.from(opts.knownRenames, opts.collectorHostnames, opts.hostFallback), // the case's ledger, and the flow's client is a collector (#1495)
     lineage: new CollectorFootprintLedger(),
     aiHosts: AiAgentHostLedger.from(opts.aiAgentHostClients), // a sweep's shared host names, before its batch (#2745)
-    partlyReadArtifact: (opts.partlyReadArtifact ?? "").trim(),
+    partlyReadArtifact: tempArtifactLabel((opts.partlyReadArtifact ?? "").trim()), // same label as artifactName (#3323)
     dbg: new VrDebugTally(opts.debug),
   };
 }
