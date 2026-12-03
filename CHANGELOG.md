@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Collect on host keeps the request's UTC window** — the collection is bounded at the source by the request's window (prefilled, editable, clear it for all time); an artifact that takes no time range, or only one bound, asks before collecting more (closes #3312)
 - **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
 - **IP IOC corroboration needs the exact address** — an event about `203.0.113.80` no longer counts as evidence for `203.0.113.8` (part of #3311)
+- **IPv6-named hosts kept whole** — a host or IOC recorded by an IPv6 address (bare, bracketed with a port, expanded or compressed) is one machine for own-infrastructure checks, Second Look host limits, collection requests and the handoff brief, instead of every address sharing its first group (closes #3316)
 - **Reported hunts stay skipped** — a hunt you marked with Ran it or ran in Falcon is never suggested again in that case, even after 50 newer hunts (closes #3309)
 - **Firewall IOC list keeps the threats** — FortiGate / PAN-OS allowed traffic no longer fills the IOC list, and at the cap the addresses seen on the most severe rows are kept (closes #3296)
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)
