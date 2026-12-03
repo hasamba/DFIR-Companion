@@ -133,8 +133,14 @@ describe("parseFortigateLog — traffic and threat rows", () => {
     expect(e.description).toContain("10.20.30.40:51234 → 203.0.113.10:443");
     expect(e.description).toContain("close");
     expect(e.description).toMatch(/sent 2140b, received 18324b/);
-    expect(r.iocs).toContainEqual(expect.objectContaining({ type: "ip", value: "203.0.113.10" }));
-    expect(r.iocs.some((i) => i.value === "10.20.30.40")).toBe(false);
+    // #3296: an allowed flow is routine telemetry — its addresses stay on the event, not the IOC list.
+    expect(r.iocs).toEqual([]);
+  });
+
+  it("keeps both public endpoints of an allowed flow on the event but out of the IOC list (#3296)", () => {
+    const r = parseFortigateLog(trafficAccept(1).replace("srcip=10.20.30.40", "srcip=198.51.100.20"));
+    expect(r.events[0]).toMatchObject({ srcIp: "198.51.100.20", dstIp: "203.0.113.10", severity: "Info" });
+    expect(r.iocs).toEqual([]);
   });
 
   it("grades denied traffic Low", () => {
