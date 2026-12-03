@@ -49,18 +49,24 @@ describe("Collect on HOST carries the request's window (#3312)", () => {
     expect(api.veloParseCollectWindow("yesterday / today").error).toBeTruthy();
   });
 
+  it("rejects shorthand and nonexistent dates instead of letting the engine guess (no silent widening)", () => {
+    expect(api.veloParseCollectWindow(`8 / ${END}`).error).toBeTruthy();
+    expect(api.veloParseCollectWindow("2026-11-31T08:00Z / 2026-12-02T08:00Z").error).toBeTruthy();
+  });
+
   it("asks before a one-bound launch and resends with the partial scope accepted", () => {
     const ts = { start: START, end: END };
     const f = api.veloCollectFallback(
       {
         error: "Windows.X takes only one time bound",
         fallback: "partial",
-        label: "until 2026-11-02 18:00 UTC",
+        label: "until 2026-11-02 18:00:45 UTC",
+        effective: { end: END },
       },
       ts,
     );
-    expect(f?.question).toMatch(/until 2026-11-02 18:00 UTC/);
-    expect(f?.body).toEqual({ timeScope: ts, acceptScope: "partial" });
+    expect(f?.question).toMatch(/until 2026-11-02 18:00:45 UTC/);
+    expect(f?.body).toEqual({ timeScope: ts, acceptScope: { end: END } });
   });
 
   it("asks before an unbounded launch and resends without the window", () => {

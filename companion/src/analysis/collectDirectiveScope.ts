@@ -28,6 +28,15 @@ export interface ScopedCollect {
 const PLAIN_CALL = /^SELECT \* FROM Artifact\.([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)\(\)$/;
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+// The shared name matcher reads "StartTimeout" as a start bound ("start" + "time"). A launch that
+// claims to be bounded must not rest on that, so a bound here is only a parameter the server DECLARES
+// as a timestamp, or one named for a date — and never a timeout.
+function isDateBound(definitions: TimeScopeArtifactDef[], artifact: string, param: string): boolean {
+  const declared = definitions.find((d) => d.name === artifact)?.parameters?.find((p) => p.name === param);
+  if (!declared || /timeout/i.test(param)) return false;
+  return declared.type === "timestamp" || /date/i.test(param);
+}
+
 export function scopeCollectVql(
   resolved: ResolvedCollection,
   window: CollectWindowBounds,
@@ -50,6 +59,7 @@ export function scopeCollectVql(
   const effective: ScopedCollect["effective"] = {};
   const take = (param: string | undefined, bound: "start" | "end"): void => {
     if (!param || !IDENT.test(param) || values[param] !== window[bound]) return;
+    if (!isDateBound(definitions, resolved.artifact, param)) return;
     args.push(`${param}=${vqlString(window[bound])}`);
     effective[bound] = window[bound];
   };

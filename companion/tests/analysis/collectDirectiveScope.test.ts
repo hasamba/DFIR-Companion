@@ -74,4 +74,17 @@ describe("scopeCollectVql (#3312)", () => {
     expect(r.vql).not.toContain('Date"After');
     expect(r.effective).toEqual({ end: WINDOW.end });
   });
+
+  it("never treats a timeout parameter as a time bound (StartTimeout / SendTimeout)", () => {
+    const r = scopeCollectVql(
+      evtx,
+      WINDOW,
+      defs([
+        { name: "StartTimeout", type: "string" },
+        { name: "SendTimeout", type: "string" },
+      ]),
+    );
+    expect(r.kind).toBe("none");
+    expect(r.vql).toBe(evtx.vql);
+  });
 });

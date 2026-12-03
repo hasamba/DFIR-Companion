@@ -162,6 +162,30 @@ describe("collect-directive with the request's UTC window (#3312)", () => {
     expect(client.launched).toEqual([]);
   });
 
+  it("refuses again when the accepted bound is not the one the server would apply", async () => {
+    const client = new CapturingVelo([
+      { name: EVTX, parameters: [{ name: "DateAfter", type: "timestamp" }] },
+    ]);
+    const { app } = await makeApp({ client });
+    const res = await post(app, { timeScope: WINDOW, acceptScope: { end: WINDOW.end } });
+    expect(res.status).toBe(409);
+    expect(res.body.effective).toEqual({ start: WINDOW.start });
+    expect(client.launched).toEqual([]);
+  });
+
+  it("is 400 for shorthand or nonexistent dates, launching nothing", async () => {
+    const client = new CapturingVelo(both);
+    const { app } = await makeApp({ client });
+    for (const timeScope of [
+      { start: "8", end: WINDOW.end },
+      { start: "2026-11-31T08:00:00Z", end: "2026-12-02T08:00:00Z" },
+    ]) {
+      const res = await post(app, { timeScope });
+      expect(res.status).toBe(400);
+    }
+    expect(client.launched).toEqual([]);
+  });
+
   it("is 400 for a window with only a start", async () => {
     const client = new CapturingVelo(both);
     const { app } = await makeApp({ client });
@@ -199,7 +223,7 @@ describe("collect-directive with the request's UTC window (#3312)", () => {
     expect(refused.body).toMatchObject({ fallback: "partial", label: "until 2026-11-02 18:00 UTC" });
     expect(client.launched).toEqual([]);
 
-    const res = await post(app, { timeScope: WINDOW, acceptScope: "partial" });
+    const res = await post(app, { timeScope: WINDOW, acceptScope: { end: WINDOW.end } });
     expect(res.status).toBe(200);
     expect(client.launched).toEqual([`SELECT * FROM Artifact.${EVTX}(DateBefore="${WINDOW.end}")`]);
     expect(res.body.window).toMatchObject({ kind: "partial", end: WINDOW.end });

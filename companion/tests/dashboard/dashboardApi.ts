@@ -707,7 +707,12 @@ export interface VeloCollectApi {
     error?: string;
   };
   veloCollectFallback(
-    refusal: { error?: string; fallback?: string; label?: string },
+    refusal: {
+      error?: string;
+      fallback?: string;
+      label?: string;
+      effective?: { start?: string; end?: string };
+    },
     timeScope: { start: string; end: string } | null,
   ): { question: string; body: Record<string, unknown> } | null;
   veloCollectDoneText(reply: { artifact?: string; window?: { label: string } }, askedWindow: boolean): string;

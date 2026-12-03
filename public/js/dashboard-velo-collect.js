@@ -226,10 +226,14 @@ function veloCollectWindowAttrs(c) {
   return ` data-window-start="${escAttr(c.windowStart)}" data-window-end="${escAttr(c.windowEnd)}"`;
 }
 
-// Epoch ms; a value with no zone is read as UTC (the product is UTC throughout, as collectWindow.ts).
+// Epoch ms for a complete calendar date-time (no shorthand like "8", no 31 November); a value with
+// no zone is read as UTC (the product is UTC throughout, as collectWindow.ts). NaN otherwise.
 function veloCollectUtcMs(value) {
   const iso = String(value || "").trim().replace(" ", "T");
-  if (!iso) return NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(iso);
+  if (!m) return NaN;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return NaN;
   return Date.parse(/(?:z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
 }
 
@@ -269,7 +273,8 @@ function veloCollectFallback(refusal, timeScope) {
     : "collect without a time filter (all time)";
   return {
     question: `${refusal.error || "The window cannot be applied"}.\n\nOK: ${what}.\nCancel: do not collect.`,
-    body: partial ? { timeScope, acceptScope: "partial" } : {},
+    // Echo the exact bound offered: the server refuses again if it would now apply a different one.
+    body: partial ? { timeScope, acceptScope: refusal.effective || {} } : {},
   };
 }
 

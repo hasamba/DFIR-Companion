@@ -113,9 +113,13 @@
       const summary =
         `collect ${esc(what)}${what ? " " : ""}from ${esc(c.host)}` +
         (c.expectedOutcome ? ` — expected: ${esc(c.expectedOutcome)}` : "");
-      const deployable = veloEnabled && knownHostKeys.has(shortHostJs(c.host));
+      // #3312: the window rides on the button; if the helper is missing, a windowed request is not
+      // offered as one click (it would collect all time) and the rest of the page still renders.
+      const collectWindowAttrs = typeof veloCollectWindowAttrs === "function" ? veloCollectWindowAttrs(c) : null;
+      const windowOk = collectWindowAttrs !== null || !(c.windowStart && c.windowEnd);
+      const deployable = veloEnabled && windowOk && knownHostKeys.has(shortHostJs(c.host));
       const btn = deployable
-        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${veloCollectWindowAttrs(c)} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
+        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${collectWindowAttrs || ""} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
         : `<span class="collect-manual" title="${veloEnabled ? "Host not seen in this case — collect manually" : "Velociraptor API not configured — collect manually"}">manual collection</span>`;
       // #3231: the request key mirrors the server's collectRequestKey (host|source plus the window),
       // so the status slot and Copy request find this directive's entry in /collect-requests.
