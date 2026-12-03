@@ -240,6 +240,7 @@ describe("hunting feedback loop — routes (#157)", () => {
       missed: 0,
       snapshotEmpty: 0,
       pending: 0,
+      notRun: 0,
       hunts: [],
       pivotProductivity: [],
     });
@@ -565,4 +566,101 @@ describe("run-to-run hunt diffing (#80)", () => {
     },
     POLL_TIMEOUT_MS * 5,
   );
+});
+
+describe("analyst-reported hunt runs (#3222)", () => {
+  const KQL = "DeviceProcessEvents | where FileName =~ 'example.exe'";
+
+  it("records found nothing / found something / could not run in the same ledger", async () => {
+    const { app, huntOutcomeStore } = await makeApp({ withVelo: false });
+    const post = (body: Record<string, unknown>) =>
+      request(app).post("/cases/c1/hunt-outcomes/report").send(body);
+    const r1 = await post({
+      query: KQL,
+      language: "kql-device",
+      title: "Example",
+      outcome: "nothing",
+      mitreTechniques: ["T1059"],
+    });
+    expect(r1.status).toBe(200);
+    let profile = (await request(app).get("/cases/c1/hunt-outcomes")).body;
+    expect(profile).toMatchObject({ total: 1, missed: 1 });
+    expect(profile.hunts[0]).toMatchObject({
+      via: "report",
+      language: "kql-device",
+      vqlFingerprint: vqlFingerprint(KQL),
+    });
+
+    // A correction replaces the row instead of adding a second run.
+    expect((await post({ query: KQL, language: "kql-device", outcome: "found" })).status).toBe(200);
+    profile = (await request(app).get("/cases/c1/hunt-outcomes")).body;
+    expect(profile).toMatchObject({ total: 1, hit: 1, missed: 0 });
+
+    expect(
+      (await post({ query: `${KQL} | take 5`, language: "kql-device", outcome: "not-run" })).status,
+    ).toBe(200);
+    profile = (await request(app).get("/cases/c1/hunt-outcomes")).body;
+    expect(profile).toMatchObject({ total: 2, notRun: 1, pending: 0 });
+    expect((await huntOutcomeStore.load("c1")).length).toBe(2);
+  });
+
+  it("refuses a bad body", async () => {
+    const { app } = await makeApp({ withVelo: false });
+    const res = await request(app)
+      .post("/cases/c1/hunt-outcomes/report")
+      .send({ query: KQL, outcome: "maybe" });
+    expect(res.status).toBe(400);
+  });
+
+  it("404s an unknown case", async () => {
+    const { app } = await makeApp({ withVelo: false });
+    const res = await request(app)
+      .post("/cases/nope/hunt-outcomes/report")
+      .send({ query: KQL, outcome: "found" });
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses a report on a VQL that was deployed from the Companion (no double count)", async () => {
+    const { app } = await makeApp();
+    const vql = "SELECT * FROM pslist()";
+    await request(app).post("/cases/c1/velociraptor/deploy-hunt").send({ vql, title: "ps", source: "fleet" });
+    const res = await request(app)
+      .post("/cases/c1/hunt-outcomes/report")
+      .send({ query: vql, outcome: "nothing" });
+    expect(res.status).toBe(409);
+    const profile = (await request(app).get("/cases/c1/hunt-outcomes")).body;
+    expect(profile.total).toBe(1);
+  });
+
+  it("a VQL reported as run in the Velociraptor GUI is excluded from the next VQL suggestions", async () => {
+    const vql = "SELECT FullPath FROM glob(globs='C:/inetpub/wwwroot/**/*.aspx')";
+    const canned = JSON.stringify({
+      suggestions: [{ title: "ASPX", rationale: "r", vql, severity: "High", relatedFindingIds: ["f1"] }],
+    });
+    const { app, stateStore } = await makeApp({ provider: new MockProvider("mock", canned) });
+    const s = emptyState("c1");
+    s.findings.push({
+      id: "f1",
+      severity: "Critical",
+      title: "Webshell",
+      description: "ASPX webshell",
+      relatedIocs: [],
+      mitreTechniques: [],
+      sourceScreenshots: [],
+      firstSeen: "",
+      lastUpdated: "",
+      status: "open",
+    });
+    await stateStore.save(s);
+    expect(
+      (await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({})).body.suggestions,
+    ).toHaveLength(1);
+    expect(
+      (await request(app).post("/cases/c1/hunt-outcomes/report").send({ query: vql, outcome: "nothing" }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({})).body.suggestions,
+    ).toEqual([]);
+  });
 });

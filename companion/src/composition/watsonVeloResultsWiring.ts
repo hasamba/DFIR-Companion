@@ -129,7 +129,7 @@ export function createAppWatsonFlowWatcher(
     fillOutcome: async (caseId, ref, result) => {
       const outcomes = options.huntOutcomeStore;
       if (!outcomes) return;
-      await outcomes.save(caseId, fillOutcomeByFlow(await outcomes.load(caseId), ref, result));
+      await outcomes.update(caseId, (cur) => fillOutcomeByFlow(cur, ref, result));
       options.onVeloHunt?.(caseId);
     },
     stage: fileIngestStage(store),

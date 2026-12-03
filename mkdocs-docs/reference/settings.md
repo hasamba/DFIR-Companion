@@ -674,6 +674,23 @@ tool has auto-run on; the Import dialog shows a banner for these formats. Config
 (`DFIR_TOOL_*`, not a secret). Commands run with **no shell** (args tokenized) and the target path is
 contained to the case directory. Master kill-switch: `DFIR_TOOL_AUTO_RUN=off`.
 
+**Re-scan the case after a rules update.** When **Update rules** finishes cleanly for YARA, Hayabusa,
+Chainsaw or the Velociraptor CLI and a case is connected, the message line offers **Re-scan N file(s)
+in this case with the updated rules**. Nothing runs until you click it. The re-scan runs in the
+background on the files that tool scanned before in this case, compares the new output with
+everything the tool reported for the same file earlier, and imports only the matches that are new.
+They go through the normal import path (the content tagger and the forensic gate apply), and new
+forensic-timeline events carry a `rule-update:<date>` chip. The message line ends with the counts:
+new matches, new forensic events, new IOCs, and any files it could not re-scan (the file is no longer
+in the case, or its earlier output cannot be read). The activity log names those files.
+
+Limits: only files scanned with that tool after this feature shipped are known; a file found
+nothing on (a clean YARA scan) counts. Suricata, Snort, SO-CRATES and custom tools are not covered,
+because their output changes between runs or has no known format. A re-scan adds no Undo step, like a
+drop-folder import. New matches that the forensic gate grades Info go to the super-timeline only and
+do not get the chip. Turn the offer off with `DFIR_TOOL_RULE_UPDATE_RESCAN=off` (Settings → Tools); it
+is always off in the public demo.
+
 Before a tool runs, the Companion checks the target file itself. It refuses a link, a named pipe or
 device, and a file with a second name elsewhere, and the run fails with the reason. In team mode the
 tool reads a private copy of the checked file, not the file in the case folder, so a file swapped

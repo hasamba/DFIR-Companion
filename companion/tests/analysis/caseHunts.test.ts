@@ -15,6 +15,8 @@ import { emptyState, type Finding, type ForensicEvent } from "../../src/analysis
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { withEvidenceRule } from "../../src/analysis/ai/evidenceRule.js";
+import { HuntOutcomeStore } from "../../src/analysis/huntOutcomeStore.js";
+import { recordHuntRun } from "../../src/analysis/huntRunReport.js";
 
 // #2559: the hunt routing by the case's main evidence source.
 
@@ -72,7 +74,7 @@ async function seed(events: ForensicEvent[], findings: Finding[]): Promise<void>
   await stateStore.save(s);
 }
 
-function pipeline(): AnalysisPipeline {
+function pipeline(extra: { huntOutcomeStore?: HuntOutcomeStore } = {}): AnalysisPipeline {
   const analyze = vi.fn(async (req: { systemPrompt: string; userPrompt: string }) => {
     requests.push({ systemPrompt: req.systemPrompt, userPrompt: req.userPrompt });
     return { rawText: JSON.stringify(reply(req.systemPrompt)) };
@@ -83,6 +85,7 @@ function pipeline(): AnalysisPipeline {
     superTimelineStore: new SuperTimelineStore(cases),
     synthesisProvider: { name: "fake", analyze } as never,
     imageLoader: async () => ({ base64: "A", mimeType: "image/webp" }),
+    ...extra,
   });
 }
 
@@ -253,5 +256,66 @@ describe("playbook hunt languages (#2559)", () => {
     expect(requests[0].systemPrompt).toBe(withEvidenceRule(PLAYBOOK_LANGUAGE_HUNT_PROMPT));
     expect(requests[0].systemPrompt).not.toBe(withEvidenceRule(PLAYBOOK_HUNT_PROMPT));
     expect(out).toEqual([expect.objectContaining({ taskId: "t1", language: "cql" })]);
+  });
+});
+
+describe("language hunts read the hunt-outcome ledger (#3222)", () => {
+  const RAN = "#event_simpleName=ProcessRollup2 | ImageFileName=/rundll32/i";
+  const FRESH = "#event_simpleName=DnsRequest | DomainName=/example/i";
+
+  it("names reported runs in the prompt and drops a query that already ran", async () => {
+    await seed(csFiles(3), [finding("f1", ["c0"])]);
+    const huntOutcomeStore = new HuntOutcomeStore(cases);
+    await huntOutcomeStore.save(
+      "c1",
+      recordHuntRun([], {
+        source: "fleet",
+        language: "cql",
+        title: "Rundll32 sweep",
+        query: RAN,
+        mitreTechniques: [],
+        outcome: "nothing",
+        via: "report",
+        at: "2026-04-22T12:00:00Z",
+      }),
+    );
+    reply = () => ({
+      suggestions: [
+        { title: "again", query: RAN, relatedFindingIds: ["f1"] },
+        { title: "fresh", query: FRESH, relatedFindingIds: ["f1"] },
+      ],
+    });
+    const res = await pipeline({ huntOutcomeStore }).caseHunts.suggest("c1");
+    expect(requests[0].userPrompt).toContain("PRIOR HUNTS");
+    expect(requests[0].userPrompt).toContain("Rundll32 sweep");
+    expect(res.languageHunts?.map((h) => h.query)).toEqual([FRESH]);
+  });
+
+  it("the playbook language hunts drop a query that already ran too", async () => {
+    await seed(csFiles(3), [finding("f1", ["c0"])]);
+    const huntOutcomeStore = new HuntOutcomeStore(cases);
+    await huntOutcomeStore.save(
+      "c1",
+      recordHuntRun([], {
+        source: "playbook",
+        language: "cql",
+        title: "Rundll32 sweep",
+        query: RAN,
+        mitreTechniques: [],
+        outcome: "found",
+        via: "report",
+        at: "2026-04-22T12:00:00Z",
+      }),
+    );
+    reply = () => ({
+      suggestions: [
+        { taskId: "t1", relevant: true, title: "again", query: RAN },
+        { taskId: "t1", relevant: true, title: "fresh", query: FRESH },
+      ],
+    });
+    const p = pipeline({ huntOutcomeStore });
+    const out = await p.caseHunts.suggestPlaybook("c1", [task("t1", "f1")], "cql");
+    expect(requests[0].userPrompt).toContain("PRIOR HUNTS");
+    expect(out.map((h) => h.query)).toEqual([FRESH]);
   });
 });

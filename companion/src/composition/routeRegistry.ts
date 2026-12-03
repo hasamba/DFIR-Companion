@@ -32,6 +32,7 @@ import { registerPushNotifyRoutes } from "../routes/pushNotify.js";
 import { registerAuditExportRoutes } from "../routes/auditExport.js";
 import { registerTemplatesViewsRoutes } from "../routes/templatesViews.js";
 import { registerToolsRoutes } from "../routes/tools.js";
+import { registerToolRescan } from "./toolRescanWiring.js";
 import { registerImportRoutes } from "../routes/import.js";
 import { registerDropHeldRoutes } from "../routes/dropHeldRoutes.js";
 import { registerVelociraptorRoutes } from "../routes/velociraptor.js";
@@ -170,6 +171,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerAuditExportRoutes(app, ctx);
   registerTemplatesViewsRoutes(app, ctx);
   registerToolsRoutes(app, ctx);
+  registerToolRescan(app, ctx); // rule-update re-scan offer (#3175)
   registerMcpRoutes(app, ctx);
 
   // Rate-limit the AI-cost-bearing case routes so an attacker who knows a caseId cannot burn the

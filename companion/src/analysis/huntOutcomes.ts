@@ -12,11 +12,20 @@
 // FLEET / PLAYBOOK / TECHNIQUE hunts record what VQL ran at deploy time (→ recordDeploy) and are
 // filled if/when the analyst collects their results into the case. The VQL fingerprint is the dedup
 // key that guarantees a deployed hunt is never re-proposed.
+//
+// #3222 widens the ledger past Velociraptor deploys: the analyst's "Ran it" control on any hunt card
+// (KQL / SPL / ES|QL / CQL, or VQL run from the Velociraptor GUI) and a Run in Falcon search record a
+// row through huntRunReport.ts, keyed by the same fingerprint of the query text (`via` says which).
 
 import type { HuntRunDiff } from "./huntRunDiff.js";
 
 export type HuntOutcomeSource = "fleet" | "playbook" | "technique" | "bundle" | "watson";
-export type HuntOutcomeStatus = "deployed" | "collected";
+// "not-run" (#3222): the analyst ran it outside the Companion and it could not run (no such data source,
+// a query error). It is neither a hit, a miss nor pending, and never counts against a hypothesis.
+export type HuntOutcomeStatus = "deployed" | "collected" | "not-run";
+// How a row got into the ledger (#3222). Absent = an in-app Velociraptor deploy or a Watson launch;
+// "report" = the analyst's "Ran it" control on a hunt card; "falcon-run" = a Run in Falcon search.
+export type HuntOutcomeVia = "report" | "falcon-run";
 
 // One recorded hunt. `vqlFingerprint`/`vqlPreview` are empty for bundles (artifact lists, not a single
 // VQL). The collected-only fields (foundEvidence/added*/resultSummary/collectedAt) are filled when the
@@ -57,6 +66,8 @@ export interface HuntOutcome {
   // computing it needs I/O; absent when this fingerprint has no prior run to diff against yet, or for
   // bundles (no fingerprint to key a run history on).
   runDiff?: HuntRunDiff;
+  via?: HuntOutcomeVia; // #3222: absent for in-app deploys
+  language?: string; // #3222: the query language of a reported run (absent = VQL)
 }
 
 // Cap retained outcomes per case (newest first) so the side file stays small; override per case with
@@ -113,6 +124,8 @@ export interface HuntDeployInput {
 
 // Record a freshly-deployed hunt (status "deployed"), prepended and capped (newest first). Upsert by
 // id — re-deploying the same huntId / same fingerprint+time replaces the entry rather than duplicating.
+// A row the analyst reported for the same VQL (#3222, via "report") is dropped: from now on the
+// deploy's collected result is that query's outcome, so one run never counts as two misses.
 // Pure: returns a new array, never mutates the input.
 export function recordDeploy(
   outcomes: readonly HuntOutcome[],
@@ -142,7 +155,9 @@ export function recordDeploy(
     deployedAt: input.deployedAt,
     status: "deployed",
   };
-  const rest = outcomes.filter((o) => o.id !== id);
+  const reportedSame = (o: HuntOutcome) =>
+    !!fp && o.via === "report" && (o.language ?? "vql") === "vql" && o.vqlFingerprint === fp;
+  const rest = outcomes.filter((o) => o.id !== id && !reportedSame(o));
   return [entry, ...rest].slice(0, capMax(max));
 }
 
@@ -161,7 +176,7 @@ export interface HuntCollectResult {
 // Compact human summary of a collected hunt. Leads with the rows the hunt RETURNED (the count that
 // matches the results table), then the delta NEW to the case so "10 results, +1 new event" reads
 // clearly instead of a bare "+1 event" that looks wrong next to 10 rows.
-function summarizeResult(resultRows: number, addedEvents: number, addedIocs: number): string {
+export function summarizeResult(resultRows: number, addedEvents: number, addedIocs: number): string {
   const parts: string[] = [];
   if (resultRows > 0) parts.push(`${resultRows} result${resultRows === 1 ? "" : "s"}`);
   if (addedEvents > 0) parts.push(`+${addedEvents} new event${addedEvents === 1 ? "" : "s"}`);
@@ -225,9 +240,17 @@ export function fillOutcomeByFlow(
 
 // The set of VQL fingerprints already deployed — the deterministic exclusion list for new suggestions
 // (a hunt the analyst already deployed is never shown again). Bundles (no fingerprint) don't contribute.
-export function deployedFingerprints(outcomes: readonly HuntOutcome[]): Set<string> {
+// `inAppOnly` (#3222) keeps only real deploys — what Watson's launch index may be seeded from: a hunt
+// the analyst reported running elsewhere, or could not run, must never block a Watson launch.
+export function deployedFingerprints(
+  outcomes: readonly HuntOutcome[],
+  opts: { inAppOnly?: boolean } = {},
+): Set<string> {
   const out = new Set<string>();
-  for (const o of outcomes ?? []) if (o.vqlFingerprint) out.add(o.vqlFingerprint);
+  for (const o of outcomes ?? []) {
+    if (opts.inAppOnly && o.via) continue;
+    if (o.vqlFingerprint) out.add(o.vqlFingerprint);
+  }
   return out;
 }
 
@@ -272,17 +295,32 @@ const SNAPSHOT_EMPTY_NOTE =
 // The "PRIOR HUNTS" prompt context block fed to suggestHunts/suggestPlaybookHunts/suggestTechniqueHunts.
 // Lenient/optional like the other context blocks: "" when there are no outcomes, else a block ending in
 // a blank line so it concatenates cleanly ahead of the rest of the user prompt.
+const NOT_RUN_NOTE =
+  "the analyst could not run this query (missing data source or the query failed) — do not re-propose it unchanged";
+
+// One line, bounded: a title can come from the analyst or the model, so it never breaks the block's shape.
+const promptTitle = (t: string): string =>
+  String(t ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_TITLE_LEN);
+
+function priorResult(o: HuntOutcome): string {
+  if (isSnapshotEmpty(o)) return SNAPSHOT_EMPTY_NOTE;
+  if (o.status === "not-run") return NOT_RUN_NOTE;
+  if (o.status === "collected")
+    return o.resultSummary || (o.foundEvidence ? "new evidence" : "no new evidence");
+  return o.via ? "ran, outcome not marked yet" : "results not yet collected";
+}
+
 export function renderPriorHuntsBlock(outcomes: readonly HuntOutcome[], limit = 30): string {
   const list = (outcomes ?? []).slice(0, Math.max(0, Math.floor(limit)));
   if (!list.length) return "";
   const lines = list.map((o) => {
     const tech = o.mitreTechniques?.length ? `  (${o.mitreTechniques.join(", ")})` : "";
-    const result = isSnapshotEmpty(o)
-      ? SNAPSHOT_EMPTY_NOTE
-      : o.status === "collected"
-        ? o.resultSummary || (o.foundEvidence ? "new evidence" : "no new evidence")
-        : "results not yet collected";
-    return `- [${o.status}] "${o.title}" — ${result}${tech}`;
+    const lang = o.language && o.language !== "vql" ? ` [${o.language}]` : "";
+    const who = o.via === "report" ? " (analyst-reported)" : o.via === "falcon-run" ? " (Run in Falcon)" : "";
+    return `- [${o.status === "not-run" ? "could not run" : o.status}]${lang} "${promptTitle(o.title)}"${who} — ${priorResult(o)}${tech}`;
   });
   return (
     `PRIOR HUNTS (already run in this case — do NOT re-propose a hunt that ran and found nothing; ` +
@@ -297,6 +335,7 @@ export interface HuntingProfile {
   missed: number; // collected AND found nothing, where nothing is negative evidence
   snapshotEmpty: number; // #803: collected live snapshots that found nothing — shown apart, never a miss
   pending: number; // deployed but not yet collected
+  notRun: number; // #3222: the analyst could not run it — not a hit, not a miss, not pending
   hunts: HuntOutcome[];
   pivotProductivity: PivotProductivity[]; // #72: aggregate hit-rate by pivot class
 }
@@ -307,8 +346,10 @@ export function buildHuntingProfile(outcomes: readonly HuntOutcome[]): HuntingPr
   let missed = 0;
   let snapshotEmpty = 0;
   let pending = 0;
+  let notRun = 0;
   for (const o of hunts) {
-    if (o.status !== "collected") pending++;
+    if (o.status === "not-run") notRun++;
+    else if (o.status !== "collected") pending++;
     else if (o.foundEvidence) hit++;
     else if (o.coverage === "snapshot") snapshotEmpty++;
     else missed++;
@@ -319,6 +360,7 @@ export function buildHuntingProfile(outcomes: readonly HuntOutcome[]): HuntingPr
     missed,
     snapshotEmpty,
     pending,
+    notRun,
     hunts,
     pivotProductivity: buildPivotProductivity(hunts),
   };
@@ -370,6 +412,7 @@ export function buildPivotProductivity(outcomes: readonly HuntOutcome[]): PivotP
   for (const o of outcomes ?? []) {
     const entry = tally.get(classifyPivotType(o))!;
     entry.total++;
+    if (o.status === "not-run") continue; // #3222: counts toward total only
     if (o.status !== "collected") entry.pending++;
     else if (o.foundEvidence) entry.hit++;
     else if (isMiss(o)) entry.missed++; // an empty snapshot counts toward total only (#803)

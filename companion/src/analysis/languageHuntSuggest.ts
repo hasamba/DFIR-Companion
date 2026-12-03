@@ -8,9 +8,10 @@ import { PLAYBOOK_HUNT_SUGGEST_MAX_DEFAULT } from "./playbookHunt.js";
 // huntSuggest.ts (fleet hunts) and playbookHunt.ts (per-task hunts). Pure pieces: the lenient
 // response schema, a cheap per-language shape check, and the sanitizers.
 //
-// The query text lives in `query`, NEVER in a field named `vql`: everything that deploys a hunt,
-// fingerprints it for the hit/miss ledger or records an outcome reads `.vql`, so a CQL/KQL/ES|QL/SPL
-// hunt cannot reach Velociraptor by construction. These hunts are copy-ready only.
+// The query text lives in `query`, NEVER in a field named `vql`: everything that deploys a hunt reads
+// `.vql`, so a CQL/KQL/ES|QL/SPL hunt cannot reach Velociraptor by construction. These hunts are
+// copy-ready (or Run in Falcon). The analyst's "Ran it" control records their outcome in the hit/miss
+// ledger by the query's fingerprint (#3222), and `alreadyRan` drops a query that ledger already holds.
 //
 // Validation mirrors the VQL path (trim, drop empty, clamp) and adds two checks VQL never needed:
 // the answer must look like the language it was asked for (a model that answers in VQL or SPL when
@@ -194,13 +195,18 @@ const capOf = (max: number | undefined, fallback: number): number =>
 export function sanitizeLanguageHunts(
   raw: readonly RawLanguageHunt[] | undefined,
   language: CopyHuntLanguage,
-  opts: { allowedFindingIds?: ReadonlySet<string>; exclude?: string; max?: number },
+  opts: {
+    allowedFindingIds?: ReadonlySet<string>;
+    exclude?: string;
+    max?: number;
+    alreadyRan?: (query: string) => boolean; // #3222: checked before the cap
+  },
 ): LanguageHuntSuggestion[] {
   const cap = capOf(opts.max, HUNT_SUGGEST_MAX_DEFAULT);
   const out: LanguageHuntSuggestion[] = [];
   for (const s of raw ?? []) {
     const base = cleanCommon(s, language, opts.exclude);
-    if (!base) continue;
+    if (!base || opts.alreadyRan?.(base.query)) continue;
     const ids = dedupe(s.relatedFindingIds ?? []);
     const allowed = opts.allowedFindingIds;
     out.push({
@@ -217,7 +223,7 @@ export function sanitizePlaybookLanguageHunts(
   raw: readonly RawLanguageHunt[] | undefined,
   language: CopyHuntLanguage,
   taskIds: ReadonlySet<string>,
-  opts: { exclude?: string; max?: number } = {},
+  opts: { exclude?: string; max?: number; alreadyRan?: (query: string) => boolean } = {},
 ): PlaybookLanguageHunt[] {
   const cap = capOf(opts.max, PLAYBOOK_HUNT_SUGGEST_MAX_DEFAULT);
   const out: PlaybookLanguageHunt[] = [];
@@ -226,7 +232,7 @@ export function sanitizePlaybookLanguageHunts(
     const taskId = String(s.taskId ?? "").trim();
     if (!s.relevant || !taskIds.has(taskId) || seen.has(taskId)) continue;
     const base = cleanCommon(s, language, opts.exclude);
-    if (!base) continue;
+    if (!base || opts.alreadyRan?.(base.query)) continue; // #3222: before the task is claimed
     seen.add(taskId);
     out.push({ ...base, taskId });
     if (out.length >= cap) break;
