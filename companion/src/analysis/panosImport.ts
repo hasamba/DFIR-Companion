@@ -135,16 +135,19 @@ function trafficRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>):
   const user = r.srcuser ? ` user ${r.srcuser}` : "";
   const bytes =
     r.bytessent || r.bytesreceived ? ` (sent ${r.bytessent || 0}b, received ${r.bytesreceived || 0}b)` : "";
-  // Any action outside the block list (allow, unknown) is Info and adds no IOC (#3296).
-  const severity: Severity = BLOCKED.test(action) ? "Low" : "Info";
+  // A session threat prevention ended is logged `action=allow sessionendreason=threat`: a block.
+  // Anything else outside the block list (allow, unknown) is Info and adds no IOC (#3296).
+  const threatEnd = (r.sessionendreason ?? "").toLowerCase() === "threat";
+  const severity: Severity = BLOCKED.test(action) || threatEnd ? "Low" : "Info";
+  const ended = threatEnd ? " (session ended: threat)" : "";
   return {
     ...base(r, gw, ts),
     description: oneLine(
-      `PAN-OS traffic${app} ${flowText(flow, severity === "Info" ? null : sink)} ${action}${rule}${user}${bytes} @ ${gw}`,
+      `PAN-OS traffic${app} ${flowText(flow, severity === "Info" ? null : sink)} ${action}${ended}${rule}${user}${bytes} @ ${gw}`,
     ).slice(0, 600),
     severity,
     aggKey:
-      `panos|traffic|${gw}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${r.proto}|${r.app}|${action}`
+      `panos|traffic|${gw}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${r.proto}|${r.app}|${action}${threatEnd ? "|threat-end" : ""}`
         .toLowerCase()
         .slice(0, 400),
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),

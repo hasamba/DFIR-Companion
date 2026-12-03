@@ -149,6 +149,12 @@ describe("parsePanosLog — syslog CSV", () => {
     expect(denied.iocs.map((i) => i.value).sort()).toEqual(["198.51.100.20", "203.0.113.10"]);
     expect(parsePanosLog(threat(1)).iocs.map((i) => i.value)).toContain("203.0.113.77");
   });
+  it("treats allowed TRAFFIC ended by threat prevention as blocked (Low, listed)", () => {
+    const r = parsePanosLog(traffic(1, "allow", { sessionendreason: "threat" }));
+    expect(r.events[0].severity).toBe("Low");
+    expect(r.events[0].description).toMatch(/session ended: threat/);
+    expect(r.iocs.map((i) => i.value)).toEqual(["203.0.113.10"]);
+  });
   it("grades denied / dropped / reset TRAFFIC Low", () => {
     for (const a of ["deny", "drop", "reset-both"])
       expect(parsePanosLog(traffic(1, a)).events[0].severity).toBe("Low");

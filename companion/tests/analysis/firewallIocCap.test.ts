@@ -69,6 +69,27 @@ describe("firewall import IOC cap (#3296)", () => {
     ]);
   });
 
+  it("treats a forward session closed by a UTM block as blocked traffic (Low, listed)", () => {
+    const blocked = allow(1, "203.0.113.9").replace('action="accept"', 'action="close" utmaction="block"');
+    const r = parseFortigateLog(blocked);
+    expect(r.events[0].severity).toBe("Low");
+    expect(r.iocs.map((i) => i.value)).toEqual(["203.0.113.9"]);
+    // and it never folds into the same counted row as an ordinary closed session
+    const plain = allow(2, "203.0.113.9").replace('action="accept"', 'action="close"');
+    expect(parseFortigateLog([blocked, plain].join("\n")).events).toHaveLength(2);
+  });
+
+  it("gives a permitted web-filter row (ftgd_allow) no IOC slot", () => {
+    const permitted = `${at(1)} logid="0316013057" type="utm" subtype="webfilter" eventtype="ftgd_allow" level="notice" srcip=10.20.30.40 srcport=51000 dstip=203.0.113.50 dstport=443 action="passthrough" hostname="cdn.example.test" cat=52 catdesc="Information Technology"`;
+    expect(values([permitted, ips(2, "198.51.100.77", "low")], 1)).toEqual(["198.51.100.77"]);
+    expect(values([permitted])).toEqual([]);
+  });
+
+  it("never lists a private IPv6 endpoint (it cannot take a public address's slot)", () => {
+    const v6 = ips(2, "198.51.100.77").replace("dstip=10.0.0.1", "dstip=fd12:3456:789a::2");
+    expect(values([v6], 1)).toEqual(["198.51.100.77"]);
+  });
+
   it("still lists the endpoints of an IPS row the device graded informational", () => {
     expect(values([ips(1, "198.51.100.77", "informational")])).toEqual(["198.51.100.77"]);
   });

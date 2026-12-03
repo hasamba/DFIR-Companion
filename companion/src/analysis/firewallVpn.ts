@@ -16,6 +16,7 @@
 // is stamped edge-observed (ARCHITECTURE.md, "The network.source.provenance trust flag"). It is never
 // bound to a client host name: no `session.terminal` is written, so hostBinding indexes no IP for it.
 
+import { isIP } from "node:net";
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -24,8 +25,8 @@ import { createSiemDebugTally } from "./siemImportDebug.js";
 import {
   addIoc,
   cleanIp,
-  mergeRowIocs,
   isInternalIpv4,
+  mergeRowIocs,
   oneLine,
   type MappedEvent,
   type SiemIoc,
@@ -34,6 +35,12 @@ import {
 import { markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { throwIfImportAborted } from "./siemBuildProgress.js";
 import { mapSyslogLine } from "./syslogImport.js";
+import { isInternalIpv6 } from "./anonymize.js";
+
+// A private address of either family (RFC 1918 / CGNAT / loopback, or fc00::/7 / fe80::/10 / ::1) is
+// kept on the event but is never an IOC (#3296).
+const isPrivateEndpoint = (ip: string): boolean =>
+  isInternalIpv4(ip) || (isIP(ip) === 6 && isInternalIpv6(ip));
 
 export interface FirewallImportOptions {
   aggregate?: boolean;
@@ -69,7 +76,7 @@ const OUTCOME_WORD = { success: "Successful", failed: "Failed" } as const;
 
 // One VPN / admin log-in → a logon row with a canonical authentication envelope. Low either way.
 export function vpnLogonEvent(l: VpnLogon, sink: Map<string, SiemIoc>): MappedEvent {
-  if (l.remoteIp && !isInternalIpv4(l.remoteIp)) addIoc(sink, "ip", l.remoteIp);
+  if (l.remoteIp && !isPrivateEndpoint(l.remoteIp)) addIoc(sink, "ip", l.remoteIp);
   const from = l.remoteIp ? ` from ${l.remoteIp}` : "";
   const detail = l.detail ? ` (${l.detail})` : "";
   const description =
@@ -169,8 +176,9 @@ export function toPort(raw: string | undefined): number | undefined {
 // bury — and at the cap, evict — the addresses that matter. Those addresses stay on the event.
 // Denied traffic and every UTM / THREAT row (whatever the device grade) still contribute.
 export function flowText(f: NetworkFlow, sink: Map<string, SiemIoc> | null): string {
-  if (sink && f.dstIp && !isInternalIpv4(f.dstIp)) addIoc(sink, "ip", f.dstIp);
-  if (sink && f.srcIp && !isInternalIpv4(f.srcIp)) addIoc(sink, "ip", f.srcIp);
+  // Either family: a private IPv6 endpoint (fc00::/7, fe80::/10) is no more an indicator than 10/8.
+  if (sink && f.dstIp && !isPrivateEndpoint(f.dstIp)) addIoc(sink, "ip", f.dstIp);
+  if (sink && f.srcIp && !isPrivateEndpoint(f.srcIp)) addIoc(sink, "ip", f.srcIp);
   const end = (ip: string, port?: number) => (ip ? `${ip}${port ? `:${port}` : ""}` : "?");
   return `${end(f.srcIp, f.srcPort)} → ${end(f.dstIp, f.dstPort)}`;
 }
