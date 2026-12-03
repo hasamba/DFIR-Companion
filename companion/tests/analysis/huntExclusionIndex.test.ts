@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { excludeDeployedHunts } from "../../src/analysis/ai/hunts.js";
+import { alreadyRanPredicate } from "../../src/analysis/ai/languageHunts.js";
+import { reportedRunKey } from "../../src/analysis/huntReportedRunStore.js";
 import {
   launchFingerprint,
   launchFingerprints,
@@ -59,6 +61,7 @@ beforeEach(async () => {
 function pipeline(opts: {
   ledger: HuntOutcome[];
   index?: { load(caseId: string): Promise<ReadonlySet<string>> };
+  reported?: { load(caseId: string): Promise<ReadonlySet<string>> };
 }): AnalysisPipeline {
   const suggestions = [VQL_A, VQL_B].map((vql, i) => ({ title: `h${i}`, rationale: "r", vql }));
   const analyze = vi.fn(async () => ({ rawText: JSON.stringify({ suggestions }) }));
@@ -70,6 +73,7 @@ function pipeline(opts: {
     logger: { debug: noop, info: noop, error: noop, warn: (m: string) => warns.push(m) } as never,
     huntOutcomeStore: { load: async () => opts.ledger } as never,
     ...(opts.index ? { huntFingerprintIndex: opts.index } : {}),
+    ...(opts.reported ? { huntReportedRunIndex: opts.reported } : {}),
   });
 }
 
@@ -123,5 +127,45 @@ describe("excludeDeployedHunts (#3208)", () => {
   it("drops a collection when the index holds only that VQL's fleet key", () => {
     const onH = { vql: VQL_A, targetHost: "WS-A" };
     expect(excludeDeployedHunts([onH], [], new Set([launchFingerprint(VQL_A)]))).toEqual([]);
+  });
+});
+
+// #3309: runs the analyst reported (Ran it / Run in Falcon) live in their own uncapped set, which the
+// exclusion reads next to the ledger — and Watson's launch index never does.
+describe("reported runs stay excluded after the ledger drops them (#3309)", () => {
+  const CQL = "#event_simpleName=DnsRequest | DomainName=/example/i";
+
+  it("drops a VQL suggestion that is only in the reported set", () => {
+    const reported = new Set([reportedRunKey("vql", VQL_A)]);
+    expect(excludeDeployedHunts([{ vql: VQL_A }, { vql: VQL_B }], [], new Set(), reported)).toEqual([
+      { vql: VQL_B },
+    ]);
+  });
+
+  it("does not drop a VQL suggestion whose text was reported in another language", () => {
+    const reported = new Set([reportedRunKey("cql", VQL_A)]);
+    expect(excludeDeployedHunts([{ vql: VQL_A }], fullLedger, new Set(), reported)).toEqual([{ vql: VQL_A }]);
+  });
+
+  it("a language hunt reported in that language is already-ran with a full ledger that no longer holds it", () => {
+    const ran = alreadyRanPredicate(fullLedger, new Set([reportedRunKey("cql", CQL)]), "cql");
+    expect(ran(CQL)).toBe(true);
+    expect(ran(`  ${CQL}\n`)).toBe(true);
+    expect(alreadyRanPredicate(fullLedger, new Set([reportedRunKey("cql", CQL)]), "spl")(CQL)).toBe(false);
+    expect(alreadyRanPredicate(fullLedger, new Set(), "cql")(CQL)).toBe(false);
+  });
+
+  it("suggestHunts drops a reported VQL that fell out of the ledger, and a bad set falls back with a warning", async () => {
+    const reported = { load: async () => new Set([reportedRunKey("vql", VQL_A)]) };
+    const p = pipeline({ ledger: fullLedger, reported });
+    expect((await p.suggestHunts("c1")).map((s) => s.vql)).toEqual([VQL_B]);
+    const broken = {
+      load: async (): Promise<ReadonlySet<string>> => {
+        throw new Error("corrupt hunt-reported-runs.json");
+      },
+    };
+    const out = await pipeline({ ledger: [outcome(1, VQL_A)], reported: broken }).suggestHunts("c1");
+    expect(out.map((s) => s.vql)).toEqual([VQL_B]);
+    expect(warns.some((w) => w.includes("reported-run set unreadable"))).toBe(true);
   });
 });

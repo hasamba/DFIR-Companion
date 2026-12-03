@@ -111,6 +111,15 @@ export function runId(language: string, query: string): string {
   return `run:${language}:${vqlFingerprint(query)}`;
 }
 
+/**
+ * #3309: the key a reported run is remembered by in the uncapped reported-run set
+ * (huntReportedRunStore.ts): its language plus the query's fingerprint ("" for an empty query).
+ */
+export function reportedRunKey(language: string, query: string): string {
+  const fp = vqlFingerprint(query);
+  return fp ? `${language}:${fp}` : "";
+}
+
 /** True when this VQL already has an in-app Velociraptor deploy row — its outcome comes from collecting. */
 export function hasInAppDeploy(outcomes: readonly HuntOutcome[], language: string, query: string): boolean {
   if (language !== "vql") return false;

@@ -7,7 +7,8 @@
 // hunt-outcome ledger an in-app deploy writes, keyed by the query's fingerprint: "found something",
 // "found nothing" (a miss — counts toward exhausting a hypothesis) or "could not run". The same helper
 // records a Run in Falcon completion (routes/crowdstrikeSiemSearch.ts). It never writes Watson's
-// launch index: a report has no host scope and a correction could not take a key back.
+// launch index: a report has no host scope and a correction could not take a key back. It does write
+// the case's uncapped reported-run set (#3309), which only the suggestion exclusion reads.
 // A closed or archived case is refused by the case-write guard (deny by default) before this runs.
 
 import type { Express, Request, Response } from "express";
@@ -19,6 +20,7 @@ import {
   recordHuntRun,
   type HuntRunInput,
 } from "../analysis/huntRunReport.js";
+import { HuntReportedRunStore, reportedRunKey } from "../analysis/huntReportedRunStore.js";
 import { requestAuthentication } from "../auth/types.js";
 import { HUNT_LANGUAGES } from "../analysis/huntLanguage.js";
 import type { RouteContext } from "./context.js";
@@ -34,6 +36,20 @@ const OUTCOME_WORDS: Record<HuntRunInput["outcome"], string> = {
 export class InAppDeployExists extends Error {}
 
 /**
+ * #3309: add the run to the case's uncapped reported-run set, so it stays out of suggestions after the
+ * capped ledger drops its row. Runs inside the ledger's serialized update — after the in-app conflict
+ * check (a refused report adds nothing) and before the ledger saves (a crash in between over-excludes,
+ * never re-proposes). A write error is logged and the report still lands: the ledger holds the row.
+ */
+async function rememberReportedRun(ctx: RouteContext, caseId: string, input: HuntRunInput): Promise<void> {
+  try {
+    await new HuntReportedRunStore(ctx.store).add(caseId, [reportedRunKey(input.language, input.query)]);
+  } catch (err) {
+    ctx.serverLogger.warn(`[hunt-outcomes] could not remember the reported run: ${(err as Error).message}`);
+  }
+}
+
+/**
  * Write one run into the ledger (serialized per case), log it and refresh the Hunting Profile. An
  * analyst report on a VQL that has an in-app deploy row throws InAppDeployExists — checked inside the
  * same serialized step as the write, so a deploy landing in between cannot slip past it.
@@ -47,9 +63,10 @@ export async function recordAnalystHuntRun(
   const { options } = ctx;
   if (!options.huntOutcomeStore) return false;
   const max = Number(process.env.DFIR_HUNT_OUTCOME_MAX) || HUNT_OUTCOME_MAX_DEFAULT;
-  await options.huntOutcomeStore.update(caseId, (cur) => {
+  await options.huntOutcomeStore.update(caseId, async (cur) => {
     if (input.via === "report" && hasInAppDeploy(cur, input.language, input.query))
       throw new InAppDeployExists();
+    await rememberReportedRun(ctx, caseId, input);
     return recordHuntRun(cur, input, max);
   });
   options.onVeloHunt?.(caseId);

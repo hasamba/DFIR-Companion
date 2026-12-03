@@ -61,6 +61,9 @@ export const NEVER_SNAPSHOT_STATE_FILES = [
   "watson-history.jsonl",
   WATSON_ROSTER_FILE,
   "hunt-fingerprints.json",
+  // #3309: every hunt the analyst reported running. A restore must not make a run they really did
+  // look un-run, or it would be suggested again.
+  "hunt-reported-runs.json",
   // #3230: analyst records of real-world containment actions (a host isolated, an account reset). An
   // import undo or a synthesis rollback does not un-isolate a host, so a restore never rewinds them.
   "containment.json",

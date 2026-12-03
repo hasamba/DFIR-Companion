@@ -21,8 +21,14 @@ import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { selectSynthesisEvents } from "../synthSelect.js";
 import { maxPromptEvents } from "../synthGroup.js";
 import { callAiJson, loadScopedEvents } from "./aiContext.js";
-import { loadHuntOutcomes, type HuntContext } from "./hunts.js";
-import { deployedFingerprints, renderPriorHuntsBlock, vqlFingerprint } from "../huntOutcomes.js";
+import { loadHuntOutcomes, loadReportedRuns, type HuntContext } from "./hunts.js";
+import { reportedRunKey } from "../huntRunReport.js";
+import {
+  deployedFingerprints,
+  renderPriorHuntsBlock,
+  vqlFingerprint,
+  type HuntOutcome,
+} from "../huntOutcomes.js";
 import { LANGUAGE_HUNT_PROMPT, PLAYBOOK_LANGUAGE_HUNT_PROMPT } from "./prompts/languageHunt.js";
 import { promptDescription } from "./promptDescription.js";
 import { smallTaskProvider } from "./smallTaskModel.js";
@@ -69,11 +75,27 @@ function languageBlock(language: CopyHuntLanguage): string {
   return `TARGET LANGUAGE: ${language} — ${LANGUAGE_LABELS[language]}\nSCHEMA:\n${LANGUAGE_SCHEMA_HINTS[language]}\n\n`;
 }
 
-/** #3222: what the ledger says already ran — its prompt block and the exclusion predicate. */
-async function ledgerOf(ctx: HuntContext, caseId: string) {
-  const outcomes = await loadHuntOutcomes(ctx, caseId);
+/**
+ * True when `query` already ran in the case: its fingerprint is in the (capped) ledger, or the analyst
+ * reported running it in `language` (#3309, the uncapped reported-run set). Pure.
+ */
+export function alreadyRanPredicate(
+  outcomes: readonly HuntOutcome[],
+  reported: ReadonlySet<string>,
+  language: string,
+): (query: string) => boolean {
   const ran = deployedFingerprints(outcomes);
-  return { prior: renderPriorHuntsBlock(outcomes), alreadyRan: (q: string) => ran.has(vqlFingerprint(q)) };
+  return (q) => ran.has(vqlFingerprint(q)) || reported.has(reportedRunKey(language, q));
+}
+
+/** #3222: what already ran — the ledger's prompt block and the exclusion predicate. */
+async function ledgerOf(ctx: HuntContext, caseId: string, language: CopyHuntLanguage) {
+  const outcomes = await loadHuntOutcomes(ctx, caseId);
+  const reported = await loadReportedRuns(ctx, caseId);
+  return {
+    prior: renderPriorHuntsBlock(outcomes),
+    alreadyRan: alreadyRanPredicate(outcomes, reported, language),
+  };
 }
 
 const excludeNote = (exclude?: string): string =>
@@ -146,7 +168,7 @@ export async function suggestLanguageHunts(
   const loaded = await ctx.opts.stateStore.load(caseId);
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
   const ids = opts.findingIds ? new Set(opts.findingIds) : undefined;
-  const ledger = await ledgerOf(ctx, caseId);
+  const ledger = await ledgerOf(ctx, caseId, language);
   const userPrompt = fleetPrompt(loaded, scoped, language, ids, opts.exclude, ledger.prior);
   const allowed = ids ?? new Set(loaded.findings.map((f) => f.id));
   const max = Number(process.env.DFIR_HUNT_SUGGEST_MAX) || HUNT_SUGGEST_MAX_DEFAULT;
@@ -186,7 +208,7 @@ export async function suggestPlaybookLanguageHunts(
   const tasksText = renderPlaybookHuntTasks(tasks, buildTaskEndpointsMap(loaded, tasks));
   const findingsText = renderHuntFindings(loaded.findings);
   const iocText = renderHuntIocs(loaded.iocs);
-  const ledger = await ledgerOf(ctx, caseId);
+  const ledger = await ledgerOf(ctx, caseId, language);
   const leading = languageBlock(language) + ledger.prior;
   const timeline = renderTimeline(
     scoped,
