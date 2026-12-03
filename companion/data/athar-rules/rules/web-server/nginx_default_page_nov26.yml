@@ -1,0 +1,91 @@
+title: Web Server - nginx Default Welcome Page
+id: c32b2d0d-c6c8-4fa7-b1b0-ada5fa177136
+status: experimental
+description: |
+  Detects nginx servers that still serve the default welcome page, by the
+  title and heading "Welcome to nginx!". The rule also reads the version from
+  the Server header when it is sent. It finds nginx installations that were
+  never configured, not every nginx.
+references:
+  - https://nginx.org/en/docs/beginners_guide.html
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: 'Welcome to nginx!'
+    http.body|contains: '<h1>Welcome to nginx!</h1>'
+  condition: selection_page
+identifies:
+  product: nginx
+  vendor: F5
+  family: nginx
+  category: web-server
+extract:
+  version:
+    field: http.headers.server
+    regex: '^nginx/(?P<version>[0-9][0-9.]*)'
+confidence: high
+falsepositives:
+  - Other servers that serve a copy of the page, such as distributions that ship it for forks of nginx
+tests:
+  # Captured on 2026-11-29 from the nginx 1.31.10 Windows package started on
+  # localhost with its default configuration. The headers are as received,
+  # without Content-Length.
+  - name: Welcome page
+    expect: match
+    extracted: { version: 1.31.10 }
+    raw: |
+      HTTP/1.1 200 OK
+      Server: nginx/1.31.10
+      Date: Sun, 29 Nov 2026 19:50:06 GMT
+      Content-Type: text/html
+      Last-Modified: Thu, 19 Nov 2026 16:56:13 GMT
+      Connection: keep-alive
+      ETag: "6aff2a2d-380"
+      Accept-Ranges: bytes
+
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <title>Welcome to nginx!</title>
+      <style>
+      html { color-scheme: light dark; }
+      body { width: 35em; margin: 0 auto;
+      font-family: Tahoma, Verdana, Arial, sans-serif; }
+      </style>
+      </head>
+      <body>
+      <h1>Welcome to nginx!</h1>
+      <p>If you see this page, nginx is successfully installed and working.
+      Further configuration is required for the web server, reverse proxy, 
+      API gateway, load balancer, content cache, or other features.</p>
+
+      <p>For online documentation and support please refer to
+      <a href="https://nginx.org/">nginx.org</a>.<br/>
+      To engage with the community please visit
+      <a href="https://community.nginx.org/">community.nginx.org</a>.<br/>
+      For enterprise grade support, professional services, additional 
+      security features and capabilities please refer to
+      <a href="https://f5.com/nginx">f5.com/nginx</a>.</p>
+
+      <p><em>Thank you for using nginx.</em></p>
+      </body>
+      </html>
+  # Made-up near misses.
+  - name: Configured site on nginx
+    expect: no_match
+    response:
+      http.headers.server: 'nginx/1.31.10'
+      http.title: 'Example Shop'
+      http.body: '<h1>Example Shop</h1>'
+  - name: Welcome page of a fork
+    expect: no_match
+    response:
+      http.headers.server: 'openresty/1.27.1.2'
+      http.title: 'Welcome to OpenResty!'
+      http.body: '<h1>Welcome to OpenResty!</h1>'
