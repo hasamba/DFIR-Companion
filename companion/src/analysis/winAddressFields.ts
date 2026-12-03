@@ -10,6 +10,8 @@
 // - 4648 also names the server the credentials were used against in TargetServerName — the
 //   destination HOST (#3091). No other record carries a destination host name here.
 
+import { shortHostKey } from "./hostShortKey.js";
+
 export interface WinAddressKeys {
   source: readonly string[];
   destination: readonly string[];
@@ -58,7 +60,7 @@ function sameMachine(a: string, b: string): boolean {
   const y = b.toLowerCase();
   if (x === y) return true;
   if (x.includes(".") && y.includes(".")) return false;
-  return x.split(".")[0] === y.split(".")[0];
+  return shortHostKey(x) === shortHostKey(y); // an address is kept whole (#3317)
 }
 
 /**

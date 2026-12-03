@@ -9,6 +9,7 @@
 
 import { createHash } from "node:crypto";
 import type { ForensicEvent } from "./stateTypes.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 // Pulls a command line out of free text an importer left unstructured. Matches "CommandLine=…",
 // "cmd=…", "cmdline: …" etc., stopping at a field separator (" | " or Hayabusa's " ¦ ") or end of
@@ -79,9 +80,21 @@ export function executionIdentity(e: ForensicEvent): string {
 }
 
 export function computeChainSignature(e: ForensicEvent): string | undefined {
+  return signatureWithHost(e, shortHostKey(e.asset)); // an address whole (#3317)
+}
+
+/**
+ * The signature as computed before #3317, which cut an IP-named host at its first dot (`203.0.113.8`
+ * -> `203`). Differs from computeChainSignature only for a host recorded by its address; used to
+ * recognise, and replace, a signature stored by that older rule.
+ */
+export function legacyChainSignature(e: ForensicEvent): string | undefined {
+  return signatureWithHost(e, (e.asset ?? "").split(".")[0].trim().toLowerCase());
+}
+
+function signatureWithHost(e: ForensicEvent, host: string): string | undefined {
   const cmd = eventCommandLine(e);
   if (!cmd) return undefined;
-  const host = (e.asset ?? "").split(".")[0].trim().toLowerCase();
   const proc = (e.processName ?? "").trim().toLowerCase();
   const parent = (e.parentName ?? "").trim().toLowerCase();
   const key = `${host}|${proc}|${parent}|${cmd}`;
