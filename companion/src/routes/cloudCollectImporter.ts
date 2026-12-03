@@ -157,6 +157,7 @@ export function caseCollectImporter(ctx: RouteContext, onSettled?: CollectSettle
           importedAt: page.importedAt,
           skipSummaries: summarizesPerCollection(page.kind),
           coverageGroup: collectionCoverageGroup(page.collectionId),
+          ...(page.accessUnknown ? { coverageAccessUnknown: page.accessUnknown } : {}),
           ...(signal ? { signal } : {}),
         });
         await settleCollected(ctx, caseId, baseline, page.label, undefined, onSettled);

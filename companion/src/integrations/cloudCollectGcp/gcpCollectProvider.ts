@@ -189,6 +189,14 @@ export async function testPrivateLogAccess(
 
 type AccessProbe = (signal?: AbortSignal) => Promise<PrivateLogAccess>;
 
+/** The Cloud Coverage sentence for a Data Access permission test that could not run (#3231). */
+export function permissionUnknownNote(reason: string): string {
+  return (
+    `Data Access permission unknown: whether this account may read Data Access logs could not be tested ` +
+    `(${reason}), so an empty Data Access result does not show that no data was accessed.`
+  );
+}
+
 async function apiPage(
   deps: GcpSessionDeps,
   req: CollectPageRequest,
@@ -213,7 +221,12 @@ async function apiPage(
     recordCount: entries,
     ...(next ? { nextPageToken: next } : {}),
     ...(note ? { note } : {}),
-    ...(access?.state === "missing" ? { unverified: true } : {}),
+    // #3231 (decided): a permission test that could not run is unverified too — the collection never
+    // reads "complete" while Data Access coverage is unknown — and Cloud Coverage says "permission unknown".
+    ...(access && access.state !== "granted" ? { unverified: true } : {}),
+    ...(access?.state === "unknown"
+      ? { accessUnknown: { scope: deps.settings.projectId, note: permissionUnknownNote(access.reason) } }
+      : {}),
     requestParams: {
       route: "logging-api",
       url: GCP_ENTRIES_LIST_URL,

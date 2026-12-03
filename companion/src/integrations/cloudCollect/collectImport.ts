@@ -23,7 +23,7 @@
 
 import { join } from "node:path";
 import type { StreamKind } from "../../analysis/ingest/cloudStreamProviders.js";
-import type { ManifestPage } from "./collectTypes.js";
+import type { AccessUnknown, ManifestPage } from "./collectTypes.js";
 import { pageIdPrefix, runSummaryStep, type SummaryImporter } from "./collectSummary.js";
 
 export { pageIdPrefix };
@@ -36,6 +36,8 @@ export interface PageImportRequest {
   importedAt: string;
   /** The collection the page belongs to: its coverage folds into the collection's one row (#2538). */
   collectionId: string;
+  /** #3231: a permission check that could not run for this page — Cloud Coverage says "permission unknown". */
+  accessUnknown?: AccessUnknown;
 }
 
 /**
@@ -170,6 +172,7 @@ export async function runImportStage(
         idPrefix: pageIdPrefix(input.collectionId, page.seq),
         importedAt: page.retrievedAt,
         collectionId: input.collectionId,
+        ...(page.accessUnknown ? { accessUnknown: page.accessUnknown } : {}),
       },
       input.signal,
     );
