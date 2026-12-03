@@ -1,7 +1,11 @@
 import { renderCollectionInventory, type CollectionInventory } from "../collectionInventory.js";
 import { detectBeacons, beaconEnvOptions } from "../beaconDetect.js";
 import { buildAttackPhases } from "../burstDetect.js";
-import { detectSatisfiedCollections, buildSatisfiedCollectionsBlock } from "../collectSatisfaction.js";
+import {
+  COLLECT_WINDOW_RULE,
+  detectSatisfiedCollections,
+  buildSatisfiedCollectionsBlock,
+} from "../collectSatisfaction.js";
 import {
   applyFalsePositive,
   buildFalsePositiveContext,
@@ -330,7 +334,7 @@ function buildSatisfiedBlock(
 ): { block: string; questionIds: Set<string> } {
   const satisfied = detectSatisfiedCollections(state, scopedEvents, 3, distinctBareHosts);
   return {
-    block: buildSatisfiedCollectionsBlock(satisfied),
+    block: COLLECT_WINDOW_RULE + buildSatisfiedCollectionsBlock(satisfied), // #3231: window rule always
     questionIds: new Set(satisfied.filter((s) => s.target.from === "question").map((s) => s.target.refId)),
   };
 }

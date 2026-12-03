@@ -126,7 +126,14 @@
       const btn = deployable
         ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}" title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
         : `<span class="collect-manual" title="${veloEnabled ? "Host not seen in this case — collect manually" : "Velociraptor API not configured — collect manually"}">manual collection</span>`;
-      return `<span class="collect-directive"><span class="collect-what">📥 ${summary}</span> ${btn}</span>`;
+      // #3231: the request key mirrors the server's collectRequestKey (host|source plus the window),
+      // so the status slot and Copy request find this directive's entry in /collect-requests.
+      const key =
+        `${String(c.host).trim().toLowerCase()}|${String(c.logSource || c.artifact || "").trim().toLowerCase()}` +
+        (c.windowStart && c.windowEnd ? `|${c.windowStart}|${c.windowEnd}` : "");
+      const copy = `<button type="button" class="collect-copy-request" data-collect-key="${escAttr(key)}" title="Copy this request as plain text for someone outside the tool (claim, target, log or artifact, UTC window, importable format)">Copy request</button>`;
+      const status = `<span class="collect-window-status" data-collect-key="${escAttr(key)}"></span>`;
+      return `<span class="collect-directive"><span class="collect-what">📥 ${summary}</span> ${btn} ${copy} ${status}</span>`;
     };
 
     const ns = state.nextSteps || [];
@@ -206,6 +213,8 @@
           })
           .join("")
       : "<div data-safe-style='color:var(--text-muted)'>Not assessed yet — run Synthesize.</div>";
+    // #3231: fill each directive's coverage status (guarded: a separate script file).
+    if (typeof refreshCollectRequests === "function") refreshCollectRequests();
 
     // Uncertainty ledger (#73): analytical-safety separation of known / inferred / speculated /
     // unknown, so an inferred conclusion is never read as a confirmed fact. Weakest status first —

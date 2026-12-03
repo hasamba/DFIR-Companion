@@ -12,6 +12,7 @@ import {
   type HuntOutcome,
 } from "../huntOutcomes.js";
 import type { HuntOutcomeStore } from "../huntOutcomeStore.js";
+import { reportedRunKey } from "../huntRunReport.js";
 import { HUNT_PLATFORMS, type HuntPlatform } from "../huntPlatforms.js";
 import {
   huntSuggestionsResponseSchema,
@@ -83,6 +84,8 @@ export interface HuntContext extends PromptBlockContext {
     huntOutcomeStore?: HuntOutcomeStore;
     /** #3208: the case's uncapped deploy index (huntFingerprintStore.ts); absent in scripts/*. */
     huntFingerprintIndex?: HuntFingerprintIndex;
+    /** #3309: every hunt the analyst reported running, uncapped; absent in scripts/*. */
+    huntReportedRunIndex?: HuntFingerprintIndex;
     assetOverridesStore?: AssetOverridesStore;
     velociraptorClientStore?: CaseFleetInventory;
   };
@@ -117,6 +120,23 @@ export async function loadDeployedIndex(ctx: HuntContext, caseId: string): Promi
 }
 
 /**
+ * #3309: every run the analyst reported in the case (huntReportedRunStore.ts), never capped. Empty when
+ * none is wired (scripts/*). A corrupt set is logged and read as empty: the ledger still holds the
+ * newest reports, and suggestions are a soft path.
+ */
+export async function loadReportedRuns(ctx: HuntContext, caseId: string): Promise<ReadonlySet<string>> {
+  if (!ctx.opts.huntReportedRunIndex) return new Set();
+  try {
+    return await ctx.opts.huntReportedRunIndex.load(caseId);
+  } catch (e) {
+    ctx.log?.warn(`[hunts] reported-run set unreadable, using the ledger only: ${(e as Error).message}`, {
+      caseId,
+    });
+    return new Set();
+  }
+}
+
+/**
  * Drop any suggestion that already ran on this case (#157) — the deterministic guarantee that a hunt
  * the analyst already deployed is never re-proposed (the "PRIOR HUNTS" prompt block is the soft
  * signal; this is the hard one). Two sources, unioned (#3208): the hunt-outcome ledger (capped at
@@ -124,16 +144,19 @@ export async function loadDeployedIndex(ctx: HuntContext, caseId: string): Promi
  * suggestion is dropped when (a) its VQL is in the ledger, (b) any fleet key of its VQL (primary or
  * canonical, so a comment-only variant too) is in the index, or (c) it targets a host and that
  * host's collection key is in the index. Bundles contribute no fingerprint and exclude nothing.
+ * #3309: (d) the analyst reported running that VQL (the uncapped reported-run set, `vql:` keys only).
  */
 export function excludeDeployedHunts<T extends { vql: string; targetHost?: string }>(
   suggestions: T[],
   outcomes: readonly HuntOutcome[],
   indexed: ReadonlySet<string> = new Set(),
+  reported: ReadonlySet<string> = new Set(),
 ): T[] {
   const ledger = deployedFingerprints(outcomes);
-  if (!ledger.size && !indexed.size) return suggestions;
+  if (!ledger.size && !indexed.size && !reported.size) return suggestions;
   const ran = (s: T): boolean =>
     ledger.has(vqlFingerprint(s.vql)) ||
+    reported.has(reportedRunKey("vql", s.vql)) ||
     launchFingerprints(s.vql).some((k) => indexed.has(k)) ||
     (!!s.targetHost?.trim() && launchFingerprints(s.vql, s.targetHost).some((k) => indexed.has(k)));
   return suggestions.filter((s) => !ran(s));
@@ -200,8 +223,9 @@ async function callHuntModel<T extends { vql: string }>(
   parse: (raw: unknown) => T[],
 ): Promise<T[]> {
   const indexed = await loadDeployedIndex(ctx, caseId); // #3208: once per call, next to the ledger
+  const reported = await loadReportedRuns(ctx, caseId); // #3309
   return callAiJson(ctx, caseId, loaded, provider, kind, systemPrompt, userPrompt, (raw) =>
-    excludeDeployedHunts(parse(raw), outcomes, indexed),
+    excludeDeployedHunts(parse(raw), outcomes, indexed, reported),
   );
 }
 
