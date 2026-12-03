@@ -21,11 +21,17 @@ const oneLine = (s: string, max: number): string => {
 
 function line(q: InvestigationQuestion): string {
   // Only an answer the analyst applied is labelled; a question Watson asked but nobody answered is not.
-  const who = isProtectedWatson(q) ? " [Watson answer, applied by the analyst]" : "";
+  const who = q.analystEdit
+    ? " [answer written by the analyst]"
+    : isProtectedWatson(q)
+      ? " [Watson answer, applied by the analyst]"
+      : "";
   // Marked as model text (aiSpan, #1799): Presidio skips it only when a synthesis answer recorded
-  // this exact text; a Watson or analyst answer is marked but never recorded, so it is still scanned.
+  // this exact text; a Watson answer is marked but never recorded, so it is still scanned. An answer
+  // the analyst wrote (#3215) is not model text at all, so it is never marked as such.
   const shown = q.answer ? oneLine(q.answer, ANSWER_CHARS) : "";
-  const answer = shown ? ` → ${aiSpan(shown, shown.endsWith("…"))}` : " (no answer yet)";
+  const span = q.analystEdit ? shown : aiSpan(shown, shown.endsWith("…"));
+  const answer = shown ? ` → ${span}` : " (no answer yet)";
   return `[${q.id}] (${q.status})${who} ${oneLine(q.question, QUESTION_CHARS)}${answer}`;
 }
 

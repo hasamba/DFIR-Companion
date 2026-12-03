@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { StateLock } from "../stateLock.js";
+import { withGeneratedNarrative } from "../analystEdits.js";
 import { buildMitigationsResult } from "../attackMitigations.js";
 import { loadMitigationsDataset } from "../attackMitigationsData.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
@@ -58,7 +60,15 @@ export interface CaseReportContext extends AiCallContext {
     hypothesisStore?: HypothesisStore;
     assetOverridesStore?: AssetOverridesStore;
     velociraptorClientStore?: CaseFleetInventory;
+    /** The per-case lock the narrative write takes, so it cannot race an analyst edit (#3215). */
+    stateLock?: StateLock;
   };
+}
+
+/** The Generate button's result: the narrative as stored, and whether the AI's text waits aside. */
+export interface GeneratedNarrative {
+  narrativeTimeline: string;
+  aiVersionPending: boolean;
 }
 
 /** `[timestamp] [severity] description` — the row shape for the two audience-facing reports. */
@@ -84,10 +94,7 @@ const findingsPlain = (state: InvestigationState): string =>
 // Write the case's narrative timeline — the prose account that leads the report. The ONE report here
 // that persists: it re-reads state after the AI call so imports/edits that arrived during it aren't
 // clobbered, then saves only its own field.
-export async function generateNarrative(
-  ctx: CaseReportContext,
-  caseId: string,
-): Promise<{ narrativeTimeline: string }> {
+export async function generateNarrative(ctx: CaseReportContext, caseId: string): Promise<GeneratedNarrative> {
   const provider = ctx.opts.synthesisProvider ?? ctx.requireProvider("narrative generation");
   const loaded = await ctx.opts.stateStore.load(caseId);
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
@@ -121,10 +128,19 @@ export async function generateNarrative(
     (raw) => narrativeSchema.parse(raw),
   );
 
-  // Re-read state before saving so imports/edits that arrived during the AI call aren't clobbered.
-  const fresh = await ctx.opts.stateStore.load(caseId);
-  await ctx.opts.stateStore.save({ ...fresh, narrativeTimeline: result.narrativeTimeline });
-  return result;
+  // Re-read state under the lock before saving so imports/edits that arrived during the AI call
+  // aren't clobbered. A narrative the analyst edited keeps their text; the generated one waits
+  // beside it (#3215). The caller gets the narrative as stored, never a draft it did not keep.
+  let out: GeneratedNarrative = { narrativeTimeline: "", aiVersionPending: false };
+  const write = async (): Promise<void> => {
+    const fresh = await ctx.opts.stateStore.load(caseId);
+    const { state, aiVersionPending } = withGeneratedNarrative(fresh, result.narrativeTimeline);
+    await ctx.opts.stateStore.save(state);
+    out = { narrativeTimeline: state.narrativeTimeline, aiVersionPending };
+  };
+  if (ctx.opts.stateLock) await ctx.opts.stateLock.runExclusive(caseId, write);
+  else await write();
+  return out;
 }
 
 // Generate a management-facing executive summary of the case (single-shot, no state change).

@@ -23,6 +23,7 @@ function applied(after: InvestigationQuestion): InvestigationQuestion {
     staleReSynth: _s,
     relatedFindingIds: _r,
     collect: _k,
+    analystEdit: _e, // #3215: the analyst chose Watson's answer over their own
     ...rest
   } = after;
   return { ...rest, pinned: true, author: "watson" };
@@ -36,7 +37,12 @@ export function nextQuestions(
 ): InvestigationQuestion[] {
   const current = questions.find((q) => q.id === p.questionId);
   const expected = action === "apply" ? p.before : applied(p.after);
-  const matches = expected ? !!current && sameAnswer(current, expected) : !current;
+  // An analyst edit since the proposal (#3215) is a change too, even to the same text.
+  const matches = expected
+    ? !!current &&
+      sameAnswer(current, expected) &&
+      current.analystEdit?.editedAt === expected.analystEdit?.editedAt
+    : !current;
   if (!matches) throw conflict(p.questionId);
   if (action === "apply") {
     const q = applied(p.after);
