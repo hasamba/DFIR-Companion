@@ -1,0 +1,59 @@
+title: Offensive Tool - sqlmap REST API server without credentials
+id: 69642f86-0d34-46ed-a863-078403bd7f80
+related:
+  - id: 3a121e53-e989-4c7c-ae00-27b811541750   # Offensive Tool - sqlmap REST API server
+    type: similar
+status: experimental
+description: |
+  Detects the REST API server of sqlmap (sqlmapapi.py -s) in versions from
+  before 2026-06-10 by a 404 response with the body "Nothing here", the
+  literal Server header "Server" and Expires "0", all required together. These
+  come from error404 and security_headers in lib/utils/api.py. Such versions
+  run without credentials unless the operator sets them, so anyone who reaches
+  the port can start scans. No single signal identifies the tool, so the
+  confidence is medium. Current versions answer 401 instead;
+  sqlmap_api_nov26.yml covers them.
+references:
+  - https://github.com/sqlmapproject/sqlmap
+  - https://github.com/sqlmapproject/sqlmap/blob/7dc414b06bd49c39c7d2e40edfcda68dc7546f5f/lib/utils/api.py#L323-L350
+  - https://github.com/sqlmapproject/sqlmap/pull/6073
+author: Ialle Teixeira, Florian Roth
+date: 2026-11-29
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [8775]   # RESTAPI_DEFAULT_PORT
+detection:
+  selection_not_found:
+    http.status_code: 404
+    http.headers.server: 'Server'
+    http.headers.expires: '0'
+    http.body: 'Nothing here'
+  condition: selection_not_found
+identifies:
+  product: sqlmap
+  family: sqlmap
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised use by penetration testers (the tool is dual-use)
+  - Other applications that replace their Server header with the word "Server" and answer 404 with the same body
+tests:
+  # Built from lib/utils/api.py before pull request 6073 (error404 and
+  # security_headers), not captured.
+  - name: Older version without credentials
+    expect: match
+    raw: "HTTP/1.0 404 Not Found\r\nServer: Server\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nX-Xss-Protection: 1; mode=block\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nExpires: 0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 12\r\n\r\nNothing here"
+  # Made-up near misses.
+  - name: Generic 404 with the same body
+    expect: no_match
+    raw: "HTTP/1.1 404 Not Found\r\nServer: nginx\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 12\r\n\r\nNothing here"
+  - name: Same headers with another body
+    expect: no_match
+    raw: "HTTP/1.0 404 Not Found\r\nServer: Server\r\nExpires: 0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 9\r\n\r\nNot Found"

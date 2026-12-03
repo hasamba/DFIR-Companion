@@ -4,6 +4,7 @@
 // a normalized verdict, or null when the indicator is unknown to that source.
 
 import type { IocEnrichmentTemporal } from "../analysis/stateTypes.js";
+import type { ServiceFingerprint } from "../analysis/serviceFingerprintTypes.js";
 
 export type IocKind = "hash" | "ip" | "domain" | "url" | "process";
 export type Verdict = "malicious" | "suspicious" | "harmless" | "unknown";
@@ -40,6 +41,9 @@ export interface EnrichmentResult {
   validity?: { from?: string; until?: string };
   revoked?: boolean;
   note?: string;
+  // Service fingerprints (#3168): the Athar matches behind an "Athar (via Shodan)" row, one per
+  // matched rule and service, each naming the rule author (Detection Rule License 1.1).
+  fingerprints?: ServiceFingerprint[];
 }
 
 // One backend's outcome inside a fan-out provider's lookup (#1024): `hit` / `miss` are terminal;

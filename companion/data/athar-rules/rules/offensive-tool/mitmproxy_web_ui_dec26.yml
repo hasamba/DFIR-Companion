@@ -1,0 +1,55 @@
+title: Offensive Tool - mitmproxy Web Interface
+id: d413dd15-9d43-4bfc-9978-d8d1150c5e1e
+status: experimental
+description: |
+  Detects the mitmweb interface of mitmproxy by its page: the title
+  "mitmproxy" with the application root <div id="mitmproxy">, or its favicon
+  SHA-256,
+  "93f546d6bee5a1ce7d5fb5adb4926c6e698be6746c2a699342d22f62c3107568".
+  mitmproxy_server_header_nov26 matches the Server header of the same
+  interface.
+references:
+  - https://github.com/mitmproxy/mitmproxy
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'mitmproxy'
+  selection_root:
+    http.body|contains: '<div id="mitmproxy"></div>'
+  selection_icon:
+    http.favicon.sha256: '93f546d6bee5a1ce7d5fb5adb4926c6e698be6746c2a699342d22f62c3107568'
+  condition: (selection_title and selection_root) or selection_icon
+identifies:
+  product: mitmproxy
+  family: mitmproxy
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Developers and testers who run mitmproxy for debugging
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: mitmweb page
+    expect: match
+    response:
+      http.title: 'mitmproxy'
+      http.body: '<!doctype html><html><head><title>mitmproxy</title><script src="static/app.js"></script></head><body><div id="mitmproxy"></div></body></html>'
+  - name: Favicon
+    expect: match
+    response:
+      http.favicon.sha256: '93f546d6bee5a1ce7d5fb5adb4926c6e698be6746c2a699342d22f62c3107568'
+  - name: Blog post titled mitmproxy
+    expect: no_match
+    response:
+      http.title: 'mitmproxy'
+      http.body: '<article>How to use mitmproxy</article>'
+native:
+  censys: 'web.endpoints.http.favicons.hash_sha256: "93f546d6bee5a1ce7d5fb5adb4926c6e698be6746c2a699342d22f62c3107568" or (web.endpoints.http.html_title: "mitmproxy" and web.endpoints.http.body: "<div id=\"mitmproxy\"></div>")'
+  fofa: 'title=="mitmproxy" && body="<div id=\"mitmproxy\"></div>"'

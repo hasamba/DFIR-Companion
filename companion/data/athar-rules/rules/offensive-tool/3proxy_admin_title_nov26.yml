@@ -1,0 +1,57 @@
+title: Offensive Tool - 3proxy Web Administration Title
+id: da7d912c-a119-4919-8fa0-c841a1221f0f
+status: experimental
+description: |
+  Detects the web administration service of 3proxy, a small proxy server that
+  intruders and proxy botnets often install on compromised hosts, by its
+  title "3proxy tiny proxy server configuration page". The proxy services
+  themselves answer GET / with an error and are not covered.
+references:
+  - https://github.com/3proxy/3proxy
+  - https://3proxy.org/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.command_and_control
+  - attack.t1090
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [8080, 80]
+detection:
+  selection_title:
+    http.title: '3proxy tiny proxy server configuration page'
+  condition: selection_title
+identifies:
+  product: 3proxy
+  family: 3proxy
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Legitimate use by administrators who run 3proxy as their proxy server
+tests:
+  # Captured on 2026-11-29 from the admin service of the 3proxy 1.0.4
+  # release started on localhost. The headers are as received; the body is
+  # cut after the title.
+  - name: Administration page
+    expect: match
+    raw: |
+      HTTP/1.0 200 OK
+      Connection: close
+      Expires: Thu, 01 Dec 1994 16:00:00 GMT
+      Cache-Control: no-cache
+      Content-type: text/html
+
+      <http><head><title>3proxy tiny proxy server configuration page</title></head>
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: '3proxy tiny free proxy server for Windows, Linux, Unix'
+  - name: Other proxy configuration page
+    expect: no_match
+    response:
+      http.title: 'Proxy server configuration page'

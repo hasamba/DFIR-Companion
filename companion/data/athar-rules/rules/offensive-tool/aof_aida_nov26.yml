@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - AIDA
+id: c2e4f1d2-122f-4d45-947f-44d4101e26e4
+status: experimental
+description: |
+  Detects the web dashboard of AIDA, an open-source platform for agent-driven
+  penetration testing, by the full HTML title "AIDA - AI-Driven Security
+  Assessment" set in frontend/index.html.
+references:
+  - https://github.com/Vasco0x4/AIDA/blob/7f428c0b582292d8cb00ec5f7d8ed57d2de59cf9/frontend/index.html#L8
+  - https://github.com/Vasco0x4/AIDA/blob/7f428c0b582292d8cb00ec5f7d8ed57d2de59cf9/frontend/nginx.conf#L4-L8
+  - https://github.com/Vasco0x4/AIDA/blob/7f428c0b582292d8cb00ec5f7d8ed57d2de59cf9/docker-compose.prod.yml#L20-L25
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [31337]
+detection:
+  selection_title:
+    http.title: 'AIDA - AI-Driven Security Assessment'
+  condition: selection_title
+identifies:
+  product: AIDA
+  family: aida
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Title from the upstream dashboard HTML.
+  - name: AIDA dashboard
+    expect: match
+    response:
+      http.title: 'AIDA - AI-Driven Security Assessment'
+  # Report template with an example assessment name.
+  # https://github.com/Vasco0x4/AIDA/blob/7f428c0b582292d8cb00ec5f7d8ed57d2de59cf9/backend/services/report_templates/report.html.j2#L5
+  - name: AIDA security report
+    expect: no_match
+    response:
+      http.title: 'Example assessment — AIDA Security Report'

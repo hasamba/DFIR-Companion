@@ -1,0 +1,57 @@
+title: IoT - go2rtc Web Interface Title
+id: 8c9403a7-9f9b-4e3d-ac4f-a58b20846982
+status: experimental
+description: |
+  Detects go2rtc, an open-source camera streaming application, by the title
+  "go2rtc" of its web interface. The interface and API have no authentication
+  unless the operator sets one, so an exposed instance shows its cameras and
+  lets anyone add stream sources, including ones that run a command on the
+  host.
+references:
+  - https://github.com/AlexxIT/go2rtc
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.iot
+target:
+  protocol: http
+  tls: auto
+  ports: [1984]   # go2rtc's default API port
+detection:
+  selection_title:
+    http.title: 'go2rtc'
+  condition: selection_title
+identifies:
+  product: go2rtc
+  family: go2rtc
+  category: iot
+confidence: high
+falsepositives:
+  - Pages about the project that use its name as their whole title
+tests:
+  # Captured on 2026-11-29 from the go2rtc 1.9.15 release started on
+  # localhost without streams. The headers are as received, without
+  # Content-Length; the body is cut after the title.
+  - name: Stream list
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Accept-Ranges: bytes
+      Content-Type: text/html; charset=utf-8
+      Date: Sun, 29 Nov 2026 19:43:42 GMT
+
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>go2rtc</title>
+  # Made-up near misses.
+  - name: Project page on a code host
+    expect: no_match
+    response:
+      http.title: 'AlexxIT/go2rtc: Ultimate camera streaming application'
+  - name: Add-on page inside another interface
+    expect: no_match
+    response:
+      http.title: 'go2rtc - Home Assistant'
