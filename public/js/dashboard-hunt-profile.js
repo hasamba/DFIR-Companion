@@ -1,7 +1,8 @@
 // Hunting Profile (#157) — the per-case hunt feedback loop, read-only (#415 tier 3).
 //
 // Every hunt deployed in this case (flow / playbook / technique / bundle) with whether it found new
-// evidence. Auto-loaded on case open and refreshed on the velo_hunt_changed WS event; the server
+// evidence, plus every hunt the analyst marked with a card's "Ran it" control or ran with Run in Falcon
+// (#3222) — KQL, SPL, ES|QL, CQL and GUI-run VQL count the same as a deploy. Auto-loaded on case open and refreshed on the velo_hunt_changed WS event; the server
 // does the aggregating in buildHuntingProfile().
 //
 // NO INITIALIZER, and that is not an oversight. Both functions only touch the DOM when the page
@@ -29,7 +30,11 @@
     // nothing. Not a miss: the process may have exited before the hunt ran.
     snapshotEmpty: { cls: "hp-pending", label: "empty snapshot" },
     pending: { cls: "hp-pending", label: "pending" },
+    // #3222: the analyst reported running it elsewhere and it could not run — not a hit, not a miss.
+    notRun: { cls: "hp-pending", label: "could not run" },
   };
+  // #3222: how a row got here — absent for an in-app deploy.
+  const HP_VIA = { report: "reported", "falcon-run": "Run in Falcon" };
   // #2904: is `caseId` still the case on screen? Fails open when there is no #caseId to read.
   function hpOnScreen(caseId) {
     const el = document.getElementById("caseId");
@@ -44,6 +49,7 @@
     if (caseId !== null) return;
     hpSeq++;
     hpCase = null;
+    if (typeof setHuntReportLedger === "function") setHuntReportLedger("", []); // #3222
     const el = document.getElementById("huntProfile");
     if (el) el.innerHTML = "";
   }
@@ -58,7 +64,11 @@
     const current = () => seq === hpSeq && hpOnScreen(caseId);
     fetch(`/cases/${encodeURIComponent(caseId)}/hunt-outcomes`)
       .then((r) => r.ok ? r.json() : null)
-      .then((p) => { if (current()) renderHuntProfile(p); })
+      .then((p) => {
+        if (!current()) return;
+        if (typeof setHuntReportLedger === "function") setHuntReportLedger(caseId, (p && p.hunts) || []); // #3222
+        renderHuntProfile(p);
+      })
       .catch(() => { if (current()) el.innerHTML = `<div class="hp-empty" data-safe-style="color:var(--sev-high)">could not load the hunting profile — restart the companion server if this 404s</div>`; });
   }
   function renderHuntProfile(profile) {
@@ -66,7 +76,7 @@
     if (!el) return;
     const hunts = (profile && Array.isArray(profile.hunts)) ? profile.hunts : [];
     if (!hunts.length) {
-      el.innerHTML = `<div class="hp-empty">No hunts deployed in this case yet. Deploy a suggested fleet/playbook hunt or run a triage bundle, then collect its results — outcomes show here and feed the next round of suggestions.</div>`;
+      el.innerHTML = `<div class="hp-empty">No hunts recorded in this case yet. Deploy a suggested fleet/playbook hunt or run a triage bundle and collect its results — or, for a query you ran yourself in the SIEM or the Velociraptor GUI, press Found something / Found nothing / Could not run on its hunt card. Outcomes show here and feed the next round of suggestions.</div>`;
       return;
     }
     const tally = `<div class="hp-tally">`
@@ -75,6 +85,7 @@
       + `<span><b>${profile.missed}</b> no results</span>`
       + (profile.snapshotEmpty ? `<span title="Live-snapshot hunts (compiled Sigma rules) that returned nothing — not negative evidence"><b>${profile.snapshotEmpty}</b> empty snapshot${profile.snapshotEmpty === 1 ? "" : "s"}</span>` : "")
       + `<span data-safe-style="color:#6aa9ff"><b>${profile.pending}</b> pending</span>`
+      + (profile.notRun ? `<span title="Hunts you reported you could not run — not counted as a miss"><b>${profile.notRun}</b> could not run</span>` : "")
       + `</div>`;
     // Pivot-class productivity (#72): which pivot type (hash/process/path/network/registry) has
     // actually found evidence in this case — the same aggregate signal fed into the hunt-suggestion
@@ -92,11 +103,13 @@
     const rows = hunts.map((h, i) => {
       const st = h.status === "collected"
         ? (h.foundEvidence ? HP_STATUS.collectedHit : h.coverage === "snapshot" ? HP_STATUS.snapshotEmpty : HP_STATUS.collectedMiss)
-        : HP_STATUS.pending;
+        : h.status === "not-run" ? HP_STATUS.notRun : HP_STATUS.pending;
       // "not collected yet" not "results not yet collected": ▸ results can show LIVE rows from Velociraptor
       // before the hunt is imported, and "results not yet collected" read as a contradiction next to them.
       const result = h.status === "collected"
         ? (h.foundEvidence ? (h.resultSummary || "new evidence") : h.coverage === "snapshot" ? "no rows in the live snapshot (not a miss)" : (h.resultSummary || "no results"))
+        : h.status === "not-run" ? "you could not run it (not a miss)"
+        : h.via ? (h.resultSummary || "ran — mark the outcome on its hunt card")
         : "not collected yet";
       const techs = (h.mitreTechniques || []).map((t) => {
         const u = attackUrl(t);
@@ -129,7 +142,7 @@
       return `<div class="hp-item">`
         + `<div class="hp-row">`
         + `<span class="hp-status ${st.cls}">${st.label}</span>`
-        + `<span class="hp-src">${esc(h.source || "")}</span>`
+        + `<span class="hp-src">${esc(h.source || "")}${h.language && h.language !== "vql" ? ` · ${esc(h.language)}` : ""}${HP_VIA[h.via] ? ` · ${esc(HP_VIA[h.via])}` : ""}</span>`
         + `<span class="hp-title">${esc(h.title || "(untitled hunt)")}</span>`
         + `<span class="hp-result">— ${esc(result)}</span>`
         + runDiffBadge

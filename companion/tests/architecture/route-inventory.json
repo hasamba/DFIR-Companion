@@ -435,6 +435,7 @@
     "ROUTE POST /cases/:id/custody/verify",
     "ROUTE GET /cases/:id/custody/verify",
     "ROUTE GET /cases/:id/hunt-outcomes",
+    "ROUTE POST /cases/:id/hunt-outcomes/report",
     "ROUTE GET /cases/:id/playbook/control",
     "ROUTE PUT /cases/:id/playbook/control",
     "ROUTE GET /cases/:id/playbook",

@@ -6,6 +6,7 @@
 // and the repository. Confirm posts it (POST …/crowdstrike/siem/search), which starts a job; the card
 // then follows that job (GET /api/jobs/:id) until it ends and shows its outcome sentence. The rows are
 // imported as evidence by the server — nothing here touches the timeline.
+// The server also records the finished search in the hunt-outcome ledger (#3222), like a deploy.
 // Everything the server or the model sent is rendered through esc()/escAttr().
 (function () {
   "use strict";
@@ -178,6 +179,9 @@
           start: fromLocal(box.querySelector(".siem-start").value),
           end: fromLocal(box.querySelector(".siem-end").value),
           title,
+          // #3222: the hunt-outcome ledger records the run as this card's kind, with its techniques.
+          source: card.dataset.scope === "pb" ? "playbook" : "fleet",
+          mitreTechniques: [...card.querySelectorAll(".vhs-techs .vhs-tech")].map((t) => t.textContent.trim()),
         }),
       })
         .then((r) => r.json().then((j) => ({ ok: r.ok, j })))

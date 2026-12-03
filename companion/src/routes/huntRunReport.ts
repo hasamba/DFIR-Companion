@@ -1,0 +1,85 @@
+// The analyst's "Ran it" control on a hunt card (#3222).
+//
+//   POST /cases/:id/hunt-outcomes/report — { query, outcome, language?, title?, source?,
+//                                            mitreTechniques?, coverage?, relatedHypothesisId? }
+//
+// Records a hunt the analyst ran outside the Companion (a SIEM, the Velociraptor GUI) in the same
+// hunt-outcome ledger an in-app deploy writes, keyed by the query's fingerprint: "found something",
+// "found nothing" (a miss — counts toward exhausting a hypothesis) or "could not run". The same helper
+// records a Run in Falcon completion (routes/crowdstrikeSiemSearch.ts). It never writes Watson's
+// launch index: a report has no host scope and a correction could not take a key back.
+// A closed or archived case is refused by the case-write guard (deny by default) before this runs.
+
+import type { Express, Request, Response } from "express";
+import { logActivity } from "../analysis/activityLog.js";
+import { HUNT_OUTCOME_MAX_DEFAULT } from "../analysis/huntOutcomes.js";
+import {
+  hasInAppDeploy,
+  parseHuntReportBody,
+  recordHuntRun,
+  type HuntRunInput,
+} from "../analysis/huntRunReport.js";
+import { requestAuthentication } from "../auth/types.js";
+import { HUNT_LANGUAGES } from "../analysis/huntLanguage.js";
+import type { RouteContext } from "./context.js";
+
+const OUTCOME_WORDS: Record<HuntRunInput["outcome"], string> = {
+  found: "found something",
+  nothing: "found nothing",
+  "not-run": "could not run",
+  ran: "ran (outcome not marked)",
+};
+
+/** Write one run into the ledger (serialized per case), log it and refresh the Hunting Profile. */
+export async function recordAnalystHuntRun(
+  ctx: RouteContext,
+  caseId: string,
+  input: HuntRunInput,
+  actor = "analyst",
+): Promise<boolean> {
+  const { options } = ctx;
+  if (!options.huntOutcomeStore) return false;
+  const max = Number(process.env.DFIR_HUNT_OUTCOME_MAX) || HUNT_OUTCOME_MAX_DEFAULT;
+  await options.huntOutcomeStore.update(caseId, (cur) => recordHuntRun(cur, input, max));
+  options.onVeloHunt?.(caseId);
+  await logActivity(options.activityLogStore, options.onActivity, caseId, {
+    actor,
+    category: "hunt",
+    action: input.via === "falcon-run" ? "hunt-outcome.falcon" : "hunt-outcome.report",
+    detail: `"${input.title}" (${input.language}): ${OUTCOME_WORDS[input.outcome]}`,
+    targetType: "hunt",
+  });
+  return true;
+}
+
+export function registerHuntRunReportRoute(app: Express, ctx: RouteContext): void {
+  app.post("/cases/:id/hunt-outcomes/report", async (req: Request, res: Response) => {
+    const caseId = req.params.id;
+    if (!ctx.options.huntOutcomeStore)
+      return res.status(501).json({ error: "hunt outcomes are not configured" });
+    if ((await ctx.store.getCaseMeta(caseId).catch(() => null)) === null)
+      return res.status(404).json({ error: "case not found" });
+    const parsed = parseHuntReportBody(req.body, HUNT_LANGUAGES);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const { input } = parsed;
+    try {
+      // An in-app deploy's outcome comes from collecting its results; a second, reported row would
+      // count the same run twice against a hypothesis.
+      if (hasInAppDeploy(await ctx.options.huntOutcomeStore.load(caseId), input.language, input.query))
+        return res.status(409).json({
+          error:
+            "This query was deployed from the Companion, so its outcome comes from collecting its results — use Collect in the Hunting Profile.",
+        });
+      const actor = requestAuthentication(req)?.identity.displayName ?? "analyst";
+      await recordAnalystHuntRun(
+        ctx,
+        caseId,
+        { ...input, via: "report", at: new Date().toISOString() },
+        actor,
+      );
+      return res.status(200).json({ recorded: { outcome: input.outcome, language: input.language } });
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
+    }
+  });
+}

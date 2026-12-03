@@ -30,7 +30,7 @@ Enrichment verdicts appear in the report's IOC table. Flagged IOCs also influenc
 ---
 
 **Use the Hunting Profile to avoid duplication.**
-Before deploying a hunt, check the Hunting Profile panel to see if a similar VQL has already been run (and whether it found anything).
+Before deploying a hunt, check the Hunting Profile panel to see if a similar query has already been run (and whether it found anything). When you run a card's query yourself, in the SIEM or the Velociraptor GUI, press **Found something**, **Found nothing** or **Could not run** on the card so the next suggestions know.
 
 ---
 

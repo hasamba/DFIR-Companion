@@ -21,7 +21,8 @@ import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { selectSynthesisEvents } from "../synthSelect.js";
 import { maxPromptEvents } from "../synthGroup.js";
 import { callAiJson, loadScopedEvents } from "./aiContext.js";
-import type { HuntContext } from "./hunts.js";
+import { loadHuntOutcomes, type HuntContext } from "./hunts.js";
+import { deployedFingerprints, renderPriorHuntsBlock, vqlFingerprint } from "../huntOutcomes.js";
 import { LANGUAGE_HUNT_PROMPT, PLAYBOOK_LANGUAGE_HUNT_PROMPT } from "./prompts/languageHunt.js";
 import { promptDescription } from "./promptDescription.js";
 import { smallTaskProvider } from "./smallTaskModel.js";
@@ -34,8 +35,9 @@ import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
  * Deliberately different from the VQL calls:
  * - the analyst's light-task model when set (#2593), else the broad synthesis model, as
  *   translateQuery uses — the VQL-tuned velociraptorProvider is the wrong model for KQL/SPL/ES|QL/CQL;
- * - no PRIOR HUNTS ledger blocks, no deployed-VQL exclusion, no artifact list, no targetHost/mode:
- *   all of that describes Velociraptor deploys, and these hunts are copy-ready only;
+ * - no artifact list, no targetHost/mode: those describe Velociraptor deploys;
+ * - the PRIOR HUNTS block and the already-ran exclusion DO apply (#3222): the analyst's "Ran it" control
+ *   and Run in Falcon record these queries in the same hunt-outcome ledger, by the query fingerprint;
  * - the timeline is the case's FORENSIC timeline in scope (loadScopedEvents) — never the
  *   super-timeline (§7).
  * EPHEMERAL like the VQL calls — nothing here mutates the case.
@@ -57,7 +59,7 @@ function noteDropped<T>(
   const dropped = answered - kept.length;
   if (dropped > 0)
     ctx.log?.warn(
-      `[hunts] dropped ${dropped} of ${answered} ${language} hunt answer(s): empty, over the cap, a repeat, or not ${LANGUAGE_LABELS[language]}`,
+      `[hunts] dropped ${dropped} of ${answered} ${language} hunt answer(s): empty, over the cap, a repeat, already run, or not ${LANGUAGE_LABELS[language]}`,
       { caseId },
     );
   return kept;
@@ -65,6 +67,13 @@ function noteDropped<T>(
 
 function languageBlock(language: CopyHuntLanguage): string {
   return `TARGET LANGUAGE: ${language} — ${LANGUAGE_LABELS[language]}\nSCHEMA:\n${LANGUAGE_SCHEMA_HINTS[language]}\n\n`;
+}
+
+/** #3222: what the ledger says already ran — its prompt block and the exclusion predicate. */
+async function ledgerOf(ctx: HuntContext, caseId: string) {
+  const outcomes = await loadHuntOutcomes(ctx, caseId);
+  const ran = deployedFingerprints(outcomes);
+  return { prior: renderPriorHuntsBlock(outcomes), alreadyRan: (q: string) => ran.has(vqlFingerprint(q)) };
 }
 
 const excludeNote = (exclude?: string): string =>
@@ -94,6 +103,7 @@ function fleetPrompt(
   language: CopyHuntLanguage,
   findingIds: ReadonlySet<string> | undefined,
   exclude?: string,
+  prior = "",
 ): string {
   const findings = findingIds ? loaded.findings.filter((f) => findingIds.has(f.id)) : loaded.findings;
   const findingsText = renderHuntFindings(findings);
@@ -106,7 +116,7 @@ function fleetPrompt(
     { ...loaded, forensicTimeline: scoped },
     { maxEdges: DEFAULT_MAX_GRAPH_EDGES },
   );
-  const leading = languageBlock(language) + graph;
+  const leading = languageBlock(language) + graph + prior;
   const timeline = renderTimeline(
     scoped,
     maxPromptEvents(),
@@ -136,7 +146,8 @@ export async function suggestLanguageHunts(
   const loaded = await ctx.opts.stateStore.load(caseId);
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
   const ids = opts.findingIds ? new Set(opts.findingIds) : undefined;
-  const userPrompt = fleetPrompt(loaded, scoped, language, ids, opts.exclude);
+  const ledger = await ledgerOf(ctx, caseId);
+  const userPrompt = fleetPrompt(loaded, scoped, language, ids, opts.exclude, ledger.prior);
   const allowed = ids ?? new Set(loaded.findings.map((f) => f.id));
   const max = Number(process.env.DFIR_HUNT_SUGGEST_MAX) || HUNT_SUGGEST_MAX_DEFAULT;
   return callAiJson(
@@ -153,6 +164,7 @@ export async function suggestLanguageHunts(
         allowedFindingIds: allowed,
         exclude: opts.exclude,
         max,
+        alreadyRan: ledger.alreadyRan,
       });
       return noteDropped(ctx, caseId, language, answers.length, kept);
     },
@@ -174,7 +186,8 @@ export async function suggestPlaybookLanguageHunts(
   const tasksText = renderPlaybookHuntTasks(tasks, buildTaskEndpointsMap(loaded, tasks));
   const findingsText = renderHuntFindings(loaded.findings);
   const iocText = renderHuntIocs(loaded.iocs);
-  const leading = languageBlock(language);
+  const ledger = await ledgerOf(ctx, caseId);
+  const leading = languageBlock(language) + ledger.prior;
   const timeline = renderTimeline(
     scoped,
     Number(process.env.DFIR_PBHUNT_MAX_EVENTS) || 120,
@@ -201,7 +214,11 @@ export async function suggestPlaybookLanguageHunts(
     userPrompt,
     (raw) => {
       const answers = languageHuntResponseSchema.parse(raw).suggestions;
-      const kept = sanitizePlaybookLanguageHunts(answers, language, taskIds, { exclude: opts.exclude, max });
+      const kept = sanitizePlaybookLanguageHunts(answers, language, taskIds, {
+        exclude: opts.exclude,
+        max,
+        alreadyRan: ledger.alreadyRan,
+      });
       return noteDropped(ctx, caseId, language, answers.length, kept);
     },
   );

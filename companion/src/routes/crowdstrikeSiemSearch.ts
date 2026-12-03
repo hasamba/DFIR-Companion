@@ -31,6 +31,9 @@ import { isFrozenCase } from "./importCaseGuard.js";
 import { csSearchKey } from "../analysis/ai/watson/crowdstrike/csLaunchCheck.js";
 import { fingerprintStoreFor } from "../analysis/ai/watson/velo/fingerprintIndex.js";
 import { notifySiemSearch } from "./importNotify.js";
+import { cleanTechniques, falconRunOutcome } from "../analysis/huntRunReport.js";
+import type { HuntOutcomeSource } from "../analysis/huntOutcomes.js";
+import { recordAnalystHuntRun } from "./huntRunReport.js";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -44,6 +47,8 @@ export interface SiemSearchRequest {
   start: unknown;
   end: unknown;
   title?: string;
+  source?: unknown; // #3222: the hunt card's kind (fleet / playbook), for the hunt-outcome ledger
+  mitreTechniques?: unknown; // #3222: the card's techniques, so a miss can count against a hypothesis
 }
 
 export type SiemStartResult =
@@ -252,6 +257,42 @@ async function defaultRange(ctx: RouteContext, caseId: string, maxDays: number) 
   return defaultSearchRange(scope, severe, maxDays, Date.now());
 }
 
+/**
+ * #3222: the analyst's Run in Falcon lands in the hunt-outcome ledger like an in-app deploy. Passed by
+ * the analyst route only — Watson's searches keep their own record. A case closed while the search
+ * ran is never written to; every ledger error is logged, never thrown into the job.
+ */
+function ledgerOnDone(ctx: RouteContext, spec: SiemSearchSpec, body: SiemSearchRequest): SiemDone {
+  const source: HuntOutcomeSource = body.source === "playbook" ? "playbook" : "fleet";
+  const mitreTechniques = cleanTechniques(body.mitreTechniques);
+  return async (outcome) => {
+    try {
+      if (await isFrozenCase(ctx.store, spec.caseId)) return;
+      await recordAnalystHuntRun(
+        ctx,
+        spec.caseId,
+        {
+          source,
+          language: "cql",
+          title: spec.title,
+          query: spec.query,
+          mitreTechniques,
+          outcome: falconRunOutcome(outcome),
+          via: "falcon-run",
+          at: new Date().toISOString(),
+          resultRows: outcome.rows,
+          addedEvents: outcome.added,
+        },
+        spec.actor,
+      );
+    } catch (err) {
+      ctx.serverLogger.warn(
+        `[crowdstrike-siem] ${spec.caseId}: hunt outcome not recorded — ${(err as Error).message}`,
+      );
+    }
+  };
+}
+
 export function registerCrowdstrikeSiemRoutes(app: Express, ctx: RouteContext): void {
   app.get("/cases/:id/crowdstrike/siem", async (req: Request, res: Response) => {
     const creds = ngsiemCredentialsFromEnv(process.env);
@@ -278,10 +319,11 @@ export function registerCrowdstrikeSiemRoutes(app: Express, ctx: RouteContext): 
       return res.status(404).json({ error: "case not found" });
     }
     const actor = requestAuthentication(req)?.identity.displayName ?? "analyst";
-    const prepared = prepareSiemSearch(caseId, (req.body ?? {}) as SiemSearchRequest, actor);
+    const body = (req.body ?? {}) as SiemSearchRequest;
+    const prepared = prepareSiemSearch(caseId, body, actor);
     if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.error });
     try {
-      const jobId = await startSiemSearch(ctx, prepared.spec);
+      const jobId = await startSiemSearch(ctx, prepared.spec, ledgerOnDone(ctx, prepared.spec, body));
       return res.status(202).json({ accepted: true, jobId });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });

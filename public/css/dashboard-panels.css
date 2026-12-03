@@ -386,6 +386,14 @@ body.has-servicenow .snow-push-btn, body.has-servicenow #findingBulkSnowBtn { di
 .hunt-run-res { padding: 8px 10px; border-top: 1px solid var(--border-color); }
 .hunt-snapshot-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted); cursor: pointer; margin-left: auto; }
 .hunt-snapshot-opt input { margin: 0; }
+/* #3222: the "Ran it" control on every hunt card (dashboard-hunt-report.js). Card buttons, not toolbar
+   buttons — the .icons-only collapse never reaches them, so they keep their text labels. */
+.hunt-report { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 11px; }
+.hunt-report-label { color: var(--text-muted); }
+.hunt-report-btn { font-size: 11px; padding: 2px 8px; }
+.hunt-report-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.hunt-report-msg { color: var(--text-muted); }
+.hunt-report-msg.hunt-report-err { color: var(--sev-high); }
 .hunt-refresh { background: var(--border-color); border: 0; color: var(--text-primary); border-radius: 5px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
 .hunt-refresh:hover { color: #fff; }
 /* Attacker Sessions story view (#341). Session cards share the bordered-card language of the
