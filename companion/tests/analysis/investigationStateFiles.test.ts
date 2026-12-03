@@ -26,6 +26,11 @@ describe("SNAPSHOT_STATE_FILES", () => {
     expect(SNAPSHOT_STATE_FILES).not.toContain("containment.json");
   });
 
+  it("never snapshots hunt-reported-runs.json, so a restore cannot make a reported hunt look un-run (#3309)", () => {
+    expect(NEVER_SNAPSHOT_STATE_FILES).toContain("hunt-reported-runs.json");
+    expect(SNAPSHOT_STATE_FILES).not.toContain("hunt-reported-runs.json");
+  });
+
   it("lists every file exactly once", () => {
     expect(new Set(SNAPSHOT_STATE_FILES).size).toBe(SNAPSHOT_STATE_FILES.length);
   });

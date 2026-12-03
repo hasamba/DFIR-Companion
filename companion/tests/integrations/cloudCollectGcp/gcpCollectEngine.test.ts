@@ -274,6 +274,19 @@ describe("GCP collection through the engine", () => {
       "Data Access logs were not collected: this account lacks the Private Logs Viewer role",
     );
   });
+  it("never reports complete when the permission test itself cannot run, and keeps it on the page (#3231)", async () => {
+    const t = await tempCase();
+    const { wire } = mockWire(
+      () => ({ body: {} }), // a zero-entry answer: the case where an unknown permission matters most
+      () => ({ status: 503, body: { error: { code: 503, message: "backend unavailable" } } }),
+    );
+    const { cp, manifest } = await collect(t, gcpCollectSession({ wire, settings: SETTINGS }));
+    expect(cp.status).toBe("partial");
+    const withUnknown = pagesOf(manifest).filter((p) => p.accessUnknown);
+    expect(withUnknown.length).toBeGreaterThan(0);
+    expect(withUnknown[0].accessUnknown?.note).toContain("Data Access permission unknown");
+    expect(withUnknown.every((p) => p.unverified)).toBe(true);
+  });
   it("keeps an empty sink window's listing as evidence only: saved, never imported, even on replay (#2340)", async () => {
     const t = await tempCase();
     // The day folder holds an object of ANOTHER hour, so the listing has an `items` array.

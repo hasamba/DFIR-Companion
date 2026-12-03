@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -14,6 +14,9 @@ import { HuntOutcomeStore } from "../../src/analysis/huntOutcomeStore.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 import { HuntRunSnapshotStore } from "../../src/analysis/huntRunSnapshotStore.js";
 import { recordDeploy, vqlFingerprint } from "../../src/analysis/huntOutcomes.js";
+import { HuntReportedRunStore, reportedRunKey } from "../../src/analysis/huntReportedRunStore.js";
+import { existsSync } from "node:fs";
+import { recordHuntRun } from "../../src/analysis/huntRunReport.js";
 import { MockProvider } from "../../src/providers/provider.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import {
@@ -637,7 +640,9 @@ describe("analyst-reported hunt runs (#3222)", () => {
     const canned = JSON.stringify({
       suggestions: [{ title: "ASPX", rationale: "r", vql, severity: "High", relatedFindingIds: ["f1"] }],
     });
-    const { app, stateStore } = await makeApp({ provider: new MockProvider("mock", canned) });
+    const { app, stateStore, store, huntOutcomeStore } = await makeApp({
+      provider: new MockProvider("mock", canned),
+    });
     const s = emptyState("c1");
     s.findings.push({
       id: "f1",
@@ -662,5 +667,76 @@ describe("analyst-reported hunt runs (#3222)", () => {
     expect(
       (await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({})).body.suggestions,
     ).toEqual([]);
+    // #3309: still excluded after 50 newer hunts push the report out of the capped ledger.
+    const newer = Array.from({ length: 50 }, (_, i) => ({
+      source: "fleet" as const,
+      title: `newer ${i}`,
+      vql: `SELECT ${i} FROM info()`,
+      deployedAt: `2026-11-02T00:00:${String(i).padStart(2, "0")}Z`,
+    })).reduce((acc, d) => recordDeploy(acc, d), await huntOutcomeStore.load("c1"));
+    await huntOutcomeStore.save("c1", newer);
+    expect((await huntOutcomeStore.load("c1")).some((o) => o.via)).toBe(false);
+    expect(
+      (await request(app).post("/cases/c1/velociraptor/suggest-hunts").send({})).body.suggestions,
+    ).toEqual([]);
+    // Watson's launch index never learns about a reported run.
+    expect(existsSync(join(store.stateDir("c1"), "hunt-fingerprints.json"))).toBe(false);
+  });
+
+  it("remembers every reported run in the uncapped set, and a refused report adds nothing (#3309)", async () => {
+    const { app, store } = await makeApp();
+    const post = (body: Record<string, unknown>) =>
+      request(app).post("/cases/c1/hunt-outcomes/report").send(body);
+    expect((await post({ query: KQL, language: "kql-device", outcome: "not-run" })).status).toBe(200);
+    const vql = "SELECT * FROM pslist()";
+    await request(app).post("/cases/c1/velociraptor/deploy-hunt").send({ vql, title: "ps", source: "fleet" });
+    expect((await post({ query: vql, outcome: "nothing" })).status).toBe(409);
+    await new HuntOutcomeStore(store).save("c1", []); // the set must stand on its own, not on the ledger seed
+    expect(await new HuntReportedRunStore(store).load("c1")).toEqual(
+      new Set([reportedRunKey("kql-device", KQL)]),
+    );
+  });
+
+  const CQL = "#event_simpleName=DnsRequest | DomainName=/example/i";
+  const reportedCql = () =>
+    recordHuntRun([], {
+      source: "fleet",
+      language: "cql",
+      title: "dns",
+      query: CQL,
+      mitreTechniques: [],
+      outcome: "nothing",
+      via: "report",
+      at: "2026-11-01T00:00:00Z",
+    });
+
+  it("a deploy that evicts a reported row from a full ledger keeps its key (#3309 review)", async () => {
+    const { app, store, huntOutcomeStore } = await makeApp();
+    const full = Array.from({ length: 49 }, (_, i) => ({
+      source: "fleet" as const,
+      title: `old ${i}`,
+      vql: `SELECT ${i} FROM info()`,
+      deployedAt: `2026-11-02T00:00:${String(i).padStart(2, "0")}Z`,
+    })).reduce((acc, d) => recordDeploy(acc, d), reportedCql());
+    await huntOutcomeStore.save("c1", full);
+    await request(app)
+      .post("/cases/c1/velociraptor/deploy-hunt")
+      .send({ vql: "SELECT * FROM pslist()", title: "ps", source: "fleet" });
+    expect((await huntOutcomeStore.load("c1")).some((o) => o.via)).toBe(false);
+    expect(await new HuntReportedRunStore(store).load("c1")).toContain(reportedRunKey("cql", CQL));
+  });
+
+  it("a later report repairs a key an earlier failed write missed, while the row is in the ledger", async () => {
+    const { app, store, huntOutcomeStore } = await makeApp({ withVelo: false });
+    await huntOutcomeStore.save("c1", reportedCql());
+    await writeFile(join(store.stateDir("c1"), "hunt-reported-runs.json"), "[]", "utf8");
+    const res = await request(app)
+      .post("/cases/c1/hunt-outcomes/report")
+      .send({ query: KQL, language: "kql-device", outcome: "found" });
+    expect(res.status).toBe(200);
+    await huntOutcomeStore.save("c1", []);
+    expect(await new HuntReportedRunStore(store).load("c1")).toEqual(
+      new Set([reportedRunKey("cql", CQL), reportedRunKey("kql-device", KQL)]),
+    );
   });
 });

@@ -4,6 +4,8 @@ ATTACK PHASES (deterministic activity bursts, worst-severity first — the shape
 KNOWN UNKNOWNS / OPEN GAPS (evidence we'd expect in an intrusion but don't yet have — treat each as an open question to investigate or hunt; an absence is a lead, not proof):
 - No finding yet explains these ATT&CK phases: Initial Access, Persistence, Privilege Escalation, Lateral Movement, Command and Control, Exfiltration, Impact.
 
+COLLECT WINDOW: on every 'collect' object (key questions and next steps) also give 'windowStart' and 'windowEnd' — ISO-8601 UTC times bounding the period the question or hypothesis it serves is about (e.g. the hour around the event in question, or the incident window). Omit both when no period is known. For a mailbox or cloud account rather than an endpoint, put the account address (user@domain) in 'host'.
+
 FORENSIC TIMELINE (2 dated events).
 <<<EVIDENCE kind=timeline id=xxxxxxxx>>>
 [e1] 2026-06-01T00:00:00.000Z [Medium] event e1 ⟨rare: seen 1×⟩

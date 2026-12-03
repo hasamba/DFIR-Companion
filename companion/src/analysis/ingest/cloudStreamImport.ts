@@ -62,6 +62,7 @@ import { precursorPromotionNote, promoteCrossUploadPrecursors } from "./cloudPre
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
 import { fatigueEventId } from "../mfaFatigue.js";
 import { resolveStreamIocLinks } from "./cloudStreamIocLinks.js";
+import type { CoverageAccessUnknown } from "../cloudCoverage.js";
 
 type Row = Record<string, unknown>;
 
@@ -88,6 +89,8 @@ export interface CloudStreamImportOptions {
    * page's coverage into that collection's one Cloud Coverage row. Unread by the import itself.
    */
   coverageGroup?: string;
+  /** #3231: the page's permission check could not run — its coverage row reads "permission unknown". */
+  coverageAccessUnknown?: CoverageAccessUnknown;
   /** A drop-folder batch's hooks (#2540): see CloudBatchHooks. */
   batch?: CloudBatchHooks;
   /** Test seams; production uses the named constants. */

@@ -54,6 +54,8 @@ import {
   type WatsonItemsSource,
 } from "../timeline/watsonItems.js";
 import { yieldToEventLoop } from "../yieldToEventLoop.js";
+import { loadCloudCoverageSummary, type CloudCoverageStore } from "../cloudCoverage.js";
+import { applyCloudAccessQualification } from "../cloudAccessQualification.js";
 
 /**
  * Folding the model's delta back into the case (#418).
@@ -129,7 +131,7 @@ function mergePinnedQuestions(
 
 /** What folding one delta needs. No providers and no AI — this half never calls a model. */
 export interface DeltaFoldContext {
-  readonly opts: { stateStore: StateStore };
+  readonly opts: { stateStore: StateStore; cloudCoverageStore?: CloudCoverageStore };
   mergeWithAliases(
     state: InvestigationState,
     delta: Parameters<typeof mergeDelta>[1],
@@ -311,6 +313,9 @@ export async function foldSynthesisDelta(
       ...(input.mainSource ? { mainSource: input.mainSource } : {}),
       ...(input.windowEnd ? { windowEnd: input.windowEnd } : {}),
     });
+  // A negative data-access answer resting on a permission-unknown cloud collection is not settled (#3231).
+  const coverage = await loadCloudCoverageSummary(ctx.opts.cloudCoverageStore, caseId);
+  next = { ...next, keyQuestions: applyCloudAccessQualification(next.keyQuestions, coverage) };
   // LAST: nothing after this changes a key question. Every pass above may have rewritten a Watson
   // answer the analyst applied; restore each one, keeping synthesis's view as a disagreement.
   next = { ...next, keyQuestions: keepWatsonAnswers(next.keyQuestions, latestQuestions, state.keyQuestions) };

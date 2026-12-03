@@ -40,6 +40,7 @@ import { correlateEventsTracked } from "./correlate.js";
 import { fqdnOf, sameMachine } from "./correlateHost.js";
 import { runTimelineChain } from "./timelineChain.js";
 import { mergedSeverity, nextRevisions, revisionSource } from "./eventRevision.js";
+import { cleanCollectWindow } from "./collectWindow.js";
 
 // Trim a raw collect directive (investigation-guidance #8) to its non-empty string fields; returns
 // undefined when nothing useful is present, so an all-blank object isn't persisted.
@@ -54,6 +55,7 @@ function cleanCollect(raw: CollectDirective | undefined): CollectDirective | und
   if (artifact) out.artifact = artifact;
   if (logSource) out.logSource = logSource;
   if (expectedOutcome) out.expectedOutcome = expectedOutcome;
+  if (Object.keys(out).length) Object.assign(out, cleanCollectWindow(raw.windowStart, raw.windowEnd)); // #3231
   return Object.keys(out).length ? out : undefined;
 }
 

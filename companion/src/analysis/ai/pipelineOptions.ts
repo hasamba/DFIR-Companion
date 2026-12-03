@@ -100,6 +100,9 @@ export interface PipelineOptions {
   // after DFIR_HUNT_OUTCOME_MAX deploys an early hunt could be re-proposed; the exclusion also reads
   // this. Server-only (absent in scripts/*) → the ledger alone.
   huntFingerprintIndex?: HuntFingerprintIndex;
+  // #3309: every hunt the analyst reported running (huntReportedRunStore.ts), uncapped. Read by the
+  // suggestion exclusion only — never by Watson's launch check. Server-only (absent in scripts/*).
+  huntReportedRunIndex?: HuntFingerprintIndex;
   // Per-case super-timeline store (the raw imported host-triage events not in InvestigationState).
   // When set, explainEvent falls back to it so an event that was only imported into the super-timeline
   // (never promoted into the forensic timeline) can still be explained. Server-only (absent in scripts/*).

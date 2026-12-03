@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Evidence requests with a UTC window** — a collect request names the period it is about, an import covering part of it leaves the rest open and named ("16:00–18:00 UTC still missing"), **Copy request** gives plain text for a third party, and a GCP collection whose Data Access permission could not be tested reads "permission unknown" and qualifies a negative data-access answer (closes #3231)
 - **Athar match raises linked events** — a suspicious Athar verdict on an IP raises its linked forensic events to High and promotes up to 50 linked raw events at Medium ("50 of N" on the IP), each with the Athar reason; marks conclusions out of date, starts no synthesis (closes #3169)
 - **Published shift handoffs** — "Publish handoff" freezes the brief and note with time and author; both shifts open it as it was with one shared "since handoff" list (findings, status reversals, owners, questions, arrived collections), also in the Now cockpit; the brief now lists unsatisfied collection requests and undeployed suggested hunts; checkpoints travel in `.dfircase` (closes #3239)
 - **Re-scan after a rules update** — after a clean YARA/Hayabusa/Chainsaw/Velociraptor CLI rules update, one click re-scans the case's files that tool scanned before and imports only the new matches, tagged `rule-update:<date>`; `DFIR_TOOL_RULE_UPDATE_RESCAN` turns the offer off (closes #3175)
@@ -44,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
 - **IP IOC corroboration needs the exact address** — an event about `203.0.113.80` no longer counts as evidence for `203.0.113.8` (part of #3311)
+- **Reported hunts stay skipped** — a hunt you marked with Ran it or ran in Falcon is never suggested again in that case, even after 50 newer hunts (closes #3309)
 - **Firewall IOC list keeps the threats** — FortiGate / PAN-OS allowed traffic no longer fills the IOC list, and at the cap the addresses seen on the most severe rows are kept (closes #3296)
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)
 - **Watson attachments** — stored as their original bytes, so the custody hash matches and UTF-16 files are no longer garbled (closes #3243)
