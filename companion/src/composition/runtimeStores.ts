@@ -151,6 +151,8 @@ import { IrisExportStore } from "../integrations/iris/irisExportStore.js";
 import { LateralPathDismissStore } from "../analysis/lateralPathDismiss.js";
 import { ScopeStore } from "../analysis/scope.js";
 import { loadHostScopeLedger } from "../analysis/hostScopeLoad.js";
+import { withContainment } from "../analysis/containmentLoad.js";
+import { ContainmentStore } from "../analysis/containmentStore.js";
 import { loadReportDataLeaving } from "../analysis/dataLeavingLoad.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { CustomerExposureStore } from "../analysis/customerExposure.js";
@@ -528,18 +530,31 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
     scope: new ScopeStore(store),
     // The report renders the scope ledger; assembling it from the stores is composition's job, not
     // the writer's, so it is handed in as a callback.
-    hostScope: (caseId: string) =>
-      loadHostScopeLedger(
+    // #3230: the analyst's containment states ride along with the scope ledger.
+    hostScope: async (caseId: string) =>
+      withContainment(
+        await loadHostScopeLedger(
+          {
+            state: stateStore,
+            superTimeline: superTimelineStore,
+            decisions: hostScopeStore,
+            scope: new ScopeStore(store),
+            assetOverrides: assetOverridesStore,
+            fleet: velociraptorClientStore,
+            dismissals: hostDuplicateDismissalStore,
+          },
+          caseId,
+        ),
         {
-          state: stateStore,
-          superTimeline: superTimelineStore,
-          decisions: hostScopeStore,
-          scope: new ScopeStore(store),
+          containment: new ContainmentStore(store),
+          falsePositives: new FalsePositiveStore(store),
           assetOverrides: assetOverridesStore,
           fleet: velociraptorClientStore,
+          clockSkew: clockSkewStore,
           dismissals: hostDuplicateDismissalStore,
         },
         caseId,
+        (id) => stateStore.load(id),
       ),
     // #2670: the Threat hunt summary's data (null outside hunt mode).
     huntReport: (caseId: string) =>

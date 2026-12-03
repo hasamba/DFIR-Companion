@@ -1,0 +1,87 @@
+import { describe, it, expect } from "vitest";
+import { loadDashboardModule } from "../helpers/dashboardModule.js";
+
+interface ContainmentApi {
+  renderContainment(summary: unknown): string;
+}
+
+const panel = loadDashboardModule<ContainmentApi>("dashboard-containment.js", ["dashboard-escape.js"]);
+
+const counts = (over: Record<string, unknown> = {}) => ({
+  tracked: { hosts: 2, accounts: 0 },
+  hosts: {
+    "not-contained": 0,
+    "network-isolated": 1,
+    "persistence-removed": 0,
+    reimaged: 0,
+    "verified-clean": 1,
+  },
+  accounts: {
+    "at-risk": 0,
+    disabled: 0,
+    "password-reset": 0,
+    "sessions-revoked": 0,
+    "mfa-reset": 0,
+    "verified-clean": 0,
+  },
+  recurrences: 1,
+  untracked: { hosts: 3, accounts: 0 },
+  ...over,
+});
+
+const row = (over: Record<string, unknown> = {}) => ({
+  kind: "host",
+  name: "ws-042",
+  state: "verified-clean",
+  since: "2026-03-01T12:00:00.000Z",
+  by: "alice",
+  note: "",
+  changeCount: 1,
+  history: [],
+  ...over,
+});
+
+describe("containment block", () => {
+  it("renders nothing without a summary", () => {
+    expect(panel.renderContainment(null)).toBe("");
+  });
+
+  it("shows counts of tracked subjects, the untracked gap and the recurrence flag", () => {
+    const html = panel.renderContainment({
+      hosts: [
+        row({
+          recurrence: {
+            since: "2026-03-01T12:00:00.000Z",
+            events: 2,
+            eventIds: [],
+            byClass: {},
+            timeUncertain: 0,
+            possible: 0,
+          },
+        }),
+      ],
+      accounts: [],
+      counts: counts(),
+      untracked: { hosts: ["ws-100"], accounts: [] },
+    });
+    expect(html).toContain("2 tracked hosts");
+    expect(html).toContain("1 of 2 network isolated");
+    expect(html).toContain("3 hosts with High/Critical activity not tracked");
+    expect(html).toContain("Recurrence: 2 High/Critical event(s)");
+    expect(html).toContain("Verified clean");
+    expect(html).toContain("never isolates a host");
+  });
+
+  it("escapes subject names and proof references", () => {
+    const html = panel.renderContainment({
+      hosts: [
+        row({ name: "<img src=x onerror=alert(1)>", proof: { kind: "note", ref: "<script>x</script>" } }),
+      ],
+      accounts: [],
+      counts: counts(),
+    });
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("<script>x");
+    expect(html).toContain("&lt;img");
+  });
+});
