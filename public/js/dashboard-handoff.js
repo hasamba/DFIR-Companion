@@ -33,6 +33,17 @@
       `<div data-safe-style="font-size:12px">${list(b.dismissals, (d) => `<li>${esc(d.kind)}: ${esc(d.what)} — <b>${esc(d.reason)}</b>${d.note ? `: ${esc(d.note)}` : ""} <span data-safe-style="color:var(--text-muted)">(${esc(d.by)}, ${esc(when(d.at))})</span></li>`, b.dismissalsNotShown || 0, "dismissals", "none")}${auto}</div>`;
   }
 
+  // #3230: analyst-recorded containment (absent → nothing tracked, or an older server).
+  const CT_LABEL = { "not-contained": "not contained", "network-isolated": "network isolated", "persistence-removed": "persistence removed", reimaged: "reimaged", "verified-clean": "verified clean", "at-risk": "at risk", disabled: "disabled", "password-reset": "password reset", "sessions-revoked": "sessions/tokens revoked", "mfa-reset": "MFA reset" };
+  function containmentHtml(b) {
+    const c = b.containment;
+    if (!c) return "";
+    const per = (m) => Object.keys(m).filter((k) => Number(m[k]) > 0).map((k) => `${num(m[k])} ${esc(CT_LABEL[k] || k)}`).join(", ") || "none";
+    return `<h3 data-safe-style="font-size:13px;margin:10px 0 4px">Containment (recorded by analysts)</h3>` +
+      `<ul data-safe-style="margin:2px 0 6px 18px;padding:0;font-size:12px"><li>Hosts tracked: ${num(c.tracked.hosts)} — ${per(c.hosts)}</li><li>Accounts tracked: ${num(c.tracked.accounts)} — ${per(c.accounts)}</li></ul>` +
+      `<div data-safe-style="font-size:12px">${list(c.rows, (r) => `<li>${r.kind === "host" ? "Host" : "Account"} <code>${esc(r.name)}</code>: <b>${esc(CT_LABEL[r.state] || r.state)}</b> <span data-safe-style="color:var(--text-muted)">(${esc(r.by)}, ${esc(when(r.since))})</span>${r.proof ? ` — proof: <code>${esc(r.proof)}</code>` : ""}</li>`, c.rowsNotShown || 0, "subjects", "none")}</div>`;
+  }
+
   function renderBrief() {
     const el = document.getElementById("handoffPanel");
     if (!el) return;
@@ -75,7 +86,8 @@
       ${list(b.threads, (t) => `<li>${esc(t.description)} <span data-safe-style="color:var(--text-muted)">(since ${esc(when(t.openedAt))})</span></li>`, b.threadsNotShown, "threads", "none")}</div>
       <h3 data-safe-style="font-size:13px;margin:10px 0 4px">Check next</h3>
       <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${n.stale ? `<span data-safe-style="color:var(--sev-medium)">(stale — its support was marked false positive)</span> ` : ""}${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>` +
-      dismissalsHtml(b);
+      dismissalsHtml(b) +
+      containmentHtml(b);
   }
 
   function loadHandoff(caseId) {
