@@ -748,8 +748,8 @@ section.collapsed[data-panel-stale]::after { display: none; }
 
 /* Analyst edits (#3215): the "Edited by" mark, the AI-version note and the inline editors. */
 .ae-note { margin-top: 6px; font-size: 11px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ae-mark { color: var(--text-secondary, var(--text-muted)); }
-.ae-pending { color: var(--badge-warning-text, var(--c-ffd93b)); font-weight: 600; }
+.ae-mark { color: var(--text-muted); }
+.ae-pending { color: var(--badge-warning-text); font-weight: 600; }
 .ae-btn { padding: 2px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; background: var(--bg-tertiary); border-color: var(--border-color); color: var(--text-primary); }
 .ae-edit { margin-left: 6px; }
 .ae-compare { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
