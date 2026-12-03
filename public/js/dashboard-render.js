@@ -83,6 +83,15 @@
     // A time rail with links into the timeline when the story opens its paragraphs with times
     // (narrativeHtml, js/dashboard-fragments.js); plain prose otherwise.
     narrativeView.innerHTML = narrativeViewHtml(narrative, state.forensicTimeline);
+    // Analyst edits (#3215): "Edited by …" and any newer AI version waiting beside the analyst's text.
+    // Guarded: js/dashboard-analyst-edits.js is its own file, and render() must survive its absence.
+    const edits = state.analystEdits || {};
+    const noteFor = (section, mark, text) =>
+      typeof sectionEditNoteHtml === "function" ? sectionEditNoteHtml(section, mark, text) : "";
+    const pathNote = document.getElementById("attackPathEditNote");
+    if (pathNote) pathNote.innerHTML = noteFor("attack-path", edits.attackerPath, state.attackerPath);
+    const narrNote = document.getElementById("narrativeEditNote");
+    if (narrNote) narrNote.innerHTML = noteFor("narrative", edits.narrativeTimeline, state.narrativeTimeline);
 
     // Theme tokens, not hex (#2492): the label text must stay readable in the light theme.
     const PRIO = {
@@ -159,6 +168,9 @@
       unanswerable: "Not answerable with available data",
     };
     const kq = state.keyQuestions || [];
+    // #3215: the question whose inline answer editor is open renders the editor in place of its answer.
+    const canEdit = typeof questionEditHtml === "function" && typeof questionEditorOpen === "function";
+    const questionEditing = (q) => canEdit && questionEditorOpen(q.id);
     document.getElementById("keyQuestions").innerHTML = kq.length
       ? kq
           .map((q) => {
@@ -174,13 +186,17 @@
                 ? ` <span class="q-system" title="Made by DFIR Companion, not by an analyst or the AI: a grouped burst hid command lines the synthesis never read. It marks a coverage gap, not a finding.">System check</span>`
                 : "") +
               ` <span class="q-status q-status-${st}">${QSTATUS[st]}</span> <strong>${esc(q.question)}</strong>` +
+              (canEdit && !q.coverageGap && !questionEditing(q) ? ` ${questionEditHtml(q)}` : "") +
               // Immediate FP cascade (#12): a finding that backed this answer was just marked false
               // positive; the answer was neutralized now and the next Re-synthesize recomputes it (#1599).
               (q.staleReSynth
                 ? ` <span class="stale-badge" title="A finding this answer relied on was marked false positive — this answer was cleared; press AI Re-synthesize to recompute it.">⏳ stale — press Re-synthesize</span>`
                 : "") +
               `</div>` +
-              `<span class="q-answer">${esc(q.answer || "unknown")}</span>` +
+              (questionEditing(q)
+                ? questionEditHtml(q)
+                : `<span class="q-answer">${esc(q.answer || "unknown")}</span>`) +
+              (typeof questionEditNoteHtml === "function" ? questionEditNoteHtml(q) : "") +
               // Contradiction badge (investigation-guidance #3): the negative answer conflicts with
               // ATT&CK-tagged events in the timeline — flag it so a wrong "no" is never read as settled.
               (q.contradicted &&

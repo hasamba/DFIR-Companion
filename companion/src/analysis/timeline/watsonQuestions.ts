@@ -1,4 +1,5 @@
 import type { CollectDirective, InvestigationQuestion } from "../stateTypes.js";
+import { protectAnalystQuestion, sameAnalystEdit } from "./analystQuestions.js";
 
 /**
  * Every merge keeps the answers the analyst applied from Watson.
@@ -19,9 +20,16 @@ import type { CollectDirective, InvestigationQuestion } from "../stateTypes.js";
  * the mark and protects the question again.
  */
 
-const isWatson = (q: InvestigationQuestion | undefined): q is InvestigationQuestion => q?.author === "watson";
-
 const holdsAnswer = (q: InvestigationQuestion): boolean => q.status !== "unknown" || q.answer.trim() !== "";
+
+/** A question synthesis guards: Watson's, or one whose answer the analyst wrote (#3215). */
+const isGuarded = (q: InvestigationQuestion | undefined): q is InvestigationQuestion =>
+  q?.author === "watson" || q?.analystEdit !== undefined;
+
+/** An answer no automatic pass may rewrite: Watson's applied answer, or the analyst's own (#3215). */
+export function isProtectedAnswer(q: InvestigationQuestion): boolean {
+  return q.analystEdit !== undefined || isProtectedWatson(q);
+}
 
 /** A Watson question whose answer synthesis may not overwrite. */
 export function isProtectedWatson(q: InvestigationQuestion): boolean {
@@ -79,11 +87,15 @@ function adoptRunAnswer(
   };
 }
 
-/** Watson question `w` against the run's copy: protected, or answered by the run. */
+/**
+ * Guarded question `w` against the run's copy: the analyst's answer first (#3215), else Watson's
+ * protected answer, else the run's answer under Watson's id.
+ */
 export function guardWatsonQuestion(
   w: InvestigationQuestion,
   run: InvestigationQuestion | undefined,
 ): InvestigationQuestion {
+  if (w.analystEdit) return protectAnalystQuestion(w, run);
   return isProtectedWatson(w) ? protectWatsonQuestion(w, run) : adoptRunAnswer(w, run);
 }
 
@@ -93,6 +105,9 @@ export function guardWatsonQuestion(
  * - `questions`: the run's result.
  * - `latest`: the store's key questions now.
  * - `seen`: the store's key questions when the run read them.
+ *
+ * The same holds for a question whose answer the analyst wrote (#3215): an edit, accept or keep-mine
+ * made while the run worked wins outright; otherwise the analyst's answer is kept against the run's.
  *
  * A question that is Watson's in `latest` or in `seen` but whose Watson answer changed between them
  * was applied or undone WHILE the run worked. The run never saw that decision, so the store's copy
@@ -106,14 +121,14 @@ export function keepWatsonAnswers(
 ): InvestigationQuestion[] {
   const latestById = new Map(latest.map((q) => [q.id, q] as const));
   const seenById = new Map(seen.map((q) => [q.id, q] as const));
-  const ids = new Set([...latest.filter(isWatson), ...seen.filter(isWatson)].map((q) => q.id));
+  const ids = new Set([...latest.filter(isGuarded), ...seen.filter(isGuarded)].map((q) => q.id));
   if (ids.size === 0) return [...questions];
 
   const decided = new Map<string, InvestigationQuestion | null>();
   for (const id of ids) {
     const l = latestById.get(id);
     const s = seenById.get(id);
-    const stable = isWatson(l) && isWatson(s) && sameAnswer(l, s);
+    const stable = isGuarded(l) && isGuarded(s) && sameAnswer(l, s) && sameAnalystEdit(l, s);
     const run = questions.find((q) => q.id === id);
     decided.set(id, stable ? guardWatsonQuestion(l, run) : (l ?? null));
   }

@@ -12,6 +12,7 @@ import { recordEventAliases } from "../eventAliases.js";
 import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { concurrentRejections } from "../rejectedTechniques.js";
 import { keepWatsonAnswers } from "../timeline/watsonQuestions.js";
+import { keepConcurrentAnalystText } from "../analystEdits.js";
 import { reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
 import { keepWatsonItems } from "../timeline/watsonItems.js";
 import {
@@ -83,7 +84,8 @@ export async function persistSynthesis(
     const merged = applyWatsonVerdicts(
       withVerdicts(
         {
-          ...keepWatsonItems(reconciled, latest),
+          // An analyst edit, accept or keep-mine on the Attack Path or narrative during the call (#3215).
+          ...keepConcurrentAnalystText(keepWatsonItems(reconciled, latest), latest, input.loaded),
           keyQuestions: keepWatsonAnswers(
             reconciled.keyQuestions,
             latest.keyQuestions,
