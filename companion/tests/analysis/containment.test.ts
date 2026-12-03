@@ -38,7 +38,7 @@ function event(over: Partial<ForensicEvent> = {}): ForensicEvent {
     sourceScreenshots: [],
     asset: "ws-042",
     ...over,
-  } as ForensicEvent;
+  };
 }
 
 const clean = (over: Partial<ContainmentChange> = {}) =>

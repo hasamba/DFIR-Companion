@@ -16,18 +16,17 @@ let app: ReturnType<typeof createApp>;
 let stateStore: StateStore;
 let activity: ActivityLogStore;
 
-const ev = (id: string, timestamp: string, over: Partial<ForensicEvent> = {}): ForensicEvent =>
-  ({
-    id,
-    timestamp,
-    description: "suspicious process",
-    severity: "High",
-    mitreTechniques: [],
-    relatedFindingIds: [],
-    sourceScreenshots: [],
-    asset: "ws-042",
-    ...over,
-  }) as ForensicEvent;
+const ev = (id: string, timestamp: string, over: Partial<ForensicEvent> = {}): ForensicEvent => ({
+  id,
+  timestamp,
+  description: "suspicious process",
+  severity: "High",
+  mitreTechniques: [],
+  relatedFindingIds: [],
+  sourceScreenshots: [],
+  asset: "ws-042",
+  ...over,
+});
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-containment-routes-"));
