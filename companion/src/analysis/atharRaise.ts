@@ -82,11 +82,10 @@ export function atharTriggers(iocs: readonly IOC[], hostNames: ReadonlySet<strin
     if (!now) continue;
     const key = matchKey(now);
     if (!key || ioc.atharEvents?.key === key) continue;
-    // Own infrastructure: classifyVerdict's rule (an IPv4-named host matches only that address, #3311),
-    // plus an exact compare that still covers a host recorded by an IPv6 address, which the shared
-    // rule cuts at its first colon.
+    // Own infrastructure: classifyVerdict's rule. `hostNames` must be keyed by iocAnchors.shortHost,
+    // which keeps an IPv4 (#3311) or IPv6 (#3316) address whole, so an address-named host matches only
+    // that address, in any spelling.
     if (classifyVerdict(ioc, { hasBehavioralEvent: false, hostNames }) === "conflicted") continue;
-    if (hostNames.has(ioc.value.trim().toLowerCase())) continue;
     const ids = [...new Set(ioc.extractedFrom ?? [])];
     out.push({
       iocId: ioc.id,
