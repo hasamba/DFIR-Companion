@@ -16,7 +16,7 @@
 // is stamped edge-observed (ARCHITECTURE.md, "The network.source.provenance trust flag"). It is never
 // bound to a client host name: no `session.terminal` is written, so hostBinding indexes no IP for it.
 
-import type { Severity } from "./stateTypes.js";
+import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { createEventAggregator, maxEventsDefault } from "./eventAggregate.js";
@@ -24,6 +24,7 @@ import { createSiemDebugTally } from "./siemImportDebug.js";
 import {
   addIoc,
   cleanIp,
+  mergeRowIocs,
   isInternalIpv4,
   oneLine,
   type MappedEvent,
@@ -162,20 +163,42 @@ export function toPort(raw: string | undefined): number | undefined {
   return Number.isInteger(n) && n > 0 && n <= 65535 ? n : undefined;
 }
 
-// "a:1 → b:2" for a description, and the destination as an IOC when it is public.
-export function flowText(f: NetworkFlow, sink: Map<string, SiemIoc>): string {
-  if (f.dstIp && !isInternalIpv4(f.dstIp)) addIoc(sink, "ip", f.dstIp);
-  if (f.srcIp && !isInternalIpv4(f.srcIp)) addIoc(sink, "ip", f.srcIp);
+// "a:1 → b:2" for a description, and each public endpoint as an IOC when given a sink. Callers pass
+// `null` for allowed (Info) TRAFFIC rows (#3296): on a real export they outnumber every other row by
+// orders of magnitude, and their benign destinations (DNS resolvers, CDNs, update servers) would
+// bury — and at the cap, evict — the addresses that matter. Those addresses stay on the event.
+// Denied traffic and every UTM / THREAT row (whatever the device grade) still contribute.
+export function flowText(f: NetworkFlow, sink: Map<string, SiemIoc> | null): string {
+  if (sink && f.dstIp && !isInternalIpv4(f.dstIp)) addIoc(sink, "ip", f.dstIp);
+  if (sink && f.srcIp && !isInternalIpv4(f.srcIp)) addIoc(sink, "ip", f.srcIp);
   const end = (ip: string, port?: number) => (ip ? `${ip}${port ? `:${port}` : ""}` : "?");
   return `${end(f.srcIp, f.srcPort)} → ${end(f.dstIp, f.dstPort)}`;
 }
 
 export const ipOrEmpty = (raw: string | undefined): string => (raw ? cleanIp(raw) : "");
 
-// What a line mapper returns: the row, plus the auth fact the brute-force correlation needs.
+// What a line mapper returns: the row, plus the auth fact the brute-force correlation needs, plus
+// `threat` for a UTM / THREAT detection row (its IOCs outrank routine rows of equal severity at the cap).
 export interface MappedLine {
   event: MappedEvent;
   auth?: { result: "accepted" | "failed"; ip: string };
+  threat?: true;
+}
+
+// IOC rank (#3296): lower is kept first when the IOC list overflows maxIocs. Severity of the most
+// severe row that observed the value, a threat-detection observation ahead of a routine one.
+const iocRank = (severity: Severity, threat: boolean): number =>
+  SEVERITY_RANK[severity] * 2 + (threat ? 0 : 1);
+const UNRANKED = iocRank("Info", false);
+
+// The capped IOC list. While everything fits, first-seen order (and so the import's IOC ids) is
+// unchanged. On overflow, walk the deduplicated entries rank bucket by rank bucket — first-seen
+// order within a bucket — so the addresses seen on threat rows survive and allowed noise goes last.
+function capIocs(sink: Map<string, SiemIoc>, rank: Map<string, number>, max: number): SiemIoc[] {
+  if (sink.size <= max) return [...sink.values()];
+  const buckets: SiemIoc[][] = Array.from({ length: UNRANKED + 1 }, () => []);
+  for (const [key, ioc] of sink) buckets[rank.get(key) ?? UNRANKED].push(ioc);
+  return buckets.flat().slice(0, max);
 }
 
 // A line of the file that is not in the device's format — a syslog server's file often mixes devices.
@@ -212,6 +235,21 @@ export function createFirewallAccumulator(
   source: string,
 ): FirewallAccumulator {
   const sink = new Map<string, SiemIoc>();
+  // Each line maps into one reusable scratch sink, then merges into `sink` while the row's severity
+  // ranks the keys it produced (#3296). `rank` holds one number per distinct IOC, never per row.
+  const scratch = new Map<string, SiemIoc>();
+  const rank = new Map<string, number>();
+  const observe = (keys: readonly string[], r: number): void => {
+    for (const k of keys) if (r < (rank.get(k) ?? UNRANKED + 1)) rank.set(k, r);
+  };
+  const absorb = (severity: Severity, threat: boolean): string[] => {
+    if (scratch.size === 0) return [];
+    const keys = [...scratch.keys()];
+    mergeRowIocs(sink, scratch);
+    scratch.clear();
+    observe(keys, iocRank(severity, threat));
+    return keys;
+  };
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
   const agg = tally.watch(
     createEventAggregator({
@@ -221,6 +259,7 @@ export function createFirewallAccumulator(
     }),
   );
   const held: MappedEvent[] = [];
+  const heldKeys: string[][] = [];
   const auth: SshAuthEvent<number>[] = [];
   let [total, unparsed, lineNo] = [0, 0, 0];
 
@@ -229,17 +268,24 @@ export function createFirewallAccumulator(
       lineNo++;
       const line = raw.trim();
       if (!line) return;
-      const m = mapLine(line, lineNo, sink);
-      if (m === "skip") return; // a header row
+      const m = mapLine(line, lineNo, scratch);
+      if (m === "skip") {
+        scratch.clear(); // a header row
+        return;
+      }
       if (!m) {
         unparsed++;
         total++;
-        agg.add(unrecognisedLine(line, source, sink));
+        const ev = unrecognisedLine(line, source, scratch);
+        absorb(ev.severity, false);
+        agg.add(ev);
         return;
       }
       total++;
+      const keys = absorb(m.event.severity, m.threat === true);
       const ms = Date.parse(m.event.timestamp) || 0;
       if (m.auth?.result === "accepted" && m.auth.ip) {
+        heldKeys.push(keys);
         auth.push({ key: held.push(m.event) - 1, ms, ip: m.auth.ip, result: "accepted" });
         return;
       }
@@ -257,6 +303,7 @@ export function createFirewallAccumulator(
             600,
           );
         e.aggKey = `${e.aggKey}|bruteforce|${hit.ip}`.slice(0, 400);
+        observe(heldKeys[hit.key], iocRank("Medium", false));
       }
       for (const e of held) agg.add(e);
       const { events, groups } = agg.finish();
@@ -266,7 +313,7 @@ export function createFirewallAccumulator(
       tally.flush({ total, kept: events.length, groups, dropped });
       return {
         events,
-        iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+        iocs: capIocs(sink, rank, opts.maxIocs ?? 5000),
         total,
         kept: events.length,
         dropped,

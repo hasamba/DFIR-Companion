@@ -151,12 +151,14 @@ function trafficRow(c: Ctx): MappedEvent {
     kv.sentbyte || kv.rcvdbyte ? ` (sent ${kv.sentbyte || 0}b, received ${kv.rcvdbyte || 0}b)` : "";
   const policy = kv.policyid ? ` policy ${kv.policyid}` : "";
   const user = kv.user ? ` user ${kv.user}` : "";
+  // Any action outside the deny list (allowed, closed, unknown) is Info and adds no IOC (#3296).
+  const severity: Severity = DENY_ACTIONS.test(action) ? "Low" : "Info";
+  const sink = severity === "Info" ? null : c.sink;
   const description =
-    `FortiGate traffic${svc} ${flowText(flow, c.sink)} ${action}${policy}${user}${bytes} @ ${c.gateway}`.slice(
+    `FortiGate traffic${svc} ${flowText(flow, sink)} ${action}${policy}${user}${bytes} @ ${c.gateway}`.slice(
       0,
       600,
     );
-  const severity: Severity = DENY_ACTIONS.test(action) ? "Low" : "Info";
   return {
     timestamp: c.ts,
     description,
@@ -231,7 +233,7 @@ export function mapFortigateLine(
   const c: Ctx = { kv, ts: fortigateTime(kv), gateway: kv.devname || kv.devid || "FortiGate", lineNo, sink };
   const type = (kv.type ?? "").toLowerCase();
   if (type === "traffic") return { event: trafficRow(c) };
-  if (type === "utm") return { event: utmRow(c) };
+  if (type === "utm") return { event: utmRow(c), threat: true };
   return authRow(c) ?? { event: otherEventRow(c) };
 }
 

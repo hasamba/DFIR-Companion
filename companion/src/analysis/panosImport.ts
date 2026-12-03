@@ -135,11 +135,12 @@ function trafficRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>):
   const user = r.srcuser ? ` user ${r.srcuser}` : "";
   const bytes =
     r.bytessent || r.bytesreceived ? ` (sent ${r.bytessent || 0}b, received ${r.bytesreceived || 0}b)` : "";
+  // Any action outside the block list (allow, unknown) is Info and adds no IOC (#3296).
   const severity: Severity = BLOCKED.test(action) ? "Low" : "Info";
   return {
     ...base(r, gw, ts),
     description: oneLine(
-      `PAN-OS traffic${app} ${flowText(flow, sink)} ${action}${rule}${user}${bytes} @ ${gw}`,
+      `PAN-OS traffic${app} ${flowText(flow, severity === "Info" ? null : sink)} ${action}${rule}${user}${bytes} @ ${gw}`,
     ).slice(0, 600),
     severity,
     aggKey:
@@ -235,7 +236,9 @@ function mapRecord(r: Rec, raw: string, gw: string, lineNo: number, sink: Map<st
   const ts = panosTime(r);
   const type = (r.type ?? "").toUpperCase();
   if ((type === "TRAFFIC" || type === "THREAT") && columnsCheckOut(r))
-    return { event: type === "TRAFFIC" ? trafficRow(r, gw, ts, sink) : threatRow(r, gw, ts, sink) };
+    return type === "TRAFFIC"
+      ? { event: trafficRow(r, gw, ts, sink) }
+      : { event: threatRow(r, gw, ts, sink), threat: true };
   if (type === "GLOBALPROTECT" && r.eventid !== undefined) return globalProtectRow(r, gw, ts, lineNo, sink);
   return { event: genericRow(r, raw, gw, ts) };
 }

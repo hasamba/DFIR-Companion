@@ -139,6 +139,16 @@ describe("parsePanosLog — syslog CSV", () => {
     expect(e.description).toMatch(/sent 2140b, received 18324b/);
     expect(e.sources).toEqual([PANOS_SOURCE]);
   });
+  it("keeps both public endpoints of allowed TRAFFIC on the event but out of the IOC list (#3296)", () => {
+    const r = parsePanosLog(traffic(1, "allow", { src: "198.51.100.20" }));
+    expect(r.events[0]).toMatchObject({ srcIp: "198.51.100.20", dstIp: "203.0.113.10", severity: "Info" });
+    expect(r.iocs).toEqual([]);
+  });
+  it("still lists the public endpoints of denied TRAFFIC and of every THREAT record", () => {
+    const denied = parsePanosLog(traffic(1, "deny", { src: "198.51.100.20" }));
+    expect(denied.iocs.map((i) => i.value).sort()).toEqual(["198.51.100.20", "203.0.113.10"]);
+    expect(parsePanosLog(threat(1)).iocs.map((i) => i.value)).toContain("203.0.113.77");
+  });
   it("grades denied / dropped / reset TRAFFIC Low", () => {
     for (const a of ["deny", "drop", "reset-both"])
       expect(parsePanosLog(traffic(1, a)).events[0].severity).toBe("Low");
