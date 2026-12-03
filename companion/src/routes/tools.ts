@@ -9,7 +9,7 @@ import {
   uploadExtensionOf,
   type ToolId,
 } from "../integrations/tools/toolConfig.js";
-import { updateToolRules } from "../integrations/tools/runToolImport.js";
+import { runUpdateRulesCommand } from "../integrations/tools/runToolImport.js";
 import { resolveForensicMinSeverity } from "../analysis/forensicGate.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { Severity } from "../analysis/stateTypes.js";
@@ -264,8 +264,10 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
     const cfg = ctx.liveToolConfigs()().get(toolId);
     if (!cfg) return res.status(400).json({ error: `tool "${toolId}" is not configured` });
     try {
-      const output = await updateToolRules(cfg, runner);
-      return res.status(200).json({ ok: true, tool: toolId, output });
+      // exitCode: only a clean exit offers the case re-scan (#3175) — an updater that failed with a
+      // diagnostic still answers 200 here so the analyst sees its text.
+      const { output, exitCode } = await runUpdateRulesCommand(cfg, runner);
+      return res.status(200).json({ ok: true, tool: toolId, output, exitCode });
     } catch (err) {
       return res.status(400).json({ ok: false, error: (err as Error).message });
     }

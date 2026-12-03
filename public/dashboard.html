@@ -3012,6 +3012,7 @@
         <div class="sfield-hint" data-safe-style="display:block;margin-bottom:16px">Master auto-run kill-switch: <code>DFIR_TOOL_AUTO_RUN=off</code> disables all auto-run (set on the General tab's <code>.env</code>, or your env).</div>
         <div class="sfield-row" data-safe-style="margin-bottom:16px">
           <div class="sfield"><label for="env-DFIR_TOOL_SPAWN_RETRIES">Binary spawn retries<span class="sfield-hint">DFIR_TOOL_SPAWN_RETRIES — transient spawn-launch retry count for AV/sync-client locks (default 6)</span></label><input id="env-DFIR_TOOL_SPAWN_RETRIES" placeholder="6" /></div>
+          <div class="sfield"><label for="env-DFIR_TOOL_RULE_UPDATE_RESCAN">Offer a case re-scan after a rules update<span class="sfield-hint">DFIR_TOOL_RULE_UPDATE_RESCAN — on/off (default on; always off in the public demo). After "Update rules" succeeds for YARA, Hayabusa, Chainsaw or the Velociraptor CLI, offers to re-scan the connected case's files that tool scanned before and imports only the new matches, tagged rule-update:&lt;date&gt;</span></label><select id="env-DFIR_TOOL_RULE_UPDATE_RESCAN"><option value="">— not set (on) —</option><option value="on">on</option><option value="off">off</option></select></div>
         </div>
 
         <div class="settings-group-head">Custom tools <span data-safe-style="color:var(--text-dim);font-weight:400">(add your own — runs on the extensions you choose; output is auto-detected)</span></div>
