@@ -1,0 +1,47 @@
+title: C2 - QuasarRAT Default Server CA Certificate
+id: c3548df7-350c-41c7-885b-cc2750fe781d
+status: experimental
+description: |
+  Detects QuasarRAT servers by the self-signed certificate the server
+  generates, whose subject and issuer common names are both "Quasar Server
+  CA"; the two fields are required together. It finds listeners on any port
+  as long as the default certificate is kept.
+references:
+  - https://github.com/quasar/Quasar
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.subject.cn: 'Quasar Server CA'
+    tls.cert.issuer.cn: 'Quasar Server CA'
+  condition: selection_cert
+identifies:
+  product: QuasarRAT
+  family: quasar
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Default certificate
+    expect: match
+    response:
+      tls.cert.subject.cn: ['Quasar Server CA']
+      tls.cert.issuer.cn: ['Quasar Server CA']
+  - name: Other CA name
+    expect: no_match
+    response:
+      tls.cert.subject.cn: ['Quasar Labs CA']
+      tls.cert.issuer.cn: ['Quasar Labs CA']
+native:
+  censys: 'host.services.cert.parsed.issuer_dn: "CN=Quasar Server CA" and host.services.cert.parsed.subject_dn: "CN=Quasar Server CA"'
+  fofa: 'cert="Quasar Server CA"'

@@ -1,0 +1,64 @@
+title: Database - Meilisearch Production Status Document
+id: 17667883-7ec9-4d41-a65f-2a0baa1811ac
+related:
+  - id: ddd656b2-95f6-499d-b445-f75f26886393   # Database - Meilisearch Mini-Dashboard Title
+    type: similar
+status: experimental
+description: |
+  Detects the Meilisearch search engine outside its "development"
+  environment by the fixed JSON document it answers GET / with,
+  {"status":"Meilisearch is running"}. The dashboard is only enabled in
+  development (enable_dashboard in main.rs); in every other environment "/"
+  is routes::running, which returns that document. A production instance
+  refuses to start without a master key, so a match is usually a server that
+  asks for an API key, unlike most matches of the mini-dashboard rule. Builds
+  without the mini-dashboard feature return the same document in
+  development too, where a master key is optional.
+references:
+  - https://github.com/meilisearch/meilisearch/blob/9fb6a904009c42a950c911592d96b0689e6f0c0e/crates/meilisearch/src/main.rs#L153
+  - https://github.com/meilisearch/meilisearch/blob/9fb6a904009c42a950c911592d96b0689e6f0c0e/crates/meilisearch/src/routes/mod.rs#L388
+author: Ialle Teixeira
+date: 2026-11-30
+modified: 2026-12-01
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_status:
+    http.body: '{"status":"Meilisearch is running"}'
+  condition: selection_status
+identifies:
+  product: Meilisearch
+  family: meilisearch
+  category: database
+confidence: high
+falsepositives:
+  - Services that copy the status document, such as API mocks
+tests:
+  # Captured on 2026-11-30 from the Meilisearch 1.58.0 release started on
+  # localhost with --env production and a master key.
+  - name: Production root
+    expect: match
+    raw: "HTTP/1.1 200 OK\r\ncontent-length: 35\r\ncontent-type: application/json\r\nvary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\ndate: Mon, 30 Nov 2026 10:55:04 GMT\r\n\r\n{\"status\":\"Meilisearch is running\"}"
+  # Made-up near misses, except the title, which is the mini-dashboard's.
+  - name: Development instance with the mini-dashboard
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.content-type: 'text/html'
+      http.title: 'Mini-dashboard | Meilisearch'
+      http.body: '<!doctype html><html lang="en"><head><title>Mini-dashboard | Meilisearch</title></head></html>'
+  - name: Health document of the same server
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.content-type: 'application/json'
+      http.body: '{"status":"available"}'
+  - name: Status document of another service
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.content-type: 'application/json'
+      http.body: '{"status":"Elasticsearch is running"}'

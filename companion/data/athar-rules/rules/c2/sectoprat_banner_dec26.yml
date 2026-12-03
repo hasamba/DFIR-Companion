@@ -1,0 +1,43 @@
+title: C2 - SectopRAT Encryption Status Banner
+id: cb35f280-f724-495f-b81b-ae3a6829e622
+status: experimental
+description: |
+  Detects SectopRAT (ArechClient2) servers by the banner they send on
+  connect, a JSON message {"Type":"EncryptionStatus","Status":"On"} after a
+  one-byte length prefix. The rule matches the message anywhere in the
+  banner.
+references:
+  - https://attack.mitre.org/software/S1018/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: none
+detection:
+  selection_banner:
+    service.banner|contains|cased: '{"Type":"EncryptionStatus","Status":"On"}'
+  condition: selection_banner
+identifies:
+  product: SectopRAT
+  family: sectoprat
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Encryption status message
+    expect: match
+    response:
+      service.banner: '*{"Type":"EncryptionStatus","Status":"On"}'
+  - name: Other status message
+    expect: no_match
+    response:
+      service.banner: '{"Type":"Status","Status":"On"}'
+native:
+  censys: 'host.services.banner: "*{\"Type\":\"EncryptionStatus\",\"Status\":\"On\"}"'

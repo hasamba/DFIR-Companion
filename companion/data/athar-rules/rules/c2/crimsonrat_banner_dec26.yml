@@ -1,0 +1,43 @@
+title: C2 - CrimsonRAT Command Banner
+id: 1eb15e1d-579b-405d-9b53-444229011525
+status: experimental
+description: |
+  Detects CrimsonRAT servers by the banner they send on connect: a length
+  byte 0x0c, four zero bytes and the text "info=command" (hex
+  0c00000000696e666f3d636f6d6d616e64). The rule matches the exact bytes, so
+  FTP help texts and other banners that only contain "command" do not match.
+references:
+  - https://attack.mitre.org/software/S0115/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: none
+detection:
+  selection_banner:
+    service.banner: "\x0c\x00\x00\x00\x00info=command"
+  condition: selection_banner
+identifies:
+  product: CrimsonRAT
+  family: crimsonrat
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Command banner
+    expect: match
+    response:
+      service.banner: "\x0c\x00\x00\x00\x00info=command"
+  - name: FTP help text
+    expect: no_match
+    response:
+      service.banner: "214- The following commands are recognized: info=command\r\n"
+native:
+  censys: 'host.services.banner_hex = "0c00000000696e666f3d636f6d6d616e64"'

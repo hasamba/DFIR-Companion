@@ -1,0 +1,51 @@
+title: C2 - Gh0st RAT Server Banner
+id: 422c0874-ecfe-4b9d-a8b6-dbb90b4ff2ef
+status: experimental
+description: |
+  Detects Gh0st RAT servers by the banner they send on connect, which is
+  exactly "NIMABIJIAN" or "gh0st", two of the packet flags used by Gh0st
+  builds. The match is on the whole banner, so services that only mention
+  the word do not match.
+references:
+  - https://attack.mitre.org/software/S0032/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: none
+detection:
+  selection_banner:
+    service.banner:
+      - 'NIMABIJIAN'
+      - 'gh0st'
+  condition: selection_banner
+identifies:
+  product: Gh0st RAT
+  family: gh0st
+  category: c2
+confidence: medium
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - Honeypots that replay the same flag
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: NIMABIJIAN flag
+    expect: match
+    response:
+      service.banner: 'NIMABIJIAN'
+  - name: gh0st flag
+    expect: match
+    response:
+      service.banner: 'gh0st'
+  - name: JSON that mentions gh0st
+    expect: no_match
+    response:
+      service.banner: '{"name":"gh0st-scanner","ok":true}'
+native:
+  censys: 'host.services.banner = "NIMABIJIAN" or host.services.banner = "gh0st"'
+  fofa: 'banner="NIMABIJIAN"'

@@ -1,0 +1,41 @@
+title: Phishing Kit - Fake Chrome Update Page Hash
+id: d592118e-9155-4f7d-adef-a1a6218fd929
+status: experimental
+description: |
+  Detects a fake Chrome update lure page by the SHA-256 of its body,
+  "7a9985e57ebae1091a7d6ee70bf911e44a9d060ba370d44ebe789ff1fe01eb88". The
+  hash covers one build of the page and stops matching when it changes.
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body.sha256: '7a9985e57ebae1091a7d6ee70bf911e44a9d060ba370d44ebe789ff1fe01eb88'
+  condition: selection_page
+identifies:
+  product: Fake Chrome update
+  family: fake-browser-update
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - Security awareness pages that copy the lure
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Page hash
+    expect: match
+    response:
+      http.body.sha256: '7a9985e57ebae1091a7d6ee70bf911e44a9d060ba370d44ebe789ff1fe01eb88'
+  - name: Other page
+    expect: no_match
+    response:
+      http.body.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+native:
+  censys: 'host.services.endpoints.http.body_hash_sha256:"7a9985e57ebae1091a7d6ee70bf911e44a9d060ba370d44ebe789ff1fe01eb88" or web.endpoints.http.body_hash_sha256:"7a9985e57ebae1091a7d6ee70bf911e44a9d060ba370d44ebe789ff1fe01eb88"'

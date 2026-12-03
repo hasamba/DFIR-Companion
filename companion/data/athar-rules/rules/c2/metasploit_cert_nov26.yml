@@ -1,0 +1,48 @@
+title: C2 - Metasploit self-signed CA certificate
+id: 693865f3-e873-4230-99f9-653159b4a0d3
+status: experimental
+description: |
+  Detects Metasploit by a TLS certificate whose issuer common name contains
+  "MetasploitSelfSignedCA". On FOFA most hosts with it are the Metasploit Pro
+  web interface ("Metasploit - Setup and Configuration"); HTTPS handlers
+  configured with the name carry it too. The current Metasploit Framework
+  source (rex-socket) generates a random issuer for handlers by default, so
+  handlers without this name are not found and confidence is medium. The
+  original queries are kept under native.
+references:
+  - https://github.com/rapid7/metasploit-framework
+author: Shared by trusted source
+date: 2026-11-26
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+  ports: [443, 8443]
+detection:
+  selection_ca:
+    tls.cert.issuer.cn|contains: 'MetasploitSelfSignedCA'
+  condition: selection_ca
+identifies:
+  product: Metasploit
+  family: metasploit
+  category: c2
+confidence: medium
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - Lab setups that copied the name
+tests:
+  # Minimal samples built from the published indicators, not captured responses.
+  - name: Metasploit certificate
+    expect: match
+    response:
+      tls.cert.issuer.cn: 'MetasploitSelfSignedCA'
+  - name: Other CA
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'Example Self Signed CA'
+native:
+  modat: 'same_service( transport="tcp" cert.issuer.cn~"MetasploitSelfSignedCA")'

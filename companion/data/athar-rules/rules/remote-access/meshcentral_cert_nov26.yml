@@ -1,0 +1,55 @@
+title: Remote Access - MeshCentral Generated Root CA Certificate
+id: c157ffbd-7b51-4147-82c3-3ea6e622ea14
+status: experimental
+description: |
+  Detects MeshCentral remote management servers by the default certificate
+  issuer "MeshCentralRoot-" followed by six hex digits, the root CA
+  MeshCentral creates at first start. It matches the web interface and the
+  Intel AMT (MPS) port 4433, including servers with a customised page title.
+  Servers using a certificate from a public CA, or a renamed root, do not
+  match.
+references:
+  - https://github.com/Ylianst/MeshCentral
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: required
+  ports: [443]
+detection:
+  selection_cert:
+    tls.cert.issuer.cn|startswith: 'MeshCentralRoot-'
+  condition: selection_cert
+identifies:
+  product: MeshCentral
+  family: meshcentral
+  category: remote-access
+confidence: high
+falsepositives:
+  - Legitimate use is common; administrators run MeshCentral to manage their own computers
+tests:
+  # Names as openssl printed them on 2026-11-29 for the certificate of
+  # MeshCentral 1.3.2 (npm) started on localhost without a certificate of
+  # its own. The other tests are made up.
+  - name: Generated web certificate
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'Remote Support'
+      tls.cert.subject.cn: 'un-configured'
+      tls.cert.issuer.cn: 'MeshCentralRoot-b79bd2'
+      tls.cert.issuer.o: 'unknown'
+  - name: Public CA certificate
+    expect: no_match
+    response:
+      http.title: 'MeshCentral - Login'
+      tls.cert.subject.cn: 'mesh.example.org'
+      tls.cert.issuer.cn: 'R11'
+  - name: Issuer that only contains the name
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'Example MeshCentralRoot CA'

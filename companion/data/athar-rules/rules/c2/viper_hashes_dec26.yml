@@ -1,0 +1,59 @@
+title: C2 - Viper C2 Certificate, Favicon and Page Hashes
+id: 251e00c0-3fe1-4f7a-a424-2d54d88b3e31
+status: experimental
+description: |
+  Detects the Viper C2 platform by three hashes from one build: the
+  certificate SHA-256
+  "4de3278507c89d2242a12c20b74878e3f84970c463a924771f156a3da7d7b5a1", the
+  favicon SHA-256
+  "d2224a6a27d5c404a59d16789536dc3a076765e21fec2fd823cf76989378ede1" or the
+  page SHA-256
+  "657300e81c3683284fe4e479fa0a1f0a7872ce054399f02f50b9c41107d295bb". Any one
+  is enough. viper_favicon_nov26 and viper_title_nov26 cover another build.
+references:
+  - https://github.com/FunnyWolf/Viper
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_cert:
+    tls.cert.sha256: '4de3278507c89d2242a12c20b74878e3f84970c463a924771f156a3da7d7b5a1'
+  selection_icon:
+    http.favicon.sha256: 'd2224a6a27d5c404a59d16789536dc3a076765e21fec2fd823cf76989378ede1'
+  selection_page:
+    http.body.sha256: '657300e81c3683284fe4e479fa0a1f0a7872ce054399f02f50b9c41107d295bb'
+  condition: 1 of selection_*
+identifies:
+  product: Viper
+  family: viper
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Certificate
+    expect: match
+    response:
+      tls.cert.sha256: '4de3278507c89d2242a12c20b74878e3f84970c463a924771f156a3da7d7b5a1'
+  - name: Favicon
+    expect: match
+    response:
+      http.favicon.sha256: 'd2224a6a27d5c404a59d16789536dc3a076765e21fec2fd823cf76989378ede1'
+  - name: Page
+    expect: match
+    response:
+      http.body.sha256: '657300e81c3683284fe4e479fa0a1f0a7872ce054399f02f50b9c41107d295bb'
+  - name: Other page
+    expect: no_match
+    response:
+      http.title: 'VIPER'
+native:
+  censys: 'web.cert.fingerprint_sha256: "4de3278507c89d2242a12c20b74878e3f84970c463a924771f156a3da7d7b5a1" or web.endpoints.http.favicons.hash_sha256 = "d2224a6a27d5c404a59d16789536dc3a076765e21fec2fd823cf76989378ede1" or web.endpoints.http.body_hash_sha256 = "657300e81c3683284fe4e479fa0a1f0a7872ce054399f02f50b9c41107d295bb"'

@@ -1,0 +1,68 @@
+title: Offensive Tool - sqlmap REST API server
+id: 3a121e53-e989-4c7c-ae00-27b811541750
+related:
+  - id: 69642f86-0d34-46ed-a863-078403bd7f80   # Offensive Tool - sqlmap REST API server without credentials
+    type: similar
+status: experimental
+description: |
+  Detects the REST API server of sqlmap (sqlmapapi.py -s) by a 401 response
+  with the literal Server header "Server", the content type "application/json;
+  charset=UTF-8" and Expires "0", all required together, and no
+  WWW-Authenticate header. Current versions send these headers from
+  security_headers in lib/utils/api.py when a request lacks the required
+  credentials. No single signal identifies the tool, so the confidence is
+  medium; search engines can't test for a missing header, so their queries
+  drop that part. Versions from before 2026-06-10 answer 404 instead;
+  sqlmap_api_open_nov26.yml covers them.
+references:
+  - https://github.com/sqlmapproject/sqlmap
+  - https://github.com/sqlmapproject/sqlmap/blob/master/lib/utils/api.py
+author: Ialle Teixeira
+date: 2026-11-28
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [8775]   # RESTAPI_DEFAULT_PORT
+detection:
+  selection_unauthorized:
+    http.status_code: 401
+    http.headers.server: 'Server'
+    http.headers.content-type: 'application/json; charset=UTF-8'
+    http.headers.expires: '0'
+  filter_challenge:
+    http.headers.www-authenticate|exists: true
+  condition: selection_unauthorized and not filter_challenge
+identifies:
+  product: sqlmap
+  family: sqlmap
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised use by penetration testers (the tool is dual-use)
+  - Other applications that replace their Server header with the word "Server" and answer 401 without a challenge
+tests:
+  # Captured on 2026-11-28 from the API server of sqlmap 1.10.11 started on
+  # localhost with a username and password.
+  - name: Request without credentials
+    expect: match
+    raw: "HTTP/1.0 401 Unauthorized\r\nDate: Sat, 28 Nov 2026 15:52:39 GMT\r\nServer: Server\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nX-Xss-Protection: 1; mode=block\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nExpires: 0\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: 0\r\n\r\n"
+  # Made-up near misses.
+  - name: Same headers with a Basic challenge
+    expect: no_match
+    raw: "HTTP/1.1 401 Unauthorized\r\nServer: Server\r\nExpires: 0\r\nWWW-Authenticate: Basic realm=\"api\"\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: 0\r\n\r\n"
+  - name: JSON API behind a named server
+    expect: no_match
+    raw: "HTTP/1.1 401 Unauthorized\r\nServer: nginx\r\nExpires: 0\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: 0\r\n\r\n"
+  - name: Same headers on a successful answer
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.server: 'Server'
+      http.headers.content-type: 'application/json; charset=UTF-8'
+      http.headers.expires: '0'

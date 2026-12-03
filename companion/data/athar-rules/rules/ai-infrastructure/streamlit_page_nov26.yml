@@ -1,0 +1,97 @@
+title: AI Infrastructure - Streamlit Application Shell Page
+id: 2f1fc95f-b979-424a-b3a4-fe0acf38525f
+status: experimental
+description: |
+  Detects web applications built with Streamlit, the open-source Python
+  framework for data and machine-learning applications, by the static shell
+  every application serves first: the title "Streamlit" together with the
+  licence comment of Streamlit Inc. The rule requires both, because the bare
+  title also heads pages about the framework. A match says the service is a
+  Streamlit application, not which one.
+references:
+  - https://github.com/streamlit/streamlit
+  - https://docs.streamlit.io/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [8501]   # Streamlit's default port
+detection:
+  selection_page:
+    http.title: 'Streamlit'
+    http.body|contains: 'Streamlit Inc.'
+  condition: selection_page
+identifies:
+  product: Streamlit
+  vendor: Snowflake
+  family: streamlit
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Copies of the shell page served without a running application
+tests:
+  # Captured on 2026-11-29 from a minimal Streamlit 1.67.0 application
+  # started on localhost. The headers are as received, without
+  # content-length; the body is cut after the title.
+  - name: Application shell
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      date: Sun, 29 Nov 2026 19:36:47 GMT
+      server: uvicorn
+      content-type: text/html; charset=utf-8
+      accept-ranges: bytes
+      last-modified: Sun, 29 Nov 2026 19:34:35 GMT
+      etag: "a66a3ba73fc3f95b9e902a395b0a016a"
+      cache-control: no-cache
+
+      <!--
+       Copyright (c) Streamlit Inc. (2018-2022) Snowflake Inc. (2022-2026)
+
+       Licensed under the Apache License, Version 2.0 (the "License");
+       you may not use this file except in compliance with the License.
+       You may obtain a copy of the License at
+
+           http://www.apache.org/licenses/LICENSE-2.0
+
+       Unless required by applicable law or agreed to in writing, software
+       distributed under the License is distributed on an "AS IS" BASIS,
+       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+       See the License for the specific language governing permissions and
+       limitations under the License.
+      -->
+
+      <!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="UTF-8" />
+          <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, shrink-to-fit=no"
+          />
+          <link rel="shortcut icon" href="./favicon.png" />
+          <link
+            rel="preload"
+            href="./static/media/SourceSansVF-Upright.ttf.BsWL4Kly.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+          />
+
+          <title>Streamlit</title>
+
+          <!--
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'Streamlit • A faster way to build and share data apps'
+      http.body: '<footer>© Streamlit Inc.</footer>'
+  - name: Unrelated page with the same title
+    expect: no_match
+    response:
+      http.title: 'Streamlit'
+      http.body: '<h1>Streamlit tutorial</h1>'

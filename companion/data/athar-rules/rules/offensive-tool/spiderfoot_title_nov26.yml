@@ -1,0 +1,97 @@
+title: Offensive Tool - SpiderFoot web interface title
+id: b8400ab9-672b-4f93-87d2-8a0fcd455bab
+related:
+  - id: 19703370-ea9d-4bb1-9159-a14189d56636   # Offensive Tool - SpiderFoot favicon
+    type: similar
+  - id: 9f3aae6a-4175-4e9a-9c11-1d6de8b65d3f   # Offensive Tool - SpiderFoot favicon (SHA-256)
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of SpiderFoot, an open-source OSINT automation
+  tool, by a title that starts with "SpiderFoot v" followed by a digit, as in
+  "SpiderFoot v4.0.0"; both checks are required together. The rule also reads
+  the version. Every page takes this title from
+  spiderfoot/templates/HEADER.tmpl, and GET / is the scan list, open without a
+  session unless the operator created a passwd file. The hosted product
+  ("SpiderFoot HX"), pages about the tool and other names that begin the same
+  way do not match.
+references:
+  - https://github.com/smicallef/spiderfoot
+  - https://github.com/smicallef/spiderfoot/blob/master/spiderfoot/templates/HEADER.tmpl
+author: Ialle Teixeira
+date: 2026-11-28
+tags:
+  - attack.reconnaissance
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [5001]   # the port the project's README and Dockerfile start it on
+detection:
+  selection_title:
+    http.title|startswith: 'SpiderFoot v'
+  # A digit must follow, so "SpiderFoot Ventures" does not match. Engines
+  # that can't search a regex keep the prefix and return a superset.
+  selection_version:
+    http.title|re: '(?i)^SpiderFoot v[0-9]'
+  condition: selection_title and selection_version
+identifies:
+  product: SpiderFoot
+  family: spiderfoot
+  category: offensive-tool
+extract:
+  version:
+    field: http.title
+    regex: '^(?i:SpiderFoot) v(?P<version>[0-9][0-9A-Za-z.\-]*)'
+confidence: high
+falsepositives:
+  - Authorised use by security teams and researchers (the tool is dual-use)
+tests:
+  # Captured on 2026-11-28 from SpiderFoot 4.0.0 (commit 0f815a2) started on
+  # localhost with "sf.py -l 127.0.0.1:5001". The headers are as received;
+  # the body is cut after the icon link and Content-Length is left out.
+  - name: Scan list page
+    expect: match
+    extracted: { version: 4.0.0 }
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html;charset=utf-8
+      Server: server
+      Date: Sat, 28 Nov 2026 15:46:13 GMT
+      Strict-Transport-Security: max-age=63072000; includeSubdomains
+      X-Frame-Options: SAMEORIGIN
+      X-Xss-Protection: 0
+      X-Content-Type-Options: nosniff
+      Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; base-uri 'self'; connect-src 'self' data:; frame-src 'self' data:; img-src 'self' data:
+      Referrer-Policy: no-referrer
+      Cache-Control: must-revalidate
+
+      <!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <title>SpiderFoot v4.0.0</title>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <meta name="description" content="">
+          <meta name="author" content="">
+          <link rel="icon" type="image/png" href="/static/img/spiderfoot-icon.png">
+  # Made-up samples.
+  - name: Development version
+    expect: match
+    extracted: { version: 4.1.0-dev }
+    response:
+      http.title: 'SpiderFoot v4.1.0-dev'
+  - name: Hosted product login
+    expect: no_match
+    response:
+      http.title: 'SpiderFoot HX'
+  - name: Page about the tool
+    expect: no_match
+    response:
+      http.title: 'Installing SpiderFoot v4.0 on Kali Linux'
+  - name: Unrelated name that starts the same way
+    expect: no_match
+    response:
+      http.title: 'SpiderFoot Ventures'

@@ -1,0 +1,59 @@
+title: Web Server - Traefik Default Self-Signed Certificate
+id: 41aff832-f713-4893-9313-170c1f17239e
+status: experimental
+description: |
+  Detects the Traefik reverse proxy by the self-signed certificate it presents
+  when it has no certificate for the requested name, as with a request by IP
+  address: subject and issuer common name "TRAEFIK DEFAULT CERT". It matches
+  every entry point, the API and dashboard port included. A Traefik whose
+  default certificate was replaced does not match.
+references:
+  - https://github.com/traefik/traefik
+  - https://doc.traefik.io/traefik/https/tls/#default-certificate
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: required
+  ports: [443, 8443, 8080]
+detection:
+  selection_cert:
+    tls.cert.subject.cn: 'TRAEFIK DEFAULT CERT'
+    tls.cert.issuer.cn: 'TRAEFIK DEFAULT CERT'
+  condition: selection_cert
+identifies:
+  product: Traefik
+  vendor: Traefik Labs
+  family: traefik
+  category: web-server
+confidence: high
+falsepositives:
+  - Certificates created by hand with the same common name
+tests:
+  # Names as openssl printed them on 2026-11-29 for the certificate the
+  # Traefik 3.8.0 release presented on localhost, on its web entry point and
+  # on its API entry point, and the 404 it answered there over TLS. athar
+  # scan matched the rule on both. The other tests are made up.
+  - name: Default certificate on an entry point without a router
+    expect: match
+    response:
+      http.status_code: 404
+      http.body: "404 page not found\n"
+      tls.cert.subject.cn: 'TRAEFIK DEFAULT CERT'
+      tls.cert.issuer.cn: 'TRAEFIK DEFAULT CERT'
+      tls.cert.san: '261f7447378241b9470f9f480a3c3f0a.5173835c12abca4cd82945c667a3a79d.traefik.default'
+      tls.cert.self_signed: true
+  - name: Certificate from a public CA on a Traefik entry point
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.body: "404 page not found\n"
+      tls.cert.subject.cn: 'app.example.org'
+      tls.cert.issuer.cn: 'R11'
+  - name: Certificate that only mentions the product
+    expect: no_match
+    response:
+      tls.cert.subject.cn: 'traefik.example.org'
+      tls.cert.issuer.cn: 'Example Traefik CA'

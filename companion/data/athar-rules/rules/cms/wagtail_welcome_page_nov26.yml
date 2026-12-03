@@ -1,0 +1,53 @@
+title: CMS - Wagtail Default Welcome Page
+id: fb2237c4-cdcd-4722-8ec2-ff07d3427b29
+status: experimental
+description: |
+  Detects the default welcome page of a newly created Wagtail site by the
+  heading "Welcome to your new Wagtail site!". The page title is only "Home",
+  so the rule uses the heading instead. A match is a site that was set up and
+  left unfinished; its administration interface is at /admin/.
+references:
+  - https://github.com/wagtail/wagtail
+  - https://docs.wagtail.org/en/stable/getting_started/tutorial.html
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.cms
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body|contains: 'Welcome to your new Wagtail site!'
+  condition: selection_page
+identifies:
+  product: Wagtail
+  vendor: Torchbox
+  family: wagtail
+  category: cms
+confidence: high
+falsepositives:
+  - Tutorials that reproduce the welcome page
+tests:
+  # From the home page of a new Wagtail 8.1 project ("wagtail start")
+  # started on localhost on 2026-11-29 with Django's development server. The
+  # status, Server header and title are as received; http.body is an excerpt
+  # of the 7 KB page.
+  - name: Welcome page of a new project
+    expect: match
+    response:
+      http.status_code: 200
+      http.headers.server: 'WSGIServer/0.2 CPython/3.12.10'
+      http.title: 'Home'
+      http.body: '<h1>Welcome to your new Wagtail site!</h1><a class="option option-one" href="https://docs.wagtail.org/en/v8.1/">'
+  # Made-up near misses.
+  - name: Finished Wagtail site
+    expect: no_match
+    response:
+      http.title: 'Home'
+      http.body: '<h1>Example Company</h1><p>Built with Wagtail</p>'
+  - name: Django welcome page
+    expect: no_match
+    response:
+      http.title: 'The install worked successfully! Congratulations!'
+      http.body: '<h1>The install worked successfully! Congratulations!</h1>'

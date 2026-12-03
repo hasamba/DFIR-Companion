@@ -1,0 +1,69 @@
+title: Web Server - Dufs Versioned Assets Path
+id: a3488ab6-9569-4e03-89bd-b7cf697813de
+status: experimental
+description: |
+  Detects Dufs, an open-source file server with uploads, search and WebDAV, by
+  the versioned path of its page assets, such as "/__dufs_v0.47.0__/". The
+  rule matches the "/__dufs_v" prefix and reads the version. A server started
+  with --allow-all lets anyone upload and delete files.
+references:
+  - https://github.com/sigoden/dufs
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+  ports: [5000]   # Dufs's default port
+detection:
+  selection_assets:
+    http.body|contains: '/__dufs_v'
+  condition: selection_assets
+identifies:
+  product: Dufs
+  family: dufs
+  category: web-server
+extract:
+  version:
+    field: http.body
+    regex: '/__dufs_v(?P<version>[0-9][0-9A-Za-z.\-]*)__/'
+confidence: high
+falsepositives:
+  - Proxies in front of Dufs that pass the page on unchanged
+tests:
+  # Captured on 2026-11-29 from the Dufs 0.47.0 release started on
+  # localhost. The headers are as received, without Content-Length; the body
+  # is cut after the asset links.
+  - name: Index page
+    expect: match
+    extracted: { version: 0.47.0 }
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+      Cache-Control: no-cache
+      X-Content-Type-Options: nosniff
+      Date: Sun, 29 Nov 2026 19:43:41 GMT
+
+      <!DOCTYPE html>
+      <html lang="en-US">
+
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width" />
+        <noscript>
+          <meta http-equiv="refresh" content="0; url=?noscript">
+        </noscript>
+        <link rel="icon" type="image/x-icon" href="/__dufs_v0.47.0__/favicon.ico">
+        <link rel="stylesheet" href="/__dufs_v0.47.0__/index.css">
+      </head>
+  # Made-up near misses.
+  - name: Listing of another server
+    expect: no_match
+    response:
+      http.title: 'Index of /'
+      http.body: '<h1>Index of /</h1><a href="dufs.exe">dufs.exe</a>'
+  - name: Page that names the tool
+    expect: no_match
+    response:
+      http.body: '<p>Dufs is a distinctive utility file server.</p>'

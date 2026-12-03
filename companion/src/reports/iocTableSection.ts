@@ -15,6 +15,7 @@ import { iocSourcesLabel } from "../analysis/iocProvenanceLabel.js";
 import { deriveIocSources } from "../analysis/iocCorroboration.js";
 import { scoreIocsFromState } from "../analysis/iocRiskScore.js";
 import { iocsLinkedToHighEvent } from "../analysis/iocHighLink.js";
+import { serviceFingerprintSection } from "./serviceFingerprintSection.js";
 
 export function iocTableSection(state: InvestigationState, lines: string[]): void {
   lines.push("### 4.4 Indicators of compromise", "");
@@ -47,4 +48,5 @@ export function iocTableSection(state: InvestigationState, lines: string[]): voi
   const obs = state.iocs.length - indicators.length;
   if (obs) lines.push("", `_Plus ${obs} observation(s) with no threat signal (searchable in the case)._`);
   lines.push("");
+  serviceFingerprintSection(state, lines); // #3168 Athar matches, under the table they belong to
 }

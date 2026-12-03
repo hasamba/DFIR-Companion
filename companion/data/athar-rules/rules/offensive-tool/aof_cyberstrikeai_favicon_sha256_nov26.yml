@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - CyberStrikeAI favicon (SHA-256)
+id: b25a0154-7e7c-463f-bd4e-14a6d8517d18
+related:
+  - id: 2876eb4d-df28-4cf0-ac9a-7b831e1d5139   # Agentic Offensive Framework - CyberStrikeAI
+    type: similar
+  - id: 24247b80-5f47-4ab2-bf57-36ec2f2978db   # Agentic Offensive Framework - CyberStrikeAI favicon
+    type: similar
+status: experimental
+description: |
+  Detects CyberStrikeAI consoles by the SHA-256 of its favicon, the same icon
+  as the CyberStrikeAI favicon rule, computed from web/static/favicon.ico in
+  the project repository. It is for engines that store that hash instead of
+  MurmurHash3 (Censys, Modat).
+references:
+  - https://github.com/AIPentest/CyberStrikeAI
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.sha256: 483ddc84a99698971d21d4ac6eb6057fbedb575ab12d7cff51434b305665d4b7
+  condition: selection_icon
+identifies:
+  product: CyberStrikeAI
+  family: cyberstrikeai
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  - name: Project favicon
+    expect: match
+    response:
+      http.favicon.sha256: 483ddc84a99698971d21d4ac6eb6057fbedb575ab12d7cff51434b305665d4b7
+  - name: Other favicon
+    expect: no_match
+    response:
+      http.favicon.sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

@@ -1,0 +1,61 @@
+title: Remote Access - ttyd Web Terminal Server Header
+id: 51534934-be83-432e-a3ee-7062c6c4a9f4
+status: experimental
+description: |
+  Detects ttyd, an open-source tool that shares a terminal in the browser, by
+  its Server header, which starts with "ttyd/" followed by the version, as in
+  "ttyd/1.7.7-40e79c7 (libwebsockets/4.3.3-unknown)". The rule also reads the
+  version. The header does not depend on the page, so instances with a
+  changed title still match. ttyd has no authentication unless a credential
+  is set, so an exposed writable instance is an open shell.
+references:
+  - https://github.com/tsl0922/ttyd
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+  ports: [7681]   # ttyd's default port
+detection:
+  selection_server:
+    http.headers.server|startswith: 'ttyd/'
+  condition: selection_server
+identifies:
+  product: ttyd
+  family: ttyd
+  category: remote-access
+extract:
+  version:
+    field: http.headers.server
+    regex: '^(?i:ttyd)/(?P<version>[0-9][0-9.]*)'
+confidence: high
+falsepositives:
+  - Legitimate use by administrators who share a terminal on purpose
+  - Honeypots that return many products' Server banners
+tests:
+  # Status, Server header and title as received on 2026-11-29 from the ttyd
+  # 1.7.7 release started on localhost. The page is one 730 KB line with the
+  # terminal script inline, so it is not reproduced.
+  - name: Terminal page
+    expect: match
+    extracted: { version: 1.7.7 }
+    response:
+      http.status_code: 200
+      http.headers.server: 'ttyd/1.7.7-40e79c7 (libwebsockets/4.3.3-unknown)'
+      http.headers.content-type: 'text/html'
+      http.title: 'ttyd - Terminal'
+  # Made-up near misses.
+  - name: Other libwebsockets server
+    expect: no_match
+    response:
+      http.headers.server: 'libwebsockets'
+      http.title: 'Terminal'
+  - name: Project page
+    expect: no_match
+    response:
+      http.headers.server: 'GitHub.com'
+      http.title: 'ttyd - Share your terminal over the web'

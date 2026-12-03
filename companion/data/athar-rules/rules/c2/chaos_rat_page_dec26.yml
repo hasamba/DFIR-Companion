@@ -1,0 +1,43 @@
+title: C2 - CHAOS RAT Web Page Hash
+id: a7cd4448-2b01-430c-8c2d-2a7f792f8e4b
+status: experimental
+description: |
+  Detects the web interface of CHAOS, an open-source Go remote access tool,
+  by the SHA-256 of its page body,
+  "b78ec7d301f2d25c974800c136c583b7b5a25ec5ec13dbf04cae9817fa8045aa". The
+  hash covers one build of the page and stops matching when it changes.
+references:
+  - https://github.com/tiagorlampert/CHAOS
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body.sha256: 'b78ec7d301f2d25c974800c136c583b7b5a25ec5ec13dbf04cae9817fa8045aa'
+  condition: selection_page
+identifies:
+  product: CHAOS RAT
+  family: chaos-rat
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Page hash
+    expect: match
+    response:
+      http.body.sha256: 'b78ec7d301f2d25c974800c136c583b7b5a25ec5ec13dbf04cae9817fa8045aa'
+  - name: Other page
+    expect: no_match
+    response:
+      http.body.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+native:
+  censys: 'web.endpoints.http.body_hash_sha256 = "b78ec7d301f2d25c974800c136c583b7b5a25ec5ec13dbf04cae9817fa8045aa" or host.services.endpoints.http.body_hash_sha256 = "b78ec7d301f2d25c974800c136c583b7b5a25ec5ec13dbf04cae9817fa8045aa"'
