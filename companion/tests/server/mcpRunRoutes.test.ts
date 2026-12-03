@@ -11,6 +11,7 @@ import { CustodyStore } from "../../src/analysis/custody.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
 import { McpServerStore } from "../../src/integrations/mcp/mcpServerStore.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
+import { StateLock } from "../../src/analysis/stateLock.js";
 import type { TransferRunner } from "../../src/integrations/mcp/mcpDelivery.js";
 import type { ClaudeRunner } from "../../src/providers/claudeRunner.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
@@ -393,7 +394,9 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
     stdout: JSON.stringify({ type: "result", subtype: "success", result: AGENT_JSON }) + "\n",
   });
 
-  async function agentHarness(opts: { agentEnabled?: boolean; runner?: ClaudeRunner } = {}) {
+  async function agentHarness(
+    opts: { agentEnabled?: boolean; runner?: ClaudeRunner; stateLock?: StateLock } = {},
+  ) {
     const h = await harness();
     await h.mcpServerStore.update("sift-mcp", { agentEnabled: opts.agentEnabled ?? true });
     // Rebuild the app so it picks up the injected agent runner.
@@ -407,6 +410,7 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
       mcpClaudeRunner: fakeClaude(),
       mcpTransferRunner: h.mcpTransferRunner,
       mcpAgentRunner: opts.runner ?? agentRunner,
+      ...(opts.stateLock ? { stateLock: opts.stateLock } : {}),
     });
     return { ...h, app };
   }
@@ -522,6 +526,58 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
     const reports = await request(app).get("/cases/c1/mcp/reports");
     expect(reports.body.reports).toHaveLength(1);
     expect(reports.body.reports[0].counts).toMatchObject({ addedFindings: 1, updatedFindings: 0 });
+  });
+
+  // #3319: the merge loads and saves the whole case, so it runs inside the case state lock — a
+  // locked write (an analyst edit, a synthesis result) that loaded before it is not overwritten.
+  it("merges an approved preview without dropping a concurrent locked write", async () => {
+    let queued!: () => void;
+    let sawQueue = new Promise<void>((resolve) => (queued = resolve));
+    class SpyLock extends StateLock {
+      override runExclusive<T>(caseId: string, fn: () => Promise<T>): Promise<T> {
+        queued();
+        return super.runExclusive(caseId, fn);
+      }
+    }
+    const stateLock = new SpyLock();
+    const { app, jobManager, stateStore } = await agentHarness({ stateLock });
+    const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go", preview: true });
+    expect((await settle(jobManager, res.body.jobId)).status).toBe("succeeded");
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let loaded!: () => void;
+    const hasLoaded = new Promise<void>((resolve) => (loaded = resolve));
+    const other = stateLock.runExclusive("c1", async () => {
+      const s = await stateStore.load("c1");
+      loaded();
+      await gate;
+      await stateStore.save({ ...s, attackerPath: "Analyst-edited path" });
+    });
+    await hasLoaded;
+    sawQueue = new Promise<void>((resolve) => (queued = resolve));
+    const imp = request(app)
+      .post(`/cases/c1/mcp/preview/${res.body.jobId}/import`)
+      .then((r) => r);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("timed out waiting for the import to queue or finish")),
+        POLL_TIMEOUT_MS,
+      );
+    });
+    try {
+      await Promise.race([sawQueue, imp, timedOut]);
+    } finally {
+      clearTimeout(timer);
+      release(); // always unwind the held lock, or a timeout strands the request
+    }
+    const [r] = await Promise.all([imp, other]);
+
+    expect(r.status).toBe(200);
+    const state = await stateStore.load("c1");
+    expect(state.attackerPath).toBe("Analyst-edited path");
+    expect(state.findings.some((f) => f.title === "Injected process")).toBe(true);
   });
 
   it("400s without a prompt", async () => {

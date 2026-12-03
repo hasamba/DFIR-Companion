@@ -86,7 +86,7 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
       "offensive-tool/interactsh_body_nov26.yml",
     ]);
     expect(set.activeOnly.length).toBe(7);
-    expect(set.rules.length).toBe(201);
+    expect(set.rules.length).toBe(203);
   });
 
   it("a rule whose only selection is a body SHA-256 produces no match and no error (AC3)", () => {

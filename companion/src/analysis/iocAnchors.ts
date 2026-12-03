@@ -9,6 +9,7 @@
 // No AI, no network — purely derived from the case state (the asset↔IoC graph + per-IOC tool
 // corroboration), like iocCorroboration / assetGraph.
 
+import { isIPv6 } from "node:net";
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { buildAssetGraph } from "./assetGraph.js";
 import { deriveIocIndependentTools, deriveIocSources } from "./iocCorroboration.js";
@@ -16,6 +17,7 @@ import type { HostAliasIndex } from "./hostAlias.js";
 import { intelOrigins, type LineageInput } from "./intelLineage.js";
 import { MENTIONED_NOTE } from "./iocMentioned.js";
 import { capDisclosure } from "./synthCaps.js";
+import { shortHost as correlateShortHost } from "./correlateHost.js";
 
 export interface IocAnchor {
   value: string;
@@ -37,16 +39,60 @@ export interface IocAnchor {
 // hosts/accounts touch it) for reasons that have nothing to do with being a C2 backbone. Matches
 // on the bare hostname (before any subdomain qualification) so "db-01" and "db-01.corp.local"
 // both recognize each other, mirroring the short-host matching used elsewhere for cross-tool
-// correlation (see correlate.ts's host+pid step).
+// correlation (see correlate.ts's host+pid step). An IPv4 address is kept WHOLE (#3311): a host the
+// case records by its address (`203.0.113.8`) otherwise keyed to `203`, and every IP sharing that first
+// octet was classed as the case's own infrastructure. correlateHost.shortHost is the one rule for both.
 export function shortHost(value: string): string {
-  return hostPart(value).split(".")[0];
+  return correlateShortHost(hostPart(value));
 }
-/** The host a free-text value names: lowercased, with any scheme, port, path or query cut off. */
+/**
+ * The host a free-text value names: lowercased, with any scheme, port, path, query, fragment or
+ * trailing dot cut off. An IPv6 literal — bare, or bracketed as in `[2001:db8::1]:443` — is kept
+ * whole (#3316); cutting it at its first colon keyed `2001:db8::1` to `2001` and `::1` to "".
+ */
 export function hostPart(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .split(/[/:?]/)[0];
+  const lower = value.trim().toLowerCase();
+  // A URL's user information (`https://analyst@[2001:db8::1]/`) is not part of its host.
+  const s = /^https?:\/\//.test(lower) ? lower.replace(/^https?:\/\/(?:[^/?#@]*@)?/, "") : lower;
+  const v6 = ipv6Key(s);
+  if (v6) return v6;
+  return s.split(/[/:?#]/)[0].replace(/\.+$/, "");
+}
+
+// `[addr]` followed only by the end, a port, or a path/query/fragment — never `[::1]extra`.
+const BRACKETED = /^\[([^\]]+)\](?::\d*)?(?:[/?#].*)?$/;
+const ZONE = /^([^%]+)%(.+)$/;
+const MAPPED_V4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+
+/**
+ * The comparison key of an IPv6 literal at the start of `s`, or undefined when there is none.
+ * Decisions (#3316):
+ *   - validated by node's parser, so a MAC (`aa:bb:cc:dd:ee:ff`) or a malformed literal never passes;
+ *   - spelled the RFC 5952 way, so `2001:0db8:0:0:0:0:0:1` and `2001:db8::1` are one host;
+ *   - an IPv4-mapped address (`::ffff:203.0.113.8`, how Windows 4624 logs a dual-stack peer) keys to
+ *     the IPv4 address it carries — the same machine;
+ *   - a zone (`fe80::1%eth0`, `%25eth0` inside URL brackets per RFC 6874; a bare `%25` is zone 25) is
+ *     KEPT: on one observer two interfaces' link-local peers are different machines, and a wrong merge
+ *     credits one host's evidence to the other (#3202). Not merging two spellings of one peer is the
+ *     safe failure. The zone is lowercased like the rest of the key — every host compare downstream
+ *     lowercases anyway.
+ */
+function ipv6Key(s: string): string | undefined {
+  const bracketed = BRACKETED.exec(s);
+  const literal = bracketed ? bracketed[1].replace(/%25(?=.)/, "%") : s.split(/[/?#]/)[0];
+  const zoned = ZONE.exec(literal);
+  const addr = zoned ? zoned[1] : literal;
+  if (!isIPv6(addr)) return undefined;
+  const canonical = new URL(`http://[${addr}]/`).hostname.slice(1, -1);
+  const mapped = MAPPED_V4.exec(canonical);
+  if (mapped && !zoned) return mappedToIpv4(mapped[1], mapped[2]);
+  return zoned ? `${canonical}%${zoned[2]}` : canonical;
+}
+
+function mappedToIpv4(hi: string, lo: string): string {
+  const a = parseInt(hi, 16);
+  const b = parseInt(lo, 16);
+  return [a >> 8, a & 0xff, b >> 8, b & 0xff].join(".");
 }
 export function isKnownHostAsset(value: string, hostNames: ReadonlySet<string>): boolean {
   return hostNames.has(shortHost(value));
@@ -104,9 +150,26 @@ export function iocHasBehavioralEvent(value: string, events: readonly ForensicEv
     if (!BEHAVIORAL_SEVERITIES.has(e.severity)) continue;
     const fields = [e.dstIp, e.srcIp, e.path, e.sha256, e.md5, e.processName, e.parentName];
     if (fields.some((f) => f && String(f).trim().toLowerCase() === v)) return true;
-    if ((e.description ?? "").toLowerCase().includes(v)) return true;
+    if (mentions((e.description ?? "").toLowerCase(), v)) return true;
   }
   return false;
+}
+
+// A raw substring test lets IOC `203.0.113.8` borrow an event about `203.0.113.80` (#3311 review). An
+// IPv4-shaped value only counts where no digit, and no dot that continues the address, touches it —
+// the boundary assetGraph's description matching uses, but a sentence-ending dot still counts.
+const IPV4_VALUE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+function mentions(text: string, v: string): boolean {
+  if (!IPV4_VALUE.test(v)) return text.includes(v);
+  for (let at = text.indexOf(v); at !== -1; at = text.indexOf(v, at + 1)) {
+    if (!continuesAddress(text, at - 1, -1) && !continuesAddress(text, at + v.length, 1)) return true;
+  }
+  return false;
+}
+/** Whether the character at `i` extends the address: a digit, or a dot with a digit beyond it. */
+function continuesAddress(text: string, i: number, step: 1 | -1): boolean {
+  const c = text.charAt(i);
+  return /\d/.test(c) || (c === "." && /\d/.test(text.charAt(i + step)));
 }
 
 // High-abuse / commonly-malicious TLDs — a HINT, never a verdict.

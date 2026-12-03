@@ -21,7 +21,7 @@
 import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import type { BurstCoverageGap, Finding, ForensicEvent, InvestigationQuestion } from "./stateTypes.js";
 import { groupMemberLines } from "./synthGroupMembers.js";
-import { isProtectedWatson } from "./timeline/watsonQuestions.js";
+import { isProtectedAnswer } from "./timeline/watsonQuestions.js";
 
 /** Id prefix of a burst-gap question; the representative event id follows. */
 export const BURST_GAP_ID_PREFIX = "sys-burst-";
@@ -182,7 +182,7 @@ function buildQuestion(
 ): InvestigationQuestion {
   const c = coverageOf(g, findings);
   // An answer the analyst applied from Watson stands; only the gap data is refreshed.
-  if (existing && isProtectedWatson(existing)) return { ...existing, coverageGap: gapField(g, c) };
+  if (existing && isProtectedAnswer(existing)) return { ...existing, coverageGap: gapField(g, c) };
   return {
     id: gapId(g.representativeId),
     question: questionText(g),

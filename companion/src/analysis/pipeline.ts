@@ -694,7 +694,7 @@ export class AnalysisPipeline {
     return hunts.suggestPlaybookHunts(this.aiCtx, caseId, tasks, availableArtifacts, opts);
   }
 
-  generateNarrative(caseId: string): Promise<{ narrativeTimeline: string }> {
+  generateNarrative(caseId: string): Promise<caseReports.GeneratedNarrative> {
     return caseReports.generateNarrative(this.aiCtx, caseId);
   }
 

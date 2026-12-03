@@ -35,6 +35,7 @@ import {
   sessionCommandsMd,
 } from "./mdText.js";
 import { watsonFindingLines } from "./watsonFindingMd.js";
+import { ANALYST_ANSWER_NOTE, analystProseMd } from "./analystTextMd.js";
 import { aiAnalysisRan, findingOriginLines } from "./findingOrigin.js";
 import { disclaimer } from "./reportDisclaimer.js";
 import { buildAssetGraph, type AssetGraph } from "../analysis/assetGraph.js";
@@ -244,14 +245,11 @@ function glossary(state: InvestigationState, meta: ReportMeta, lines: string[]):
 function narrativeTimeline(state: InvestigationState, lines: string[]): void {
   lines.push("### 3.2 Narrative timeline", "");
   lines.push("_Chronological prose account of the incident for management and stakeholders._", "");
-  if (!state.narrativeTimeline || state.narrativeTimeline.trim().length === 0) {
-    lines.push(
-      "_Narrative not yet generated — run Synthesize or use the Generate button in the dashboard._",
-      "",
-    );
-    return;
-  }
-  lines.push(state.narrativeTimeline, "");
+  const none = "_Narrative not yet generated — run Synthesize or use the Generate button in the dashboard._";
+  lines.push(
+    ...analystProseMd(state.narrativeTimeline ?? "", state.analystEdits?.narrativeTimeline, none),
+    "",
+  );
 }
 
 function incidentTimeline(state: InvestigationState, lines: string[]): void {
@@ -716,10 +714,8 @@ function investigation(
   lines.push("## 4 Investigation", "");
 
   lines.push("### 4.1 Attack path", "");
-  lines.push(
-    state.attackerPath.trim().length > 0 ? state.attackerPath : "_Attack path not yet reconstructed._",
-    "",
-  );
+  const noPath = "_Attack path not yet reconstructed._";
+  lines.push(...analystProseMd(state.attackerPath, state.analystEdits?.attackerPath, noPath), "");
 
   // 4.2 Compromised assets — the victim hosts/accounts and the IoCs that touched each.
   // A prebuiltGraph (with analyst overrides applied) is used when available.
@@ -832,7 +828,7 @@ function investigation(
       const contra = q.contradicted?.techniques?.length
         ? ` ⚠️ contradicted by timeline (${q.contradicted.techniques.join(", ")})`
         : "";
-      const answerCell = (q.answer || "_unknown_") + contra;
+      const answerCell = (q.answer || "_unknown_") + (q.analystEdit ? ANALYST_ANSWER_NOTE : "") + contra;
       // Prefer the structured collect directive (investigation-guidance #8) as the "where to find it"
       // for an open question — it names the exact host + log source to collect to answer it.
       const where = collectSummary(q.collect) || q.pointer || "—";
@@ -999,8 +995,8 @@ function conclusions(state: InvestigationState, meta: ReportMeta, lines: string[
   if (meta.conclusions.trim().length > 0) {
     lines.push(meta.conclusions.trim(), "");
   } else if (state.attackerPath.trim().length > 0) {
-    // Derive a starting conclusion from the reconstructed attacker path.
-    lines.push(state.attackerPath.trim(), "");
+    // Derive a starting conclusion from the reconstructed attacker path (escaped as prose, #3215).
+    lines.push(blockMd(state.attackerPath.trim()), "");
   } else {
     lines.push(TODO, "");
   }

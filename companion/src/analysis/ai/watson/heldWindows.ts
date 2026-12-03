@@ -9,6 +9,7 @@ import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../../forensicRows.js";
 import { assetKey } from "../../gapEdgeClass.js";
 import { hostBuildMarkers } from "../../gapHostHistory.js";
 import type { ForensicEvent } from "../../stateTypes.js";
+import { shortHostKey } from "../../hostShortKey.js";
 
 // What the held tagger's post-tagger corrections (heldTagger.ts finalizeHeld) read besides the
 // candidates: the build-time windows, and the rows the Defender engine start-up stamp looks across.
@@ -19,7 +20,8 @@ type WindowStore = Pick<
   "loadOverview" | "loadOverviewWithoutIocs" | "forensicHosts" | "forensicTimelineBatches"
 >;
 
-const shortName = (host: string): string => host.trim().split(".")[0].toUpperCase();
+// gapEdgeClass.assetKey's and the rename chains' key — an address whole (#3317).
+const shortName = (host: string): string => shortHostKey(host).toUpperCase();
 
 /** The forensic timeline's rows of the hosts whose short name is in `names`, filtered by `keep`. */
 async function rowsOfHosts(

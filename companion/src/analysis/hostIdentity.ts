@@ -28,6 +28,7 @@ import type { MappedEvent } from "./siemImport.js";
 import { isDetectionSampleHost } from "./veloDetectionNoise.js";
 import type { HostRenameMap } from "./hostRenameEvidence.js";
 import type { HostRenameRecord, RenameBasis } from "./hostRenameRecord.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 type Row = Record<string, unknown>;
 
@@ -84,9 +85,10 @@ function firstKey(row: Row, keys: string[]): string {
   return "";
 }
 
-// The first DNS label, upper-cased — the form both names share once the suffix is gone.
+// The first DNS label, upper-cased — the form both names share once the suffix is gone. An address is
+// kept whole (#3317), so two IP-named hosts never share a key.
 export function shortHostName(name: string): string {
-  return name.trim().split(".")[0].toUpperCase();
+  return shortHostKey(name).toUpperCase();
 }
 
 /** The name written INTO the record (its Computer), in any shape the importers accept; "" if none. */

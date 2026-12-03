@@ -22,7 +22,8 @@ import {
 } from "./stateTypes.js";
 import { combineMarkings } from "./tlp.js";
 import { trustForSources, type SourceTrustMap } from "./sourceTrust.js";
-import { computeChainSignature, executionIdentity } from "./chainSignature.js";
+import { computeChainSignature, executionIdentity, legacyChainSignature } from "./chainSignature.js";
+import { isHostAddress, shortHostKey } from "./hostShortKey.js";
 import { DSU, networkPeerFacts, unionEligible, type UnionFacts } from "./correlateUnion.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
@@ -419,10 +420,18 @@ function mergeGroup(
 // Stamp a chainSignature onto a process-creation event (#68) when it lacks one, so the field is
 // populated even for importers that don't set it and old state self-heals. Idempotent: an event that
 // already carries a signature (or isn't a process creation) is returned unchanged.
+// A signature stored by the pre-#3317 rule (an IP-named host cut at its first dot, so two hosts in one
+// /8 shared it) is replaced the same way; any other stored signature is kept as it is.
+// Only a dotted address host computes differently under the two rules — skip the extra hash otherwise.
+const addressNamed = (e: ForensicEvent): boolean => {
+  const k = shortHostKey(e.asset);
+  return k.includes(".") && isHostAddress(k);
+};
 export function withSignature(e: ForensicEvent): ForensicEvent {
-  if (e.pid === undefined || e.chainSignature) return e;
+  if (e.pid === undefined) return e;
+  if (e.chainSignature && !(addressNamed(e) && e.chainSignature === legacyChainSignature(e))) return e;
   const sig = computeChainSignature(e);
-  return sig ? { ...e, chainSignature: sig } : e;
+  return sig && sig !== e.chainSignature ? { ...e, chainSignature: sig } : e;
 }
 
 // The grouping half of correlateEvents: decide WHICH events describe the same real-world artifact,

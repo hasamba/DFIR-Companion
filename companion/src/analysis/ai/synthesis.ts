@@ -1,4 +1,5 @@
 import type { PerCaseMap } from "../../storage/caseKeyedState.js";
+import { analystAnswerSignature } from "../timeline/analystQuestions.js";
 import type { VeloHuntJob, VeloHuntStore } from "../veloHuntStore.js";
 import {
   buildCollectionInventory,
@@ -274,6 +275,7 @@ async function prepareSynthesisRun(
       inventory: `${renderCollectionInventory(inventory)}\n${inventorySignature(hunts)}\nmain-source:${mainSource.effective}`,
       trusted,
       aliasIndex,
+      analystAnswers: analystAnswerSignature(state.keyQuestions),
     }),
   };
 }

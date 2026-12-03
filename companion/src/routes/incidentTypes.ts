@@ -66,14 +66,23 @@ export function registerIncidentTypeRoutes(app: Express, ctx: RouteContext): voi
     try {
       const type = await options.incidentTypeStore.get(typeId);
       if (!type) return res.status(404).json({ error: `incident type "${typeId}" not found` });
-      const state = await options.stateStore.load(req.params.id);
-      const {
-        state: next,
-        questionsAdded,
-        nextStepsAdded,
-      } = applyIncidentTypeToState(state, type, { replace });
-      await options.stateStore.save(next);
-      const record = await options.incidentTypeStore.saveRecord(req.params.id, typeId);
+      const caseId = req.params.id;
+      const { stateStore, incidentTypeStore } = options;
+      // #3319: one read-modify-write under the case state lock, like every other analyst write, so
+      // a synthesis result or an analyst edit saved at the same moment is not overwritten. The
+      // type record is written in the same section: two concurrent applies then cannot leave the
+      // record naming one type while the case holds the other's questions.
+      const { record, questionsAdded, nextStepsAdded } = await ctx.runStateExclusive(caseId, async () => {
+        const state = await stateStore.load(caseId);
+        const applied = applyIncidentTypeToState(state, type, { replace });
+        await stateStore.save(applied.state);
+        const saved = await incidentTypeStore.saveRecord(caseId, typeId);
+        return {
+          record: saved,
+          questionsAdded: applied.questionsAdded,
+          nextStepsAdded: applied.nextStepsAdded,
+        };
+      });
       // #2670: a hunt case defaults to the Threat hunt summary report (unless a template was picked).
       await applyHuntDefaults(options.reportTemplateControlStore, req.params.id, type);
       return res.status(200).json({ record, type, questionsAdded, nextStepsAdded });

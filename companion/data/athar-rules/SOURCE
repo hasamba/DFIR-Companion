@@ -11,10 +11,7 @@
 #
 # Athar upstream commit: f50788b9d14e63cf46ba4aaf0600501ab5e7b2a0 (2026-12-01)
 #
-# Counts at that commit: 212 rule files upstream; 210 shipped here. Left out (the repository's publish
-# scanner flags a value in them; both are context-only categories):
-#   rules/offensive-tool/aof_pentagi_cert_san_nov26.yml  (the tool's default certificate name)
-#   rules/web-server/nginx_default_page_nov26.yml       (a version string that reads as an address)
+# Counts at that commit: 212 rule files upstream; all 212 shipped here.
 # Two shipped files do not parse as strict YAML and are skipped at load, by design never hand-edited:
 #   rules/c2/sectoprat_http_dec26.yml, rules/offensive-tool/interactsh_body_nov26.yml
 # Rules that declare custom probes need an active request and are left out at load.

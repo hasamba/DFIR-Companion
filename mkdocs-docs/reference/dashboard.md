@@ -197,13 +197,25 @@ server-side, and travels with the investigation snapshot export. Capped at a sma
 
 A narrative paragraph written by the AI describing the full attacker journey — from initial access through the kill chain to last known activity. Plain English.
 
+**✏ Edit** lets you write or correct the Attack Path yourself. See [Your edits and synthesis](#your-edits-and-synthesis).
+
 ---
 
 ## Narrative Timeline
 
 Rewrites the Attack Path into client-readable prose for stakeholders, then lets you polish the wording before it lands in a report.
 
-**✨ Generate** — one AI call that produces a prose incident narrative and saves it to case state (it is skipped if the panel is hidden, and refused server-side if the report's Timeline section is disabled in the template). **✏ Edit / Save** hand-edits the generated text; the edit survives until the next synthesis.
+**✨ Generate** — one AI call that produces a prose incident narrative and saves it to case state (it is skipped if the panel is hidden, and refused server-side if the report's Timeline section is disabled in the template). **✏ Edit / Save** hand-edits the generated text. Synthesis and **✨ Generate** keep your edit (see below).
+
+### Your edits and synthesis
+
+You can edit three AI-written parts of the case: the **Attack Path**, the **Narrative Timeline**, and the answer (and status) of each **key question** (the **✏ Edit** button beside the question).
+
+- A saved edit shows **✎ Edited by <your name> · <time>** and adds a line to the Activity Log.
+- Synthesis never overwrites your text. When a later synthesis (or **✨ Generate**) writes something different, the section shows **AI has a newer version**. **Compare** shows your text and the AI text side by side. **Use AI version** replaces your text and removes the edit mark. **Keep mine** discards the AI text.
+- If a newer AI version arrives after you compared, the click is refused and you compare again. If the text changed after you opened the editor, the save is refused and you reload.
+- Reports (Markdown, HTML, DOCX, JSON) use your text, and the Markdown/HTML/DOCX reports say under the section that the analyst edited it. Edits travel in a `.dfircase` export.
+- A narrative edited before this version has no edit mark. Save it once to keep it across synthesis.
 
 The narrative has one paragraph per phase of the intrusion. When at least two paragraphs start with a time or a date ("At 08:49, …", "From 08:55 onward, …"), the panel shows a time rail:
 
@@ -261,6 +273,13 @@ UTC). Next to the directive, a status line shows the window and what a later imp
 - *covered by a later import* — the whole window is covered.
 
 A directive with no window keeps the earlier rule: any matching later import satisfies it.
+
+**Collect on `<host>` with a window.** When the directive has a window, the button asks for the
+collection window (UTC), already filled in with the request's window. Keep it, edit it to widen it,
+or clear it to collect without a time filter. The window is applied on the endpoint through the
+artifact's own date parameters, and the button then shows the window it used. When the artifact takes
+no time range (or only a start or only an end), nothing is collected until you agree to collect more
+than the request asked for.
 
 **Copy request** copies plain text for someone outside the tool (a mail admin, a cloud admin, the
 proxy team): what the request has to settle, the host, mailbox or account, the log or artifact, the

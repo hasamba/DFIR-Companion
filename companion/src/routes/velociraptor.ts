@@ -14,7 +14,7 @@ import {
 import type { VeloHuntJob } from "../analysis/veloHuntStore.js";
 import { collectHostResolved as collectHostResolvedIn, deployAnalystHunt } from "./veloDeploy.js";
 import { requestAuthentication } from "../auth/types.js";
-import { resolveCollectVql } from "../analysis/collectDirectiveResolve.js";
+import { planDirectiveLaunch } from "./collectDirectiveWindow.js";
 import {
   resolveTimeScope,
   buildTimeScopePlan,
@@ -815,6 +815,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
   // collection via the same collectHostResolved path deploy-hunt uses — which itself refuses a host that
   // isn't an enrolled client, the server-side backstop to the dashboard's own known-host gating. 400
   // when the directive names nothing collectable (the UI then shows a manual checklist instead).
+  // An optional request window (#3312) is applied at the source; see collectDirectiveWindow.ts.
   app.post("/cases/:id/velociraptor/collect-directive", async (req: Request, res: Response) => {
     const vc = caseVelo(ctx, req.params.id, res);
     if (!vc) return;
@@ -823,32 +824,26 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
     const artifact = typeof req.body?.artifact === "string" ? req.body.artifact.trim() : "";
     const logSource = typeof req.body?.logSource === "string" ? req.body.logSource.trim() : "";
     if (!hostname) return res.status(400).json({ error: "hostname is required" });
-    const resolved = resolveCollectVql({
-      artifact: artifact || undefined,
-      logSource: logSource || undefined,
-    });
-    if (!resolved) {
-      return res.status(400).json({
-        error: `could not map "${artifact || logSource}" to a Velociraptor artifact — collect it manually`,
-      });
-    }
-    const title = `Collect ${resolved.artifact} on ${hostname}`;
+    const launch = await planDirectiveLaunch(vc.client, { artifact, logSource }, req.body);
+    if (!launch.ok) return res.status(launch.status).json(launch.body);
+    const { resolved, vql, window } = launch;
+    const title = `Collect ${resolved.artifact} on ${hostname}${window ? ` (${window.label})` : ""}`;
     try {
-      logLine(`[velociraptor] collect-directive ${resolved.artifact} on ${hostname}`);
-      const result = await collectHostResolved(vc, hostname, resolved.vql, title);
+      logLine(`[velociraptor] ${title.replace("Collect", "collect-directive")}`);
+      const result = await collectHostResolved(vc, hostname, vql, title);
       await ctx.recordHuntDeploy(caseId, {
         source: "playbook",
         title,
-        vql: resolved.vql,
+        vql,
         deployedAt: new Date().toISOString(),
       });
       options.onVeloHunt?.(caseId);
       void logActivity(options.activityLogStore, options.onActivity, caseId, {
         category: "hunt",
         action: "deploy-collection",
-        detail: `collection ${resolved.artifact} on ${hostname}`,
+        detail: `collection ${resolved.artifact} on ${hostname}${window ? ` (${window.label})` : ""}`,
       });
-      return res.status(200).json({ ...result, artifact: resolved.artifact, vql: resolved.vql });
+      return res.status(200).json({ ...result, artifact: resolved.artifact, vql, window });
     } catch (err) {
       logLine(`[velociraptor] collect-directive ERROR: ${(err as Error).message}`);
       return res.status(502).json({ error: (err as Error).message });

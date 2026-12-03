@@ -127,3 +127,13 @@ paths = ['''companion/tests/analysis/watson/superTimelineSearchFixes\.test\.ts''
 description = "Vendored ai-dfir-toolkit detection rules (file-name patterns, not hostnames)"
 targetRules = ["internal-hostname"]
 paths = ['''companion/data/ai-agent-rules/''']
+
+# The bundled Athar rule aof_pentagi_cert_san_nov26.yml (#3168, copied verbatim from Athar-HQ/Athar)
+# detects PentAGI by `pentagi.local`, the default certificate name that public tool's own setup script
+# creates. The internal-hostname rule reads it as a `.local` FQDN; it names no host in anyone's estate.
+# Scoped to that one rule and that one file; every secret rule still applies, and a `pentagi.local`
+# anywhere else still fails the scan. (User-approved 2026-12-03.)
+[[allowlists]]
+description = "Athar PentAGI rule: the tool's public default certificate name"
+targetRules = ["internal-hostname"]
+paths = ['''companion/data/athar-rules/rules/offensive-tool/aof_pentagi_cert_san_nov26\.yml''']

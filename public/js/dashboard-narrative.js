@@ -32,6 +32,14 @@
     view.innerHTML = narrativeViewHtml(text, DfirState.lastState()?.forensicTimeline);
   }
 
+  // Re-read the case after a narrative write so the edit mark and any AI-version note repaint (#3215).
+  function narrRefreshState(caseId, live) {
+    fetch(`/cases/${caseId}/state`)
+      .then((r) => r.json())
+      .then((fresh) => live() && typeof render === "function" && render(fresh))
+      .catch(() => {});
+  }
+
   function genNarrative() {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId) return;
@@ -83,8 +91,12 @@
           msg.textContent = "error: " + d.error;
           return;
         }
-        msg.textContent = "generated and saved ✓";
+        // #3215: an edited narrative keeps the analyst's text; the generated one waits beside it.
+        msg.textContent = d.aiVersionPending
+          ? "kept your edited narrative — the AI version is waiting below it"
+          : "generated and saved ✓";
         setNarrativeView(d.narrativeTimeline || "—");
+        if (d.aiVersionPending) narrRefreshState(caseId, live); // the "AI has a newer version" note
         setTimeout(() => live() && (msg.textContent = ""), 3000);
       })
       .catch((e) => {
@@ -321,6 +333,8 @@
         // no writer has run yet: the markup's own "—" placeholder carries no data-raw.
         const raw = view.dataset.raw ?? view.textContent;
         ta.value = !raw || raw.trim() === "—" ? "" : raw;
+        // #3215: the text the editor opened on; the server refuses the save if it has since changed.
+        ta.dataset.base = DfirState.lastState()?.narrativeTimeline ?? ta.value;
         view.style.display = "none";
         wrap.style.display = "";
         ta.focus();
@@ -330,24 +344,27 @@
       .addEventListener("click", () => {
         const caseId = document.getElementById("caseId").value.trim();
         if (!caseId) return;
-        const text = document.getElementById("narrativeText").value;
+        const ta = document.getElementById("narrativeText");
+        const text = ta.value;
         const msg = document.getElementById("saveNarrativeMsg"), live = narrLive(caseId);
         msg.textContent = "saving…";
         fetch(`/cases/${caseId}/narrative`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ narrativeTimeline: text }),
+          body: JSON.stringify({ narrativeTimeline: text, baseText: ta.dataset.base ?? "" }),
         })
-          .then((r) => {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
+          .then(async (r) => {
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+            return d;
           })
-          .then(() => {
+          .then((d) => {
             if (!live()) return; // #2933: the new case's view and open editor stay as they are
             setNarrativeView(text || "—");
             document.getElementById("narrativeView").style.display = "";
             document.getElementById("narrativeEditWrap").style.display = "none";
-            msg.textContent = "";
+            msg.textContent = d.warning ? "saved — but the Activity Log entry failed: " + d.warning : "";
+            narrRefreshState(caseId, live); // #3215: the "Edited by" mark
           })
           .catch((e) => {
             if (live()) msg.textContent = "save failed: " + (e.message || "");

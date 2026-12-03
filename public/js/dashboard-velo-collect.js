@@ -214,6 +214,77 @@ function veloRefreshRunFormLabels(form) {
     .catch((e) => live() && say({ ok: false, error: (e && e.message) || "" }));
 }
 
+// ── "Collect on HOST" for a collect request with a UTC window (#3312) ──────────────────────────
+// The .collect-deploy button carries the request's window; the click handler (timeline controls)
+// prefills it for the analyst to keep, widen or clear, and the server applies it AT THE SOURCE
+// through the artifact's own date parameters. A launch it cannot bound is refused (409) and only
+// made after the analyst agrees (veloCollectFallback).
+
+/* exported veloCollectWindowAttrs */
+function veloCollectWindowAttrs(c) {
+  if (!c || !c.windowStart || !c.windowEnd) return "";
+  return ` data-window-start="${escAttr(c.windowStart)}" data-window-end="${escAttr(c.windowEnd)}"`;
+}
+
+// Epoch ms for a complete calendar date-time (no shorthand like "8", no 31 November); a value with
+// no zone is read as UTC (the product is UTC throughout, as collectWindow.ts). NaN otherwise.
+function veloCollectUtcMs(value) {
+  const iso = String(value || "").trim().replace(" ", "T");
+  const m = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(iso);
+  if (!m) return NaN;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return NaN;
+  return Date.parse(/(?:z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+}
+
+// Full ISO, so accepting the default sends back the exact instants of the request (no minute cut).
+/* exported veloCollectWindowPrefill */
+function veloCollectWindowPrefill(start, end) {
+  const iso = (v) => {
+    const ms = veloCollectUtcMs(v);
+    return Number.isNaN(ms) ? String(v || "") : new Date(ms).toISOString();
+  };
+  return `${iso(start)} / ${iso(end)}`;
+}
+
+// The analyst's answer → { timeScope: {start,end} } | { timeScope: null } (cleared) | { error }.
+/* exported veloParseCollectWindow */
+function veloParseCollectWindow(text) {
+  const t = String(text == null ? "" : text).trim();
+  if (!t) return { timeScope: null };
+  const parts = t.split("/").map((p) => p.trim());
+  if (parts.length !== 2 || !parts[0] || !parts[1])
+    return { error: "Enter the window as START / END (UTC), or clear it to collect without a time filter." };
+  const s = veloCollectUtcMs(parts[0]);
+  const e = veloCollectUtcMs(parts[1]);
+  if (Number.isNaN(s) || Number.isNaN(e))
+    return { error: "The window has a date that cannot be read. Use e.g. 2026-11-02T08:00Z / 2026-11-02T18:00Z." };
+  if (s >= e) return { error: "The window's start must be before its end." };
+  return { timeScope: { start: new Date(s).toISOString(), end: new Date(e).toISOString() } };
+}
+
+// A 409 refusal → the question to ask and the body to resend if the analyst agrees, else null.
+/* exported veloCollectFallback */
+function veloCollectFallback(refusal, timeScope) {
+  if (!refusal || (refusal.fallback !== "partial" && refusal.fallback !== "full")) return null;
+  const partial = refusal.fallback === "partial";
+  const what = partial
+    ? `collect only ${refusal.label || "the bound the artifact takes"}`
+    : "collect without a time filter (all time)";
+  return {
+    question: `${refusal.error || "The window cannot be applied"}.\n\nOK: ${what}.\nCancel: do not collect.`,
+    // Echo the exact bound offered: the server refuses again if it would now apply a different one.
+    body: partial ? { timeScope, acceptScope: refusal.effective || {} } : {},
+  };
+}
+
+/* exported veloCollectDoneText */
+function veloCollectDoneText(reply, askedWindow) {
+  const name = (reply && reply.artifact) || "collection";
+  if (reply && reply.window && reply.window.label) return `✓ ${name} launched for ${reply.window.label}`;
+  return askedWindow ? `✓ ${name} launched without a time filter` : `✓ ${name} launched`;
+}
+
 window.renderVeloRunList = renderVeloRunList;
 window.toggleVeloRunForm = toggleVeloRunForm;
 window.veloRefreshRunFormLabels = veloRefreshRunFormLabels;

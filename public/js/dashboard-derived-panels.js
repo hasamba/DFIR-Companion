@@ -101,9 +101,13 @@
       if (!c || !c.host) return "";
       const what = c.logSource || c.artifact || "";
       const summary = `📥 collect ${esc(what)}${what ? " " : ""}from ${esc(c.host)}`;
-      const deployable = veloEnabled && knownHosts.has(egShortHost(c.host));
+      // #3312: the window rides on the button; if the helper is missing, a windowed request is not
+      // offered as one click (it would collect all time) and the rest of the page still renders.
+      const collectWindowAttrs = typeof veloCollectWindowAttrs === "function" ? veloCollectWindowAttrs(c) : null;
+      const windowOk = collectWindowAttrs !== null || !(c.windowStart && c.windowEnd);
+      const deployable = veloEnabled && windowOk && knownHosts.has(egShortHost(c.host));
       const btn = deployable
-        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}" title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
+        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${collectWindowAttrs || ""} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
         : `<span class="collect-manual" title="${veloEnabled ? 'Host not seen in this case — collect manually' : 'Velociraptor API not configured — collect manually'}">manual collection</span>`;
       return `<span class="eg-collect"><span class="eg-what">${summary}</span> ${btn}</span>`;
     };

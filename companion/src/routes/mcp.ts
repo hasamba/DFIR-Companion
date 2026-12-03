@@ -154,20 +154,27 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
     serverLabel: string,
     delta: AnalysisDelta,
   ): Promise<McpImportCounts> {
-    if (!options.stateStore) throw new Error("state store not configured");
-    const before = await options.stateStore.load(caseId);
+    const stateStore = options.stateStore;
+    if (!stateStore) throw new Error("state store not configured");
+    // #3319: one read-modify-write under the case state lock, so an analyst edit or a synthesis
+    // result saved at the same moment is not overwritten by a merge of an older snapshot.
+    const { before, merged } = await ctx.runStateExclusive(caseId, async () => {
+      const loaded = await stateStore.load(caseId);
+      // Stamped once the lock is held, so a writer queued ahead cannot leave updatedAt moving back.
+      const window: WindowContext = {
+        windowSequence: 0,
+        timestamp: new Date().toISOString(),
+        sourceScreenshots: [],
+        changeSource: `MCP agent: ${serverLabel}`,
+      };
+      // The analyst's "different hosts" decisions refuse their joins here too (#3248).
+      const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
+      const next = mergeDelta(loaded, delta, mergeCtx);
+      await stateStore.save(next);
+      return { before: loaded, merged: next };
+    });
     const beforeFindingIds = new Set(before.findings.map((finding) => finding.id));
     const beforeEventIds = new Set(before.forensicTimeline.map((event) => event.id));
-    // The analyst's "different hosts" decisions refuse their joins here too (#3248).
-    const window: WindowContext = {
-      windowSequence: 0,
-      timestamp: new Date().toISOString(),
-      sourceScreenshots: [],
-      changeSource: `MCP agent: ${serverLabel}`,
-    };
-    const ctx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
-    const merged = mergeDelta(before, delta, ctx);
-    await options.stateStore.save(merged);
     const counts = {
       addedFindings: merged.findings.length - before.findings.length,
       updatedFindings: delta.findings.filter((finding) => beforeFindingIds.has(finding.id)).length,

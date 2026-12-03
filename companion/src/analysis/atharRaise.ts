@@ -82,10 +82,10 @@ export function atharTriggers(iocs: readonly IOC[], hostNames: ReadonlySet<strin
     if (!now) continue;
     const key = matchKey(now);
     if (!key || ioc.atharEvents?.key === key) continue;
-    // Own infrastructure: classifyVerdict's rule, plus a host the case records by its address (the
-    // asset graph keeps an address whole, so it is compared whole).
+    // Own infrastructure: classifyVerdict's rule. `hostNames` must be keyed by iocAnchors.shortHost,
+    // which keeps an IPv4 (#3311) or IPv6 (#3316) address whole, so an address-named host matches only
+    // that address, in any spelling.
     if (classifyVerdict(ioc, { hasBehavioralEvent: false, hostNames }) === "conflicted") continue;
-    if (hostNames.has(ioc.value.trim().toLowerCase())) continue;
     const ids = [...new Set(ioc.extractedFrom ?? [])];
     out.push({
       iocId: ioc.id,
