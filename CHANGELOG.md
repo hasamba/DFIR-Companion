@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Incident-type apply no longer drops concurrent edits** — applying a type (and the template / type seeding of a new case, and an MCP agent merge) waits its turn on the case lock, so an analyst edit or synthesis result saved at the same moment is kept (closes #3319)
 - **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
 - **IP IOC corroboration needs the exact address** — an event about `203.0.113.80` no longer counts as evidence for `203.0.113.8` (part of #3311)
 - **Reported hunts stay skipped** — a hunt you marked with Ran it or ran in Falcon is never suggested again in that case, even after 50 newer hunts (closes #3309)
