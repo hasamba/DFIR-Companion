@@ -151,19 +151,24 @@ function trafficRow(c: Ctx): MappedEvent {
     kv.sentbyte || kv.rcvdbyte ? ` (sent ${kv.sentbyte || 0}b, received ${kv.rcvdbyte || 0}b)` : "";
   const policy = kv.policyid ? ` policy ${kv.policyid}` : "";
   const user = kv.user ? ` user ${kv.user}` : "";
+  // A session a UTM profile blocked is logged `action=close utmaction=block`: a block, like a deny.
+  // Anything else outside the deny list (allowed, closed, unknown) is Info and adds no IOC (#3296).
+  const utmBlock = /^block$/i.test(kv.utmaction ?? "");
+  const severity: Severity = DENY_ACTIONS.test(action) || utmBlock ? "Low" : "Info";
+  const sink = severity === "Info" ? null : c.sink;
+  const blockNote = utmBlock ? " (UTM block)" : "";
   const description =
-    `FortiGate traffic${svc} ${flowText(flow, c.sink)} ${action}${policy}${user}${bytes} @ ${c.gateway}`.slice(
+    `FortiGate traffic${svc} ${flowText(flow, sink)} ${action}${blockNote}${policy}${user}${bytes} @ ${c.gateway}`.slice(
       0,
       600,
     );
-  const severity: Severity = DENY_ACTIONS.test(action) ? "Low" : "Info";
   return {
     timestamp: c.ts,
     description,
     severity,
     mitre: [],
     aggKey:
-      `fortigate|traffic|${c.gateway}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${kv.proto ?? ""}|${action}`
+      `fortigate|traffic|${c.gateway}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${kv.proto ?? ""}|${action}${utmBlock ? "|utm-block" : ""}`
         .toLowerCase()
         .slice(0, 400),
     sources: [FORTIGATE_SOURCE],
@@ -173,6 +178,11 @@ function trafficRow(c: Ctx): MappedEvent {
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
   };
 }
+
+// A web-filter row for a category the profile allows (`eventtype=ftgd_allow`, action passthrough) is
+// permitted browsing, not a detection — the same as allowed traffic, so it adds no IOC (#3296).
+const isPermittedWebfilter = (kv: Record<string, string>): boolean =>
+  (kv.subtype ?? "").toLowerCase() === "webfilter" && (kv.eventtype ?? "").toLowerCase() === "ftgd_allow";
 
 function utmRow(c: Ctx): MappedEvent {
   const { kv } = c;
@@ -186,7 +196,7 @@ function utmRow(c: Ctx): MappedEvent {
     dstPort: toPort(kv.dstport),
   };
   const description = oneLine(
-    `FortiGate ${kv.subtype || "utm"}: ${what} ${flowText(flow, c.sink)} action ${kv.action || "?"} @ ${c.gateway}`,
+    `FortiGate ${kv.subtype || "utm"}: ${what} ${flowText(flow, isPermittedWebfilter(kv) ? null : c.sink)} action ${kv.action || "?"} @ ${c.gateway}`,
   ).slice(0, 600);
   return {
     timestamp: c.ts,
@@ -231,7 +241,8 @@ export function mapFortigateLine(
   const c: Ctx = { kv, ts: fortigateTime(kv), gateway: kv.devname || kv.devid || "FortiGate", lineNo, sink };
   const type = (kv.type ?? "").toLowerCase();
   if (type === "traffic") return { event: trafficRow(c) };
-  if (type === "utm") return { event: utmRow(c) };
+  if (type === "utm")
+    return isPermittedWebfilter(kv) ? { event: utmRow(c) } : { event: utmRow(c), threat: true };
   return authRow(c) ?? { event: otherEventRow(c) };
 }
 
