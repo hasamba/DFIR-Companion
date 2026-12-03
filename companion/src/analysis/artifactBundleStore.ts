@@ -149,6 +149,7 @@ export const BUILT_IN_BUNDLES: readonly ArtifactBundle[] = [
       "Windows.System.UntrustedBinaries",
       "Windows.Attack.UnexpectedImagePath",
       "Custom.DFIR.RDPLateralMovementDetection",
+      "Custom.DFIR.TunnelingTools",
     ],
     defaultWaitMinutes: 10,
     timeoutSeconds: 6000, // the sweep includes slow artifacts (THOR/Hayabusa) — well past the 600s default
