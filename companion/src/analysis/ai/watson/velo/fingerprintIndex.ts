@@ -49,6 +49,7 @@ export async function loadLaunchFingerprints(
 export function fingerprintStoreFor(cases: CaseStore): HuntFingerprintStore {
   const outcomes = new HuntOutcomeStore(cases);
   return new HuntFingerprintStore(cases, async (caseId) => [
-    ...deployedFingerprints(await outcomes.load(caseId)),
+    // #3222: only real deploys — a hunt reported as run elsewhere (or not run) never blocks a launch.
+    ...deployedFingerprints(await outcomes.load(caseId), { inAppOnly: true }),
   ]);
 }

@@ -149,6 +149,7 @@ describe("external tools routes (#211)", () => {
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
     expect(r.body.output).toMatch(/updated/);
+    expect(r.body.exitCode).toBe(0); // #3175: the dashboard offers a case re-scan only on a clean exit
 
     // Without a configured update command, the route 400s (no silent Linux-only default).
     const noCmd = loadToolConfig("suricata", { DFIR_TOOL_SURICATA_BINARY: "suricata" })!;

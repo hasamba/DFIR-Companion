@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Athar match raises linked events** — a suspicious Athar verdict on an IP raises its linked forensic events to High and promotes up to 50 linked raw events at Medium ("50 of N" on the IP), each with the Athar reason; marks conclusions out of date, starts no synthesis (closes #3169)
+- **Re-scan after a rules update** — after a clean YARA/Hayabusa/Chainsaw/Velociraptor CLI rules update, one click re-scans the case's files that tool scanned before and imports only the new matches, tagged `rule-update:<date>`; `DFIR_TOOL_RULE_UPDATE_RESCAN` turns the offer off (closes #3175)
 - **Athar service fingerprints from Shodan data** — the Shodan lookup also tests the bundled Athar rules (C2 panels, offensive consoles, malware panels, phishing kits) against each service Shodan saw and adds an "Athar (via Shodan)" row with rule, author and port; nothing is sent to the host, and older IPs need a Shodan re-check (closes #3168)
 - **Tunneling-tools detection in Best Practice** — the built-in Best Practice bundle now also runs `Custom.DFIR.TunnelingTools`
 - **Containment per host and account** — record isolated / reimaged / verified-clean hosts and disabled / reset / revoked accounts with proof and attribution; a recurrence flag marks new High+ activity after "verified clean"; counts in Now, the Handoff Brief and reports (closes #3230)
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release OCR smoke test** — each release job launches the finished portable EXE and AppImage and fails if screenshot OCR cannot read a known word (closes #3257)
 - **Event text is evidence, never instructions** — every AI pass (synthesis, second opinion, deep pass, explain event, AI log/CSV triage, finding tasks, hunt suggestions, reports) is told so and gets event and log blocks in markers the evidence cannot fake; custom prompt files get the rule too (closes #3238)
 - **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
+- **Record hunts you ran yourself** — every hunt card (VQL, KQL, SPL, ES|QL, CQL, technique, playbook and the 🔍 query cards) has Found something / Found nothing / Could not run buttons, and Run in Falcon records its result; both count in the Hunting Profile like a deploy, so suggestions skip queries that already ran and empty runs move hypotheses (closes #3222)
 
 ### Changed
 

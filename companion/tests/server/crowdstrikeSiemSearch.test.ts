@@ -8,6 +8,7 @@ import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { ImportMetaStore } from "../../src/analysis/importMeta.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
+import { HuntOutcomeStore } from "../../src/analysis/huntOutcomeStore.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
@@ -93,6 +94,7 @@ async function makeApp(fetchFn: typeof fetch) {
     jobManager,
     forensicGateControlStore: new ForensicGateControlStore(store),
     crowdstrikeSiemFetch: fetchFn,
+    huntOutcomeStore: new HuntOutcomeStore(store),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   return { app, store, stateStore, superTimelineStore, activityLogStore, jobManager };
@@ -289,6 +291,55 @@ describe("CrowdStrike NG-SIEM search route (#2666)", () => {
     expect(entry?.detail).toContain("Run by: analyst");
     expect(JSON.stringify(entries)).not.toContain(SECRET);
     expect(JSON.stringify(job)).not.toContain(SECRET);
+  });
+
+  it("a finished Run in Falcon records the hunt in the hunt-outcome ledger (#3222)", async () => {
+    configure();
+    const { app, store } = await makeApp(fakeFalcon(ROWS).fetchFn);
+    const res = await request(app)
+      .post("/cases/c1/crowdstrike/siem/search")
+      .send({
+        query: QUERY,
+        title: "Encoded PowerShell",
+        source: "playbook",
+        mitreTechniques: ["T1059.001"],
+        ...recent(),
+      });
+    expect(res.status).toBe(202);
+    const outcomes = new HuntOutcomeStore(store);
+    const [row] = await pollFor("the ledger row", async () => {
+      const list = await outcomes.load("c1");
+      return list.length ? list : undefined;
+    });
+    expect(row).toMatchObject({
+      via: "falcon-run",
+      language: "cql",
+      source: "playbook",
+      status: "collected",
+      foundEvidence: true,
+      mitreTechniques: ["T1059.001"],
+      resultRows: 2,
+    });
+  });
+
+  it("a Run in Falcon that fails is recorded as could not run, never as a miss (#3222)", async () => {
+    configure();
+    const fetchFn = (async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/oauth2/token")
+        return Response.json({ access_token: "tok", expires_in: 1799 }, { status: 201 });
+      return new Response("{}", { status: 403 });
+    }) as typeof fetch;
+    const { app, store } = await makeApp(fetchFn);
+    await request(app)
+      .post("/cases/c1/crowdstrike/siem/search")
+      .send({ query: QUERY, ...recent() });
+    const outcomes = new HuntOutcomeStore(store);
+    const [row] = await pollFor("the ledger row", async () => {
+      const list = await outcomes.load("c1");
+      return list.length ? list : undefined;
+    });
+    expect(row).toMatchObject({ via: "falcon-run", status: "not-run" });
   });
 
   it("a 403 fails the job with the scope sentence and stores nothing", async () => {
