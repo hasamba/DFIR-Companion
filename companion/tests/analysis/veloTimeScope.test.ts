@@ -320,4 +320,52 @@ describe("buildTimeScopePlan — a timeout is never a time bound (#3322)", () =>
     expect(plan.params).toEqual({});
     expect(plan.unscoped.map((u) => u.artifact)).toEqual(["Custom.Timeouts"]);
   });
+  it("does not take a flag whose name only contains 'date' mid-word (SendUpdates) as the end bound", () => {
+    const plan = buildTimeScopePlan({
+      artifacts: ["Custom.Flag"],
+      definitions: one("Custom.Flag", [
+        { name: "StartDate" },
+        { name: "EndTime" },
+        { name: "SendUpdates", type: "bool" },
+        { name: "SENDUPDATES" },
+      ]),
+      scope: SCOPE,
+    });
+    expect(plan.params).toEqual({ "Custom.Flag": { StartDate: SCOPE.start } });
+    expect(plan.scoped[0].endParam).toBeUndefined();
+  });
+
+  it("refuses a boolean even when its name reads as a date bound", () => {
+    const plan = buildTimeScopePlan({
+      artifacts: ["Custom.Bool"],
+      definitions: one("Custom.Bool", [{ name: "DateAfter", type: "bool" }]),
+      scope: SCOPE,
+    });
+    expect(plan.unscoped.map((u) => u.artifact)).toEqual(["Custom.Bool"]);
+  });
+
+  it("treats snake_case time_out as a timeout, in detection and in a saved mapping", () => {
+    const plan = buildTimeScopePlan({
+      artifacts: ["Custom.Snake"],
+      definitions: one("Custom.Snake", [
+        { name: "start_time_out", type: "timestamp" },
+        { name: "start_date" },
+      ]),
+      scope: SCOPE,
+      corrections: { "Custom.Snake": { start: "start_time_out" } },
+    });
+    expect(plan.params).toEqual({ "Custom.Snake": { start_date: SCOPE.start } });
+  });
+
+  it("never re-detects a dropped side onto the parameter the mapping kept for the other side", () => {
+    const plan = buildTimeScopePlan({
+      artifacts: ["Custom.Same"],
+      definitions: one("Custom.Same", [{ name: "StartTimeout" }, { name: "BeforeStartDate" }]),
+      scope: SCOPE,
+      corrections: { "Custom.Same": { start: "StartTimeout", end: "BeforeStartDate" } },
+    });
+    expect(plan.params).toEqual({ "Custom.Same": { BeforeStartDate: SCOPE.end } });
+    expect(plan.scoped[0]).toMatchObject({ endParam: "BeforeStartDate" });
+    expect(plan.scoped[0].startParam).toBeUndefined();
+  });
 });

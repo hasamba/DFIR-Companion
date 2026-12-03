@@ -103,7 +103,11 @@ export const BUILT_IN_TIME_SCOPE_PARAMS: Record<string, TimeScopeParamPair> = {}
 
 const LOWER_HINTS = ["after", "start", "begin", "from", "since", "earliest"];
 const UPPER_HINTS = ["before", "end", "until", "latest"];
-const TIMEOUT = /timeout/i;
+const TIMEOUT = /time_?out/i;
+// "date" as a word in the name — at the start, after a separator, or a capitalised "Date" — so
+// "DateAfter", "start_date" and "StartDate" match but a flag like "SendUpdates" does not.
+const DATE_WORD = /(^|[^A-Za-z])date/i;
+const DATE_CAMEL = /Date/;
 
 const hasAny = (haystack: string, needles: string[]): boolean => needles.some((n) => haystack.includes(n));
 
@@ -114,12 +118,12 @@ const isTimestampTyped = (param: { type?: string }): boolean => param.type === "
 
 // The ONE rule for "can this parameter take a time bound at all" — shared by the bundle time scope
 // and the single-host collect (#3312, #3322) so both read an artifact the same way. A bound is a
-// parameter the server DECLARES as a timestamp, or one named for a date, and never a timeout: the
-// shared name hints read "StartTimeout" as start + time, and a false positive writes a date into a
-// timeout while the preview claims the artifact is bounded.
+// parameter the server DECLARES as a timestamp, or one named for a date, and never a timeout or a
+// boolean flag: the shared name hints read "StartTimeout" as start + time, and a false positive
+// writes a date into a timeout while the preview claims the artifact is bounded.
 export function isTimeBoundParam(param: { name: string; type?: string }): boolean {
-  if (TIMEOUT.test(param.name)) return false;
-  return isTimestampTyped(param) || /date/i.test(param.name);
+  if (TIMEOUT.test(param.name) || param.type === "bool") return false;
+  return isTimestampTyped(param) || DATE_WORD.test(param.name) || DATE_CAMEL.test(param.name);
 }
 
 // Classify one parameter as a lower/upper time bound, or neither.
@@ -156,8 +160,13 @@ function withoutTimeouts(pair: TimeScopeParamPair | undefined, detected: TimeSco
   if (!pair?.start && !pair?.end) return undefined;
   const keep = (name: string | undefined): name is string => !!name && !TIMEOUT.test(name);
   if (!keep(pair.start) && !keep(pair.end)) return undefined;
-  const start = keep(pair.start) ? pair.start : pair.start ? detected.start : undefined;
-  const end = keep(pair.end) ? pair.end : pair.end ? detected.end : undefined;
+  // A re-detected side never lands on the parameter the mapping kept for the other side.
+  const start = keep(pair.start)
+    ? pair.start
+    : pair.start && detected.start !== pair.end
+      ? detected.start
+      : undefined;
+  const end = keep(pair.end) ? pair.end : pair.end && detected.end !== pair.start ? detected.end : undefined;
   return { ...(start ? { start } : {}), ...(end ? { end } : {}) };
 }
 
