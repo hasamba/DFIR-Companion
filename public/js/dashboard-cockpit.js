@@ -154,8 +154,20 @@
     // `|| ""`: the facade stubs cockpitStoryHtml to a no-op when its module 404s, and the rest of
     // the cockpit must still paint rather than print "undefined".
     const story = cockpitStoryHtml(snapshot.story) || "";
-    const handoff = cockpitHandoffHtml(snapshot.sinceHandoff);
-    body.innerHTML = `${story}${workspaces}<div class="now-grid">${handoff}${groups}${parked}</div>`;
+    body.innerHTML = `${story}${cockpitContainmentHtml(snapshot.containment)}${workspaces}<div class="now-grid">${cockpitHandoffHtml(snapshot.sinceHandoff)}${groups}${parked}</div>`;
+  }
+
+  // #3230: analyst-recorded containment counts, "of N tracked" — never of every host. Absent → nothing.
+  function cockpitContainmentHtml(c) {
+    if (!c || !c.tracked) return "";
+    const pick = (m, keys) => keys.filter((k) => Number(m[k]) > 0).map((k) => `${Number(m[k])} ${k.replace(/-/g, " ")}`).join(", ");
+    const hosts = `${c.tracked.hosts} host(s) tracked${c.tracked.hosts ? `: ${pick(c.hosts || {}, Object.keys(c.hosts || {}))}` : ""}`;
+    const accounts = `${c.tracked.accounts} account(s) tracked${c.tracked.accounts ? `: ${pick(c.accounts || {}, Object.keys(c.accounts || {}))}` : ""}`;
+    const untracked = c.untracked && (c.untracked.hosts || c.untracked.accounts)
+      ? ` · not tracked with High/Critical activity: ${Number(c.untracked.hosts)} host(s), ${Number(c.untracked.accounts)} account(s)`
+      : "";
+    const recur = c.recurrences ? ` · <b>${Number(c.recurrences)} recurrence flag(s)</b>` : "";
+    return `<div class="now-containment" data-safe-style="font-size:12px;margin:4px 0 8px">Containment (analyst-recorded): ${esc(hosts)} · ${esc(accounts)}${esc(untracked)}${recur}</div>`;
   }
 
   // now-loading holds the rest of the viewport until the snapshot lands (#1791): the cockpit loads

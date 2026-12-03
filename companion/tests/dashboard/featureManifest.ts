@@ -2399,6 +2399,14 @@ export const FEATURES: Feature[] = [
     private: ["hostScopeLedger", "hostScopeFilter", "STATUS_LABEL", "STATUS_ORDER", "PRESENCE_LABEL"],
   },
   {
+    // Containment per host and per account (#3230), a block inside Scope & Clearance. Owns the
+    // painted summary and a paint-generation token, hence the IIFE. No initializer: the summary rides
+    // on the host-scope ledger and loadHostScope() hands it to paintContainment().
+    file: "dashboard-containment.js",
+    publish: ["renderContainment", "paintContainment", "recordContainment"],
+    private: ["summary", "summaryCase", "paintSeq", "STATE_LABEL", "PROOF_LABEL"],
+  },
+  {
     // Collection generation diff (#1128) — a genuine top-level section (not a mini-panel) over
     // #1108's own collection-generation ledger. One piece of view state (the loaded cohorts) plus
     // a load-generation token, the same reason dashboard-host-scope.js is an IIFE. No initializer:

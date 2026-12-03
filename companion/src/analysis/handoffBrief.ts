@@ -38,6 +38,8 @@ export interface HandoffExtras extends OpenWorkExtras {
     markedBy: string;
     source?: string;
   }[];
+  /** #3230: analyst-recorded containment states. Absent → the brief carries no containment block. */
+  containment?: HandoffContainmentInput;
   importMeta?: {
     lastImportedAt: string;
     lastImportKind: string;
@@ -88,6 +90,19 @@ export interface HandoffBrief extends OpenWorkSections {
   dismissals?: { kind: string; what: string; reason: string; note: string; by: string; at: string }[];
   dismissalsNotShown?: number;
   automaticDismissals?: number;
+  /** #3230: containment counts (of subjects an analyst tracked) and the latest state per subject. */
+  containment?: HandoffContainment;
+}
+
+// #3230: plain shapes, so the brief imports nothing from the containment store.
+export interface HandoffContainmentInput {
+  tracked: { hosts: number; accounts: number };
+  hosts: Readonly<Record<string, number>>;
+  accounts: Readonly<Record<string, number>>;
+  rows: readonly { kind: string; name: string; state: string; by: string; since: string; proof?: string }[];
+}
+export interface HandoffContainment extends HandoffContainmentInput {
+  rowsNotShown: number;
 }
 
 const clip = (s: string, max = TEXT_MAX): string => {
@@ -191,6 +206,25 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
     handoffNotesNotShown: Math.max(0, notesAll.length - HANDOFF_NOTES_MAX),
     ...(dismissals ?? {}),
     ...openWorkSections(extras, HANDOFF_LIST_MAX), // #3239
+    ...(extras.containment ? { containment: containmentOf(extras.containment) } : {}),
+  };
+}
+
+function containmentOf(c: HandoffContainmentInput): HandoffContainment {
+  const rows = take(
+    c.rows.map((r) => ({
+      ...r,
+      name: clip(r.name, 200),
+      by: clip(r.by, 80),
+      ...(r.proof ? { proof: clip(r.proof) } : {}),
+    })),
+  );
+  return {
+    tracked: c.tracked,
+    hosts: c.hosts,
+    accounts: c.accounts,
+    rows: rows.shown,
+    rowsNotShown: rows.notShown,
   };
 }
 

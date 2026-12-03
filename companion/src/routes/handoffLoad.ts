@@ -23,6 +23,10 @@ import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import { fingerprintStoreFor, launchFingerprints } from "../analysis/ai/watson/velo/fingerprintIndex.js";
 import type { RouteContext } from "./context.js";
+import { handoffContainmentOf } from "../analysis/containment.js";
+import { loadContainmentSummary } from "../analysis/containmentLoad.js";
+import { containmentSources } from "./containment.js";
+import type { HandoffExtras } from "../analysis/handoffBrief.js";
 
 // The reads behind the Handoff Brief, a published checkpoint and its "since handoff" list (#3239).
 // Kept apart from routes/handoff.ts so the cockpit route can compute the same list.
@@ -48,6 +52,8 @@ export interface HandoffCase {
   } | null;
   markers: Awaited<ReturnType<FalsePositiveStore["peek"]>>;
   distinct?: Set<string>;
+  /** #3230: analyst-recorded containment, counts + latest rows (frozen into a checkpoint too). */
+  containment?: NonNullable<HandoffExtras["containment"]>;
 }
 
 /** The forensic rows of one stored host spelling at a time — never the whole timeline, never the super-timeline. */
@@ -71,7 +77,10 @@ export async function loadHandoffCase(ctx: RouteContext, caseId: string): Promis
     loadDistinctBareHosts(options.hostDuplicateDismissalStore, caseId),
     options.findingOutcomeStore?.load(caseId) ?? Promise.resolve([]),
   ]);
+  // #3230: no state passed — counts and states, no recurrence read (as the brief route always did).
+  const containment = handoffContainmentOf(await loadContainmentSummary(containmentSources(ctx), caseId));
   return {
+    ...(containment ? { containment } : {}),
     // #3233: a finding marked false positive is a dismissal, not open work.
     state: applyFalsePositive(state, markers),
     compare: comparableState(state, markers, outcomes),
@@ -155,6 +164,7 @@ export function briefOf(hc: HandoffCase, inputs: BriefInputs): HandoffBrief {
     ...(hc.workflow ? { workflow: hc.workflow } : {}),
     ...(hc.importMeta ? { importMeta: hc.importMeta } : {}),
     falsePositives: hc.markers,
+    ...(hc.containment ? { containment: hc.containment } : {}),
     ...(inputs.collections ? { collections: inputs.collections } : {}),
     ...(inputs.hunts ? { hunts: inputs.hunts } : {}),
   });

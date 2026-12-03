@@ -8,6 +8,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { HostScopeStore } from "../../src/analysis/hostScopeStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createApp } from "../../src/server.js";
+import { emptyState } from "../../src/analysis/stateTypes.js";
 
 let app: ReturnType<typeof createApp>;
 let stateStore: StateStore;
@@ -29,6 +30,8 @@ describe("/cases/:id/host-scope", () => {
   // shared load itself takes no caller's signal. The POST, which reads the
   // ledger around a decision write, loads its own state and is never cut short by a closed tab.
   it("the GET reads the shared case-open state; the decision write loads its own", async () => {
+    // A case with a database, so the ledger and the containment summary (#3230) share one load.
+    await stateStore.save(emptyState("c1"));
     const load = vi.spyOn(stateStore, "load");
     expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
     expect(load.mock.calls).toEqual([["c1"]]);
