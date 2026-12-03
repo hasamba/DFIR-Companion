@@ -266,27 +266,45 @@
       const logSource = btn.getAttribute("data-logsource") || "";
       const caseId = document.getElementById("caseId").value.trim();
       if (!caseId || !host) return;
-      if (
-        !confirm(
-          `Deploy a Velociraptor collection on ${host}?\n\nArtifact/source: ${artifact || logSource || "(auto)"}`,
-        )
-      )
-        return;
+      const ask = `Deploy a Velociraptor collection on ${host}?\n\nArtifact/source: ${artifact || logSource || "(auto)"}`;
+      // #3312: a request with a UTC window prefills it; the analyst keeps, widens or clears it.
+      const ws = btn.getAttribute("data-window-start");
+      const we = btn.getAttribute("data-window-end");
+      const askedWindow = !!(ws && we);
+      let timeScope = null;
+      if (askedWindow) {
+        const answer = prompt(
+          `${ask}\n\nCollection window (UTC), from the request. Edit it to widen it, or clear it to collect without a time filter:`,
+          veloCollectWindowPrefill(ws, we),
+        );
+        if (answer === null) return;
+        const parsed = veloParseCollectWindow(answer);
+        if (parsed.error) return alert(parsed.error);
+        timeScope = parsed.timeScope;
+      } else if (!confirm(ask)) return;
       const orig = btn.textContent;
       btn.disabled = true;
       btn.textContent = "deploying…";
+      const send = (extra) =>
+        fetch(`/cases/${encodeURIComponent(caseId)}/velociraptor/collect-directive`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ hostname: host, artifact, logSource, ...extra }),
+        }).then(async (r) => ({ r, j: await r.json().catch(() => ({})) }));
       try {
-        const r = await fetch(
-          `/cases/${encodeURIComponent(caseId)}/velociraptor/collect-directive`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ hostname: host, artifact, logSource }),
-          },
-        );
-        const j = await r.json().catch(() => ({}));
+        let { r, j } = await send(timeScope ? { timeScope } : {});
+        // The server refuses (409) a launch it cannot bound by the window; ask before broadening.
+        const fallback = r.status === 409 ? veloCollectFallback(j, timeScope) : null;
+        if (fallback) {
+          if (!confirm(fallback.question)) {
+            btn.disabled = false;
+            btn.textContent = orig;
+            return;
+          }
+          ({ r, j } = await send(fallback.body));
+        }
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-        btn.textContent = `✓ ${j.artifact || "collection"} launched`;
+        btn.textContent = veloCollectDoneText(j, askedWindow);
         btn.classList.add("collect-done");
       } catch (e) {
         btn.disabled = false;
