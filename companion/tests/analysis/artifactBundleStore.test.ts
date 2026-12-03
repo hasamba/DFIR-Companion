@@ -44,6 +44,11 @@ describe("ArtifactBundleStore", () => {
       expect(b!.artifacts.length).toBeGreaterThan(0);
     });
 
+    it("includes the tunneling-tools detection in Best Practice", async () => {
+      const b = await store.get("best-practice");
+      expect(b!.artifacts).toContain("Custom.DFIR.TunnelingTools");
+    });
+
     it("returns null for an unknown id", async () => {
       expect(await store.get("nope")).toBeNull();
     });
