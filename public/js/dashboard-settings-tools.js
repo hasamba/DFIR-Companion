@@ -362,6 +362,7 @@
           msg.textContent = ok
             ? `${toolId}: ${(j.output || "updated").slice(0, 200)}`
             : `${toolId}: ${j.error || "update failed"}`;
+        if (ok && j.exitCode === 0) offerCaseRescan(toolId, msg);
       })
       .catch((e) => {
         if (btn) {
@@ -370,6 +371,81 @@
         }
         if (msg) msg.textContent = "update failed: " + e.message;
       });
+  }
+
+  // --- Rule-update re-scan offer (#3175) -------------------------------------------------------------
+  // After a clean rules update, offer to re-scan the CONNECTED case's files this tool scanned before.
+  // Only the matches the tool did not report before are imported (server side), tagged
+  // rule-update:<date>. Nothing runs until the analyst clicks. Built with textContent only: tool
+  // output and file names are not trusted markup.
+  function connectedCaseId() {
+    const box = document.getElementById("caseId");
+    return box && typeof box.value === "string" ? box.value.trim() : "";
+  }
+  function rescanUrl(caseId, toolId) {
+    return `/cases/${encodeURIComponent(caseId)}/tools/${encodeURIComponent(toolId)}/rescan`;
+  }
+  function offerCaseRescan(toolId, msg) {
+    const caseId = connectedCaseId();
+    if (!caseId || !msg) return;
+    fetch(rescanUrl(caseId, toolId))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || !j.enabled || !j.supported || !j.configured || !(j.files > 0)) return;
+        if (j.job && j.job.status === "running") return watchCaseRescan(caseId, toolId, msg);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = `Re-scan ${j.files} file(s) in this case with the updated rules`;
+        btn.title =
+          "Runs the tool again on the files it scanned before in this case and imports only the matches it did not report before";
+        btn.onclick = () => startCaseRescan(caseId, toolId, msg, btn);
+        msg.appendChild(document.createTextNode(" "));
+        msg.appendChild(btn);
+      })
+      .catch(() => {});
+  }
+  function startCaseRescan(caseId, toolId, msg, btn) {
+    btn.disabled = true;
+    fetch(rescanUrl(caseId, toolId), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+      .then(({ ok, j }) => {
+        if (!ok) {
+          msg.textContent = `${toolId} re-scan: ${j.error || "could not start"}`;
+          return;
+        }
+        watchCaseRescan(caseId, toolId, msg);
+      })
+      .catch((e) => {
+        msg.textContent = `${toolId} re-scan: ${e.message}`;
+      });
+  }
+  function rescanSummary(toolId, job) {
+    if (job.status === "failed") return `${toolId} re-scan failed: ${job.error || "unknown error"}`;
+    const notScanned = (job.missing || []).length + (job.incomplete || []).length + (job.failed || []).length;
+    return (
+      `${toolId} re-scan finished: ${job.newMatches} new match(es), ${job.newEvents} new forensic event(s), ` +
+      `${job.newIocs} new IOC(s) — tagged ${job.tag}` +
+      (notScanned ? ` · ${notScanned} file(s) not re-scanned (see the activity log)` : "")
+    );
+  }
+  function watchCaseRescan(caseId, toolId, msg) {
+    const tick = () =>
+      fetch(rescanUrl(caseId, toolId))
+        .then((r) => r.json())
+        .then((j) => {
+          const job = j && j.job;
+          if (!job) return;
+          if (job.status === "running") {
+            msg.textContent = `${toolId}: re-scanning this case… ${job.filesDone}/${job.filesTotal} file(s)`;
+            setTimeout(tick, 3000);
+            return;
+          }
+          msg.textContent = rescanSummary(toolId, job);
+        })
+        .catch((e) => {
+          msg.textContent = `${toolId} re-scan: ${e.message}`;
+        });
+    tick();
   }
 
   function loadUpdateCheck() {

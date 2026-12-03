@@ -122,6 +122,8 @@
     "ROUTE DELETE /tools/custom/:id",
     "ROUTE GET /cases/:id/forensic-gate",
     "ROUTE PUT /cases/:id/forensic-gate",
+    "ROUTE GET /cases/:id/tools/:toolId/rescan",
+    "ROUTE POST /cases/:id/tools/:toolId/rescan",
     "ROUTE GET /mcp/status",
     "ROUTE GET /mcp/servers",
     "ROUTE POST /mcp/servers",

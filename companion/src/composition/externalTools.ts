@@ -38,7 +38,12 @@ import {
   SOCRATES_EXTS,
   type ToolConfig,
 } from "../integrations/tools/toolConfig.js";
-import { runToolAgainstFile, resolveContainedPath } from "../integrations/tools/runToolImport.js";
+import {
+  runToolAgainstFile,
+  resolveContainedPath,
+  ToolNoOutputError,
+} from "../integrations/tools/runToolImport.js";
+import { recordToolRun } from "./toolRunRecord.js";
 import type { ToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { describeToolRun } from "../integrations/tools/toolProvenance.js";
 import { customToolToConfig, type CustomTool } from "../integrations/tools/customToolStore.js";
@@ -254,6 +259,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     const assetHost = dropRelpath !== undefined ? assetHostFromDropRelpath(dropRelpath) : "";
     const r = await runToolAndIngest(caseId, toolId, target, {
       cache,
+      ...(dropRelpath !== undefined ? { dropRelpath } : {}),
       ...(assetHost ? { assetHost } : {}),
       ...(debug ? { debug } : {}),
     });
@@ -277,6 +283,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       cache?: ToolRunCache;
       assetHost?: string; // the analyst-declared host for the tool's output (#1496)
       debug?: ImportDebugRecorder; // the caller's attempt recorder (#1736)
+      dropRelpath?: string; // the drop path it came from, for the tool-run ledger (#3175)
     } = {},
   ): Promise<StreamedIngestResult> {
     const cfg = liveToolConfigs().get(toolId);
@@ -311,6 +318,17 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       preservedName = kept.storedName;
     }
 
+    // What the tool-run ledger needs to offer this file for a rule-update re-scan later (#3175).
+    const facts = {
+      toolId,
+      scannedPath: contained,
+      ...(preservedName ? { keptPath: join(store.importsDir(caseId), preservedName) } : {}),
+      ...(opts.preserveOriginal
+        ? { bytes: opts.preserveOriginal.bytes, originalName: basename(opts.preserveOriginal.originalName) }
+        : {}),
+      ...(opts.dropRelpath !== undefined ? { dropRelpath: opts.dropRelpath } : {}),
+      ...(opts.assetHost ? { assetHost: opts.assetHost } : {}),
+    };
     const { outputText, importKind, provenance } = await runToolAgainstFile({
       cfg,
       runner: options.toolRunner,
@@ -322,6 +340,10 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       // Team mode: a <target> tool reads a private snapshot; single-user stays zero-copy (#1857).
       teamMode: Boolean(options.teamAuth),
       cache: opts.cache,
+    }).catch(async (err: unknown) => {
+      // A clean scan is still a scan: the ledger keeps it as a zero-hit baseline (#3175).
+      if (err instanceof ToolNoOutputError && err.cleanScan) await recordToolRun(store, caseId, facts);
+      throw err;
     });
     const outName = `${basename(contained)}.${toolId}.out`;
     // Custom tools declare no fixed importer — detect the kind from the tool's output.
@@ -359,6 +381,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     if (before && opts.undoLabel && (r.addedEvents > 0 || r.addedIocs > 0)) {
       await pushImportCheckpoint(caseId, before, opts.undoLabel);
     }
+    if (r.analyzed) await recordToolRun(store, caseId, { ...facts, output: r.storedName });
     return r;
   }
 
