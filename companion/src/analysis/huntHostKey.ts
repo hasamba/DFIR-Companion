@@ -1,5 +1,6 @@
 import type { HostRenameRecord } from "./hostRenameRecord.js";
 import type { VeloHuntJob } from "./veloHuntStore.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 /**
  * Stable host identity for hunting (#2670): a host is the Velociraptor SERVER plus its CLIENT ID,
@@ -13,9 +14,9 @@ import type { VeloHuntJob } from "./veloHuntStore.js";
  * host, because nothing proves it answered.
  */
 
-/** The first DNS label, upper-cased — hostIdentity.shortHostName's rule (that module sits in ingest). */
+/** The short host key, upper-cased — hostIdentity.shortHostName's rule (that module sits in ingest). */
 export function shortHostName(name: string): string {
-  return name.trim().split(".")[0].toUpperCase();
+  return shortHostKey(name).toUpperCase();
 }
 
 export interface HostKey {

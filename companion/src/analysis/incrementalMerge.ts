@@ -82,7 +82,10 @@ import {
 //    beside the row that hides it.
 // 11: JVM rows and JVM children (the JNDI join's input) are LOAD rows (#3273). Rows indexed under 10
 //    lack that bit, so a stored lookup would not be held when its shell child arrives.
-export const MERGE_INDEX_VERSION = 11;
+// 12: a process row on an IP-named host is signed with the whole address (#3317). Rows indexed under 11
+//    carry the old first-octet signature key, so a reading whose only shared key is its signature would
+//    be inserted beside the row instead of joining it; a rebuild re-signs them (correlate.withSignature).
+export const MERGE_INDEX_VERSION = 12;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };

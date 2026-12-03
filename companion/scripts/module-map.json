@@ -663,6 +663,7 @@
     "hostRenameCarry.ts": "analysis/ingest",
     "hostRenameEvidence.ts": "analysis/ingest",
     "hostRenameRecord.ts": "shared",
+    "hostShortKey.ts": "shared",
     "principalNameCarry.ts": "analysis/ingest",
     "principalNameHarvest.ts": "analysis/ingest",
     "principalNames.ts": "shared",
