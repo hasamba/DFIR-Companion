@@ -534,6 +534,26 @@ export const FEATURES: Feature[] = [
     private: [],
   },
   {
+    // Analyst edits (#3215): the Attack Path editor, key-question answer editor and the AI-version
+    // notes. The open editor's draft is private: render() reads it only through questionEditorOpen.
+    file: "dashboard-analyst-edits.js",
+    publish: [
+      "sectionEditNoteHtml",
+      "questionEditNoteHtml",
+      "questionEditHtml",
+      "questionEditorOpen",
+      "editQuestionAnswer",
+      "cancelQuestionAnswer",
+      "saveQuestionAnswer",
+      "analystEditCompare",
+      "analystEditDecide",
+      "editAttackPath",
+      "saveAttackPath",
+      "cancelAttackPath",
+    ],
+    private: ["openQuestion", "draftsBound"],
+  },
+  {
     // Second look (#1554), a panel of its own beside Missed Evidence Review — same shape as
     // dashboard-jev-review.js, and for the same reason: it reads the raw archive and writes to the
     // forensic record, so the analyst has to be able to find it in the nav.

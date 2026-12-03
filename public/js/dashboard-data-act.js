@@ -190,6 +190,15 @@
     },
     // Narrative Timeline rail: a time in the story opens the event it was read from.
     narrativeJumpToEvent: (el) => jumpToEvent(el.dataset.id),
+    // Analyst edits (#3215): Attack Path editor, key-question answers, AI-version decisions
+    editAttackPath: (el) => editAttackPath(),
+    saveAttackPath: (el) => saveAttackPath(),
+    cancelAttackPath: (el) => cancelAttackPath(),
+    editQuestionAnswer: (el) => editQuestionAnswer(el),
+    saveQuestionAnswer: (el) => saveQuestionAnswer(el),
+    cancelQuestionAnswer: (el) => cancelQuestionAnswer(),
+    analystEditCompare: (el) => analystEditCompare(el),
+    analystEditDecide: (el) => analystEditDecide(el),
     // Attack Path: a step's time opens its event; the two tabs switch Steps / Hosts and the choice
     // is remembered per browser (storage may throw — the switch still works for this page).
     attackPathJumpToEvent: (el) => jumpToEvent(el.dataset.id),

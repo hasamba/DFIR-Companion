@@ -40,6 +40,7 @@ import { correlateEventsTracked } from "./correlate.js";
 import { fqdnOf, sameMachine } from "./correlateHost.js";
 import { runTimelineChain } from "./timelineChain.js";
 import { mergedSeverity, nextRevisions, revisionSource } from "./eventRevision.js";
+import { mergeAnalystText } from "./analystEdits.js";
 
 // Trim a raw collect directive (investigation-guidance #8) to its non-empty string fields; returns
 // undefined when nothing useful is present, so an all-blank object isn't persisted.
@@ -625,12 +626,11 @@ export function assembleMerge(
     nextSteps,
     uncertainties,
     lastSummary: delta.summary.trim().length > 0 ? delta.summary : state.lastSummary,
-    attackerPath:
-      (delta.attackerPath ?? "").trim().length > 0 ? (delta.attackerPath as string) : state.attackerPath,
-    narrativeTimeline:
-      (delta.narrativeTimeline ?? "").trim().length > 0
-        ? (delta.narrativeTimeline as string)
-        : state.narrativeTimeline,
+    // A section the analyst edited keeps their text; the AI's different text waits beside it (#3215).
+    ...mergeAnalystText(state, {
+      attackerPath: delta.attackerPath,
+      narrativeTimeline: delta.narrativeTimeline,
+    }),
     iocExcludeRules: state.iocExcludeRules,
     // Union by (sha256, source, runId). Named here on purpose: this literal is what a reducer keeps,
     // and a field it does not name is gone after the first merge (#932 item 5).

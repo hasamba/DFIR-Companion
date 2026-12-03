@@ -165,6 +165,8 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-gap-hypotheses.js": "application/javascript; charset=utf-8",
   // Narrative Timeline — the AI-written case narrative, its editor and the synthesis metadata.
   "/js/dashboard-narrative.js": "application/javascript; charset=utf-8",
+  // Analyst edits (#3215) — edit the Attack Path and key-question answers; AI-version notes.
+  "/js/dashboard-analyst-edits.js": "application/javascript; charset=utf-8",
   // Host & Account Ranking (#202) — which hosts and accounts the evidence touches most.
   "/js/dashboard-host-ranking.js": "application/javascript; charset=utf-8",
   // NSRL known-good hashes (#63) — the vendor-shipped allow-list and applying it to a case.

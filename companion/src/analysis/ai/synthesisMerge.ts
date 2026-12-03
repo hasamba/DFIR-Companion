@@ -121,7 +121,8 @@ function mergePinnedQuestions(
   const byId = new Map(current.map((q) => [q.id, q]));
   for (const p of pinned) {
     const cur = byId.get(p.id);
-    if (p.author === "watson") byId.set(p.id, guardWatsonQuestion(p, cur));
+    // Watson's answer and the analyst's own (#3215): captured here, before the deterministic passes.
+    if (p.author === "watson" || p.analystEdit) byId.set(p.id, guardWatsonQuestion(p, cur));
     else byId.set(p.id, cur ? { ...cur, pinned: true } : p);
   }
   return [...byId.values()];
