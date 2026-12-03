@@ -7,6 +7,7 @@ import type { ImportMeta } from "./importMeta.js";
 import type { Job } from "./jobRegistry.js";
 import type { InvestigationState, Finding, Severity, CollectDirective, StepPriority } from "./stateTypes.js";
 import type { SynthMeta } from "./synthMeta.js";
+import type { ContainmentCounts } from "./containment.js";
 
 export type CockpitPhase = "triage" | "active-investigation" | "report-preparation";
 export type CockpitCardKind =
@@ -101,6 +102,8 @@ export interface CockpitSnapshot {
   };
   // The "Story so far" strip (#1487): stage chain + two-sentence conclusion, forensic timeline only.
   story: CockpitStory;
+  // #3230: analyst-recorded containment counts + recurrence flags. Attached by the route; absent when none.
+  containment?: ContainmentCounts;
 }
 
 export interface CockpitInput {

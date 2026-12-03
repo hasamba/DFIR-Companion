@@ -503,6 +503,33 @@ The panel also ranks hosts that are **named in the evidence but never collected*
 that usually decides where collection goes next. Reports carry an evidence-bounded scoping statement
 built from the same data.
 
+### Containment
+
+Below the host table, a **Containment** block records what has been done about each compromised host
+and account. The Companion never isolates a host or resets an account itself — every state is your
+record of an action taken in your EDR, directory or identity provider.
+
+- **Host states:** not contained, network isolated, persistence removed, reimaged, verified clean.
+- **Account states:** at risk, disabled, password reset, sessions/tokens revoked, MFA reset, verified clean.
+
+Pick the subject (host or account), type or pick its name — the list suggests hosts and accounts that
+have High or Critical activity but no state yet — choose the state, and optionally attach a **proof**:
+an event id, a Velociraptor flow id, an audit-log row or a note. "Verified clean" needs a note or a
+proof. Every change is append-only, carries your name and the time, and is written to the Activity
+Log. Re-synthesis and new imports never change a recorded state, an import undo never rewinds it, and
+the record travels with a `.dfircase` export.
+
+**Recurrence.** When a host or account is marked verified clean and the forensic timeline later holds
+High or Critical activity on it dated after that mark, a recurrence flag appears next to the state. The
+flag is a fact, not a verdict, and it never changes your state. For accounts, a row that names the user
+but records the domain on one side only is listed as a *possible* match and does not raise the flag —
+enter accounts as `DOMAIN\user` for the most reliable check. Rows marked false positive are ignored.
+
+Counts always read "of N tracked" — hosts and accounts with no state are shown separately as "not
+tracked", never folded into the total. The same counts appear in the **Now** cockpit, the **Handoff
+Brief** (with the latest state per subject) and the reports' *Scope and clearance* section (with a
+table per host and account). A redacted export carries the counts only.
+
 ---
 
 ## Attack Phases
