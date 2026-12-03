@@ -4,7 +4,7 @@ import type { CanonicalEventEnvelope } from "./canonicalEvent.js";
 import type { EventRevisionFields } from "./eventRevisionTypes.js";
 import type { EventSourceFields, SourceRecords } from "./eventSourceTypes.js";
 import type { WatsonFindingMarks, WatsonItemMark, WatsonStateMarks } from "./watsonItemTypes.js";
-import type { ServiceFingerprintFields } from "./serviceFingerprintTypes.js";
+import type { IocAtharFields, ServiceFingerprintFields } from "./serviceFingerprintTypes.js";
 
 export type Severity = "Critical" | "High" | "Medium" | "Low" | "Info";
 
@@ -305,7 +305,7 @@ export interface IntelRetirementDecision {
 // not that the file was on the host. Same ratchet: a structured (plain) sighting clears it.
 export type IocProvenance = "client-reported" | "mentioned";
 
-export interface IOC {
+export interface IOC extends IocAtharFields {
   id: string;
   type: "ip" | "domain" | "hash" | "file" | "process" | "url" | "sid" | "other";
   value: string;

@@ -227,6 +227,7 @@
     "applyDeobfuscation.ts": "analysis/privacy",
     "artifactBundleStore.ts": "analysis/ingest",
     "assetHost.ts": "shared",
+    "atharRaise.ts": "analysis/findings",
     "assetGraph.ts": "analysis/detect",
     "assetOverrides.ts": "analysis/detect",
     "attack.ts": "analysis/intel",
