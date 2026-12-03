@@ -1,0 +1,55 @@
+title: C2 - SectopRAT HTTP 404 With Wildcard Host Header
+id: 9af6fab1-80e3-4be5-8bca-6ec3ccf9eaf3
+status: experimental
+description: |
+  Detects SectopRAT (ArechClient2) HTTP listeners by their empty 404 from
+  Microsoft-HTTPAPI/2.0 that carries a response header "Host" starting with
+  "*:", such as "Host: *:9000"; the three are required together. Servers do
+  not normally send a Host header in a response, which is what sets this one
+  apart from other HTTP.sys services.
+references:
+  - https://attack.mitre.org/software/S1018/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+  ports: [9000]   # the port seen in the Host header
+detection:
+  selection_404:
+    http.status_code: 404
+    http.headers.server: 'Microsoft-HTTPAPI/2.0'
+    http.headers.host|startswith: '\*:'   # \* is a literal asterisk, not Sigma's wildcard
+  condition: selection_404
+identifies:
+  product: SectopRAT
+  family: sectoprat
+  category: c2
+confidence: medium
+falsepositives:
+  - Authorised research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Wildcard Host header
+    expect: match
+    raw: "HTTP/1.1 404 Not Found\r\nCache-Control: no-cache\r\nContent-Length: 0\r\nServer: Microsoft-HTTPAPI/2.0\r\nAccess-Control-Allow-Origin: *\r\nAccept: */*\r\nHost: *:9000\r\nConnection: close\r\n\r\n"
+  - name: Ordinary Host value in a response
+    expect: no_match
+    raw: "HTTP/1.1 404 Not Found
+Content-Length: 0
+Server: Microsoft-HTTPAPI/2.0
+Host: api.example.com:9000
+Connection: close
+
+"
+  - name: Plain HTTP.sys 404
+    expect: no_match
+    raw: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nServer: Microsoft-HTTPAPI/2.0\r\nConnection: close\r\n\r\n"
+native:
+  censys: 'host.services.banner_hash_sha256 = "e09e1b5b03b592b8e626296e1a7baa004cac61aaf0a75658af744f9e1d7853fc"'
+  fofa: 'header="Host: *:9000"'

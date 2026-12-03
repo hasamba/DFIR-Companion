@@ -1,0 +1,133 @@
+title: Agentic Offensive Framework - ARTEX family
+id: 0ce69e91-baee-4475-81ee-4b8eca1a6c3b
+status: experimental
+description: |
+  Detects the web console of the ARTEX family, an agentic offensive framework
+  deployed under many brand names (ARTEX, AntiFox, NKW, LMTex, MiniHunter,
+  SHRIKE, SKARN, GOOGTEX and others), by its title suffix. Every brand keeps
+  the suffix in one of six languages: Chinese "自主渗透测试控制台", Korean "자율 침투 테스트
+  콘솔", English "Autonomous Penetration Testing Console", Brazilian Portuguese
+  "Console de teste de penetração autônomo", Russian "Консоль автономного
+  пентеста" or Japanese "自律型ペネトレーションテストコンソール". Matching the suffix instead of
+  the brand is what finds the rebrands. The rule also reads the brand, the
+  part of the title before the separator.
+references:
+  - https://x.com/MalGamy12/status/2115089738403037207
+  - https://x.com/SansLimit3/status/2118049610996564345
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-24
+modified: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8787, 8790, 8443, 443, 80]   # most consoles listen on 8787 (Modat, 2026-11-25)
+detection:
+  selection_title:
+    http.title|contains:
+      - '自主渗透测试控制台'
+      - '자율 침투 테스트 콘솔'
+      - 'Autonomous Penetration Testing Console'
+      - 'Console de teste de penetração autônomo'
+      - 'Консоль автономного пентеста'
+      - '自律型ペネトレーションテストコンソール'
+  condition: selection_title
+identifies:
+  family: artex
+  category: offensive-tool
+extract:
+  brand:
+    field: http.title
+    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+  - Unrelated products whose title uses the same descriptive phrase
+tests:
+  # Captured landing page of an ARTEX console, body shortened.
+  - name: ARTEX landing page as received
+    expect: match
+    extracted: { brand: ARTEX }
+    raw: |
+      HTTP/1.1 200 OK
+      Accept-Ranges: bytes
+      Content-Type: text/html; charset=utf-8
+
+      <!DOCTYPE html><html id="__next_error__"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="preload" href="/_next/static/chunks/4384baud_6ozc.css" as="style"/><title>ARTEX — 自主渗透测试控制台</title><meta name="description" content="LLM 驱动的自主渗透测试系统控制台"/><link rel="icon" href="/favicon.ico?favicon.1uboyqwm7-s27.ico" sizes="48x48" type="image/x-icon"/></head><body></body></html>
+  # Minimal samples built from the published titles, not captured responses.
+  - name: ARTEX, Chinese title, em dash
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX — 自主渗透测试控制台'
+  - name: ARTEX, Korean title, colon
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX: 자율 침투 테스트 콘솔'
+  - name: Middle dot separator
+    expect: match
+    extracted: { brand: Pobi v2 }
+    response:
+      http.title: 'Pobi v2 · 自主渗透测试控制台'
+  - name: Brand containing a hyphen
+    expect: match
+    extracted: { brand: 海盗船-内部渗透框架 }
+    response:
+      http.title: '海盗船-内部渗透框架 — 自主渗透测试控制台'
+  - name: English title
+    expect: match
+    extracted: { brand: NKW }
+    response:
+      http.title: 'NKW — Autonomous Penetration Testing Console'
+  - name: Portuguese title
+    expect: match
+    extracted: { brand: Pentex }
+    response:
+      http.title: 'Pentex — Console de teste de penetração autônomo'
+  - name: Russian title
+    expect: match
+    extracted: { brand: Pentex }
+    response:
+      http.title: 'Pentex: Консоль автономного пентеста'
+  # From the Shodan stored record (2026-11-20): ARTEX 0.3.16 on port 8787,
+  # favicon MurmurHash3 -1898746557, the family's default icon on Shodan.
+  - name: ARTEX, Japanese title
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX — 自律型ペネトレーションテストコンソール'
+      http.favicon.mmh3: -1898746557
+  - name: Chinese pentest services page
+    expect: no_match
+    response:
+      http.title: '渗透测试服务 | 示例安全公司'
+  - name: English pentest vendor page
+    expect: no_match
+    response:
+      http.title: 'Penetration Testing Services | Example Corp'
+  - name: Japanese pentest vendor page
+    expect: no_match
+    response:
+      http.title: 'ペネトレーションテストサービス | 例示セキュリティ株式会社'
+  # Near misses observed on Shodan (2026-11-24): pages of the ARTEX project
+  # itself that are not consoles and carry none of the family suffixes.
+  - name: ARTEX Gateway page
+    expect: no_match
+    response:
+      http.title: 'ARTEX Gateway'
+      http.headers.server: 'nginx'
+  - name: ARTEX Proxy Pool page
+    expect: no_match
+    response:
+      http.title: 'ARTEX Proxy Pool'
+native:
+  # Modat (2026-11-26): the Portuguese, Russian, Chinese and English titles.
+  modat: 'same_service(protocol="http" transport="tcp" (web.title~"Console de teste de penetração autônomo" OR web.title~"Консоль автономного пентеста" OR web.title~"自主渗透测试控制台" or web.title~"Autonomous Penetration Testing Console"))'
+  shodan: 'title:"自主渗透测试控制台","자율 침투 테스트 콘솔","自律型ペネトレーションテストコンソール"'
+  censys: 'host.services.endpoints.http.html_title=~".*自主渗透测试控制台"'
+  fofa: 'title="自主渗透测试控制台"'

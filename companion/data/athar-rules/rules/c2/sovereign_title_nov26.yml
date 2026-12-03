@@ -1,0 +1,47 @@
+title: C2 - Sovereign web console
+id: a4ae43a0-6a9e-4dd8-9b31-44abf896efc6
+status: experimental
+description: |
+  Detects the web console of Sovereign, an open-source C2 framework written in
+  Go that serves its React console, REST API and beacon endpoints from one
+  binary on one port, by the exact title "Sovereign - Professional Red Team C2
+  Framework" set in frontend/index.html.
+references:
+  - https://github.com/r0si/sovereign
+  - https://github.com/r0si/sovereign/blob/09fece330388bf9edf09ed69e448f4ba7e8c4600/frontend/index.html#L18
+author: Pierre-Henri Pezier
+date: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+  ports: [8000]   # the project's default port
+detection:
+  selection_title:
+    http.title: 'Sovereign - Professional Red Team C2 Framework'
+  condition: selection_title
+identifies:
+  product: Sovereign
+  family: sovereign
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - The project's public demo instance
+tests:
+  # Title from the upstream frontend/index.html and a synthetic near miss.
+  - name: Console page
+    expect: match
+    response:
+      http.title: 'Sovereign - Professional Red Team C2 Framework'
+      http.status_code: 200
+  - name: Generic title
+    expect: no_match
+    response:
+      http.title: 'Red Team C2 Framework'
+native:
+  shodan: 'http.title:"Sovereign - Professional Red Team C2 Framework"'

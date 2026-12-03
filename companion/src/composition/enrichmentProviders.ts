@@ -24,6 +24,9 @@ import { LookalikeDomainProvider } from "../enrichment/lookalikeDomain.js";
 import { RdapProvider } from "../enrichment/rdap.js";
 import { GeoIpProvider } from "../enrichment/geoip.js";
 import { ShodanProvider } from "../enrichment/shodan.js";
+import { loadAtharRules } from "../enrichment/athar/ruleLoader.js";
+import type { AtharRuleSet } from "../enrichment/athar/types.js";
+import { getServerLogger } from "../logging/serverLogger.js";
 import { HashlookupProvider } from "../enrichment/hashlookup.js";
 import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
 import {
@@ -106,9 +109,25 @@ export function buildEnrichmentProviders(): EnrichmentProvider[] {
   );
   // Shodan host lookup (hosted domains / open ports / services / CVEs) reuses the existing
   // DFIR_SHODAN_KEY (also used by the customer-exposure attack-surface check).
+  // The Athar rules (#3168) are read on the first Shodan lookup, not at startup: parsing ~200 rule
+  // files costs over a second and only matters once an IP is enriched.
   if (process.env.DFIR_SHODAN_KEY)
-    providers.push(new ShodanProvider({ apiKey: process.env.DFIR_SHODAN_KEY }));
+    providers.push(
+      new ShodanProvider({
+        apiKey: process.env.DFIR_SHODAN_KEY,
+        atharRules: lazyAtharRules(),
+        onAtharError: (err) =>
+          getServerLogger().warn(
+            `Athar fingerprints skipped for one Shodan record: ${(err as Error).message}`,
+          ),
+      }),
+    );
   return providers;
+}
+
+function lazyAtharRules(): () => AtharRuleSet {
+  let set: AtharRuleSet | undefined;
+  return () => (set ??= loadAtharRules(process.env, getServerLogger()));
 }
 
 // Build a per-provider delay map from `DFIR_ENRICH_DELAY_MS_<PROVIDER>` env vars.

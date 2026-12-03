@@ -1,0 +1,56 @@
+title: Offensive Tool - Chisel Example Certificate
+id: eb180a93-1f21-485c-8b26-990de6db88e5
+status: experimental
+description: |
+  Detects Chisel tunnel servers that use the certificate names seen on
+  Chisel servers: a server certificate with the organisation "ChiselServer"
+  (subject "C=US, ST=Chisel, L=Tunnel, O=ChiselServer, CN=mydomain.com"), or
+  one issued by the CA "chisel-ca" with the organisation "MyCA". A server
+  with other certificate names does not match; chisel_server_nov26 finds
+  those by their HTTP responses.
+references:
+  - https://github.com/jpillora/chisel
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_server:
+    tls.cert.subject.o: 'ChiselServer'
+  selection_ca:
+    tls.cert.issuer.cn: 'chisel-ca'
+    tls.cert.issuer.o: 'MyCA'
+  condition: selection_server or selection_ca
+identifies:
+  product: Chisel
+  family: chisel
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - Administrators using Chisel for legitimate tunnelling
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Server certificate
+    expect: match
+    response:
+      tls.cert.subject.o: ['ChiselServer']
+      tls.cert.subject.cn: 'mydomain.com'
+  - name: Issued by the example CA
+    expect: match
+    response:
+      tls.cert.issuer.cn: 'chisel-ca'
+      tls.cert.issuer.o: ['MyCA']
+  - name: Other CA called MyCA
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'Internal Root'
+      tls.cert.issuer.o: ['MyCA']
+native:
+  censys: 'host.services.cert.parsed.issuer.locality="Tunnel" or host.services.cert.parsed.subject_dn="C=US, ST=Chisel, L=Tunnel, O=ChiselServer, CN=mydomain.com" or host.services.cert.parsed.issuer_dn="C=US, ST=Chisel, L=Tunnel, O=MyCA, CN=chisel-ca"'
+  fofa: 'cert.subject.org=="ChiselServer" || (cert.issuer.cn=="chisel-ca" && cert.issuer.org=="MyCA")'

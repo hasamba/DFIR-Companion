@@ -177,6 +177,7 @@ export interface IocApi {
   intelWhenChip(e: Record<string, unknown>): { chip: string; title: string };
   originSuffix(e: Record<string, unknown>): string;
   enrichBadges(ioc: IocLike): string;
+  fingerprintLines(e: Record<string, unknown>): string;
   iocFlagged(i: IocLike): boolean;
   dedupeIocsById(iocs: IocLike[]): IocLike[];
   sortIocsForDisplay(iocs: IocLike[]): IocLike[];

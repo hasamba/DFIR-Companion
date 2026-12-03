@@ -224,7 +224,7 @@ describe("ShodanProvider (host lookup)", () => {
   it("summarizes hostnames, ports, products, ASN and CVEs as context", async () => {
     const fetchFn = fetchMock(async () =>
       jsonResponse({
-        ip_str: "1.2.3.4",
+        ip_str: "203.0.113.4",
         hostnames: ["web.evil.test"],
         domains: ["evil.test"],
         ports: [22, 80, 443],
@@ -237,12 +237,14 @@ describe("ShodanProvider (host lookup)", () => {
       }),
     );
     const sh = new ShodanProvider({ apiKey: "k", fetchFn });
-    const r = await sh.lookup("ip", "1.2.3.4");
+    const r = await sh.lookup("ip", "203.0.113.4");
+    // Without Athar rules the lookup returns one row (#3168 adds a second only on a fingerprint match).
+    if (!r || Array.isArray(r)) throw new Error("expected a single Shodan result");
     expect(r).toMatchObject({ source: "Shodan", verdict: "unknown" });
-    expect(r!.score).toContain("2 hostnames");
-    expect(r!.score).toContain("3 ports");
-    expect(r!.score).toContain("1 CVE");
-    expect(r!.tags).toEqual(
+    expect(r.score).toContain("2 hostnames");
+    expect(r.score).toContain("3 ports");
+    expect(r.score).toContain("1 CVE");
+    expect(r.tags).toEqual(
       expect.arrayContaining([
         "Russia",
         "AS66666",
@@ -252,9 +254,9 @@ describe("ShodanProvider (host lookup)", () => {
         "CVE-2021-44228",
       ]),
     );
-    expect(r!.link).toBe("https://www.shodan.io/host/1.2.3.4");
+    expect(r.link).toBe("https://www.shodan.io/host/203.0.113.4");
     const calledUrl = fetchFn.mock.calls[0][0];
-    expect(calledUrl).toContain("/shodan/host/1.2.3.4");
+    expect(calledUrl).toContain("/shodan/host/203.0.113.4");
     expect(calledUrl).toContain("key=k");
   });
 

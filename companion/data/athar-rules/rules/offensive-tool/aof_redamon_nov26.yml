@@ -1,0 +1,50 @@
+title: Agentic Offensive Framework - RedAmon
+id: ce6d9777-bf15-4864-a7e4-4628692bf699
+status: experimental
+description: |
+  Detects the web console of RedAmon, an open-source, self-hosted AI
+  penetration testing framework, by the exact page title "RedAmon". The
+  Next.js root layout (webapp/src/app/layout.tsx) sets this title for every
+  page, and the invite page, the only one that overrides it, uses the same
+  title. Without a session GET / redirects to /login, and athar scan does not
+  follow redirects, so it never sees the title. The separate favicon rules
+  find those consoles, because /favicon.ico is served without a session.
+
+  Without a session, GET / answers with a redirect to /login. athar scan does
+  not follow redirects, so it never sees this title; the favicon rules find
+  those consoles, because /favicon.ico is served without a session.
+references:
+  - https://github.com/samugit83/redamon
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'RedAmon'
+  condition: selection_title
+identifies:
+  product: RedAmon
+  family: redamon
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the title in webapp/src/app/layout.tsx.
+  - name: Console title
+    expect: match
+    response:
+      http.title: 'RedAmon'
+  - name: Title with more words
+    expect: no_match
+    response:
+      http.title: 'RedAmon Plugins Documentation'
+native:
+  fofa: 'title=="RedAmon"'

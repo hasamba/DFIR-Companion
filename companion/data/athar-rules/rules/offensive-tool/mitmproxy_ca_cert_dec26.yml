@@ -1,0 +1,50 @@
+title: Offensive Tool - mitmproxy CA Certificate
+id: e0e88b0d-988c-42e2-b408-d1d2089fc5a0
+status: experimental
+description: |
+  Detects mitmproxy by its default CA, "CN=mitmproxy, O=mitmproxy", as the
+  issuer of the certificate it presents. mitmproxy creates this CA on first
+  start and signs every intercepted connection with it. Some servers keep
+  serving a certificate made with this CA after mitmproxy is gone (in reverse
+  proxy setups, for example), so confidence is medium.
+references:
+  - https://github.com/mitmproxy/mitmproxy
+  - https://docs.mitmproxy.org/stable/concepts-certificates/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_ca:
+    tls.cert.issuer.cn: 'mitmproxy'
+    tls.cert.issuer.o: 'mitmproxy'
+  condition: selection_ca
+identifies:
+  product: mitmproxy
+  family: mitmproxy
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Developers and testers who run mitmproxy for debugging
+  - Servers that reuse a certificate made with the mitmproxy CA
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Certificate from the mitmproxy CA
+    expect: match
+    response:
+      tls.cert.subject.cn: 'example.com'
+      tls.cert.issuer.cn: 'mitmproxy'
+      tls.cert.issuer.o: ['mitmproxy']
+  - name: Other self-signed CA
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'proxy'
+      tls.cert.issuer.o: ['Example Proxy']
+native:
+  censys: 'web.cert.parsed.issuer_dn: "CN=mitmproxy, O=mitmproxy"'
+  fofa: 'cert.issuer.cn=="mitmproxy" && cert.issuer.org=="mitmproxy"'

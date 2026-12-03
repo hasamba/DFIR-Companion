@@ -1,0 +1,60 @@
+title: Database - VictoriaMetrics Single-Node Root Page
+id: 461c471a-219b-4569-8387-f0fe46eece74
+status: experimental
+description: |
+  Detects single-node VictoriaMetrics, an open-source time series database, by
+  the heading "Single-node VictoriaMetrics" at the start of the page GET /
+  returns. The rule also reads the build version from that page. The server
+  has no authentication unless one is set, so an exposed instance lets anyone
+  query, and usually write and delete, its metrics.
+references:
+  - https://github.com/VictoriaMetrics/VictoriaMetrics
+  - https://docs.victoriametrics.com/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+  ports: [8428]   # default -httpListenAddr
+detection:
+  selection_root:
+    http.body|startswith: '<h2>Single-node VictoriaMetrics</h2>'
+  condition: selection_root
+identifies:
+  product: VictoriaMetrics
+  family: victoriametrics
+  category: database
+extract:
+  version:
+    field: http.body
+    regex: 'Version victoria-metrics-[0-9]+-[0-9]+-tags-v(?P<version>[0-9][0-9A-Za-z.]*)'
+confidence: high
+falsepositives:
+  - Proxies in front of VictoriaMetrics that pass the root page on unchanged
+tests:
+  # Captured on 2026-11-29 from the VictoriaMetrics v1.157.0 release started
+  # on localhost. The headers are as received, without Content-Length; the
+  # host name in X-Server-Hostname is replaced.
+  - name: Root page
+    expect: match
+    extracted: { version: 1.157.0 }
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+      Vary: Accept-Encoding
+      X-Server-Hostname: host
+      Date: Sun, 29 Nov 2026 19:43:41 GMT
+
+      <h2>Single-node VictoriaMetrics</h2></br>Version victoria-metrics-20261120-184852-tags-v1.157.0-0-g1cc50e8a51<br>See docs at <a href='https://docs.victoriametrics.com/'>https://docs.victoriametrics.com/</a></br>Useful endpoints:</br><a href="vmui">vmui</a> - Web UI<br/><a href="targets">targets</a> - status for discovered active targets<br/><a href="service-discovery">service-discovery</a> - labels before and after relabeling for discovered targets<br/><a href="metric-relabel-debug">metric-relabel-debug</a> - debug metric relabeling<br/><a href="expand-with-exprs">expand-with-exprs</a> - WITH expressions' tutorial<br/><a href="api/v1/targets">api/v1/targets</a> - advanced information about discovered targets in JSON format<br/><a href="config">config</a> - -promscrape.config contents<br/><a href="metrics">metrics</a> - available service metrics<br/><a href="flags">flags</a> - command-line flags<br/><a href="api/v1/status/tsdb">api/v1/status/tsdb</a> - tsdb status page<br/><a href="api/v1/status/top_queries">api/v1/status/top_queries</a> - top queries<br/><a href="api/v1/status/active_queries">api/v1/status/active_queries</a> - active queries<br/><a href="-/reload">-/reload</a> - reload configuration<br/>
+  # Made-up near misses.
+  - name: Cluster component page
+    expect: no_match
+    response:
+      http.body: '<h2>vmselect</h2>See docs at <a href="https://docs.victoriametrics.com/">https://docs.victoriametrics.com/</a>'
+  - name: Article about the product
+    expect: no_match
+    response:
+      http.title: 'Single-node VictoriaMetrics'
+      http.body: '<html><body><h1>Single-node VictoriaMetrics</h1></body></html>'

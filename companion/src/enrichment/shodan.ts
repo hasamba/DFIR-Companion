@@ -7,6 +7,9 @@ import {
   type IocKind,
 } from "./provider.js";
 import { readBoundedJson, RESPONSE_SIZE_LIMITS } from "../providers/boundedResponse.js";
+import type { ShodanBanner } from "./athar/shodanFields.js";
+import type { AtharRuleSet } from "./athar/types.js";
+import { atharEnrichment, fingerprintShodanServices } from "./athar/fingerprint.js";
 
 // Shodan host lookup for an IP IOC — "what is hosted on this address?". Surfaces the web
 // properties / services Shodan has seen: hostnames + domains, open ports, the running
@@ -22,6 +25,12 @@ export interface ShodanOptions {
   baseUrl?: string; // default https://api.shodan.io
   fetchFn?: FetchFn;
   timeoutMs?: number;
+  // Athar service fingerprinting (#3168): the rule set, loaded on first use. When set, every service
+  // in the host record this lookup already fetched is tested against the rules and matches come
+  // back as a second row, "Athar (via Shodan)". No extra request is made — not to the host, not to
+  // any other service.
+  atharRules?: () => AtharRuleSet;
+  onAtharError?: (err: unknown) => void;
 }
 
 interface ShodanHost {
@@ -34,7 +43,7 @@ interface ShodanHost {
   os?: string | null;
   country_name?: string;
   vulns?: string[];
-  data?: Array<{ product?: string }>;
+  data?: ShodanBanner[];
 }
 
 function uniq(arr: (string | undefined)[]): string[] {
@@ -55,7 +64,7 @@ export class ShodanProvider implements EnrichmentProvider {
     return kind === "ip";
   }
 
-  async lookup(kind: IocKind, value: string): Promise<EnrichmentResult | null> {
+  async lookup(kind: IocKind, value: string): Promise<EnrichmentResult | EnrichmentResult[] | null> {
     if (kind !== "ip") return null;
     // Shodan accepts the key only as a query parameter; errorMessage() sinks redact it (#2208).
     const url = `${this.base}/shodan/host/${encodeURIComponent(value)}?key=${encodeURIComponent(this.opts.apiKey)}`;
@@ -77,7 +86,7 @@ export class ShodanProvider implements EnrichmentProvider {
     const hostnames = uniq([...(h.hostnames ?? []), ...(h.domains ?? [])]);
     const ports = (h.ports ?? []).filter((p) => Number.isFinite(p));
     const vulns = uniq(h.vulns ?? []);
-    const products = uniq((h.data ?? []).map((d) => d.product));
+    const products = uniq((Array.isArray(h.data) ? h.data : []).map((d) => d?.product));
     const net = h.org ?? h.isp;
 
     const tags: string[] = [];
@@ -94,14 +103,33 @@ export class ShodanProvider implements EnrichmentProvider {
     if (products.length) summary.push(products.slice(0, 3).join("/"));
     if (vulns.length) summary.push(`${vulns.length} CVE${vulns.length === 1 ? "" : "s"}`);
     // A host object with nothing useful (no hostnames, ports, services or vulns) is a miss.
-    if (summary.length === 0 && tags.length === 0) return null;
+    // Fingerprints are evaluated before the empty check: a record holding only a page title can
+    // still name the service.
+    const athar = this.fingerprint(h);
+    const shodanRow: EnrichmentResult | null =
+      summary.length === 0 && tags.length === 0
+        ? null
+        : {
+            source: this.name,
+            verdict: "unknown",
+            score: summary.join(", ") || undefined,
+            tags,
+            link: `https://www.shodan.io/host/${encodeURIComponent(value)}`,
+          };
+    if (!athar) return shodanRow;
+    return shodanRow ? [shodanRow, athar] : [athar];
+  }
 
-    return {
-      source: this.name,
-      verdict: "unknown",
-      score: summary.join(", ") || undefined,
-      tags,
-      link: `https://www.shodan.io/host/${encodeURIComponent(value)}`,
-    };
+  // A failure in the rules never costs the Shodan row: it is logged and the lookup goes on without
+  // fingerprints.
+  private fingerprint(h: ShodanHost): EnrichmentResult | null {
+    if (!this.opts.atharRules || !Array.isArray(h.data)) return null;
+    try {
+      const set = this.opts.atharRules();
+      return atharEnrichment(set, fingerprintShodanServices(set, h.data));
+    } catch (err) {
+      this.opts.onAtharError?.(err);
+      return null;
+    }
   }
 }

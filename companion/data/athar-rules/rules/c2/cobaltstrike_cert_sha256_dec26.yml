@@ -1,0 +1,69 @@
+title: C2 - Cobalt Strike Certificate SHA-256 Set
+id: 83a05cc1-5076-4b33-a7c5-0202c5993704
+status: experimental
+description: |
+  Detects Cobalt Strike team servers and listeners by the SHA-256 of their
+  TLS certificate, from a set of 21 certificates seen on Cobalt Strike
+  servers. cobaltstrike_cert_sha256_nov26 holds two more. A certificate
+  fingerprint is exact, so the rule only finds servers that reuse one of
+  these certificates.
+references:
+  - https://www.cobaltstrike.com/
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.sha256:
+      - '3964fa372194c4e2e0504bde9302ec89b6b05787aa68732341781992ca174fa1'
+      - '27235e30bff45ad124b8be9c7b294a409b3c7023cdb80e8ad2b9b3f1d73b33b2'
+      - '8666fc03336f952475670b53f84a7eaeb40936432f96438b0caee1590c537a67'
+      - 'f069400b3ece5143e7441d69717b8da75a77a61a17a88ca5490e107f9c235522'
+      - '0570bff3a0b692f2d3f6240630eed7722e4d2714647cd405360431258107d5ec'
+      - '0a7dda5b9fbcc46eaa643c7e693e34e3d3d8b566fed92f57b991c6283871ddfe'
+      - '2707df041352ba6b3e2e7b7a30755809e032f49a3b363666f728d478fac33146'
+      - '3023ec2d5422326ddd3bf10e965a5af1063b1ab7eaff52f060fbc5703cca5cf2'
+      - '3b97229e5b41b60e5c10ee5cf34399f0705ce11ef58b6f1ac979ebc987873096'
+      - '3d04f80fa6c2712b7437668b5fbd6b57c448d01de39b873291d77120c102a4f5'
+      - '4100de6247c03f8f2bbe6a99d9eb00b20cbc8d1aa2ba080094c64e006396f4e6'
+      - '472b08d855166ae1e3b67fed93c18520d88d05e593a75404be54b1a324dbb1ac'
+      - '487b00a6fca2cabba9a7165d2d54838ec9941ffc3721281431454753c854c09b'
+      - '593a64560c819db46b15383abbb8c699b0b5d9cdaa978ea5bf4ef3e5709b1657'
+      - '5fdc7499c9b032915e5b1e7e46015b58ae2eed6e144646ddcb81d819cb78c47a'
+      - '6196b70338d22954bd94c54ddff14ef0d13a86c5c03c919d55c729bd2f34a790'
+      - '7034c2240e486e75f8da66fd09fff705576842c9d974244622eb1a8dab8b684d'
+      - 'd32ad4f39fca9eec0eecc32b5339a97d92438cdd5202c70b0a23764929d2a748'
+      - 'de63c7207bd08e980cae27f31bd379d69f8d614438e2590cb03bad2c0ace292b'
+      - 'e0bd353b6197572d292aa3bb32f65a4feb455803a41cef8319d50aac116ea50c'
+      - 'f784b6e499b8d6b4f4183aa9b713a398105d10a34f3c07e3e76a491a5a1c6027'
+  condition: selection_cert
+identifies:
+  product: Cobalt Strike
+  family: cobaltstrike
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Listed certificate
+    expect: match
+    response:
+      tls.cert.sha256: '3964fa372194c4e2e0504bde9302ec89b6b05787aa68732341781992ca174fa1'
+  - name: Last listed certificate
+    expect: match
+    response:
+      tls.cert.sha256: 'f784b6e499b8d6b4f4183aa9b713a398105d10a34f3c07e3e76a491a5a1c6027'
+  - name: Other certificate
+    expect: no_match
+    response:
+      tls.cert.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+native:
+  censys: 'web.cert.fingerprint_sha256: "3964fa372194c4e2e0504bde9302ec89b6b05787aa68732341781992ca174fa1" or web.cert.fingerprint_sha256: "27235e30bff45ad124b8be9c7b294a409b3c7023cdb80e8ad2b9b3f1d73b33b2" or web.cert.fingerprint_sha256: "8666fc03336f952475670b53f84a7eaeb40936432f96438b0caee1590c537a67" or web.cert.fingerprint_sha256: "f069400b3ece5143e7441d69717b8da75a77a61a17a88ca5490e107f9c235522" or web.cert.fingerprint_sha256: "0570bff3a0b692f2d3f6240630eed7722e4d2714647cd405360431258107d5ec" or web.cert.fingerprint_sha256: "0a7dda5b9fbcc46eaa643c7e693e34e3d3d8b566fed92f57b991c6283871ddfe" or web.cert.fingerprint_sha256: "2707df041352ba6b3e2e7b7a30755809e032f49a3b363666f728d478fac33146" or web.cert.fingerprint_sha256: "3023ec2d5422326ddd3bf10e965a5af1063b1ab7eaff52f060fbc5703cca5cf2" or web.cert.fingerprint_sha256: "3b97229e5b41b60e5c10ee5cf34399f0705ce11ef58b6f1ac979ebc987873096" or web.cert.fingerprint_sha256: "3d04f80fa6c2712b7437668b5fbd6b57c448d01de39b873291d77120c102a4f5" or web.cert.fingerprint_sha256: "4100de6247c03f8f2bbe6a99d9eb00b20cbc8d1aa2ba080094c64e006396f4e6" or web.cert.fingerprint_sha256: "472b08d855166ae1e3b67fed93c18520d88d05e593a75404be54b1a324dbb1ac" or web.cert.fingerprint_sha256: "487b00a6fca2cabba9a7165d2d54838ec9941ffc3721281431454753c854c09b" or web.cert.fingerprint_sha256: "593a64560c819db46b15383abbb8c699b0b5d9cdaa978ea5bf4ef3e5709b1657" or web.cert.fingerprint_sha256: "5fdc7499c9b032915e5b1e7e46015b58ae2eed6e144646ddcb81d819cb78c47a" or web.cert.fingerprint_sha256: "6196b70338d22954bd94c54ddff14ef0d13a86c5c03c919d55c729bd2f34a790" or web.cert.fingerprint_sha256: "7034c2240e486e75f8da66fd09fff705576842c9d974244622eb1a8dab8b684d" or web.cert.fingerprint_sha256: "d32ad4f39fca9eec0eecc32b5339a97d92438cdd5202c70b0a23764929d2a748" or web.cert.fingerprint_sha256: "de63c7207bd08e980cae27f31bd379d69f8d614438e2590cb03bad2c0ace292b" or web.cert.fingerprint_sha256: "e0bd353b6197572d292aa3bb32f65a4feb455803a41cef8319d50aac116ea50c" or web.cert.fingerprint_sha256: "f784b6e499b8d6b4f4183aa9b713a398105d10a34f3c07e3e76a491a5a1c6027"'

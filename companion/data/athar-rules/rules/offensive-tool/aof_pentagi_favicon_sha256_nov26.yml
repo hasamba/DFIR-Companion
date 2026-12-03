@@ -1,0 +1,59 @@
+title: Agentic Offensive Framework - PentAGI favicon (SHA-256)
+id: f4e9daf6-6591-46e7-a4db-a60736679b48
+related:
+  - id: 4e88da89-a27f-4f67-a273-c5d5b49f18a1   # Agentic Offensive Framework - PentAGI favicon
+    type: similar
+status: experimental
+description: |
+  Detects PentAGI by the SHA-256 of any of the three favicons in
+  frontend/public/favicon (favicon-96x96.png, favicon.svg and favicon.ico),
+  the same icons as the MurmurHash3 favicon rule. It is for engines that store
+  this hash instead of MurmurHash3 (Censys, Modat). The hashes are computed
+  from the files in the project repository.
+references:
+  - https://github.com/vxcontrol/pentagi
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8443]
+detection:
+  selection_icon:
+    http.favicon.sha256:
+      - 2a620e3c5f7b49dfc6f5278352607f7931f8c38ef9d4689908af65538dd95366   # favicon-96x96.png, the first icon the page links
+      - c3667d36ed782d868a693a16530bd91df49417b6ece9ab63f57a1cacdeebc773   # favicon.svg
+      - ec0eb56172d3c3fd926c7cee40c36624aee63369f3fab227408b5575756232bb   # favicon.ico
+  condition: selection_icon
+identifies:
+  product: PentAGI
+  family: pentagi
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  - name: favicon.ico
+    expect: match
+    response:
+      http.favicon.sha256: ec0eb56172d3c3fd926c7cee40c36624aee63369f3fab227408b5575756232bb
+  - name: favicon.svg
+    expect: match
+    response:
+      http.favicon.sha256: c3667d36ed782d868a693a16530bd91df49417b6ece9ab63f57a1cacdeebc773
+  - name: favicon-96x96.png, the icon athar scan fetches
+    expect: match
+    response:
+      http.favicon.sha256: 2a620e3c5f7b49dfc6f5278352607f7931f8c38ef9d4689908af65538dd95366
+  - name: Other favicon
+    expect: no_match
+    response:
+      http.favicon.sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+native:
+  # 2026-11-25: 18 results (favicon.ico; favicon.svg also 18, favicon-96x96.png 0).
+  urlscan: 'hash:ec0eb56172d3c3fd926c7cee40c36624aee63369f3fab227408b5575756232bb'

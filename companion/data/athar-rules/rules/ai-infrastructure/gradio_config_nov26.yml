@@ -1,0 +1,59 @@
+title: AI Infrastructure - Gradio Application Config Script
+id: 753ad791-8772-480f-9970-145c2bda7daa
+status: experimental
+description: |
+  Detects web applications built with Gradio, the open-source Python library
+  behind most machine-learning demos and many model front ends, by the inline
+  script "window.gradio_config = {" that every Gradio page uses to set up its
+  client. The rule also reads the Gradio version from that script. The page
+  title is chosen by the author, so a match says the service is a Gradio
+  application, not which one.
+references:
+  - https://github.com/gradio-app/gradio
+  - https://www.gradio.app/docs
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [7860]   # Gradio's default port
+detection:
+  selection_config:
+    http.body|contains: 'window.gradio_config = {'
+  condition: selection_config
+identifies:
+  product: Gradio
+  family: gradio
+  category: ai-infrastructure
+extract:
+  version:
+    field: http.body
+    regex: 'window\.gradio_config = \{"version":"(?P<version>[^"]+)"'
+confidence: high
+falsepositives:
+  - Pages that quote Gradio's source, such as bug reports
+tests:
+  # From the page of a minimal Gradio 6.32.0 interface started on localhost
+  # on 2026-11-29. The status and Server header are as received; http.body
+  # is an excerpt of the 15 KB page, the script line cut after the fields
+  # shown.
+  - name: Interface page
+    expect: match
+    extracted: { version: 6.32.0 }
+    response:
+      http.status_code: 200
+      http.headers.server: 'uvicorn'
+      http.body: '<meta property="og:title" content="Gradio" /><script>window.gradio_config = {"version":"6.32.0","api_prefix":"/gradio_api","mode":"interface"'
+  # Made-up near misses.
+  - name: Documentation page
+    expect: no_match
+    response:
+      http.title: 'Gradio Docs'
+      http.body: '<h1>Gradio</h1><p>Build and share machine learning apps.</p>'
+  - name: Other application on uvicorn
+    expect: no_match
+    response:
+      http.headers.server: 'uvicorn'
+      http.body: '<script>window.app_config = {"version":"1.0"}</script>'

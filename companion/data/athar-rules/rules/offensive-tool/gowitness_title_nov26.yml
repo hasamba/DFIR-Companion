@@ -1,0 +1,79 @@
+title: Offensive Tool - gowitness report server
+id: 465d812f-c3a2-422e-9a01-dc03b60d6841
+status: experimental
+description: |
+  Detects the report server of gowitness, an open-source tool that screenshots
+  web interfaces in bulk during reconnaissance, by a title that ends with
+  "gowitness - a golang screenshotting tool by @leonjza". This covers version
+  3 and version 2, which puts a magnifier emoji in front. The server has no
+  authentication, so an exposed one shows every target the operator scanned,
+  with screenshots, headers and technologies.
+references:
+  - https://github.com/sensepost/gowitness
+  - https://github.com/sensepost/gowitness/blob/3.2.2/web/ui/index.html
+  - https://github.com/sensepost/gowitness/blob/2.5.1/web/ui-templates/base.html
+author: Ialle Teixeira
+date: 2026-11-28
+tags:
+  - attack.reconnaissance
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [7171]   # default port of "gowitness report server"
+detection:
+  selection_title:
+    http.title|endswith: 'gowitness - a golang screenshotting tool by @leonjza'
+  condition: selection_title
+identifies:
+  product: gowitness
+  vendor: SensePost
+  family: gowitness
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by penetration testers and attack-surface teams (the tool is dual-use)
+tests:
+  # Captured on 2026-11-28 from "gowitness report server" 3.2.2 started on
+  # localhost with an empty database.
+  - name: Report application
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Accept-Ranges: bytes
+      Content-Type: text/html; charset=utf-8
+      Date: Sat, 28 Nov 2026 16:06:23 GMT
+
+      <!doctype html>
+      <html lang="en">
+
+      <head>
+        <meta charset="UTF-8" />
+        <link rel="icon" type="image/svg+xml" href="/favico.ico" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>gowitness - a golang screenshotting tool by @leonjza</title>
+        <script type="module" crossorigin src="/assets/index-nz1qtcrk.js"></script>
+        <link rel="stylesheet" crossorigin href="/assets/index-BDnCvx5Z.css">
+      </head>
+
+      <body>
+        <div id="root"></div>
+      </body>
+
+      </html>
+  # Title from web/ui-templates/base.html in 2.5.1, not captured.
+  - name: Version 2 report server
+    expect: match
+    response:
+      http.title: '🔍 gowitness - a golang screenshotting tool by @leonjza'
+  # Made-up near misses.
+  - name: Project page on a code host
+    expect: no_match
+    response:
+      http.title: 'sensepost/gowitness: gowitness - a golang, web screenshot utility using Chrome Headless'
+  - name: Blog post about the tool
+    expect: no_match
+    response:
+      http.title: 'gowitness'

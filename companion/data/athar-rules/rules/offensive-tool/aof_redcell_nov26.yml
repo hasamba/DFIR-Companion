@@ -1,0 +1,47 @@
+title: Agentic Offensive Framework - RedCell
+id: 19a10d53-3f50-44a3-b40f-38307376785d
+status: experimental
+description: |
+  Detects the web console of RedCell, an open-source platform that uses
+  autonomous AI agents for penetration testing and reporting, by the exact
+  HTML title "REDCELL" set in apps/web/index.html. Unrelated websites with
+  that exact title match too.
+references:
+  - https://github.com/martian56/redcell/blob/9fb2600650d3476a65bdc001c3773d767f68c736/apps/web/index.html#L23
+  - https://github.com/martian56/redcell/blob/9fb2600650d3476a65bdc001c3773d767f68c736/docker/web/nginx.conf#L1-L9
+  - https://github.com/martian56/redcell/blob/9fb2600650d3476a65bdc001c3773d767f68c736/docker-compose.yml#L176-L184
+  - https://github.com/martian56/redcell/blob/9fb2600650d3476a65bdc001c3773d767f68c736/apps/web/vite.config.ts#L51-L54
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [80, 443, 5183]
+detection:
+  selection_title:
+    http.title: 'REDCELL'
+  condition: selection_title
+identifies:
+  product: RedCell
+  family: redcell
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+  - Unrelated websites with REDCELL as their full HTML title
+tests:
+  # Minimal fixture from the upstream landing page HTML.
+  - name: RedCell console
+    expect: match
+    response:
+      http.title: 'REDCELL'
+  # https://redcell.sh/
+  - name: RedCell terminal pentesting product site
+    expect: no_match
+    response:
+      http.title: 'AI Pentesting Agent for Your Terminal, Scope-Guarded | RedCell'
