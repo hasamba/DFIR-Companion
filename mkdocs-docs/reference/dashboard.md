@@ -1367,7 +1367,7 @@ What the case holds, what is open, what to check next — for a shift change. Ev
 derived from the case as it stands: findings by severity and AI status, the open ones with the
 owner and workflow state recorded in Findings, key questions still unknown or partial (with their
 pointer), open hypotheses and threads, the critical and high next steps, IOCs no provider has
-checked, and the last import. Nothing is stored beyond the note.
+checked, and the last import. Nothing is stored beyond the note, until you publish a handoff.
 
 - **Your note.** Write "what I found, what is open, what to check next" and **Save handoff note**:
   it is a Handoff entry in the Analyst Notebook (per-case, survives re-synthesis; part of the AI's
@@ -1379,6 +1379,24 @@ checked, and the last import. Nothing is stored beyond the note.
 - **Recent dismissals** lists your false-positive marks, newest first, with the reason and note given,
   who marked each and when. Marks the IOC-whitelist and NSRL sweeps make on their own are only
   counted. The report section does not carry this list; it is on the panel and in the copied Markdown.
+- **Collection requests not yet satisfied** lists the collections the analysis asked for (on a
+  next step or an open key question) that no import since has delivered. **Suggested hunts not yet
+  deployed** lists the Velociraptor hunts suggested for open Playbook tasks that were never launched
+  (a hunt on one host counts only for that host). Fleet-hunt suggestions are not kept between
+  sessions and KQL/CQL copies cannot be tracked, so neither is listed. Neither list is in the report
+  section.
+- **Publish handoff** freezes the brief and the note you typed as a checkpoint, with the time and
+  your name. The note is also saved to the notebook. Pick a checkpoint from **Show** to open it
+  exactly as it was published. Above it, **Since this handoff** lists what changed since then: new,
+  changed and removed findings, status changes (a reversal is marked), owner changes, questions
+  answered, marked unanswerable, reopened or newly asked, requested collections that arrived, and
+  new imports. The list is the same for every analyst. **Copy brief as Markdown** copies the view
+  you have open.
+- The Now cockpit shows **Since the last handoff** (the newest checkpoint) next to your own **Since
+  your last review**. Your review mark is personal; the handoff is shared.
+- Checkpoints are kept with the case, in its `state/handoff-checkpoints/` folder, and travel in a
+  `.dfircase` export. An Undo of an import or a backup restore does not remove them. A checkpoint
+  keeps the case id it was published under, even after an import under a new id.
 - A count is a count: the brief never says contained, clean or done. Lists are bounded (10 per
   section, 5 notes) and say how many they left out.
 

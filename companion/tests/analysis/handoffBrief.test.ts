@@ -262,3 +262,64 @@ describe("buildHandoffBrief", () => {
     });
   });
 });
+
+// #3239: open collection requests and suggested hunts not yet deployed — one place for the unknowns.
+describe("buildHandoffBrief — open work from other panels", () => {
+  it("lists open collection requests and hunts not yet deployed, with counts beyond the list limit", () => {
+    const collections = Array.from({ length: HANDOFF_LIST_MAX + 2 }, (_, i) => ({
+      summary: `collect Security.evtx from WS-${i}`,
+      host: `WS-${i}`,
+      source: "Security.evtx",
+      from: "nextStep",
+    }));
+    const hunts = [
+      { title: "Hunt for the beacon service", severity: "Medium" as const, mode: "hunt" },
+      {
+        title: "Collect autoruns on DC01",
+        severity: "Critical" as const,
+        mode: "collection",
+        targetHost: "DC01",
+      },
+    ];
+    const b = buildHandoffBrief(state(), { collections, hunts });
+    expect(b.openCollections).toHaveLength(HANDOFF_LIST_MAX);
+    expect(b.openCollectionsNotShown).toBe(2);
+    expect(b.huntsNotDeployed?.map((h) => h.title)).toEqual([
+      "Collect autoruns on DC01",
+      "Hunt for the beacon service",
+    ]);
+    expect(b.huntsNotDeployedNotShown).toBe(0);
+    const md = renderHandoffMarkdown(b);
+    expect(md).toContain("### Collection requests not yet satisfied");
+    expect(md).toContain("_… and 2 more requests_");
+    expect(md).toContain("### Suggested hunts not yet deployed");
+    expect(md).toContain("[Critical] Collect autoruns on DC01 — on DC01");
+    expect(md).toContain("— fleet-wide");
+  });
+
+  it("carries no open-work section when the caller supplied none (the report path)", () => {
+    const b = buildHandoffBrief(state(), {});
+    expect(b.openCollections).toBeUndefined();
+    expect(b.huntsNotDeployed).toBeUndefined();
+    expect(renderHandoffMarkdown(b)).not.toContain("Collection requests not yet satisfied");
+  });
+
+  it("escapes adversary-controlled text in the new sections", () => {
+    const b = buildHandoffBrief(state(), {
+      collections: [
+        {
+          summary: "collect <img src=x> from [x](http://evil)",
+          host: "h",
+          source: "s",
+          from: "question",
+          question: "<b>q</b>",
+        },
+      ],
+      hunts: [],
+    });
+    const md = renderHandoffMarkdown(b);
+    expect(md).not.toContain("<img");
+    expect(md).not.toContain("<b>");
+    expect(md).not.toContain("[x](http://evil)");
+  });
+});
