@@ -79,4 +79,12 @@ describe("Athar fingerprint lines", () => {
     });
     expect(plain).not.toContain("athar-fp");
   });
+
+  it("says what the verdict did to the linked events: 50 of 80 promoted (#3169)", () => {
+    const html = ioc.enrichBadges({
+      enrichments: [row({ ruleId: "r", ruleTitle: "T", rulePath: "p", category: "c2", confidence: "high" })],
+      atharEvents: { key: "k", raised: 3, promoted: 50, total: 80, at: "x" },
+    });
+    expect(html).toContain("Linked events: 3 raised to High; 50 of 80 raw events promoted at Medium");
+  });
 });

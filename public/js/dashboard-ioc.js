@@ -103,7 +103,14 @@ const FINGERPRINT_LINES_MAX = 20;
 function atharHref(u) {
   return typeof u === "string" && u.startsWith(ATHAR_LINK_PREFIX) && !/[\s"'<>\\]/.test(u) ? u : "";
 }
-function fingerprintLines(e) {
+// What the verdict did to the events linked to the IP (#3169): "N raised to High; P of M promoted".
+function atharEventsLine(rec) {
+  if (!rec || typeof rec !== "object") return "";
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const of = `${n(rec.promoted)} of ${n(rec.total)}${rec.totalIsLowerBound ? "+" : ""}`;
+  return `<span class="athar-events" data-safe-style="display:block">Linked events: ${n(rec.raised)} raised to High; ${esc(of)} raw events promoted at Medium</span>`;
+}
+function fingerprintLines(e, atharEvents) {
   const fps = Array.isArray(e.fingerprints) ? e.fingerprints : [];
   if (!fps.length) return "";
   const day = (iso) => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "");
@@ -121,7 +128,7 @@ function fingerprintLines(e) {
   });
   const more = fps.length > FINGERPRINT_LINES_MAX ? `<span data-safe-style="display:block">+${fps.length - FINGERPRINT_LINES_MAX} more</span>` : "";
   return `<span class="athar-fp" data-safe-style="display:block;font-size:11px;color:var(--text-faint);margin:2px 0 2px 8px">`
-    + `<span data-safe-style="display:block">From Shodan's stored record of this IP — not a live check.</span>${lines.join("")}${more}</span>`;
+    + `<span data-safe-style="display:block">From Shodan's stored record of this IP — not a live check.</span>${lines.join("")}${more}${e.verdict === "suspicious" ? atharEventsLine(atharEvents) : ""}</span>`;
 }
 
 function enrichBadges(ioc) {
@@ -145,7 +152,7 @@ function enrichBadges(ioc) {
       : `${esc(e.source)}: ${esc(e.verdict)}${score ? ` (${esc(score)})` : ""}${originSuffix(e)}${tags}${when.chip}`;
     const inner = `<span title="${escAttr(when.title)}" data-safe-style="display:inline-block;vertical-align:middle;color:${c};border:1px solid ${c};border-radius:4px;padding:0 6px;font-size:11px;white-space:normal;word-break:break-word">${label}</span>`;
     const badge = e.link ? `<a href="${escAttr(e.link)}" target="_blank" rel="noopener" data-safe-style="text-decoration:none">${inner}</a>` : inner;
-    return badge + fingerprintLines(e);
+    return badge + fingerprintLines(e, ioc.atharEvents);
   }).join(" ");
 }
 
@@ -331,5 +338,6 @@ window.DfirIoc = {
   originSuffix,
   enrichBadges,
   atharHref,
+  atharEventsLine,
   fingerprintLines,
 };

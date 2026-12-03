@@ -423,6 +423,33 @@ before #2563 carry no `awsPrecursor` block and are not joined. `forensicBoundary
 the bounds: only this module reads the super-timeline from an import path, only through `query`
 with the key as the search term, under the caps, and it imports nothing AI-related.
 
+### One more automatic read: the Athar-matched IP promotion (#3169)
+
+A second **deliberate, named exception**, decided in #3169. When Shodan enrichment gives an IP a
+`suspicious` Athar verdict (a high-confidence C2 panel, malware panel or phishing kit, #3168), the
+events that involve the IP would otherwise keep their old grade — and an `Info` row never reaches the
+forensic timeline the model reads, so a connection to a known C2 panel stays invisible to synthesis.
+
+So after an enrichment run saves, `composition/atharSeverity.ts` (rules in
+`analysis/atharRaise.ts`) raises the forensic-timeline events linked to the IP from below High to
+High, and promotes the IP's linked `Info` rows from the super-timeline at Medium. Each carries the
+reason `[Athar: <family> (<rule title>, by <author>)]`. The bounds:
+
+- **Triggered, keyed and structured.** Only a live `suspicious` Athar row whose matched rules were not
+  acted on yet (the IOC's `atharEvents` record), never the case's own infrastructure. "Linked" is a
+  structured link only: the IOC's `extractedFrom` ids, an event whose `srcIp`/`dstIp` is the IP, or a
+  decoded payload that names the IOC — never description text. The super-timeline is read only by
+  those ids (`get`, at most 5,000) and by the store's text query on the IP value (at most 5,000 rows),
+  every queried row re-checked against the structured fields.
+- **Capped and disclosed.** At most 50 rows promoted per IP across every trigger, newest first; the
+  IP's Athar row says "50 of N raw events promoted" (N a floor when a scan cap stopped it). Severity is
+  never lowered, and a row the case already holds is never restated (new-rows-only promotion).
+- **No AI.** It starts no synthesis — the conclusions are marked out of date (#1599) — and the model
+  sees a promoted row only once it is in the forensic timeline.
+
+`forensicBoundary.test.ts` enforces the bounds: only this module reads the super-timeline on this path,
+only through `get` and that keyed `query`, under named caps, and it imports nothing AI-related.
+
 ### The second look became a button (#1554)
 
 It used to run at the end of every synthesis, and it was the one automatic path that WROTE into the

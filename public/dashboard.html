@@ -5389,7 +5389,7 @@
       // Second-look provenance (#11): this raw row was pulled up from the super-timeline by the
       // post-synthesis re-query — show WHY (which open question/hypothesis it answers).
       if (Array.isArray(e.provenance) && e.provenance.length) {
-        parts.push(`<span data-safe-style="color:#6bcB77" title="Promoted from the raw super-timeline by the second-look re-query">🔁 ${e.provenance.map(esc).join(" ")}</span>`);
+        parts.push(`<span data-safe-style="color:#6bcB77" title="Why an automated pass pulled this row up or raised it (second look, Athar match, …)">🔁 ${e.provenance.map(esc).join(" ")}</span>`);
       }
       // Prevalence baseline (#15b): how common this activity pattern is across the case.
       const prevChip = prevalenceChip(e);
