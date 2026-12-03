@@ -36,13 +36,18 @@ async function harness() {
   const root = await mkdtemp(join(tmpdir(), "dfir-rescan-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
-  const out = { hayabusa: [HDR, ROW_A].join("\n"), yaraRules: [] as string[] };
+  const out = {
+    hayabusa: [HDR, ROW_A].join("\n"),
+    yaraRules: [] as string[],
+    hold: null as Promise<void> | null, // a run waits on this when set
+  };
   const runner: ToolRunner = async (binary, args) => {
     if (args.includes("--version") || args.includes("-v")) return { stdout: "v1", stderr: "", code: 0 };
     if (binary === "yara") {
       const target = args[args.length - 1];
       return { stdout: out.yaraRules.map((r) => `${r} ${target}`).join("\n"), stderr: "", code: 0 };
     }
+    if (out.hold) await out.hold;
     await writeFile(args[args.indexOf("-o") + 1], out.hayabusa, "utf8");
     return { stdout: "", stderr: "", code: 0 };
   };
@@ -128,6 +133,23 @@ describe("rule-update re-scan (#3175)", { timeout: POLL_TIMEOUT_MS * 3 }, () => 
     const job = await rescanToEnd(h.app, "hayabusa");
     expect(job.missing).toEqual(["Security.evtx"]);
     expect(job.newMatches).toBe(0);
+  });
+
+  it("refuses a second re-scan of the same case and tool while one runs", async () => {
+    const h = await harness();
+    await request(h.app)
+      .post("/cases/c1/tools/hayabusa/run-upload")
+      .send({ filename: "Security.evtx", dataBase64: RAW.toString("base64") });
+    let open: () => void = () => {};
+    h.out.hold = new Promise<void>((r) => (open = r));
+    expect((await request(h.app).post("/cases/c1/tools/hayabusa/rescan").send({})).status).toBe(202);
+    expect((await request(h.app).post("/cases/c1/tools/hayabusa/rescan").send({})).status).toBe(409);
+    h.out.hold = null;
+    open();
+    await pollFor("the re-scan to finish", async () => {
+      const r = await request(h.app).get("/cases/c1/tools/hayabusa/rescan");
+      return r.body.job?.status === "done" ? true : undefined;
+    });
   });
 
   it("refuses when turned off, for an unsupported tool, and with nothing to re-scan", async () => {
