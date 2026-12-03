@@ -18,6 +18,7 @@
 // object, an Elastic-style wrapper, or a Velociraptor multi-artifact map { "Artifact.Name":
 // [rows], … }. All events are tagged "Velociraptor" for cross-source correlation.
 
+import { tempArtifactLabel } from "./veloTempArtifactName.js";
 import type { Severity } from "./stateTypes.js";
 import { normalizeRow } from "./veloRowNormalize.js";
 import { parsedNewProcess, salientFromMessage } from "./veloMessageFields.js";
@@ -350,8 +351,11 @@ type Kind =
   | "malfind"
   | "generic";
 
+// A launch's generated digest is dropped so labels, dedup and name rules stay per-request-stable (#3323).
 function artifactName(row: Row): string {
-  return firstStr(row, ["_Source", "Artifact", "_Artifact", "artifact", "Source", "ArtifactName"]);
+  return tempArtifactLabel(
+    firstStr(row, ["_Source", "Artifact", "_Artifact", "artifact", "Source", "ArtifactName"]),
+  );
 }
 
 function classify(row: Row, artifact: string): Kind {
@@ -1625,7 +1629,7 @@ function emptyVrResult(): VelociraptorParseResult {
 
 function newVrCtx(opts: VelociraptorImportOptions): VrParseCtx {
   return {
-    fallbackArtifact: (opts.artifact ?? "").trim(),
+    fallbackArtifact: tempArtifactLabel((opts.artifact ?? "").trim()),
     // A single-client FLOW export has no per-row host column (one client by definition), so the
     // resolved hostname is threaded in to attribute rows that carry no host.
     fallbackHost: (opts.hostFallback ?? "").trim(),

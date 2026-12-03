@@ -11,7 +11,7 @@ export {
   type VeloArtifactParam,
 } from "./artifactCatalog.js";
 import { CLIENT_RE, matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
-import { tempArtifactName } from "./tempArtifactName.js"; // #3323: digest-named, never shared across queries
+import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
 export { matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";

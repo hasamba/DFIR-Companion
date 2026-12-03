@@ -42,3 +42,16 @@ export function tempArtifactName(
   const digest = createHash("sha256").update(render(NAME_PLACEHOLDER)).digest("hex").slice(0, DIGEST_HEX);
   return `${prefix}${slugify(description)}.D${digest}`;
 }
+
+// A Companion temporary artifact name with its generated digest part, optionally followed by a source.
+const TEMP_DIGEST_RE = /^(Custom\.(?:Collect|Hunt)\.Companion\.[A-Za-z0-9_]+)\.D[0-9a-f]{32}(?=\/|$)/;
+
+/**
+ * The name the importer labels and classifies rows by: a Companion temporary artifact without its
+ * digest, any other name unchanged. The digest only keeps launches apart on the server; the same log
+ * record collected by two launches must read as one event, and name-based rules ("…detection")
+ * must see the readable name, so neither may depend on it.
+ */
+export function tempArtifactLabel(name: string): string {
+  return name.replace(TEMP_DIGEST_RE, "$1");
+}
