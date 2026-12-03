@@ -6,6 +6,7 @@ import { loadAtharRules } from "../../../src/enrichment/athar/ruleLoader.js";
 import type { AtharRuleSet } from "../../../src/enrichment/athar/types.js";
 import type { EnrichmentResult } from "../../../src/enrichment/provider.js";
 import { fingerprintOf } from "../../../src/analysis/intelHistory.js";
+import { fingerprintShodanServices } from "../../../src/enrichment/athar/fingerprint.js";
 import type { IOC } from "../../../src/analysis/stateTypes.js";
 
 let rules: AtharRuleSet;
@@ -156,5 +157,38 @@ describe("Shodan lookup with Athar fingerprinting (#3168)", () => {
     expect(a).not.toBe(b);
     // A row without fingerprints keeps the fingerprint it always had.
     expect(fingerprintOf(base)).toBe(fingerprintOf({ ...base, fingerprints: [] }));
+  });
+});
+
+describe("degraded Shodan records (#3168)", () => {
+  it("an empty or half-empty service matches no bundled rule", () => {
+    const degraded = [
+      {},
+      { port: 80 },
+      { port: 80, http: null },
+      { port: 80, http: {} },
+      { port: 80, http: { title: "", headers: {} } },
+      { port: 80, http: { status: 404, headers: {} } },
+      { port: 443, ssl: {} },
+      { port: 443, ssl: { cert: {} } },
+      { port: 22, data: "" },
+    ];
+    const fps = fingerprintShodanServices(rules, degraded);
+    expect(fps.map((f) => `${f.port}: ${f.rulePath}`)).toEqual([]);
+  });
+
+  it("a failure inside the rules keeps the Shodan row and reports the error", async () => {
+    const errors: unknown[] = [];
+    const sh = new ShodanProvider({
+      apiKey: "k",
+      fetchFn: fetchMock(async () => jsonResponse(ARTEX_HOST)),
+      atharRules: () => {
+        throw new Error("rules broke");
+      },
+      onAtharError: (e) => errors.push(e),
+    });
+    const rows = asList(await sh.lookup("ip", "203.0.113.7"));
+    expect(rows.map((r) => r.source)).toEqual(["Shodan"]);
+    expect(errors).toHaveLength(1);
   });
 });

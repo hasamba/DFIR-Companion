@@ -30,6 +30,7 @@ export interface ShodanOptions {
   // back as a second row, "Athar (via Shodan)". No extra request is made — not to the host, not to
   // any other service.
   atharRules?: () => AtharRuleSet;
+  onAtharError?: (err: unknown) => void;
 }
 
 interface ShodanHost {
@@ -119,9 +120,16 @@ export class ShodanProvider implements EnrichmentProvider {
     return shodanRow ? [shodanRow, athar] : [athar];
   }
 
+  // A failure in the rules never costs the Shodan row: it is logged and the lookup goes on without
+  // fingerprints.
   private fingerprint(h: ShodanHost): EnrichmentResult | null {
     if (!this.opts.atharRules || !Array.isArray(h.data)) return null;
-    const set = this.opts.atharRules();
-    return atharEnrichment(set, fingerprintShodanServices(set, h.data));
+    try {
+      const set = this.opts.atharRules();
+      return atharEnrichment(set, fingerprintShodanServices(set, h.data));
+    } catch (err) {
+      this.opts.onAtharError?.(err);
+      return null;
+    }
   }
 }

@@ -43,6 +43,18 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
         const f = shodanServiceFields(built.banner);
         const got = evaluateRule(rule, f);
         const want = c.expect === "match";
+        // Shodan cannot record that a service has NO favicon or body: the fixture's "absent" stays
+        // unknown there, by design. Such a case is counted, and must match once the absence is given.
+        if (want && got === "unknown" && f.unknown.size) {
+          const recorded = { ...f, unknown: new Set<string>() };
+          if (evaluateRule(rule, recorded) === true) {
+            skipReasons.set(
+              "needs a recorded absence",
+              (skipReasons.get("needs a recorded absence") ?? 0) + 1,
+            );
+            continue;
+          }
+        }
         if ((got === true) !== want)
           failures.push(
             `${rule.path} :: ${String(c.name)} — expected ${String(c.expect)}, got ${String(got)}`,

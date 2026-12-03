@@ -67,3 +67,14 @@ describe("the bundled Athar folder (#3168, AC12)", () => {
     expect(bundledCommit(root)).toBe("f50788b9d14e63cf46ba4aaf0600501ab5e7b2a0");
   });
 });
+
+describe("Athar rule ids (#3168)", () => {
+  it("keeps the first of two files with the same rule id and logs the copy", () => {
+    const body = ruleWith("  sel:\n    http.title: 'x'\n  condition: sel");
+    writeFileSync(join(dir, "a.yml"), body);
+    writeFileSync(join(dir, "b.yml"), body);
+    const set = loadAtharRules({ DFIR_ATHAR_RULES_DIR: dir }, log);
+    expect(set.rules.map((r) => r.path)).toEqual(["a.yml"]);
+    expect(set.skipped).toEqual([{ path: "b.yml", reason: "same rule id as a.yml" }]);
+  });
+});

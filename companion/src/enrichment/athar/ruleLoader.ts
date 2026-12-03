@@ -89,8 +89,12 @@ export function loadRuleDir(root: string, origin: "bundled" | "override", commit
       continue;
     }
     const r = parseRule(text, path, { bundled, urlBase });
-    if (r.kind === "rule") rules.push(r.rule);
-    else if (r.kind === "active") activeOnly.push(path);
+    if (r.kind === "rule") {
+      // One rule id, one rule: a second file with the same id is a copy, not a second opinion.
+      const dup = rules.find((x) => x.id === r.rule.id);
+      if (dup) skipped.push({ path, reason: `same rule id as ${dup.path}` });
+      else rules.push(r.rule);
+    } else if (r.kind === "active") activeOnly.push(path);
     else skipped.push({ path, reason: r.reason });
   }
   return { rules, origin, dir: root, commit, skipped, activeOnly };

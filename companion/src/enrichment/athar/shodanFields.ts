@@ -108,13 +108,17 @@ export function shodanServiceFields(b: ShodanBanner): ServiceFields {
   if (http) {
     put("http.status_code", n(http.status));
     put("http.title", s(http.title));
-    const html = s(http.html);
-    if (html !== undefined) {
-      put("http.body", html.slice(0, MAX_VALUE_CHARS));
-      if (html.length > MAX_VALUE_CHARS) incomplete.add("http.body");
-    }
-    put("http.body.mmh3", n(http.html_hash));
-    put("http.favicon.mmh3", n(http.favicon?.hash));
+    // Shodan leaves the body out when it did not keep it, and fetches a favicon only sometimes: a
+    // missing value there is "not recorded", not "the service has none", so it stays unknown and a
+    // `not filter_icon` cannot match through it.
+    if (typeof http.html === "string") {
+      values.set("http.body", [http.html.slice(0, MAX_VALUE_CHARS)]);
+      if (http.html.length > MAX_VALUE_CHARS) incomplete.add("http.body");
+    } else unknown.add("http.body");
+    if (n(http.html_hash) !== undefined) put("http.body.mmh3", n(http.html_hash));
+    else unknown.add("http.body.mmh3");
+    if (n(http.favicon?.hash) !== undefined) put("http.favicon.mmh3", n(http.favicon?.hash));
+    else unknown.add("http.favicon.mmh3");
     if (http.headers && typeof http.headers === "object") {
       headersKnown = true;
       for (const [k, v] of Object.entries(http.headers).slice(0, MAX_HEADERS)) {

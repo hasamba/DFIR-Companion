@@ -112,7 +112,16 @@ export function buildEnrichmentProviders(): EnrichmentProvider[] {
   // The Athar rules (#3168) are read on the first Shodan lookup, not at startup: parsing ~200 rule
   // files costs over a second and only matters once an IP is enriched.
   if (process.env.DFIR_SHODAN_KEY)
-    providers.push(new ShodanProvider({ apiKey: process.env.DFIR_SHODAN_KEY, atharRules: lazyAtharRules() }));
+    providers.push(
+      new ShodanProvider({
+        apiKey: process.env.DFIR_SHODAN_KEY,
+        atharRules: lazyAtharRules(),
+        onAtharError: (err) =>
+          getServerLogger().warn(
+            `Athar fingerprints skipped for one Shodan record: ${(err as Error).message}`,
+          ),
+      }),
+    );
   return providers;
 }
 

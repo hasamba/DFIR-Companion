@@ -102,3 +102,23 @@ BAUwAwEB/zAdBgNVHREEFjAUghJhbnRpZm94LmMyLmV4YW1wbGUwCgYIKoZIzj0E
 AwIDSAAwRQIgQqonApSGPL5BCmBFpLkV7GQS+6LuUyaQnaYyUVnL92sCIQDSLGC8
 OpLKmHfqBt3LC7ynTIcHUUZYxWewqbNWh8phUg==
 -----END CERTIFICATE-----`;
+
+describe("Shodan fields that are sometimes not recorded (#3168)", () => {
+  it("a missing favicon, body or body hash on an HTTP service is unknown, never absent", () => {
+    const f = shodanServiceFields({ port: 80, http: { title: "x", headers: {} } });
+    expect(resolveField(f, "http.favicon.mmh3")).toEqual({ kind: "unknown" });
+    expect(resolveField(f, "http.body")).toEqual({ kind: "unknown" });
+    expect(resolveField(f, "http.body.mmh3")).toEqual({ kind: "unknown" });
+  });
+
+  it("an empty body is a recorded empty body", () => {
+    const f = shodanServiceFields({ port: 80, http: { title: "x", html: "", headers: {} } });
+    expect(resolveField(f, "http.body")).toEqual({ kind: "present", values: [""], complete: true });
+  });
+
+  it("a non-HTTP service has no HTTP fields at all", () => {
+    const f = shodanServiceFields({ port: 22, data: "SSH-2.0-OpenSSH_9.6" });
+    expect(resolveField(f, "http.favicon.mmh3")).toEqual({ kind: "absent" });
+    expect(resolveField(f, "http.headers.server")).toEqual({ kind: "absent" });
+  });
+});
