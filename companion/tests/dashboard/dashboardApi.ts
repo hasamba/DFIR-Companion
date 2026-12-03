@@ -57,6 +57,7 @@ export interface IocLike {
     temporal?: Record<string, unknown>;
   }>;
   extractedFrom?: string[];
+  atharEvents?: Record<string, unknown>;
 }
 
 export interface FindingLike {
@@ -177,7 +178,8 @@ export interface IocApi {
   intelWhenChip(e: Record<string, unknown>): { chip: string; title: string };
   originSuffix(e: Record<string, unknown>): string;
   enrichBadges(ioc: IocLike): string;
-  fingerprintLines(e: Record<string, unknown>): string;
+  fingerprintLines(e: Record<string, unknown>, atharEvents?: Record<string, unknown>): string;
+  atharEventsLine(rec: Record<string, unknown> | undefined): string;
   iocFlagged(i: IocLike): boolean;
   dedupeIocsById(iocs: IocLike[]): IocLike[];
   sortIocsForDisplay(iocs: IocLike[]): IocLike[];

@@ -87,4 +87,15 @@ describe("Athar match in the reports (#3168)", () => {
     const bundle = buildStixBundle(caseWithMatch());
     expect(bundle.objects.filter((o) => o.type === "malware")).toEqual([]);
   });
+
+  it("Markdown: says what the verdict did to the linked events (#3169)", () => {
+    const state = caseWithMatch();
+    state.iocs = state.iocs.map((i) => ({
+      ...i,
+      atharEvents: { key: "k", raised: 3, promoted: 50, total: 80, at: "x" },
+    }));
+    expect(renderMarkdownReport(state)).toContain(
+      "Linked events: 3 raised to High; 50 of 80 raw events promoted at Medium",
+    );
+  });
 });

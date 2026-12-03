@@ -58,6 +58,16 @@ Detection Rule License 1.1.
 - **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes or the full
   certificate DN, so a rule that needs them cannot match from Shodan data, and a filter on them never
   lets a rule match by accident. Rules that need an active request (custom probes) are left out.
+- **Events linked to a suspicious IP are raised.** When the row is `suspicious`, the events linked to
+  the IP — through the importer's link from the IP to its events, an event whose source or destination
+  address is the IP, or a decoded command that names it; never a mention in a description — are
+  raised: forensic-timeline events below High become High, and Info rows still only in the
+  super-timeline are promoted at Medium, at most 50 per IP, newest first. The row then says
+  "Linked events: N raised to High; 50 of M raw events promoted at Medium". Each event shows the reason
+  `[Athar: <family> (<rule title>, by <author>)]`. A severity is never lowered, the case's own hosts and
+  internal addresses never trigger it, a repeat check with the same result changes nothing, and a
+  later check that drops the match undoes nothing. The conclusions are marked out of date; no
+  synthesis starts on its own. Events from importers that record no link from the IP are not raised.
 - **IPs enriched before this feature** get the row on their next Shodan re-check (force re-check);
   nothing re-queries Shodan on its own, because each lookup costs query credits.
 - **Your own rules.** `DFIR_ATHAR_RULES_DIR` points at a folder of Athar rules that replaces the

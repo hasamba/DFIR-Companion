@@ -63,8 +63,7 @@ import type { RouteContext } from "./context.js";
  */
 export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void {
   const { store, options } = ctx;
-  // Module-private wrapper mirroring createApp's logLine (serverLogger.info), so the moved handler
-  // bodies keep their original `logLine(...)` calls verbatim.
+  // Module-private copy of createApp's logLine (serverLogger.info); moved handlers call it verbatim.
   const logLine = (msg: string): void => ctx.serverLogger.info(msg);
   // The two provenance reads, built once the stores are known (#1447 coalesces in-flight scans).
   let reads: IocProvenanceReads | null = null;
@@ -354,6 +353,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
           return saved;
         });
         options.onState?.(next);
+        await ctx.atharAfterEnrich(caseId); // #3169: a new suspicious Athar verdict raises its linked events
         options.onAiStatus?.(caseId, {
           status: "idle",
           at: new Date().toISOString(),

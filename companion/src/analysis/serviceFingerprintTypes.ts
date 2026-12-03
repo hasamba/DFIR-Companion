@@ -38,3 +38,24 @@ export interface ServiceFingerprintFields {
   /** Athar matches on a passive record's services (#3168), one per rule and service, author kept per match. */
   fingerprints?: ServiceFingerprint[];
 }
+
+/**
+ * What a suspicious Athar verdict did to the events that involve the IP (#3169), written on the IOC
+ * once the step completed. `key` names the matched rules it acted on: the same key again is a repeat
+ * check and does nothing. `promoted` is cumulative per IP and never passes the per-IP cap.
+ */
+export interface AtharEventsRecord {
+  key: string;
+  raised: number;
+  promoted: number;
+  /** Linked rows eligible for promotion, including those already promoted — the N in "50 of N". */
+  total: number;
+  /** A scan cap stopped the lookup: `total` is a floor. */
+  totalIsLowerBound?: boolean;
+  at: string;
+}
+
+/** The optional field an IOC carries the record in. */
+export interface IocAtharFields {
+  atharEvents?: AtharEventsRecord;
+}

@@ -348,12 +348,12 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     applyDeobfuscationToCase: appliers.applyDeobfuscationToCase,
     moveDropFile: drops.moveDropFile,
     fingerprintDropFile: drops.fingerprintDropFile,
-    // Threat-intel enrichment engine (routes/threatIntel.ts). The engine + its reachability poller
-    // live in composition/enrichment.ts; the moved routes reach them through these members. nsrlDb is
-    // a live accessor because Settings → NSRL can swap the handle at runtime.
+    // Threat-intel enrichment engine + reachability poller (composition/enrichment.ts), reached by
+    // routes/threatIntel.ts through these members; nsrlDb is live (Settings → NSRL can swap it).
     enrichInBackground: enrichment.enrichInBackground,
     autoEnrichIfEnabled: enrichment.autoEnrichIfEnabled,
     enabledProvidersFor: enrichment.enabledProvidersFor,
+    atharAfterEnrich: enrichment.atharAfterEnrich,
     enrichPending: () => enrichment.pending,
     nsrlDb: () => nsrlDb,
     setNsrlDb: (db) => {

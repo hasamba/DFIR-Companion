@@ -302,6 +302,8 @@ export interface RouteContext {
   enrichInBackground(caseId: string, force?: boolean, parentRunId?: string): void;
   autoEnrichIfEnabled(caseId: string): void;
   enabledProvidersFor(caseId: string): Promise<EnrichmentProvider[]>;
+  // #3169: after a bulk enrich, raise / promote the events linked to a new suspicious Athar verdict.
+  atharAfterEnrich(caseId: string): Promise<unknown>;
   // Velociraptor domain machinery shared with routes/velociraptor.ts. The live-monitor + hunt-status
   // subsystems are self-rescheduling timer loops that must survive a restart, so their RESUME functions
   // (resumeVeloMonitors / resumeVeloHuntStatusPolls) run once at the END of createApp AND from POST
