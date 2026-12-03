@@ -69,8 +69,11 @@ export async function scanCollectTargets(
   for (const t of targets)
     for (const h of spellingsFor(t, hosts, distinct)) bySpelling.set(h, [...(bySpelling.get(h) ?? []), t]);
   for (const [spelling, onHost] of bySpelling) {
-    for await (const batch of reader.rows(spelling)) {
+    for await (const rows of reader.rows(spelling)) {
       if (signal?.aborted) return result;
+      // A row still waiting for the tagger may yet be demoted out of the forensic timeline: it neither
+      // satisfies a request nor raises the bar a later arrival must clear (#2909 gradePending).
+      const batch = rows.filter((e) => !e.gradePending);
       for (const t of onHost) {
         const r = result.get(t.key)!;
         for (const e of batch) {

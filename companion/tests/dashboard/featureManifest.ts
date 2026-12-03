@@ -142,8 +142,18 @@ export const FEATURES: Feature[] = [
   },
   {
     file: "dashboard-handoff.js",
-    publish: ["loadHandoff", "initHandoff"],
-    private: ["brief", "markdown", "currentCaseId", "loadGen", "status", "view", "frozen", "checkpointList"],
+    publish: ["loadHandoff", "initHandoff", "openHandoffCheckpoint"],
+    private: [
+      "brief",
+      "markdown",
+      "currentCaseId",
+      "loadGen",
+      "status",
+      "view",
+      "frozen",
+      "checkpointList",
+      "pendingPublish",
+    ],
   },
   {
     file: "dashboard-tls-graph.js",

@@ -21,6 +21,7 @@
   let view = ""; // "" = the live brief; otherwise the id of the checkpoint on screen
   let frozen = null; // { checkpoint, sinceHandoff } for the checkpoint on screen
   let checkpointList = [];
+  let pendingPublish = null; // { caseId, note, requestId } until the server confirms
 
   const when = (iso) => (iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "unknown");
   const num = (v) => Number(v || 0).toLocaleString("en-US");
@@ -155,6 +156,7 @@
   function openCheckpoint(id) {
     if (!id) return loadHandoff(currentCaseId);
     const caseId = currentCaseId;
+    loadCheckpointList(caseId); // another analyst may have published since this panel loaded
     view = id;
     frozen = null;
     brief = null;
@@ -258,9 +260,16 @@
         const ta = document.getElementById("handoffText");
         const note = (ta && ta.value.trim()) || "";
         if (!confirm(`Publish a handoff checkpoint${note ? " with this note" : " (no note typed)"}? The brief is frozen as it stands now; both shifts can open it later and see what changed since.`)) return;
-        const requestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+        // A retry of the same draft in the same case reuses the request id, so a publish whose answer
+        // was lost is not published twice (the server returns the stored checkpoint).
+        if (!pendingPublish || pendingPublish.caseId !== currentCaseId || pendingPublish.note !== note)
+          pendingPublish = {
+            caseId: currentCaseId,
+            note,
+            requestId: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          };
+        const { requestId, caseId } = pendingPublish;
         publish.disabled = true;
-        const caseId = currentCaseId;
         fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -269,13 +278,18 @@
           .then(async (r) => {
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); // 423 on a closed case (#2437)
-            if (ta) ta.value = "";
+            if (pendingPublish && pendingPublish.requestId === requestId) pendingPublish = null;
+            // The analyst may have switched case while this was in flight: touch nothing of the new one.
+            if (currentCaseId !== caseId) return;
+            if (ta && ta.value.trim() === note) ta.value = "";
             say(d.noteSaved === false ? "Handoff published. The note is in the checkpoint, but adding it to the notebook failed." : "Handoff published.");
             loadHandoff(caseId);
             if (note && typeof loadNotebook === "function") loadNotebook(caseId);
             if (typeof loadCockpit === "function") loadCockpit(caseId);
           })
-          .catch((err) => say(`Could not publish: ${String((err && err.message) || err)}`, true))
+          .catch((err) => {
+            if (currentCaseId === caseId) say(`Could not publish: ${String((err && err.message) || err)}`, true);
+          })
           .finally(() => {
             publish.disabled = false;
           });
@@ -307,5 +321,13 @@
   }
 
   window.loadHandoff = loadHandoff;
+  // The cockpit's "Since the last handoff" card opens the checkpoint it names (#3239).
+  window.openHandoffCheckpoint = (caseId, id) => {
+    if (caseId !== currentCaseId) {
+      currentCaseId = caseId;
+      checkpointList = [];
+    }
+    openCheckpoint(id);
+  };
   window.initHandoff = initHandoff;
 })();

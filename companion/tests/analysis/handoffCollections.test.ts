@@ -88,3 +88,11 @@ describe("arrivedCollections", () => {
     expect(await arrivedCollections(baseline, inMemoryRowReader(later))).toEqual([baseline[0]]);
   });
 });
+
+describe("rows still waiting for the tagger (#3239 review)", () => {
+  it("a gradePending row neither satisfies a request nor raises the arrival bar", async () => {
+    const pending = { ...ev("2e1", "DC01", ["Security.evtx"]), gradePending: true as const };
+    const open = await unsatisfiedCollections(stateWith(1), inMemoryRowReader([pending]));
+    expect(open).toEqual([expect.objectContaining({ seenSeq: 0 })]);
+  });
+});

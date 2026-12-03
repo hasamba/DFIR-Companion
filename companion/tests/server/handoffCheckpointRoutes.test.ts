@@ -221,3 +221,18 @@ describe("published handoff checkpoints (#3239)", () => {
     ).toBe(400);
   });
 });
+
+describe("since-handoff keeps dismissals and outcome statements (#3239 review)", () => {
+  it("a finding marked false positive after the handoff is a status change to dismissed, not gone", async () => {
+    const { app } = await harness();
+    const id = (await request(app).post("/cases/c1/handoff/checkpoints").send({ author: "alice" })).body
+      .checkpoint.id;
+    await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "finding", ref: "Beacon on WS-01", reason: "authorized-test", markedBy: "bob" });
+    const since = (await request(app).get(`/cases/c1/handoff/checkpoints/${id}`)).body.sinceHandoff;
+    expect(since.items).toEqual([
+      expect.objectContaining({ kind: "status-change", detail: "open → dismissed" }),
+    ]);
+  });
+});

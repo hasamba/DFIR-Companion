@@ -15,6 +15,7 @@ import {
   type CollectRowReader,
 } from "../analysis/handoffCollections.js";
 import type { HandoffCheckpoint } from "../analysis/handoffCheckpointStore.js";
+import { withAnalystOutcomes, type FindingOutcome } from "../analysis/findingOutcome.js";
 import { loadDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
 import { deployedFingerprints, vqlFingerprint } from "../analysis/huntOutcomes.js";
 import { isOpenTask, selectFreshHunts, type PlaybookHuntSuggestion } from "../analysis/playbookHunt.js";
@@ -29,7 +30,13 @@ import type { RouteContext } from "./context.js";
 type NotebookRow = { id: string; timestamp: string; text: string; type: string; author?: string };
 
 export interface HandoffCase {
-  state: InvestigationState; // false-positive marks applied
+  state: InvestigationState; // false-positive marks applied (the brief)
+  /**
+   * What the "since handoff" comparison reads: every finding, the analyst's outcome statements
+   * applied, and a finding marked false positive kept AS DISMISSED — so a dismissal reads as a status
+   * change, never as "finding no longer in the case".
+   */
+  compare: InvestigationState;
   notebook?: NotebookRow[];
   hypotheses?: { title: string; status: string }[];
   workflow?: { findingId: string; assignee: string; status: string | null }[];
@@ -54,7 +61,7 @@ export function forensicRowReader(stateStore: StateStore, caseId: string): Colle
 /** The overview (no forensic timeline, #2127) plus the side stores the brief reads. */
 export async function loadHandoffCase(ctx: RouteContext, caseId: string): Promise<HandoffCase> {
   const { options, store } = ctx;
-  const [state, notebook, hypotheses, workflow, importMeta, markers, distinct] = await Promise.all([
+  const [state, notebook, hypotheses, workflow, importMeta, markers, distinct, outcomes] = await Promise.all([
     options.stateStore!.loadOverview(caseId),
     options.notebookStore?.load(caseId),
     options.hypothesisStore?.load(caseId),
@@ -62,16 +69,32 @@ export async function loadHandoffCase(ctx: RouteContext, caseId: string): Promis
     options.importMetaStore?.load(caseId),
     new FalsePositiveStore(store).peek(caseId), // a read: never the legacy marker migration's write
     loadDistinctBareHosts(options.hostDuplicateDismissalStore, caseId),
+    options.findingOutcomeStore?.load(caseId) ?? Promise.resolve([]),
   ]);
   return {
     // #3233: a finding marked false positive is a dismissal, not open work.
     state: applyFalsePositive(state, markers),
+    compare: comparableState(state, markers, outcomes),
     ...(notebook ? { notebook } : {}),
     ...(hypotheses ? { hypotheses } : {}),
     ...(workflow ? { workflow } : {}),
     ...(importMeta ? { importMeta } : {}),
     markers,
     ...(distinct ? { distinct } : {}),
+  };
+}
+
+/** See HandoffCase.compare. Pure: returns a new state. */
+export function comparableState(
+  state: InvestigationState,
+  markers: HandoffCase["markers"],
+  outcomes: readonly FindingOutcome[],
+): InvestigationState {
+  const withOutcomes = withAnalystOutcomes(state, outcomes);
+  const kept = new Set(applyFalsePositive(withOutcomes, markers).findings.map((f) => f.id));
+  return {
+    ...withOutcomes,
+    findings: withOutcomes.findings.map((f) => (kept.has(f.id) ? f : { ...f, status: "dismissed" as const })),
   };
 }
 
@@ -155,7 +178,7 @@ export async function openWorkInputs(
 
 export function baselineOf(hc: HandoffCase, collections: BaselineCollection[]): HandoffBaseline {
   return {
-    findings: baselineFindings(hc.state, hc.workflow),
+    findings: baselineFindings(hc.compare, hc.workflow),
     questions: baselineQuestions(hc.state),
     collections,
     lastImportedAt: hc.importMeta?.lastImportedAt ?? "",
@@ -165,7 +188,7 @@ export function baselineOf(hc: HandoffCase, collections: BaselineCollection[]): 
 /** The live "since handoff" list for a checkpoint, against the case as it stands. */
 export async function sinceHandoffOf(
   checkpoint: Pick<HandoffCheckpoint, "baseline">,
-  current: Pick<HandoffCase, "state" | "workflow" | "importMeta" | "distinct">,
+  current: Pick<HandoffCase, "state" | "compare" | "workflow" | "importMeta" | "distinct">,
   reader: CollectRowReader,
   signal?: AbortSignal,
 ): Promise<SinceHandoff> {
@@ -173,7 +196,7 @@ export async function sinceHandoffOf(
   return diffSinceHandoff(
     checkpoint.baseline,
     {
-      findings: baselineFindings(current.state, current.workflow),
+      findings: baselineFindings(current.compare, current.workflow),
       questions: baselineQuestions(current.state),
       lastImportedAt: current.importMeta?.lastImportedAt ?? "",
     },
@@ -208,15 +231,19 @@ export async function cockpitSinceHandoff(
   try {
     const checkpoint = await latest();
     if (!checkpoint) return null;
-    const [markers, distinct] = await Promise.all([
+    const [markers, distinct, outcomes] = await Promise.all([
       new FalsePositiveStore(ctx.store).peek(caseId),
       loadDistinctBareHosts(ctx.options.hostDuplicateDismissalStore, caseId),
+      ctx.options.findingOutcomeStore?.load(caseId) ?? Promise.resolve([]),
     ]);
-    const since = await sinceHandoffOf(
-      checkpoint,
-      { state: applyFalsePositive(state, markers), workflow, importMeta, ...(distinct ? { distinct } : {}) },
-      inMemoryRowReader(state.forensicTimeline),
-    );
+    const current = {
+      state: applyFalsePositive(state, markers),
+      compare: comparableState(state, markers, outcomes),
+      workflow,
+      importMeta,
+      ...(distinct ? { distinct } : {}),
+    };
+    const since = await sinceHandoffOf(checkpoint, current, inMemoryRowReader(state.forensicTimeline));
     return {
       id: checkpoint.id,
       publishedAt: checkpoint.publishedAt,

@@ -51,7 +51,8 @@ function harness(routes: Record<string, () => unknown>) {
       if (init?.method === "POST") posts.push({ url, body: JSON.parse(init.body || "{}") });
       const route = Object.keys(routes).find((k) => url.endsWith(k));
       const body = route ? routes[route]() : null;
-      return Promise.resolve({ ok: !!route, status: route ? 200 : 404, json: () => Promise.resolve(body) });
+      const ok = !!route && body !== null;
+      return Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(body) });
     },
   });
   runInContext(`${ESC}\n${SRC}\nthis.__w = window;`, ctx);
@@ -160,5 +161,29 @@ describe("Handoff Brief panel (#3239)", () => {
         body: { note: "Check WS-03 first.", requestId: "req-1", author: "" },
       },
     ]);
+  });
+});
+
+describe("Publish handoff in flight (#3239 review)", () => {
+  it("a retry of the same draft after a failure reuses the request id", async () => {
+    let fail = true;
+    const { w, el, posts } = harness({
+      "/cases/c1/handoff": () => ({ brief: brief(), markdown: "live" }),
+      "/cases/c1/handoff/checkpoints": () =>
+        fail ? null : { checkpoints: [], checkpoint: { id: "x" }, created: false },
+    });
+    w.initHandoff();
+    w.loadHandoff("c1");
+    await settle();
+    el("handoffText").value = "note";
+    fail = true;
+    (el("handoffPublishBtn").onclick as () => void)();
+    await settle();
+    fail = false;
+    (el("handoffPublishBtn").onclick as () => void)();
+    await settle();
+    const ids = posts.map((p) => (p.body as { requestId: string }).requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
   });
 });

@@ -17,6 +17,8 @@ import {
   sinceHandoffOf,
 } from "./handoffLoad.js";
 import type { RouteContext } from "./context.js";
+import { requestAuthentication } from "../auth/types.js";
+import { humanIdentityFor } from "./evidenceAttestation.js";
 
 const NOTE_MAX = 4000;
 const AUTHOR_MAX = 120;
@@ -84,7 +86,7 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
     try {
       if (!(await store.caseExists(caseId)))
         return res.status(404).json({ error: `case ${caseId} does not exist` });
-      const author = await resolveAuthor(ctx, caseId, req.body?.author);
+      const author = await resolveAuthor(ctx, caseId, req.body?.author, req);
       const record = await buildCoherentCheckpoint(ctx, caseId, { note, author, requestId });
       if (!record)
         return res
@@ -139,7 +141,18 @@ const summary = (c: HandoffCheckpoint) => ({
   publishedBy: c.publishedBy,
 });
 
-async function resolveAuthor(ctx: RouteContext, caseId: string, requested: unknown): Promise<string> {
+/**
+ * Who published: the signed-in identity when team auth is on (a fixed record must not carry a name
+ * the browser typed), else the name the dashboard sends, else the case investigator.
+ */
+async function resolveAuthor(
+  ctx: RouteContext,
+  caseId: string,
+  requested: unknown,
+  req: Request,
+): Promise<string> {
+  const signedIn = ctx.options.teamAuth ? humanIdentityFor(requestAuthentication(req), true) : null;
+  if (signedIn?.trim()) return signedIn.trim().slice(0, AUTHOR_MAX);
   const explicit = typeof requested === "string" ? requested.trim() : "";
   if (explicit) return explicit.slice(0, AUTHOR_MAX);
   const meta = await ctx.store.getCaseMeta(caseId);

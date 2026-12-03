@@ -108,7 +108,7 @@
       .join("");
     const more = h.count > (h.items || []).length ? `<div class="now-empty">… and ${esc(String(h.count - h.items.length))} more on the Handoff Brief.</div>` : "";
     const body = items || `<div class="now-empty">Nothing changed since this handoff.</div>`;
-    return `<div class="now-group now-wide"><div class="now-group-head">Since the last handoff — ${esc(h.publishedBy || "analyst")}, ${esc(cockpitAge(h.publishedAt))}<span class="now-group-count">${esc(String(h.count || 0))}</span></div>${body}${more}<div class="now-workspaces"><button data-act="cockpitWorkspace" data-panel="sec-handoff">Open the Handoff Brief</button></div></div>`;
+    return `<div class="now-group now-wide"><div class="now-group-head">Since the last handoff — ${esc(h.publishedBy || "analyst")}, ${esc(cockpitAge(h.publishedAt))}<span class="now-group-count">${esc(String(h.count || 0))}</span></div>${body}${more}<div class="now-workspaces"><button data-act="cockpitWorkspace" data-panel="sec-handoff" data-checkpoint="${escAttr(h.id || "")}">Open this handoff</button></div></div>`;
   }
 
   function renderCockpit(snapshot) {
@@ -337,6 +337,10 @@
     const view = DASHBOARD_VIEWS.find((item) => item.id === el.dataset.view);
     if (view) applyDashboardView(view, { persist: true, rerender: true });
     if (el.dataset.panel) setTimeout(() => revealSection(el.dataset.panel), 0);
+    // #3239: the handoff card opens the checkpoint it names, with its full since-handoff list.
+    const caseId = document.getElementById("caseId").value.trim();
+    if (el.dataset.checkpoint && caseId && typeof window.openHandoffCheckpoint === "function")
+      window.openHandoffCheckpoint(caseId, el.dataset.checkpoint);
   }
 
   function cockpitJumpEvent(eventId) {
