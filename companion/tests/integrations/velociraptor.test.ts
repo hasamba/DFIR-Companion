@@ -232,7 +232,7 @@ describe("VelociraptorClient.launchHunt", () => {
       "find x.exe",
     );
     expect(res.huntId).toBe("H.ABC123");
-    expect(res.artifact).toBe("Custom.Hunt.Companion.find_x_exe");
+    expect(res.artifact).toMatch(/^Custom\.Hunt\.Companion\.find_x_exe\.D[0-9a-f]{32}$/); // #3323 digest
     expect(res.sources).toEqual(["Pivot0"]);
     expect(res.state).toBe("RUNNING");
     expect(res.guiUrl).toBe("https://velo.example/app/index.html?org_id=root#/hunts/H.ABC123");
@@ -240,7 +240,7 @@ describe("VelociraptorClient.launchHunt", () => {
     expect(program).toContain("artifact_set(");
     expect(program).toContain("type: CLIENT");
     expect(program).toContain("hunt(");
-    expect(program).toContain("Custom.Hunt.Companion.find_x_exe");
+    expect(program).toContain(`artifacts='${res.artifact}'`);
     expect(program).toContain("expires=now() + 3600"); // default one-hour expiry
     expect(program).not.toContain("-- file presence"); // comments stripped from the artifact source
   });
@@ -370,14 +370,12 @@ describe("VelociraptorClient.collectOnClient", () => {
     expect(res.clientId).toBe("C.abc");
     expect(res.flowId).toBe("F.flow1");
     expect(res.hostname).toBe("WIN11.windomain.local");
-    expect(res.artifact).toBe("Custom.Collect.Companion.services_on_WIN11");
+    expect(res.artifact).toMatch(/^Custom\.Collect\.Companion\.services_on_WIN11\.D[0-9a-f]{32}$/); // #3323
     expect(res.guiUrl).toBe("https://velo.example/app/index.html?org_id=root#/collected/C.abc/F.flow1");
     expect(res.sources).toEqual(["Pivot0"]); // for reading results back via collectionResults
     const prog = programs.find((p) => p.includes("collect_client(")) || "";
     expect(prog).toContain("type: CLIENT");
-    expect(prog).toContain(
-      "collect_client(client_id='C.abc', artifacts=['Custom.Collect.Companion.services_on_WIN11'])",
-    );
+    expect(prog).toContain(`collect_client(client_id='C.abc', artifacts=['${res.artifact}'])`);
     expect(prog).not.toContain("-- persistence"); // comments stripped from the artifact source
   });
 

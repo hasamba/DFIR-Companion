@@ -11,6 +11,7 @@ export {
   type VeloArtifactParam,
 } from "./artifactCatalog.js";
 import { CLIENT_RE, matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
+import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
 export { matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
@@ -418,15 +419,6 @@ export const ALL_CLIENTS = "*"; // sentinel client id meaning "every enrolled cl
 const HUNT_RE = /^H\.[A-Za-z0-9]+$/; // valid hunt id
 const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/; // flow id; hunt-launched flows carry a ".H" suffix (F.<base>.H)
 
-// Slug for a generated artifact name: alphanumerics from the description, capped.
-function slugify(s: string): string {
-  return (
-    String(s || "")
-      .replace(/[^A-Za-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 48) || "Pivot"
-  );
-}
 // Sanitize free text (e.g. an event label with a `\\.\C:\…` path) for embedding in BOTH a YAML
 // double-quoted scalar and a VQL single-quoted string: collapse to one ASCII line and strip
 // backslashes and quotes (YAML treats `\` as an escape and a stray quote terminates the literal).
@@ -598,9 +590,10 @@ export class VelociraptorClient {
     const statements = splitVqlStatements(sanitizeVqlDurations(vql));
     if (statements.length === 0)
       throw new Error("No runnable VQL found (the query is empty or only comments)");
-    const name = "Custom.Hunt.Companion." + slugify(description);
     const sources = statements.map((_, i) => `Pivot${i}`);
-    const yaml = buildHuntArtifact(name, statements, sources, description);
+    const render = (n: string) => buildHuntArtifact(n, statements, sources, description);
+    const name = tempArtifactName("Custom.Hunt.Companion.", oneLine(description), render);
+    const yaml = render(name);
     // Relative expiry: `now()` is epoch seconds in this codebase's VQL usage (see sanitizeVqlDurations),
     // so `now() + <sec>` is the expiry timestamp hunt() wants. Defaults to one hour when unset.
     const expires = normalizeHuntExpirySeconds(opts.expirySeconds);
@@ -649,9 +642,10 @@ export class VelociraptorClient {
     const statements = splitVqlStatements(sanitizeVqlDurations(vql));
     if (statements.length === 0)
       throw new Error("No runnable VQL found (the query is empty or only comments)");
-    const name = "Custom.Collect.Companion." + slugify(description);
     const sources = statements.map((_, i) => `Pivot${i}`);
-    const yaml = buildHuntArtifact(name, statements, sources, description);
+    const render = (n: string) => buildHuntArtifact(n, statements, sources, description);
+    const name = tempArtifactName("Custom.Collect.Companion.", oneLine(description), render);
+    const yaml = render(name);
     const program =
       `LET def = '''${yaml}'''\n` +
       `LET _set <= artifact_set(definition=def)\n` +

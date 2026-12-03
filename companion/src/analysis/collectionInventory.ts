@@ -1,4 +1,5 @@
 import { cleanRereadReason } from "./veloRereadReason.js";
+import { tempArtifactLabel } from "./veloTempArtifactName.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { launchedInTime, launchedOn, launchNote, latestPerHost, type ReachedAt } from "./huntSettleTime.js";
 import {
@@ -549,7 +550,8 @@ function huntLines(
         if (t) put(a, "truncated", partialDetail(t));
         const c = capped.get(a);
         if (c) put(a, "super-capped", superCappedDetail(c));
-      } else if (job.superTimelineOnly || !inTimeline.has(a)) put(a, "archive-only", "in the archive only");
+      } else if (job.superTimelineOnly || !inTimeline.has(tempArtifactLabel(a)))
+        put(a, "archive-only", "in the archive only"); // events carry the digest-free label (#3323)
     }
   }
   return [...out.values()].sort(
