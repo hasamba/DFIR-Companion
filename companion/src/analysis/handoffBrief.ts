@@ -14,6 +14,7 @@
 import type { Finding, InvestigationState, Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { isSweepMarker } from "./falsePositive.js";
+import { openWorkSections, type OpenWorkExtras, type OpenWorkSections } from "./handoffOpenWork.js";
 
 /** Items listed per section; the rest are counted. */
 export const HANDOFF_LIST_MAX = 10;
@@ -22,7 +23,7 @@ export const HANDOFF_NOTES_MAX = 5;
 const TEXT_MAX = 300;
 const NOTE_MAX = 4000;
 
-export interface HandoffExtras {
+export interface HandoffExtras extends OpenWorkExtras {
   notebook?: readonly { id: string; timestamp: string; text: string; type: string; author?: string }[];
   hypotheses?: readonly { title: string; status: string }[];
   workflow?: readonly { findingId: string; assignee: string; status: string | null }[];
@@ -47,7 +48,8 @@ export interface HandoffExtras {
   } | null;
 }
 
-export interface HandoffBrief {
+/** #3239: open collection requests + hunts not yet deployed are the optional OpenWorkSections fields. */
+export interface HandoffBrief extends OpenWorkSections {
   caseId: string;
   generatedAt: string;
   stateUpdatedAt: string;
@@ -203,6 +205,7 @@ export function buildHandoffBrief(state: InvestigationState, extras: HandoffExtr
     handoffNotes: notesAll.slice(0, HANDOFF_NOTES_MAX),
     handoffNotesNotShown: Math.max(0, notesAll.length - HANDOFF_NOTES_MAX),
     ...(dismissals ?? {}),
+    ...openWorkSections(extras, HANDOFF_LIST_MAX), // #3239
     ...(extras.containment ? { containment: containmentOf(extras.containment) } : {}),
   };
 }

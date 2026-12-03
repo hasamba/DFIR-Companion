@@ -10,6 +10,8 @@ import type { InvestigationState } from "../analysis/stateTypes.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { PinLimitError } from "../analysis/pinnedFindings.js";
 import type { RouteContext } from "./context.js";
+import { HandoffCheckpointStore } from "../analysis/handoffCheckpointStore.js";
+import { cockpitSinceHandoff } from "./handoffLoad.js";
 import type { ContainmentCounts } from "../analysis/containment.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
 import { containmentSources } from "./containment.js";
@@ -37,6 +39,7 @@ function allCards(snapshot: CockpitSnapshot) {
 export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
   const { options, store } = ctx;
   const cockpitStore = new CockpitStore(store);
+  const handoffCheckpoints = new HandoffCheckpointStore(store); // #3239 shared baseline
   const containmentSrc = containmentSources(ctx);
 
   async function resolveInvestigator(caseId: string, requested: unknown): Promise<string> {
@@ -149,9 +152,13 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
         hostAliasIndex(caseId),
         importSteps(caseId),
       ]);
+    const sinceHandoff = await cockpitSinceHandoff(ctx, caseId, state, workflows, importMeta ?? null, () =>
+      handoffCheckpoints.latest(caseId),
+    );
     const containment = await containmentCounts(caseId, state, aliasIndex);
     const snapshot = deriveCockpit({
       state,
+      sinceHandoff,
       ...(options.hypothesisStore ? { hypotheses } : {}),
       ...(options.findingWorkflowStore ? { workflows } : {}),
       ...(options.pinnedFindingsStore ? { pinnedFindingIds: pins.map((pin) => pin.findingId) } : {}),

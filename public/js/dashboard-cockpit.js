@@ -83,6 +83,34 @@
     return `<div class="now-group${wide ? " now-wide" : ""}"><div class="now-group-head">${esc(label)}<span class="now-group-count">${cards.length}</span></div>${body}</div>`;
   }
 
+  // #3239: the latest published handoff as a SHARED baseline — the same list for every analyst,
+  // beside the personal "Since your last review". Absent (older server) or null → nothing shown.
+  const HANDOFF_KIND_LABEL = {
+    "finding-new": "New finding",
+    "finding-changed": "Finding changed",
+    "finding-gone": "Finding no longer in the case",
+    "status-change": "Status changed",
+    "owner-change": "Owner changed",
+    "question-answered": "Question answered",
+    "question-unanswerable": "Question marked unanswerable",
+    "question-reopened": "Question reopened",
+    "question-new": "New open question",
+    "collection-arrived": "Requested collection arrived",
+    import: "Evidence imported",
+  };
+  function cockpitHandoffHtml(h) {
+    if (!h) return "";
+    const items = (h.items || [])
+      .map(
+        (i) =>
+          `<article class="now-card"><div class="now-card-title"><strong>${esc(HANDOFF_KIND_LABEL[i.kind] || i.kind)}${i.reversal ? " (reversal)" : ""}: ${esc(i.title)}</strong></div><div class="now-card-summary">${esc(i.detail)}</div></article>`,
+      )
+      .join("");
+    const more = h.count > (h.items || []).length ? `<div class="now-empty">… and ${esc(String(h.count - h.items.length))} more on the Handoff Brief.</div>` : "";
+    const body = items || `<div class="now-empty">Nothing changed since this handoff.</div>`;
+    return `<div class="now-group now-wide"><div class="now-group-head">Since the last handoff — ${esc(h.publishedBy || "analyst")}, ${esc(cockpitAge(h.publishedAt))}<span class="now-group-count">${esc(String(h.count || 0))}</span></div>${body}${more}<div class="now-workspaces"><button data-act="cockpitWorkspace" data-panel="sec-handoff" data-checkpoint="${escAttr(h.id || "")}">Open this handoff</button></div></div>`;
+  }
+
   function renderCockpit(snapshot) {
     const { generatedAt: _generatedAt, ...stableSnapshot } = snapshot;
     const signature = JSON.stringify(stableSnapshot);
@@ -126,7 +154,7 @@
     // `|| ""`: the facade stubs cockpitStoryHtml to a no-op when its module 404s, and the rest of
     // the cockpit must still paint rather than print "undefined".
     const story = cockpitStoryHtml(snapshot.story) || "";
-    body.innerHTML = `${story}${cockpitContainmentHtml(snapshot.containment)}${workspaces}<div class="now-grid">${groups}${parked}</div>`;
+    body.innerHTML = `${story}${cockpitContainmentHtml(snapshot.containment)}${workspaces}<div class="now-grid">${cockpitHandoffHtml(snapshot.sinceHandoff)}${groups}${parked}</div>`;
   }
 
   // #3230: analyst-recorded containment counts, "of N tracked" — never of every host. Absent → nothing.
@@ -321,6 +349,10 @@
     const view = DASHBOARD_VIEWS.find((item) => item.id === el.dataset.view);
     if (view) applyDashboardView(view, { persist: true, rerender: true });
     if (el.dataset.panel) setTimeout(() => revealSection(el.dataset.panel), 0);
+    // #3239: the handoff card opens the checkpoint it names, with its full since-handoff list.
+    const caseId = document.getElementById("caseId").value.trim();
+    if (el.dataset.checkpoint && caseId && typeof window.openHandoffCheckpoint === "function")
+      window.openHandoffCheckpoint(caseId, el.dataset.checkpoint);
   }
 
   function cockpitJumpEvent(eventId) {
