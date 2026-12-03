@@ -1,0 +1,56 @@
+title: Phishing Kit - ClickFix Fake CAPTCHA Page
+id: 431c4c6b-4601-45d8-bfa5-63346e430078
+status: experimental
+description: |
+  Detects ClickFix fake CAPTCHA pages, which tell visitors to paste and run
+  a command, by the title "Checking if you are human" together with the
+  button class ".verify-verify-button", or by the paste instructions "press
+  <b>Ctrl</b> + <b>V</b>" or "Press &amp; hold the Windows Key" in the
+  body.
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Checking if you are human'
+  selection_button:
+    http.body|contains: '.verify-verify-button'
+  selection_instructions:
+    http.body|contains:
+      - 'press <b>Ctrl</b> + <b>V</b>'
+      - 'Press &amp; hold the Windows Key'
+  condition: (selection_title and selection_button) or selection_instructions
+identifies:
+  product: ClickFix fake CAPTCHA
+  family: clickfix
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - Security awareness pages that copy the lure
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Title and button
+    expect: match
+    response:
+      http.title: 'Checking if you are human'
+      http.body: '<style>.verify-verify-button{color:#fff}</style>'
+  - name: Paste instructions
+    expect: match
+    response:
+      http.body: '<p>Press &amp; hold the Windows Key + R, then press <b>Ctrl</b> + <b>V</b></p>'
+  - name: Real CAPTCHA page
+    expect: no_match
+    response:
+      http.title: 'Checking if you are human'
+      http.body: '<div class="cf-turnstile"></div>'
+native:
+  censys: 'web.endpoints.http.html_title: "Checking if you are human" AND web.endpoints.http.body: ".verify-verify-button"'
+  fofa: 'title=="Checking if you are human" && body=".verify-verify-button"'

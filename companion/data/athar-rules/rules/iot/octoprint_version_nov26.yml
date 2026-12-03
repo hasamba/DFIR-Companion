@@ -1,0 +1,73 @@
+title: IoT - OctoPrint Interface Version Attribute
+id: 1c0b5b18-b7a2-492f-bb75-e59e01f28417
+status: experimental
+description: |
+  Detects the OctoPrint 3D printer interface by the attribute
+  data-octoprint-version on its root element, as in
+  <html data-octoprint-version="2.0.2">. The rule also reads the version.
+  Anonymous visitors see that page only when access control is disabled, so
+  the rule finds open instances; instances that ask for a login are found by
+  the OctoPrint login page rule.
+references:
+  - https://github.com/OctoPrint/OctoPrint
+  - https://octoprint.org/blog/2018/09/03/safe-remote-access/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.iot
+target:
+  protocol: http
+  tls: auto
+  ports: [5000, 80]   # OctoPrint's default port, and 80 on OctoPi
+detection:
+  selection_attribute:
+    http.body|contains: '<html data-octoprint-version="'
+  condition: selection_attribute
+identifies:
+  product: OctoPrint
+  family: octoprint
+  category: iot
+extract:
+  version:
+    field: http.body
+    regex: '<html data-octoprint-version="(?P<version>[^"]+)"'
+confidence: high
+falsepositives:
+  - Proxies in front of OctoPrint that pass the page on unchanged
+tests:
+  # Captured on 2026-11-29 from OctoPrint 2.0.2 (PyPI) started on localhost
+  # before its first-run wizard. The headers are as received, without
+  # Content-Length and the session cookies; the body is cut after the title.
+  - name: Interface page
+    expect: match
+    extracted: { version: 2.0.2 }
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+      Cache-Control: no-store, no-cache, must-revalidate, post-check=0, pre-check=0, max-age=0
+      Pragma: no-cache
+      Expires: -1
+      Last-Modified: Sun, 29 Nov 2026 19:50:45 GMT
+      Etag: "34c2a48a10b885da12669c05723e9ba3e8358bf2"
+      X-Clacks-Overhead: GNU Terry Pratchett
+      Server-Timing: app;dur=1265
+      Vary: Cookie
+      X-Robots-Tag: noindex, nofollow, noimageindex
+      X-Content-Type-Options: nosniff
+      X-Frame-Options: sameorigin
+
+      <!DOCTYPE html>
+      <html data-octoprint-version="2.0.2">
+          <head>
+              <title data-bind="text: title">OctoPrint</title>
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'OctoPrint.org'
+      http.body: '<html lang="en"><h1>OctoPrint</h1>'
+  - name: Other interface with a version attribute
+    expect: no_match
+    response:
+      http.title: 'Printer'
+      http.body: '<html data-app-version="2.0.2">'

@@ -1,0 +1,43 @@
+title: C2 - Moobot Page Hash
+id: fd884258-e59f-410f-bac3-cc372f7f08e6
+status: experimental
+description: |
+  Detects Moobot, a Mirai-based botnet, by the SHA-256 of the page its
+  servers return,
+  "15b31cc80975c3e4c19dc9badf5a93d03c71de6dc8828f787bd1560478bdc1e3". The
+  hash covers one page and stops matching when it changes.
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body.sha256: '15b31cc80975c3e4c19dc9badf5a93d03c71de6dc8828f787bd1560478bdc1e3'
+  condition: selection_page
+identifies:
+  product: Moobot
+  family: moobot
+  category: c2
+confidence: medium
+falsepositives:
+  - Other servers that return the same page
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Page hash
+    expect: match
+    response:
+      http.body.sha256: '15b31cc80975c3e4c19dc9badf5a93d03c71de6dc8828f787bd1560478bdc1e3'
+  - name: Other page
+    expect: no_match
+    response:
+      http.body.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+native:
+  censys: 'web.endpoints.http.body_hash_sha256 = "15b31cc80975c3e4c19dc9badf5a93d03c71de6dc8828f787bd1560478bdc1e3" or host.services.endpoints.http.body_hash_sha256 = "15b31cc80975c3e4c19dc9badf5a93d03c71de6dc8828f787bd1560478bdc1e3"'

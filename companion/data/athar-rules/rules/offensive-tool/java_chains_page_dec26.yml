@@ -1,0 +1,53 @@
+title: Offensive Tool - Java Chains Web Interface
+id: 2b477e28-d38a-4ed5-beb6-d3ac071e4097
+status: experimental
+description: |
+  Detects the web interface of Java Chains (vulhub/java-chains), a Java
+  payload generation and exploitation platform (JNDI, fake MySQL, JRMP), by
+  its single-page landing page: the title "Java Chains" together with the
+  "java-chains-frontend" marker in the page. The page is served before the
+  login (the web interface asks for a password by default), on port 8011 in
+  the default setup. Both signals are required, so a page that only mentions
+  "Java Chains" in its title does not match.
+references:
+  - https://github.com/vulhub/java-chains
+author: Wasik-mwl
+date: 2026-12-01
+modified: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title|contains: 'Java Chains'
+  selection_frontend:
+    http.body|contains: 'java-chains-frontend'
+  condition: selection_title and selection_frontend
+identifies:
+  product: Java Chains
+  family: java-chains
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the published page signals, not captured responses.
+  - name: Java Chains landing page
+    expect: match
+    response:
+      http.title: 'Java Chains'
+      http.body: '<!doctype html><html><head><title>Java Chains</title></head><body><div id="root"></div><script>window.__APP__="java-chains-frontend"</script></body></html>'
+  - name: Shop page with the same words in the title
+    expect: no_match
+    response:
+      http.title: 'Java Chains & Pendants | Example Shop'
+      http.body: '<html><body>Silver chains from Java</body></html>'
+  - name: Lookalike page
+    expect: no_match
+    response:
+      http.title: 'ChainSmith Proxy Console'
+      http.body: 'console for the ChainSmith traffic tool'

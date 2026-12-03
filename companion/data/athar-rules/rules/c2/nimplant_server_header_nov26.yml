@@ -1,0 +1,67 @@
+title: C2 - NimPlant listener server header
+id: 9f314d0a-9263-4cb9-b046-7f59b3369036
+status: experimental
+description: |
+  Detects the listener of NimPlant, an open-source C2 framework with implants
+  written in Nim, by the exact Server header "NimPlant C2 Server". The Flask
+  listener sets it on every response (change_server in
+  server/util/listener.py), whatever paths the operator configured; the string
+  is stored compressed and hex-encoded as B_IDENT, so a text search of the
+  source does not find it. The 404 JSON body {"status":"Not found"} that GET /
+  gets is too generic to add anything. A listener behind a redirector that
+  sets its own Server header does not match.
+references:
+  - https://github.com/chvancooten/NimPlant
+  - https://github.com/chvancooten/NimPlant/blob/main/server/util/listener.py
+author: Ialle Teixeira
+date: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_server:
+    http.headers.server: 'NimPlant C2 Server'
+  condition: selection_server
+identifies:
+  product: NimPlant
+  family: nimplant
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - Honeypots that copy the header
+tests:
+  # Captured on 2026-11-28 from the listener of an unmodified NimPlant server
+  # (commit af61429) started on localhost with the example configuration.
+  - name: Catch-all answer to GET /
+    expect: match
+    raw: |
+      HTTP/1.1 404 NOT FOUND
+      Content-Type: application/json
+      Content-Length: 23
+      Server: NimPlant C2 Server
+      Date: Sat, 28 Nov 2026 15:46:49 GMT
+
+      {"status":"Not found"}
+  # Made-up near misses.
+  - name: Same body from a plain Flask application
+    expect: no_match
+    raw: |
+      HTTP/1.1 404 NOT FOUND
+      Content-Type: application/json
+      Content-Length: 23
+      Server: Werkzeug/3.0.1 Python/3.11.6
+
+      {"status":"Not found"}
+  - name: Page that only mentions the name
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.server: 'nginx'
+      http.title: 'NimPlant C2 Server setup guide'
+      http.body: '<h1>NimPlant C2 Server</h1>'

@@ -1,0 +1,43 @@
+title: C2 - Empire Listener Default Page Hash
+id: fc6371a3-448f-4d2e-9669-772eb3052a82
+status: experimental
+description: |
+  Detects Empire, the open-source post-exploitation framework, by the
+  SHA-256 of the default page its HTTP listener serves,
+  "e2b93e26a115d641baaca4f652db4bc64d5cac5c7479a6d4d1d08673fb410305". A
+  listener with a custom page does not match.
+references:
+  - https://github.com/BC-SECURITY/Empire
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body.sha256: 'e2b93e26a115d641baaca4f652db4bc64d5cac5c7479a6d4d1d08673fb410305'
+  condition: selection_page
+identifies:
+  product: Empire
+  family: empire
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Default page hash
+    expect: match
+    response:
+      http.body.sha256: 'e2b93e26a115d641baaca4f652db4bc64d5cac5c7479a6d4d1d08673fb410305'
+  - name: Other page
+    expect: no_match
+    response:
+      http.body.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+native:
+  censys: 'web.endpoints.http.body_hash_sha256:"e2b93e26a115d641baaca4f652db4bc64d5cac5c7479a6d4d1d08673fb410305" or host.services.endpoints.http.body_hash_sha256:"e2b93e26a115d641baaca4f652db4bc64d5cac5c7479a6d4d1d08673fb410305"'

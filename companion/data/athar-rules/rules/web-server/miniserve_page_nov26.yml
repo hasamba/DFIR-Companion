@@ -1,0 +1,51 @@
+title: Web Server - miniserve Directory Listing Assets
+id: 70ef9995-4933-4ded-95d6-0ac02a2dc6f4
+status: experimental
+description: |
+  Detects miniserve, an open-source tool that serves a directory over HTTP, by
+  the path of its own assets, "/__miniserve_internal/", in its directory
+  listing. A miniserve that serves a single file or an index file shows no
+  listing and does not match.
+references:
+  - https://github.com/svenstaro/miniserve
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]   # miniserve's default port
+detection:
+  selection_assets:
+    http.body|contains: '/__miniserve_internal/'
+  condition: selection_assets
+identifies:
+  product: miniserve
+  family: miniserve
+  category: web-server
+confidence: high
+falsepositives:
+  - Proxies in front of miniserve that pass the listing on unchanged
+tests:
+  # From the directory listing of the miniserve 0.35.0 release started on
+  # localhost on 2026-11-29. The status and title are as received; http.body
+  # is the start of the 8 KB page, which is one line, cut after the icon
+  # link.
+  - name: Directory listing
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: '127.0.0.1:17314'
+      http.body: '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><link rel="icon" type="image/svg+xml" href="/__miniserve_internal/favicon.svg">'
+  # Made-up near misses.
+  - name: Listing of another server
+    expect: no_match
+    response:
+      http.title: 'Index of /'
+      http.body: '<h1>Index of /</h1><a href="miniserve.exe">miniserve.exe</a>'
+  - name: Page that names the tool
+    expect: no_match
+    response:
+      http.title: 'miniserve'
+      http.body: '<p>For when you really just want to serve some files over HTTP right now!</p>'

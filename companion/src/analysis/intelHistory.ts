@@ -56,6 +56,9 @@ export function fingerprintOf(e: IocEnrichment): string {
       e.revoked ?? false,
       e.providerRecordId ?? "",
       e.status ?? "live",
+      // Service fingerprints (#3168), only when present so every older record keeps its fingerprint:
+      // a changed port, brand or rule on an Athar row is a new state, not a repeat check.
+      ...(e.fingerprints?.length ? [e.fingerprints] : []),
     ]),
   );
 }

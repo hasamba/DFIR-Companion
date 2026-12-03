@@ -1,0 +1,59 @@
+title: C2 - BeaverTail Payload Download Endpoint
+id: a0411509-a2e2-4aec-b7d3-f7b1fb0d6b11
+status: experimental
+description: |
+  Detects BeaverTail payload servers, used in North Korean fake job
+  campaigns, by the answer of /pdown: a download whose Content-Disposition
+  names the file "p.zip". The path is fetched by a custom probe, so the rule
+  is active-only: athar scan needs -probes.
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+probes:
+  pdown:
+    protocol: http
+    request:
+      method: GET
+      path: /pdown
+detection:
+  selection_download:
+    probe: pdown
+    http.status_code: 200
+    http.headers.content-disposition|contains: 'filename="p.zip"'
+  condition: selection_download
+identifies:
+  product: BeaverTail
+  family: beavertail
+  category: c2
+confidence: high
+falsepositives:
+  - Other servers that offer a p.zip download at /pdown
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: p.zip download
+    expect: match
+    response:
+      http.status_code: 404
+    probes:
+      pdown:
+        http.status_code: 200
+        http.headers.content-disposition: 'attachment; filename="p.zip"'
+  - name: Other download name
+    expect: no_match
+    response:
+      http.status_code: 404
+    probes:
+      pdown:
+        http.status_code: 200
+        http.headers.content-disposition: 'attachment; filename="report.zip"'
+native:
+  censys: 'web.endpoints.path = "/pdown" and web.endpoints.banner: "filename=\"p.zip\""'

@@ -1,0 +1,70 @@
+title: AI Infrastructure - Arize Phoenix Version Header
+id: a66dcd74-d979-40ec-87ea-e7c25d386481
+status: experimental
+description: |
+  Detects Arize Phoenix, an open-source observability platform for LLM
+  applications, by its own response header x-phoenix-server-version. The
+  rule also reads the version from that header. Phoenix has no
+  authentication unless the operator enables it, so an exposed server shows
+  the recorded prompts and responses.
+references:
+  - https://github.com/Arize-ai/phoenix
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [6006]   # Phoenix's default port
+detection:
+  selection_header:
+    http.headers.x-phoenix-server-version|exists: true
+  condition: selection_header
+identifies:
+  product: Phoenix
+  vendor: Arize AI
+  family: phoenix
+  category: ai-infrastructure
+extract:
+  version:
+    field: http.headers.x-phoenix-server-version
+    regex: '^(?P<version>[0-9][0-9A-Za-z.\-]*)'
+confidence: high
+falsepositives:
+  - Proxies in front of Phoenix that pass the header on with their own pages
+tests:
+  # Captured on 2026-11-29 from Phoenix 22.1.0 (arize-phoenix from PyPI)
+  # started on localhost. The headers are as received, without
+  # content-length; the body is cut after the first meta tags.
+  - name: Application page
+    expect: match
+    extracted: { version: 22.1.0 }
+    raw: |
+      HTTP/1.1 200 OK
+      date: Sun, 29 Nov 2026 19:43:42 GMT
+      server: uvicorn
+      content-type: text/html; charset=utf-8
+      x-colab-notebook-cache-control: no-cache
+      x-phoenix-server-version: 22.1.0
+      vary: Accept-Encoding
+
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Phoenix</title>
+          <link rel="icon" href="/favicon.ico" type="image/x-icon"></link>
+          <meta charset="UTF-8" />
+          <meta name="title" content="Arize Phoenix" />
+          <meta name="description" content="AI Observability & Evaluation" />
+  # Made-up near misses.
+  - name: Other page titled Phoenix
+    expect: no_match
+    response:
+      http.title: 'Phoenix'
+      http.headers.server: 'Cowboy'
+  - name: Other version header
+    expect: no_match
+    response:
+      http.title: 'Phoenix'
+      http.headers.x-server-version: '22.1.0'

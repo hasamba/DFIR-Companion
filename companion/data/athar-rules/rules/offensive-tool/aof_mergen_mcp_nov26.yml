@@ -1,0 +1,46 @@
+title: Agentic Offensive Framework - Mergen MCP
+id: 450817db-5d73-4293-9ac3-a14920a8eb34
+status: experimental
+description: |
+  Detects the web dashboard of Mergen MCP, an open-source penetration testing
+  toolkit that exposes red-team tools to AI agents over the Model Context
+  Protocol, by the full HTML title "MERGEN — Arsenal" set in
+  dashboard/index.html and served on GET /.
+references:
+  - https://github.com/g4sk0/mergen-mcp/blob/1274a0c73505fb183997e742b8e6cd7053455607/dashboard/index.html#L7
+  - https://github.com/g4sk0/mergen-mcp/blob/1274a0c73505fb183997e742b8e6cd7053455607/server.py#L160-L165
+  - https://github.com/g4sk0/mergen-mcp/blob/1274a0c73505fb183997e742b8e6cd7053455607/server.py#L1657-L1664
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8000]
+detection:
+  selection_title:
+    http.title: 'MERGEN — Arsenal'
+  condition: selection_title
+identifies:
+  product: Mergen MCP
+  family: mergen
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Title from the upstream dashboard HTML.
+  - name: Mergen MCP dashboard
+    expect: match
+    response:
+      http.title: 'MERGEN — Arsenal'
+  # HTML report title with an example session name.
+  # https://github.com/g4sk0/mergen-mcp/blob/1274a0c73505fb183997e742b8e6cd7053455607/server.py#L656-L658
+  - name: Mergen session report
+    expect: no_match
+    response:
+      http.title: 'Mergen Report — sample-session'

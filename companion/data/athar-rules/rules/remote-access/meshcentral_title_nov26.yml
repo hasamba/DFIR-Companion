@@ -1,0 +1,51 @@
+title: Remote Access - MeshCentral Default Page Title
+id: 5950b1df-1dee-47d4-a07b-0b88f860d7fc
+status: experimental
+description: |
+  Detects the MeshCentral remote management web interface by its default page
+  title, which starts with "MeshCentral - ", as in "MeshCentral - Login".
+  MeshCentral is a legitimate administration tool that intruders also deploy
+  as their own remote access channel. Servers with a customised title do not
+  match; the MeshCentral certificate rule covers those.
+references:
+  - https://github.com/Ylianst/MeshCentral
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+  ports: [443]
+detection:
+  selection_title:
+    http.title|startswith: 'MeshCentral - '
+  condition: selection_title
+identifies:
+  product: MeshCentral
+  family: meshcentral
+  category: remote-access
+confidence: high
+falsepositives:
+  - Legitimate use is common; administrators run MeshCentral to manage their own computers
+tests:
+  # Status, content type and title as received on 2026-11-29 from
+  # MeshCentral 1.3.2 (npm) started on localhost. The page is 76 KB, so it is
+  # not reproduced.
+  - name: Login page
+    expect: match
+    response:
+      http.status_code: 200
+      http.headers.content-type: 'text/html; charset=utf-8'
+      http.title: 'MeshCentral - Login'
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'MeshCentral'
+  - name: Article about the tool
+    expect: no_match
+    response:
+      http.title: 'Installing MeshCentral - a guide'

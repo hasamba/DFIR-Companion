@@ -1,0 +1,47 @@
+title: Agentic Offensive Framework - NyxStrike
+id: c33efba5-f814-49a8-831a-4fd732c68a7a
+status: experimental
+description: |
+  Detects the web dashboard of NyxStrike, an agentic penetration testing
+  framework, by the full HTML title "NyxStrike" set in
+  frontend/dashboard/index.html and served on GET / when the dashboard is
+  accessible. Token-protected deployments can hide the title from the baseline
+  probe.
+references:
+  - https://github.com/CommonHuman-Lab/nyxstrike/blob/3ac74499b8d77785d1b496791a4aab32a253a9cb/frontend/dashboard/index.html#L7
+  - https://github.com/CommonHuman-Lab/nyxstrike/blob/3ac74499b8d77785d1b496791a4aab32a253a9cb/backend/server_api/ui_blueprint/routes.py#L13-L15
+  - https://github.com/CommonHuman-Lab/nyxstrike/blob/3ac74499b8d77785d1b496791a4aab32a253a9cb/README.md#L35
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8888]
+detection:
+  selection_title:
+    http.title: 'NyxStrike'
+  condition: selection_title
+identifies:
+  product: NyxStrike
+  family: nyxstrike
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Title from the upstream dashboard HTML.
+  - name: NyxStrike dashboard
+    expect: match
+    response:
+      http.title: 'NyxStrike'
+  # HTML report title with an example session name.
+  # https://github.com/CommonHuman-Lab/nyxstrike/blob/3ac74499b8d77785d1b496791a4aab32a253a9cb/backend/server_api/ops/session_reports.py#L625
+  - name: NyxStrike security report
+    expect: no_match
+    response:
+      http.title: 'Security Report — NyxStrike demo assessment'
