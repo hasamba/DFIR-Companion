@@ -26,12 +26,15 @@ async function seedTemplate(ctx: RouteContext, caseId: string, templateId: unkno
   if (!templateId || !templateStore || !stateStore) return;
   const template = await templateStore.get(String(templateId));
   if (!template || !(template.initialKeyQuestions.length || template.initialNextSteps?.length)) return;
-  const state = await stateStore.load(caseId);
-  if (template.initialKeyQuestions.length) state.keyQuestions = buildInitialQuestions(template);
-  const seeded = template.initialNextSteps?.length ? buildInitialNextSteps(template) : null;
-  if (seeded) state.nextSteps = keepWatsonSteps(seeded, state.nextSteps); // Watson's are kept
-  state.updatedAt = new Date().toISOString();
-  await stateStore.save(state);
+  // #3319: read-modify-write under the case state lock, like every other whole-case write.
+  await ctx.runStateExclusive(caseId, async () => {
+    const state = await stateStore.load(caseId);
+    if (template.initialKeyQuestions.length) state.keyQuestions = buildInitialQuestions(template);
+    const seeded = template.initialNextSteps?.length ? buildInitialNextSteps(template) : null;
+    if (seeded) state.nextSteps = keepWatsonSteps(seeded, state.nextSteps); // Watson's are kept
+    state.updatedAt = new Date().toISOString();
+    await stateStore.save(state);
+  });
 }
 
 // Incident-type auto-configuration (#236): apply the picked type's key questions, next steps and
@@ -43,10 +46,12 @@ async function seedIncidentType(ctx: RouteContext, caseId: string, incidentTypeI
   if (!incidentTypeId || !incidentTypeStore || !stateStore) return;
   const type = await incidentTypeStore.get(String(incidentTypeId));
   if (!type) return;
-  const state = await stateStore.load(caseId);
-  const { state: next } = applyIncidentTypeToState(state, type);
-  await stateStore.save(next);
-  await incidentTypeStore.saveRecord(caseId, String(incidentTypeId));
+  // #3319: the same locked section as POST /cases/:id/incident-type — state and type record together.
+  await ctx.runStateExclusive(caseId, async () => {
+    const state = await stateStore.load(caseId);
+    await stateStore.save(applyIncidentTypeToState(state, type).state);
+    await incidentTypeStore.saveRecord(caseId, String(incidentTypeId));
+  });
   await applyHuntDefaults(reportTemplateControlStore, caseId, type);
 }
 

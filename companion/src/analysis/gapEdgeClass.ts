@@ -3,6 +3,7 @@ import { SEVERITY_RANK, type ForensicEvent } from "./stateTypes.js";
 import type { TimelineGap } from "./gapDetect.js";
 import type { WavePattern } from "./activityWaves.js";
 import { scopeBoundaryLabel } from "./gapScope.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 // What sits on either side of a silence (#1503).
 //
@@ -64,9 +65,10 @@ function isSevere(e: ForensicEvent): boolean {
   return SEVERITY_RANK[e.severity] <= SEVERITY_RANK.High;
 }
 
-// The first DNS label, upper-cased — the key hostIdentity.shortHostName compares on.
+// The short host key, upper-cased — the key hostIdentity.shortHostName compares on. An address is kept
+// whole (#3317): two IP-named hosts are two assets in a wave.
 export function assetKey(e: ForensicEvent): string {
-  return (e.asset ?? "").trim().split(".")[0].toUpperCase();
+  return shortHostKey(e.asset).toUpperCase();
 }
 
 // The assets that carry a High/Critical row in one wave. "" stands for rows that name no asset.
