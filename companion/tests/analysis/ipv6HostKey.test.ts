@@ -65,6 +65,10 @@ describe("the shared host rule keeps an IPv6 literal whole (#3316)", () => {
     expect(hostPart("fe80::1%eth0")).toBe("fe80::1%eth0");
     expect(hostPart("[fe80::1%25eth0]:22")).toBe("fe80::1%eth0");
     expect(hostPart("fe80::1%eth1")).not.toBe(hostPart("fe80::1%eth0"));
+    // A bare `%25` inside brackets is the numeric zone 25, not an empty encoded zone (#3316 review).
+    expect(hostPart("[fe80::1%25]:443")).toBe("fe80::1%25");
+    expect(hostPart("[fe80::2%25]:443")).toBe("fe80::2%25");
+    expect(hostPart("fe80::1%25")).toBe("fe80::1%25");
   });
 
   it("never lets a MAC address or a malformed literal pass as IPv6", () => {
@@ -91,6 +95,11 @@ describe("own infrastructure with an IPv6-named host (#3316)", () => {
     const opts = { hasBehavioralEvent: false, hostNames: hosts };
     expect(classifyVerdict(suspiciousIp("a", "2001:db8::1"), opts)).toBe("conflicted");
     expect(classifyVerdict(suspiciousIp("b", "2001:db8::99"), opts)).toBe("lone-intel");
+    // A URL IOC with user information still names the host (#3316 review).
+    expect(classifyVerdict({ ...suspiciousIp("c", "https://analyst@[2001:db8::1]/status") }, opts)).toBe(
+      "conflicted",
+    );
+    expect(hostPart("https://analyst@evil.example/x")).toBe("evil.example");
   });
 });
 

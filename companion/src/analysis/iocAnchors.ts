@@ -51,10 +51,9 @@ export function shortHost(value: string): string {
  * whole (#3316); cutting it at its first colon keyed `2001:db8::1` to `2001` and `::1` to "".
  */
 export function hostPart(value: string): string {
-  const s = value
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "");
+  const lower = value.trim().toLowerCase();
+  // A URL's user information (`https://analyst@[2001:db8::1]/`) is not part of its host.
+  const s = /^https?:\/\//.test(lower) ? lower.replace(/^https?:\/\/(?:[^/?#@]*@)?/, "") : lower;
   const v6 = ipv6Key(s);
   if (v6) return v6;
   return s.split(/[/:?#]/)[0].replace(/\.+$/, "");
@@ -72,13 +71,15 @@ const MAPPED_V4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
  *   - spelled the RFC 5952 way, so `2001:0db8:0:0:0:0:0:1` and `2001:db8::1` are one host;
  *   - an IPv4-mapped address (`::ffff:203.0.113.8`, how Windows 4624 logs a dual-stack peer) keys to
  *     the IPv4 address it carries — the same machine;
- *   - a zone (`fe80::1%eth0`, `%25eth0` inside URL brackets) is KEPT: on one observer two interfaces'
- *     link-local peers are different machines, and a wrong merge credits one host's evidence to the
- *     other (#3202). Not merging two spellings of one peer is the safe failure.
+ *   - a zone (`fe80::1%eth0`, `%25eth0` inside URL brackets per RFC 6874; a bare `%25` is zone 25) is
+ *     KEPT: on one observer two interfaces' link-local peers are different machines, and a wrong merge
+ *     credits one host's evidence to the other (#3202). Not merging two spellings of one peer is the
+ *     safe failure. The zone is lowercased like the rest of the key — every host compare downstream
+ *     lowercases anyway.
  */
 function ipv6Key(s: string): string | undefined {
   const bracketed = BRACKETED.exec(s);
-  const literal = bracketed ? bracketed[1].replace(/%25/, "%") : s.split(/[/?#]/)[0];
+  const literal = bracketed ? bracketed[1].replace(/%25(?=.)/, "%") : s.split(/[/?#]/)[0];
   const zoned = ZONE.exec(literal);
   const addr = zoned ? zoned[1] : literal;
   if (!isIPv6(addr)) return undefined;
