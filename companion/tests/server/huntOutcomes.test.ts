@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -16,6 +16,7 @@ import { HuntRunSnapshotStore } from "../../src/analysis/huntRunSnapshotStore.js
 import { recordDeploy, vqlFingerprint } from "../../src/analysis/huntOutcomes.js";
 import { HuntReportedRunStore, reportedRunKey } from "../../src/analysis/huntReportedRunStore.js";
 import { existsSync } from "node:fs";
+import { recordHuntRun } from "../../src/analysis/huntRunReport.js";
 import { MockProvider } from "../../src/providers/provider.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import {
@@ -693,6 +694,49 @@ describe("analyst-reported hunt runs (#3222)", () => {
     await new HuntOutcomeStore(store).save("c1", []); // the set must stand on its own, not on the ledger seed
     expect(await new HuntReportedRunStore(store).load("c1")).toEqual(
       new Set([reportedRunKey("kql-device", KQL)]),
+    );
+  });
+
+  const CQL = "#event_simpleName=DnsRequest | DomainName=/example/i";
+  const reportedCql = () =>
+    recordHuntRun([], {
+      source: "fleet",
+      language: "cql",
+      title: "dns",
+      query: CQL,
+      mitreTechniques: [],
+      outcome: "nothing",
+      via: "report",
+      at: "2026-11-01T00:00:00Z",
+    });
+
+  it("a deploy that evicts a reported row from a full ledger keeps its key (#3309 review)", async () => {
+    const { app, store, huntOutcomeStore } = await makeApp();
+    const full = Array.from({ length: 49 }, (_, i) => ({
+      source: "fleet" as const,
+      title: `old ${i}`,
+      vql: `SELECT ${i} FROM info()`,
+      deployedAt: `2026-11-02T00:00:${String(i).padStart(2, "0")}Z`,
+    })).reduce((acc, d) => recordDeploy(acc, d), reportedCql());
+    await huntOutcomeStore.save("c1", full);
+    await request(app)
+      .post("/cases/c1/velociraptor/deploy-hunt")
+      .send({ vql: "SELECT * FROM pslist()", title: "ps", source: "fleet" });
+    expect((await huntOutcomeStore.load("c1")).some((o) => o.via)).toBe(false);
+    expect(await new HuntReportedRunStore(store).load("c1")).toContain(reportedRunKey("cql", CQL));
+  });
+
+  it("a later report repairs a key an earlier failed write missed, while the row is in the ledger", async () => {
+    const { app, store, huntOutcomeStore } = await makeApp({ withVelo: false });
+    await huntOutcomeStore.save("c1", reportedCql());
+    await writeFile(join(store.stateDir("c1"), "hunt-reported-runs.json"), "[]", "utf8");
+    const res = await request(app)
+      .post("/cases/c1/hunt-outcomes/report")
+      .send({ query: KQL, language: "kql-device", outcome: "found" });
+    expect(res.status).toBe(200);
+    await huntOutcomeStore.save("c1", []);
+    expect(await new HuntReportedRunStore(store).load("c1")).toEqual(
+      new Set([reportedRunKey("cql", CQL), reportedRunKey("kql-device", KQL)]),
     );
   });
 });

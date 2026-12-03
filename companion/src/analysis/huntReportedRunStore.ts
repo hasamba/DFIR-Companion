@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { HuntOutcomeStore } from "./huntOutcomeStore.js";
+import type { HuntOutcome } from "./huntOutcomes.js";
 import { reportedRunKey } from "./huntRunReport.js";
 export { reportedRunKey };
 
@@ -22,6 +23,17 @@ export { reportedRunKey };
 // existed); a corrupt file THROWS, so an add can never overwrite it with a shrunken set.
 
 const FILE = "hunt-reported-runs.json";
+
+/**
+ * The reported-run keys of the ledger rows that came from a report (Ran it / Run in Falcon). Every
+ * writer that can evict ledger rows passes these to add() first, inside the ledger's serialized update,
+ * so a key a failed write missed is repaired while its row still exists (#3309 review).
+ */
+export function reportedKeysOf(rows: readonly HuntOutcome[]): string[] {
+  return rows
+    .filter((o) => o.via && o.vqlFingerprint)
+    .map((o) => `${o.language ?? "vql"}:${o.vqlFingerprint}`);
+}
 
 // Appends are read-modify-write; serialise them per file across every store instance.
 const queues = new Map<string, Promise<unknown>>();
@@ -51,10 +63,7 @@ export class HuntReportedRunStore {
 
   /** The ledger's reported rows, for a case with no file yet. */
   private async seed(caseId: string): Promise<Set<string>> {
-    const rows = await new HuntOutcomeStore(this.cases).load(caseId);
-    return new Set(
-      rows.filter((o) => o.via && o.vqlFingerprint).map((o) => `${o.language ?? "vql"}:${o.vqlFingerprint}`),
-    );
+    return new Set(reportedKeysOf(await new HuntOutcomeStore(this.cases).load(caseId)));
   }
 
   /** Every run reported in the case. Throws on a corrupt file. */

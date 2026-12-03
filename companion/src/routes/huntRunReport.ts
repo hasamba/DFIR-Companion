@@ -13,14 +13,14 @@
 
 import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
-import { HUNT_OUTCOME_MAX_DEFAULT } from "../analysis/huntOutcomes.js";
+import { HUNT_OUTCOME_MAX_DEFAULT, type HuntOutcome } from "../analysis/huntOutcomes.js";
 import {
   hasInAppDeploy,
   parseHuntReportBody,
   recordHuntRun,
   type HuntRunInput,
 } from "../analysis/huntRunReport.js";
-import { HuntReportedRunStore, reportedRunKey } from "../analysis/huntReportedRunStore.js";
+import { HuntReportedRunStore, reportedKeysOf, reportedRunKey } from "../analysis/huntReportedRunStore.js";
 import { requestAuthentication } from "../auth/types.js";
 import { HUNT_LANGUAGES } from "../analysis/huntLanguage.js";
 import type { RouteContext } from "./context.js";
@@ -41,9 +41,16 @@ export class InAppDeployExists extends Error {}
  * check (a refused report adds nothing) and before the ledger saves (a crash in between over-excludes,
  * never re-proposes). A write error is logged and the report still lands: the ledger holds the row.
  */
-async function rememberReportedRun(ctx: RouteContext, caseId: string, input: HuntRunInput): Promise<void> {
+async function rememberReportedRun(
+  ctx: RouteContext,
+  caseId: string,
+  input: HuntRunInput,
+  ledger: readonly HuntOutcome[],
+): Promise<void> {
   try {
-    await new HuntReportedRunStore(ctx.store).add(caseId, [reportedRunKey(input.language, input.query)]);
+    // The ledger's reported rows ride along, so a key an earlier failed write missed is repaired.
+    const keys = [reportedRunKey(input.language, input.query), ...reportedKeysOf(ledger)];
+    await new HuntReportedRunStore(ctx.store).add(caseId, keys);
   } catch (err) {
     ctx.serverLogger.warn(`[hunt-outcomes] could not remember the reported run: ${(err as Error).message}`);
   }
@@ -66,7 +73,7 @@ export async function recordAnalystHuntRun(
   await options.huntOutcomeStore.update(caseId, async (cur) => {
     if (input.via === "report" && hasInAppDeploy(cur, input.language, input.query))
       throw new InAppDeployExists();
-    await rememberReportedRun(ctx, caseId, input);
+    await rememberReportedRun(ctx, caseId, input, cur);
     return recordHuntRun(cur, input, max);
   });
   options.onVeloHunt?.(caseId);
