@@ -223,6 +223,12 @@
     }
   }
 
+  // #3230: js/dashboard-containment.js paints the containment block from the same ledger response.
+  // A failed or superseded load clears it too, so another case's states never stay on screen.
+  function paintContainmentOf(caseId, summary) {
+    if (typeof paintContainment === "function") paintContainment(caseId, summary || null);
+  }
+
   async function loadHostScope(caseId) {
     if (!caseId) return;
     // A generation token, bumped per load, guards the ledger against out-of-order responses — the
@@ -242,6 +248,7 @@
         const e = await r.json().catch(() => ({}));
         if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
         hostScopeLedger = null;
+        paintContainmentOf(caseId, null);
         // 501 means the store is not configured — the default "No scope data." empty state is the
         // honest rendering, not an error. Everything else surfaces: routes/hostScope.ts
         // deliberately 500s with the error message when the ledger file is corrupt (fail-loud),
@@ -261,12 +268,14 @@
       if (seq !== hostScopeLoadSeq) return; // a stale success must not overwrite the newer case
       hostScopeLedger = ledger;
       paintHostScope();
+      paintContainmentOf(caseId, ledger.containment); // #3230: the summary rides on the ledger
     } catch {
       // A panel that cannot load must not take the dashboard down with it — but the LATEST load's
       // network failure still clears and repaints, so a case switch while the companion restarts
       // cannot leave the previous case's clearance decisions on screen.
       if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
       hostScopeLedger = null;
+      paintContainmentOf(caseId, null);
       const el = document.getElementById("hostScopeBody");
       if (el) {
         el.innerHTML = `<p class="hs-empty">Host scope could not be loaded.</p>`;

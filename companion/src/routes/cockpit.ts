@@ -10,6 +10,9 @@ import type { InvestigationState } from "../analysis/stateTypes.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { PinLimitError } from "../analysis/pinnedFindings.js";
 import type { RouteContext } from "./context.js";
+import type { ContainmentCounts } from "../analysis/containment.js";
+import { loadContainmentSummary } from "../analysis/containmentLoad.js";
+import { containmentSources } from "./containment.js";
 
 const CARD_ACTIONS = new Set<CockpitAction>(["pin", "unpin", "dismiss", "restore", "defer", "assign"]);
 
@@ -34,6 +37,7 @@ function allCards(snapshot: CockpitSnapshot) {
 export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
   const { options, store } = ctx;
   const cockpitStore = new CockpitStore(store);
+  const containmentSrc = containmentSources(ctx);
 
   async function resolveInvestigator(caseId: string, requested: unknown): Promise<string> {
     const explicit = typeof requested === "string" ? requested.trim() : "";
@@ -145,7 +149,8 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
         hostAliasIndex(caseId),
         importSteps(caseId),
       ]);
-    return deriveCockpit({
+    const containment = await containmentCounts(caseId, state, aliasIndex);
+    const snapshot = deriveCockpit({
       state,
       ...(options.hypothesisStore ? { hypotheses } : {}),
       ...(options.findingWorkflowStore ? { workflows } : {}),
@@ -159,6 +164,29 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       ...(aliasIndex ? { hostAliasIndex: aliasIndex } : {}),
       investigator,
     });
+    return containment ? { ...snapshot, containment } : snapshot;
+  }
+
+  /**
+   * #3230: the containment counts strip. Fail-quiet like the loaders above — an unreadable
+   * containment record costs the strip, never the cockpit (the Scope & Clearance panel says why).
+   */
+  async function containmentCounts(
+    caseId: string,
+    state: InvestigationState,
+    aliasIndex: HostAliasIndex | undefined,
+  ): Promise<ContainmentCounts | undefined> {
+    try {
+      const { counts } = await loadContainmentSummary(containmentSrc, caseId, {
+        state,
+        ...(aliasIndex ? { aliasIndex } : {}),
+      });
+      const any = counts.tracked.hosts + counts.tracked.accounts;
+      const untracked = (counts.untracked?.hosts ?? 0) + (counts.untracked?.accounts ?? 0);
+      return any || untracked ? counts : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   app.get("/cases/:id/cockpit", async (req: Request, res: Response) => {
