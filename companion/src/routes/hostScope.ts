@@ -9,10 +9,13 @@ import { ScopeStore } from "../analysis/scope.js";
 import type { IrisTactic } from "../analysis/mitreTactics.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
+import { loadContainmentSummary } from "../analysis/containmentLoad.js";
+import { containmentSources } from "./containment.js";
 
 /**
  * Host scope & clearance ledger.
- *   - GET  /cases/:id/host-scope        — the derived ledger (never persisted).
+ *   - GET  /cases/:id/host-scope        — the derived ledger (never persisted), plus the analyst's
+ *     containment states (#3230) as `containment`, read over the same shared case-open state.
  *   - POST /cases/:id/host-scope/:host  — record an analyst decision (append-only).
  *
  * `:id` needs no isValidCaseId check: createApp mounts createCaseIdGate() on `/cases/:id`.
@@ -30,6 +33,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   const { options } = ctx;
   // ScopeStore is not an AppOptions field — ReportWriterImpl constructs its own the same way.
   const scopeStore = new ScopeStore(ctx.store);
+  const containment = containmentSources(ctx);
 
   async function context(caseId: string): Promise<{
     window: { start: string | null; end: string | null };
@@ -68,8 +72,15 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   app.get("/cases/:id/host-scope", async (req: Request, res: Response) => {
     if (!configured(res)) return;
     try {
-      const body = await ledger(req.params.id, requestAbortSignal(res));
-      return clientGone(res) ? undefined : res.status(200).json(body); // #2121
+      const signal = requestAbortSignal(res);
+      // One shared case-open load (#2126) for both: started together, the second joins the first.
+      const [body, state] = await Promise.all([
+        ledger(req.params.id, signal),
+        caseOpenState(ctx.store, options.stateStore!).load(req.params.id, { signal }),
+      ]);
+      if (clientGone(res)) return; // #2121
+      const summary = await loadContainmentSummary(containment, req.params.id, { state });
+      return clientGone(res) ? undefined : res.status(200).json({ ...body, containment: summary });
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

@@ -3,7 +3,9 @@
 // state and the analysis tier may not reach into the report helpers (ARCHITECTURE.md layering).
 
 import type { Finding, Severity } from "../analysis/stateTypes.js";
-import type { HandoffBrief } from "../analysis/handoffBrief.js";
+import type { HandoffBrief, HandoffContainment } from "../analysis/handoffBrief.js";
+import { STATE_LABEL } from "../analysis/containment.js";
+import type { ContainmentState } from "../analysis/containmentStore.js";
 import {
   blockMd,
   blockStructureMd,
@@ -91,6 +93,7 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
     );
   out.push(...more(b.nextStepsNotShown, "steps"), "");
   if (b.dismissals) out.push(...dismissalLines(b, line));
+  if (b.containment) out.push(...containmentLines(b.containment, line));
   return out.join("\n");
 }
 
@@ -115,3 +118,22 @@ function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] 
 
 const state_ = (s: Record<Finding["status"], number>): string =>
   `${s.open + s.confirmed + s.dismissed} (${s.open} open, ${s.confirmed} confirmed, ${s.dismissed} dismissed)`;
+
+// #3230: every state here is an analyst's record of an action taken outside the Companion.
+function containmentLines(c: HandoffContainment, line: (s: string) => string): string[] {
+  const label = (s: string): string => STATE_LABEL[s as ContainmentState] ?? s;
+  const per = (m: Readonly<Record<string, number>>): string =>
+    Object.entries(m)
+      .filter(([, n]) => n > 0)
+      .map(([s, n]) => `${n} ${label(s)}`)
+      .join(", ") || "none";
+  const out = ["", "### Containment (recorded by analysts)", ""];
+  out.push(`- Hosts tracked: ${c.tracked.hosts} — ${per(c.hosts)}`);
+  out.push(`- Accounts tracked: ${c.tracked.accounts} — ${per(c.accounts)}`, "");
+  for (const r of c.rows)
+    out.push(
+      `- ${r.kind === "host" ? "Host" : "Account"} ${line(r.name)}: **${label(r.state)}** — ${line(r.by)}, ${when(r.since)}${r.proof ? ` (proof: ${line(r.proof)})` : ""}`,
+    );
+  out.push(...more(c.rowsNotShown, "subjects"));
+  return out;
+}
