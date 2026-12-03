@@ -1,0 +1,161 @@
+// Map one service of a Shodan host record (`data[]`, one banner) to Athar's field taxonomy (#3168).
+// Field names follow Athar spec Appendix A (Shodan column) and Shodan's banner schema
+// (https://datapedia.shodan.io/banner.schema.json). Every value is attacker-controlled: it is what
+// the service returned to Shodan's crawler. Nothing here contacts the host.
+//
+// Not mapped on purpose: Shodan's `http.location` is the request PATH, not the Location header;
+// `http.redirects` are other responses (one rule matches one response).
+
+import { X509Certificate } from "node:crypto";
+import type { ServiceFields } from "./fields.js";
+import { MAX_VALUE_CHARS } from "./evaluate.js";
+
+export interface ShodanBanner {
+  port?: number;
+  transport?: string;
+  timestamp?: string;
+  data?: string;
+  product?: string;
+  http?: {
+    status?: number;
+    title?: string;
+    html?: string;
+    html_hash?: number;
+    server?: string;
+    headers?: Record<string, unknown>;
+    favicon?: { hash?: number };
+  } | null;
+  ssl?: {
+    cert?: {
+      subject?: Record<string, unknown>;
+      issuer?: Record<string, unknown>;
+      fingerprint?: { sha1?: string; sha256?: string };
+    };
+    chain?: unknown[];
+    jarm?: string;
+    ja3s?: string;
+  } | null;
+  ssh?: { kex?: { kex_algorithms?: unknown[] } } | null;
+}
+
+const MAX_CHAIN_CERTS = 10;
+const MAX_HEADERS = 200;
+
+const s = (v: unknown): string | undefined => (typeof v === "string" && v.length ? v : undefined);
+const n = (v: unknown): string | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? String(Math.trunc(v)) : undefined;
+
+/** Parse the header block at the start of an HTTP banner; null when it does not end (cut short). */
+export function parseHttpHead(data: string): Map<string, string[]> | null {
+  if (!/^HTTP\/\d/.test(data)) return null;
+  const end = data.search(/\r?\n\r?\n/);
+  if (end < 0) return null;
+  const out = new Map<string, string[]>();
+  for (const line of data
+    .slice(0, end)
+    .split(/\r?\n/)
+    .slice(1, MAX_HEADERS + 1)) {
+    const i = line.indexOf(":");
+    if (i <= 0) continue;
+    const name = line.slice(0, i).trim().toLowerCase();
+    const value = line.slice(i + 1).trim();
+    out.set(name, [...(out.get(name) ?? []), value]);
+  }
+  return out;
+}
+
+/** DNS names and IPs of the leaf certificate, read from Shodan's PEM chain; null when not available. */
+function leafSan(ssl: NonNullable<ShodanBanner["ssl"]>): string[] | null {
+  const want = s(ssl.cert?.fingerprint?.sha256)
+    ?.toLowerCase()
+    .replace(/[^0-9a-f]/g, "");
+  if (!want || !Array.isArray(ssl.chain)) return null;
+  for (const pem of ssl.chain.slice(0, MAX_CHAIN_CERTS)) {
+    if (typeof pem !== "string") continue;
+    try {
+      const cert = new X509Certificate(pem);
+      if (cert.fingerprint256.toLowerCase().replace(/:/g, "") !== want) continue;
+      const san = cert.subjectAltName ?? "";
+      return san
+        .split(/,\s*/)
+        .map((p) => /^(?:DNS|IP Address):(.+)$/.exec(p.trim())?.[1]?.trim())
+        .filter((x): x is string => Boolean(x));
+    } catch {
+      // A malformed PEM is skipped; the SAN then stays unknown.
+    }
+  }
+  return null;
+}
+
+/** The taxonomy fields of one Shodan service. */
+export function shodanServiceFields(b: ShodanBanner): ServiceFields {
+  const values = new Map<string, string[]>();
+  const incomplete = new Set<string>();
+  const unknown = new Set<string>();
+  const put = (k: string, v: string | undefined): void => {
+    if (v !== undefined) values.set(k, [v]);
+  };
+  put("service.port", n(b.port));
+  put("service.transport", s(b.transport)?.toLowerCase());
+  const data = s(b.data);
+  if (data) {
+    put("service.banner", data.slice(0, MAX_VALUE_CHARS));
+    if (data.length > MAX_VALUE_CHARS) incomplete.add("service.banner");
+    if (data.startsWith("SSH-")) put("ssh.banner", data.split(/\r?\n/, 1)[0]);
+  }
+  let headersKnown = false;
+  const http = b.http && typeof b.http === "object" ? b.http : undefined;
+  if (http) {
+    put("http.status_code", n(http.status));
+    put("http.title", s(http.title));
+    const html = s(http.html);
+    if (html !== undefined) {
+      put("http.body", html.slice(0, MAX_VALUE_CHARS));
+      if (html.length > MAX_VALUE_CHARS) incomplete.add("http.body");
+    }
+    put("http.body.mmh3", n(http.html_hash));
+    put("http.favicon.mmh3", n(http.favicon?.hash));
+    if (http.headers && typeof http.headers === "object") {
+      headersKnown = true;
+      for (const [k, v] of Object.entries(http.headers).slice(0, MAX_HEADERS)) {
+        const list = (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string");
+        if (list.length) values.set(`http.headers.${k.toLowerCase()}`, list);
+      }
+    } else if (data) {
+      const head = parseHttpHead(data);
+      if (head) {
+        headersKnown = true;
+        for (const [k, v] of head) values.set(`http.headers.${k}`, v);
+        if (!values.has("http.status_code")) put("http.status_code", /^HTTP\/\S+\s+(\d{3})/.exec(data)?.[1]);
+      }
+    }
+    if (!values.has("http.headers.server") && s(http.server) && headersKnown === false) {
+      // Shodan's `http.server` is the Server header; without a header block only that one is known.
+      values.set("http.headers.server", [s(http.server)!]);
+    }
+  }
+  const ssl = b.ssl && typeof b.ssl === "object" ? b.ssl : undefined;
+  if (ssl) {
+    const subj = ssl.cert?.subject ?? {};
+    const iss = ssl.cert?.issuer ?? {};
+    put("tls.cert.subject.cn", s(subj.CN));
+    put("tls.cert.subject.o", s(subj.O));
+    put("tls.cert.issuer.cn", s(iss.CN));
+    put("tls.cert.issuer.o", s(iss.O));
+    put("tls.cert.sha256", s(ssl.cert?.fingerprint?.sha256)?.toLowerCase());
+    put("tls.cert.sha1", s(ssl.cert?.fingerprint?.sha1)?.toLowerCase());
+    put("tls.jarm", s(ssl.jarm));
+    put("tls.ja3s", s(ssl.ja3s));
+    const san = leafSan(ssl);
+    if (san === null) unknown.add("tls.cert.san");
+    else if (san.length) values.set("tls.cert.san", san);
+  }
+  const kex = b.ssh?.kex?.kex_algorithms;
+  if (Array.isArray(kex)) {
+    const list = kex.filter((x): x is string => typeof x === "string");
+    if (list.length) values.set("ssh.kex_algorithms", list);
+  }
+  // A service that is not HTTP has no headers at all (absent); an HTTP service without a complete
+  // header block leaves every header unknown.
+  return { values, incomplete, unknown, headersKnown: http ? headersKnown : true, tls: Boolean(ssl) };
+}

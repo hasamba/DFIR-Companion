@@ -94,6 +94,36 @@ function intelWhenChip(e) {
   return { chip, title };
 }
 
+// Service fingerprints (#3168): the matches behind an "Athar (via Shodan)" row, one line each. Every
+// value but the rule fields came from what the service returned to Shodan, so all of it is escaped.
+// A link is drawn only to the pinned Athar repository on GitHub, never from a value Shodan supplied.
+// The rule author is on every line: the Detection Rule License 1.1 asks for it on every match.
+const ATHAR_LINK_PREFIX = "https://github.com/Athar-HQ/Athar/blob/";
+const FINGERPRINT_LINES_MAX = 20;
+function atharHref(u) {
+  return typeof u === "string" && u.startsWith(ATHAR_LINK_PREFIX) && !/[\s"'<>\\]/.test(u) ? u : "";
+}
+function fingerprintLines(e) {
+  const fps = Array.isArray(e.fingerprints) ? e.fingerprints : [];
+  if (!fps.length) return "";
+  const day = (iso) => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "");
+  const link = (href, text) => (href ? `<a href="${escAttr(href)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+  const lines = fps.slice(0, FINGERPRINT_LINES_MAX).map((f) => {
+    const extracted = f.extracted && typeof f.extracted === "object" ? f.extracted : {};
+    const label = f.product || extracted.brand || f.family || f.ruleTitle;
+    const extra = Object.entries(extracted)
+      .filter(([k]) => !(k === "brand" && !f.product && label === extracted.brand))
+      .map(([k, v]) => `${k}=${v}`).join(", ");
+    const port = typeof f.port === "number" ? ` · port ${f.port}` : "";
+    const seen = day(f.seenAt) ? ` · seen by Shodan ${esc(day(f.seenAt))}` : "";
+    const licence = f.licence ? ` · ${link(atharHref(f.licenceUrl), f.licence)}` : "";
+    return `<span class="athar-fp-line" data-safe-style="display:block">${esc(label)}${extra ? ` (${esc(extra)})` : ""} · ${esc(f.category)}, ${esc(f.confidence)}${port}${seen} · rule ${link(atharHref(f.ruleUrl), f.ruleTitle)} by ${esc(f.author || "author not stated")}${licence}</span>`;
+  });
+  const more = fps.length > FINGERPRINT_LINES_MAX ? `<span data-safe-style="display:block">+${fps.length - FINGERPRINT_LINES_MAX} more</span>` : "";
+  return `<span class="athar-fp" data-safe-style="display:block;font-size:11px;color:var(--text-faint);margin:2px 0 2px 8px">`
+    + `<span data-safe-style="display:block">From Shodan's stored record of this IP — not a live check.</span>${lines.join("")}${more}</span>`;
+}
+
 function enrichBadges(ioc) {
   if (!ioc.enrichments) return ""; // not enriched yet
   if (!ioc.enrichments.length) return ` <span data-safe-style="color:var(--text-faint);font-size:11px">· checked, no intel</span>`;
@@ -114,7 +144,8 @@ function enrichBadges(ioc) {
       ? `${esc(e.source)}${score ? `: ${esc(score)}` : ""}${tags}`
       : `${esc(e.source)}: ${esc(e.verdict)}${score ? ` (${esc(score)})` : ""}${originSuffix(e)}${tags}${when.chip}`;
     const inner = `<span title="${escAttr(when.title)}" data-safe-style="display:inline-block;vertical-align:middle;color:${c};border:1px solid ${c};border-radius:4px;padding:0 6px;font-size:11px;white-space:normal;word-break:break-word">${label}</span>`;
-    return e.link ? `<a href="${escAttr(e.link)}" target="_blank" rel="noopener" data-safe-style="text-decoration:none">${inner}</a>` : inner;
+    const badge = e.link ? `<a href="${escAttr(e.link)}" target="_blank" rel="noopener" data-safe-style="text-decoration:none">${inner}</a>` : inner;
+    return badge + fingerprintLines(e);
   }).join(" ");
 }
 
@@ -299,4 +330,5 @@ window.DfirIoc = {
   scoreCoversTag,
   originSuffix,
   enrichBadges,
+  fingerprintLines,
 };

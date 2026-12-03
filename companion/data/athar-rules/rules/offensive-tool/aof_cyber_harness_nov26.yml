@@ -1,0 +1,54 @@
+title: Agentic Offensive Framework - cyber-harness
+id: 27cf0803-0182-4cc3-9bac-dc726b33304f
+status: experimental
+description: |
+  Detects the web workbench of cyber-harness, an open-source agent runtime for
+  security testing and code auditing, by the full HTML title "Cyber" together
+  with the string "cyber-theme" in the body, the local storage key of its
+  inline theme script. Both signals come from web/frontend/index.html.
+references:
+  - https://github.com/chainreactors/cyber-harness/blob/011c2302afb3a9ae5fb7e156b15ad000576e7d81/web/frontend/index.html#L7-L12
+  - https://github.com/chainreactors/cyber-harness/blob/011c2302afb3a9ae5fb7e156b15ad000576e7d81/cmd/cyber-harness/main.go#L33
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]
+detection:
+  selection_workbench:
+    http.title: 'Cyber'
+    http.body|contains: 'cyber-theme'
+  condition: selection_workbench
+identifies:
+  product: cyber-harness
+  family: cyber-harness
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+  - Unrelated pages using both the Cyber title and the same theme key
+tests:
+  # Minimal fixture from the upstream workbench HTML and two synthetic near misses.
+  - name: cyber-harness workbench
+    expect: match
+    response:
+      http.title: 'Cyber'
+      http.body: "<script>const storedTheme = localStorage.getItem('cyber-theme')</script>"
+  - name: Unrelated page titled Cyber
+    expect: no_match
+    response:
+      http.title: 'Cyber'
+      http.body: '<h1>Cyber news</h1>'
+  - name: Unrelated page using the same theme key
+    expect: no_match
+    response:
+      http.title: 'Cyber Dashboard'
+      http.body: "<script>const storedTheme = localStorage.getItem('cyber-theme')</script>"
+native:
+  shodan: 'http.title:"Cyber" http.html:"cyber-theme"'

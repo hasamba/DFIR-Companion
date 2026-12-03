@@ -1,0 +1,43 @@
+title: Agentic Offensive Framework - open-kritt
+id: a3e8748c-49af-4bb7-a616-2fb33beccd8f
+status: experimental
+description: |
+  Detects the web workspace of open-kritt, a self-hosted tool that uses agents
+  for vulnerability research in source code, by the full HTML title
+  "open·kritt" set in frontend/index.html.
+references:
+  - https://github.com/Kritt-ai/open-kritt/blob/ab240adc8d5731a45f8a8218ff03a6a3ac382e6e/frontend/index.html#L12
+  - https://github.com/Kritt-ai/open-kritt/blob/ab240adc8d5731a45f8a8218ff03a6a3ac382e6e/docker-compose.yml#L2-L8
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [5173]
+detection:
+  selection_title:
+    http.title: 'open·kritt'
+  condition: selection_title
+identifies:
+  product: open-kritt
+  family: open-kritt
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Title from the upstream workspace HTML.
+  - name: open-kritt workspace
+    expect: match
+    response:
+      http.title: 'open·kritt'
+  # https://kritt.ai/
+  - name: Kritt product site
+    expect: no_match
+    response:
+      http.title: 'AI-Assisted Code Security Research | Kritt'

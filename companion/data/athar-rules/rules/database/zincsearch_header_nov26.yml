@@ -1,0 +1,57 @@
+title: Database - ZincSearch Version Header
+id: 97d53b83-5d6f-42cb-b584-1243a4d1f581
+status: experimental
+description: |
+  Detects ZincSearch, an open-source search engine with an
+  Elasticsearch-compatible API, by its own response header "Zinc", which
+  carries the running version on every response, the redirect of GET / to
+  ./ui/ included. The rule also reads the version. Pharo's Zinc HTTP server
+  sends "Server: Zinc HTTP Components" instead and does not match.
+references:
+  - https://github.com/zincsearch/zincsearch
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+  ports: [4080]   # ZincSearch's default port
+detection:
+  selection_header:
+    http.headers.zinc|exists: true
+  condition: selection_header
+identifies:
+  product: ZincSearch
+  family: zincsearch
+  category: database
+extract:
+  version:
+    field: http.headers.zinc
+    regex: '^v?(?P<version>[0-9][0-9A-Za-z.\-]*)'
+confidence: high
+falsepositives:
+  - Other software that happens to send a header named Zinc
+tests:
+  # Captured on 2026-11-29 from the ZincSearch 1.0.0-beta3 release started
+  # on localhost.
+  - name: Redirect to the console
+    expect: match
+    extracted: { version: 1.0.0-beta3 }
+    raw: "HTTP/1.1 302 Found\r\nLocation: ./ui/\r\nZinc: 1.0.0-beta3\r\nDate: Sun, 29 Nov 2026 19:50:08 GMT\r\nContent-Length: 0\r\n\r\n"
+  # Made-up near misses.
+  - name: Same redirect without the header
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: './ui/'
+  - name: Elasticsearch root document
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.x-elastic-product: 'Elasticsearch'
+  - name: Pharo Zinc HTTP server
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.server: 'Zinc HTTP Components 2.0 (Pharo/13.1)'

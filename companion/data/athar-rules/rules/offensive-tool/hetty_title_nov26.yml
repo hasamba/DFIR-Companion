@@ -1,0 +1,52 @@
+title: Offensive Tool - Hetty Web Interface Title
+id: 258b707d-a3f4-4545-9abc-d2c2fc4d13eb
+status: experimental
+description: |
+  Detects Hetty, an open-source intercepting HTTP proxy for security
+  research, by the title "Hetty://" of its web interface, which the proxy
+  port serves at GET /. The interface has no authentication, so an exposed
+  instance shows its intercepted traffic and relays requests for anyone.
+references:
+  - https://github.com/dstotijn/hetty
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.credential_access
+  - attack.t1557
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]   # Hetty's default port
+detection:
+  selection_title:
+    http.title: 'Hetty://'
+  condition: selection_title
+identifies:
+  product: Hetty
+  family: hetty
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by security testers (the tool is dual-use)
+tests:
+  # Status and title as received on 2026-11-29 from the Hetty 0.7.0 release
+  # started on localhost; http.body is the start of the 35 KB page, which is
+  # one line.
+  - name: Web interface
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'Hetty://'
+      http.body: '<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title>Hetty://</title><meta name="viewport" content="initial-scale=1, width=device-width"/><meta name="next-head-count" content="3"/>'
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'Hetty — An HTTP toolkit for security research'
+  - name: Page with the name without the scheme mark
+    expect: no_match
+    response:
+      http.title: 'Hetty'

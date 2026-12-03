@@ -1,0 +1,81 @@
+title: IoT - Node-RED Flow Editor Page
+id: 01a11152-09ba-4d4f-a8f9-c00233a4363d
+status: experimental
+description: |
+  Detects the Node-RED flow editor by its title "Node-RED" together with the
+  licence comment of the OpenJS Foundation in its head. The editor has no
+  authentication unless adminAuth is configured, and anyone who reaches it can
+  deploy a flow that runs commands on the host.
+references:
+  - https://github.com/node-red/node-red
+  - https://nodered.org/docs/user-guide/runtime/securing-node-red
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.iot
+target:
+  protocol: http
+  tls: auto
+  ports: [1880]   # Node-RED's default port
+detection:
+  selection_page:
+    http.title: 'Node-RED'
+    http.body|contains: 'Copyright OpenJS Foundation and other contributors'
+  condition: selection_page
+identifies:
+  product: Node-RED
+  vendor: OpenJS Foundation
+  family: node-red
+  category: iot
+confidence: high
+falsepositives:
+  - Editors published on purpose behind another form of access control
+tests:
+  # Captured on 2026-11-29 from Node-RED 5.0.10 (npm) started on localhost
+  # with default settings. The headers are as received, without
+  # Content-Length; the body is cut after the title.
+  - name: Editor page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+      ETag: W/"6c3-r50tOY4S8LY6lPUyWSnvPFqwszM"
+      Date: Sun, 29 Nov 2026 19:57:44 GMT
+      Connection: keep-alive
+      Keep-Alive: timeout=5
+
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <meta http-equiv="X-UA-Compatible" content="IE=edge">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="apple-mobile-web-app-capable" content="yes">
+      <meta name="mobile-web-app-capable" content="yes">
+      <!--
+        Copyright OpenJS Foundation and other contributors, https://openjsf.org/
+
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+        Unless required by applicable law or agreed to in writing, software
+        distributed under the License is distributed on an "AS IS" BASIS,
+        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+        See the License for the specific language governing permissions and
+        limitations under the License.
+      -->
+      <title>Node-RED</title>
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'Node-RED'
+      http.body: '<h1>Low-code programming for event-driven applications</h1>'
+  - name: Dashboard built with Node-RED
+    expect: no_match
+    response:
+      http.title: 'Node-RED Dashboard'
+      http.body: '<md-content ng-app="ui"></md-content>'

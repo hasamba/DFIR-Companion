@@ -1,0 +1,68 @@
+title: Database - PocketBase Health Endpoint
+id: 1563575a-1b72-4d52-93c5-6a9c7f3550bb
+status: experimental
+description: |
+  Detects PocketBase, an open-source backend with an embedded SQLite database
+  and REST API, by the JSON 404 at "/",
+  {"data":{},"message":"File not found.","status":404}, together with the
+  answer of /api/health, which begins {"message":"API is healthy.". The
+  health answer is fetched by a custom
+  probe, so the rule is active-only: athar scan needs -probes. An instance
+  that serves a site at "/" does not match.
+references:
+  - https://github.com/pocketbase/pocketbase
+  - https://pocketbase.io/docs/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+  ports: [8090]   # PocketBase's default port
+probes:
+  health:
+    protocol: http
+    request:
+      method: GET
+      path: /api/health
+detection:
+  selection_root:
+    http.status_code: 404
+    http.body|startswith: '{"data":{},"message":"File not found.","status":404}'
+  selection_health:
+    probe: health
+    http.status_code: 200
+    http.body|startswith: '{"message":"API is healthy."'
+  condition: selection_root and selection_health
+identifies:
+  product: PocketBase
+  family: pocketbase
+  category: database
+confidence: high
+falsepositives:
+  - Applications built on PocketBase as a Go framework, which answer the same way
+tests:
+  # Both captured on 2026-11-29 from the PocketBase 0.40.6 release started
+  # on localhost with an empty data directory.
+  - name: JSON 404 and health document
+    expect: match
+    raw: "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nCross-Origin-Opener-Policy: same-origin\r\nVary: Origin\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nX-Xss-Protection: 1; mode=block\r\nDate: Sun, 29 Nov 2026 19:43:41 GMT\r\nContent-Length: 52\r\n\r\n{\"data\":{},\"message\":\"File not found.\",\"status\":404}"
+    probes:
+      health:
+        raw: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCross-Origin-Opener-Policy: same-origin\r\nVary: Origin\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nX-Xss-Protection: 1; mode=block\r\nDate: Sun, 29 Nov 2026 19:44:23 GMT\r\nContent-Length: 50\r\n\r\n{\"message\":\"API is healthy.\",\"code\":200,\"data\":{}}"
+  # Made-up near misses.
+  - name: JSON 404 alone, as a scan without -probes sees it
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.body: '{"data":{},"message":"File not found.","status":404}'
+  - name: Other API with a health endpoint
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.body: '{"error":"not found"}'
+    probes:
+      health:
+        http.status_code: 200
+        http.body: '{"status":"ok"}'
