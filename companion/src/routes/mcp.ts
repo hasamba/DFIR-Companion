@@ -156,16 +156,17 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
   ): Promise<McpImportCounts> {
     const stateStore = options.stateStore;
     if (!stateStore) throw new Error("state store not configured");
-    const window: WindowContext = {
-      windowSequence: 0,
-      timestamp: new Date().toISOString(),
-      sourceScreenshots: [],
-      changeSource: `MCP agent: ${serverLabel}`,
-    };
     // #3319: one read-modify-write under the case state lock, so an analyst edit or a synthesis
     // result saved at the same moment is not overwritten by a merge of an older snapshot.
     const { before, merged } = await ctx.runStateExclusive(caseId, async () => {
       const loaded = await stateStore.load(caseId);
+      // Stamped once the lock is held, so a writer queued ahead cannot leave updatedAt moving back.
+      const window: WindowContext = {
+        windowSequence: 0,
+        timestamp: new Date().toISOString(),
+        sourceScreenshots: [],
+        changeSource: `MCP agent: ${serverLabel}`,
+      };
       // The analyst's "different hosts" decisions refuse their joins here too (#3248).
       const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
       const next = mergeDelta(loaded, delta, mergeCtx);

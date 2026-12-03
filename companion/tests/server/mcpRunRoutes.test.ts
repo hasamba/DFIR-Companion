@@ -559,11 +559,19 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
     const imp = request(app)
       .post(`/cases/c1/mcp/preview/${res.body.jobId}/import`)
       .then((r) => r);
-    const timedOut = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("timed out waiting for the import to queue or finish")), 5000),
-    );
-    await Promise.race([sawQueue, imp, timedOut]);
-    release();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("timed out waiting for the import to queue or finish")),
+        POLL_TIMEOUT_MS,
+      );
+    });
+    try {
+      await Promise.race([sawQueue, imp, timedOut]);
+    } finally {
+      clearTimeout(timer);
+      release(); // always unwind the held lock, or a timeout strands the request
+    }
     const [r] = await Promise.all([imp, other]);
 
     expect(r.status).toBe(200);

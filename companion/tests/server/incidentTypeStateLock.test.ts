@@ -9,6 +9,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { StateLock } from "../../src/analysis/stateLock.js";
 import { TemplateStore } from "../../src/analysis/templateStore.js";
 import { IncidentTypeStore } from "../../src/analysis/incidentTypeStore.js";
+import { POLL_TIMEOUT_MS } from "../helpers/poll.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // #3319: applying an incident type loads and saves the whole case. It must do that inside the
@@ -65,59 +66,76 @@ const createBody = (extra: Record<string, unknown> = {}) => ({
 const hasRansomwareQuestion = (s: InvestigationState) =>
   s.keyQuestions.some((q) => q.question.includes("Was data exfiltrated before encryption"));
 
-function timeout(ms: number, what: string): Promise<never> {
-  return new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms));
+/** Races `work` against the shared poll budget; the timer is cleared either way. */
+async function withinBudget(work: Promise<unknown>[], what: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), POLL_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([...work, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-describe("POST /cases/:id/incident-type under the case state lock (#3319)", () => {
-  it("keeps a concurrent locked write and the applied type", async () => {
-    const { app, stateStore, stateLock, incidentTypeStore } = await makeApp();
-    await request(app).post("/cases").send(createBody());
+// poll.ts requires the test timeout to exceed the poll budget it waits on.
+describe(
+  "POST /cases/:id/incident-type under the case state lock (#3319)",
+  { timeout: POLL_TIMEOUT_MS * 2 },
+  () => {
+    it("keeps a concurrent locked write and the applied type", async () => {
+      const { app, stateStore, stateLock, incidentTypeStore } = await makeApp();
+      await request(app).post("/cases").send(createBody());
 
-    // Another writer (an analyst edit, a synthesis result) holds the lock: it has loaded the case
-    // and is about to save its change.
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let loaded!: () => void;
-    const hasLoaded = new Promise<void>((resolve) => (loaded = resolve));
-    const other = stateLock.runExclusive("c1", async () => {
-      const s = await stateStore.load("c1");
-      loaded();
-      await gate;
-      await stateStore.save({ ...s, attackerPath: "Analyst-edited path" });
+      // Another writer (an analyst edit, a synthesis result) holds the lock: it has loaded the case
+      // and is about to save its change.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let loaded!: () => void;
+      const hasLoaded = new Promise<void>((resolve) => (loaded = resolve));
+      const other = stateLock.runExclusive("c1", async () => {
+        const s = await stateStore.load("c1");
+        loaded();
+        await gate;
+        await stateStore.save({ ...s, attackerPath: "Analyst-edited path" });
+      });
+      await hasLoaded;
+
+      const queued = stateLock.nextQueued();
+      const apply = request(app)
+        .post("/cases/c1/incident-type")
+        .send({ typeId: "ransomware" })
+        .then((r) => r);
+      // Either the apply queues behind the held lock (fixed) or it finishes without it (the bug).
+      try {
+        await withinBudget([queued, apply], "the apply to queue or finish");
+      } finally {
+        release(); // always unwind the held lock, or a timeout strands the request
+      }
+      const [res] = await Promise.all([apply, other]);
+
+      expect(res.status).toBe(200);
+      const state = await stateStore.load("c1");
+      expect(state.attackerPath).toBe("Analyst-edited path");
+      expect(hasRansomwareQuestion(state)).toBe(true);
+      expect((await incidentTypeStore.loadRecord("c1")).typeId).toBe("ransomware");
     });
-    await hasLoaded;
 
-    const queued = stateLock.nextQueued();
-    const apply = request(app)
-      .post("/cases/c1/incident-type")
-      .send({ typeId: "ransomware" })
-      .then((r) => r);
-    // Either the apply queues behind the held lock (fixed) or it finishes without it (the bug).
-    await Promise.race([queued, apply, timeout(5000, "the apply to queue or finish")]);
-    release();
-    const [res] = await Promise.all([apply, other]);
-
-    expect(res.status).toBe(200);
-    const state = await stateStore.load("c1");
-    expect(state.attackerPath).toBe("Analyst-edited path");
-    expect(hasRansomwareQuestion(state)).toBe(true);
-    expect((await incidentTypeStore.loadRecord("c1")).typeId).toBe("ransomware");
-  });
-
-  it("saves the type record inside the same section as the questions", async () => {
-    const { app, stateLock, incidentTypeStore } = await makeApp();
-    await request(app).post("/cases").send(createBody());
-    const insideAtRecord: boolean[] = [];
-    const saveRecord = incidentTypeStore.saveRecord.bind(incidentTypeStore);
-    incidentTypeStore.saveRecord = async (...args: Parameters<typeof saveRecord>) => {
-      insideAtRecord.push(stateLock.active > 0);
-      return saveRecord(...args);
-    };
-    await request(app).post("/cases/c1/incident-type").send({ typeId: "bec", replace: true });
-    expect(insideAtRecord).toEqual([true]);
-  });
-});
+    it("saves the type record inside the same section as the questions", async () => {
+      const { app, stateLock, incidentTypeStore } = await makeApp();
+      await request(app).post("/cases").send(createBody());
+      const insideAtRecord: boolean[] = [];
+      const saveRecord = incidentTypeStore.saveRecord.bind(incidentTypeStore);
+      incidentTypeStore.saveRecord = async (...args: Parameters<typeof saveRecord>) => {
+        insideAtRecord.push(stateLock.active > 0);
+        return saveRecord(...args);
+      };
+      await request(app).post("/cases/c1/incident-type").send({ typeId: "bec", replace: true });
+      expect(insideAtRecord).toEqual([true]);
+    });
+  },
+);
 
 describe("POST /cases seeding under the case state lock (#3319)", () => {
   it("seeds the template and the incident type inside the lock, template first", async () => {
