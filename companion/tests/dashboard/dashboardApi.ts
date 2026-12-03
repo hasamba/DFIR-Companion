@@ -700,6 +700,22 @@ export interface VeloCollectApi {
   renderVeloRunList(bundles: { id: string; name: string; artifacts: string[] }[]): void;
   veloPrefillTimeScope(form: unknown, scope: { start?: string | null; end?: string | null } | null): boolean;
   veloRefreshRunFormLabels(form: unknown): Promise<void>;
+  veloCollectWindowAttrs(c: { windowStart?: string; windowEnd?: string } | null): string;
+  veloCollectWindowPrefill(start: string, end: string): string;
+  veloParseCollectWindow(text: string | null): {
+    timeScope?: { start: string; end: string } | null;
+    error?: string;
+  };
+  veloCollectFallback(
+    refusal: {
+      error?: string;
+      fallback?: string;
+      label?: string;
+      effective?: { start?: string; end?: string };
+    },
+    timeScope: { start: string; end: string } | null,
+  ): { question: string; body: Record<string, unknown> } | null;
+  veloCollectDoneText(reply: { artifact?: string; window?: { label: string } }, askedWindow: boolean): string;
   activeCaseId: string | null;
   veloEnabled: boolean;
 }
