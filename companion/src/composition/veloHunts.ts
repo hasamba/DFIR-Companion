@@ -45,7 +45,7 @@ import { ScopeStore } from "../analysis/scope.js";
 import { readInIncidentWindow, readScope } from "../integrations/velociraptor/veloWindowReread.js";
 import type { NewestOrder } from "../integrations/velociraptor/veloNewestRead.js";
 import { createVeloHuntStatusTimers } from "./veloHuntStatusTimers.js";
-import { HuntReportedRunStore, reportedKeysOf } from "../analysis/huntReportedRunStore.js";
+import { recordDeployKeepingReports } from "../analysis/huntReportedRunStore.js";
 import * as rec from "./veloHuntRecovery.js";
 import { loadHuntHolds } from "./veloHuntHolds.js";
 import { createHuntCollectAdmission } from "./veloHuntAdmission.js";
@@ -58,12 +58,7 @@ import { resolveForensicMinSeverity } from "../analysis/forensicGate.js";
 import { createHuntEventBudget } from "./huntEventBudget.js";
 import { midFailureMessage, notImportedRecords, settleHuntCollect, settleWarning } from "./veloHuntSettle.js";
 import { createHuntEvictions } from "./veloHuntSettle.js"; // what the cap dropped, per collect (#2831)
-import {
-  recordDeploy,
-  fillOutcome,
-  HUNT_OUTCOME_MAX_DEFAULT,
-  type HuntDeployInput,
-} from "../analysis/huntOutcomes.js";
+import { fillOutcome, HUNT_OUTCOME_MAX_DEFAULT, type HuntDeployInput } from "../analysis/huntOutcomes.js";
 import {
   buildHuntRunSnapshot,
   mergeHuntRunSnapshots,
@@ -763,20 +758,16 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
   }
 
   // Record a deployed hunt in the per-case hunting feedback loop ledger (#157). Best-effort + never
-  // throws — an outcome-recording failure must not break a deploy. Stamps the time here so huntOutcomes
-  // stays time-free. Re-deploying the same huntId upserts (recordDeploy dedups by id).
-  const reported = new HuntReportedRunStore(store);
+  // throws — an outcome-recording failure must not break a deploy. Stamps the time here. Re-deploying
+  // the same huntId upserts. #3309: it first keeps the reported-run keys a deploy could evict.
   async function recordHuntDeploy(caseId: string, input: HuntDeployInput): Promise<void> {
     if (!options.huntOutcomeStore) return;
     try {
       const max = Number(process.env.DFIR_HUNT_OUTCOME_MAX) || HUNT_OUTCOME_MAX_DEFAULT;
-      await options.huntOutcomeStore.update(caseId, async (cur) => {
-        // #3309: a deploy can evict a reported row from the capped ledger; keep its key first.
-        await reported.add(caseId, reportedKeysOf(cur)).catch((e: unknown) => {
-          logLine(`[hunt-outcomes] could not keep reported runs: ${(e as Error).message}`);
-        });
-        return recordDeploy(cur, input, max);
-      });
+      await options.huntOutcomeStore.update(
+        caseId,
+        recordDeployKeepingReports(store, caseId, logLine, input, max),
+      );
     } catch (e) {
       logLine(`[hunt-outcomes] record deploy failed: ${(e as Error).message}`);
     }

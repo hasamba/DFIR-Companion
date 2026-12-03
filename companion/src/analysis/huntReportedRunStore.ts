@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { HuntOutcomeStore } from "./huntOutcomeStore.js";
-import type { HuntOutcome } from "./huntOutcomes.js";
+import { recordDeploy, type HuntDeployInput, type HuntOutcome } from "./huntOutcomes.js";
 import { reportedRunKey } from "./huntRunReport.js";
 export { reportedRunKey };
 
@@ -71,6 +71,17 @@ export class HuntReportedRunStore {
     return (await this.readFile(caseId)) ?? this.seed(caseId);
   }
 
+  /** add() the ledger's reported keys, logging instead of throwing: for writers that can evict rows. */
+  keepLedgerReports(
+    caseId: string,
+    rows: readonly HuntOutcome[],
+    log: (line: string) => void,
+  ): Promise<void> {
+    return this.add(caseId, reportedKeysOf(rows)).catch((e: unknown) => {
+      log(`[hunt-outcomes] could not keep reported runs: ${(e as Error).message}`);
+    });
+  }
+
   /**
    * Add keys (empty ones are skipped). Idempotent; serialised per case file. The first add of a case
    * always writes, so the ledger seed is persisted before the ledger can drop those rows.
@@ -94,4 +105,21 @@ export class HuntReportedRunStore {
     });
     return run;
   }
+}
+
+/**
+ * The ledger transform for an in-app deploy (recordDeploy), which can evict rows: the reported-run keys
+ * of the current ledger are kept first, inside the same serialized update. A set write error is logged.
+ */
+export function recordDeployKeepingReports(
+  cases: CaseStore,
+  caseId: string,
+  log: (line: string) => void,
+  input: HuntDeployInput,
+  max: number,
+): (cur: HuntOutcome[]) => Promise<HuntOutcome[]> {
+  return async (cur) => {
+    await new HuntReportedRunStore(cases).keepLedgerReports(caseId, cur, log);
+    return recordDeploy(cur, input, max);
+  };
 }
