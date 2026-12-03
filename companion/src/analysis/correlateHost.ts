@@ -10,22 +10,19 @@
 // (correlate.ts unionFactsOf), so no step and no bare row can bridge two domains.
 
 import type { ForensicEvent } from "./stateTypes.js";
+import { isHostAddress, shortHostKey } from "./hostShortKey.js";
 
 // AN IP LITERAL IS NOT AN FQDN and must survive whole. RFC 5424's HOSTNAME field explicitly permits
 // an address, and several importers put one in `asset`; truncating at the first dot collapsed every
 // host on a /8 onto the key "10", so two different machines read as one — which silently suppressed
 // the lateral-movement split this exists to make (#345) and, in clockSkew.ts, attributed one host's
 // timestamps to another. IPv6 is returned whole for the same reason (an IPv4-mapped IPv6 address contains dots).
-const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-
-const isAddress = (s: string): boolean => s.includes(":") || IPV4_LITERAL.test(s);
+// The rule itself lives in hostShortKey.ts so every layer shares it (#3317).
+const isAddress = isHostAddress;
 
 /** The short hostname a row is bucketed on; "" when the event has no recorded host. */
 export function shortHost(asset: string | undefined): string {
-  const s = (asset ?? "").trim().toLowerCase();
-  if (!s) return "";
-  if (isAddress(s)) return s;
-  return s.split(".")[0].trim();
+  return shortHostKey(asset);
 }
 
 /** The full hostname, normalised (case, surrounding space, trailing dot); "" when none. */

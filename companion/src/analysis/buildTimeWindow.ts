@@ -56,6 +56,7 @@ import {
   type InvestigationState,
   type Severity,
 } from "./stateTypes.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 // The derived note this module writes lives in buildTimeMerge.ts (analysis/timeline), where
 // correlation reads it too; re-exported so every existing reader keeps its import.
@@ -216,7 +217,7 @@ export function onBuildChain(chains: readonly HostHistoryMarker[], e: ForensicEv
 // The rename bounds each chain owns, from OBSERVED bases only. `analyst` is one import's manual
 // attribution, not something the machine or a collector wrote (#1496), so it never corroborates a
 // build window — the same rule gapHostHistory.ts applies to the history cut.
-const shortKey = (name: string): string => name.trim().split(".")[0].toUpperCase();
+const shortKey = (name: string): string => shortHostKey(name).toUpperCase();
 
 function observedBoundsByHost(
   chains: readonly HostHistoryMarker[],

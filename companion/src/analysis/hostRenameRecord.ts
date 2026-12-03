@@ -3,6 +3,8 @@
 // stateMerge unions the records; the evidence that produces them lives in analysis/ingest
 // (hostRenameEvidence.ts), which imports this and never the other way round.
 
+import { shortHostKey } from "./hostShortKey.js";
+
 export type RenameBasis = "6011" | "machine-account" | "sam-domain" | "collector" | "analyst";
 
 /**
@@ -21,7 +23,7 @@ export interface HostRenameRecord {
 }
 
 // The first DNS label, upper-cased — the key hostIdentity.shortHostName compares on.
-const hostKey = (name: string): string => name.trim().split(".")[0].toUpperCase();
+const hostKey = (name: string): string => shortHostKey(name).toUpperCase();
 
 /**
  * Union two ledgers by (former, current) short-name pair. The first spelling of a pair is kept; a

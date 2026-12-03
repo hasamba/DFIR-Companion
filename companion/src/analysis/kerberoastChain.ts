@@ -156,6 +156,7 @@ export function realmCompatible(a: string | undefined, b: string | undefined): b
   if (!x || !y) return false;
   if (x === y) return true;
   if (x.includes(".") === y.includes(".")) return false;
+  if (isIP(x) || isIP(y)) return false; // an address is never a DNS realm a NetBIOS name abbreviates (#3317)
   return x.split(".")[0] === y.split(".")[0];
 }
 

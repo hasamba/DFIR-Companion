@@ -18,6 +18,7 @@ import {
   labSetupPaths,
 } from "../analysis/labSetupTransfer.js";
 import { engineBootOf, stampEngineBoot, withEngineBoot } from "../analysis/defenderEngineBoot.js";
+import { shortHostKey } from "../analysis/hostShortKey.js";
 
 /**
  * The build-time cap (#1529) over the rows it can change, not the whole case (#1874).
@@ -55,8 +56,8 @@ export async function capBuildTimeScoped(
     for await (const batch of store.forensicTimelineBatches(caseId, { limit: SCAN_PAGE_ROWS })) read(batch);
   } else if (chains.length) {
     const names = new Set(chains.flatMap((c) => c.names));
-    const hosts = (await store.forensicHosts(caseId)).filter((h) =>
-      names.has(h.trim().split(".")[0].toUpperCase()),
+    const hosts = (await store.forensicHosts(caseId)).filter(
+      (h) => names.has(shortHostKey(h).toUpperCase()), // the rename chains' key — an address whole (#3317)
     );
     for (const host of hosts) {
       for await (const batch of store.forensicTimelineBatches(caseId, { host, limit: SCAN_PAGE_ROWS }))

@@ -5,6 +5,7 @@ import type { HostRenameRecord } from "./hostRenameRecord.js";
 import { gapEnvOptions, type GapOptions } from "./gapDetect.js";
 import { assetKey, hasOwnFinding } from "./gapEdgeClass.js";
 import { byEventTime } from "./forensicSort.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 // A host's own history is not dwell time (#1503).
 //
@@ -57,7 +58,7 @@ const OBSERVED_BASES = new Set<HostRenameRecord["basis"]>([
   "sam-domain",
   "collector",
 ]);
-const shortKey = (name: string): string => name.trim().split(".")[0].toUpperCase();
+const shortKey = (name: string): string => shortHostKey(name).toUpperCase();
 
 // One marker per renamed machine: records sharing a name (A→B, B→C) fold into one chain whose
 // bound is the earliest `until`. The current name is the one no record renames away from.
