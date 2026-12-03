@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Athar match raises linked events** — a suspicious Athar verdict on an IP raises its linked forensic events to High and promotes up to 50 linked raw events at Medium ("50 of N" on the IP), each with the Athar reason; marks conclusions out of date, starts no synthesis (closes #3169)
 - **Published shift handoffs** — "Publish handoff" freezes the brief and note with time and author; both shifts open it as it was with one shared "since handoff" list (findings, status reversals, owners, questions, arrived collections), also in the Now cockpit; the brief now lists unsatisfied collection requests and undeployed suggested hunts; checkpoints travel in `.dfircase` (closes #3239)
 - **Re-scan after a rules update** — after a clean YARA/Hayabusa/Chainsaw/Velociraptor CLI rules update, one click re-scans the case's files that tool scanned before and imports only the new matches, tagged `rule-update:<date>`; `DFIR_TOOL_RULE_UPDATE_RESCAN` turns the offer off (closes #3175)
 - **Athar service fingerprints from Shodan data** — the Shodan lookup also tests the bundled Athar rules (C2 panels, offensive consoles, malware panels, phishing kits) against each service Shodan saw and adds an "Athar (via Shodan)" row with rule, author and port; nothing is sent to the host, and older IPs need a Shodan re-check (closes #3168)

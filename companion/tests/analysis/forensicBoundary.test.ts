@@ -818,6 +818,57 @@ describe("the trusted-activity tag reads no raw record and grades nothing (#2561
   });
 });
 
+describe("the Athar-matched IP promotion is a bounded automatic super-timeline read (#3169)", () => {
+  // A deliberate exception (ARCHITECTURE.md → "One more automatic read: the Athar-matched IP
+  // promotion"): a new suspicious Athar verdict on an IP raises its linked forensic events and
+  // promotes its linked raw rows. Bounded: only the IOC's own linked ids and a structured re-check of
+  // a text query on the IP value; capped; disclosed on the IOC; no AI. These clauses pin each bound.
+  const MODULE = "../../src/composition/atharSeverity.ts";
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const code = (rel: string) =>
+    read(rel)
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join("\n");
+
+  it("reads the super-timeline only by linked id and by one keyed query, and imports nothing AI-related", () => {
+    const src = code(MODULE);
+    const superCalls = [...new Set([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]))].sort();
+    expect(superCalls).toEqual(["get", "query"]);
+    // Every query is keyed on the IP value alone.
+    for (const [call] of src.matchAll(/store\.query\([^)]*\)/g))
+      expect(call).toMatch(
+        /^store\.query\(caseId, \{ search: t\.value, offset(: 0)?, limit: (PAGE_ROWS|1) \}\)$/,
+      );
+    expect(src).toMatch(/store\.get\(caseId, id\)/);
+    expect(src).toMatch(/store\.query\(caseId, \{ search: t\.value, offset, limit: PAGE_ROWS \}\)/);
+    // A queried row counts only when a structured field links it — never the text match itself.
+    expect(src).toMatch(/if \(eventLinksIoc\(r, t\)\) rows\.set/);
+    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|synthesize|resynthesize|analyze\(/);
+    for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
+      expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
+  });
+
+  it("states its caps as named constants", async () => {
+    const step = await import("../../src/composition/atharSeverity.js");
+    const plan = await import("../../src/analysis/atharRaise.js");
+    expect(plan.ATHAR_PROMOTE_MAX).toBe(50);
+    expect(plan.ATHAR_LINKED_IDS_MAX).toBe(5_000);
+    expect(step.ATHAR_SCAN_ROWS).toBe(5_000);
+  });
+
+  it("the enrichment paths that call it never read the super-timeline themselves", () => {
+    expect(code("../../src/composition/enrichment.ts")).not.toMatch(/superTimeline/i);
+    expect(code("../../src/analysis/atharRaise.ts")).not.toMatch(/superTimeline|SuperTimeline/);
+  });
+
+  it("promotes through the new-rows-only path, so a row the case holds keeps its own grade", () => {
+    expect(code("../../src/analysis/ingest/timelineImports.ts")).toMatch(
+      /NEW_ROWS_ONLY_INTENTS[^;]*"athar",\s*\]\)/s,
+    );
+  });
+});
+
 describe("the S3 ransomware-precursor promotion is the one automatic super-timeline read (#2563)", () => {
   // A deliberate exception (ARCHITECTURE.md → "One automatic read: the S3 ransomware-precursor
   // promotion"; user decision 2026-11-11): a CloudTrail recovery check demoted before its access

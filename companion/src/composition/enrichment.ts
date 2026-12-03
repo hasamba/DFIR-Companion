@@ -40,6 +40,8 @@ import { isTerminal } from "../analysis/jobRegistry.js";
 import { logLine } from "../logging/serverLogger.js";
 import { runInCaseScope, runInGenerationScope } from "../storage/caseIncarnation.js";
 import { CaseKeyedMap, CaseKeyedSet, type PerCaseSet } from "../storage/caseKeyedState.js";
+import { createAtharSeverityStep, type AtharAfterEnrich } from "./atharSeverity.js";
+import { createConclusionsOutOfDate } from "./conclusionsOutOfDate.js";
 
 type ChainProvider = EnrichmentProvider & {
   checkParentChild: (p: string, c: string) => Promise<ParentChildResult | null>;
@@ -94,6 +96,8 @@ export interface EnrichmentEngine {
   enrichInBackground(caseId: string, force?: boolean, parentRunId?: string): void;
   /** Enrich fresh IOCs after synthesis/import when the toggle is on; the cache skips checked ones. */
   autoEnrichIfEnabled(caseId: string): void;
+  /** #3169: raise / promote the events linked to an IP with a new suspicious Athar verdict. */
+  atharAfterEnrich: AtharAfterEnrich;
 }
 
 export function createEnrichmentEngine({
@@ -103,6 +107,13 @@ export function createEnrichmentEngine({
 }: EnrichmentDeps): EnrichmentEngine {
   const enrichControl = new EnrichControlStore(store);
   let allProviders = options.enrichmentProviders ?? [];
+  // #3169: what a new suspicious Athar verdict does to the linked events. It marks the conclusions out
+  // of date and starts no synthesis (#1599); the automatic run it could collide with holds a job.
+  const atharAfterEnrich = createAtharSeverityStep({
+    options,
+    runStateExclusive,
+    markOutOfDate: createConclusionsOutOfDate({ store, options, synthInFlight: () => new Set<string>() }),
+  });
 
   async function enabledProvidersFor(caseId: string): Promise<EnrichmentProvider[]> {
     const configuredNames = allProviders.map((p) => p.name);
@@ -267,6 +278,7 @@ export function createEnrichmentEngine({
       const saved = await runStateExclusive(caseId, () => saveEnrichment(caseId, updates, rocky, force));
       announce(caseId, saved.full);
       const { chainSummary } = saved;
+      await atharAfterEnrich(caseId);
       if (saved.output)
         await recordEnrichmentRun(options.analysisRunStore, caseId, {
           parentRunId,
@@ -461,5 +473,6 @@ export function createEnrichmentEngine({
     pending,
     enrichInBackground,
     autoEnrichIfEnabled,
+    atharAfterEnrich,
   };
 }

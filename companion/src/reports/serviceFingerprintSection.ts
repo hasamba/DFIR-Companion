@@ -47,6 +47,11 @@ export function serviceFingerprintSection(state: InvestigationState, lines: stri
       const status = e.status && e.status !== "live" ? ` _(${oneLineMd(e.status)} at the last check)_` : "";
       blocks.push(`- ${oneLineMd(ioc.id)} ${oneLineMd(ioc.value)} — ${oneLineMd(e.verdict)}${status}`);
       for (const f of fps.slice(0, LINES_PER_IOC)) blocks.push(`  - ${line(f)}`);
+      const rec = e.verdict === "suspicious" ? ioc.atharEvents : undefined;
+      if (rec)
+        blocks.push(
+          `  - Linked events: ${rec.raised} raised to High; ${rec.promoted} of ${rec.total}${rec.totalIsLowerBound ? "+" : ""} raw events promoted at Medium`,
+        );
       if (fps.length > LINES_PER_IOC) blocks.push(`  - _+${fps.length - LINES_PER_IOC} more_`);
     }
   }

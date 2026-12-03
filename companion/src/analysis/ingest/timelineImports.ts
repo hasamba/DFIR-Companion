@@ -130,7 +130,8 @@ export type PromotionIntent =
   | "second-look"
   | "remediation-check"
   | "missed-evidence"
-  | "watson";
+  | "watson"
+  | "athar";
 
 /** The intents for which a sandbox-produced row is DROPPED rather than normalised. See above. */
 const LAB_REFUSING_INTENTS: ReadonlySet<PromotionIntent> = new Set<PromotionIntent>([
@@ -151,9 +152,12 @@ const LAB_REFUSING_INTENTS: ReadonlySet<PromotionIntent> = new Set<PromotionInte
  */
 // `watson` too: its held rows carry a grade the tagger chose at paste time, and a row the case has
 // gained since (an analyst promotion, a later import) must not be re-graded or marked by the apply.
+// `athar` (#3169): an Athar-matched IP promotes linked raw rows at Medium; a row the case already holds
+// keeps its own grade (it was raised to High in place), so it is never restated here.
 const NEW_ROWS_ONLY_INTENTS: ReadonlySet<PromotionIntent> = new Set<PromotionIntent>([
   "missed-evidence",
   "watson",
+  "athar",
 ]);
 
 export interface PromotionOptions {
