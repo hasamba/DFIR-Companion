@@ -647,15 +647,12 @@ export interface CollectDirective {
   // FIRST issued; set post-synthesis by stampCollectDirectives, never by the model, and carried forward
   // by target key when the model re-emits the same request. Only evidence from a LATER import can mark
   // the directive satisfied (collectSatisfaction.ts) — the evidence that prompted a request must not be
-  // handed back as its result (a case on 2026-09-14: two pre-existing WMI Sigma hits "satisfied"
-  // a baseline request and were narrated as a completed golden-image comparison). Absent on directives
-  // persisted before this field existed; those are never satisfied.
+  // handed back as its result (2026-09-14: two pre-existing WMI Sigma hits "satisfied" a baseline
+  // request and were narrated as a golden-image comparison). Absent (pre-field) ⇒ never satisfied.
   issuedAfterImportSeq?: number;
-  // The UTC period the request is about (#3231), from the question or hypothesis it serves; ISO-8601
-  // UTC, both or neither (collectWindow.ts cleans them). A later import satisfies a windowed request
-  // only for the part of this period its evidence covers; the rest stays open and is named.
-  windowStart?: string;
-  windowEnd?: string;
+  seqScheme?: "prefixed"; // #3231: stamp counts `m12e4`-style ids too; absent ⇒ digit-only ids (older)
+  windowStart?: string; // #3231: the UTC period asked for (collectWindow.ts) — an import satisfies only
+  windowEnd?: string; // the part of it its evidence covers; the rest stays open and is named.
 }
 
 export type QuestionStatus = "answered" | "partial" | "unknown" | "unanswerable";

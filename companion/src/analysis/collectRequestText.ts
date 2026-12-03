@@ -13,8 +13,8 @@ export interface CollectRequestInput {
   missingText?: string; // "16:00–18:00 UTC" (the part an import has not covered yet)
 }
 
-// Event ids `<seq>e<n>` / `e3`, finding ids `f3` / `f-auto-…`, question ids `q_…`, step ids `n2`.
-const INTERNAL_ID = /\b(?:\d*e\d+|f\d+|f-[a-z0-9-]+|q_[a-z0-9_]+|n\d+)\b/gi;
+// Event ids `<seq>e<n>` / `m12e4` / `e3`, finding ids `f3` / `f-auto-…`, question ids `q_…`, step ids `n2`.
+const INTERNAL_ID = /\b(?:[a-z]{0,3}\d+e\d+|e\d+|f\d+|f-[a-z0-9-]+|q_[a-z0-9_]+|n\d+)\b/gi;
 
 /** `text` with internal ids removed and the punctuation they leave behind tidied away. */
 export function withoutInternalIds(text: string): string {

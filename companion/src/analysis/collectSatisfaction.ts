@@ -41,6 +41,7 @@ export interface OpenCollectTarget {
   question?: string; // the question text (for the prompt), when from a question
   summary: string; // human one-liner
   issuedAfterImportSeq?: number; // CollectDirective.issuedAfterImportSeq; absent ⇒ never satisfiable
+  seqScheme?: "prefixed"; // CollectDirective.seqScheme
   // #3231: the UTC period asked for, and the key that tells two periods of one host|source apart.
   windowStart?: string;
   windowEnd?: string;
@@ -73,6 +74,7 @@ function targetOf(
     ...extra,
     summary: collectSummary(c) + (hasWindow(c) ? ` [${formatUtcRange(c.windowStart, c.windowEnd)}]` : ""),
     issuedAfterImportSeq: c.issuedAfterImportSeq,
+    ...(c.seqScheme ? { seqScheme: c.seqScheme } : {}),
     ...(hasWindow(c) ? { windowStart: c.windowStart, windowEnd: c.windowEnd } : {}),
     ...(c.expectedOutcome ? { expectedOutcome: c.expectedOutcome } : {}),
     ...(c.logSource ? { logSource: c.logSource } : {}),
@@ -82,8 +84,12 @@ function targetOf(
 
 // The import sequence an event id encodes (`<seq>e<n>`), or undefined for any other id shape (a manual
 // entry, a legacy fixture) — such an event cannot be ordered against a directive and never counts.
-export function eventImportSeq(eventId: string): number | undefined {
-  const m = /^(\d+)e\d+$/.exec(eventId);
+// A dedicated importer prefixes the same case-wide sequence with its letter (`m12e4` M365/CSV, `v3e1`
+// Velociraptor, …, #3231); without that, no dedicated import could ever satisfy a request.
+// A directive stamped before that (no `seqScheme`) was measured on digit-only ids, so it keeps reading
+// only those: a dedicated import that PREDATES it must not be handed back as its result.
+export function eventImportSeq(eventId: string, digitOnly = false): number | undefined {
+  const m = (digitOnly ? /^(\d+)e\d+$/ : /^[a-z]{0,3}(\d+)e\d+$/).exec(eventId);
   return m ? Number(m[1]) : undefined;
 }
 
@@ -132,14 +138,15 @@ export function stampCollectDirectives(
   prev: InvestigationState,
 ): InvestigationState {
   const highWater = highestImportSeq(prev.forensicTimeline ?? []);
-  const carried = new Map<string, number>();
+  const carried = new Map<string, Pick<CollectDirective, "issuedAfterImportSeq" | "seqScheme">>();
   // #3231: the window is carried by OWNER — the question id for a question, host|source for a step —
   // so another question's request for the same source never lends this one its period.
   const windows = new Map<string, CollectWindow>();
   const remember = (c: CollectDirective | undefined, owner: string): void => {
     if (!isActionableCollect(c)) return;
     const key = collectTargetKey(c);
-    if (c.issuedAfterImportSeq !== undefined && !carried.has(key)) carried.set(key, c.issuedAfterImportSeq);
+    if (c.issuedAfterImportSeq !== undefined && !carried.has(key))
+      carried.set(key, { issuedAfterImportSeq: c.issuedAfterImportSeq, seqScheme: c.seqScheme });
     if (hasWindow(c) && !windows.has(owner))
       windows.set(owner, { windowStart: c.windowStart, windowEnd: c.windowEnd });
   };
@@ -148,9 +155,21 @@ export function stampCollectDirectives(
 
   const stamp = (c: CollectDirective | undefined, owner: string): CollectDirective | undefined => {
     if (!isActionableCollect(c)) return c;
-    const issuedAfterImportSeq = c.issuedAfterImportSeq ?? carried.get(collectTargetKey(c)) ?? highWater;
-    const { windowStart: _s, windowEnd: _e, ...rest } = c;
-    const out: CollectDirective = { ...rest, issuedAfterImportSeq, ...carriedWindow(c, windows.get(owner)) };
+    // A carried stamp keeps the scheme it was measured with; a fresh one counts prefixed ids (#3231).
+    const stampOf =
+      c.issuedAfterImportSeq !== undefined
+        ? { issuedAfterImportSeq: c.issuedAfterImportSeq, seqScheme: c.seqScheme }
+        : (carried.get(collectTargetKey(c)) ?? {
+            issuedAfterImportSeq: highWater,
+            seqScheme: "prefixed" as const,
+          });
+    const { windowStart: _s, windowEnd: _e, seqScheme: _q, ...rest } = c;
+    const out: CollectDirective = {
+      ...rest,
+      issuedAfterImportSeq: stampOf.issuedAfterImportSeq,
+      ...(stampOf.seqScheme ? { seqScheme: stampOf.seqScheme } : {}),
+      ...carriedWindow(c, windows.get(owner)),
+    };
     return sameDirective(out, c) ? c : out;
   };
   return {
@@ -167,6 +186,7 @@ export function stampCollectDirectives(
 function sameDirective(a: CollectDirective, b: CollectDirective): boolean {
   return (
     a.issuedAfterImportSeq === b.issuedAfterImportSeq &&
+    a.seqScheme === b.seqScheme &&
     a.windowStart === b.windowStart &&
     a.windowEnd === b.windowEnd
   );
@@ -238,7 +258,7 @@ export function collectSatisfyingEvents(
   const tokens = sourceTokens(target.source);
   const hits: ForensicEvent[] = [];
   for (const e of events) {
-    const seq = eventImportSeq(e.id);
+    const seq = eventImportSeq(e.id, target.seqScheme !== "prefixed");
     if (seq === undefined || seq <= issuedAfter) continue;
     const hay = eventHay(e);
     if (account) {
@@ -273,7 +293,10 @@ export function satisfactionOf(
   const missing = hasWindow(target)
     ? missingWindowRanges(
         target,
-        matched.map((e) => ({ seq: eventImportSeq(e.id) ?? 0, timestamp: e.timestamp })),
+        matched.map((e) => ({
+          seq: eventImportSeq(e.id, target.seqScheme !== "prefixed") ?? 0,
+          timestamp: e.timestamp,
+        })),
       )
     : [];
   return {

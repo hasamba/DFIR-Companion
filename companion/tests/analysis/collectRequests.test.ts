@@ -110,3 +110,9 @@ describe("collectRequestsView (#3231)", () => {
     expect(done.missingText).toBeUndefined();
   });
 });
+
+describe("withoutInternalIds on dedicated-importer ids (#3231)", () => {
+  it("strips m12e4-style event ids", () => {
+    expect(withoutInternalIds("seen in m12e4 and v3e1")).toBe("seen in and");
+  });
+});
