@@ -17,6 +17,11 @@
 //   history keeps old answers that may carry those names, so a rewound roster would let them leak.
 // - hunt-fingerprints.json is never rewound. A restore must not make a hunt that already ran look
 //   un-run, because that would let a duplicate launch through the re-run check.
+//
+// Published shift handoffs (#3239) live in the state/handoff-checkpoints/ FOLDER, one write-once file
+// each, and are deliberately in neither list: a handoff is a record of what was handed over, so a
+// restore must not erase one. Only the files named here are snapshotted or restored; the export walks
+// the whole case folder, so the checkpoints travel with the case.
 export const SNAPSHOT_STATE_FILES = [
   "investigation.json", // legacy pre-SQLite core; retained in snapshots while a case still has one
   "false-positive.json", // analyst false-positive / known-good markers
