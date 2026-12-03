@@ -978,13 +978,16 @@ catalogue, error codes, safety limits, and examples.
 
 ## Hunting Profile
 
-The Velociraptor hunts deployed in this case — flows, playbook and technique hunts, and
-triage bundles — and whether each one found anything. Use it to avoid re-running a sweep
-that came back empty, and to show what ground has been covered. Hunt Workbench queries are not
-listed here; they search events already in the case and deploy nothing.
+The hunts run in this case and whether each one found anything: the Velociraptor hunts deployed
+from the Companion (flows, playbook and technique hunts, triage bundles), the hunts you marked with
+a card's **Ran it:** buttons (KQL, SPL, ES|QL, CQL, or VQL run from the Velociraptor GUI), and
+**Run in Falcon** searches. Use it to avoid re-running a sweep that came back empty, and to show
+what ground has been covered. Hunt Workbench queries are not listed here; they search events already
+in the case and deploy nothing. See
+[Threat Hunting → Hunting Feedback Loop](threat-hunting.md#hunting-feedback-loop).
 
-- Hunt title and VQL fingerprint
-- Status (hit / miss / deployed / pending)
+- Hunt title and query fingerprint, with its language and "reported" or "Run in Falcon" when it did not come from a deploy
+- Status (hit / miss / pending / could not run)
 - Result row count and new events added to the case
 - **Re-collect** button to pull fresh results
 - **Expand** to view hunt rows inline

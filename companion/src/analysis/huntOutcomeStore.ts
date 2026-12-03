@@ -14,6 +14,11 @@ import type { HuntOutcome } from "./huntOutcomes.js";
 // Unlike VeloHuntStore (which caps at 12 jobs, carries no VQL fingerprint, and is machine-specific so
 // it's snapshot-excluded), this is the loop's portable, fingerprint-keyed ledger.
 
+// #3222: every read-modify-write of one case's ledger runs one at a time. Module-level and keyed by the
+// file path, because several HuntOutcomeStore instances point at the same file (runtime stores, the AI
+// pipeline). Without it a collect that loaded before a report saved would write the report away.
+const writeChains = new Map<string, Promise<unknown>>();
+
 export class HuntOutcomeStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -36,5 +41,27 @@ export class HuntOutcomeStore {
 
   async save(caseId: string, outcomes: readonly HuntOutcome[]): Promise<void> {
     await atomicWrite(this.path(caseId), JSON.stringify(outcomes, null, 2));
+  }
+
+  /** Load, transform and save as one step, serialized per case file. Resolves to what was saved. */
+  async update(
+    caseId: string,
+    fn: (cur: HuntOutcome[]) => HuntOutcome[] | Promise<HuntOutcome[]>,
+  ): Promise<HuntOutcome[]> {
+    const key = this.path(caseId);
+    const prev = writeChains.get(key) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const next = await fn(await this.load(caseId));
+        await this.save(caseId, next);
+        return next;
+      });
+    const tail = run.catch(() => undefined);
+    writeChains.set(key, tail);
+    void tail.then(() => {
+      if (writeChains.get(key) === tail) writeChains.delete(key);
+    });
+    return run;
   }
 }

@@ -6,8 +6,9 @@
 //   - the line: "Main evidence source: CrowdStrike Falcon (14 of 15 evidence files) — hunts are
 //     written in CrowdStrike Falcon CQL", or "Mixed evidence", with an Automatic / per-source / Mixed
 //     dropdown. Changing it clears the shown hunts so the next press uses the new language;
-//   - the language cards (fleet hunts and per-task playbook hunts): the AI-written query, Copy and
-//     Regenerate. There is NO deploy button — only Velociraptor VQL is deployable, and VQL hunts keep
+//   - the language cards (fleet hunts and per-task playbook hunts): the AI-written query, Copy,
+//     Regenerate and the "Ran it" control (#3222, dashboard-hunt-report.js), which records what the
+//     analyst's own run found in the hunt-outcome ledger. There is NO deploy button — only Velociraptor VQL is deployable, and VQL hunts keep
 //     their own cards in dashboard-hunts-jumps.js / dashboard-playbook.js, unchanged. A CQL card also
 //     gets "Run in Falcon" when the server has the Next-Gen SIEM search set up (#2666,
 //     dashboard-siem-search.js).
@@ -266,6 +267,7 @@
       `<textarea class="vhs-vql msh-query" spellcheck="false" aria-label="${escAttr(label)} query">${esc(h.query)}</textarea>` +
       `<div class="vhs-actions"><button type="button" class="msh-copy">Copy query</button>${run}${open}` +
       `<button type="button" class="msh-regen" title="Ask the AI for a different ${escAttr(label)} hunt">↻ Regenerate</button></div>` +
+      (typeof huntReportHtml === "function" ? huntReportHtml() : "") + // #3222 Ran it
       `</div>`
     );
   }
@@ -274,8 +276,30 @@
     return (notes || []).map((n) => `<div class="vhs-caveat">${esc(n)}</div>`).join("");
   }
 
+  // #3222: the hunt behind a language card, for the "Ran it" control.
+  function cardHunt(card) {
+    const idx = Number(card.dataset.idx);
+    return card.dataset.scope === "pb" ? pbLangHunts[idx] : fleetLangHunts[idx];
+  }
+
+  function wireReport(root) {
+    if (typeof wireHuntReport !== "function") return;
+    wireHuntReport(root, ".msh-card", (card) => {
+      const h = cardHunt(card) || {};
+      const q = card.querySelector(".msh-query");
+      return {
+        query: q ? q.value : h.query,
+        title: h.title,
+        source: card.dataset.scope === "pb" ? "playbook" : "fleet",
+        language: h.language,
+        mitreTechniques: h.mitreTechniques || [],
+      };
+    });
+  }
+
   function wireCopy(root) {
     if (typeof wireSiemRun === "function") wireSiemRun(root); // #2666: the CQL Run button
+    wireReport(root); // #3222
     root.querySelectorAll(".msh-copy").forEach((b) => {
       b.onclick = (e) => {
         e.stopPropagation();
@@ -319,7 +343,7 @@
       el.appendChild(block);
     }
     const caveat = fleetLangHunts.length
-      ? `<div class="vhs-caveat">⚠ AI-written queries in the case's main evidence source language — review each one, then copy it into that tool. They are never deployed from here.</div>`
+      ? `<div class="vhs-caveat">⚠ AI-written queries in the case's main evidence source language — review each one, then copy it into that tool. They are never deployed from here. After you run one, mark what it found under the card so the next suggestions build on it.</div>`
       : "";
     block.innerHTML = notesHtml(fleetNotes) + caveat + `<div class="vhs-list">${fleetLangHunts.map((h, i) => cardHtml(h, i, "fleet")).join("")}</div>`;
     wireCopy(block);

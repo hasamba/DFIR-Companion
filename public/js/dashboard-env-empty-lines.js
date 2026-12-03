@@ -21,6 +21,8 @@
   const SWITCH_LOAD_VALUE = {
     // analysis/sigmaSettings.ts: on unless off / 0 / false / no, trimmed, any case.
     DFIR_SIGMA_SUZAKU_RULES: (v) => (!v ? "" : ["off", "0", "false", "no"].includes(v) ? "off" : "on"),
+    // routes/toolRescan.ts ruleUpdateRescanEnabled: the same parser shape (#3175).
+    DFIR_TOOL_RULE_UPDATE_RESCAN: (v) => (!v ? "" : ["off", "0", "false", "no"].includes(v) ? "off" : "on"),
   };
 
   /** The option a stored switch value means; any other key's value passes through unchanged. */

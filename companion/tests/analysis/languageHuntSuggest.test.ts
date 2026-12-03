@@ -105,3 +105,23 @@ describe("sanitizePlaybookLanguageHunts (#2559)", () => {
     expect(out[0]).toMatchObject({ taskId: "t1", language: "cql", platform: "crowdstrike" });
   });
 });
+
+describe("already-ran queries (#3222)", () => {
+  const Q1 = 'DeviceProcessEvents | where FileName =~ "a.exe"';
+  const Q2 = 'DeviceProcessEvents | where FileName =~ "b.exe"';
+  const ran = (q: string) => q === Q1;
+
+  it("a fleet hunt that already ran is dropped before the cap, so a fresh one keeps the slot", () => {
+    const out = sanitizeLanguageHunts([...raw({ query: Q1 }), ...raw({ query: Q2 })], "kql-device", {
+      max: 1,
+      alreadyRan: ran,
+    });
+    expect(out.map((h) => h.query)).toEqual([Q2]);
+  });
+
+  it("a playbook hunt that already ran does not claim its task", () => {
+    const answers = [...raw({ query: Q1, taskId: "t1" }), ...raw({ query: Q2, taskId: "t1" })];
+    const out = sanitizePlaybookLanguageHunts(answers, "kql-device", new Set(["t1"]), { alreadyRan: ran });
+    expect(out.map((h) => h.query)).toEqual([Q2]);
+  });
+});

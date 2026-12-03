@@ -373,7 +373,9 @@
         : (DfirState.lastFt() || []).find((e) => String(e.id) === String(id));
     // Super-timeline rows may reference a RAW super event that was never promoted into the
     // forensic state, so it's absent from DfirState.lastFt() — fall back to the cached super page data.
+    let fromSuper = false; // #3222: a raw super-timeline row — its text never becomes a ledger title
     if (!entity && kind === "event") {
+      fromSuper = true;
       entity = (
         (DfirState.lastSuperData() && DfirState.lastSuperData().events) ||
         []
@@ -409,7 +411,7 @@
       : !cards.length
         ? "<div data-safe-style='color:var(--text-muted);font-size:12px'>No hunt platforms are enabled for this entity. Platforms are limited by <code>DFIR_HUNT_PLATFORMS</code> in the server environment — clear or widen it to show more.</div>"
         : cards
-            .map(([, tool, query], idx) => {
+            .map(([key, tool, query], idx) => {
               // The Velociraptor HUNT card is runnable when the API is configured: editable VQL + a Run
               // button that launches it across all clients. The notebook card is copy-only (it runs in a
               // Velociraptor notebook, not via this server-side hunt path).
@@ -424,7 +426,8 @@
               const content = runnable
                 ? `<textarea class="hunt-vql-edit" id="huntQ${idx}" spellcheck="false">${esc(query)}</textarea>`
                 : `<pre id="huntQ${idx}">${esc(query)}</pre>`;
-              return `<div class="hunt-card">${head}${content}${runnable ? `<div class="hunt-run-res" id="huntRunRes${idx}"></div>` : ""}</div>`;
+              const lang = typeof huntPivotLanguage === "function" ? huntPivotLanguage(key, tool) : ""; // #3222 Ran it
+              return `<div class="hunt-card"${lang ? ` data-idx="${idx}" data-lang="${escAttr(lang)}"` : ""}>${head}${content}${lang ? huntReportHtml() : ""}${runnable ? `<div class="hunt-run-res" id="huntRunRes${idx}"></div>` : ""}</div>`;
             })
             .join("");
     body.innerHTML += sigmaCompileCardHtml();
@@ -450,6 +453,7 @@
     body
       .querySelectorAll(".hunt-run")
       .forEach((b) => (b.onclick = () => runHunt(b.dataset.idx)));
+    if (typeof wirePivotHuntReport === "function") wirePivotHuntReport(body, huntText, fromSuper ? "" : c.label, fromSuper ? [] : c._mitre);
     document.getElementById("huntOverlay").classList.add("open");
   }
   function closeHuntModal() {

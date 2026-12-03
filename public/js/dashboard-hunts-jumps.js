@@ -117,7 +117,7 @@
             ? `<button class="vhs-regen" data-idx="${idx}" title="Ask the AI for a different hunt for this finding (e.g. if this VQL won't compile)">↻ Regenerate</button>`
             : "";
         return (
-          `<div class="vhs-card">` +
+          `<div class="vhs-card" data-vql="1" data-idx="${idx}">` +
           `<div class="vhs-head"><span class="vhs-title">${esc(s.title)}</span>${sevBadge}</div>` +
           rationale +
           (cites
@@ -127,6 +127,7 @@
           artifactFlag +
           `<textarea class="vhs-vql" id="vhsQ${idx}" spellcheck="false">${esc(s.vql)}</textarea>` +
           `<div class="vhs-actions"><button class="vhs-copy" data-idx="${idx}">Copy VQL</button>${regenBtn}${deployBtn}${huntSnapshotToggleHtml("vhs-snapshot", idx, s.vql)}</div>` +
+          (typeof huntReportHtml === "function" ? huntReportHtml() : "") + // #3222 Ran it
           `<div class="vhs-res" id="vhsRes${idx}"></div>` +
           `</div>`
         );
@@ -177,6 +178,9 @@
     el.querySelectorAll(".vhs-regen").forEach(
       (b) => (b.onclick = () => regenVeloHunt(b.dataset.idx, b)),
     );
+    // #3222: a VQL run from the Velociraptor GUI is recorded like a deploy; the snapshot box rides along.
+    if (typeof wireHuntReport === "function")
+      wireHuntReport(el, ".vhs-card[data-vql]", (c) => huntVqlCardMeta(el, c, "vhsQ", "vhs-snapshot", ordered[c.dataset.idx], vhsSource));
   }
 
   // #3211: a card whose VQL calls an artifact the server lacks keeps Deploy disabled until the analyst

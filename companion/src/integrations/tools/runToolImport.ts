@@ -34,6 +34,17 @@ export function resolveContainedPath(caseDir: string, userPath: string): string 
   return abs;
 }
 
+/** A tool run that produced no output. `cleanScan`: it exited 0 on stdout — it found nothing (#3175). */
+export class ToolNoOutputError extends Error {
+  constructor(
+    message: string,
+    readonly cleanScan: boolean,
+  ) {
+    super(message);
+    this.name = "ToolNoOutputError";
+  }
+}
+
 export interface RunToolResult {
   outputText: string; // the tool's output (stdout, or the read-back result file), fed to the importer
   importKind: string; // the fixed downstream importer kind for this tool
@@ -61,6 +72,9 @@ export async function runToolAgainstFile(opts: {
   definitions?: string; // overrides cfg.definitions when provided
   // Per-import-job memo for the ruleset hash + version probe. Omit for a one-off run (#721).
   cache?: ToolRunCache;
+  // The name a staged copy is given (default: the target's basename). A re-scan of a preserved upload
+  // (imports/0003_Security.evtx) passes the original name so a folder-root tool still reads the channel (#3175).
+  stageName?: string;
 }): Promise<RunToolResult> {
   const { cfg, runner, targetPath, workDir } = opts;
   const rules = (opts.rulesPath ?? cfg.rulesPath ?? "").trim();
@@ -99,6 +113,7 @@ export async function runToolAgainstFile(opts: {
       needsTarget: cfg.runArgs.includes("<target>"),
       needsTargetDir: cfg.runArgs.includes("<targetdir>"),
       teamMode: opts.teamMode,
+      ...(opts.stageName ? { name: opts.stageName } : {}),
     });
     let outputArg: string | undefined;
     let readPath: string | undefined;
@@ -181,7 +196,10 @@ export async function runToolAgainstFile(opts: {
     if (!outputText.trim()) {
       const cleanErr = cleanToolOutput(res.stderr, 4);
       const detail = cleanErr ? `: ${cleanErr.slice(0, 400)}` : res.code ? ` (exit ${res.code})` : "";
-      throw new Error(`${cfg.id} produced no output${detail}`);
+      // A stdout tool that exited 0 and printed nothing scanned the file and found nothing (YARA): a
+      // clean scan the rule-update re-scan needs as its baseline (#3175). The run still throws.
+      const cleanScan = res.code === 0 && cfg.outputMode === "stdout" && !stdoutFile;
+      throw new ToolNoOutputError(`${cfg.id} produced no output${detail}`, cleanScan);
     }
     const stderr = stripAnsi(res.stderr);
     return {
@@ -211,6 +229,14 @@ export async function runToolAgainstFile(opts: {
 // executable, which may be a sibling like `suricata-update`). Returns combined stdout/stderr for a UI
 // toast. Does NOT touch case data — a rule update is not evidence.
 export async function updateToolRules(cfg: ToolConfig, runner: ToolRunner): Promise<string> {
+  return (await runUpdateRulesCommand(cfg, runner)).output;
+}
+
+/** updateToolRules with the command's exit code: only an exit 0 offers a re-scan (#3175). */
+export async function runUpdateRulesCommand(
+  cfg: ToolConfig,
+  runner: ToolRunner,
+): Promise<{ output: string; exitCode: number }> {
   if (!cfg.updateCommand) throw new Error(`no update command configured for ${cfg.id}`);
   const argv = tokenizeArgs(cfg.updateCommand);
   const bin = argv[0];
@@ -228,5 +254,5 @@ export async function updateToolRules(cfg: ToolConfig, runner: ToolRunner): Prom
   // (Hayabusa's update-rules forces colour). Keep the tail — the meaningful "N rules updated" summary.
   const text = cleanToolOutput(`${res.stdout}\n${res.stderr}`);
   if (res.code !== 0 && !text) throw new Error(`${cfg.id} update exited with code ${res.code}`);
-  return text || `${cfg.id} update completed`;
+  return { output: text || `${cfg.id} update completed`, exitCode: res.code };
 }
