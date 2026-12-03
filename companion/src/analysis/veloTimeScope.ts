@@ -103,7 +103,11 @@ export const BUILT_IN_TIME_SCOPE_PARAMS: Record<string, TimeScopeParamPair> = {}
 
 const LOWER_HINTS = ["after", "start", "begin", "from", "since", "earliest"];
 const UPPER_HINTS = ["before", "end", "until", "latest"];
-const TEMPORAL_HINTS = ["date", "time", "stamp"];
+const TIMEOUT = /time_?out/i;
+// "date" as a word in the name — at the start, after a separator, or a capitalised "Date" — so
+// "DateAfter", "start_date" and "StartDate" match but a flag like "SendUpdates" does not.
+const DATE_WORD = /(^|[^A-Za-z])date/i;
+const DATE_CAMEL = /Date/;
 
 const hasAny = (haystack: string, needles: string[]): boolean => needles.some((n) => haystack.includes(n));
 
@@ -112,16 +116,24 @@ const hasAny = (haystack: string, needles: string[]): boolean => needles.some((n
 // name like "timestamp_range".
 const isTimestampTyped = (param: { type?: string }): boolean => param.type === "timestamp";
 
+// The ONE rule for "can this parameter take a time bound at all" — shared by the bundle time scope
+// and the single-host collect (#3312, #3322) so both read an artifact the same way. A bound is a
+// parameter the server DECLARES as a timestamp, or one named for a date, and never a timeout or a
+// boolean flag: the shared name hints read "StartTimeout" as start + time, and a false positive
+// writes a date into a timeout while the preview claims the artifact is bounded.
+export function isTimeBoundParam(param: { name: string; type?: string }): boolean {
+  if (TIMEOUT.test(param.name) || param.type === "bool") return false;
+  return isTimestampTyped(param) || DATE_WORD.test(param.name) || DATE_CAMEL.test(param.name);
+}
+
 // Classify one parameter as a lower/upper time bound, or neither.
 //
-// A name must carry BOTH a direction hint AND a temporal hint ("DateAfter", "StartDate", "dateBefore").
+// It must pass isTimeBoundParam AND carry a direction hint ("DateAfter", "StartDate", "dateBefore").
 // Requiring both is what keeps "PathFrom" and "CopyTo" out — a false positive here silently
 // under-collects, which looks like absence of evidence, so the classifier is deliberately conservative.
-// A parameter the server DECLARES as a timestamp only needs a direction hint.
 function classifyParam(param: { name: string; type?: string }): "start" | "end" | null {
+  if (!isTimeBoundParam(param)) return null;
   const lower = param.name.toLowerCase();
-  const temporal = isTimestampTyped(param) || hasAny(lower, TEMPORAL_HINTS);
-  if (!temporal) return null;
   if (hasAny(lower, LOWER_HINTS)) return "start";
   if (hasAny(lower, UPPER_HINTS)) return "end";
   return null;
@@ -139,6 +151,38 @@ function detectPair(params: { name: string; type?: string }[]): TimeScopeParamPa
     if (kind === "end" && !pair.end) pair.end = p.name;
   }
   return pair;
+}
+
+// A saved or shipped mapping side that names a timeout is dropped (#3322): a mapping saved before the
+// fix can hold an auto-detected "StartTimeout", and that side is detected afresh instead. A mapping
+// left with no side at all gives way to the next source down.
+function withoutTimeouts(pair: TimeScopeParamPair | undefined, detected: TimeScopeParamPair) {
+  if (!pair?.start && !pair?.end) return undefined;
+  const keep = (name: string | undefined): name is string => !!name && !TIMEOUT.test(name);
+  if (!keep(pair.start) && !keep(pair.end)) return undefined;
+  // A re-detected side never lands on the parameter the mapping kept for the other side.
+  const start = keep(pair.start)
+    ? pair.start
+    : pair.start && detected.start !== pair.end
+      ? detected.start
+      : undefined;
+  const end = keep(pair.end) ? pair.end : pair.end && detected.end !== pair.start ? detected.end : undefined;
+  return { ...(start ? { start } : {}), ...(end ? { end } : {}) };
+}
+
+// Precedence, highest first: the analyst's saved correction → the shipped table → auto-detection.
+function choosePair(
+  correction: TimeScopeParamPair | undefined,
+  builtIn: TimeScopeParamPair | undefined,
+  declared: { name: string; type?: string }[],
+): { pair?: TimeScopeParamPair; source: ArtifactTimeScopeMapping["source"] } {
+  const detected = detectPair(declared);
+  const saved = withoutTimeouts(correction, detected);
+  if (saved) return { pair: saved, source: "correction" };
+  const shipped = withoutTimeouts(builtIn, detected);
+  if (shipped) return { pair: shipped, source: "builtin" };
+  if (detected.start || detected.end) return { pair: detected, source: "detected" };
+  return { source: "none" };
 }
 
 // Fan ONE window out across a bundle's artifacts. Precedence, highest first: the analyst's saved
@@ -163,21 +207,7 @@ export function buildTimeScopePlan(input: TimeScopePlanInput): TimeScopePlan {
     const declared = def?.parameters ?? [];
     if (declared.length) sawAnyMetadata = true;
 
-    let pair: TimeScopeParamPair | undefined;
-    let source: ArtifactTimeScopeMapping["source"] = "none";
-    if (corrections[artifact]?.start || corrections[artifact]?.end) {
-      pair = corrections[artifact];
-      source = "correction";
-    } else if (builtIns[artifact]?.start || builtIns[artifact]?.end) {
-      pair = builtIns[artifact];
-      source = "builtin";
-    } else {
-      const detected = detectPair(declared);
-      if (detected.start || detected.end) {
-        pair = detected;
-        source = "detected";
-      }
-    }
+    const { pair, source } = choosePair(corrections[artifact], builtIns[artifact], declared);
 
     if (!pair) {
       unscoped.push({ artifact, source: "none" });

@@ -8,7 +8,7 @@
 // so the caller must never present it as the whole interval.
 
 import type { ResolvedCollection } from "./collectDirectiveResolve.js";
-import { buildTimeScopePlan, type TimeScopeArtifactDef } from "./veloTimeScope.js";
+import { buildTimeScopePlan, isTimeBoundParam, type TimeScopeArtifactDef } from "./veloTimeScope.js";
 import { vqlString } from "./sigmaVqlValues.js";
 
 export interface CollectWindowBounds {
@@ -28,13 +28,11 @@ export interface ScopedCollect {
 const PLAIN_CALL = /^SELECT \* FROM Artifact\.([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)\(\)$/;
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-// The shared name matcher reads "StartTimeout" as a start bound ("start" + "time"). A launch that
-// claims to be bounded must not rest on that, so a bound here is only a parameter the server DECLARES
-// as a timestamp, or one named for a date — and never a timeout.
+// A launch that claims to be bounded passes only a parameter this artifact actually DECLARES, and that
+// passes the one time-bound rule the bundle time scope uses too (isTimeBoundParam, #3322).
 function isDateBound(definitions: TimeScopeArtifactDef[], artifact: string, param: string): boolean {
   const declared = definitions.find((d) => d.name === artifact)?.parameters?.find((p) => p.name === param);
-  if (!declared || /timeout/i.test(param)) return false;
-  return declared.type === "timestamp" || /date/i.test(param);
+  return !!declared && isTimeBoundParam(declared);
 }
 
 export function scopeCollectVql(

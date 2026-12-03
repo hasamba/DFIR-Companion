@@ -87,4 +87,26 @@ describe("scopeCollectVql (#3312)", () => {
     expect(r.kind).toBe("none");
     expect(r.vql).toBe(evtx.vql);
   });
+  it("uses the real date parameter when a timeout is declared ahead of it (#3322)", () => {
+    const r = scopeCollectVql(
+      evtx,
+      WINDOW,
+      defs([{ name: "StartTimeout" }, { name: "StartDate" }, { name: "DateBefore", type: "timestamp" }]),
+    );
+    expect(r.kind).toBe("full");
+    expect(r.vql).toBe(
+      'SELECT * FROM Artifact.Windows.EventLogs.Evtx(StartDate="2026-11-02T08:00:00.000Z", DateBefore="2026-11-02T18:00:00.000Z")',
+    );
+    expect(r.effective).toEqual(WINDOW);
+  });
+  it("stays partial when the only end-looking parameter is a flag (SendUpdates) (#3322)", () => {
+    const r = scopeCollectVql(
+      evtx,
+      WINDOW,
+      defs([{ name: "StartDate" }, { name: "EndTime" }, { name: "SendUpdates", type: "bool" }]),
+    );
+    expect(r.kind).toBe("partial");
+    expect(r.vql).toBe('SELECT * FROM Artifact.Windows.EventLogs.Evtx(StartDate="2026-11-02T08:00:00.000Z")');
+    expect(r.effective).toEqual({ start: WINDOW.start });
+  });
 });
