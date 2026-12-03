@@ -82,8 +82,10 @@ describe("IRIS and Timesketch routes use the case's own server set", () => {
     // One push makes exactly 7 IRIS calls against this fake (the legacy-name lookup, case
     // create/lookup and the type maps) before the fake's empty answers stop it with a 502. Each
     // server must see exactly its own push's calls, all carrying its own key.
-    expect(a.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
-    expect(b.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
+    await vi.waitFor(() => {
+      expect(a.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
+      expect(b.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
+    });
     expect(new Set(a.auths)).toEqual(new Set(["Bearer iris-key-sentinel-alpha"]));
     expect(new Set(b.auths)).toEqual(new Set(["Bearer iris-key-sentinel-bravo"]));
   });
