@@ -1,4 +1,5 @@
 import type { HostScopeLedger } from "../analysis/hostScope.js";
+import { renderContainmentSection } from "./containmentSection.js";
 
 // The report's scoping statement. Wording is load-bearing: the evidence supports "nothing was found,
 // given what was collected" — it does NOT support "these machines are clean". The two coverage
@@ -51,5 +52,17 @@ export function renderScopeSection(ledger: HostScopeLedger): string {
     );
   }
 
+  if (ledger.containment) lines.push("", renderContainmentSection(ledger.containment));
+
   return lines.join("\n");
+}
+
+/**
+ * The redacted export's ledger (#3230): containment COUNTS only. Subject names, analysts, notes and
+ * proof references are case data the redaction pipeline does not anonymize, so the rows never leave.
+ */
+export function countsOnlyContainment(ledger: HostScopeLedger | null): HostScopeLedger | null {
+  if (!ledger?.containment) return ledger;
+  const { counts } = ledger.containment;
+  return { ...ledger, containment: { hosts: [], accounts: [], counts, redacted: true } };
 }

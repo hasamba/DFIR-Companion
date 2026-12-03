@@ -223,6 +223,7 @@
   <script src="/js/dashboard-backup.js"></script>
   <script src="/js/dashboard-collection-plan.js"></script>
   <script src="/js/dashboard-host-scope.js"></script>
+  <script src="/js/dashboard-containment.js"></script>
   <script src="/js/dashboard-collection-generation-diff.js"></script>
   <script src="/js/dashboard-tickets.js"></script>
   <!-- The AI tagger-rule feature (#415 tier 3). A whole feature, not the movable half of one —
@@ -4071,7 +4072,7 @@
     <!-- Collection plan (#347): the incident type's evidence checklist; hidden until a type is set. -->
     <section id="sec-collection-plan" data-gate-open="" data-safe-style="grid-column: 1 / -1; display:none"><h2>Collection Plan<span class="ev-sub">what to collect for this incident type, in order — a step is ticked once you import evidence that covers it; mark one yourself if you have it elsewhere or it does not apply</span></h2><div id="collectionPlan">—</div></section>
     <!-- Host scope & clearance: what is affected, and what was never collected. -->
-    <section id="sec-host-scope" data-safe-style="grid-column: 1 / -1"><h2>Scope &amp; Clearance<span class="ev-sub">what is affected, what was never collected, and what an analyst has cleared — clearance means no evidence of compromise was found given the sources collected, not that a host is clean (derived, no AI)</span></h2><div id="hostScopeBody">—</div></section>
+    <section id="sec-host-scope" data-safe-style="grid-column: 1 / -1"><h2>Scope &amp; Clearance<span class="ev-sub">what is affected, what was never collected, and what an analyst has cleared — clearance means no evidence of compromise was found given the sources collected, not that a host is clean (derived, no AI)</span></h2><div id="hostScopeBody">—</div><div id="containmentBody"></div></section>
     <section id="sec-host-duplicates" data-gate-open="" data-safe-style="grid-column: 1 / -1; display:none"><h2>Duplicate Hosts<span class="ev-sub">hosts seen under more than one name — analysis is on hold until each pair is confirmed as one machine or two (derived, no AI)</span></h2><div id="hostDuplicatesBody"></div></section>
     <!-- Collection generation diff (#1128): adjacent-pair diffs over #1108's own persistence-collection ledger. -->
     <section id="sec-collection-generation-diff" data-safe-style="grid-column: 1 / -1"><h2>Collection Generation Diff<span class="ev-sub">what changed between two recorded collections of the same host's persistence entries, or the same device's installed-app presence across two examiner-attested backups — an observed difference, never an exact add/remove time (derived, no AI)</span></h2><div id="collectionGenerationDiffBody">—</div></section>
