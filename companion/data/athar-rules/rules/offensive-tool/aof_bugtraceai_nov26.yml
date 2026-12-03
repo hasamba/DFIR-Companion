@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - BugTraceAI-WEB
+id: a99b91dd-d927-4bd5-bfc0-e264b24ae837
+status: experimental
+description: |
+  Detects the web workspace of BugTraceAI, an open-source penetration testing
+  suite whose dashboard monitors agentic scans and reviews findings and
+  reports, by the full HTML title "BugTraceAI" set in index.html and served on
+  GET /.
+references:
+  - https://github.com/BugTraceAI/BugTraceAI-WEB/blob/1b406437de327125557902d5c9b7797d1cd670c4/index.html#L9
+  - https://github.com/BugTraceAI/BugTraceAI-WEB/blob/1b406437de327125557902d5c9b7797d1cd670c4/nginx.conf#L150-L154
+  - https://github.com/BugTraceAI/BugTraceAI-WEB/blob/1b406437de327125557902d5c9b7797d1cd670c4/docker-compose.yml#L66-L68
+  - https://github.com/BugTraceAI/BugStore/blob/48d024b60c85d3f253f141f7bdcf0a90d8159cb6/src/frontend/index.html#L7
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [6869]
+detection:
+  selection_title:
+    http.title: 'BugTraceAI'
+  condition: selection_title
+identifies:
+  product: BugTraceAI-WEB
+  family: bugtraceai
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Titles from the upstream BugTraceAI-WEB and BugStore landing pages.
+  - name: BugTraceAI web workspace
+    expect: match
+    response:
+      http.title: 'BugTraceAI'
+  - name: BugStore practice shop
+    expect: no_match
+    response:
+      http.title: 'BugStore | The Hive — A BugTraceAI Playground'

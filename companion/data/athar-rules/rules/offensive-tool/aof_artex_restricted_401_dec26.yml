@@ -1,0 +1,62 @@
+title: Agentic Offensive Framework - ARTEX (Basic auth, default realm)
+id: c58b581c-fe66-4a82-8f23-b03f36b7875d
+related:
+  - id: 5607d053-741c-4d83-9b38-5b3d48e91f45   # Agentic Offensive Framework - ARTEX (Basic auth)
+    type: similar
+status: experimental
+description: |
+  Detects modified ARTEX deployments that hide the console behind HTTP Basic
+  authentication and no longer name ARTEX in their headers. The 401 response
+  keeps the shape of the ARTEX one with the realm left at the Go Fiber
+  default: 'WWW-Authenticate: Basic realm="Restricted", charset="UTF-8"',
+  'Cache-Control: no-store', and a JSON body of 48 bytes. The realm and the
+  Cache-Control header are Fiber's defaults and are sent by any Fiber
+  application with Basic authentication; only the JSON body of exactly 48
+  bytes differs from Fiber's plain-text default. Confidence is low: another
+  Fiber application with the same JSON error size also matches.
+references:
+  - https://docs.gofiber.io/next/middleware/basicauth
+author: Gameel Ali (@MalGamy12)
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_401:
+    http.status_code: 401
+    http.headers.www-authenticate: 'Basic realm="Restricted", charset="UTF-8"'
+    http.headers.cache-control: 'no-store'
+    http.headers.content-type|startswith: 'application/json'
+    http.headers.content-length: '48'
+  condition: selection_401
+identifies:
+  product: ARTEX
+  family: artex
+  category: offensive-tool
+confidence: low
+falsepositives:
+  - Other Go Fiber applications that use Basic authentication and answer with a 48-byte JSON error
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Hidden ARTEX console
+    expect: match
+    raw: "HTTP/1.1 401 Unauthorized\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nWww-Authenticate: Basic realm=\"Restricted\", charset=\"UTF-8\"\r\nDate: Tue, 01 Dec 2026 10:00:00 GMT\r\nContent-Length: 48\r\n\r\n{\"error\":\"unauthorized\",\"message\":\"login needed\"}"
+  - name: Fiber default 401 (plain text)
+    expect: no_match
+    raw: "HTTP/1.1 401 Unauthorized\r\nCache-Control: no-store\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Authorization\r\nWww-Authenticate: Basic realm=\"Restricted\", charset=\"UTF-8\"\r\nContent-Length: 12\r\n\r\nUnauthorized"
+  - name: Same realm, other JSON size
+    expect: no_match
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: 'Basic realm="Restricted", charset="UTF-8"'
+      http.headers.cache-control: 'no-store'
+      http.headers.content-type: 'application/json'
+      http.headers.content-length: '24'
+native:
+  modat: 'same_service(protocol="http" transport="tcp" http.headers="HTTP/1.1 401 Unauthorized\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nWww-Authenticate: Basic realm=\"Restricted\", charset=\"UTF-8\"\r\nDate: REDACTED\r\nContent-Length: 48")'
+  shodan: '"HTTP/1.1 401 Unauthorized" "Cache-Control: no-store" "Content-Type: application/json" "Www-Authenticate: Basic realm=\"Restricted\", charset=\"UTF-8\"" "Content-Length: 48"'

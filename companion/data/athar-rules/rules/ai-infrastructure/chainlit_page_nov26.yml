@@ -1,0 +1,69 @@
+title: AI Infrastructure - Chainlit Application Default Open Graph URL
+id: 38376ff6-7448-46a2-90b0-4aa8b51a411f
+status: experimental
+description: |
+  Detects chat applications built with Chainlit, an open-source Python
+  framework for LLM chat interfaces and agents, by the default Open Graph tag
+  og:url, which points to https://github.com/Chainlit/chainlit. The page title
+  is the assistant's name and identifies nothing. Applications whose author
+  set a custom og:url do not match.
+references:
+  - https://github.com/Chainlit/chainlit
+  - https://docs.chainlit.io/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [8000]   # Chainlit's default port
+detection:
+  selection_meta:
+    http.body|contains: '<meta property="og:url" content="https://github.com/Chainlit/chainlit">'
+  condition: selection_meta
+identifies:
+  product: Chainlit
+  family: chainlit
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Other sites that copy the project's Open Graph tags
+tests:
+  # Captured on 2026-11-29 from a minimal Chainlit 2.12.0 application started
+  # on localhost. The headers are as received, without content-length; the
+  # body is cut after the Open Graph tags.
+  - name: Application shell
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      date: Sun, 29 Nov 2026 19:36:48 GMT
+      server: uvicorn
+      content-type: text/html; charset=utf-8
+      vary: Origin, Accept-Encoding
+
+      <!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>Assistant</title>
+          <link rel="icon" href="/favicon" />
+          <meta name="description" content="">
+          <meta property="og:type" content="website">
+          <meta property="og:title" content="Assistant">
+          <meta property="og:description" content="">
+          <meta property="og:image" content="https://chainlit-cloud.s3.eu-west-3.amazonaws.com/logo/chainlit_banner.png">
+          <meta property="og:url" content="https://github.com/Chainlit/chainlit">
+          <meta property="og:root_path" content="">
+  # Made-up near misses.
+  - name: Page that links to the project
+    expect: no_match
+    response:
+      http.title: 'Assistant'
+      http.body: '<a href="https://github.com/Chainlit/chainlit">Built with Chainlit</a>'
+  - name: Other chat application with the default name
+    expect: no_match
+    response:
+      http.title: 'Assistant'
+      http.body: '<meta property="og:title" content="Assistant"><div id="root"></div>'

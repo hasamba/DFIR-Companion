@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - Strix favicon
+id: 8b742f79-978c-4675-bfee-a32c549c1142
+related:
+  - id: 808ca4a3-24b1-4359-9e17-8018263205ca   # Agentic Offensive Framework - Strix
+    type: similar
+status: experimental
+description: |
+  Detects the results viewer of Strix, an open-source AI penetration testing
+  tool, by the MurmurHash3 (Shodan/FOFA style) -566184040 of the viewer's
+  icon, logo.png, computed from the file in the repository. Censys has no
+  MurmurHash3 field; the SHA-256 favicon rule covers it.
+references:
+  - https://github.com/usestrix/strix
+  - https://definitely-not-c2.com/Autonomous_AI_Hunting/
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_main:
+    http.favicon.mmh3: -566184040
+  condition: selection_main
+identifies:
+  product: Strix
+  family: strix
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from values in the project repository.
+  - name: Viewer icon
+    expect: match
+    response:
+      http.favicon.mmh3: -566184040
+  - name: Other icon
+    expect: no_match
+    response:
+      http.favicon.mmh3: 1234567890

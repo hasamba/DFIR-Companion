@@ -1,0 +1,67 @@
+title: Database - etcd Version Endpoint
+id: 0d7ca9cd-e9f7-4c58-ba5f-60bf9f0f751c
+status: experimental
+description: |
+  Detects the client port of etcd, the key-value store behind Kubernetes, by
+  the JSON answer of /version, which begins {"etcdserver":", together with
+  Go's plain "404 page not found" at "/". The /version answer is fetched by a
+  custom probe, so the rule is active-only: athar scan needs -probes, and
+  search-engine queries carry only the 404 and return a large superset. An
+  etcd without client certificate authentication lets anyone read every key.
+references:
+  - https://github.com/etcd-io/etcd
+  - https://etcd.io/docs/latest/op-guide/security/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+  ports: [2379]   # etcd's default client port
+probes:
+  version:
+    protocol: http
+    request:
+      method: GET
+      path: /version
+detection:
+  selection_root:
+    http.status_code: 404
+    http.body|startswith: '404 page not found'
+  selection_version:
+    probe: version
+    http.status_code: 200
+    http.body|startswith: '{"etcdserver":"'
+  condition: selection_root and selection_version
+identifies:
+  product: etcd
+  family: etcd
+  category: database
+confidence: high
+falsepositives:
+  - Proxies that expose etcd's version endpoint under the same path
+tests:
+  # Both captured on 2026-11-29 from the etcd v3.7.4 release started on
+  # localhost.
+  - name: 404 on the root path and the version document
+    expect: match
+    raw: "HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Headers: accept, content-type, authorization\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nDate: Sun, 29 Nov 2026 19:43:40 GMT\r\nContent-Length: 19\r\n\r\n404 page not found\n"
+    probes:
+      version:
+        raw: "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Headers: accept, content-type, authorization\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nDate: Sun, 29 Nov 2026 19:43:40 GMT\r\nContent-Length: 62\r\n\r\n{\"etcdserver\":\"3.7.4\",\"etcdcluster\":\"3.7.0\",\"storage\":\"3.7.0\"}"
+  # Made-up near misses.
+  - name: 404 alone, as a scan without -probes sees it
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.body: "404 page not found\n"
+  - name: Go service with another version document
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.body: "404 page not found\n"
+    probes:
+      version:
+        http.status_code: 200
+        http.body: '{"version":"1.2.3","commit":"abc"}'

@@ -1,0 +1,58 @@
+title: Agentic Offensive Framework - Cairn auto-generated certificate
+id: aa196f0e-83f4-408e-891d-e9687052441d
+related:
+  - id: de0b1c3f-b9a8-43c7-9073-36b9f91c5a70   # Agentic Offensive Framework - Cairn
+    type: similar
+  - id: f839a5dc-2e31-49bd-a0b2-12f95d8b70b4   # Agentic Offensive Framework - Cairn certificate organisation
+    type: similar
+status: experimental
+description: |
+  Detects consoles of the customised Cairn fork that CL-STA-1238 used by its
+  auto-generated TLS certificate, whose subject common name contains "Cairn
+  auto-generated TLS certificate". Upstream Cairn serves plain HTTP and
+  generates no certificate. The rule finds the fork's consoles whatever their
+  title says, as long as the certificate is kept.
+references:
+  - https://definitely-not-c2.com/Autonomous_AI_Hunting/
+  - https://unit42.paloaltonetworks.com/cairn-framework-ai-autonomous-attacks/
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+modified: 2026-11-26
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: required
+  ports: [8081]   # the actor's console (Shodan history)
+detection:
+  selection_cn:
+    tls.cert.subject.cn|contains: 'Cairn auto-generated TLS certificate'
+  condition: selection_cn
+identifies:
+  product: Cairn
+  family: cairn
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the published certificate name; the full
+  # common name is not published, only that it contains this text.
+  - name: Default certificate
+    expect: match
+    response:
+      tls.cert.subject.cn: 'Cairn auto-generated TLS certificate'
+      tls.cert.subject.o: 'Cairn Platform'
+  - name: Other self-signed certificate
+    expect: no_match
+    response:
+      tls.cert.subject.cn: 'localhost'
+      tls.cert.subject.o: 'Acme Co'
+native:
+  modat: 'same_service(protocol="http" transport="tcp" tls.subject.common_name~"Cairn auto-generated TLS certificate")'
+  # urlscan.io has no field for the subject; the certificate is self-signed, so
+  # the issuer carries the same name.
+  urlscan: 'page.tlsIssuer:"Cairn auto-generated TLS certificate"'

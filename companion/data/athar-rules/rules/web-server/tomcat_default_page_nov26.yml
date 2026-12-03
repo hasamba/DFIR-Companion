@@ -1,0 +1,59 @@
+title: Web Server - Apache Tomcat Default ROOT Page
+id: 89b505e5-1ac3-47fe-b847-466addb83094
+status: experimental
+description: |
+  Detects Apache Tomcat servers that still serve the default ROOT
+  application, by its title, "Apache Tomcat/" followed by the exact version.
+  The rule also reads the version. A default ROOT often means the manager
+  application is deployed too. A Tomcat whose ROOT application was replaced
+  does not match.
+references:
+  - https://tomcat.apache.org/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]   # Tomcat's default HTTP connector
+detection:
+  selection_title:
+    http.title|startswith: 'Apache Tomcat/'
+  condition: selection_title
+identifies:
+  product: Tomcat
+  vendor: Apache Software Foundation
+  family: tomcat
+  category: web-server
+extract:
+  version:
+    field: http.title
+    regex: '^(?i:Apache Tomcat)/(?P<version>[0-9][0-9A-Za-z.\-]*)'
+confidence: high
+falsepositives:
+  - Error pages of applications that print the same product string as their title
+tests:
+  # Status, content type and title as received on 2026-11-29 from Apache
+  # Tomcat 11.0.29 started on localhost with its default ROOT application.
+  # The page came chunked, so it is not reproduced as raw; http.body is its
+  # head.
+  - name: Default ROOT page
+    expect: match
+    extracted: { version: 11.0.29 }
+    response:
+      http.status_code: 200
+      http.headers.content-type: 'text/html;charset=UTF-8'
+      http.title: 'Apache Tomcat/11.0.29'
+      http.body: '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Apache Tomcat/11.0.29</title><link href="favicon.ico" rel="icon" type="image/x-icon" />'
+  # Made-up near misses.
+  - name: Project website
+    expect: no_match
+    response:
+      http.title: 'Apache Tomcat® - Welcome!'
+  - name: Error report page
+    expect: no_match
+    response:
+      http.status_code: 404
+      http.title: 'HTTP Status 404 – Not Found'
+      http.body: '<h3>Apache Tomcat/11.0.29</h3>'

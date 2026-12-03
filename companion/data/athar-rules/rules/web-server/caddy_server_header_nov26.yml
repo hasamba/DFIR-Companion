@@ -1,0 +1,46 @@
+title: Web Server - Caddy Server Header
+id: 4e011f9f-136a-4f76-94cf-1c36716d587d
+status: experimental
+description: |
+  Detects the Caddy web server by the header "Server: Caddy", which it sends,
+  without a version, on the responses it produces itself: static files,
+  redirects and its file server's 404. As a reverse proxy Caddy passes the
+  upstream's Server header on, so a proxied application does not match.
+references:
+  - https://github.com/caddyserver/caddy
+  - https://caddyserver.com/docs/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_server:
+    http.headers.server: 'Caddy'
+  condition: selection_server
+identifies:
+  product: Caddy
+  family: caddy
+  category: web-server
+confidence: high
+falsepositives:
+  - Servers configured to send the same header value
+tests:
+  # Captured on 2026-11-29 from the Caddy 2.11.9 release started on localhost
+  # with "caddy file-server" on a directory without an index file.
+  - name: Empty 404 of the file server
+    expect: match
+    raw: "HTTP/1.1 404 Not Found\r\nServer: Caddy\r\nDate: Sun, 29 Nov 2026 19:43:41 GMT\r\nContent-Length: 0\r\n\r\n"
+  # Made-up near misses.
+  - name: Application behind Caddy as a reverse proxy
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.server: 'gunicorn'
+      http.headers.via: '1.1 Caddy'
+  - name: Other server whose name starts the same way
+    expect: no_match
+    response:
+      http.headers.server: 'CaddyShack/1.0'

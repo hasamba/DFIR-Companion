@@ -16,20 +16,29 @@ import { EVIDENCE_IMPORT_ROUTES } from "../../src/routes/importCaseGuard.js";
 // the importer rejects still has a hashed `received` entry. Bytes of rejected files are not stored.
 
 // Observe the THOR parser: it is the first thing import-thor does with the body after the guards.
-const parseHook = vi.hoisted(() => ({ onParse: null as null | (() => Promise<void> | void), calls: 0 }));
+// Every call records its input. An accepted import (202) parses AGAIN in a fire-and-forget background
+// job after the response, so a parse from an earlier test can land mid-way through a later one (#3305).
+// Tests that observe the parser therefore send a payload unique to them and count only its calls.
+const parseHook = vi.hoisted(() => ({
+  onParse: null as null | ((input: string) => Promise<void> | void),
+  inputs: [] as string[],
+}));
 vi.mock("../../src/analysis/thorImport.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/analysis/thorImport.js")>();
   return {
     ...real,
     parseThorReport: (...args: Parameters<typeof real.parseThorReport>) => {
-      parseHook.calls++;
-      void parseHook.onParse?.();
+      parseHook.inputs.push(String(args[0]));
+      void parseHook.onParse?.(String(args[0]));
       return real.parseThorReport(...args);
     },
   };
 });
 
 const JUNK = "this is definitely not a recognised forensic format\n";
+/** Junk no other test sends, so a stray background parse of another test's payload never matches. */
+const markedJunk = (tag: string): string => `${JUNK}marker ${tag} ${Math.random().toString(36).slice(2)}\n`;
+const parsesOf = (payload: string): number => parseHook.inputs.filter((i) => i === payload).length;
 const sha = (algo: "sha256" | "sha1", s: string | Buffer): string => createHash(algo).update(s).digest("hex");
 
 async function makeApp(custodyStore?: CustodyStore) {
@@ -125,16 +134,83 @@ describe("custody at receipt (#2111)", () => {
 
   it("writes the receipt before the parser runs", async () => {
     const { app, store } = await makeApp();
+    const payload = markedJunk("order");
     const seen: string[] = [];
-    // The parser is synchronous, so read the log synchronously at the moment it is called.
-    parseHook.onParse = () => {
-      seen.push(readFileSync(store.custodyLogPath("c1"), "utf8"));
+    // The parser is synchronous, so read the log synchronously at the moment it is called — but only
+    // for this test's payload: another test's background parse must not read (or miss) this log.
+    parseHook.onParse = (input) => {
+      if (input === payload) seen.push(readFileSync(store.custodyLogPath("c1"), "utf8"));
     };
-    parseHook.calls = 0;
-    await request(app).post("/cases/c1/import-thor").send({ filename: "t.json", text: JUNK });
-    parseHook.onParse = null;
-    expect(parseHook.calls).toBe(1);
+    try {
+      const res = await request(app)
+        .post("/cases/c1/import-thor")
+        .send({ filename: "t.json", text: payload });
+      expect(res.status).toBe(400);
+    } finally {
+      parseHook.onParse = null;
+    }
+    expect(parsesOf(payload)).toBe(1);
+    expect(seen[0]).toContain(`"sha256":"${sha("sha256", payload)}"`);
     expect(seen[0]).toContain('"event":"received"');
+  });
+
+  it("the parser does not start until the receipt write has settled", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-custody-receipt-hold-"));
+    const store = new CaseStore(root);
+    const custody = new CustodyStore(store);
+    const real = custody.record.bind(custody);
+    const payload = markedJunk("hold");
+    const payloadSha = sha("sha256", payload);
+    // Ordered evidence: when this payload's receipt finished, and when its parser started.
+    const events: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let reachedReceipt!: () => void;
+    const reached = new Promise<void>((r) => (reachedReceipt = r));
+    custody.record = vi.fn(async (id, input) => {
+      if (input.event !== "received" || input.sha256 !== payloadSha) return real(id, input);
+      reachedReceipt();
+      await held;
+      const out = await real(id, input);
+      events.push("receipt-settled");
+      return out;
+    });
+    const stateStore = new StateStore(store);
+    const pipeline = buildRuntimePipeline({
+      stateStore,
+      store,
+      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+    });
+    const app = createApp(store, { pipeline, stateStore, custodyStore: custody });
+    const created = await request(app)
+      .post("/cases")
+      .send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    expect(created.status).toBe(201);
+    parseHook.onParse = (input) => {
+      if (input === payload) events.push("parse");
+    };
+    const done = request(app)
+      .post("/cases/c1/import-thor")
+      .timeout(10_000)
+      .send({ filename: "t.json", text: payload })
+      .then((r) => r);
+    try {
+      // The request must reach the held receipt; if it answers first, the gate never engaged.
+      const first = await Promise.race([reached.then(() => "held"), done.then(() => "answered")]);
+      expect(first).toBe("held");
+      // While the receipt is held, a few event-loop turns: nothing may parse.
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      expect(events).toEqual([]);
+    } finally {
+      release();
+    }
+    try {
+      const res = await done;
+      expect(res.status).toBe(400);
+    } finally {
+      parseHook.onParse = null;
+    }
+    expect(events).toEqual(["receipt-settled", "parse"]);
   });
 
   it("an accepted import gets received then collected, same hashes", async () => {
@@ -235,23 +311,31 @@ describe("custody at receipt (#2111)", () => {
     const store = new CaseStore(root);
     const custody = new CustodyStore(store);
     const real = custody.record.bind(custody);
-    custody.record = vi.fn(async (id, input) => {
+    const record = vi.fn(async (id: string, input: Parameters<CustodyStore["record"]>[1]) => {
       if (input.event === "received") throw new Error("disk full");
       return real(id, input);
     });
+    custody.record = record;
     const stateStore = new StateStore(store);
     const pipeline = buildRuntimePipeline({
       stateStore,
       store,
       imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
     });
-    parseHook.calls = 0;
     const app = createApp(store, { pipeline, stateStore, custodyStore: custody });
     await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-    const res = await request(app).post("/cases/c1/import-thor").send({ filename: "t.json", text: JUNK });
+    const payload = markedJunk("fail");
+    const res = await request(app).post("/cases/c1/import-thor").send({ filename: "t.json", text: payload });
     expect(res.status).toBe(500);
     expect(res.body.error).toMatch(/custody/i);
-    expect(parseHook.calls).toBe(0);
+    // The receipt for THIS payload was attempted (and threw) …
+    expect(record).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ event: "received", sha256: sha("sha256", payload) }),
+    );
+    // … and its parser never ran. Counted by payload: an earlier test's background import may still
+    // be parsing its own report right now (#3305).
+    expect(parsesOf(payload)).toBe(0);
     const imports = await readdir(store.importsDir("c1")).catch(() => [] as string[]);
     expect(imports).toHaveLength(0);
   });

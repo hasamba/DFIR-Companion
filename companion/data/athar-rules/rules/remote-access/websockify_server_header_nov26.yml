@@ -1,0 +1,68 @@
+title: Remote Access - websockify (noVNC) Server Header
+id: d9caadcd-4f31-4d5e-9cbd-0501d45205f0
+status: experimental
+description: |
+  Detects websockify, the WebSocket-to-TCP proxy noVNC uses to reach VNC
+  desktops from a browser, by its Server header, which starts with
+  "WebSockify", as in "WebSockify Python/3.12.10". Whether the desktop behind
+  it asks for a password depends on the VNC server.
+references:
+  - https://github.com/novnc/websockify
+  - https://github.com/novnc/noVNC
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+  ports: [6080]   # port used by noVNC's launch script
+detection:
+  selection_server:
+    http.headers.server|startswith: 'WebSockify'
+  condition: selection_server
+identifies:
+  product: websockify
+  family: websockify
+  category: remote-access
+confidence: high
+falsepositives:
+  - websockify in front of a service other than VNC
+  - Honeypots that return many products' Server banners
+tests:
+  # Captured on 2026-11-29 from websockify 0.13.0 (PyPI) started on
+  # localhost with --web on the noVNC 1.7.0 source directory. The headers are
+  # as received, without Content-Length; the listing is cut after its first
+  # entry.
+  - name: Directory listing of the noVNC files
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Server: WebSockify Python/3.12.10
+      Date: Sun, 29 Nov 2026 19:52:49 GMT
+      Content-type: text/html; charset=utf-8
+
+      <!DOCTYPE HTML>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Directory listing for /</title>
+      </head>
+      <body>
+      <h1>Directory listing for /</h1>
+      <hr>
+      <ul>
+      <li><a href=".github/">.github/</a></li>
+  # Made-up near misses.
+  - name: Plain Python file server
+    expect: no_match
+    response:
+      http.headers.server: 'SimpleHTTP/0.6 Python/3.12.10'
+      http.title: 'Directory listing for /'
+  - name: noVNC client served by another server
+    expect: no_match
+    response:
+      http.headers.server: 'nginx'
+      http.title: 'noVNC'

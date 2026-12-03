@@ -1,0 +1,53 @@
+title: Remote Access - File Browser Default Web Interface
+id: d03866f0-9879-4bf5-a45f-f81096d78c65
+status: experimental
+description: |
+  Detects File Browser's web interface by matching the default "File Browser"
+  page title and the inline configuration marker "window.FileBrowser = {".
+  Instances with a customised page title do not match. A match identifies the
+  application; it does not establish unauthenticated access or a
+  vulnerability.
+references:
+  - https://github.com/filebrowser/filebrowser
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]   # File Browser's default port
+detection:
+  selection_page:
+    http.title: 'File Browser'
+    http.body|contains: 'window.FileBrowser = {'
+  condition: selection_page
+identifies:
+  product: File Browser
+  family: filebrowser
+  category: remote-access
+confidence: high
+falsepositives:
+  - Legitimate use by administrators who manage files through a browser
+tests:
+  # From the login page of the File Browser 2.63.23 release started on
+  # localhost on 2026-11-29. The status and title are as received; http.body
+  # is an excerpt of the 6 KB page, the script line cut after the fields
+  # shown.
+  - name: Login page
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'File Browser'
+      http.body: '<script>window.FileBrowser = {"AuthMethod":"json","BaseURL":"","CSS":false,"Color":"","DisableExternal":false,"DisableUsedPercentage":false,"EnableExec":false,"EnableThumbs":true,"HideLoginButton":true,"LoginPage":true,"LogoutPage":"/login","Name":""'
+  # Made-up near misses.
+  - name: Other file manager with the same title
+    expect: no_match
+    response:
+      http.title: 'File Browser'
+      http.body: '<div id="app"></div><script src="/js/app.js"></script>'
+  - name: Renamed interface
+    expect: no_match
+    response:
+      http.title: 'Team Files'
+      http.body: '<script>window.FileBrowser = {"AuthMethod":"json","Name":"Team Files"'

@@ -1,0 +1,47 @@
+title: C2 - Pantegana Default Certificate
+id: 32570ddb-1bde-4fa1-bced-fdce62ea2984
+status: experimental
+description: |
+  Detects Pantegana, an open-source remote access tool, by the self-signed
+  certificate it ships with: subject "C=US, ST=Hawaii, L=The Sewers,
+  O=Pantegana, Inc., CN=localhost". The rule requires the organisation
+  "Pantegana, Inc." and the locality "The Sewers" together. A server started
+  with its own certificate does not match.
+references:
+  - https://github.com/cassanof/pantegana
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.subject.dn|contains|all:
+      - 'L=The Sewers'
+      - 'Pantegana'
+  condition: selection_cert
+identifies:
+  product: Pantegana
+  family: pantegana
+  category: c2
+confidence: high
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Default certificate
+    expect: match
+    response:
+      tls.cert.subject.dn: 'CN=localhost,O=Pantegana\, Inc.,L=The Sewers,ST=Hawaii,C=US'
+  - name: Other certificate from Hawaii
+    expect: no_match
+    response:
+      tls.cert.subject.dn: 'CN=localhost,O=Example Inc.,L=Honolulu,ST=Hawaii,C=US'
+native:
+  censys: 'web.cert.parsed.subject_dn = "C=US, ST=Hawaii, L=The Sewers, O=Pantegana\\, Inc., CN=localhost" or host.services.cert.parsed.subject_dn = "C=US, ST=Hawaii, L=The Sewers, O=Pantegana\\, Inc., CN=localhost"'
+  fofa: 'cert="Pantegana"'

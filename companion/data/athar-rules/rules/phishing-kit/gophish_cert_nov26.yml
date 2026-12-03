@@ -1,0 +1,73 @@
+title: Phishing Kit - Gophish admin default certificate
+id: 185d9745-80f7-43ce-a24e-e0663be1f070
+related:
+  - id: b4ee0f2e-d170-4a14-a303-ef9234a3fddc   # Phishing Kit - Gophish admin login redirect
+    type: similar
+status: experimental
+description: |
+  Detects the administration server of Gophish, an open-source phishing
+  framework, by the self-signed certificate it creates when started with TLS
+  and no certificate: subject organisation "Gophish" and issuer organisation
+  "Gophish", required together (CheckAndCreateSSL in util/util.go). Requiring
+  both keeps out a certificate a public CA issued to a company of that name.
+  Forks that keep this code, such as evilgophish, match too. The rule finds
+  the admin server whatever its pages look like, also behind a changed path,
+  as long as the generated certificate is in use.
+references:
+  - https://github.com/gophish/gophish
+  - https://github.com/gophish/gophish/blob/master/util/util.go
+author: Ialle Teixeira
+date: 2026-11-28
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: required
+  ports: [3333]   # admin_server.listen_url in the default config.json
+detection:
+  selection_cert:
+    tls.cert.subject.o: 'Gophish'
+    tls.cert.issuer.o: 'Gophish'
+  condition: selection_cert
+identifies:
+  product: Gophish
+  family: gophish
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - Authorised phishing simulations and security awareness programmes
+tests:
+  # Fields as athar scan read them on 2026-11-28 from the admin server of the
+  # Gophish v0.12.1 release, started on localhost with its default
+  # config.json; the certificate's subject and issuer were both "O=Gophish".
+  # The other tests are made up.
+  - name: Generated certificate on the admin server
+    expect: match
+    response:
+      http.status_code: 307
+      http.headers.location: '/login?next=%2F'
+      tls.cert.subject.o: 'Gophish'
+      tls.cert.subject.dn: 'O=Gophish'
+      tls.cert.issuer.o: 'Gophish'
+      tls.cert.issuer.dn: 'O=Gophish'
+      tls.cert.self_signed: true
+  - name: Generated certificate, pages hidden by a proxy
+    expect: match
+    response:
+      http.status_code: 404
+      tls.cert.subject.o: 'Gophish'
+      tls.cert.issuer.o: 'Gophish'
+  - name: Public CA certificate for a company of that name
+    expect: no_match
+    response:
+      tls.cert.subject.cn: 'www.gophish.example'
+      tls.cert.subject.o: 'Gophish'
+      tls.cert.issuer.o: "Let's Encrypt"
+      tls.cert.issuer.cn: 'R11'
+  - name: Organisation that only contains the name
+    expect: no_match
+    response:
+      tls.cert.subject.o: 'Gophish Training Ltd'
+      tls.cert.issuer.o: 'Gophish Training Ltd'

@@ -1,0 +1,44 @@
+title: C2 - Ares RAT Server Header
+id: eefa9292-88e8-4f9c-9704-5ff49f4e435e
+status: experimental
+description: |
+  Detects the web server of Ares, an open-source Python remote access tool,
+  by its Server header, which is exactly "Ares". Its error responses carry a
+  fixed set of security headers as well, such as a Permissions-Policy that
+  disables interest-cohort.
+references:
+  - https://github.com/sweetsoftware/Ares
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_server:
+    http.headers.server: 'Ares'
+  condition: selection_server
+identifies:
+  product: Ares
+  family: ares
+  category: c2
+confidence: medium
+falsepositives:
+  - Authorised red-team or research deployments (the tooling is dual-use)
+  - Other software that names itself Ares in the Server header
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Bad request page
+    expect: match
+    raw: "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf8\r\nContent-Length: 0\r\nConnection: close\r\nServer: Ares\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nContent-Security-Policy: upgrade-insecure-requests\r\n\r\n"
+  - name: Server name that starts with Ares
+    expect: no_match
+    response:
+      http.headers.server: 'Ares Web Server 2.0'
+native:
+  censys: 'web.endpoints.banner: "Server: Ares" or host.services.banner: "Server: Ares"'
+  fofa: 'server=="Ares"'

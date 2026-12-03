@@ -1,0 +1,62 @@
+title: Agentic Offensive Framework - LLM-driven console
+id: 899dbe5b-73dd-442f-a20c-ef16c0c50020
+related:
+  - id: 0ce69e91-baee-4475-81ee-4b8eca1a6c3b
+    type: similar
+status: experimental
+description: |
+  Detects ARTEX family consoles by the phrase "LLM 驱动的自主渗透测试系统控制台"
+  ("LLM-driven autonomous penetration testing system console") in the page
+  body, where it is the meta description. It adds 系统 ("system") to the family
+  title suffix, so the family rule does not match it. The phrase belongs to
+  the ARTEX family and the OPX rebrand keeps it under a different title, so
+  the rule also finds rebrands that changed the title.
+references:
+  - https://en.fofa.info/result?qbase64=IkxMTSDpqbHliqjnmoToh6rkuLvmuJfpgI%2FmtYvor5Xns7vnu5%2FmjqfliLblj7Ai
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+modified: 2026-11-26
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_meta:
+    http.body|contains: 'LLM 驱动的自主渗透测试系统控制台'
+  condition: selection_meta
+identifies:
+  family: artex
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+  - Articles or product pages that quote the phrase
+tests:
+  # The first test is the head of a console's landing page, captured on
+  # 2026-11-26. The others are minimal samples, not captured responses.
+  - name: ARTEX console, captured landing page
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'ARTEX — 自主渗透测试控制台'
+      http.body: '<link rel="preload" href="/_next/static/chunks/4384baud_6ozc.css" as="style"/><title>ARTEX — 自主渗透测试控制台</title><meta name="description" content="LLM 驱动的自主渗透测试系统控制台"/><link rel="icon" href="/favicon.ico?favicon.1uboyqwm7-s27.ico" sizes="48x48" type="image/x-icon"/>'
+  - name: Phrase in a meta tag
+    expect: match
+    response:
+      http.body: '<meta name="description" content="LLM 驱动的自主渗透测试系统控制台"/><link rel="icon" href="/favicon.ico">'
+  - name: Family title without the phrase
+    expect: no_match
+    response:
+      http.title: 'ARTEX — 自主渗透测试控制台'
+      http.body: '<title>ARTEX — 自主渗透测试控制台</title>'
+  - name: Chinese pentest services page
+    expect: no_match
+    response:
+      http.title: '渗透测试服务 | 示例安全公司'
+      http.body: '<meta name="description" content="我们提供自主渗透测试服务"/>'
+native:
+  fofa: '"LLM 驱动的自主渗透测试系统控制台"'

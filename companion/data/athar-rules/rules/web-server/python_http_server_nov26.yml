@@ -1,0 +1,72 @@
+title: Web Server - Python http.server Server Header
+id: b79a4a6c-5a7f-407e-84fa-c7c649af2923
+status: experimental
+description: |
+  Detects Python's built-in web server, started with "python -m http.server",
+  by its Server header, which starts with "SimpleHTTP/", as in
+  "SimpleHTTP/0.6 Python/3.12.10". The rule also reads the Python version.
+  On the internet it is usually a directory exposed by accident or a host
+  where files are being staged. Modules built on it, such as uploadserver,
+  match too.
+references:
+  - https://docs.python.org/3/library/http.server.html
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+  ports: [8000]   # http.server's default port
+detection:
+  selection_server:
+    http.headers.server|startswith: 'SimpleHTTP/'
+  condition: selection_server
+identifies:
+  product: Python http.server
+  vendor: Python Software Foundation
+  family: python-http-server
+  category: web-server
+extract:
+  python:
+    field: http.headers.server
+    regex: 'Python/(?P<python>[0-9][0-9A-Za-z.+\-]*)'
+confidence: high
+falsepositives:
+  - Tools that subclass SimpleHTTPRequestHandler and keep its Server header
+tests:
+  # Captured on 2026-11-29 from "python -m http.server" (Python 3.12.10)
+  # started on localhost in a directory with one file.
+  - name: Directory listing
+    expect: match
+    extracted: { python: 3.12.10 }
+    raw: |
+      HTTP/1.0 200 OK
+      Server: SimpleHTTP/0.6 Python/3.12.10
+      Date: Sun, 29 Nov 2026 19:43:42 GMT
+      Content-type: text/html; charset=utf-8
+
+      <!DOCTYPE HTML>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Directory listing for /</title>
+      </head>
+      <body>
+      <h1>Directory listing for /</h1>
+      <hr>
+      <ul>
+      <li><a href="readme.html">readme.html</a></li>
+      </ul>
+      <hr>
+      </body>
+      </html>
+  # Made-up near misses.
+  - name: Other Python server
+    expect: no_match
+    response:
+      http.headers.server: 'Werkzeug/3.1.9 Python/3.12.10'
+  - name: BaseHTTPServer without the simple handler
+    expect: no_match
+    response:
+      http.headers.server: 'BaseHTTP/0.6 Python/3.12.10'

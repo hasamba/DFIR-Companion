@@ -2476,6 +2476,9 @@
         <div class="sfield-row" data-essential>
           <div class="sfield" data-essential><label for="env-DFIR_GEOIP_KEY">GeoIP API key<span class="sfield-hint">DFIR_GEOIP_KEY — optional; appended as ?token= or substituted as {key} for paid / self-hosted backends</span></label><input id="env-DFIR_GEOIP_KEY" type="password" placeholder="(optional)" autocomplete="new-password" /></div>
         </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_ATHAR_RULES_DIR">Athar rules folder (Shodan service fingerprints)<span class="sfield-hint">DFIR_ATHAR_RULES_DIR — a folder of Athar rules that replaces the bundled set when it holds at least one valid rule; blank = the bundled rules. The rules are tested only against the Shodan record already fetched — nothing is sent to the host. <b>Read-only here</b> — edit <code>.env</code> and restart.</span></label><input id="env-DFIR_ATHAR_RULES_DIR" placeholder="(bundled rules)" readonly /></div>
+        </div>
         <div class="settings-group-head">GeoIP map</div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_GEOMAP_TILE_URL">Tile server URL<span class="sfield-hint">DFIR_GEOMAP_TILE_URL — OpenStreetMap-compatible tile URL; override for an offline/internal tile server</span></label><input id="env-DFIR_GEOMAP_TILE_URL" placeholder="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /></div>

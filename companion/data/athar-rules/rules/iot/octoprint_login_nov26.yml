@@ -1,0 +1,154 @@
+title: IoT - OctoPrint Login Page
+id: e799ac29-8fa7-4584-95bb-62c1702f7c12
+related:
+  - id: 1c0b5b18-b7a2-492f-bb75-e59e01f28417   # IoT - OctoPrint Interface Version Attribute
+    type: similar
+status: experimental
+description: |
+  Detects the OctoPrint 3D printer interface when it asks for a login: GET /
+  redirects anonymous visitors to the login page with a redirect parameter
+  (/login/?redirect=... in OctoPrint 2.0), and the login page is
+  titled "OctoPrint Login" and loads its own script, /static/js/login/login.js.
+  The login page is fetched by a custom probe, so the rule is active-only:
+  athar scan needs -probes, and the converted engine queries carry only the
+  redirect. The OctoPrint version attribute rule covers instances whose
+  access control is disabled.
+references:
+  - https://github.com/OctoPrint/OctoPrint/blob/fd4f94786385e48a55554a19c1e3054475fcd9c1/src/octoprint/templates/login.jinja2#L4
+  - https://github.com/OctoPrint/OctoPrint/blob/fd4f94786385e48a55554a19c1e3054475fcd9c1/src/octoprint/server/util/__init__.py#L499
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-30
+tags:
+  - category.iot
+target:
+  protocol: http
+  tls: auto
+  ports: [5000, 80]   # OctoPrint's default port, and 80 on OctoPi
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /login/
+detection:
+  selection_redirect:
+    http.status_code: 302
+    http.headers.location|contains|all:
+      - '/login'
+      - 'redirect='
+  selection_login:
+    probe: login
+    http.status_code: 200
+    http.title: 'OctoPrint Login'
+    http.body|contains: '/static/js/login/login.js'
+  condition: selection_redirect and selection_login
+identifies:
+  product: OctoPrint
+  family: octoprint
+  category: iot
+confidence: high
+falsepositives:
+  - Pages that copy the OctoPrint login template
+tests:
+  # Captured on 2026-11-30 from OctoPrint 2.0.2 (PyPI) started on localhost
+  # with an administrator account and the first-run wizard done, as a normal
+  # install is. Headers as received, without Content-Length and the session
+  # cookies; the login page is cut after its login script.
+  - name: Redirect and login page
+    expect: match
+    raw: |
+      HTTP/1.1 302 FOUND
+      Content-Type: text/html; charset=utf-8
+      Location: /login/?redirect=/?&permissions=STATUS,SETTINGS_READ
+      X-Clacks-Overhead: GNU Terry Pratchett
+      Server-Timing: app;dur=655
+      Vary: Cookie
+      X-Robots-Tag: noindex, nofollow, noimageindex
+      X-Content-Type-Options: nosniff
+      X-Frame-Options: sameorigin
+
+      <!doctype html>
+      <html lang=en>
+      <title>Redirecting...</title>
+      <h1>Redirecting...</h1>
+      <p>You should be redirected automatically to the target URL: <a href="/login/?redirect=/?&amp;permissions=STATUS,SETTINGS_READ">/login/?redirect=/?&amp;permissions=STATUS,SETTINGS_READ</a>. If not, click the link.
+    probes:
+      login:
+        raw: |
+          HTTP/1.1 200 OK
+          Content-Type: text/html; charset=utf-8
+          X-Clacks-Overhead: GNU Terry Pratchett
+          Server-Timing: app;dur=15
+          Vary: Cookie
+          X-Robots-Tag: noindex, nofollow, noimageindex
+          X-Content-Type-Options: nosniff
+          X-Frame-Options: sameorigin
+
+          <html>
+              <head>
+                  <meta name="viewport" content="width=device-width,initial-scale=1">
+                  <title>OctoPrint Login</title>
+
+                  <link rel="shortcut icon"
+                        href="/static/img/tentacle-32x32.png">
+                  <link rel="mask-icon"
+                        href="/static/img/mask.svg"
+                        color="#56BE37">
+                  <link rel="mask-icon-theme"
+                        href="/static/img/mask-theme.svg"
+                        color="#56BE37">
+                  <link rel="apple-touch-icon"
+                        sizes="114x114"
+                        href="/static/img/apple-touch-icon-114x114.png">
+                  <link rel="apple-touch-icon"
+                        sizes="144x144"
+                        href="/static/img/apple-touch-icon-144x144.png">
+
+                  <!-- le CSS -->
+
+                  <link rel="stylesheet"
+                        href="/static/css/bootstrap.min.css">
+                  <link rel="stylesheet"
+                        href="/static/css/bootstrap-responsive.min.css">
+                  <link rel="stylesheet"
+                        href="/static/vendor/font-awesome-6.5.1/css/all.min.css">
+                  <link rel="stylesheet"
+                        href="/static/vendor/font-awesome-6.5.1/css/v4-shims.min.css">
+                  <link rel="stylesheet"
+                        href="/static/css/login.css">
+
+                  
+
+                  <!-- le javascript -->
+
+                  <script>
+                  var BASE_URL = "/";
+                  var REDIRECT_URL = "/";
+                  var USER_ID = "";
+                  </script>
+                  <script src="/static/js/lib/jquery/jquery.min.js"></script>
+                  <script src="/static/js/lib/sockjs.min.js"></script>
+                  <script src="/static/js/lib/bootstrap/bootstrap.js"></script>
+                  <script src="/static/js/lib/lodash.min.js"></script>
+
+                  
+                      <script type="text/javascript" src="/static/webassets/packed_client.js?4c9d2284"></script>
+                  
+
+                  <script src="/static/js/login/login.js"></script>
+  - name: Redirect alone, as a scan without -probes sees it
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: '/login/?redirect=/?&permissions=STATUS,SETTINGS_READ'
+  - name: Other application with a login redirect
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: '/login?redirect=%2F'
+    probes:
+      login:
+        http.status_code: 200
+        http.title: 'Login'
+native:
+  fofa: 'title=="OctoPrint Login"'

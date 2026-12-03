@@ -1,0 +1,71 @@
+title: Agentic Offensive Framework - Cairn
+id: de0b1c3f-b9a8-43c7-9073-36b9f91c5a70
+status: experimental
+description: |
+  Detects the web console of a customised fork of Cairn, an open-source AI
+  penetration testing framework, by either of its two full titles, "衍迹 ·
+  自主探索工作台" or "衍迹 · 意图驱动推理工作台". Unit 42 reports that the cluster CL-STA-1238,
+  which it assesses as China-nexus, used the fork against at least 19
+  organisations in August and September 2026. Upstream Cairn is titled "Cairn"
+  and shows none of these signals. The titles are matched in full because
+  search engines drop the "·" and a bare 衍迹 matches unrelated sites, so
+  consoles rebranded with another name in front of the workbench are not
+  matched; the fork's certificate has separate rules.
+references:
+  - https://unit42.paloaltonetworks.com/cairn-framework-ai-autonomous-attacks/
+  - https://definitely-not-c2.com/Autonomous_AI_Hunting/
+  - https://github.com/oritera/Cairn
+author: Gameel Ali (@MalGamy12)
+date: 2026-11-25
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8081]   # the actor's console (Shodan history)
+detection:
+  selection_title:
+    http.title:
+      - '衍迹 · 自主探索工作台'
+      - '衍迹 · 意图驱动推理工作台'
+  condition: selection_title
+identifies:
+  product: Cairn
+  family: cairn
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the titles seen on FOFA and urlscan.io (see native).
+  - name: Console title
+    expect: match
+    response:
+      http.title: '衍迹 · 自主探索工作台'
+  - name: Second workbench title
+    expect: match
+    response:
+      http.title: '衍迹 · 意图驱动推理工作台'
+  - name: Rebranded workbench (left to the certificate rules)
+    expect: no_match
+    response:
+      http.title: '长亭AI渗透平台 · 自主探索工作台'
+  - name: Upstream console
+    expect: no_match
+    response:
+      http.title: 'Cairn'
+  - name: Other workbench title
+    expect: no_match
+    response:
+      http.title: '自主探索工作台'
+  - name: Brand without the separator
+    expect: no_match
+    response:
+      http.title: '衍迹科技'
+native:
+  modat: 'same_service(protocol="http" transport="tcp" http.title="衍迹 · 自主探索工作台")'
+  # 2026-11-25: 1 host, titled "衍迹 · 意图驱动推理工作台".
+  urlscan: 'page.tlsIssuer:"Cairn auto-generated TLS certificate"'

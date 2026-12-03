@@ -1,0 +1,54 @@
+title: Phishing Kit - Odyssey Stealer Fake Homebrew Page
+id: 296a37a8-d2a4-479f-b386-04b374aeedc1
+status: experimental
+description: |
+  Detects fake Homebrew download pages that deliver Odyssey Stealer to macOS
+  users, by the SHA-256 of the page body,
+  "d13d6b0bd8354aa9d5ddf296dea5ea0c3805ba475dae6430f8f5efb2a2d97dcc", or by
+  Homebrew's title "Homebrew — The Missing Package Manager for macOS (or
+  Linux)" on a host whose certificate is not for brew.sh. The title branch
+  also matches unofficial mirrors of the Homebrew site.
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.body.sha256: 'd13d6b0bd8354aa9d5ddf296dea5ea0c3805ba475dae6430f8f5efb2a2d97dcc'
+  selection_title:
+    http.title: 'Homebrew — The Missing Package Manager for macOS (or Linux)'
+  filter_brew:
+    tls.cert.san|endswith: 'brew.sh'
+  condition: selection_page or (selection_title and not filter_brew)
+identifies:
+  product: Odyssey Stealer
+  family: odyssey-stealer
+  category: phishing-kit
+confidence: medium
+falsepositives:
+  - Unofficial mirrors of the Homebrew website
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Lure page hash
+    expect: match
+    response:
+      http.body.sha256: 'd13d6b0bd8354aa9d5ddf296dea5ea0c3805ba475dae6430f8f5efb2a2d97dcc'
+  - name: Homebrew title on another host
+    expect: match
+    response:
+      http.title: 'Homebrew — The Missing Package Manager for macOS (or Linux)'
+      tls.cert.san: ['brew-install.example']
+  - name: The real Homebrew site
+    expect: no_match
+    response:
+      http.title: 'Homebrew — The Missing Package Manager for macOS (or Linux)'
+      tls.cert.san: ['brew.sh', 'docs.brew.sh']
+native:
+  censys: 'web.endpoints.http.body_hash_sha256 = "d13d6b0bd8354aa9d5ddf296dea5ea0c3805ba475dae6430f8f5efb2a2d97dcc" or (web.endpoints.http.html_title = "Homebrew — The Missing Package Manager for macOS (or Linux)" and not web.cert.names:"*.brew.sh")'
