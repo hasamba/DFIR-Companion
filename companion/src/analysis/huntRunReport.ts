@@ -145,14 +145,14 @@ function resultFields(input: HuntRunInput): Partial<HuntOutcome> {
   };
 }
 
-/** A Falcon completion that would turn a recorded hit into anything else is ignored. */
-function keepsHit(prev: HuntOutcome | undefined, input: HuntRunInput): boolean {
-  return (
-    input.via === "falcon-run" &&
-    prev?.status === "collected" &&
-    prev.foundEvidence === true &&
-    input.outcome !== "found"
-  );
+/**
+ * A Falcon completion never overrides the analyst's own answer for the query (it may be a search started
+ * before the correction), and never turns a recorded hit into anything else.
+ */
+function keepsPrevious(prev: HuntOutcome | undefined, input: HuntRunInput): boolean {
+  if (input.via !== "falcon-run" || !prev) return false;
+  if (prev.via === "report") return true;
+  return prev.status === "collected" && prev.foundEvidence === true && input.outcome !== "found";
 }
 
 /** Record (or correct) one run, newest first, capped. Pure: returns a new array. */
@@ -163,7 +163,7 @@ export function recordHuntRun(
 ): HuntOutcome[] {
   const id = runId(input.language, input.query);
   const prev = outcomes.find((o) => o.id === id);
-  if (keepsHit(prev, input)) return [...outcomes];
+  if (keepsPrevious(prev, input)) return [...outcomes];
   const entry: HuntOutcome = {
     id,
     source: input.source,

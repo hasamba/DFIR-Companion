@@ -38,6 +38,8 @@ import { recordAnalystHuntRun } from "./huntRunReport.js";
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 const QUERY_MAX = 20_000;
+/** The failure a cancelled search reports to `onDone` — the ledger skips it (#3222). */
+const SEARCH_CANCELLED = "the search was cancelled";
 const TITLE_MAX = 200;
 export const SIEM_NOT_CONFIGURED =
   "CrowdStrike Next-Gen SIEM search is not set up. Add the SIEM API client in Settings (DFIR_CROWDSTRIKE_SIEM_CLIENT_ID and _SECRET).";
@@ -210,7 +212,7 @@ export async function startSiemSearch(
   void work().catch(async (err: unknown) => {
     if ((err as { name?: string })?.name === "AbortError") {
       // The job row is already cancelled; a waiting card (Watson's) hears it too.
-      await Promise.resolve(onDone?.(failed(spec, "the search was cancelled"))).catch(() => undefined);
+      await Promise.resolve(onDone?.(failed(spec, SEARCH_CANCELLED))).catch(() => undefined);
       return;
     }
     ctx.serverLogger.warn(`[crowdstrike-siem] ${spec.caseId}: search failed — ${(err as Error).message}`);
@@ -267,6 +269,8 @@ function ledgerOnDone(ctx: RouteContext, spec: SiemSearchSpec, body: SiemSearchR
   const mitreTechniques = cleanTechniques(body.mitreTechniques);
   return async (outcome) => {
     try {
+      // A cancel says nothing about the query: record nothing, so it can be suggested again.
+      if (outcome.failed === SEARCH_CANCELLED) return;
       if (await isFrozenCase(ctx.store, spec.caseId)) return;
       await recordAnalystHuntRun(
         ctx,

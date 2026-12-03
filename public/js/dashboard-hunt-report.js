@@ -137,7 +137,10 @@
           return;
         }
         if (ledgerCase === caseId) ledger[keyOf(body.language, body.query)] = outcome;
-        paint(ctl, outcome, "Recorded: " + WORDS[outcome] + " ✓");
+        var now = ctl._huntMeta && ctl._huntMeta();
+        // The query was edited while it saved: show what is recorded for the text on screen instead.
+        if (now && keyOf(now.language, now.query) !== keyOf(body.language, body.query)) refreshControl(ctl);
+        else paint(ctl, outcome, "Recorded: " + WORDS[outcome] + " ✓");
       });
   }
 
@@ -183,21 +186,29 @@
   // The 🔍 hunt modal's query cards (dashboard-sigma-hunt.js): platform key -> query language. The rule
   // cards (Sigma, YARA, Suricata) are not queries an analyst "runs", so they get no control.
   var PIVOT_LANGUAGES = { velociraptor: "vql", defender: "kql-device", elastic: "esql", splunk: "spl", crowdstrike: "cql" };
-  function huntPivotLanguage(key) {
+  // One card per indicator and language: the one-client notebook VQL card gets none, or marking both
+  // VQL cards empty would count one pivot as two misses.
+  function huntPivotLanguage(key, tool) {
+    if (key === "velociraptor" && !String(tool || "").startsWith("Velociraptor — hunt")) return "";
     return PIVOT_LANGUAGES[key] || "";
   }
 
-  // `label` is "" for a row taken from the super-timeline: its text must never reach the PRIOR HUNTS
-  // prompt (CLAUDE.md §7), so the run is recorded under a fixed title instead.
+  // `label` is "" (and `techniques` empty) for a row taken from the super-timeline: nothing read from
+  // it may reach the PRIOR HUNTS prompt (CLAUDE.md §7), so the run is recorded under a fixed title.
   function wirePivotHuntReport(body, textOf, label, techniques) {
     var title = label ? "Indicator pivot: " + label : "Indicator pivot hunt";
     wireHuntReport(body, ".hunt-card[data-lang]", function (card) {
+      var query = textOf(card.dataset.idx);
+      var lang = card.dataset.lang;
+      // A pivot VQL that only reads live state (pslist, netstat, glob…) is a snapshot: empty ≠ miss (#803).
+      var live = lang === "vql" && typeof vqlReadsLiveState === "function" && vqlReadsLiveState(query);
       return {
-        query: textOf(card.dataset.idx),
+        query: query,
         title: title,
         source: "fleet",
-        language: card.dataset.lang,
+        language: lang,
         mitreTechniques: techniques || [],
+        coverage: live ? "snapshot" : undefined,
       };
     });
   }

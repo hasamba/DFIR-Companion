@@ -9,7 +9,7 @@ interface Api {
   huntReportHtml: () => string;
   wireHuntReport: (root: unknown, sel: string, metaOf: (card: unknown) => Record<string, unknown>) => void;
   setHuntReportLedger: (caseId: string, hunts: unknown[]) => void;
-  huntPivotLanguage: (key: string) => string;
+  huntPivotLanguage: (key: string, tool?: string) => string;
 }
 
 // The smallest DOM the control touches: one card holding the control's three buttons and a message.
@@ -161,11 +161,38 @@ describe("the Ran it control (#3222)", () => {
     expect(g.msg.textContent).toBe("");
   });
 
+  it("a 🔍 pivot VQL that reads live state is sent as a snapshot", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const document = {
+      getElementById: (id: string) => (id === "caseId" ? { value: "c1" } : null),
+      querySelectorAll: () => [],
+    };
+    const api = loadDashboardModule<Api & { wirePivotHuntReport: (...a: unknown[]) => void }>(
+      "dashboard-hunt-report.js",
+      ["dashboard-escape.js", "dashboard-hunt-snapshot.js"],
+      {
+        document,
+        fetch: async (_u: string, init: { body: string }) => {
+          bodies.push(JSON.parse(init.body));
+          return { ok: true, json: async () => ({}) };
+        },
+      },
+    );
+    const f = fakeCard();
+    (f.card as Record<string, unknown>).dataset = { idx: "0", lang: "vql" };
+    api.wirePivotHuntReport(f.root, () => "SELECT * FROM pslist() WHERE Name =~ 'x'", "", ["T1059"]);
+    f.click("nothing");
+    await flush();
+    expect(bodies[0]).toMatchObject({ coverage: "snapshot", title: "Indicator pivot hunt", language: "vql" });
+  });
+
   it("offers the control on the 🔍 modal's query cards only, never on rule cards", () => {
     const api = load(async () => ({}));
     expect(api.huntPivotLanguage("defender")).toBe("kql-device");
     expect(api.huntPivotLanguage("crowdstrike")).toBe("cql");
-    expect(api.huntPivotLanguage("velociraptor")).toBe("vql");
+    expect(api.huntPivotLanguage("velociraptor", "Velociraptor — hunt (all clients)")).toBe("vql");
+    // The one-client notebook card gets none: one pivot must not count as two misses.
+    expect(api.huntPivotLanguage("velociraptor", "Velociraptor — notebook (one client)")).toBe("");
     expect(api.huntPivotLanguage("sigma")).toBe("");
     expect(api.huntPivotLanguage("yara")).toBe("");
   });

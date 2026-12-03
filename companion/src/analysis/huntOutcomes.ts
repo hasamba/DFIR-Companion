@@ -124,6 +124,8 @@ export interface HuntDeployInput {
 
 // Record a freshly-deployed hunt (status "deployed"), prepended and capped (newest first). Upsert by
 // id — re-deploying the same huntId / same fingerprint+time replaces the entry rather than duplicating.
+// A row the analyst reported for the same VQL (#3222, via "report") is dropped: from now on the
+// deploy's collected result is that query's outcome, so one run never counts as two misses.
 // Pure: returns a new array, never mutates the input.
 export function recordDeploy(
   outcomes: readonly HuntOutcome[],
@@ -153,7 +155,9 @@ export function recordDeploy(
     deployedAt: input.deployedAt,
     status: "deployed",
   };
-  const rest = outcomes.filter((o) => o.id !== id);
+  const reportedSame = (o: HuntOutcome) =>
+    !!fp && o.via === "report" && (o.language ?? "vql") === "vql" && o.vqlFingerprint === fp;
+  const rest = outcomes.filter((o) => o.id !== id && !reportedSame(o));
   return [entry, ...rest].slice(0, capMax(max));
 }
 

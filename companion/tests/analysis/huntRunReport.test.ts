@@ -170,6 +170,34 @@ describe("recordHuntRun", () => {
     expect(corrected[0]).toMatchObject({ foundEvidence: false, via: "report" });
   });
 
+  it("a Falcon completion never overrides the analyst's own answer", () => {
+    const reported = recordHuntRun([], input({ language: "cql", via: "report", outcome: "nothing", at: T0 }));
+    const late = recordHuntRun(
+      reported,
+      input({ language: "cql", via: "falcon-run", outcome: "found", at: T1 }),
+    );
+    expect(late[0]).toMatchObject({ via: "report", foundEvidence: false });
+  });
+
+  it("a later in-app deploy of the same VQL replaces the analyst's report (one run, one outcome)", () => {
+    const vql = "SELECT * FROM pslist()";
+    const reported = recordHuntRun([], input({ language: "vql", query: vql, outcome: "nothing" }));
+    const deployed = recordDeploy(reported, {
+      source: "fleet",
+      title: "t",
+      vql,
+      deployedAt: T1,
+      huntId: "H.2",
+    });
+    expect(deployed).toHaveLength(1);
+    expect(deployed[0].huntId).toBe("H.2");
+    // A KQL report with the same text is a different hunt and stays.
+    const kql = recordHuntRun([], input({ language: "kql-device", query: vql }));
+    expect(
+      recordDeploy(kql, { source: "fleet", title: "t", vql, deployedAt: T1, huntId: "H.3" }),
+    ).toHaveLength(2);
+  });
+
   it("an aggregate Falcon result is recorded as ran with the outcome left to the analyst", () => {
     const [o] = recordHuntRun(
       [],

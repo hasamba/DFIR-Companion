@@ -426,7 +426,7 @@
               const content = runnable
                 ? `<textarea class="hunt-vql-edit" id="huntQ${idx}" spellcheck="false">${esc(query)}</textarea>`
                 : `<pre id="huntQ${idx}">${esc(query)}</pre>`;
-              const lang = typeof huntPivotLanguage === "function" ? huntPivotLanguage(key) : ""; // #3222 Ran it
+              const lang = typeof huntPivotLanguage === "function" ? huntPivotLanguage(key, tool) : ""; // #3222 Ran it
               return `<div class="hunt-card"${lang ? ` data-idx="${idx}" data-lang="${escAttr(lang)}"` : ""}>${head}${content}${lang ? huntReportHtml() : ""}${runnable ? `<div class="hunt-run-res" id="huntRunRes${idx}"></div>` : ""}</div>`;
             })
             .join("");
@@ -453,7 +453,7 @@
     body
       .querySelectorAll(".hunt-run")
       .forEach((b) => (b.onclick = () => runHunt(b.dataset.idx)));
-    if (typeof wirePivotHuntReport === "function") wirePivotHuntReport(body, huntText, fromSuper ? "" : c.label, c._mitre);
+    if (typeof wirePivotHuntReport === "function") wirePivotHuntReport(body, huntText, fromSuper ? "" : c.label, fromSuper ? [] : c._mitre);
     document.getElementById("huntOverlay").classList.add("open");
   }
   function closeHuntModal() {

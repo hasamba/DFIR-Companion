@@ -30,7 +30,14 @@ const OUTCOME_WORDS: Record<HuntRunInput["outcome"], string> = {
   ran: "ran (outcome not marked)",
 };
 
-/** Write one run into the ledger (serialized per case), log it and refresh the Hunting Profile. */
+/** Thrown inside the serialized update when the VQL already has an in-app deploy row. */
+export class InAppDeployExists extends Error {}
+
+/**
+ * Write one run into the ledger (serialized per case), log it and refresh the Hunting Profile. An
+ * analyst report on a VQL that has an in-app deploy row throws InAppDeployExists — checked inside the
+ * same serialized step as the write, so a deploy landing in between cannot slip past it.
+ */
 export async function recordAnalystHuntRun(
   ctx: RouteContext,
   caseId: string,
@@ -40,7 +47,11 @@ export async function recordAnalystHuntRun(
   const { options } = ctx;
   if (!options.huntOutcomeStore) return false;
   const max = Number(process.env.DFIR_HUNT_OUTCOME_MAX) || HUNT_OUTCOME_MAX_DEFAULT;
-  await options.huntOutcomeStore.update(caseId, (cur) => recordHuntRun(cur, input, max));
+  await options.huntOutcomeStore.update(caseId, (cur) => {
+    if (input.via === "report" && hasInAppDeploy(cur, input.language, input.query))
+      throw new InAppDeployExists();
+    return recordHuntRun(cur, input, max);
+  });
   options.onVeloHunt?.(caseId);
   await logActivity(options.activityLogStore, options.onActivity, caseId, {
     actor,
@@ -63,13 +74,6 @@ export function registerHuntRunReportRoute(app: Express, ctx: RouteContext): voi
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     const { input } = parsed;
     try {
-      // An in-app deploy's outcome comes from collecting its results; a second, reported row would
-      // count the same run twice against a hypothesis.
-      if (hasInAppDeploy(await ctx.options.huntOutcomeStore.load(caseId), input.language, input.query))
-        return res.status(409).json({
-          error:
-            "This query was deployed from the Companion, so its outcome comes from collecting its results — use Collect in the Hunting Profile.",
-        });
       const actor = requestAuthentication(req)?.identity.displayName ?? "analyst";
       await recordAnalystHuntRun(
         ctx,
@@ -79,6 +83,13 @@ export function registerHuntRunReportRoute(app: Express, ctx: RouteContext): voi
       );
       return res.status(200).json({ recorded: { outcome: input.outcome, language: input.language } });
     } catch (err) {
+      // An in-app deploy's outcome comes from collecting its results; a second, reported row would
+      // count the same run twice against a hypothesis.
+      if (err instanceof InAppDeployExists)
+        return res.status(409).json({
+          error:
+            "This query was deployed from the Companion, so its outcome comes from collecting its results — use Collect in the Hunting Profile.",
+        });
       return res.status(500).json({ error: (err as Error).message });
     }
   });
