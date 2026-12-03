@@ -19,6 +19,7 @@ import { parseMirrorCallback } from "../../src/integrations/telegram/watsonMirro
 import { createWatsonMirrorLink } from "../../src/composition/watsonMirrorWiring.js";
 import { resetMirrorPressLimiter, TOAST } from "../../src/routes/watsonMirrorCallback.js";
 import { hashCasePassword } from "../../src/analysis/casePassword.js";
+import { POLL_TIMEOUT_MS } from "../helpers/poll.js";
 
 // #2712 end to end through createApp and a mock Bot API: a mirrored Watson proposal carries Apply /
 // Reject buttons; a press from an allowlisted user in the bound, mirroring chat decides it through the
@@ -224,22 +225,31 @@ describe("Telegram proposal buttons (#2712)", () => {
     expect(toast(await press(`wm:a:${tokens["wp-2"]}`))).toBe(TOAST.decided);
   });
 
-  it("refuses a user not on the allowlist, and everyone when the allowlist is empty", async () => {
-    const { "wp-f": token } = await mirroredProposals([finding()]);
-    expect(toast(await press(`wm:a:${token}`, { from: { id: 999, username: "mallory" } }))).toBe(
-      TOAST.notAllowed,
-    );
-    expect((await proposalOf("wp-f"))?.status).toBe("pending");
-    // The denial audit is fire-and-forget by design — it must never delay or change the toast — so
-    // the toast can arrive before the write lands. Poll a fresh read for THIS press (#3313).
-    await vi.waitFor(async () => {
-      const log = await activity.load("c1");
-      expect(log.some((e) => e.action === "slash-command-denied" && e.actor === "telegram:999")).toBe(true);
-    });
-    vi.stubEnv("DFIR_TELEGRAM_ACTION_USERS", "");
-    expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.notAllowed);
-    expect((await proposalOf("wp-f"))?.status).toBe("pending");
-  });
+  it(
+    "refuses a user not on the allowlist, and everyone when the allowlist is empty",
+    async () => {
+      const { "wp-f": token } = await mirroredProposals([finding()]);
+      expect(toast(await press(`wm:a:${token}`, { from: { id: 999, username: "mallory" } }))).toBe(
+        TOAST.notAllowed,
+      );
+      expect((await proposalOf("wp-f"))?.status).toBe("pending");
+      // The denial audit is fire-and-forget by design — it must never delay or change the toast — so
+      // the toast can arrive before the write lands. Poll a fresh read for THIS press (#3313).
+      await vi.waitFor(
+        async () => {
+          const log = await activity.load("c1");
+          expect(log.some((e) => e.action === "slash-command-denied" && e.actor === "telegram:999")).toBe(
+            true,
+          );
+        },
+        { timeout: POLL_TIMEOUT_MS },
+      );
+      vi.stubEnv("DFIR_TELEGRAM_ACTION_USERS", "");
+      expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.notAllowed);
+      expect((await proposalOf("wp-f"))?.status).toBe("pending");
+    },
+    POLL_TIMEOUT_MS * 2,
+  ); // above the sum of its polls (tests/helpers/poll.ts)
 
   it("refuses once the chat is unbound or stops mirroring", async () => {
     const { "wp-f": token } = await mirroredProposals([finding()]);

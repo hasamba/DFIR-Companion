@@ -265,6 +265,7 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
     const realFs = await vi.importActual<FsPromises>("node:fs/promises");
     let lstats = 0;
     const handles: Array<{ fd: number }> = [];
+    const reads: number[] = [];
     const mod = await loadWithFallback(
       // The first check sees the original file; every later look sees the replacement.
       async (p: string, opts?: StatOpts) =>
@@ -272,10 +273,16 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
       async (p: string, flags: number) => {
         const handle = await realFs.open(p, flags);
         const realStat = handle.stat.bind(handle) as (o?: StatOpts) => Promise<object>;
-        handles.push(handle);
+        const realRead = handle.readFile.bind(handle);
+        const index = handles.push(handle) - 1;
+        reads.push(0);
         // The descriptor always lands on the replacement.
         return Object.assign(handle, {
           stat: async (o?: StatOpts) => withIno(await realStat(o), REPLACED),
+          readFile: async () => {
+            reads[index]++;
+            return realRead();
+          },
         });
       },
     );
@@ -284,6 +291,7 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
     expect(buf.toString("utf8")).toBe(CONTENT);
     expect(handles).toHaveLength(2); // the mismatch was seen and the file re-opened
     expect(handles[0].fd).toBe(-1); // the first, mismatched descriptor was closed
+    expect(reads).toEqual([0, 1]); // and the bytes came from the second, verified one
   });
 
   // The bound is what keeps the retry from becoming a spin against a hostile writer.
