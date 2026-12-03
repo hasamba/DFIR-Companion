@@ -330,5 +330,6 @@ window.DfirIoc = {
   scoreCoversTag,
   originSuffix,
   enrichBadges,
+  atharHref,
   fingerprintLines,
 };
