@@ -71,6 +71,7 @@ function questionOutcome(
   before: InvestigationQuestion,
   after: InvestigationQuestion,
 ): QuestionOutcome | null {
+  if (before.analystEdit) return null; // #3215: the analyst's answer is never reset
   if (isProtectedWatson(before)) {
     const was = before.synthesisDisagrees;
     const now = after.synthesisDisagrees;

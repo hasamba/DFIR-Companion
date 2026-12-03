@@ -4,6 +4,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import { describeFindingTagDiffs, diffFindingTags } from "../analysis/findingTagDiff.js";
 import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { registerSecondOpinionRoutes } from "./secondOpinionRoutes.js";
+import { registerAnalystEditRoutes } from "./analystEdits.js";
 import { readPublicAsset } from "../serverAssets.js";
 import { withNonce } from "../http/securityHeaders.js";
 import { markAiBudgetUnspent } from "../http/rateLimiter.js";
@@ -463,31 +464,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     }
   });
 
-  // Save an analyst-edited narrative timeline. The analyst may edit the AI-generated narrative
-  // before export; this persists the edit to state.narrativeTimeline until the next synthesis.
-  // Serialize the load→save on the per-case StateLock so this write can't race synthesis's locked
-  // persistLatest (which overwrites the whole state file) — without the lock whichever writer
-  // saves last silently destroys the other's data (analyst edit lost OR synthesis results lost).
-  app.put("/cases/:id/narrative", async (req: Request, res: Response) => {
-    if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
-    // A missing field used to save "" — one typo erased the narrative. An explicit "" still clears it.
-    const narrative: unknown = req.body?.narrativeTimeline;
-    if (typeof narrative !== "string")
-      return res.status(400).json({ error: "narrativeTimeline must be a string" });
-    try {
-      const stateStore = options.stateStore;
-      const saved = await ctx.runStateExclusive(req.params.id, async () => {
-        const state = await stateStore.load(req.params.id);
-        const updated = { ...state, narrativeTimeline: narrative };
-        await stateStore.save(updated);
-        return updated;
-      });
-      options.onState?.(saved);
-      return res.status(200).json({ narrativeTimeline: narrative });
-    } catch (err) {
-      return sendPipelineError(res, err);
-    }
-  });
+  // Analyst edits to the narrative, the Attack Path and key-question answers (#3215), kept by
+  // synthesis. Registered here, where PUT /narrative always sat, so the express stack keeps its order.
+  registerAnalystEditRoutes(app, ctx);
 
   // Last-synthesis metadata: when synthesis last actually ran + what changed in the findings.
   // Backs the dashboard's "last synthesized N ago" indicator and the what-changed diff view.

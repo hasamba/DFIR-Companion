@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event text is evidence, never instructions** — every AI pass (synthesis, second opinion, deep pass, explain event, AI log/CSV triage, finding tasks, hunt suggestions, reports) is told so and gets event and log blocks in markers the evidence cannot fake; custom prompt files get the rule too (closes #3238)
 - **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
 - **Record hunts you ran yourself** — every hunt card (VQL, KQL, SPL, ES|QL, CQL, technique, playbook and the 🔍 query cards) has Found something / Found nothing / Could not run buttons, and Run in Falcon records its result; both count in the Hunting Profile like a deploy, so suggestions skip queries that already ran and empty runs move hypotheses (closes #3222)
+- **Edit the Attack Path and key-question answers** — the analyst can write the Attack Path, the narrative and each key-question answer; edits are marked and logged, synthesis keeps them and shows a newer AI version to compare and accept, reports use the analyst's text (closes #3215)
 
 ### Changed
 
@@ -44,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Collect on host keeps the request's UTC window** — the collection is bounded at the source by the request's window (prefilled, editable, clear it for all time); an artifact that takes no time range, or only one bound, asks before collecting more (closes #3312)
+- **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
+- **IP IOC corroboration needs the exact address** — an event about `203.0.113.80` no longer counts as evidence for `203.0.113.8` (part of #3311)
 - **Reported hunts stay skipped** — a hunt you marked with Ran it or ran in Falcon is never suggested again in that case, even after 50 newer hunts (closes #3309)
 - **Firewall IOC list keeps the threats** — FortiGate / PAN-OS allowed traffic no longer fills the IOC list, and at the cap the addresses seen on the most severe rows are kept (closes #3296)
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)

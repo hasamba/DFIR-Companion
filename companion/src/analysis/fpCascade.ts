@@ -65,6 +65,11 @@ export function reconsiderKeyQuestions(
         (textMentionsFindingId(q.pointer, id) || textMentionsFindingId(q.answer, id)),
     );
     const isReset = (structuralLoss || textualLoss) && q.status !== "unknown";
+    // An answer the analyst wrote is never reset (#3215): only its dead finding links go.
+    if (q.analystEdit) {
+      if (related.length !== (q.relatedFindingIds ?? []).length || _prevStale) changed = true;
+      return { ...rest, ...(related.length ? { relatedFindingIds: related } : {}) };
+    }
     // An answer the analyst applied from Watson is not reset: the reset is recorded beside it.
     if (isReset && isProtectedWatson(q)) {
       changed = true;

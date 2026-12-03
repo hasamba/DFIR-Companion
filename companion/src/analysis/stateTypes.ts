@@ -89,7 +89,6 @@ export interface LabIntelRecord {
   detonatedAt: string; // the run's start time, normalised; "" when unknown
   importedAt: string;
 }
-
 // A dismissed finding (e.g. a confirmed false positive) keeps its ORIGINAL `severity` as an audit
 // trail of what the AI/backfill pass first claimed — see the comment on Finding.severity's sibling
 // grounding fields. But every severity-sorted or severity-filtered surface (dashboard panel, Markdown
@@ -452,7 +451,6 @@ export interface TimelineEntry {
   description: string;
   sourceScreenshots: string[];
 }
-
 export type { SourceRecords } from "./eventSourceTypes.js"; // #2301
 
 // A real-world event reconstructed from the evidence (e.g. a process execution, logon, file write) with the
@@ -688,6 +686,7 @@ export interface InvestigationQuestion {
   staleReSynth?: boolean;
   // System coverage check (#2681) on lines a grouped row hid: burstGapQuestions.ts, never the model.
   coverageGap?: BurstCoverageGap;
+  analystEdit?: import("./analystEditTypes.js").AnalystAnswerEdit; // #3215 answer written by the analyst
 }
 export interface BurstCoverageGap {
   kind: "burst-hidden-lines";
@@ -746,6 +745,7 @@ export interface InvestigationState extends WatsonStateMarks {
   lastSummary: string;
   attackerPath: string; // narrative reconstruction of the attacker's path
   narrativeTimeline: string; // prose story of the incident for stakeholders (re-generated on synthesis)
+  analystEdits?: import("./analystEditTypes.js").AnalystEditMarks; // #3215 analyst-edited sections, kept by synthesis
   // Per-case domain/hostname (or any IOC type) exclude rules — a match is deleted from `iocs`
   // outright and never re-created by a future import/AI-synthesis delta (see mergeDelta). Distinct
   // from the global IOC Whitelist, which is reversible and merely marks a match false-positive.

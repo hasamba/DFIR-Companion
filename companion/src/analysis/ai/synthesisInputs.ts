@@ -199,6 +199,8 @@ export interface SynthHashInput {
   trusted?: TrustedRows;
   /** The run's host alias index: the structured tags resolve the host through it, as the prompt does. */
   aliasIndex?: HostAliasIndex;
+  /** Analyst-written key-question answers (#3215, analystAnswerSignature); "" when none. */
+  analystAnswers?: string;
 }
 
 /**
@@ -262,6 +264,8 @@ export function computeSynthHash(i: SynthHashInput): string {
         // An analyst trusted-source mark changes the marker on its rows (#2561). Only present when a
         // row is marked, so a case without marks keeps the hash it had before this field existed.
         ...(i.trusted?.size ? { tr: trustedSignature(i.trusted) } : {}),
+        // An analyst-written answer (#3215) changes what the model is told; absent when none.
+        ...(i.analystAnswers ? { aa: i.analystAnswers } : {}),
       }),
     )
     .digest("hex");
