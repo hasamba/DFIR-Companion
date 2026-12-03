@@ -154,21 +154,26 @@ describe("custody at receipt (#2111)", () => {
     expect(seen[0]).toContain('"event":"received"');
   });
 
-  it("the parser does not start while the receipt write is still pending", async () => {
+  it("the parser does not start until the receipt write has settled", async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-custody-receipt-hold-"));
     const store = new CaseStore(root);
     const custody = new CustodyStore(store);
     const real = custody.record.bind(custody);
+    const payload = markedJunk("hold");
+    const payloadSha = sha("sha256", payload);
+    // Ordered evidence: when this payload's receipt finished, and when its parser started.
+    const events: string[] = [];
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    let pending!: () => void;
-    const reached = new Promise<void>((r) => (pending = r));
+    let reachedReceipt!: () => void;
+    const reached = new Promise<void>((r) => (reachedReceipt = r));
     custody.record = vi.fn(async (id, input) => {
-      if (input.event === "received") {
-        pending();
-        await held;
-      }
-      return real(id, input);
+      if (input.event !== "received" || input.sha256 !== payloadSha) return real(id, input);
+      reachedReceipt();
+      await held;
+      const out = await real(id, input);
+      events.push("receipt-settled");
+      return out;
     });
     const stateStore = new StateStore(store);
     const pipeline = buildRuntimePipeline({
@@ -177,18 +182,35 @@ describe("custody at receipt (#2111)", () => {
       imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
     });
     const app = createApp(store, { pipeline, stateStore, custodyStore: custody });
-    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-    const payload = markedJunk("hold");
-    const inFlight = request(app).post("/cases/c1/import-thor").send({ filename: "t.json", text: payload });
-    const done = inFlight.then((r) => r);
-    await reached;
-    // Give the event loop several turns: nothing may parse while the receipt is unsettled.
-    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-    expect(parsesOf(payload)).toBe(0);
-    release();
-    const res = await done;
-    expect(res.status).toBe(400);
-    expect(parsesOf(payload)).toBe(1);
+    const created = await request(app)
+      .post("/cases")
+      .send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    expect(created.status).toBe(201);
+    parseHook.onParse = (input) => {
+      if (input === payload) events.push("parse");
+    };
+    const done = request(app)
+      .post("/cases/c1/import-thor")
+      .timeout(10_000)
+      .send({ filename: "t.json", text: payload })
+      .then((r) => r);
+    try {
+      // The request must reach the held receipt; if it answers first, the gate never engaged.
+      const first = await Promise.race([reached.then(() => "held"), done.then(() => "answered")]);
+      expect(first).toBe("held");
+      // While the receipt is held, a few event-loop turns: nothing may parse.
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+      expect(events).toEqual([]);
+    } finally {
+      release();
+    }
+    try {
+      const res = await done;
+      expect(res.status).toBe(400);
+    } finally {
+      parseHook.onParse = null;
+    }
+    expect(events).toEqual(["receipt-settled", "parse"]);
   });
 
   it("an accepted import gets received then collected, same hashes", async () => {
