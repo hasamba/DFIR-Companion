@@ -44,12 +44,13 @@ export interface IocAnchor {
 export function shortHost(value: string): string {
   return correlateShortHost(hostPart(value));
 }
-/** The host a free-text value names: lowercased, with any scheme, port, path or query cut off. */
+/** The host a free-text value names: lowercased, with any scheme, port, path, query, fragment or trailing dot cut off. */
 export function hostPart(value: string): string {
   return value
     .toLowerCase()
     .replace(/^https?:\/\//, "")
-    .split(/[/:?]/)[0];
+    .split(/[/:?#]/)[0]
+    .replace(/\.+$/, "");
 }
 export function isKnownHostAsset(value: string, hostNames: ReadonlySet<string>): boolean {
   return hostNames.has(shortHost(value));
@@ -107,9 +108,26 @@ export function iocHasBehavioralEvent(value: string, events: readonly ForensicEv
     if (!BEHAVIORAL_SEVERITIES.has(e.severity)) continue;
     const fields = [e.dstIp, e.srcIp, e.path, e.sha256, e.md5, e.processName, e.parentName];
     if (fields.some((f) => f && String(f).trim().toLowerCase() === v)) return true;
-    if ((e.description ?? "").toLowerCase().includes(v)) return true;
+    if (mentions((e.description ?? "").toLowerCase(), v)) return true;
   }
   return false;
+}
+
+// A raw substring test lets IOC `203.0.113.8` borrow an event about `203.0.113.80` (#3311 review). An
+// IPv4-shaped value only counts where no digit, and no dot that continues the address, touches it —
+// the boundary assetGraph's description matching uses, but a sentence-ending dot still counts.
+const IPV4_VALUE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+function mentions(text: string, v: string): boolean {
+  if (!IPV4_VALUE.test(v)) return text.includes(v);
+  for (let at = text.indexOf(v); at !== -1; at = text.indexOf(v, at + 1)) {
+    if (!continuesAddress(text, at - 1, -1) && !continuesAddress(text, at + v.length, 1)) return true;
+  }
+  return false;
+}
+/** Whether the character at `i` extends the address: a digit, or a dot with a digit beyond it. */
+function continuesAddress(text: string, i: number, step: 1 | -1): boolean {
+  const c = text.charAt(i);
+  return /\d/.test(c) || (c === "." && /\d/.test(text.charAt(i + step)));
 }
 
 // High-abuse / commonly-malicious TLDs — a HINT, never a verdict.

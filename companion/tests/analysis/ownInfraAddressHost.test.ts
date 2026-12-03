@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { emptyState, type Finding, type ForensicEvent, type IOC } from "../../src/analysis/stateTypes.js";
 import {
   classifyVerdict,
+  iocHasBehavioralEvent,
   isKnownHostAsset,
   rankConnectiveIocs,
   shortHost,
@@ -127,5 +128,60 @@ describe("surfaces that classify own infrastructure (#3311)", () => {
     });
     expect(out[0].confidenceReason).toMatch(/OWN infrastructure/);
     expect(out[1].confidenceReason).not.toMatch(/OWN infrastructure/);
+  });
+});
+
+describe("review follow-ups (#3311)", () => {
+  it("a URL on the address-named host keeps its own-infrastructure match (fragment, trailing dot)", () => {
+    const hosts = new Set([shortHost(HOST_IP)]);
+    expect(isKnownHostAsset(`https://${HOST_IP}#login`, hosts)).toBe(true);
+    expect(isKnownHostAsset(`https://${HOST_IP}./status`, hosts)).toBe(true);
+    expect(isKnownHostAsset(`https://${OTHER_IP}#login`, hosts)).toBe(false);
+  });
+
+  it("an address does not borrow a High event about a longer neighbouring address", () => {
+    const high = (description: string): ForensicEvent => ({
+      ...ev("h", "WS-01", description),
+      severity: "High",
+    });
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("beacon to 203.0.113.80 over 443")])).toBe(false);
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("beacon to 1203.0.113.8 over 443")])).toBe(false);
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("beacon to 203.0.113.8.5")])).toBe(false);
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("beacon to 203.0.113.8:443")])).toBe(true);
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("beacon to 203.0.113.8.")])).toBe(true);
+    expect(iocHasBehavioralEvent("203.0.113.8", [high("203.0.113.80 then 203.0.113.8")])).toBe(true);
+  });
+
+  it("with a neighbouring host, the shorter address stays lone-intel and its finding is capped", () => {
+    const s = emptyState("c3311b");
+    s.iocs.push(suspiciousIp("i8", "203.0.113.8"));
+    s.forensicTimeline.push(ev("e1", "203.0.113.80"), {
+      ...ev("e2", "WS-01", "outbound to 203.0.113.80 flagged"),
+      severity: "High",
+    });
+    const hostNames = new Set(["203.0.113.80", "ws-01"].map(shortHost));
+    const opts = { hasBehavioralEvent: iocHasBehavioralEvent("203.0.113.8", s.forensicTimeline), hostNames };
+    expect(classifyVerdict(s.iocs[0], opts)).toBe("lone-intel");
+    const [capped] = capIntelOnlyFindings({
+      findings: [
+        {
+          id: "f8",
+          severity: "Critical",
+          title: "C2 contact",
+          description: "beaconing",
+          relatedIocs: ["i8"],
+          sourceScreenshots: [],
+          mitreTechniques: [],
+          firstSeen: "",
+          lastUpdated: "",
+          status: "open",
+          corroboration: { distinctTools: 1, distinctHosts: 1, intelSources: 1, graphLinked: false },
+        },
+      ],
+      iocs: s.iocs,
+      scopedEvents: s.forensicTimeline,
+      hostNames,
+    });
+    expect(capped.severity).toBe("Medium");
   });
 });
