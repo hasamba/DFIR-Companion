@@ -45,6 +45,8 @@ export async function stageToolInput(opts: {
   needsTarget: boolean;
   needsTargetDir: boolean;
   teamMode: boolean;
+  /** The staged copy's name (default: the target's basename). */
+  name?: string;
 }): Promise<StagedToolInput> {
   const { scope, targetPath, runDir } = opts;
   if (!opts.needsTargetDir && !(opts.needsTarget && opts.teamMode)) {
@@ -52,7 +54,7 @@ export async function stageToolInput(opts: {
     await judged.handle.close();
     return { target: targetPath, input: null };
   }
-  const snap = await snapshotCaseFile(scope, targetPath, runDir, { name: basename(targetPath) });
+  const snap = await snapshotCaseFile(scope, targetPath, runDir, { name: opts.name ?? basename(targetPath) });
   return {
     target: snap.path,
     targetDir: dirname(snap.path),
