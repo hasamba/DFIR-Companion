@@ -659,16 +659,15 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
           }
           // resultRows = the rows the hunt RETURNED (what the analyst sees); addedEvents = new-to-case
           // after dedup. Showing both stops "+1 event" reading as wrong next to a 10-row result table.
-          await options.huntOutcomeStore.save(
-            caseId,
-            fillOutcome(cur, job.huntId, {
-              resultRows: totalRows,
-              addedEvents,
-              addedIocs,
-              collectedAt: new Date().toISOString(),
-              runDiff,
-            }),
-          );
+          const hid = job.huntId;
+          const filled = {
+            resultRows: totalRows,
+            addedEvents,
+            addedIocs,
+            collectedAt: new Date().toISOString(),
+            runDiff,
+          };
+          await options.huntOutcomeStore.update(caseId, (now) => fillOutcome(now, hid, filled)); // #3222 serialized
           options.onVeloHuntCollected?.(caseId, { huntId: job.huntId, rows: totalRows, added: addedEvents });
         } catch (e) {
           logLine(`[hunt-outcomes] fill failed for hunt ${job.huntId}: ${(e as Error).message}`);
@@ -769,8 +768,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
     if (!options.huntOutcomeStore) return;
     try {
       const max = Number(process.env.DFIR_HUNT_OUTCOME_MAX) || HUNT_OUTCOME_MAX_DEFAULT;
-      const cur = await options.huntOutcomeStore.load(caseId);
-      await options.huntOutcomeStore.save(caseId, recordDeploy(cur, input, max));
+      await options.huntOutcomeStore.update(caseId, (cur) => recordDeploy(cur, input, max));
     } catch (e) {
       logLine(`[hunt-outcomes] record deploy failed: ${(e as Error).message}`);
     }

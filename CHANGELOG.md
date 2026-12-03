@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release OCR smoke test** — each release job launches the finished portable EXE and AppImage and fails if screenshot OCR cannot read a known word (closes #3257)
 - **Event text is evidence, never instructions** — every AI pass (synthesis, second opinion, deep pass, explain event, AI log/CSV triage, finding tasks, hunt suggestions, reports) is told so and gets event and log blocks in markers the evidence cannot fake; custom prompt files get the rule too (closes #3238)
 - **Artifact not on this server** — fleet and technique hunt cards that call an artifact the connected Velociraptor server lacks are marked, and Deploy waits until you edit the VQL (closes #3211)
+- **Record hunts you ran yourself** — every hunt card (VQL, KQL, SPL, ES|QL, CQL, technique, playbook and the 🔍 query cards) has Found something / Found nothing / Could not run buttons, and Run in Falcon records its result; both count in the Hunting Profile like a deploy, so suggestions skip queries that already ran and empty runs move hypotheses (closes #3222)
 
 ### Changed
 

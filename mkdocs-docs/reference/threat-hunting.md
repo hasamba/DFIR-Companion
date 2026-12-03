@@ -235,6 +235,7 @@ What happens to the result:
 - The rows are then imported through the CrowdStrike Falcon importer, like an uploaded Falcon export. Every row goes to the super-timeline. The content tagger grades the rows, and only rows graded above Info stay in the forensic timeline. Each row carries the sources `CrowdStrike Falcon` and `CrowdStrike NG-SIEM`.
 - A `table([...])` result keeps only the fields it lists, so its rows often have no event name. When the query filters on one event type (for example `#event_simpleName=ProcessRollup2`) and does not aggregate, the importer reads each row as that event. Rows that are not events (for example `groupBy` totals) stay in the evidence file only. The result message says how many.
 - The activity log records the query, the repository, the time range, the row counts, any truncation and who pressed Run.
+- The search is recorded in the [Hunting Profile](#hunting-feedback-loop), like a deployed hunt. Rows that are Falcon events count as found. A complete search with no rows counts as found nothing. A search that failed, timed out before any row, or was cancelled counts as could not run (not a miss). Rows that are not events (a `groupBy` or other aggregate) are recorded as ran; mark the outcome on the card yourself.
 - **Undo import** takes the rows back out, like any import.
 
 **Open in Falcon.** Next to **Run in Falcon**, each CQL card (and each Watson search card) has an **Open in Falcon** link. It opens Next-Gen SIEM **Advanced event search** in your Falcon console, in a new tab, with the card's query and time range filled in. It is a plain link: nothing runs in the Companion, nothing is imported, and Falcon uses your own console sign-in. The console address follows the SIEM client's cloud (us-1, us-2, eu-1 or gov-us-1). There is no link for gov-us-2. The search-all repository opens as "all"; for another repository, choose it in Falcon.
@@ -387,11 +388,22 @@ license asks.
 
 The **Hunting Profile** panel tracks every hunt's outcome:
 
-- Was the VQL deployed?
+- Was the VQL deployed, or did you run the query yourself?
 - Did it find anything (rows returned vs. new events added)?
 - Has it been re-collected?
 
-This prevents running the same hunt twice and helps you see what's been covered. Already-deployed hunts are excluded from new suggestions. This check reads the case's full deploy record, so it still holds after more than 50 deploys. A copy of the same query with only comments or keyword case changed is also excluded. If that record is damaged, suggestions fall back to the 50 most recent deploys and the server log shows a warning.
+This prevents running the same hunt twice and helps you see what's been covered. Already-run hunts are excluded from new suggestions.
+
+**Record a hunt you ran yourself.** Every hunt card has a **Ran it:** row with three buttons: **Found something**, **Found nothing** and **Could not run**. Use it when you run a query outside the Companion: a KQL, SPL, ES|QL or CQL card pasted into your SIEM, or a VQL card run from the Velociraptor GUI. It is on the suggested fleet, technique and playbook hunt cards, on the main-source language cards, and on the query cards of the 🔍 hunt window (not the Sigma, YARA or Suricata rule cards). The outcome goes into the same record as an in-app deploy, by the query text:
+
+- **Found nothing** counts as a miss, the same as an empty deployed hunt. It moves a matching hypothesis toward *exhausted*. A VQL card with **live snapshot** ticked is the exception: an empty snapshot is never a miss.
+- **Could not run** (no such data source, or the query failed) is not a hit and not a miss. The query is not suggested again unchanged.
+- The next round of hunt suggestions, in any language, skips a query that already ran and builds on what a productive one found.
+- Pressing a different button for the same query replaces the earlier answer, so a misclick never counts twice. Editing the query makes it a new hunt.
+- A VQL hunt you deployed from the Companion is refused here: its outcome comes from collecting its results (**Collect** in the Hunting Profile).
+- **Run in Falcon** records its result automatically (see [Run CrowdStrike CQL hunts on Next-Gen SIEM](#run-crowdstrike-cql-hunts-on-next-gen-siem)).
+
+The record keeps the 50 most recent hunts per case (`DFIR_HUNT_OUTCOME_MAX`). This check reads the case's full deploy record, so it still holds after more than 50 deploys. A copy of the same query with only comments or keyword case changed is also excluded. If that record is damaged, suggestions fall back to the 50 most recent deploys and the server log shows a warning.
 
 ---
 

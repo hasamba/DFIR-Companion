@@ -22,6 +22,7 @@ import { playbookTaskEvent, type NotificationEvent } from "../analysis/notificat
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { isFrozenCase } from "./importCaseGuard.js";
+import { registerHuntRunReportRoute } from "./huntRunReport.js";
 import { PlaybookLanguageHuntStore } from "../analysis/playbookLanguageHunts.js";
 import {
   freshLanguageHunts,
@@ -125,6 +126,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
       return res.status(500).json({ error: (err as Error).message });
     }
   });
+  registerHuntRunReportRoute(app, ctx); // #3222: the analyst's "Ran it" control on every hunt card
 
   app.get("/cases/:id/playbook/control", async (req: Request, res: Response) => {
     if (!options.playbookControlStore) return res.status(200).json({ ...DEFAULT_PLAYBOOK_CONTROL });

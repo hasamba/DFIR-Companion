@@ -552,6 +552,7 @@
           `<textarea class="pbh-vql" id="pbhQ${idx}" spellcheck="false">${esc(s.vql)}</textarea>` +
           `<div class="pbh-actions"><button class="pbh-copy" data-idx="${idx}">Copy VQL</button>${deployBtn}<button class="pbh-regen" data-idx="${idx}" title="Generate a different VQL for this task approaching from a different angle">🔄 Regenerate</button>${huntSnapshotToggleHtml("pbh-snapshot", idx, s.vql)}</div>` +
           veloNote +
+          (typeof huntReportHtml === "function" ? huntReportHtml() : "") + // #3222 Ran it
           `<div class="pbh-res" id="pbhRes${idx}"></div>` +
           `</div>` +
           `</div>`
@@ -562,6 +563,8 @@
 
   // Wire the inline suggestion cards' collapse toggle + copy/deploy handlers after each renderPlaybook().
   function pbWireHuntSuggestions(container) {
+    if (typeof wireHuntReport === "function") // #3222 Ran it: a GUI-run VQL is recorded like a deploy
+      wireHuntReport(container, ".pbh-card", (c) => huntVqlCardMeta(container, c, "pbhQ", "pbh-snapshot", pbHuntFlat[c.dataset.idx], "playbook"));
     container.querySelectorAll(".pbh-toggle").forEach(
       (h) =>
         (h.onclick = (e) => {
