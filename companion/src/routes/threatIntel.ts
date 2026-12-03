@@ -353,7 +353,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
           return saved;
         });
         options.onState?.(next);
-        await ctx.atharAfterEnrich(caseId); // #3169: a new suspicious Athar verdict raises its linked events
+        await ctx.atharAfterEnrich(caseId, iocIds); // #3169: a new suspicious Athar verdict raises linked events
         options.onAiStatus?.(caseId, {
           status: "idle",
           at: new Date().toISOString(),

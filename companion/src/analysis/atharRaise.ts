@@ -39,8 +39,6 @@ export interface AtharTrigger {
   eventIds: string[];
   /** Whether extractedFrom held more ids than were taken. */
   idsCut: boolean;
-  /** Rows an earlier trigger already promoted for this IP (the cap is per IP). */
-  alreadyPromoted: number;
   /** The reason stamped on every raised or promoted event. */
   marker: string;
 }
@@ -84,7 +82,10 @@ export function atharTriggers(iocs: readonly IOC[], hostNames: ReadonlySet<strin
     if (!now) continue;
     const key = matchKey(now);
     if (!key || ioc.atharEvents?.key === key) continue;
+    // Own infrastructure: classifyVerdict's rule, plus a host the case records by its address (the
+    // asset graph keeps an address whole, so it is compared whole).
     if (classifyVerdict(ioc, { hasBehavioralEvent: false, hostNames }) === "conflicted") continue;
+    if (hostNames.has(ioc.value.trim().toLowerCase())) continue;
     const ids = [...new Set(ioc.extractedFrom ?? [])];
     out.push({
       iocId: ioc.id,
@@ -92,7 +93,6 @@ export function atharTriggers(iocs: readonly IOC[], hostNames: ReadonlySet<strin
       key,
       eventIds: ids.slice(0, ATHAR_LINKED_IDS_MAX),
       idsCut: ids.length > ATHAR_LINKED_IDS_MAX,
-      alreadyPromoted: ioc.atharEvents?.promoted ?? 0,
       marker: markerFor(suspiciousMatches(now)[0]),
     });
   }
@@ -117,7 +117,15 @@ export function eventLinksIoc(
 const hasAtharReason = (e: ForensicEvent): boolean =>
   (e.provenance ?? []).some((p) => p.startsWith(ATHAR_MARKER_PREFIX));
 
-/** Linked forensic events below High, raised to High with the reason. Never lowers anything. */
+/** A linked row the import seam has not finished grading (tagger, demote): not settled evidence yet. */
+export const isGradePending = (e: ForensicEvent): boolean => Boolean(e.gradePending);
+
+/**
+ * Linked forensic events below High, raised to High with the reason. Never lowers anything, and never
+ * touches a row still being graded. `taggerRaisedFrom` is the deterministic-raise marker the merge
+ * already honours (eventRevision.mergedSeverity), so a re-import restating the old grade keeps High,
+ * while an analyst's own edit still wins.
+ */
 export function planForensicRaise(events: readonly ForensicEvent[], t: AtharTrigger): ForensicEvent[] {
   return events
     .filter(
@@ -125,13 +133,26 @@ export function planForensicRaise(events: readonly ForensicEvent[], t: AtharTrig
         SEVERITY_RANK[e.severity] < SEVERITY_RANK.High &&
         eventLinksIoc(e, t) &&
         !isLabProduced(e) &&
+        !isGradePending(e) &&
         !hasAtharReason(e),
     )
     .map((e) => ({
       ...e,
       severity: "High" as const,
+      taggerRaisedFrom: e.taggerRaisedFrom ?? e.severity,
       provenance: [...new Set([...(e.provenance ?? []), t.marker])],
     }));
+}
+
+/** Rows an Athar trigger already promoted for this IP — derived from the timeline, so a failed run
+ *  can never let the per-IP allowance be spent twice. */
+export function promotedForIoc(events: readonly ForensicEvent[], t: AtharTrigger): number {
+  return events.filter((e) => e.promotedAt && hasAtharReason(e) && eventLinksIoc(e, t)).length;
+}
+
+/** Whether a linked row is still being graded — the step then finishes on a later enrichment. */
+export function hasPendingLinked(events: readonly ForensicEvent[], t: AtharTrigger): boolean {
+  return events.some((e) => isGradePending(e) && eventLinksIoc(e, t));
 }
 
 export interface PromotionPlan {

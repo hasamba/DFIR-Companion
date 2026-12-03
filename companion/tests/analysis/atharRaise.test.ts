@@ -4,8 +4,11 @@ import {
   planForensicRaise,
   planPromotion,
   ATHAR_PROMOTE_MAX,
+  hasPendingLinked,
+  promotedForIoc,
   type AtharTrigger,
 } from "../../src/analysis/atharRaise.js";
+import { mergedSeverity } from "../../src/analysis/eventRevision.js";
 import type { ForensicEvent, IOC, IocEnrichment } from "../../src/analysis/stateTypes.js";
 import type { ServiceFingerprint } from "../../src/analysis/serviceFingerprintTypes.js";
 
@@ -66,7 +69,6 @@ describe("which IOCs a suspicious Athar verdict triggers (#3169)", () => {
       iocId: "ioc-1",
       value: "203.0.113.8",
       eventIds: ["e1", "e2"],
-      alreadyPromoted: 0,
     });
     expect(t.marker).toBe("[Athar: sliver (C2 - Sliver multiplayer certificate, by Rule Author)]");
   });
@@ -80,13 +82,12 @@ describe("which IOCs a suspicious Athar verdict triggers (#3169)", () => {
     expect(atharTriggers([done], NO_HOSTS)).toEqual([]);
   });
 
-  it("triggers when the matched rules change, carrying what was already promoted for the IP", () => {
+  it("triggers when the matched rules change", () => {
     const changed = ioc({
       enrichments: [athar([c2, { ...c2, ruleId: "r-other", port: 443 }])],
       atharEvents: { key: "r-sliver@31337", raised: 0, promoted: 50, total: 80, at: "x" },
     });
-    const [t] = atharTriggers([changed], NO_HOSTS);
-    expect(t.alreadyPromoted).toBe(50);
+    expect(atharTriggers([changed], NO_HOSTS)).toHaveLength(1);
   });
 
   it("never triggers on a context-only (unknown) Athar row", () => {
@@ -97,6 +98,9 @@ describe("which IOCs a suspicious Athar verdict triggers (#3169)", () => {
     expect(atharTriggers([ioc({ value: "10.0.0.5", enrichments: [athar([c2])] })], NO_HOSTS)).toEqual([]);
     const host = ioc({ type: "domain", value: "dc01.corp.example", enrichments: [athar([c2])] });
     expect(atharTriggers([host], new Set(["dc01"]))).toEqual([]);
+    // A host the case records by its address is compared whole, so a neighbour address still triggers.
+    expect(atharTriggers([ioc({ enrichments: [athar([c2])] })], new Set(["203.0.113.8"]))).toEqual([]);
+    expect(atharTriggers([ioc({ enrichments: [athar([c2])] })], new Set(["203.0.113.9"]))).toHaveLength(1);
   });
 
   it("ignores an Athar row that is no longer live", () => {
@@ -118,7 +122,6 @@ describe("raising linked forensic-timeline events (#3169)", () => {
     key: "k",
     eventIds: ["e1", "e2"],
     idsCut: false,
-    alreadyPromoted: 0,
     marker: "[Athar: sliver (x, by y)]",
   };
   it("raises Low and Medium events that link the IP to High, with the reason", () => {
@@ -143,6 +146,28 @@ describe("raising linked forensic-timeline events (#3169)", () => {
 
   it("never lowers or touches a High or Critical event", () => {
     expect(planForensicRaise([ev("e1", "Critical"), ev("e2", "High")], t)).toEqual([]);
+  });
+
+  it("leaves a row the import seam is still grading for a later run", () => {
+    const pending = { ...ev("e1", "Info"), gradePending: true as const };
+    expect(planForensicRaise([pending], t)).toEqual([]);
+    expect(hasPendingLinked([pending], t)).toBe(true);
+  });
+
+  it("holds the raise across a re-import that restates the old grade, as a tagger raise is held", () => {
+    const [raised] = planForensicRaise([ev("e1", "Low")], t);
+    expect(raised.taggerRaisedFrom).toBe("Low");
+    expect(mergedSeverity(raised, { severity: "Low" }, {})).toEqual({
+      severity: "High",
+      taggerRaisedFrom: "Low",
+    });
+    // An analyst's own edit still wins.
+    expect(mergedSeverity(raised, { severity: "Low" }, { changeSource: "analyst" }).severity).toBe("Low");
+  });
+
+  it("counts what Athar already promoted for the IP from the timeline itself", () => {
+    const promoted = { ...ev("e1", "Medium"), promotedAt: "x", provenance: [t.marker] };
+    expect(promotedForIoc([promoted, ev("e2", "Low")], t)).toBe(1);
   });
 
   it("leaves sandbox rows and rows already carrying an Athar reason alone", () => {

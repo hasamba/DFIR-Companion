@@ -18,8 +18,10 @@
 import {
   atharTriggers,
   eventLinksIoc,
+  hasPendingLinked,
   planForensicRaise,
   planPromotion,
+  promotedForIoc,
   ATHAR_PROMOTE_MAX,
   type AtharTrigger,
 } from "../analysis/atharRaise.js";
@@ -71,23 +73,53 @@ export function createAtharSeverityStep(deps: AtharSeverityDeps) {
     return Boolean(ioc && atharTriggers([ioc], hostNamesOf(state)).some((x) => x.key === t.key));
   }
 
-  async function raise(caseId: string, t: AtharTrigger): Promise<number | null> {
+  interface Raised {
+    raised: number;
+    /** Rows an earlier Athar trigger already promoted for this IP. */
+    alreadyPromoted: number;
+    /** A linked row is still being graded: the record waits for a later run. */
+    pending: boolean;
+    /** Linked raw rows whose event the case already holds (that event was raised instead). */
+    held: Set<string>;
+  }
+
+  /**
+   * Raise the linked forensic events, under the state lock, on the state the write will use. A raw
+   * row whose event the case already holds (its own id, or folded into another through the lineage)
+   * links that surviving event too, so it is raised as well.
+   */
+  async function raise(caseId: string, t: AtharTrigger, superRows: ForensicEvent[]): Promise<Raised | null> {
     return runStateExclusive(caseId, async () => {
       const latest = await options.stateStore!.load(caseId);
       if (!stillTriggers(latest, t)) return null;
-      const raised = planForensicRaise(latest.forensicTimeline, t);
-      if (!raised.length) return 0;
+      const resolve = stateEventResolver(latest);
+      const live = new Set(latest.forensicTimeline.map((e) => e.id));
+      const held = new Set(superRows.filter((r) => live.has(resolve(r.id))).map((r) => r.id));
+      const survivors = [...held].map((id) => resolve(id));
+      const linked: AtharTrigger = { ...t, eventIds: [...new Set([...t.eventIds, ...survivors])] };
+      const raised = planForensicRaise(latest.forensicTimeline, linked);
+      const result: Raised = {
+        raised: raised.length,
+        alreadyPromoted: promotedForIoc(latest.forensicTimeline, linked),
+        pending: hasPendingLinked(latest.forensicTimeline, linked),
+        held,
+      };
+      if (!raised.length) return result;
       const byId = new Map(raised.map((e) => [e.id, e]));
       await options.stateStore!.save({
         ...latest,
         forensicTimeline: latest.forensicTimeline.map((e) => byId.get(e.id) ?? e),
         updatedAt: now(),
       });
-      return raised.length;
+      return result;
     });
   }
 
-  /** The linked super-timeline rows: by the IOC's own ids, and by structured fields on a text query. */
+  /**
+   * The linked super-timeline rows: by the IOC's own ids, and by structured fields on the store's text
+   * query. The store returns oldest first, so the scan reads the NEWEST window of at most
+   * ATHAR_SCAN_ROWS rows — the rows a newest-first promotion needs — and says when it was cut.
+   */
   async function linkedSuperRows(
     caseId: string,
     t: AtharTrigger,
@@ -99,38 +131,34 @@ export function createAtharSeverityStep(deps: AtharSeverityDeps) {
       const row = await store.get(caseId, id);
       if (row) rows.set(row.id, row);
     }
-    let offset = 0;
-    let cut = false;
-    while (offset < ATHAR_SCAN_ROWS) {
+    const first = await store.query(caseId, { search: t.value, offset: 0, limit: 1 });
+    const cut = first.total > ATHAR_SCAN_ROWS;
+    const end = first.total;
+    let offset = Math.max(0, end - ATHAR_SCAN_ROWS);
+    while (offset < end) {
       const page = await store.query(caseId, { search: t.value, offset, limit: PAGE_ROWS });
       for (const r of page.events) if (eventLinksIoc(r, t)) rows.set(r.id, r);
+      if (!page.events.length) break;
       offset += page.events.length;
-      if (page.events.length < PAGE_ROWS || offset >= page.total) break;
-      if (offset >= ATHAR_SCAN_ROWS) cut = true;
     }
     return { rows: [...rows.values()], cut: cut || t.idsCut };
   }
 
-  async function promote(caseId: string, t: AtharTrigger) {
-    const { rows, cut } = await linkedSuperRows(caseId, t);
-    const state = await options.stateStore!.load(caseId);
-    const resolve = stateEventResolver(state);
-    const live = new Set(state.forensicTimeline.map((e) => e.id));
-    // A raw row whose event the case already holds (its own id, or folded into another) is not a
-    // candidate: that event is in the forensic timeline and was raised there instead.
-    const held = new Set(rows.filter((r) => live.has(resolve(r.id))).map((r) => r.id));
-    const plan = planPromotion(rows, held, ATHAR_PROMOTE_MAX - t.alreadyPromoted);
-    if (!plan.rows.length || !options.pipeline) return { added: 0, total: plan.total, cut };
+  async function promote(caseId: string, t: AtharTrigger, rows: ForensicEvent[], r: Raised, cut: boolean) {
+    const plan = planPromotion(rows, r.held, ATHAR_PROMOTE_MAX - r.alreadyPromoted);
+    if (!plan.rows.length || !options.pipeline) return { added: 0, total: plan.total };
     const { outcome } = await options.pipeline.promoteSuperTimelineWithOutcome(caseId, plan.rows, {
       importedAt: now(),
       intent: "athar",
-      tagById: Object.fromEntries(plan.rows.map((r) => [r.id, [t.marker]])),
+      tagById: Object.fromEntries(plan.rows.map((row) => [row.id, [t.marker]])),
+      // The deterministic-raise marker the merge honours: a re-import restating Info keeps Medium.
+      records: Object.fromEntries(plan.rows.map((row) => [row.id, { taggerRaisedFrom: "Info" }])),
       note: (o) =>
         o.added.length
-          ? `Athar: promoted ${o.added.length} of ${t.alreadyPromoted + plan.total}${cut ? "+" : ""} linked raw event(s) for ${t.value} at Medium ${t.marker}`
+          ? `Athar: promoted ${o.added.length} of ${r.alreadyPromoted + plan.total}${cut ? "+" : ""} linked raw event(s) for ${t.value} at Medium ${t.marker}`
           : "",
     });
-    return { added: outcome.added.length, total: plan.total, cut };
+    return { added: outcome.added.length, total: plan.total };
   }
 
   async function record(caseId: string, t: AtharTrigger, o: AtharStepOutcome): Promise<void> {
@@ -155,40 +183,52 @@ export function createAtharSeverityStep(deps: AtharSeverityDeps) {
     });
   }
 
+  const mark = (caseId: string): Promise<void> =>
+    deps.markOutOfDate(caseId, "an Athar match raised or promoted events");
+
   async function one(caseId: string, t: AtharTrigger): Promise<AtharStepOutcome | null> {
-    const raised = await raise(caseId, t);
-    if (raised === null) return null;
-    const p = await promote(caseId, t);
+    const { rows, cut } = await linkedSuperRows(caseId, t);
+    const r = await raise(caseId, t, rows);
+    if (r === null) return null;
+    // Marked right after each write, so a later failure cannot leave the conclusions current.
+    if (r.raised) await mark(caseId);
+    const p = await promote(caseId, t, rows, r, cut);
+    if (p.added) await mark(caseId);
     const outcome: AtharStepOutcome = {
       iocId: t.iocId,
-      raised,
-      promoted: t.alreadyPromoted + p.added,
-      total: t.alreadyPromoted + p.total,
-      totalIsLowerBound: p.cut,
+      raised: r.raised,
+      promoted: r.alreadyPromoted + p.added,
+      total: r.alreadyPromoted + p.total,
+      totalIsLowerBound: cut,
     };
-    if (raised || p.added) {
-      await deps.markOutOfDate(caseId, "an Athar match raised or promoted events");
+    if (r.raised || p.added)
       void logActivity(options.activityLogStore, options.onActivity, caseId, {
         category: "triage",
         action: "athar-raise",
-        detail: `Athar match on ${t.value}: ${raised} event(s) raised to High, ${p.added} of ${outcome.total}${p.cut ? "+" : ""} raw event(s) promoted at Medium`,
+        detail: `Athar match on ${t.value}: ${r.raised} event(s) raised to High, ${p.added} of ${outcome.total}${cut ? "+" : ""} raw event(s) promoted at Medium`,
       });
-    }
-    // Written last: a run that failed above is finished by the next enrichment.
-    await record(caseId, t, outcome);
+    // Written last, and not while a linked row is still being graded: the next enrichment finishes it.
+    if (!r.pending) await record(caseId, t, outcome);
     return outcome;
   }
 
   /** Act on every IOC of the case whose suspicious Athar verdict was not acted on yet. */
-  return async function atharAfterEnrich(caseId: string): Promise<AtharStepOutcome[]> {
+  return async function atharAfterEnrich(
+    caseId: string,
+    onlyIocIds?: readonly string[],
+  ): Promise<AtharStepOutcome[]> {
     if (!options.stateStore) return [];
     const out: AtharStepOutcome[] = [];
     try {
       // The overview first (#1887): the whole case is loaded only when some IOC may trigger.
       const overview = await options.stateStore.loadOverview(caseId);
-      if (!atharTriggers(overview.iocs, new Set()).length) return [];
+      // An analyst's "enrich selected" acts on the selected IOCs only.
+      const only = onlyIocIds ? new Set(onlyIocIds) : undefined;
+      const inScope = <T extends { id?: string; iocId?: string }>(x: T): boolean =>
+        !only || only.has(x.iocId ?? x.id ?? "");
+      if (!atharTriggers(overview.iocs.filter(inScope), new Set()).length) return [];
       const state = await options.stateStore.load(caseId);
-      for (const t of atharTriggers(state.iocs, hostNamesOf(state))) {
+      for (const t of atharTriggers(state.iocs, hostNamesOf(state)).filter(inScope)) {
         const o = await one(caseId, t);
         if (o) out.push(o);
       }

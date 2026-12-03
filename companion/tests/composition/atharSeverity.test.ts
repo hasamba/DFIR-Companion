@@ -181,10 +181,12 @@ describe("Athar severity step (#3169)", () => {
     });
     await h.step("c1");
     const before = await h.stateStore.load("c1");
+    const marked = h.marks.length;
+    expect(marked).toBeGreaterThan(0);
     expect(await h.step("c1")).toEqual([]);
     const after = await h.stateStore.load("c1");
     expect(after.forensicTimeline).toEqual(before.forensicTimeline);
-    expect(h.marks).toHaveLength(1);
+    expect(h.marks).toHaveLength(marked);
   });
 
   it("marks the conclusions out of date and starts no synthesis (AC7)", async () => {
@@ -193,7 +195,7 @@ describe("Athar severity step (#3169)", () => {
       ioc: { extractedFrom: ["e1"], enrichments: [athar()] },
     });
     await h.step("c1");
-    expect(h.marks).toEqual(["an Athar match raised or promoted events"]);
+    expect(new Set(h.marks)).toEqual(new Set(["an Athar match raised or promoted events"]));
     expect(h.synth).not.toHaveBeenCalled();
     expect(h.provider.analyze).not.toHaveBeenCalled();
   });
@@ -220,5 +222,56 @@ describe("Athar severity step (#3169)", () => {
     expect(after.forensicTimeline).toHaveLength(50);
     // The rows the first trigger promoted at Medium are not raised by the second.
     expect(after.forensicTimeline.every((e) => e.severity === "Medium")).toBe(true);
+  });
+
+  it("never spends the per-IP allowance twice when a run's record was lost", async () => {
+    const raw = Array.from({ length: 80 }, (_, i) => ev(`s${String(i).padStart(2, "0")}`, "Info"));
+    const h = await harness({
+      forensic: [],
+      raw,
+      ioc: { extractedFrom: raw.map((r) => r.id), enrichments: [athar()] },
+    });
+    await h.step("c1");
+    // The record write failed: the IOC holds no record, so the next enrichment retries.
+    const s = await h.stateStore.load("c1");
+    await h.stateStore.save({ ...s, iocs: s.iocs.map(({ atharEvents: _gone, ...i }) => i) });
+    const [o] = await h.step("c1");
+    expect(o).toMatchObject({ promoted: 50, total: 80 });
+    expect((await h.stateStore.load("c1")).forensicTimeline).toHaveLength(50);
+  });
+
+  it("leaves rows the import seam is still grading, and finishes on a later run", async () => {
+    const pending = ev("e1", "Info", { gradePending: true });
+    const h = await harness({ forensic: [pending], ioc: { extractedFrom: ["e1"], enrichments: [athar()] } });
+    const [o] = await h.step("c1");
+    expect(o.raised).toBe(0);
+    const s = await h.stateStore.load("c1");
+    expect(s.forensicTimeline[0].severity).toBe("Info");
+    expect(s.iocs[0].atharEvents).toBeUndefined();
+  });
+
+  it("reads the newest window when the IP matches more raw rows than the scan cap", async () => {
+    const many = Array.from({ length: 5_050 }, (_, i) =>
+      ev(`d${String(i).padStart(5, "0")}`, "Info", {
+        dstIp: IP,
+        timestamp: new Date(Date.UTC(2026, 9, 1) + i * 60_000).toISOString(),
+      }),
+    );
+    const h = await harness({ forensic: [], raw: many, ioc: { enrichments: [athar()] } });
+    const [o] = await h.step("c1");
+    expect(o).toMatchObject({ promoted: 50, totalIsLowerBound: true });
+    const ids = (await h.stateStore.load("c1")).forensicTimeline.map((e) => e.id);
+    expect(ids).toContain("d05049");
+    expect(ids).not.toContain("d00000");
+  }, 60_000);
+
+  it("acts only on the IOCs an analyst selected", async () => {
+    const h = await harness({
+      forensic: [ev("e1", "Low")],
+      ioc: { extractedFrom: ["e1"], enrichments: [athar()] },
+    });
+    expect(await h.step("c1", ["some-other-ioc"])).toEqual([]);
+    expect((await h.stateStore.load("c1")).forensicTimeline[0].severity).toBe("Low");
+    expect(await h.step("c1", ["ioc-1"])).toHaveLength(1);
   });
 });

@@ -833,8 +833,13 @@ describe("the Athar-matched IP promotion is a bounded automatic super-timeline r
 
   it("reads the super-timeline only by linked id and by one keyed query, and imports nothing AI-related", () => {
     const src = code(MODULE);
-    const superCalls = [...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]).sort();
+    const superCalls = [...new Set([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]))].sort();
     expect(superCalls).toEqual(["get", "query"]);
+    // Every query is keyed on the IP value alone.
+    for (const [call] of src.matchAll(/store\.query\([^)]*\)/g))
+      expect(call).toMatch(
+        /^store\.query\(caseId, \{ search: t\.value, offset(: 0)?, limit: (PAGE_ROWS|1) \}\)$/,
+      );
     expect(src).toMatch(/store\.get\(caseId, id\)/);
     expect(src).toMatch(/store\.query\(caseId, \{ search: t\.value, offset, limit: PAGE_ROWS \}\)/);
     // A queried row counts only when a structured field links it — never the text match itself.
