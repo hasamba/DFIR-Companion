@@ -89,7 +89,6 @@ export interface LabIntelRecord {
   detonatedAt: string; // the run's start time, normalised; "" when unknown
   importedAt: string;
 }
-
 // A dismissed finding (e.g. a confirmed false positive) keeps its ORIGINAL `severity` as an audit
 // trail of what the AI/backfill pass first claimed — see the comment on Finding.severity's sibling
 // grounding fields. But every severity-sorted or severity-filtered surface (dashboard panel, Markdown
