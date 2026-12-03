@@ -39,7 +39,7 @@ export function collectRequestsView(
         ? got.missing.map((r) => formatMissingRange(r, t as Required<CollectWindow>)).join(", ")
         : undefined;
     return {
-      requestKey: t.requestKey,
+      requestKey: t.requestKey ?? t.key,
       from: t.from,
       status,
       ...(windowText ? { windowText } : {}),

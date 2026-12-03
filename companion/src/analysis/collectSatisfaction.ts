@@ -45,7 +45,7 @@ export interface OpenCollectTarget {
   // #3231: the UTC period asked for, and the key that tells two periods of one host|source apart.
   windowStart?: string;
   windowEnd?: string;
-  requestKey: string;
+  requestKey?: string; // absent ⇒ `key` (a target built by hand)
   expectedOutcome?: string;
   logSource?: string;
   artifact?: string;
@@ -112,8 +112,8 @@ export function openCollectTargets(
   const out: OpenCollectTarget[] = [];
   const seen = new Set<string>();
   const add = (t: OpenCollectTarget): void => {
-    if (!t.key || seen.has(t.requestKey)) return;
-    seen.add(t.requestKey);
+    if (!t.key || seen.has(t.requestKey ?? t.key)) return;
+    seen.add(t.requestKey ?? t.key);
     out.push(t);
   };
   for (const s of state.nextSteps ?? []) {
