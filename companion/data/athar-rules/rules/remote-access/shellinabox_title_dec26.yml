@@ -1,0 +1,50 @@
+title: Remote Access - Shell In A Box Web Terminal Title
+id: 36367a44-a911-45b6-a6de-ca94f9f4cf62
+status: experimental
+description: |
+  Detects Shell In A Box, an open-source web terminal that exposes a shell
+  in the browser, by its page title, which is exactly "Shell In A Box", or by
+  the SHA-256 of its default favicon,
+  "476ac08b89cdd8b5f2c005b61b1ae286e3ed8b49a7ab0a076d6551e5e77d102f". The
+  terminal asks for a login unless it was started with a fixed command.
+references:
+  - https://github.com/shellinabox/shellinabox
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+  ports: [4200]   # Shell In A Box's default port
+detection:
+  selection:
+    - http.title: 'Shell In A Box'
+    - http.favicon.sha256: '476ac08b89cdd8b5f2c005b61b1ae286e3ed8b49a7ab0a076d6551e5e77d102f'
+  condition: selection
+identifies:
+  product: Shell In A Box
+  family: shellinabox
+  category: remote-access
+confidence: high
+falsepositives:
+  - Legitimate use by administrators
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Title
+    expect: match
+    response:
+      http.title: 'Shell In A Box'
+  - name: Favicon
+    expect: match
+    response:
+      http.favicon.sha256: '476ac08b89cdd8b5f2c005b61b1ae286e3ed8b49a7ab0a076d6551e5e77d102f'
+  - name: Other web terminal
+    expect: no_match
+    response:
+      http.title: 'Web Terminal'
+native:
+  censys: 'web.endpoints.http.html_title = "Shell In A Box" or web.endpoints.http.favicons.hash_sha256 = "476ac08b89cdd8b5f2c005b61b1ae286e3ed8b49a7ab0a076d6551e5e77d102f"'
+  fofa: 'title=="Shell In A Box"'

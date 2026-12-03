@@ -1,0 +1,80 @@
+title: AI Infrastructure - Optuna Dashboard Page
+id: 973984ab-82bd-4288-a8c0-8ffcf959926f
+status: experimental
+description: |
+  Detects Optuna Dashboard, the web interface of the Optuna hyperparameter
+  optimisation framework, by the redirect of GET / to /dashboard together
+  with the title "Optuna Dashboard" of that page, fetched by a custom probe.
+  The rule is active-only: athar scan needs -probes, and search-engine
+  queries carry only the redirect and return a large superset. The dashboard
+  has no authentication, so a match shows every study in its storage.
+references:
+  - https://github.com/optuna/optuna-dashboard
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]   # optuna-dashboard's default port
+probes:
+  dashboard:
+    protocol: http
+    request:
+      method: GET
+      path: /dashboard
+detection:
+  selection_redirect:
+    http.status_code: 302
+    http.headers.location|endswith: '/dashboard'
+  selection_dashboard:
+    probe: dashboard
+    http.status_code: 200
+    http.title: 'Optuna Dashboard'
+  condition: selection_redirect and selection_dashboard
+identifies:
+  product: Optuna Dashboard
+  family: optuna
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Pages that embed the dashboard under the same path
+tests:
+  # Both captured on 2026-11-29 from optuna-dashboard 0.21.0 started on
+  # localhost with a SQLite storage. The dashboard page's headers are as
+  # received, without Content-Length; its body is cut after the title.
+  - name: Redirect and dashboard page
+    expect: match
+    raw: "HTTP/1.0 302 Found\r\nDate: Sun, 29 Nov 2026 19:36:48 GMT\r\nServer: WSGIServer/0.2 CPython/3.12.10\r\nLocation: http://127.0.0.1:17204/dashboard\r\nContent-Length: 0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n"
+    probes:
+      dashboard:
+        raw: |
+          HTTP/1.0 200 OK
+          Server: WSGIServer/0.2 CPython/3.12.10
+          Content-Security-Policy: default-src 'self';img-src 'self' data: blob:;frame-src 'self';object-src 'none';connect-src 'self';style-src 'self' data: 'unsafe-inline';script-src 'self' 'unsafe-eval'
+          Content-Type: text/html; charset=UTF-8
+          Last-Modified: Sun, 29 Nov 2026 19:34:34 GMT
+          Date: Sun, 29 Nov 2026 19:37:05 GMT
+          Etag: ca9e3b3b64e5f0061187576704ed3ff23c35cb6e
+          Accept-Ranges: bytes
+
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+              <title>Optuna Dashboard</title>
+  # Made-up near misses.
+  - name: Redirect alone, as a scan without -probes sees it
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: 'http://192.0.2.10:8080/dashboard'
+  - name: Other application with a dashboard path
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: '/dashboard'
+    probes:
+      dashboard:
+        http.status_code: 200
+        http.title: 'Dashboard'

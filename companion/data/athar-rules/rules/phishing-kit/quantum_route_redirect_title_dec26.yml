@@ -1,0 +1,42 @@
+title: Phishing Kit - Quantum Route Redirect Admin Panel Title
+id: a94d372e-6bd4-4ef8-a6d2-a667e2b9a1d7
+status: experimental
+description: |
+  Detects the admin panel of Quantum Route Redirect, a phishing redirect
+  service, by its page title, which is exactly "Quantum Route Redirect -
+  Admin Panel".
+references:
+  - Internal Research
+author: "@syndikalist"
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Quantum Route Redirect - Admin Panel'
+  condition: selection_title
+identifies:
+  product: Quantum Route Redirect
+  family: quantum-route-redirect
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - Authorised phishing simulations
+tests:
+  # Minimal samples built from the hunting query, not captured responses.
+  - name: Admin panel title
+    expect: match
+    response:
+      http.title: 'Quantum Route Redirect - Admin Panel'
+  - name: Other admin panel
+    expect: no_match
+    response:
+      http.title: 'Quantum Admin Panel'
+native:
+  censys: 'services.http.response.html_title="Quantum Route Redirect - Admin Panel"'
+  fofa: 'title="Quantum Route Redirect"'

@@ -279,10 +279,11 @@ describe("every moved function still resolves at its call sites", () => {
   // with iocEmptyStateText, the IOC panel's empty-state sentence (#2468); 146 with
   // highSeverityEventIds, iocLinkedToHighEvent and iocPinnedSignal, "Signal only" keeping an IOC extracted from a
   // High/Critical event (#2543); 146 with stripHostSuffix, the "@ HOST" removal both timelines share,
-  // which also drops the " - " that only introduced the host.
+  // which also drops the " - " that only introduced the host; 148 with atharHref and
+  // fingerprintLines, the "Athar (via Shodan)" match lines under an IOC badge (#3168).
   // The number is a vacuity guard, not a budget.
-  it("moved 146 functions, so the check below is not vacuous", () => {
-    expect(MOVED.length).toBe(146);
+  it("moved 148 functions, so the check below is not vacuous", () => {
+    expect(MOVED.length).toBe(148);
   });
 
   it("provides every one of them as a global once the tagged scripts have run", async () => {

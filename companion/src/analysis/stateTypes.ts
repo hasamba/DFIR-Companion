@@ -4,6 +4,7 @@ import type { CanonicalEventEnvelope } from "./canonicalEvent.js";
 import type { EventRevisionFields } from "./eventRevisionTypes.js";
 import type { EventSourceFields, SourceRecords } from "./eventSourceTypes.js";
 import type { WatsonFindingMarks, WatsonItemMark, WatsonStateMarks } from "./watsonItemTypes.js";
+import type { ServiceFingerprintFields } from "./serviceFingerprintTypes.js";
 
 export type Severity = "Critical" | "High" | "Medium" | "Low" | "Info";
 
@@ -103,7 +104,7 @@ export function getEffectiveSeverity(finding: Pick<Finding, "severity" | "status
 export type ThreadStatus = "open" | "closed";
 
 // One threat-intel lookup result for an IOC (VirusTotal, MalwareBazaar, AbuseIPDB…).
-export interface IocEnrichment {
+export interface IocEnrichment extends ServiceFingerprintFields {
   source: string; // display label, e.g. "VirusTotal" | "MalwareBazaar" | "ThreatFox"
   provider?: string; // owning provider name (e.g. "Hunting.ch") when it differs from `source` — a fan-out provider emits several sources; dedup/re-check key on this, falling back to `source`
   verdict: "malicious" | "suspicious" | "harmless" | "unknown";

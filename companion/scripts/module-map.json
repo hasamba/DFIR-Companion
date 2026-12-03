@@ -1086,6 +1086,7 @@
     "stateStore.ts": "storage",
     "stateLoadCorrupt.ts": "storage",
     "iocValueCoerce.ts": "storage",
+    "serviceFingerprintTypes.ts": "shared",
     "stateTypes.ts": "shared",
     "substringIndex.ts": "shared",
     "streamedTextFile.ts": "analysis/ingest",

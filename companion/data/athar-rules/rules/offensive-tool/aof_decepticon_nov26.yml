@@ -1,0 +1,47 @@
+title: Agentic Offensive Framework - Decepticon (Legacy Dashboard)
+id: 551480eb-8edc-4914-a529-924577441e79
+status: experimental
+description: |
+  Detects the legacy web dashboard of Decepticon, an open-source autonomous
+  red team framework, by the full HTML title "Decepticon — Autonomous Red Team
+  Platform" set by the Next.js root layout. Upstream removed the open-source
+  dashboard in November 2026.
+references:
+  - https://github.com/BitterSecurity/Decepticon/blob/d26ddaa1e3b0ccaffd50b982fcc2debeb650c840/clients/web/src/app/layout.tsx#L20-L23
+  - https://github.com/BitterSecurity/Decepticon/blob/d26ddaa1e3b0ccaffd50b982fcc2debeb650c840/docker-compose.yml#L444-L445
+  - https://github.com/BitterSecurity/Decepticon/commit/02864fbd20e91466198339bbc6b22191b5b97678
+  - https://en.fofa.info/result?qbase64=dGl0bGU9PSJEZWNlcHRpY29uIOKAlCBBdXRvbm9tb3VzIFJlZCBUZWFtIFBsYXRmb3JtIg%3D%3D
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-11-29
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [3000]
+detection:
+  selection_title:
+    http.title: 'Decepticon — Autonomous Red Team Platform'
+  condition: selection_title
+identifies:
+  product: Decepticon
+  family: decepticon
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Title from the upstream dashboard layout.
+  - name: Decepticon legacy dashboard
+    expect: match
+    response:
+      http.title: 'Decepticon — Autonomous Red Team Platform'
+  # Swagger UI title generated from the sandbox daemon's FastAPI app name.
+  # https://github.com/BitterSecurity/Decepticon/blob/d26ddaa1e3b0ccaffd50b982fcc2debeb650c840/packages/decepticon/decepticon/sandbox_server/app.py#L259-L263
+  - name: Decepticon sandbox API docs
+    expect: no_match
+    response:
+      http.title: 'Decepticon sandbox daemon - Swagger UI'

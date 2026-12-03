@@ -40,6 +40,31 @@ The IOC panel's enrichment system checks indicators against external and interna
 | GeoIP | Country, city, ASN, org (ipinfo.io) | No |
 | Shodan | Hosted domains, ports, CVEs | Yes (reuses Shodan key) |
 
+### Service fingerprints from Shodan data (Athar rules)
+
+When Shodan returns a host record, the same lookup also tests the bundled
+[Athar](https://github.com/Athar-HQ/Athar) rules against every service in it: page title, body,
+favicon hash, server and other headers, certificate names and fingerprints, raw banners. Each match
+shows as one line under a second row, **Athar (via Shodan)**, next to the Shodan row: the product or
+family (and any value the rule reads, such as a brand), its category and confidence, the port, the
+date Shodan saw that service, the rule title, the rule's author, a link to the rule, and the
+Detection Rule License 1.1.
+
+- **Nothing is sent to the host.** The rules run only on the record Shodan already holds; no other
+  request is made. A match says what Shodan's crawler saw on that date, not what runs there now.
+- **Verdict.** A `high` or `certain` confidence match in the categories `c2`, `malware-panel` or
+  `phishing-kit` makes the row `suspicious`. Every other match — offensive tools (also used by
+  legitimate pentest teams), web servers, databases and the rest — is context only.
+- **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes or the full
+  certificate DN, so a rule that needs them cannot match from Shodan data, and a filter on them never
+  lets a rule match by accident. Rules that need an active request (custom probes) are left out.
+- **IPs enriched before this feature** get the row on their next Shodan re-check (force re-check);
+  nothing re-queries Shodan on its own, because each lookup costs query credits.
+- **Your own rules.** `DFIR_ATHAR_RULES_DIR` points at a folder of Athar rules that replaces the
+  bundled set when it holds at least one valid rule. A missing or empty folder logs a warning and the
+  bundled rules are used; a rule that fails to load is skipped and named in the server log. Set it in
+  `.env` and restart.
+
 ---
 
 ## When a verdict applies

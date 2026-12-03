@@ -1,0 +1,53 @@
+title: AI Infrastructure - Qdrant
+id: 147b7ea6-36a6-4625-b6b3-552f2e7afae9
+status: experimental
+description: |
+  Detects Qdrant, an open-source vector database used for semantic search and
+  retrieval-augmented generation, by the JSON document its REST port returns
+  for GET /, whose body starts with
+  '{"title":"qdrant - vector search engine"'. The rule also reads the
+  version. Qdrant has no authentication unless the operator sets an API key,
+  so an exposed server usually lets anyone read and delete collections.
+references:
+  - https://github.com/qdrant/qdrant
+  - https://qdrant.tech/documentation/guides/security/
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [6333]   # Qdrant's default REST port
+detection:
+  selection_root:
+    http.body|startswith: '{"title":"qdrant - vector search engine"'
+  condition: selection_root
+identifies:
+  product: Qdrant
+  family: qdrant
+  category: ai-infrastructure
+extract:
+  version:
+    field: http.body
+    regex: '"version":"(?P<version>[^"]+)"'
+confidence: high
+falsepositives:
+  - Proxies in front of Qdrant that pass the root document on unchanged
+tests:
+  # Captured on 2026-11-29 from the Qdrant v1.20.2 release started on
+  # localhost.
+  - name: Root document
+    expect: match
+    extracted: { version: 1.20.2 }
+    raw: "HTTP/1.1 200 OK\r\ncontent-length: 112\r\nvary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\ncontent-type: application/json\r\ndate: Sun, 29 Nov 2026 19:34:10 GMT\r\n\r\n{\"title\":\"qdrant - vector search engine\",\"version\":\"1.20.2\",\"commit\":\"23065a0bf6857c3e5da45f6c8939cc746cc0580e\"}"
+  # Made-up near misses.
+  - name: Page about the product
+    expect: no_match
+    response:
+      http.title: 'Qdrant - Vector Search Engine'
+      http.body: '<html><head><title>Qdrant - Vector Search Engine</title></head></html>'
+  - name: JSON root of another service
+    expect: no_match
+    response:
+      http.body: '{"name":"node-1","tagline":"You Know, for Search"}'

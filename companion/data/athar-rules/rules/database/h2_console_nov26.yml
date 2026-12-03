@@ -1,0 +1,64 @@
+title: Database - H2 Database Console Page
+id: b1e966d8-33cb-45b6-973f-9b157bc509d9
+status: experimental
+description: |
+  Detects the web console of the H2 Java database by the title "H2 Console"
+  together with the licence comment of the H2 Group. An exposed console is a
+  well-known way to run code on the host. The console that Spring Boot
+  applications serve under /h2-console is not covered.
+references:
+  - https://github.com/h2database/h2database
+  - https://h2database.com/html/tutorial.html#tutorial_starting_h2_console
+author: Ialle Teixeira
+date: 2026-11-29
+tags:
+  - category.database
+target:
+  protocol: http
+  tls: auto
+  ports: [8082]   # default port of the H2 web console
+detection:
+  selection_page:
+    http.title: 'H2 Console'
+    http.body|contains: 'H2 Group'
+  condition: selection_page
+identifies:
+  product: H2 Console
+  vendor: H2 Group
+  family: h2
+  category: database
+confidence: high
+falsepositives:
+  - Mirrors of the console's static pages
+tests:
+  # Captured on 2026-11-29 from the web console of H2 2.5.252 (h2.jar from
+  # Maven Central) started on localhost. The headers are as received,
+  # without Content-Length; the body is cut after the title.
+  - name: Console entry page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+      Cache-Control: no-cache
+
+      <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+      <!--
+      Copyright 2004-2026 H2 Group. Multiple-Licensed under the MPL 2.0,
+      and the EPL 1.0 (https://h2database.com/html/license.html).
+      Initial Developer: H2 Group
+      -->
+      <html><head>
+          <meta http-equiv="Content-Type" content="text/html;charset=utf-8" />
+          <title>H2 Console</title>
+          <link rel="stylesheet" type="text/css" href="stylesheet.css" />
+  # Made-up near misses.
+  - name: Documentation page
+    expect: no_match
+    response:
+      http.title: 'H2 Database Engine'
+      http.body: '<p>Copyright H2 Group</p>'
+  - name: Other console with the same title
+    expect: no_match
+    response:
+      http.title: 'H2 Console'
+      http.body: '<div id="app"></div>'
