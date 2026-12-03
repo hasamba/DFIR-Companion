@@ -13,7 +13,7 @@ import {
   filterFalsePositiveEvents,
   type FalsePositiveStore,
 } from "../analysis/falsePositive.js";
-import { renderReportContents } from "./reportContents.js";
+import { countsOnlyContainment, renderReportContents } from "./reportContents.js";
 import type { HostScopeLedger } from "../analysis/hostScope.js";
 import type { HuntReportData } from "../analysis/huntReport.js";
 import { assembleCustodyManifest } from "../analysis/custodyManifest.js";
@@ -818,7 +818,7 @@ export class ReportWriter {
         undefined,
         complianceControl,
         custody,
-        (await this.hostScope?.(caseId)) ?? null,
+        countsOnlyContainment((await this.hostScope?.(caseId)) ?? null), // #3230: no rows leave redacted
       ),
       custodyManifest,
     };

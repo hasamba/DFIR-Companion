@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Record hunts you ran yourself** — every hunt card (VQL, KQL, SPL, ES|QL, CQL, technique, playbook and the 🔍 query cards) has Found something / Found nothing / Could not run buttons, and Run in Falcon records its result; both count in the Hunting Profile like a deploy, so suggestions skip queries that already ran and empty runs move hypotheses (closes #3222)
-
+- **Containment per host and account** — record isolated / reimaged / verified-clean hosts and disabled / reset / revoked accounts with proof and attribution; a recurrence flag marks new High+ activity after "verified clean"; counts in Now, the Handoff Brief and reports (closes #3230)
 - **Google Vertex AI provider** — every AI role can call Gemini models on Vertex AI directly with the server's Google Application Default Credentials, a project and a region; quota, permission and region errors say what to change (closes #3155)
 - **Data leaving the network** — a panel and report section that add up imported byte counters per host, process and external destination, open the events behind every number, link staged archives to the upload, and say "volume unknown" for a host with no byte telemetry (closes #3235)
 - **FortiGate and PAN-OS / GlobalProtect logs without AI** — VPN log-ins become logon events (Login Graph, GeoIP, brute-force-then-success), traffic rows network events, threat/IPS rows keep the device severity (closes #3237)

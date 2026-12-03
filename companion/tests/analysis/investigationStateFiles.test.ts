@@ -21,6 +21,11 @@ describe("SNAPSHOT_STATE_FILES", () => {
     for (const f of NEVER_SNAPSHOT_STATE_FILES) expect(SNAPSHOT_STATE_FILES).not.toContain(f);
   });
 
+  it("never snapshots containment.json, so a restore cannot rewind a recorded containment action (#3230)", () => {
+    expect(NEVER_SNAPSHOT_STATE_FILES).toContain("containment.json");
+    expect(SNAPSHOT_STATE_FILES).not.toContain("containment.json");
+  });
+
   it("lists every file exactly once", () => {
     expect(new Set(SNAPSHOT_STATE_FILES).size).toBe(SNAPSHOT_STATE_FILES.length);
   });

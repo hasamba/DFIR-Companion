@@ -10,6 +10,7 @@ import {
 import type { HostEvidence, HostEvidenceMap } from "./hostScopeAggregate.js";
 import { evaluateEligibility, type Eligibility } from "./hostScopeEligibility.js";
 import type { HostScopeDecision, HostScopeStatus } from "./hostScopeStore.js";
+import type { ContainmentSummary } from "./containment.js";
 
 // The host scope ledger: what is affected, what was never looked at, and what an analyst has
 // asserted. Derived on read from evidence the case already holds — nothing here is persisted except
@@ -47,6 +48,9 @@ export interface HostScopeLedger {
   referencedNeverCollected: number;
   fleet: { enrolled: number; collected: number; snapshotAt: string } | null;
   nearDuplicates: NearDuplicate[];
+  // The analyst's containment states (#3230). Attached by the route and the report callback, never by
+  // the ledger build: containment is a separate record that sits beside the scope ledger.
+  containment?: ContainmentSummary;
 }
 
 export interface BuildHostScopeInput {

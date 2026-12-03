@@ -242,6 +242,30 @@ describe("exportEncryptedCase — symlink/hardlink rejection (#247)", () => {
     );
   });
 
+  it("carries the containment record through export and import (#3230)", async () => {
+    const store = await harness();
+    await seedCase(store, "INC-CONTAIN");
+    const record = JSON.stringify({
+      version: 1,
+      changes: [
+        {
+          id: "x",
+          kind: "host",
+          name: "ws-1",
+          from: "not-contained",
+          to: "reimaged",
+          note: "",
+          analyst: "a",
+          at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    await writeFile(join(store.stateDir("INC-CONTAIN"), "containment.json"), record);
+    const archive = await exportEncryptedCase(store, "INC-CONTAIN", PASSWORD);
+    await importEncryptedCase(store, archive, PASSWORD, { targetCaseId: "INC-CONTAIN-2" });
+    expect(await readFile(join(store.stateDir("INC-CONTAIN-2"), "containment.json"), "utf8")).toBe(record);
+  });
+
   it("still exports a normal case with no symlinks/hardlinks (no regression)", async () => {
     const store = await harness();
     await seedCase(store, "INC-CLEAN");

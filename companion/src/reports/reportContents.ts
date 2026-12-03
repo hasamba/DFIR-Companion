@@ -20,6 +20,7 @@ import type { HuntReportData } from "../analysis/huntReport.js";
 import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import { renderHtmlReport } from "./html.js";
 import { renderScopeSection } from "./scopeSection.js";
+export { countsOnlyContainment } from "./scopeSection.js"; // #3230: the redacted render's ledger
 import { taggerRuleSourcesIn, taggerRulesMarkdown, withTaggerRulesHtml } from "./taggerRulesProvenance.js";
 import type { AnalysisRunManifest } from "../analysis/analysisRunTypes.js";
 import { caseDomains, defangIndicators } from "./defang.js";
