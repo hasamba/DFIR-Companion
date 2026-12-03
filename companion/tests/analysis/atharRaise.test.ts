@@ -8,6 +8,7 @@ import {
   promotedForIoc,
   type AtharTrigger,
 } from "../../src/analysis/atharRaise.js";
+import { shortHost } from "../../src/analysis/iocAnchors.js";
 import { mergedSeverity } from "../../src/analysis/eventRevision.js";
 import type { ForensicEvent, IOC, IocEnrichment } from "../../src/analysis/stateTypes.js";
 import type { ServiceFingerprint } from "../../src/analysis/serviceFingerprintTypes.js";
@@ -101,6 +102,12 @@ describe("which IOCs a suspicious Athar verdict triggers (#3169)", () => {
     // A host the case records by its address is compared whole, so a neighbour address still triggers.
     expect(atharTriggers([ioc({ enrichments: [athar([c2])] })], new Set(["203.0.113.8"]))).toEqual([]);
     expect(atharTriggers([ioc({ enrichments: [athar([c2])] })], new Set(["203.0.113.9"]))).toHaveLength(1);
+    // ...and an IPv6-named host likewise (#3316), with no separate exact-address guard.
+    const v6Hosts = new Set([shortHost("2001:db8::1")]);
+    expect(atharTriggers([ioc({ value: "2001:db8::1", enrichments: [athar([c2])] })], v6Hosts)).toEqual([]);
+    expect(atharTriggers([ioc({ value: "2001:db8::99", enrichments: [athar([c2])] })], v6Hosts)).toHaveLength(
+      1,
+    );
   });
 
   it("ignores an Athar row that is no longer live", () => {

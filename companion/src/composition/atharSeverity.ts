@@ -26,7 +26,7 @@ import {
   type AtharTrigger,
 } from "../analysis/atharRaise.js";
 import { buildAssetGraph } from "../analysis/assetGraph.js";
-import { shortHost } from "../analysis/correlateHost.js";
+import { shortHost } from "../analysis/iocAnchors.js";
 import { stateEventResolver } from "../analysis/eventAliasLookup.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
