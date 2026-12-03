@@ -184,7 +184,12 @@ describe("openNoFollow", () => {
 // — an analyst exporting a case while any sidecar saved. Forcing the fallback is the only way to
 // cover it anywhere but Windows, and it went unnoticed precisely because nothing did.
 describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => {
-  const loadWithFallback = async (lstatImpl?: (p: string) => Promise<unknown>) => {
+  type StatOpts = { bigint?: boolean } | undefined;
+  type FsPromises = typeof import("node:fs/promises");
+  const loadWithFallback = async (
+    lstatImpl?: (p: string, opts?: StatOpts) => Promise<unknown>,
+    openImpl?: (p: string, flags: number) => Promise<unknown>,
+  ) => {
     vi.resetModules();
     vi.doMock("node:fs", async () => {
       const real = await vi.importActual<typeof import("node:fs")>("node:fs");
@@ -192,14 +197,27 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
       delete constants.O_NOFOLLOW;
       return { ...real, constants, default: { ...real, constants } };
     });
-    if (lstatImpl) {
+    if (lstatImpl || openImpl) {
       vi.doMock("node:fs/promises", async () => {
-        const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-        return { ...real, default: real, lstat: lstatImpl };
+        const real = await vi.importActual<FsPromises>("node:fs/promises");
+        return {
+          ...real,
+          default: real,
+          ...(lstatImpl ? { lstat: lstatImpl } : {}),
+          ...(openImpl ? { open: openImpl } : {}),
+        };
       });
     }
     return import("../../src/storage/noFollowRead.js");
   };
+
+  /** A copy of a Stats / BigIntStats that keeps its methods, with a different file identity. */
+  const withIno = <T extends object>(st: T, ino: bigint | number): T =>
+    Object.assign(Object.create(Object.getPrototypeOf(st) as object) as T, st, {
+      ino: typeof (st as { ino: unknown }).ino === "bigint" ? BigInt(ino) : Number(ino),
+    });
+  const bumped = (st: { ino: bigint | number }) =>
+    withIno(st, typeof st.ino === "bigint" ? st.ino + 1n : st.ino + 1);
 
   afterEach(() => {
     vi.doUnmock("node:fs");
@@ -220,17 +238,52 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
 
     const realFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     let calls = 0;
-    const mod = await loadWithFallback(async (p: string) => {
-      const st = await realFs.lstat(p);
+    const mod = await loadWithFallback(async (p: string, opts?: StatOpts) => {
+      const st = await realFs.lstat(p, opts);
       // First look only: report an identity that cannot match the opened descriptor, exactly as a
       // rename between the two syscalls would.
-      if (calls++ === 0) return { ...st, ino: Number(st.ino) + 1, isSymbolicLink: () => false };
+      if (calls++ === 0) return bumped(st);
       return st;
     });
 
     const buf = await mod.readFileNoFollow(path);
     expect(buf.toString("utf8")).toBe(CONTENT);
     expect(calls).toBeGreaterThan(1); // it actually retried rather than passing first time
+  });
+
+  // #3313: an NTFS file ID keeps a sequence number in its high 16 bits (ReFS IDs are wider still),
+  // so a real ID can be past 2^53, where a JS Number drops its low bits. Compared as Numbers, the
+  // checked file and its replacement then look identical and the swap check passes. These two IDs
+  // differ by one and both round to 2^54; only a bigint comparison tells them apart.
+  it("sees a replacement whose file ID differs only past Number precision", async () => {
+    const path = join(dir, "big-id.txt");
+    await writeFile(path, CONTENT, "utf8");
+    const CHECKED = 2n ** 54n + 1n;
+    const REPLACED = 2n ** 54n + 2n;
+    expect(Number(CHECKED)).toBe(Number(REPLACED)); // the premise: a Number cannot see the swap
+
+    const realFs = await vi.importActual<FsPromises>("node:fs/promises");
+    let lstats = 0;
+    const handles: Array<{ fd: number }> = [];
+    const mod = await loadWithFallback(
+      // The first check sees the original file; every later look sees the replacement.
+      async (p: string, opts?: StatOpts) =>
+        withIno(await realFs.lstat(p, opts), lstats++ === 0 ? CHECKED : REPLACED),
+      async (p: string, flags: number) => {
+        const handle = await realFs.open(p, flags);
+        const realStat = handle.stat.bind(handle) as (o?: StatOpts) => Promise<object>;
+        handles.push(handle);
+        // The descriptor always lands on the replacement.
+        return Object.assign(handle, {
+          stat: async (o?: StatOpts) => withIno(await realStat(o), REPLACED),
+        });
+      },
+    );
+
+    const buf = await mod.readFileNoFollow(path);
+    expect(buf.toString("utf8")).toBe(CONTENT);
+    expect(handles).toHaveLength(2); // the mismatch was seen and the file re-opened
+    expect(handles[0].fd).toBe(-1); // the first, mismatched descriptor was closed
   });
 
   // The bound is what keeps the retry from becoming a spin against a hostile writer.
@@ -240,10 +293,9 @@ describe("openNoFollow — the Windows fallback, forced (no O_NOFOLLOW)", () => 
 
     const realFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     let calls = 0;
-    const mod = await loadWithFallback(async (p: string) => {
+    const mod = await loadWithFallback(async (p: string, opts?: StatOpts) => {
       calls++;
-      const st = await realFs.lstat(p);
-      return { ...st, ino: Number(st.ino) + 1, isSymbolicLink: () => false };
+      return bumped(await realFs.lstat(p, opts));
     });
 
     await expect(mod.readFileNoFollow(path)).rejects.toBeInstanceOf(mod.LinkGuardError);

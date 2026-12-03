@@ -135,22 +135,60 @@ async function dropFiles(store: CaseStore, names: string[]) {
   return dropDir;
 }
 
-/** An import that takes the case's import section, as the real ingest seams do, and never returns. */
-function dyingImport(lock: ImportLock, started: string[]): DropFolderDeps["ingestDiskFile"] {
-  return vi.fn((caseId: string, _kind: string, _h, name: string) =>
-    lock.runSized(caseId, { incomingBytes: 1 }, () => {
-      started.push(name);
-      return new Promise<never>(() => {}); // the process died here
-    }),
+const DIE_HERE = (): Promise<never> => new Promise<never>(() => {}); // the process died here
+
+/**
+ * An import that takes the case's import section, as the real ingest seams do, and never returns.
+ *
+ * With a `holder`, every other file asks for the section only once the holder is inside it, so the
+ * holder dies in the section and the rest are queued behind it. Without that, which of several
+ * concurrent files reaches the section first is a race (the sweep runs them in parallel, each doing
+ * its own reads first), and the test asserting "the queued file is never blamed" saw the wrong file
+ * win on CI (#3313, the drop-folder race in #3291). `queued` resolves once every other file has
+ * actually called for the section.
+ */
+function dyingImport(lock: ImportLock, started: string[], holder?: string, others = 0) {
+  let holderIn!: () => void;
+  const entered = new Promise<void>((done) => (holderIn = done));
+  let queuedCount = 0;
+  let allQueued!: () => void;
+  const queued = new Promise<void>((done) => (allQueued = done));
+  if (others === 0) allQueued();
+  const ingest: DropFolderDeps["ingestDiskFile"] = vi.fn(
+    async (caseId: string, _kind: string, _h, name: string) => {
+      if (holder === undefined || name === holder) {
+        return lock.runSized(caseId, { incomingBytes: 1 }, () => {
+          started.push(name);
+          holderIn();
+          return DIE_HERE();
+        });
+      }
+      await entered;
+      const waiting = lock.runSized(caseId, { incomingBytes: 1 }, () => {
+        started.push(name); // never reached: the holder never leaves the section
+        return DIE_HERE();
+      });
+      if (++queuedCount === others) allQueued();
+      return waiting;
+    },
   );
+  return { ingest, queued };
 }
 
 /** Two sweeps settle the files; the second one's import never returns. */
-async function crashOnce(store: CaseStore, started: string[], expectStarted: number) {
-  const { drops } = incarnation(store, dyingImport(new ImportLock(), started));
+async function crashOnce(
+  store: CaseStore,
+  started: string[],
+  expectStarted: number,
+  holder?: string,
+  others = 0,
+) {
+  const dying = dyingImport(new ImportLock(), started, holder, others);
+  const { drops } = incarnation(store, dying.ingest);
   await drops.scanCaseDrops("c1");
   void drops.scanCaseDrops("c1");
   await vi.waitFor(() => expect(started.length).toBe(expectStarted));
+  await dying.queued; // every other file is waiting on the section when the "crash" happens
 }
 
 describe("drop folder crash-loop guard (#2713)", () => {
@@ -161,7 +199,7 @@ describe("drop folder crash-loop guard (#2713)", () => {
     await crashOnce(store, started, 1);
     await crashOnce(store, started, 2);
 
-    const third = incarnation(store, dyingImport(new ImportLock(), started));
+    const third = incarnation(store, dyingImport(new ImportLock(), started).ingest);
     await third.drops.scanCaseDrops("c1");
     await third.drops.scanCaseDrops("c1");
     expect(started).toEqual(["big.json", "big.json"]); // never imported a third time
@@ -180,11 +218,15 @@ describe("drop folder crash-loop guard (#2713)", () => {
     const dropDir = await dropFiles(store, ["a.json", "b.json"]);
     const started: string[] = [];
     // a.json holds the section and dies in it; b.json waits behind it both times.
-    await crashOnce(store, started, 1);
-    await crashOnce(store, started, 2);
+    await crashOnce(store, started, 1, "a.json", 1);
+    expect(parseInFlight(await readFile(markerOf(store), "utf8"))).toMatchObject([
+      { relpath: "a.json", starts: 1 },
+    ]);
+    await crashOnce(store, started, 2, "a.json", 1);
     expect(started).toEqual(["a.json", "a.json"]);
     const entries = parseInFlight(await readFile(markerOf(store), "utf8"));
-    expect(entries.map((e) => e.relpath)).toEqual(["a.json"]);
+    expect(entries).toMatchObject([{ relpath: "a.json", starts: 2 }]);
+    expect(entries).toHaveLength(1);
 
     // Third start: a.json is refused, b.json finally imports.
     const imported: string[] = [];
@@ -215,7 +257,7 @@ describe("drop folder crash-loop guard (#2713)", () => {
       await mkdir(join(dropDir, "_failed"), { recursive: true });
       await chmod(join(dropDir, "_failed"), 0o500); // the move cannot land
       try {
-        const third = incarnation(store, dyingImport(new ImportLock(), started));
+        const third = incarnation(store, dyingImport(new ImportLock(), started).ingest);
         await third.drops.scanCaseDrops("c1");
         await third.drops.scanCaseDrops("c1");
         expect(started).toHaveLength(2);

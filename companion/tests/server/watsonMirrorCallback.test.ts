@@ -230,7 +230,12 @@ describe("Telegram proposal buttons (#2712)", () => {
       TOAST.notAllowed,
     );
     expect((await proposalOf("wp-f"))?.status).toBe("pending");
-    expect((await activity.load("c1")).some((e) => e.action === "slash-command-denied")).toBe(true);
+    // The denial audit is fire-and-forget by design — it must never delay or change the toast — so
+    // the toast can arrive before the write lands. Poll a fresh read for THIS press (#3313).
+    await vi.waitFor(async () => {
+      const log = await activity.load("c1");
+      expect(log.some((e) => e.action === "slash-command-denied" && e.actor === "telegram:999")).toBe(true);
+    });
     vi.stubEnv("DFIR_TELEGRAM_ACTION_USERS", "");
     expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.notAllowed);
     expect((await proposalOf("wp-f"))?.status).toBe("pending");

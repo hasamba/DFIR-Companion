@@ -77,7 +77,10 @@ export async function openNoFollow(path: string): Promise<FileHandle> {
   for (let attempt = 0; ; attempt++) {
     // Without O_NOFOLLOW the pre-check is the only thing that can reject a link that is ALREADY in
     // place; the identity comparison after the open is what catches a swap during it.
-    const before = NOFOLLOW_SUPPORTED ? null : await lstat(path);
+    // Both stats are bigint (#3313): an NTFS file ID keeps a sequence number in its high 16 bits,
+    // so it can pass 2^53, where a Number drops the low bits and a replacement can compare equal to
+    // the file that was checked. Every other identity check in storage/ already compares bigints.
+    const before = NOFOLLOW_SUPPORTED ? null : await lstat(path, { bigint: true });
     if (before?.isSymbolicLink()) throw new LinkGuardError("symlink", path);
 
     let handle: FileHandle;
@@ -93,9 +96,9 @@ export async function openNoFollow(path: string): Promise<FileHandle> {
     }
 
     try {
-      const opened = await handle.stat();
+      const opened = await handle.stat({ bigint: true });
       if (!opened.isFile()) throw new LinkGuardError("special file", path);
-      if (opened.nlink > 1) throw new LinkGuardError("hardlink", path);
+      if (opened.nlink > 1n) throw new LinkGuardError("hardlink", path);
       // Windows fallback: the file the descriptor points at must be the file that was checked.
       // Inode and device are the identity a rename or relink cannot preserve.
       if (before && (before.ino !== opened.ino || before.dev !== opened.dev)) {
