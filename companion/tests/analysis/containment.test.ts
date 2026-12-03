@@ -104,6 +104,14 @@ describe("buildContainmentSummary — recurrence", () => {
     expect(s.counts.recurrences).toBe(1);
   });
 
+  it("flags an aggregated row whose last occurrence falls after the mark", () => {
+    const s = buildContainmentSummary({
+      changes: [clean()],
+      events: [event({ timestamp: "2026-02-20T00:00:00Z", endTimestamp: "2026-03-03T00:00:00Z" })],
+    });
+    expect(s.hosts[0].recurrence).toMatchObject({ events: 1, lastAt: "2026-03-03T00:00:00.000Z" });
+  });
+
   it("does not flag a subject whose current state is not verified clean", () => {
     const s = buildContainmentSummary({ changes: [change()], events: [event()] });
     expect(s.hosts[0].recurrence).toBeUndefined();

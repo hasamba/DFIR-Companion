@@ -192,11 +192,19 @@ function matchPrincipal(want: Principal, have: readonly Principal[]): AccountMat
 
 // ───────────────────────────── recurrence ─────────────────────────────
 
+/**
+ * The row's LATEST time: an aggregated row spans `timestamp` (first occurrence) to `endTimestamp`
+ * (last), and a run that began before the mark but repeated after it is activity after the mark.
+ * The clock-alignment offset of the first occurrence applies to the last one too.
+ */
 function eventEpoch(e: ForensicEvent, alignedAt?: ContainmentInput["alignedAt"]): number | undefined {
+  const raw = Date.parse(e.timestamp);
   const aligned = alignedAt?.(e);
-  if (aligned !== undefined) return aligned;
-  const t = Date.parse(e.timestamp);
-  return Number.isFinite(t) ? t : undefined;
+  const first = aligned ?? (Number.isFinite(raw) ? raw : undefined);
+  if (first === undefined) return undefined;
+  const end = e.endTimestamp ? Date.parse(e.endTimestamp) : NaN;
+  if (!Number.isFinite(end) || !Number.isFinite(raw)) return first;
+  return Math.max(first, end + (first - raw));
 }
 
 function timeUncertain(e: ForensicEvent): boolean {
