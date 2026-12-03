@@ -199,7 +199,11 @@
         : "";
       // A live collection is one row grown page by page (#2538): say how many pages it spans.
       const pages = it.pages ? `<div class="cc-pages" data-safe-style="font-size:11px;color:var(--text-muted)">across ${esc(it.pages)} collected page${it.pages === 1 ? "" : "s"}</div>` : "";
-      return `<tr><td>${esc(CC_PROVIDER_LABEL[it.provider] || it.provider)}</td><td>${scope}</td><td>${esc(it.recordCount)}${pages}</td><td data-safe-style="color:var(--text-muted);font-size:11px">${range}</td><td>${cats}${disclosure}</td></tr>`;
+      // #3231: a read-permission check that could not run — never read as plain complete coverage.
+      const unknown = (it.accessUnknown || []).length
+        ? `<div class="cc-permission-unknown" data-safe-style="margin-top:4px;font-size:11px;color:var(--badge-warning-text)"><strong>permission unknown</strong> — ${it.accessUnknown.map(d => esc(d)).join(" ")}</div>`
+        : "";
+      return `<tr><td>${esc(CC_PROVIDER_LABEL[it.provider] || it.provider)}</td><td>${scope}</td><td>${esc(it.recordCount)}${pages}</td><td data-safe-style="color:var(--text-muted);font-size:11px">${range}</td><td>${cats}${unknown}${disclosure}</td></tr>`;
     }).join("");
     const caveatsHtml = caveats.length
       ? `<div class="cc-caveats" data-safe-style="margin-top:8px;font-size:11px;color:var(--text-muted)">${caveats.map(c => `<div>${esc(c)}</div>`).join("")}</div>`

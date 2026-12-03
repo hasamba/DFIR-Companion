@@ -84,13 +84,16 @@ describe("the collector's Data Access permission test", () => {
     expect(iamCalls).toHaveLength(1);
   });
 
-  it("notes, without marking unverified, when the permission test itself fails", async () => {
+  // #3231 (decided by the user): an untestable permission is "permission unknown", never plain complete.
+  it("marks the page unverified and permission unknown when the permission test itself fails", async () => {
     const { wire } = mockWire(entries, () => ({
       status: 403,
       body: googleError(403, "PERMISSION_DENIED", "The caller does not have permission"),
     }));
     const got = await gcpCollectSession({ wire, settings: SETTINGS }).fetchPage(page("data_access"));
-    expect(got.unverified).toBeUndefined();
+    expect(got.unverified).toBe(true);
+    expect(got.accessUnknown).toMatchObject({ scope: PROJECT });
+    expect(got.accessUnknown?.note).toContain("Data Access permission unknown");
     expect(got.note).toContain(
       "could not be tested (the permission test answered HTTP 403 PERMISSION_DENIED: The caller does not have permission)",
     );

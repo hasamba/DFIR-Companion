@@ -108,6 +108,7 @@ async function importCloudFileLogged(
       signal: base.signal,
       ...(base.skipSummaries ? { skipSummaries: true } : {}),
       ...(base.coverageGroup ? { coverageGroup: base.coverageGroup } : {}),
+      ...(base.coverageAccessUnknown ? { coverageAccessUnknown: base.coverageAccessUnknown } : {}),
       ...(base.cloudBatch ? { batch: base.cloudBatch } : {}), // a drop-folder batch (#2540)
       onProgress: (done, total) =>
         void (

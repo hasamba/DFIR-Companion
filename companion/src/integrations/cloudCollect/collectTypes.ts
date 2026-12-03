@@ -10,6 +10,7 @@
 
 import type { CloudProvider, OpenCloudAccount } from "../cloudAccounts/types.js";
 import type { StreamKind } from "../../analysis/ingest/cloudStreamProviders.js";
+import type { CoverageAccessUnknown } from "../../analysis/cloudCoverage.js";
 
 /** A time window, ISO-8601, `start` inclusive and `end` exclusive. */
 export interface CollectWindow {
@@ -118,6 +119,12 @@ export interface CollectPage {
   acquiredUntil?: string;
   /** One plain sentence for the result's coverage notes (a log sink not used, and why). */
   note?: string;
+  /**
+   * #3231: the account's read permission for part of this page's logs could not be tested (GCP: the
+   * Private Logs Viewer check for Data Access). `scope` is the project; `note` the plain sentence.
+   * Folded into the collection's Cloud Coverage row as "permission unknown".
+   */
+  accessUnknown?: AccessUnknown;
   /**
    * The cloud gives no completeness guarantee for this page's data (a GCS sink delivers best
    * effort). A source with such a page is never reported "complete" — at best "partial", with `note`.
@@ -264,6 +271,9 @@ export interface ManifestHeader {
   overlapMs?: Record<string, number>;
 }
 
+/** #3231: a permission check that could not run, for one cloud scope (a GCP project). */
+export type AccessUnknown = CoverageAccessUnknown;
+
 export interface ManifestPage {
   type: "page";
   seq: number;
@@ -284,6 +294,8 @@ export interface ManifestPage {
   /** #2314: the page's disclosure and its unverified completeness (CollectPage.note/unverified). */
   note?: string;
   unverified?: true;
+  /** #3231: CollectPage.accessUnknown, kept so a resumed import still folds it. */
+  accessUnknown?: AccessUnknown;
   /** #2340: kept as evidence, never imported (CollectPage.evidenceOnly). */
   evidenceOnly?: true;
 }

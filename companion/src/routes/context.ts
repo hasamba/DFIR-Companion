@@ -36,6 +36,7 @@ import type { CombinedLogImportOptions } from "../analysis/combinedLogImport.js"
 import type { CloudBatchHooks } from "../analysis/ingest/cloudStreamImport.js";
 import type { PerCaseMap, PerCaseSet } from "../storage/caseKeyedState.js";
 import type { WatsonMirror } from "../integrations/telegram/watsonMirror.js";
+import type { CoverageAccessUnknown } from "../analysis/cloudCoverage.js";
 
 /**
  * Dependencies shared across more than one route domain, built once in createApp and passed to
@@ -78,6 +79,8 @@ export type ImportBase = {
   skipSummaries?: boolean;
   // A live collection page's Cloud Coverage group (#2538) — read only by the streamed cloud import.
   coverageGroup?: string;
+  // #3231: that page's permission check could not run — read only by the streamed cloud import.
+  coverageAccessUnknown?: CoverageAccessUnknown;
   // A drop-folder batch's hooks (#2540) — read only by the streamed cloud import.
   cloudBatch?: CloudBatchHooks;
   // The file is a report a Velociraptor artifact uploaded — read only by the Hayabusa importer, which

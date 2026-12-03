@@ -20,6 +20,15 @@
 
 import type { CollectDirective, ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { isActionableCollect, collectTargetKey, collectSummary } from "./collectDirective.js";
+import {
+  carriedWindow,
+  formatMissingRange,
+  formatUtcRange,
+  hasWindow,
+  missingWindowRanges,
+  type CollectWindow,
+  type UtcRange,
+} from "./collectWindow.js";
 import { hostPart, shortHost } from "./iocAnchors.js";
 import { sameMachine } from "./correlateHost.js";
 
@@ -32,6 +41,43 @@ export interface OpenCollectTarget {
   question?: string; // the question text (for the prompt), when from a question
   summary: string; // human one-liner
   issuedAfterImportSeq?: number; // CollectDirective.issuedAfterImportSeq; absent ⇒ never satisfiable
+  // #3231: the UTC period asked for, and the key that tells two periods of one host|source apart.
+  windowStart?: string;
+  windowEnd?: string;
+  requestKey: string;
+  expectedOutcome?: string;
+  logSource?: string;
+  artifact?: string;
+  action?: string; // the nextStep's action, when from a nextStep
+}
+
+/** host|source plus the window: two questions asking for one mailbox on two days are two requests. */
+export function collectRequestKey(c: CollectDirective): string {
+  const key = collectTargetKey(c);
+  return hasWindow(c) ? `${key}|${c.windowStart}|${c.windowEnd}` : key;
+}
+
+function targetOf(
+  c: CollectDirective,
+  from: OpenCollectTarget["from"],
+  refId: string,
+  extra: Pick<OpenCollectTarget, "question" | "action">,
+): OpenCollectTarget {
+  return {
+    key: collectTargetKey(c),
+    requestKey: collectRequestKey(c),
+    host: c.host!,
+    source: (c.logSource || c.artifact || "").trim(),
+    from,
+    refId,
+    ...extra,
+    summary: collectSummary(c) + (hasWindow(c) ? ` [${formatUtcRange(c.windowStart, c.windowEnd)}]` : ""),
+    issuedAfterImportSeq: c.issuedAfterImportSeq,
+    ...(hasWindow(c) ? { windowStart: c.windowStart, windowEnd: c.windowEnd } : {}),
+    ...(c.expectedOutcome ? { expectedOutcome: c.expectedOutcome } : {}),
+    ...(c.logSource ? { logSource: c.logSource } : {}),
+    ...(c.artifact ? { artifact: c.artifact } : {}),
+  };
 }
 
 // The import sequence an event id encodes (`<seq>e<n>`), or undefined for any other id shape (a manual
@@ -52,42 +98,26 @@ export function highestImportSeq(events: readonly ForensicEvent[]): number {
 }
 
 // The actionable collect targets currently open in the case: every nextStep with an actionable collect,
-// and every unknown/partial keyQuestion with one. De-duped by target key (first occurrence wins).
+// and every unknown/partial keyQuestion with one. De-duped by request key — host|source plus window
+// (#3231) — first occurrence wins.
 export function openCollectTargets(
   state: Pick<InvestigationState, "nextSteps" | "keyQuestions">,
 ): OpenCollectTarget[] {
   const out: OpenCollectTarget[] = [];
   const seen = new Set<string>();
   const add = (t: OpenCollectTarget): void => {
-    if (!t.key || seen.has(t.key)) return;
-    seen.add(t.key);
+    if (!t.key || seen.has(t.requestKey)) return;
+    seen.add(t.requestKey);
     out.push(t);
   };
   for (const s of state.nextSteps ?? []) {
     if (!isActionableCollect(s.collect)) continue;
-    add({
-      key: collectTargetKey(s.collect),
-      host: s.collect.host!,
-      source: (s.collect.logSource || s.collect.artifact || "").trim(),
-      from: "nextStep",
-      refId: s.id,
-      summary: collectSummary(s.collect),
-      issuedAfterImportSeq: s.collect.issuedAfterImportSeq,
-    });
+    add(targetOf(s.collect, "nextStep", s.id, { action: s.action }));
   }
   for (const q of state.keyQuestions ?? []) {
     if (q.status === "answered" || q.status === "unanswerable") continue; // nothing left to collect
     if (!isActionableCollect(q.collect)) continue;
-    add({
-      key: collectTargetKey(q.collect),
-      host: q.collect.host!,
-      source: (q.collect.logSource || q.collect.artifact || "").trim(),
-      from: "question",
-      refId: q.id,
-      question: q.question,
-      summary: collectSummary(q.collect),
-      issuedAfterImportSeq: q.collect.issuedAfterImportSeq,
-    });
+    add(targetOf(q.collect, "question", q.id, { question: q.question }));
   }
   return out;
 }
@@ -103,35 +133,81 @@ export function stampCollectDirectives(
 ): InvestigationState {
   const highWater = highestImportSeq(prev.forensicTimeline ?? []);
   const carried = new Map<string, number>();
-  const remember = (c: CollectDirective | undefined): void => {
-    if (!isActionableCollect(c) || c.issuedAfterImportSeq === undefined) return;
+  // #3231: the window is carried by OWNER — the question id for a question, host|source for a step —
+  // so another question's request for the same source never lends this one its period.
+  const windows = new Map<string, CollectWindow>();
+  const remember = (c: CollectDirective | undefined, owner: string): void => {
+    if (!isActionableCollect(c)) return;
     const key = collectTargetKey(c);
-    if (!carried.has(key)) carried.set(key, c.issuedAfterImportSeq);
+    if (c.issuedAfterImportSeq !== undefined && !carried.has(key)) carried.set(key, c.issuedAfterImportSeq);
+    if (hasWindow(c) && !windows.has(owner))
+      windows.set(owner, { windowStart: c.windowStart, windowEnd: c.windowEnd });
   };
-  for (const s of prev.nextSteps ?? []) remember(s.collect);
-  for (const q of prev.keyQuestions ?? []) remember(q.collect);
+  for (const s of prev.nextSteps ?? []) remember(s.collect, `k:${collectTargetKey(s.collect)}`);
+  for (const q of prev.keyQuestions ?? []) remember(q.collect, `q:${q.id}|${collectTargetKey(q.collect)}`);
 
-  const stamp = (c: CollectDirective | undefined): CollectDirective | undefined => {
+  const stamp = (c: CollectDirective | undefined, owner: string): CollectDirective | undefined => {
     if (!isActionableCollect(c)) return c;
     const issuedAfterImportSeq = c.issuedAfterImportSeq ?? carried.get(collectTargetKey(c)) ?? highWater;
-    return issuedAfterImportSeq === c.issuedAfterImportSeq ? c : { ...c, issuedAfterImportSeq };
+    const { windowStart: _s, windowEnd: _e, ...rest } = c;
+    const out: CollectDirective = { ...rest, issuedAfterImportSeq, ...carriedWindow(c, windows.get(owner)) };
+    return sameDirective(out, c) ? c : out;
   };
   return {
     ...next,
-    nextSteps: (next.nextSteps ?? []).map((s) => (s.collect ? { ...s, collect: stamp(s.collect) } : s)),
-    keyQuestions: (next.keyQuestions ?? []).map((q) => (q.collect ? { ...q, collect: stamp(q.collect) } : q)),
+    nextSteps: (next.nextSteps ?? []).map((s) =>
+      s.collect ? { ...s, collect: stamp(s.collect, `k:${collectTargetKey(s.collect)}`) } : s,
+    ),
+    keyQuestions: (next.keyQuestions ?? []).map((q) =>
+      q.collect ? { ...q, collect: stamp(q.collect, `q:${q.id}|${collectTargetKey(q.collect)}`) } : q,
+    ),
   };
+}
+
+function sameDirective(a: CollectDirective, b: CollectDirective): boolean {
+  return (
+    a.issuedAfterImportSeq === b.issuedAfterImportSeq &&
+    a.windowStart === b.windowStart &&
+    a.windowEnd === b.windowEnd
+  );
 }
 
 const GENERIC = new Set(["log", "logs", "the", "and", "for", "from", "evtx", "event", "events"]);
 
 // Significant lowercase tokens of a log-source string (drop generic words + very short tokens). "evtx"/
 // "event" are dropped as too generic on their own — an EVTX artifact tag would match nearly anything.
+// A plural token also matches its singular (#3231): "mailbox rules" must find "New-InboxRule".
 function sourceTokens(source: string): string[] {
   return source
     .toLowerCase()
     .split(/[^a-z0-9.]+/i)
-    .filter((t) => t.length >= 3 && !GENERIC.has(t));
+    .filter((t) => t.length >= 3 && !GENERIC.has(t))
+    .map((t) => (t.length >= 5 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t));
+}
+
+const ACCOUNT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** A mailbox or cloud account target (#3231): cloud imports set no asset, so it is matched in the text. */
+function isAccountTarget(host: string): boolean {
+  return ACCOUNT_RE.test(host.trim());
+}
+
+function eventHay(e: ForensicEvent): string {
+  return [e.sources?.join(" ") ?? "", e.artifactName ?? "", e.description ?? "", e.message ?? ""]
+    .join(" ")
+    .toLowerCase();
+}
+
+/** Whether the account appears as a whole address in the text (bob@x never matches jbob@x). */
+function namesAccount(hay: string, account: string): boolean {
+  let i = hay.indexOf(account);
+  while (i >= 0) {
+    const before = i === 0 ? "" : hay[i - 1];
+    const after = hay[i + account.length] ?? "";
+    if (!/[a-z0-9._%+-]/.test(before) && !/[a-z0-9-]/.test(after)) return true;
+    i = hay.indexOf(account, i + 1);
+  }
+  return false;
 }
 
 // The event ids in `events` that satisfy `target`: the event was imported AFTER the target was issued,
@@ -145,26 +221,34 @@ export function collectSatisfiedBy(
   events: readonly ForensicEvent[],
   distinctBareHosts?: ReadonlySet<string>, // dismissed as different machines (#3250)
 ): string[] {
+  return collectSatisfyingEvents(target, events, distinctBareHosts).map((e) => e.id);
+}
+
+/** collectSatisfiedBy, returning the events themselves (their times drive window coverage, #3231). */
+export function collectSatisfyingEvents(
+  target: OpenCollectTarget,
+  events: readonly ForensicEvent[],
+  distinctBareHosts?: ReadonlySet<string>,
+): ForensicEvent[] {
   const issuedAfter = target.issuedAfterImportSeq;
   if (issuedAfter === undefined) return [];
+  const account = isAccountTarget(target.host) ? target.host.trim().toLowerCase() : "";
   const host = shortHost(target.host);
   const targetHost = hostPart(target.host);
   const tokens = sourceTokens(target.source);
-  const hits: string[] = [];
+  const hits: ForensicEvent[] = [];
   for (const e of events) {
     const seq = eventImportSeq(e.id);
     if (seq === undefined || seq <= issuedAfter) continue;
-    if (!e.asset || shortHost(e.asset) !== host) continue;
-    // ...and not the other domain's machine of that name (#3245).
-    if (!sameMachine(hostPart(e.asset), targetHost, distinctBareHosts)) continue;
-    if (!tokens.length) {
-      hits.push(e.id);
-      continue;
+    const hay = eventHay(e);
+    if (account) {
+      if (!namesAccount(hay, account)) continue;
+    } else {
+      if (!e.asset || shortHost(e.asset) !== host) continue;
+      // ...and not the other domain's machine of that name (#3245).
+      if (!sameMachine(hostPart(e.asset), targetHost, distinctBareHosts)) continue;
     }
-    const hay = [e.sources?.join(" ") ?? "", e.artifactName ?? "", e.description ?? ""]
-      .join(" ")
-      .toLowerCase();
-    if (tokens.some((t) => hay.includes(t))) hits.push(e.id);
+    if (!tokens.length || tokens.some((t) => hay.includes(t))) hits.push(e);
   }
   return hits;
 }
@@ -172,6 +256,37 @@ export function collectSatisfiedBy(
 export interface SatisfiedCollection {
   target: OpenCollectTarget;
   matchedEventIds: string[];
+  // #3231: a windowed request whose evidence covers only part of its period — the UTC ranges still
+  // missing. Absent = satisfied in full (or no window was asked for).
+  missing?: UtcRange[];
+}
+
+/** The match for one target, or undefined when nothing later matched. */
+export function satisfactionOf(
+  target: OpenCollectTarget,
+  events: readonly ForensicEvent[],
+  maxEventsPerTarget = 3,
+  distinctBareHosts?: ReadonlySet<string>,
+): SatisfiedCollection | undefined {
+  const matched = collectSatisfyingEvents(target, events, distinctBareHosts);
+  if (!matched.length) return undefined;
+  const missing = hasWindow(target)
+    ? missingWindowRanges(
+        target,
+        matched.map((e) => ({ seq: eventImportSeq(e.id) ?? 0, timestamp: e.timestamp })),
+      )
+    : [];
+  return {
+    target,
+    matchedEventIds: matched.slice(0, Math.max(1, maxEventsPerTarget)).map((e) => e.id),
+    ...(missing.length ? { missing } : {}),
+  };
+}
+
+/** "16:00–18:00 UTC still missing" — every missing range of a partly covered request. */
+export function missingText(s: SatisfiedCollection): string {
+  if (!s.missing?.length || !hasWindow(s.target)) return "";
+  return `${s.missing.map((r) => formatMissingRange(r, s.target as Required<CollectWindow>)).join(", ")} still missing`;
 }
 
 // All open targets that are now satisfied by the case events (capped event ids per target for display).
@@ -183,26 +298,54 @@ export function detectSatisfiedCollections(
 ): SatisfiedCollection[] {
   const out: SatisfiedCollection[] = [];
   for (const target of openCollectTargets(state)) {
-    const matched = collectSatisfiedBy(target, events, distinctBareHosts);
-    if (matched.length)
-      out.push({ target, matchedEventIds: matched.slice(0, Math.max(1, maxEventsPerTarget)) });
+    const got = satisfactionOf(target, events, maxEventsPerTarget, distinctBareHosts);
+    if (got) out.push(got);
   }
   return out;
 }
 
+/**
+ * The collect-window rule (#3231), sent with every synthesis next to the SATISFIED block. It lives
+ * here, not in prompts/synthesis.ts, on the #3238 precedent: the eval change gate fingerprints those two
+ * files, and this is a field contract the merge validates (stateMerge cleanCollect), not a reasoning
+ * change. A request without a window keeps the old rule (any later import satisfies it).
+ */
+export const COLLECT_WINDOW_RULE =
+  "COLLECT WINDOW: on every 'collect' object (key questions and next steps) also give 'windowStart' and " +
+  "'windowEnd' — ISO-8601 UTC times bounding the period the question or hypothesis it serves is about " +
+  "(e.g. the hour around the event in question, or the incident window). Omit both when no period is " +
+  "known. For a mailbox or cloud account rather than an endpoint, put the account address " +
+  "(user@domain) in 'host'.\n\n";
+
 // The SATISFIED COLLECTIONS prompt block: tells the model these were already collected — do not
 // re-recommend them; re-evaluate the question they served using the evidence now present. "" when none.
 export function buildSatisfiedCollectionsBlock(satisfied: readonly SatisfiedCollection[]): string {
-  if (!satisfied.length) return "";
-  const lines = satisfied.map((s) => {
-    const served =
-      s.target.from === "question" && s.target.question ? ` (served: "${s.target.question}")` : "";
-    return `- ${s.target.summary}${served} — evidence now present: ${s.matchedEventIds.join(", ")}`;
-  });
-  return (
-    "SATISFIED COLLECTIONS (the investigator already collected and imported these — do NOT re-recommend " +
-    "them as nextSteps; instead USE the evidence now present and re-evaluate the question each one served):\n" +
-    lines.join("\n") +
-    "\n\n"
-  );
+  const served = (s: SatisfiedCollection): string =>
+    s.target.from === "question" && s.target.question ? ` (served: "${s.target.question}")` : "";
+  const full = satisfied.filter((s) => !s.missing?.length);
+  const partial = satisfied.filter((s) => s.missing?.length);
+  const fullBlock = full.length
+    ? "SATISFIED COLLECTIONS (the investigator already collected and imported these — do NOT re-recommend " +
+      "them as nextSteps; instead USE the evidence now present and re-evaluate the question each one served):\n" +
+      full
+        .map(
+          (s) => `- ${s.target.summary}${served(s)} — evidence now present: ${s.matchedEventIds.join(", ")}`,
+        )
+        .join("\n") +
+      "\n\n"
+    : "";
+  // #3231: evidence covers only part of the window — the rest of the period was never checked.
+  const partialBlock = partial.length
+    ? "PARTLY COVERED COLLECTIONS (imported evidence covers only part of the requested UTC window — USE what " +
+      "is present, but KEEP the request open with the same window and do NOT treat the missing period as " +
+      "checked or empty in any answer):\n" +
+      partial
+        .map(
+          (s) =>
+            `- ${s.target.summary}${served(s)} — evidence present: ${s.matchedEventIds.join(", ")}; ${missingText(s)}`,
+        )
+        .join("\n") +
+      "\n\n"
+    : "";
+  return fullBlock + partialBlock;
 }

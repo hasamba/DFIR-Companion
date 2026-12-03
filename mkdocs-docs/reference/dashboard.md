@@ -249,6 +249,24 @@ Uncovered kill-chain phases and unanswered key questions rendered as structured,
 
 The same one-click collect directive also appears wherever a next step or key question names a host+artifact to collect.
 
+**Time window and Copy request.** A collect directive can name the UTC period it is about, taken from
+the question or hypothesis it serves (for example a mailbox, `alice@example.test`, from 08:00 to 18:00
+UTC). Next to the directive, a status line shows the window and what a later import covered:
+
+- *not imported yet* — nothing matching has been imported since the request was made;
+- *16:00–18:00 UTC still missing* — the import covers only part of the window; the request stays open
+  for the rest. Coverage is counted from the first to the last matching event of each import on the
+  forensic timeline, so an export whose last events were graded Info can read as shorter than it was;
+  the request then stays open rather than closing too early;
+- *covered by a later import* — the whole window is covered.
+
+A directive with no window keeps the earlier rule: any matching later import satisfies it.
+
+**Copy request** copies plain text for someone outside the tool (a mail admin, a cloud admin, the
+proxy team): what the request has to settle, the host, mailbox or account, the log or artifact, the
+UTC window, what is still missing, and a format DFIR Companion can import. It holds no internal event,
+finding or question ids.
+
 ---
 
 ## Cloud Coverage
@@ -257,6 +275,12 @@ What each imported CloudTrail, GCP, Azure, M365 or Google Workspace upload can a
 record counts, the first and last record, and the categories present, per account, project,
 subscription or tenant. A category the uploads never carry is stated under the table; it is never
 read as "nothing happened". No AI is involved.
+
+**permission unknown.** A live GCP collection whose check for the Data Access read permission (the
+Private Logs Viewer role) could not run shows **permission unknown** on its row, also when it returned
+no records. The collection never reads "complete" in that state. A key question answered "no data
+access observed" that rests on that collection is downgraded to partial, with a sentence saying why
+and what to grant before collecting again.
 
 ### Account weaknesses (AWS)
 

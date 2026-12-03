@@ -29,6 +29,13 @@ export const SCOPES_PER_UPLOAD_MAX = 256;
 export const IMPORT_DISCLOSURE_MAX = 24;
 export const IMPORT_DISCLOSURE_TEXT_MAX = 400;
 export const UPLOADS_TRACKED_PER_CASE_MAX = 200;
+export const ACCESS_UNKNOWN_MAX = 4;
+
+/** #3231: a permission check that could not run, for one cloud scope (a GCP project id). */
+export interface CoverageAccessUnknown {
+  scope: string;
+  note: string;
+}
 const SCOPE_VALUE_MAX = 200;
 const CATEGORY_NAME_MAX = 120;
 const CATEGORIES_PER_SCOPE_MAX = 64;
@@ -71,6 +78,12 @@ export const cloudCoverageRecordSchema = z.object({
   pages: z.number().int().positive().optional(),
   /** A live collection's row only (#2546): the pages' disclosures summed as numbers; `importDisclosure` is its wording. */
   streamDisclosure: cloudStreamDisclosureSchema.optional(),
+  /**
+   * A live collection's row only (#3231): a read-permission check that could not run (GCP: the Private
+   * Logs Viewer check for Data Access). The row reads "permission unknown" — never plain complete — and
+   * a negative data-access answer resting on it is qualified (cloudAccessQualification.ts).
+   */
+  accessUnknown: z.array(z.string().max(IMPORT_DISCLOSURE_TEXT_MAX)).max(ACCESS_UNKNOWN_MAX).optional(),
 });
 export type CloudCoverageRecord = z.infer<typeof cloudCoverageRecordSchema>;
 const fileSchema = z.array(cloudCoverageRecordSchema);
@@ -326,12 +339,28 @@ export interface CloudCoverageItem {
   importDisclosure?: string[];
   /** A live collection's row (#2538): the collected pages folded into it. */
   pages?: number;
+  /** #3231: "permission unknown" — the sentences saying which read-permission check could not run. */
+  accessUnknown?: string[];
 }
 
 export interface CloudCoverageSummary {
   items: CloudCoverageItem[];
   /** One sentence per absent documented category, grouped by provider, in provider order. */
   caveats: string[];
+}
+
+/** The case's summary, best-effort: a missing store or a read failure is "no cloud coverage" (#3231). */
+export async function loadCloudCoverageSummary(
+  store: Pick<CloudCoverageStore, "load" | "loadEverSeen"> | undefined,
+  caseId: string,
+): Promise<CloudCoverageSummary> {
+  if (!store) return { items: [], caveats: [] };
+  try {
+    const [records, everSeen] = await Promise.all([store.load(caseId), store.loadEverSeen(caseId)]);
+    return summarizeCloudCoverage(records, everSeen);
+  } catch {
+    return { items: [], caveats: [] };
+  }
 }
 
 /** Deterministic across providers too: provider name asc, then the per-provider scope order. */
@@ -366,6 +395,7 @@ export function summarizeCloudCoverage(
     categories: r.categories,
     ...(r.importDisclosure?.length ? { importDisclosure: r.importDisclosure } : {}),
     ...(r.pages ? { pages: r.pages } : {}),
+    ...(r.accessUnknown?.length ? { accessUnknown: r.accessUnknown } : {}),
   }));
   const byProvider = new Map<CloudCoverageProvider, CloudCoverageRecord[]>();
   for (const r of records)
@@ -447,7 +477,8 @@ function itemWords(item: CloudCoverageItem): string {
   const pages = item.pages
     ? ` across ${item.pages.toLocaleString()} collected page${item.pages === 1 ? "" : "s"}`
     : "";
-  return `${PROVIDER_LABEL[item.provider]} — ${scope}: ${item.recordCount.toLocaleString()} records${pages}${range}. ${cats}.`;
+  const unknown = item.accessUnknown?.length ? ` Permission unknown: ${item.accessUnknown.join(" ")}` : "";
+  return `${PROVIDER_LABEL[item.provider]} — ${scope}: ${item.recordCount.toLocaleString()} records${pages}${range}. ${cats}.${unknown}`;
 }
 
 /** Bounded rendering for the AI block — a count cap, never token-level trimming (the file convention every other bounded block in promptBlocks.ts already follows). */

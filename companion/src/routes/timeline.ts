@@ -13,6 +13,7 @@ import { SEARCH_TOTAL_CEILING } from "../analysis/forensicSearch.js";
 import type { TagsStore } from "../analysis/tags.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
+import { collectRequestsView } from "../analysis/collectRequests.js";
 
 // The pre-#2070 label map, { eventId: labels[] } over every event tag: now only the fallback for a
 // case whose tag table cannot answer yet (tags.json not migrated).
@@ -31,6 +32,7 @@ import { registerSigmaCompileRoutes } from "./sigmaCompile.js";
  *   - GET  /cases/:id/swimlane                    — forensic events grouped into visual lanes (no AI).
  *   - GET  /cases/:id/timeline-gaps               — suspiciously long silent periods (log-tampering leads).
  *   - POST /cases/:id/timeline-gaps/hypothesize   — AI hypotheses + shadow-artifact collections per gap.
+ *   - GET  /cases/:id/collect-requests            — open collect requests: window coverage + copy text (#3231).
  *   - GET  /cases/:id/incident-timeline.csv       — forensic timeline as CSV (scope/legit filtered).
  *   - GET  /cases/:id/timeline.jsonl              — forensic timeline as Timesketch JSONL (filtered).
  *   - GET  /cases/:id/super-timeline              — the complete raw record, filter/paginate.
@@ -128,6 +130,21 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       return clientGone(res) ? undefined : res.status(200).json({ items }); // #2121
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Open collect requests (#3231): each one's UTC window, whether a later import covered it (open /
+  // partial / satisfied), the period still missing, and the plain-text request for a third party.
+  // Read-only, from the forensic timeline — the events the synthesis' satisfied check reads.
+  app.get("/cases/:id/collect-requests", async (req: Request, res: Response) => {
+    if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
+    try {
+      if (!(await ctx.store.caseExists(req.params.id)))
+        return res.status(404).json({ error: `case ${req.params.id} does not exist` });
+      const state = await options.stateStore.load(req.params.id);
+      return res.status(200).json({ requests: collectRequestsView(state, state.forensicTimeline) });
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
     }
   });
 

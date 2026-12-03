@@ -13,12 +13,14 @@
 // whole-collection total and silently dropped a later page's cap.
 
 import {
+  ACCESS_UNKNOWN_MAX,
   IMPORT_DISCLOSURE_MAX,
   IMPORT_DISCLOSURE_TEXT_MAX,
   persistCloudCoverage,
   type CloudCoverageDraft,
   type CloudCoverageRecord,
   type CloudCoverageStore,
+  type CoverageAccessUnknown,
 } from "./cloudCoverage.js";
 import { mergeCoverageDrafts } from "./cloudCoverageMerge.js";
 import {
@@ -85,6 +87,7 @@ export function foldCollectionRecords(
   groupId: string,
   drafts: readonly CloudCoverageDraft[],
   at: string,
+  accessUnknown?: CoverageAccessUnknown,
 ): CloudCoverageRecord[] {
   const firstSeenAt = existing.reduce(
     (min, r) => (r.uploadFirstSeenAt < min ? r.uploadFirstSeenAt : min),
@@ -93,10 +96,13 @@ export function foldCollectionRecords(
   const pages = existing.reduce((max, r) => Math.max(max, r.pages ?? 0), 0) + 1;
   const streamDisclosure = sumDisclosure(existing, drafts);
   const importDisclosure = describeDisclosure(streamDisclosure, existing, drafts);
+  // #3231: a page whose permission check could not run still leaves a row, even with no record in it.
+  const pageDrafts = drafts.length || !accessUnknown ? drafts : [emptyScopeDraft(accessUnknown.scope)];
   const merged = mergeCoverageDrafts(
     existing.map(toDraft),
-    drafts.map((d) => ({ ...toDraft(d), uploadId: groupId })),
+    pageDrafts.map((d) => ({ ...toDraft(d), uploadId: groupId })),
   );
+  const unknown = accessUnknownNotes(existing, accessUnknown);
   return merged.map((d) => ({
     ...toDraft(d),
     uploadId: groupId,
@@ -105,7 +111,30 @@ export function foldCollectionRecords(
     pages,
     ...(importDisclosure.length ? { importDisclosure } : {}),
     ...(streamDisclosure ? { streamDisclosure } : {}),
+    ...(unknown.length ? { accessUnknown: unknown } : {}),
   }));
+}
+
+/** A GCP project row with no record yet — the place a "permission unknown" note lives (#3231). */
+function emptyScopeDraft(project: string): CloudCoverageDraft {
+  return {
+    provider: "gcp",
+    scope: project ? { kind: "projects", value: project } : { kind: "unknown", value: "" },
+    uploadId: "",
+    recordCount: 0,
+    first: "",
+    last: "",
+    categories: [],
+  };
+}
+
+/** The group's permission-unknown sentences so far, plus this page's, de-duplicated and bounded. */
+function accessUnknownNotes(
+  existing: readonly CloudCoverageRecord[],
+  page: CoverageAccessUnknown | undefined,
+): string[] {
+  const all = [...existing.flatMap((r) => r.accessUnknown ?? []), ...(page ? [page.note] : [])];
+  return [...new Set(all.map((s) => s.slice(0, IMPORT_DISCLOSURE_TEXT_MAX)))].slice(0, ACCESS_UNKNOWN_MAX);
 }
 
 /** Best-effort, like persistCloudCoverage: the page has already committed, so a failure here never throws. */
@@ -115,13 +144,14 @@ export async function persistCollectionCoverage(
   groupId: string,
   coverage: readonly CloudCoverageDraft[],
   at: string = new Date().toISOString(),
+  accessUnknown?: CoverageAccessUnknown,
 ): Promise<void> {
-  if (!coverage.length || !store) return;
+  if ((!coverage.length && !accessUnknown) || !store) return;
   try {
     await store.replaceGroup(
       caseId,
       groupId,
-      (existing) => foldCollectionRecords(existing, groupId, coverage, at),
+      (existing) => foldCollectionRecords(existing, groupId, coverage, at, accessUnknown),
       coverage,
     );
   } catch {
@@ -135,9 +165,10 @@ export function persistImportCoverage(
   caseId: string,
   coverage: readonly CloudCoverageDraft[],
   group?: string,
+  accessUnknown?: CoverageAccessUnknown,
 ): Promise<void> {
   return group
-    ? persistCollectionCoverage(store, caseId, group, coverage)
+    ? persistCollectionCoverage(store, caseId, group, coverage, undefined, accessUnknown)
     : persistCloudCoverage(store, caseId, coverage.map(withoutSum));
 }
 
@@ -151,10 +182,14 @@ export async function persistCloudImportFolds(
   caseId: string,
   coverage: readonly CloudCoverageDraft[],
   weaknesses: WeaknessFile | undefined,
-  opts: { coverageGroup?: string; batch?: Pick<CloudBatchHooks, "folds"> },
+  opts: {
+    coverageGroup?: string;
+    coverageAccessUnknown?: CoverageAccessUnknown;
+    batch?: Pick<CloudBatchHooks, "folds">;
+  },
 ): Promise<void> {
   if (opts.batch && !opts.coverageGroup) return opts.batch.folds(coverage.map(withoutSum), weaknesses, store);
-  await persistImportCoverage(store, caseId, coverage, opts.coverageGroup);
+  await persistImportCoverage(store, caseId, coverage, opts.coverageGroup, opts.coverageAccessUnknown);
   await persistWeaknesses(store?.weaknesses(), caseId, weaknesses);
 }
 

@@ -36,6 +36,8 @@ const collectDirective = z
     artifact: z.string().optional().catch(undefined),
     logSource: z.string().optional().catch(undefined),
     expectedOutcome: z.string().optional().catch(undefined),
+    windowStart: z.string().optional().catch(undefined), // #3231: UTC period the request is about
+    windowEnd: z.string().optional().catch(undefined),
   })
   .optional();
 

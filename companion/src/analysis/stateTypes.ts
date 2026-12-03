@@ -651,6 +651,11 @@ export interface CollectDirective {
   // a baseline request and were narrated as a completed golden-image comparison). Absent on directives
   // persisted before this field existed; those are never satisfied.
   issuedAfterImportSeq?: number;
+  // The UTC period the request is about (#3231), from the question or hypothesis it serves; ISO-8601
+  // UTC, both or neither (collectWindow.ts cleans them). A later import satisfies a windowed request
+  // only for the part of this period its evidence covers; the rest stays open and is named.
+  windowStart?: string;
+  windowEnd?: string;
 }
 
 export type QuestionStatus = "answered" | "partial" | "unknown" | "unanswerable";

@@ -465,6 +465,12 @@
 .collect-deploy:disabled { opacity: .6; cursor: default; }
 .collect-deploy.collect-done { background: var(--bg-hover); }
 .collect-manual { color: var(--text-muted); font-style: italic; }
+/* #3231: Copy request (plain text for a third party) + the request's window coverage. */
+.collect-copy-request { background: var(--bg-hover); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 5px; padding: 2px 8px; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.collect-copy-request::before { content: ""; display: inline-block; width: 12px; height: 12px; background-color: currentColor; -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='12' height='12' rx='2'/><path d='M5 15V5a2 2 0 0 1 2-2h10'/></svg>") no-repeat center / contain; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='12' height='12' rx='2'/><path d='M5 15V5a2 2 0 0 1 2-2h10'/></svg>") no-repeat center / contain; }
+.collect-window-status { font-size: 11px; color: var(--text-muted); }
+.collect-window-status.collect-status-partial { color: var(--badge-warning-text); font-weight: 600; }
+.collect-window-status.collect-status-satisfied { color: var(--sev-low); }
 /* #2681: a system-made coverage-check question, so it never reads as a finding or an analyst's question */
 .q-system { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--help-icon-color); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
 .q-status { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
