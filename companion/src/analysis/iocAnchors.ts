@@ -9,6 +9,7 @@
 // No AI, no network — purely derived from the case state (the asset↔IoC graph + per-IOC tool
 // corroboration), like iocCorroboration / assetGraph.
 
+import { isIPv6 } from "node:net";
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { buildAssetGraph } from "./assetGraph.js";
 import { deriveIocIndependentTools, deriveIocSources } from "./iocCorroboration.js";
@@ -44,13 +45,53 @@ export interface IocAnchor {
 export function shortHost(value: string): string {
   return correlateShortHost(hostPart(value));
 }
-/** The host a free-text value names: lowercased, with any scheme, port, path, query, fragment or trailing dot cut off. */
+/**
+ * The host a free-text value names: lowercased, with any scheme, port, path, query, fragment or
+ * trailing dot cut off. An IPv6 literal — bare, or bracketed as in `[2001:db8::1]:443` — is kept
+ * whole (#3316); cutting it at its first colon keyed `2001:db8::1` to `2001` and `::1` to "".
+ */
 export function hostPart(value: string): string {
-  return value
+  const s = value
+    .trim()
     .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .split(/[/:?#]/)[0]
-    .replace(/\.+$/, "");
+    .replace(/^https?:\/\//, "");
+  const v6 = ipv6Key(s);
+  if (v6) return v6;
+  return s.split(/[/:?#]/)[0].replace(/\.+$/, "");
+}
+
+// `[addr]` followed only by the end, a port, or a path/query/fragment — never `[::1]extra`.
+const BRACKETED = /^\[([^\]]+)\](?::\d*)?(?:[/?#].*)?$/;
+const ZONE = /^([^%]+)%(.+)$/;
+const MAPPED_V4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+
+/**
+ * The comparison key of an IPv6 literal at the start of `s`, or undefined when there is none.
+ * Decisions (#3316):
+ *   - validated by node's parser, so a MAC (`aa:bb:cc:dd:ee:ff`) or a malformed literal never passes;
+ *   - spelled the RFC 5952 way, so `2001:0db8:0:0:0:0:0:1` and `2001:db8::1` are one host;
+ *   - an IPv4-mapped address (`::ffff:203.0.113.8`, how Windows 4624 logs a dual-stack peer) keys to
+ *     the IPv4 address it carries — the same machine;
+ *   - a zone (`fe80::1%eth0`, `%25eth0` inside URL brackets) is KEPT: on one observer two interfaces'
+ *     link-local peers are different machines, and a wrong merge credits one host's evidence to the
+ *     other (#3202). Not merging two spellings of one peer is the safe failure.
+ */
+function ipv6Key(s: string): string | undefined {
+  const bracketed = BRACKETED.exec(s);
+  const literal = bracketed ? bracketed[1].replace(/%25/, "%") : s.split(/[/?#]/)[0];
+  const zoned = ZONE.exec(literal);
+  const addr = zoned ? zoned[1] : literal;
+  if (!isIPv6(addr)) return undefined;
+  const canonical = new URL(`http://[${addr}]/`).hostname.slice(1, -1);
+  const mapped = MAPPED_V4.exec(canonical);
+  if (mapped && !zoned) return mappedToIpv4(mapped[1], mapped[2]);
+  return zoned ? `${canonical}%${zoned[2]}` : canonical;
+}
+
+function mappedToIpv4(hi: string, lo: string): string {
+  const a = parseInt(hi, 16);
+  const b = parseInt(lo, 16);
+  return [a >> 8, a & 0xff, b >> 8, b & 0xff].join(".");
 }
 export function isKnownHostAsset(value: string, hostNames: ReadonlySet<string>): boolean {
   return hostNames.has(shortHost(value));

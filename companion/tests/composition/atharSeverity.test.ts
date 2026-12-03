@@ -172,6 +172,23 @@ describe("Athar severity step (#3169)", () => {
     expect(await h.step("c1")).toEqual([]);
   });
 
+  // #3316: a host recorded by an IPv6 address is the case's own, in any spelling — and only that address.
+  it("treats an IPv6-named host as own infrastructure, in either spelling, but not its neighbour", async () => {
+    const hostEv = ev("e0", "Low", { asset: "2001:0db8:0000:0000:0000:0000:0000:0001" });
+    for (const value of ["2001:0db8:0000:0000:0000:0000:0000:0001", "2001:db8::1"]) {
+      const h = await harness({
+        forensic: [hostEv, ev("e1", "Low")],
+        ioc: { value, extractedFrom: ["e1"], enrichments: [athar()] },
+      });
+      expect(await h.step("c1")).toEqual([]);
+    }
+    const h = await harness({
+      forensic: [hostEv, ev("e1", "Low")],
+      ioc: { value: "2001:db8::99", extractedFrom: ["e1"], enrichments: [athar()] },
+    });
+    expect(await h.step("c1")).toEqual([expect.objectContaining({ raised: 1 })]);
+  });
+
   it("raises and promotes nothing the second time (AC6)", async () => {
     const raw = [ev("s1", "Info")];
     const h = await harness({
