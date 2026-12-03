@@ -85,7 +85,7 @@ The pre-flight checks each tool against the server's own tool inventory and repo
 
 #### Time scope
 
-The bundle run form has a **Time scope** control: **All time** (the default), last 24 hours / 7 days / 30 days / 90 days, or a custom UTC start/end range. The window is applied during collection, not after: it's mapped onto each artifact's own date parameters (names vary by artifact — `DateAfter`/`DateBefore`, `StartDate`, …), so fewer rows leave the endpoint and the hunt finishes faster, rather than importing everything and filtering it out afterward.
+The bundle run form has a **Time scope** control: **All time** (the default), last 24 hours / 7 days / 30 days / 90 days, or a custom UTC start/end range. The window is applied during collection, not after: it's mapped onto each artifact's own date parameters (names vary by artifact — `DateAfter`/`DateBefore`, `StartDate`, …), so fewer rows leave the endpoint and the hunt finishes faster, rather than importing everything and filtering it out afterward. A parameter counts as a date bound only when the server declares it a timestamp or its name says *date*; a timeout parameter (`StartTimeout`) never does, and a saved mapping that names one is ignored. Collect on host uses the same rule.
 
 **Hayabusa Full** and Best Practice's Hayabusa take this window through `Windows.Hayabusa.Rules`' own `DateAfter` and `DateBefore` parameters. A custom range sets both; a relative preset sets `DateAfter` only. To keep the same dates on every run instead, put them in the bundle's **Advanced parameters** (Settings → Velociraptor → *Edit*), for example `{"Windows.Hayabusa.Rules": {"DateAfter": "2026-09-01T00:00:00Z"}}`. A date set there wins over the run form's window.
 

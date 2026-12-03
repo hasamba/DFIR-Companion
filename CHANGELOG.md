@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Bundle time scope ignores timeouts** — a timeout parameter is never a time bound, and untyped `…Time`/`…Stamp` names now collect in full, the same rule as Collect on host (closes #3322)
 - **Collect on host keeps the request's UTC window** — the collection is bounded at the source by the request's window (prefilled, editable, clear it for all time); an artifact that takes no time range, or only one bound, asks before collecting more (closes #3312)
 - **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
 - **IP IOC corroboration needs the exact address** — an event about `203.0.113.80` no longer counts as evidence for `203.0.113.8` (part of #3311)
