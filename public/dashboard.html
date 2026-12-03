@@ -4799,6 +4799,7 @@
       </div>
     </section>
     <section id="sec-handoff" data-safe-style="grid-column: 1 / -1" class="collapsed"><h2>Handoff Brief<span class="ev-sub">what the case holds, what is open, what to check next &mdash; derived from the case as it stands, plus the outgoing analyst&rsquo;s own note; a count is not a conclusion</span></h2>
+      <div data-safe-style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:12px"><label for="handoffCheckpointSel">Show:</label><select id="handoffCheckpointSel" disabled><option value="">Live brief &mdash; the case as it stands</option></select></div>
       <div id="handoffPanel">&mdash;</div>
       <div class="nb-add-form">
         <div class="nb-add-row">
@@ -4806,6 +4807,7 @@
         </div>
         <div data-safe-style="display:flex;gap:8px;align-items:center">
           <button id="handoffSaveBtn" type="button">Save handoff note</button>
+          <button id="handoffPublishBtn" type="button" title="Freeze the brief and this note as a handoff checkpoint, with the time and your name. Both shifts can open it later exactly as it was and see what changed since.">Publish handoff</button>
           <button id="handoffCopyBtn" type="button">Copy brief as Markdown</button>
           <span id="handoffMsg" class="manual-msg"></span>
         </div>

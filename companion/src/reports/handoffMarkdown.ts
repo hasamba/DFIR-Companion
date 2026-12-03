@@ -91,6 +91,7 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
     );
   out.push(...more(b.nextStepsNotShown, "steps"), "");
   if (b.dismissals) out.push(...dismissalLines(b, line));
+  out.push(...openWorkLines(b, line)); // #3239
   return out.join("\n");
 }
 
@@ -110,6 +111,28 @@ function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] 
   if (b.automaticDismissals)
     out.push(`- _${b.automaticDismissals} automatic (IOC whitelist / NSRL) not listed_`);
   out.push("");
+  return out;
+}
+
+// #3239: open unknowns that live in other panels — each section only when the brief carries it.
+function openWorkLines(b: HandoffBrief, line: (s: string) => string): string[] {
+  const out: string[] = [];
+  if (b.openCollections) {
+    out.push("### Collection requests not yet satisfied", "");
+    if (!b.openCollections.length) out.push("- _none_");
+    for (const c of b.openCollections)
+      out.push(`- ${literal(line(c.summary))}${c.question ? ` _(for: ${literal(line(c.question))})_` : ""}`);
+    out.push(...more(b.openCollectionsNotShown ?? 0, "requests"), "");
+  }
+  if (b.huntsNotDeployed) {
+    out.push("### Suggested hunts not yet deployed", "");
+    if (!b.huntsNotDeployed.length) out.push("- _none_");
+    for (const h of b.huntsNotDeployed)
+      out.push(
+        `- [${h.severity}] ${literal(line(h.title))}${h.targetHost ? ` — on ${literal(line(h.targetHost))}` : " — fleet-wide"}`,
+      );
+    out.push(...more(b.huntsNotDeployedNotShown ?? 0, "hunts"), "");
+  }
   return out;
 }
 

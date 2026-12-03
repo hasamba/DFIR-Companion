@@ -6,6 +6,10 @@
 // wipes it and the Notebook panel shows it with its own badge. "Copy as Markdown" hands the same
 // brief to a shift log. A count is a count; the words are the analyst's.
 //
+// #3239: "Publish handoff" freezes the brief + note as a checkpoint (POST /cases/:id/handoff/checkpoints).
+// The checkpoint picker opens one exactly as it was, with the "since this handoff" list both shifts
+// share. The view (live or a checkpoint) owns `brief`/`markdown`, so Copy copies what is on screen.
+//
 // An IIFE for the same reason as js/dashboard-campaign-scope.js: this feature owns state.
 // NOT AN ES MODULE: the inline script calls the published names below by bare name.
 (function () {
@@ -14,6 +18,9 @@
   let currentCaseId = "";
   let loadGen = 0;
   let status = "loading"; // "loading" | "loaded" | "error": a failed request is never an empty case
+  let view = ""; // "" = the live brief; otherwise the id of the checkpoint on screen
+  let frozen = null; // { checkpoint, sinceHandoff } for the checkpoint on screen
+  let checkpointList = [];
 
   const when = (iso) => (iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "unknown");
   const num = (v) => Number(v || 0).toLocaleString("en-US");
@@ -31,6 +38,59 @@
       : "";
     return `<h3 data-safe-style="font-size:13px;margin:10px 0 4px">Recent dismissals (marked false positive)</h3>` +
       `<div data-safe-style="font-size:12px">${list(b.dismissals, (d) => `<li>${esc(d.kind)}: ${esc(d.what)} — <b>${esc(d.reason)}</b>${d.note ? `: ${esc(d.note)}` : ""} <span data-safe-style="color:var(--text-muted)">(${esc(d.by)}, ${esc(when(d.at))})</span></li>`, b.dismissalsNotShown || 0, "dismissals", "none")}${auto}</div>`;
+  }
+
+  // #3239: open unknowns from other panels (absent → older server or the report path, nothing shown).
+  function openWorkHtml(b) {
+    let out = "";
+    if (b.openCollections)
+      out += `<h3 data-safe-style="font-size:13px;margin:10px 0 4px">Collection requests not yet satisfied</h3>` +
+        `<div data-safe-style="font-size:12px">${list(b.openCollections, (c) => `<li>${esc(c.summary)}${c.question ? ` <span data-safe-style="color:var(--text-muted)">(for: ${esc(c.question)})</span>` : ""}</li>`, b.openCollectionsNotShown || 0, "requests", "none — every collection the analysis asked for has arrived")}</div>`;
+    if (b.huntsNotDeployed)
+      out += `<h3 data-safe-style="font-size:13px;margin:10px 0 4px">Suggested hunts not yet deployed <span data-safe-style="font-weight:normal;color:var(--text-muted);font-size:11px">(Velociraptor hunts suggested for open playbook tasks)</span></h3>` +
+        `<div data-safe-style="font-size:12px">${list(b.huntsNotDeployed, (h) => `<li><span class="sev-${esc(String(h.severity).toLowerCase())}">[${esc(h.severity)}]</span> ${esc(h.title)} <span data-safe-style="color:var(--text-muted)">— ${h.targetHost ? `on ${esc(h.targetHost)}` : "fleet-wide"}</span></li>`, b.huntsNotDeployedNotShown || 0, "hunts", "none")}</div>`;
+    return out;
+  }
+
+  const SINCE_LABEL = {
+    "finding-new": "New finding",
+    "finding-changed": "Finding changed",
+    "finding-gone": "Finding no longer in the case",
+    "status-change": "Status changed",
+    "owner-change": "Owner changed",
+    "question-answered": "Question answered",
+    "question-unanswerable": "Question marked unanswerable",
+    "question-reopened": "Question reopened",
+    "question-new": "New open question",
+    "collection-arrived": "Requested collection arrived",
+    import: "Evidence imported",
+  };
+
+  // The frozen checkpoint's header: who published it, when, the full note, and what changed since.
+  function checkpointHeaderHtml() {
+    const c = frozen.checkpoint;
+    const s = frozen.sinceHandoff || {};
+    const since = s.error
+      ? `<div data-safe-style="color:var(--danger, #b00);font-size:12px">What changed since could not be worked out (${esc(s.error)}). The handoff below is unaffected.</div>`
+      : list(s.items || [], (i) => `<li><b>${esc(SINCE_LABEL[i.kind] || i.kind)}${i.reversal ? " (reversal)" : ""}:</b> ${esc(i.title)} <span data-safe-style="color:var(--text-muted)">— ${esc(i.detail)}</span></li>`, s.notShown || 0, "changes", "nothing changed since this handoff");
+    return `<div data-safe-style="border:1px solid var(--border);border-radius:6px;padding:8px;margin-bottom:8px">` +
+      `<div data-safe-style="font-size:12px"><b>Published handoff</b> — ${esc(c.publishedBy)}, ${esc(when(c.publishedAt))}. Shown exactly as it was published.</div>` +
+      (c.note ? `<div class="nb-entry handoff"><div class="nb-entry-text" data-safe-style="white-space:pre-wrap">${esc(c.note)}</div></div>` : "") +
+      `<h3 data-safe-style="font-size:13px;margin:8px 0 4px">Since this handoff (${num(s.total || 0)})</h3><div data-safe-style="font-size:12px">${since}</div></div>`;
+  }
+
+  function renderPicker() {
+    const sel = document.getElementById("handoffCheckpointSel");
+    if (!sel) return;
+    const opts = [`<option value="">Live brief — the case as it stands</option>`].concat(
+      checkpointList.map((c) =>
+        c.unreadable
+          ? `<option value="" disabled>${esc(c.id)} — cannot be read by this version</option>`
+          : `<option value="${escAttr(c.id)}"${c.id === view ? " selected" : ""}>Handoff ${esc(when(c.publishedAt))} — ${esc(c.publishedBy)}</option>`,
+      ),
+    );
+    sel.innerHTML = opts.join("");
+    sel.disabled = !checkpointList.length;
   }
 
   function renderBrief() {
@@ -55,7 +115,7 @@
           )
           .join("") + (b.handoffNotesNotShown ? `<div data-safe-style="font-size:11px;color:var(--text-muted)">… and ${num(b.handoffNotesNotShown)} earlier note(s) in the notebook.</div>` : "")
       : `<div data-safe-style="color:var(--text-muted);font-size:12px">No handoff note recorded yet — write one below.</div>`;
-    el.innerHTML = `
+    el.innerHTML = (view && frozen ? checkpointHeaderHtml() : "") + `
       <div data-safe-style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Derived from the case as of ${esc(when(b.stateUpdatedAt))}${b.lastImport ? `; last import ${esc(when(b.lastImport.at))} (${esc(b.lastImport.kind)}${b.lastImport.source ? `, ${esc(b.lastImport.source)}` : ""})` : "; no import recorded"}; a count is not a conclusion.</div>
       <h3 data-safe-style="font-size:13px;margin:8px 0 4px">From the outgoing analyst</h3>
       ${notes}
@@ -75,11 +135,62 @@
       ${list(b.threads, (t) => `<li>${esc(t.description)} <span data-safe-style="color:var(--text-muted)">(since ${esc(when(t.openedAt))})</span></li>`, b.threadsNotShown, "threads", "none")}</div>
       <h3 data-safe-style="font-size:13px;margin:10px 0 4px">Check next</h3>
       <div data-safe-style="font-size:12px">${list(b.nextSteps, (n) => `<li>[${esc(n.priority)}] ${n.stale ? `<span data-safe-style="color:var(--sev-medium)">(stale — its support was marked false positive)</span> ` : ""}${esc(n.action)}${n.pointer ? ` <span data-safe-style="color:var(--text-muted)">— ${esc(n.pointer)}</span>` : ""}</li>`, b.nextStepsNotShown, "steps", "no critical or high next step recorded")}</div>` +
-      dismissalsHtml(b);
+      dismissalsHtml(b) +
+      openWorkHtml(b);
+  }
+
+  function loadCheckpointList(caseId) {
+    fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`)
+      .then((r) => (r.ok ? r.json() : { checkpoints: [] }))
+      .then((d) => {
+        if (currentCaseId !== caseId) return;
+        checkpointList = Array.isArray(d && d.checkpoints) ? d.checkpoints : [];
+        renderPicker();
+      })
+      .catch(() => {});
+  }
+
+  // Open one published checkpoint as it was. The guard keys on case AND checkpoint, so a slow answer
+  // for an earlier pick never replaces the one the analyst chose since.
+  function openCheckpoint(id) {
+    if (!id) return loadHandoff(currentCaseId);
+    const caseId = currentCaseId;
+    view = id;
+    frozen = null;
+    brief = null;
+    markdown = "";
+    status = "loading";
+    renderBrief();
+    const gen = ++loadGen;
+    fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints/${encodeURIComponent(id)}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d) => {
+        if (currentCaseId !== caseId || view !== id || loadGen !== gen) return;
+        if (!d || !d.checkpoint || !d.checkpoint.brief || !d.checkpoint.brief.findings) throw new Error("malformed checkpoint");
+        frozen = d;
+        brief = d.checkpoint.brief;
+        markdown = typeof d.checkpoint.markdown === "string" ? d.checkpoint.markdown : "";
+        status = "loaded";
+        renderBrief();
+      })
+      .catch((err) => {
+        if (currentCaseId !== caseId || view !== id || loadGen !== gen) return;
+        brief = { error: String((err && err.message) || err) };
+        status = "error";
+        renderBrief();
+      });
   }
 
   function loadHandoff(caseId) {
+    if (currentCaseId !== caseId) checkpointList = [];
     currentCaseId = caseId;
+    view = "";
+    frozen = null;
+    loadCheckpointList(caseId);
+    renderPicker();
     brief = null;
     markdown = "";
     status = "loading";
@@ -92,7 +203,7 @@
         return r.json();
       })
       .then((d) => {
-        if (currentCaseId !== caseId || loadGen !== gen) return;
+        if (currentCaseId !== caseId || view || loadGen !== gen) return;
         if (!d || !d.brief || !d.brief.findings) throw new Error("malformed brief");
         brief = d.brief;
         markdown = typeof d.markdown === "string" ? d.markdown : "";
@@ -100,7 +211,7 @@
         renderBrief();
       })
       .catch((err) => {
-        if (currentCaseId !== caseId || loadGen !== gen) return;
+        if (currentCaseId !== caseId || view || loadGen !== gen) return;
         brief = { error: String((err && err.message) || err) };
         status = "error";
         renderBrief();
@@ -136,6 +247,37 @@
           .catch((err) => say(`Could not save: ${String((err && err.message) || err)}`, true))
           .finally(() => {
             save.disabled = false;
+          });
+      };
+    const pick = document.getElementById("handoffCheckpointSel");
+    if (pick) pick.onchange = () => openCheckpoint(pick.value);
+    const publish = document.getElementById("handoffPublishBtn");
+    if (publish)
+      publish.onclick = () => {
+        if (!currentCaseId) return;
+        const ta = document.getElementById("handoffText");
+        const note = (ta && ta.value.trim()) || "";
+        if (!confirm(`Publish a handoff checkpoint${note ? " with this note" : " (no note typed)"}? The brief is frozen as it stands now; both shifts can open it later and see what changed since.`)) return;
+        const requestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+        publish.disabled = true;
+        const caseId = currentCaseId;
+        fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note, requestId, author: typeof investigatorName === "function" ? investigatorName() : "" }),
+        })
+          .then(async (r) => {
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); // 423 on a closed case (#2437)
+            if (ta) ta.value = "";
+            say(d.noteSaved === false ? "Handoff published. The note is in the checkpoint, but adding it to the notebook failed." : "Handoff published.");
+            loadHandoff(caseId);
+            if (note && typeof loadNotebook === "function") loadNotebook(caseId);
+            if (typeof loadCockpit === "function") loadCockpit(caseId);
+          })
+          .catch((err) => say(`Could not publish: ${String((err && err.message) || err)}`, true))
+          .finally(() => {
+            publish.disabled = false;
           });
       };
     const copy = document.getElementById("handoffCopyBtn");

@@ -101,6 +101,18 @@ export interface CockpitSnapshot {
   };
   // The "Story so far" strip (#1487): stage chain + two-sentence conclusion, forensic timeline only.
   story: CockpitStory;
+  // #3239: the latest published handoff as a SHARED baseline beside each analyst's own review mark —
+  // the same "since handoff" list the Handoff panel shows (the route computes it). null: none published.
+  sinceHandoff: CockpitHandoffBaseline | null;
+}
+
+/** Plain shape so the cockpit does not depend on the handoff modules (the route fills it). */
+export interface CockpitHandoffBaseline {
+  id: string;
+  publishedAt: string;
+  publishedBy: string;
+  count: number;
+  items: { kind: string; title: string; detail: string; findingId?: string; reversal?: true }[];
 }
 
 export interface CockpitInput {
@@ -122,6 +134,7 @@ export interface CockpitInput {
   hostAliasIndex?: HostAliasIndex;
   investigator?: string;
   now?: string;
+  sinceHandoff?: CockpitHandoffBaseline | null; // #3239
 }
 
 interface ScoredCard {
@@ -724,5 +737,6 @@ export function deriveCockpit(input: CockpitInput): CockpitSnapshot {
     parked: prioritize(parked),
     readiness: { ready: readinessReady, blockers: sections.blockers },
     story: deriveCockpitStory(input.state, input.synthMeta, input.hostAliasIndex),
+    sinceHandoff: input.sinceHandoff ?? null,
   };
 }
