@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Own-infrastructure check for IP-named hosts** — a host recorded by its IP address marks only that exact address as the case's own, not every IP sharing its first octet (closes #3311)
 - **Firewall IOC list keeps the threats** — FortiGate / PAN-OS allowed traffic no longer fills the IOC list, and at the cap the addresses seen on the most severe rows are kept (closes #3296)
 - **Custody receipts for dashboard uploads** — small files are sent as bytes, so a BOM or UTF-16 file's receipt hashes the original (closes #3223)
 - **Watson attachments** — stored as their original bytes, so the custody hash matches and UTF-16 files are no longer garbled (closes #3243)

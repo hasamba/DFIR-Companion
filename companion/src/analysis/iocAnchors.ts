@@ -16,6 +16,7 @@ import type { HostAliasIndex } from "./hostAlias.js";
 import { intelOrigins, type LineageInput } from "./intelLineage.js";
 import { MENTIONED_NOTE } from "./iocMentioned.js";
 import { capDisclosure } from "./synthCaps.js";
+import { shortHost as correlateShortHost } from "./correlateHost.js";
 
 export interface IocAnchor {
   value: string;
@@ -37,9 +38,11 @@ export interface IocAnchor {
 // hosts/accounts touch it) for reasons that have nothing to do with being a C2 backbone. Matches
 // on the bare hostname (before any subdomain qualification) so "db-01" and "db-01.corp.local"
 // both recognize each other, mirroring the short-host matching used elsewhere for cross-tool
-// correlation (see correlate.ts's host+pid step).
+// correlation (see correlate.ts's host+pid step). An IPv4 address is kept WHOLE (#3311): a host the
+// case records by its address (`203.0.113.8`) otherwise keyed to `203`, and every IP sharing that first
+// octet was classed as the case's own infrastructure. correlateHost.shortHost is the one rule for both.
 export function shortHost(value: string): string {
-  return hostPart(value).split(".")[0];
+  return correlateShortHost(hostPart(value));
 }
 /** The host a free-text value names: lowercased, with any scheme, port, path or query cut off. */
 export function hostPart(value: string): string {
