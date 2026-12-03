@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Two more Athar rules** — the PentAGI certificate-name rule and the nginx default-page rule, left out of the first Athar bundle, now ship too (all 212 upstream rule files)
 - **Evidence requests with a UTC window** — a collect request names the period it is about, an import covering part of it leaves the rest open and named ("16:00–18:00 UTC still missing"), **Copy request** gives plain text for a third party, and a GCP collection whose Data Access permission could not be tested reads "permission unknown" and qualifies a negative data-access answer (closes #3231)
 - **Athar match raises linked events** — a suspicious Athar verdict on an IP raises its linked forensic events to High and promotes up to 50 linked raw events at Medium ("50 of N" on the IP), each with the Athar reason; marks conclusions out of date, starts no synthesis (closes #3169)
 - **Published shift handoffs** — "Publish handoff" freezes the brief and note with time and author; both shifts open it as it was with one shared "since handoff" list (findings, status reversals, owners, questions, arrived collections), also in the Now cockpit; the brief now lists unsatisfied collection requests and undeployed suggested hunts; checkpoints travel in `.dfircase` (closes #3239)
