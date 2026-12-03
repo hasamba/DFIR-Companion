@@ -458,6 +458,7 @@
     "cockpitStoryShape.ts": "analysis/workflow",
     "collectDirective.ts": "analysis/workflow",
     "collectDirectiveResolve.ts": "analysis/workflow",
+    "collectDirectiveScope.ts": "analysis/workflow",
     "collectRequestText.ts": "analysis/workflow",
     "collectRequests.ts": "analysis/workflow",
     "collectSatisfaction.ts": "analysis/workflow",

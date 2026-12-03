@@ -262,6 +262,13 @@ UTC). Next to the directive, a status line shows the window and what a later imp
 
 A directive with no window keeps the earlier rule: any matching later import satisfies it.
 
+**Collect on `<host>` with a window.** When the directive has a window, the button asks for the
+collection window (UTC), already filled in with the request's window. Keep it, edit it to widen it,
+or clear it to collect without a time filter. The window is applied on the endpoint through the
+artifact's own date parameters, and the button then shows the window it used. When the artifact takes
+no time range (or only a start or only an end), nothing is collected until you agree to collect more
+than the request asked for.
+
 **Copy request** copies plain text for someone outside the tool (a mail admin, a cloud admin, the
 proxy team): what the request has to settle, the host, mailbox or account, the log or artifact, the
 UTC window, what is still missing, and a format DFIR Companion can import. It holds no internal event,

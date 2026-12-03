@@ -103,7 +103,7 @@
       const summary = `📥 collect ${esc(what)}${what ? " " : ""}from ${esc(c.host)}`;
       const deployable = veloEnabled && knownHosts.has(egShortHost(c.host));
       const btn = deployable
-        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}" title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
+        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${veloCollectWindowAttrs(c)} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
         : `<span class="collect-manual" title="${veloEnabled ? 'Host not seen in this case — collect manually' : 'Velociraptor API not configured — collect manually'}">manual collection</span>`;
       return `<span class="eg-collect"><span class="eg-what">${summary}</span> ${btn}</span>`;
     };
