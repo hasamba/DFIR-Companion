@@ -2455,6 +2455,22 @@ export const FEATURES: Feature[] = [
     private: ["LIVE_STATE_PLUGINS"],
   },
   {
+    // The "Ran it" control on every hunt card (#3222): Found something / Found nothing / Could not
+    // run, posted to the hunt-outcome ledger. One cached view of the case's reported runs (filled by
+    // the Hunting Profile on each load), no initializer — the card renderers call it at paint time.
+    file: "dashboard-hunt-report.js",
+    publish: [
+      "huntQueryFingerprint",
+      "huntReportHtml",
+      "wireHuntReport",
+      "setHuntReportLedger",
+      "huntVqlCardMeta",
+      "huntPivotLanguage",
+      "wirePivotHuntReport",
+    ],
+    private: ["OUTCOMES", "WORDS", "ledgerCase", "ledger", "PIVOT_LANGUAGES"],
+  },
+  {
     // Near-duplicate host review — the pre-synthesis merge gate's UI surface. One piece of view
     // state (the pending pairs), so it is an IIFE for the same reason dashboard-host-scope.js is.
     // initHostDuplicates exists only to bind the header badge's click-to-scroll handler: the panel
