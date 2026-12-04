@@ -2,11 +2,14 @@
  * Which offline-collector build of this case a returned collection zip came from (#3336). Pure.
  *
  * A collector built by the companion writes `…-c<first 8 characters of the build id>` at the end of
- * its output file name. That suffix is only a HINT: it orders the passwords to try, and it PROPOSES a
- * link to the build. The build's `superTimelineOnly` applies only when the link is confirmed — the
- * suffix names exactly one build of this case AND the collection's own artifact list (from
- * `collection_context.json`) is the build's artifact list. Anything less imports normally and says
- * "Could not confirm which collector made this zip".
+ * its output file name. That suffix is only a HINT: it orders the passwords to try. Anyone can rename
+ * a file, so the suffix never confirms a link on its own. What confirms it is the build's own
+ * password: a zip opened by the auto password of one build came from that build's collector, so the
+ * link is THAT build (renamed or not) and its `superTimelineOnly` applies — unless the suffix names a
+ * DIFFERENT build, which is a contradiction: no link, "Could not confirm which collector made this
+ * zip". A plain zip, or one opened by a password the analyst typed, is never confirmed: when its
+ * suffix and its own artifact list (`collection_context.json`) both match a build, the import NAMES
+ * that build as the likely source, but imports normally (no superTimelineOnly).
  */
 
 /** One collector build of a case, as the collector-build store hands it to the importer. */
@@ -62,12 +65,21 @@ export function passwordCandidates(
 }
 
 export interface CollectorLink {
-  /** The build the zip is confirmed to come from; absent when it could not be confirmed. */
+  /** The build the zip is confirmed to come from (its password opened it); absent otherwise. */
   build?: CollectorBuildSecret;
   superTimelineOnly: boolean;
   /** Set when the link was not confirmed: the analyst-facing note. */
   note?: string;
 }
+
+/** What opened the zip, as offlineCollectionOpen.ts reports it. Absent for a plain zip. */
+export interface CollectionOpener {
+  source: "build" | "analyst";
+  buildId?: string;
+}
+
+const provisionalNote = (b: CollectorBuildSecret): string =>
+  `${UNCONFIRMED_COLLECTOR}: its file name and artifact list match collector build ${b.buildId.slice(0, BUILD_SUFFIX_CHARS)} (bundle ${b.bundleId}), but not confirmed by that build's password, so it was imported normally`;
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => {
   const x = new Set(a);
@@ -75,14 +87,20 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => {
   return x.size === y.size && [...x].every((v) => y.has(v));
 };
 
-/** Confirm the zip's build from its file name and its own artifact list; see the file header. */
+/** The zip's build: confirmed only by the build password that opened it; see the file header. */
 export function linkCollectorBuild(
   fileName: string,
   builds: readonly CollectorBuildSecret[],
   collected: readonly string[] | null,
+  opener?: CollectionOpener,
 ): CollectorLink {
+  const unconfirmed = { superTimelineOnly: false, note: UNCONFIRMED_COLLECTOR };
   const named = buildsNamedBy(fileName, builds);
-  if (named.length !== 1 || !collected || !sameSet(named[0].artifacts, collected))
-    return { superTimelineOnly: false, note: UNCONFIRMED_COLLECTOR };
-  return { build: named[0], superTimelineOnly: named[0].superTimelineOnly };
+  if (opener?.source === "build") {
+    const build = builds.find((b) => b.buildId === opener.buildId);
+    if (!build || (named.length && !named.includes(build))) return unconfirmed;
+    return { build, superTimelineOnly: build.superTimelineOnly };
+  }
+  if (named.length !== 1 || !collected || !sameSet(named[0].artifacts, collected)) return unconfirmed;
+  return { superTimelineOnly: false, note: provisionalNote(named[0]) };
 }

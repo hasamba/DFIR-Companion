@@ -211,7 +211,7 @@ describe("encrypted offline collection", () => {
     expect(await readdir(join(root, ".export-staging")).catch(() => [])).toEqual([]);
   });
 
-  it("another build's password still opens it, but without the suffix match it imports normally", async () => {
+  it("a renamed zip (no suffix) opened by a build's password is that build's: its superTimelineOnly applies", async () => {
     builds = [
       {
         buildId: BUILD,
@@ -224,7 +224,7 @@ describe("encrypted offline collection", () => {
     await writeFile(join(dropDir, "Collection-HOST-A.zip"), encryptedCollection(plainCollection(), "pw-1"));
     await sweep(drops());
     expect(calls.length).toBe(2);
-    expect(calls.every((c) => c.superOnly === false)).toBe(true);
+    expect(calls.every((c) => c.superOnly === true)).toBe(true); // the password is the proof (#3336 E)
   });
 
   it("no known password: parked in _encrypted/, nothing imported; a wrong typed password leaves it parked", async () => {

@@ -98,12 +98,31 @@ describe("collector build matching", () => {
     expect(passwordCandidates("x.zip", [build("1234567890", { password: undefined })])).toEqual([]);
   });
 
-  it("superTimelineOnly only when the suffix AND the artifact list both match", () => {
+  it("superTimelineOnly only when a build's password opened the zip and no other build is named", () => {
     const name = "Collection-HOST-A-cabcdef01.zip";
-    expect(linkCollectorBuild(name, [a], ["Windows.System.Pslist"])).toEqual({
+    const byA = { source: "build" as const, buildId: a.buildId };
+    expect(linkCollectorBuild(name, [a, b], ["Windows.System.Pslist"], byA)).toEqual({
       build: a,
       superTimelineOnly: true,
     });
+    expect(linkCollectorBuild("renamed.zip", [a, b], null, byA)).toEqual({
+      build: a,
+      superTimelineOnly: true,
+    });
+    expect(linkCollectorBuild("Collection-c99887766.zip", [a, b], null, byA)).toEqual({
+      superTimelineOnly: false,
+      note: UNCONFIRMED_COLLECTOR,
+    });
+  });
+
+  it("without a build password, a matching suffix + artifact list is only named, never applied", () => {
+    const name = "Collection-HOST-A-cabcdef01.zip";
+    for (const opener of [undefined, { source: "analyst" as const }]) {
+      const link = linkCollectorBuild(name, [a], ["Windows.System.Pslist"], opener);
+      expect(link.build).toBeUndefined();
+      expect(link.superTimelineOnly).toBe(false);
+      expect(link.note).toContain("abcdef01");
+    }
     expect(linkCollectorBuild(name, [a], ["Windows.System.Pslist", "Extra"])).toEqual({
       superTimelineOnly: false,
       note: UNCONFIRMED_COLLECTOR,

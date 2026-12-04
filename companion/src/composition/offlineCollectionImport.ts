@@ -84,7 +84,7 @@ export async function prepareOfflineCollection(
     kind: "ready",
     collection: c,
     host,
-    link: linkCollectorBuild(input.fileName, builds, c.requested),
+    link: linkCollectorBuild(input.fileName, builds, c.requested, c.opener),
   };
 }
 
