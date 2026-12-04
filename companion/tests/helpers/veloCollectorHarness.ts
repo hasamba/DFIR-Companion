@@ -45,6 +45,8 @@ export interface Fake {
   noFlow?: boolean;
   /** What the Repacked result claims, when it should differ from the served bytes. */
   repacked?: { size: number; sha256: string };
+  /** Runs before each chunk read is answered (e.g. close the case mid-transfer). */
+  onRead?: () => Promise<void>;
 }
 
 export function binary(size: number): Buffer {
@@ -105,6 +107,7 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
         raw: "",
       };
     if (p.includes("read_file(")) {
+      await fake.onRead?.();
       const path = Buffer.from(/filename=base64decode\(string='([^']+)'\)/.exec(p)![1], "base64").toString();
       if (path !== EXE) return { rows: [], raw: "" };
       const m = /offset=(\d+), length=(\d+)/.exec(p)!;

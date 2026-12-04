@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { Express, Request, Response } from "express";
 import type { RouteContext } from "./context.js";
 import { caseVelo, resolveSetVelo } from "./veloServers.js";
-import { frozenCaseRefusal } from "./importCaseGuard.js";
+import { CaseFrozenWhileWaitingError, frozenCaseRefusal, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { bundleOsLabel, scopeBundleToOs } from "../analysis/bundleOs.js";
 import { resolveCollectorSettings } from "../analysis/bundleCollectorSettings.js";
@@ -167,22 +167,40 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     const velo = setVelo(b);
     if (!velo) return res.status(501).json({ error: "Velociraptor is no longer configured for this build" });
     const outcome = await downloadVerified(ctx, velo, b);
+    const removeStaged = () =>
+      outcome.ok ? rm(outcome.dir, { recursive: true, force: true }).catch(() => {}) : Promise.resolve();
     const note = outcome.ok
       ? `downloaded offline collector "${b.fileName}" (SHA-256 ${b.sha256})`
       : `collector "${b.fileName}" download aborted: ${outcome.error}`;
-    void logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
-      category: "hunt",
-      action: outcome.ok ? "collector-download" : "collector-download-failed",
-      detail: note,
-    });
+    // The transfer took a while: the case may have closed meanwhile. Re-check it under the case state
+    // lock, and record + start the response only while it is still open (#3336).
+    try {
+      await runUnfrozenExclusive(
+        ctx,
+        caseId,
+        async () => {
+          await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
+            category: "hunt",
+            action: outcome.ok ? "collector-download" : "collector-download-failed",
+            detail: note,
+          });
+          if (!outcome.ok) return;
+          res.writeHead(200, {
+            "content-type": "application/octet-stream",
+            "content-length": String(b.size),
+            "content-disposition": `attachment; filename="${String(b.fileName).replace(/["\\\r\n]/g, "_")}"`,
+          });
+        },
+        "downloading a collector",
+      );
+    } catch (e) {
+      await removeStaged();
+      if (!(e instanceof CaseFrozenWhileWaitingError)) throw e;
+      const closed = await frozenCaseRefusal(ctx.store, caseId, "downloading a collector");
+      return res.status(423).json({ error: closed ?? e.message });
+    }
     if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.setHeader("content-type", "application/octet-stream");
-    res.setHeader("content-length", String(b.size));
-    res.setHeader(
-      "content-disposition",
-      `attachment; filename="${String(b.fileName).replace(/["\\\r\n]/g, "_")}"`,
-    );
-    const cleanup = () => void rm(outcome.dir, { recursive: true, force: true }).catch(() => {});
+    const cleanup = () => void removeStaged();
     const stream = createReadStream(join(outcome.dir, "collector.bin"));
     stream.on("close", cleanup);
     stream.on("error", () => res.destroy());
