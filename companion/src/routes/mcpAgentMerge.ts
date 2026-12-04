@@ -1,5 +1,6 @@
 import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
 import type { AnalysisDelta } from "../analysis/responseSchema.js";
+import type { IOC } from "../analysis/stateTypes.js";
 import type { McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
 import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
 import type { RouteContext } from "./context.js";
@@ -26,6 +27,16 @@ export class AgentMergeCancelledError extends Error {
 export interface AgentMergeCancel {
   signal?: AbortSignal;
   closeCancel?: () => void;
+}
+
+/**
+ * Existing IOCs whose persisted row the merge changed (#3328) — a note, an alias, a source link. Read
+ * from the before/after rows, not the delta: a delta that only annotates an IOC adds nothing, and
+ * the checkpoint and the report must still count it.
+ */
+function changedIocs(before: readonly IOC[], after: readonly IOC[]): number {
+  const prior = new Map(before.map((ioc) => [ioc.id, JSON.stringify(ioc)] as const));
+  return after.filter((ioc) => prior.has(ioc.id) && prior.get(ioc.id) !== JSON.stringify(ioc)).length;
 }
 
 /**
@@ -88,7 +99,7 @@ export async function applyAgentDelta(
       addedFindings: next.findings.length - before.findings.length,
       updatedFindings: delta.findings.filter((finding) => beforeFindingIds.has(finding.id)).length,
       addedIocs: next.iocs.length - before.iocs.length,
-      updatedIocs: 0,
+      updatedIocs: changedIocs(before.iocs, next.iocs),
       addedEvents: next.forensicTimeline.length - before.forensicTimeline.length,
       updatedEvents: (delta.forensicEvents ?? []).filter((event) => beforeEventIds.has(event.id)).length,
     };

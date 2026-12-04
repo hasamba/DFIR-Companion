@@ -566,6 +566,41 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
     expect((undo.body.undo || [])[0]?.label).toBe("MCP agent: sift-mcp");
   });
 
+  // #3328: the updated-IOC count was hard-coded to 0, so a merge that only annotated an IOC already
+  // in the case saved the change with no Undo entry and reported zero IOC changes.
+  it("makes a merge that only annotates an existing IOC undoable", async () => {
+    const note = '{"findings":[],"iocs":[{"id":"i1","type":"ip","value":"10.2.3.4 (DC01)"}]}';
+    const runner: ClaudeRunner = async () => ({
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({ type: "result", subtype: "success", result: note }) + "\n",
+    });
+    const { app, jobManager, stateStore } = await agentHarness({ runner });
+    const seeded = await stateStore.load("c1");
+    const ioc = { id: "ioc-1", type: "ip" as const, value: "10.2.3.4", firstSeen: new Date().toISOString() };
+    // An IOC the delta does not name must not count as updated.
+    const other = {
+      id: "ioc-2",
+      type: "domain" as const,
+      value: "untouched.example",
+      firstSeen: ioc.firstSeen,
+    };
+    await stateStore.save({ ...seeded, iocs: [ioc, other] });
+
+    const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go" });
+    expect((await settle(jobManager, res.body.jobId)).status).toBe("succeeded");
+    expect((await stateStore.load("c1")).iocs[0].note).toBe("DC01");
+    const reports = await request(app).get("/cases/c1/mcp/reports");
+    expect(reports.body.reports[0].counts.updatedIocs).toBe(1);
+
+    const stack = await request(app).get("/cases/c1/import/undo-stack");
+    expect((stack.body.undo ?? []).at(-1)?.label).toBe("MCP agent: sift-mcp");
+    expect((await request(app).post("/cases/c1/import/undo")).status).toBe(200);
+    const after = await stateStore.load("c1");
+    expect(after.iocs).toHaveLength(2);
+    expect(after.iocs[0].note).toBeUndefined();
+  });
+
   it("previews the delta without merging it", async () => {
     const { app, jobManager } = await agentHarness();
     const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go", preview: true });
