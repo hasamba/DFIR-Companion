@@ -143,7 +143,7 @@ function veloCollectorBuild(id, form, opts) {
 
 function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
   const pwRow = hasPassword
-    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:monospace" /> <button class="velo-col-copy">Copy</button> <span data-safe-style="color:var(--text-dim)">Kept in this case for import.</span></div>`
+    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:var(--font-code)" /> <button class="velo-col-copy">Copy</button> <span data-safe-style="color:var(--text-dim)">Kept in this case for import.</span></div>`
     : encryption === "auto"
       ? `<div data-safe-style="font-size:12px;color:var(--text-dim)">Kept in this case for import.</div>`
       : "";
