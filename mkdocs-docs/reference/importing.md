@@ -3510,6 +3510,11 @@ to the case's own log, under one prefix you can grep for: `[import]`.
 
 If the server dies mid-import, the last `[import]` line names the file and how far it got.
 
+A CSV or log import from the **Import** button that a restart interrupted continues, on **Resume**,
+from the last row or log pattern it finished; at most one batch is read twice and none is skipped.
+If the file's rows or patterns no longer match what was saved (for example after an upgrade changed
+how logs are grouped), Resume refuses with "start a new import" instead of guessing.
+
 ### Cancelling an import
 
 An import from a format's own button (THOR, SIEM, Chainsaw, Hayabusa, Velociraptor, KAPE, M365,

@@ -45,6 +45,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Second look searches the whole window** — the sweep reads the active window in pages up to the row budget instead of its first 500 rows, so evidence the case already holds no longer becomes a false collection lead; a cut-short search says "searched N of M rows" (closes #3290)
+- **Faster second look on large windows** — matching runs page by page on a lean read: about 4 s instead of 15 s and flat memory on a 100k-row window, same result (closes #3345)
+- **Second look preview runs once and only when shown** — one automatic preview at a time, none while the section is hidden, and an unchanged case reuses the last result (closes #3351)
+- **Velociraptor client for an IP-named host** — a lookup matches only that exact address, never another address with the same first number (closes #3331)
+- **Internal IPv6 addresses are internal** — loopback, link-local, private IPv6 and IPv4-mapped addresses no longer read as external intel in the verdict gate (closes #3324)
+- **IP-named hosts kept whole** — hunt prevalence, AI-agent silent endpoints and Defender episodes no longer merge hosts that share a first number (closes #3332)
+- **Resume an AI-triaged import from the committed row** — Resume continues from the last saved row or log pattern, so a changed setting can no longer repeat or skip rows, and refuses when the file no longer matches (closes #3293)
+- **Closed case refuses writes that waited** — an analyst write, backup restore, tagger run or hunt re-grade that waited for the case lock is refused with nothing saved when the case was closed meanwhile; attaching hunt evidence is now a refused write too (closes #3327, closes #3347, closes #3348, closes #3349)
+- **MCP agent merge waits its turn** — it orders with imports and Undo, honours a close or a cancel while it waits, and Undo removes only its own changes (closes #3328)
+- **Import Undo keeps analyst edits** — an Attack Path, narrative or key-question answer the analyst edited during or after an import survives Undo of that import; AI text is still reverted; Redo keeps an edit saved after Undo (closes #3352, closes #3353)
+- **Undo of an MCP tool or external tool import** — the undo checkpoint is taken inside the import's own section, so Undo no longer removes another import's rows (closes #3339, closes #3340)
+- **Hunt conversion and hunt report default** — converting a hunt is one locked step, and the hunt report default never overwrites the analyst's template pick (closes #3329)
+- **Cockpit assign waits in the save queue** — a bulk assign still running can no longer overwrite it; the assign box closes on scroll or resize (closes #3295)
+- **Team-mode wrong-case banner** — it no longer says a colleague's capture came from your extension (closes #3268)
+- **Two held-file decisions run one at a time** — only one can win; the anonymizer timing test scales on Windows (closes #3291)
+- **CI secret scanners** — the TruffleHog image pull retries, the invalid ignore entries are gone, and code property access is no longer flagged as a hostname (closes #3292)
 - **Bundle time scope ignores timeouts** — a timeout parameter is never a time bound, and untyped `…Time`/`…Stamp` names now collect in full, the same rule as Collect on host (closes #3322)
 - **Windows drop-folder file-swap check on large file IDs** — the check that a drop file was not replaced between its link check and its open compared NTFS file IDs with lost precision; it now compares them exactly (closes #3313)
 - **Incident-type apply no longer drops concurrent edits** — applying a type (and the template / type seeding of a new case, and an MCP agent merge) waits its turn on the case lock, so an analyst edit or synthesis result saved at the same moment is kept (closes #3319)

@@ -20,12 +20,19 @@
   let foreignCaptureCase = null; // the other case captures are arriving for
   let foreignCaptureTimer = null; // auto-clears the banner if foreign captures stop
   let mismatchDismissed = ""; // a foreign case the user dismissed — stay quiet until it changes
+  // Team mode: the ping reaches every reader of the other case and the server cannot tell whose
+  // extension sent it, so the capture may be a colleague's (#3268). Single-user keeps the claim.
+  function caseMismatchHtml(otherCase, myCase, what) {
+    const [label, other, mine] = [esc(what || "Evidence"), `<strong>${esc(otherCase)}</strong>`, `<strong>${esc(myCase)}</strong>`];
+    return window.dfirAuthState && window.dfirAuthState.enabled
+      ? `⚠ ${label} are arriving for case ${other} (you are viewing ${mine}). If they come from your extension, it is pointed at a different case.`
+      : `⚠ ${label} are arriving for case ${other}, but you're viewing ${mine} — your capture extension is pointed at a different case.`;
+  }
   function showCaseMismatch(otherCase, myCase, what) {
     if (!otherCase || otherCase === myCase || otherCase === mismatchDismissed)
       return;
     foreignCaptureCase = otherCase;
-    document.getElementById("caseMismatchText").innerHTML =
-      `⚠ ${esc(what || "Evidence")} are arriving for case <strong>${esc(otherCase)}</strong>, but you're viewing <strong>${esc(myCase)}</strong> — your capture extension is pointed at a different case.`;
+    document.getElementById("caseMismatchText").innerHTML = caseMismatchHtml(otherCase, myCase, what);
     document.getElementById("caseMismatchSwitch").textContent =
       `Switch to ${otherCase}`;
     document.getElementById("caseMismatchBanner").hidden = false;

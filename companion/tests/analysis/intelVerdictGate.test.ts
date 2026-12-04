@@ -62,6 +62,23 @@ describe("isInternalAddress", () => {
     expect(isInternalAddress("8.8.8.8")).toBe(false);
     expect(isInternalAddress("172.32.0.1")).toBe(false);
   });
+  // #3324: the hint knew only IPv4, so an internal IPv6 or IPv4-mapped peer was never "internal".
+  it("recognizes IPv6 loopback, link-local, unique-local and IPv4-mapped internal addresses", () => {
+    expect(isInternalAddress("::1")).toBe(true);
+    expect(isInternalAddress("fe80::1")).toBe(true);
+    expect(isInternalAddress("fe80::1%eth0")).toBe(true);
+    expect(isInternalAddress("fd12:3456:789a::10")).toBe(true);
+    expect(isInternalAddress("::ffff:10.1.2.3")).toBe(true);
+    expect(isInternalAddress("::ffff:7f00:1")).toBe(true);
+    expect(isInternalAddress("[fe80::1]:443")).toBe(true);
+    expect(isInternalAddress("2001:db8::99")).toBe(false);
+    expect(isInternalAddress("::ffff:8.8.8.8")).toBe(false);
+  });
+  it("reads the host of a URL or host:port, and never a domain that merely starts with digits", () => {
+    expect(isInternalAddress("10.1.2.3:443")).toBe(true);
+    expect(isInternalAddress("http://10.1.2.3/")).toBe(true);
+    expect(isInternalAddress("10.example.com")).toBe(false);
+  });
 });
 
 describe("classifyVerdict", () => {
@@ -80,6 +97,25 @@ describe("classifyVerdict", () => {
         hostNames,
       }),
     ).toBe("conflicted");
+  });
+  it("flags a verdict on an internal IPv6 or IPv4-mapped address as conflicted, like its IPv4 twin (#3324)", () => {
+    const verdictOn = (value: string) =>
+      classifyVerdict(ioc({ value, enrichments: [enr({ source: "X", verdict: "malicious" })] }), {
+        hasBehavioralEvent: false,
+        hostNames: new Set<string>(),
+      });
+    for (const value of [
+      "fd12:3456:789a::10",
+      "fe80::1",
+      "fe80::1%eth0",
+      "::1",
+      "::ffff:10.1.2.3",
+      "::ffff:7f00:1",
+    ]) {
+      expect(verdictOn(value), value).toBe("conflicted");
+    }
+    expect(verdictOn("::ffff:10.1.2.3")).toBe(verdictOn("10.1.2.3"));
+    expect(verdictOn("2001:db8::99")).toBe("lone-intel");
   });
   // #933 item 18: origins, not providers. Two named origins are "multi-origin" (independence not
   // established); two adapters with no recorded lineage are "lone-intel"; MISP relaying an abuse.ch

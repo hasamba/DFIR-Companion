@@ -211,6 +211,21 @@ export function applySeverityRestores(
   return changed ? { ...state, findings } : state;
 }
 
+/**
+ * applySeverityRestores with the records read fresh from the store. No store: the state unchanged.
+ * Synthesis calls it twice: after grading, and again in its persist step under the state lock,
+ * because the restore route writes its record under that lock (#3347). A restore or undo that lands
+ * while a run is in flight is then still in the findings the run saves.
+ */
+export async function applyStoredSeverityRestores(
+  opts: { findingSeverityRestoreStore?: FindingSeverityRestoreStore },
+  caseId: string,
+  state: InvestigationState,
+): Promise<InvestigationState> {
+  const store = opts.findingSeverityRestoreStore;
+  return store ? applySeverityRestores(state, await store.load(caseId)) : state;
+}
+
 function sameClaim(r: SeverityRestoreRecord, f: Finding): boolean {
   // Strict: a blank record key matches only a finding whose key is also blank. A corrupt or
   // hand-edited record then fails safe (the cap stays) instead of matching any finding with its id.

@@ -8,12 +8,10 @@ import { runMcpTool } from "../integrations/mcp/mcpRun.js";
 import { compactBytes, compactDuration } from "../integrations/mcp/mcpFormat.js";
 import { runMcpAgent, DEFAULT_AGENT_TIMEOUT_MS } from "../integrations/mcp/mcpAgentRunner.js";
 import { McpReportStore, type McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
-import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
-import { deltaSchema, type AnalysisDelta } from "../analysis/responseSchema.js";
+import { deltaSchema } from "../analysis/responseSchema.js";
 import type { McpServer } from "../integrations/mcp/mcpServerStore.js";
 import { resolveContainedPath } from "../integrations/tools/runToolImport.js";
 import { logActivity } from "../analysis/activityLog.js";
-import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { registerMcpServerRoutes } from "./mcpServers.js";
@@ -21,7 +19,8 @@ import * as detect from "./mcpPreviewDetection.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { mcpDeliverySource, mcpTransferRecorder } from "./mcpDeliveryWiring.js";
 import { refuseUnmaskedMcp } from "./mcpUnmaskedAck.js";
-import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
+import { applyAgentDelta, AgentMergeCancelledError } from "./mcpAgentMerge.js";
+import { CaseFrozenWhileWaitingError, lockedWriteStatus } from "./importCaseGuard.js";
 
 /**
  * MCP policy + run routes (#296).
@@ -36,7 +35,7 @@ import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
  * mysterious.
  */
 export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
-  const { store, options, recordImportFailure, ingestStreamed, pushImportCheckpoint } = ctx;
+  const { store, options, recordImportFailure, ingestStreamed } = ctx;
   const reportStore = new McpReportStore(store);
   /**
    * What Claude Code last reported. Domain-local rather than on RouteContext: nothing outside this
@@ -113,14 +112,10 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
     outName: string,
     debug: ImportDebugRecorder, // the attempt's recorder, which the caller's failure ring also gets (#1736)
   ): Promise<{ addedEvents: number; addedIocs: number }> {
-    let before: InvestigationState | null = null;
-    if (options.stateStore) {
-      try {
-        before = await options.stateStore.load(caseId);
-      } catch {
-        /* keep null */
-      }
-    }
+    // An MCP tool can produce reference data as readily as evidence — a capability listing looks
+    // exactly like a Volatility table to any detector — so the checkpoint matters more here than on
+    // a path where the input was chosen from disk. One click puts the case back. The ingest pushes
+    // it inside its own import section (#3339), so another import's rows never land in it.
     const r = await ingestStreamed(
       caseId,
       kind,
@@ -131,63 +126,10 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
       undefined,
       undefined,
       debug,
+      `MCP: ${serverId}/${tool}`,
     );
-    // An MCP tool can produce reference data as readily as evidence — a capability listing looks
-    // exactly like a Volatility table to any detector — so the checkpoint matters more here than on
-    // a path where the input was chosen from disk. One click puts the case back.
-    if (before && (r.addedEvents > 0 || r.addedIocs > 0)) {
-      await pushImportCheckpoint(caseId, before, `MCP: ${serverId}/${tool}`);
-    }
     detect.logSiemFallback(caseId, label, kind, debug); // a guessed JSON kind (#1824)
     return r;
-  }
-
-  /**
-   * Merge an agent's delta into case state, with an undo checkpoint. A row it rewrites names the agent (#2141).
-   * Goes through mergeDelta — the same path every other AI response takes — rather than the import
-   * chain, because a delta is already findings/IOCs/events and has no file format to detect. The
-   * delta was schema-validated and stripped of `extractedFrom` in the runner: everything the agent
-   * saw came from tool output, which is untrusted.
-   */
-  async function applyAgentDelta(
-    caseId: string,
-    serverLabel: string,
-    delta: AnalysisDelta,
-  ): Promise<McpImportCounts> {
-    const stateStore = options.stateStore;
-    if (!stateStore) throw new Error("state store not configured");
-    // #3319: one read-modify-write under the case state lock, so an analyst edit or a synthesis
-    // result saved at the same moment is not overwritten by a merge of an older snapshot.
-    const { before, merged } = await ctx.runStateExclusive(caseId, async () => {
-      const loaded = await stateStore.load(caseId);
-      // Stamped once the lock is held, so a writer queued ahead cannot leave updatedAt moving back.
-      const window: WindowContext = {
-        windowSequence: 0,
-        timestamp: new Date().toISOString(),
-        sourceScreenshots: [],
-        changeSource: `MCP agent: ${serverLabel}`,
-      };
-      // The analyst's "different hosts" decisions refuse their joins here too (#3248).
-      const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
-      const next = mergeDelta(loaded, delta, mergeCtx);
-      await stateStore.save(next);
-      return { before: loaded, merged: next };
-    });
-    const beforeFindingIds = new Set(before.findings.map((finding) => finding.id));
-    const beforeEventIds = new Set(before.forensicTimeline.map((event) => event.id));
-    const counts = {
-      addedFindings: merged.findings.length - before.findings.length,
-      updatedFindings: delta.findings.filter((finding) => beforeFindingIds.has(finding.id)).length,
-      addedIocs: merged.iocs.length - before.iocs.length,
-      updatedIocs: 0,
-      addedEvents: merged.forensicTimeline.length - before.forensicTimeline.length,
-      updatedEvents: (delta.forensicEvents ?? []).filter((event) => beforeEventIds.has(event.id)).length,
-    };
-    if (Object.values(counts).some((count) => count > 0)) {
-      await pushImportCheckpoint(caseId, before, `MCP agent: ${serverLabel}`, merged);
-    }
-    options.onState?.(merged);
-    return counts;
   }
 
   /** The kind an agent preview is staged under; it is a delta, not a file any importer detects. */
@@ -510,7 +452,8 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
       // An agent preview holds a delta, not tool output — merge it rather than routing it through
       // importers that have no format to detect.
       if (p.kind === AGENT_DELTA_KIND) {
-        const r = await applyAgentDelta(caseId, p.tool, deltaSchema.parse(JSON.parse(p.text)));
+        // #3328: a case closed while the merge waited answers 423, and the preview stays staged.
+        const r = await applyAgentDelta(ctx, caseId, p.tool, deltaSchema.parse(JSON.parse(p.text)));
         const report = await reportStore.save(caseId, {
           server: p.server,
           tool: p.tool,
@@ -553,9 +496,11 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
       const warning = detect.siemFallbackWarning(p.kind, debug); // a guessed JSON kind (#1824)
       return res.status(200).json({ ok: true, reportId: report.id, ...counts, ...warning });
     } catch (err) {
-      recordImportFailure(caseId, `mcp:${p.server}/${p.tool}`, p.label, err, debug);
+      // A case closed while the approval waited is a refusal, not an import failure (#3328).
+      if (!(err instanceof CaseFrozenWhileWaitingError))
+        recordImportFailure(caseId, `mcp:${p.server}/${p.tool}`, p.label, err, debug);
       // #1920: an archive holds the case — the preview stays staged; approve again once it finishes.
-      const status = err instanceof CaseArchivingError ? 409 : 400;
+      const status = lockedWriteStatus(err, err instanceof CaseArchivingError ? 409 : 400);
       return res.status(status).json({ ok: false, error: (err as Error).message });
     }
   });
@@ -777,7 +722,11 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
           return;
         }
 
-        const r = await applyAgentDelta(caseId, servers.map((s) => s.id).join(", "), result.delta);
+        // #3328: a cancel or a close that lands while the merge waits writes nothing, not even the report.
+        const r = await applyAgentDelta(ctx, caseId, servers.map((s) => s.id).join(", "), result.delta, {
+          signal: job?.signal,
+          closeCancel: () => job && options.jobManager?.setCancellable(job.jobId, false),
+        });
         await reportStore.save(caseId, {
           server: "agent",
           tool: servers.map((s) => s.id).join("+"),
@@ -793,11 +742,14 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
           detail: `agent on ${servers.map((s) => s.id).join(", ")} → ${r.addedFindings} finding(s) added, ${r.updatedFindings} updated, ${r.addedIocs} IOC(s), ${r.addedEvents} event(s)`,
         });
       } catch (err) {
+        // fail() is how the work reports its end (#1831); a cancelled row is already terminal, so it
+        // stays cancelled. A cancel is the analyst's decision, not a failure — no FAILED line (#1438, #3328).
         if (job) await options.jobManager?.fail(job.jobId, err);
+        const cancelled = err instanceof AgentMergeCancelledError || Boolean(job?.signal?.aborted);
         void logActivity(options.activityLogStore, options.onActivity, caseId, {
           category: "ai",
           action: "mcp-agent",
-          detail: `agent on ${servers.map((s) => s.id).join(", ")} FAILED: ${(err as Error).message}`,
+          detail: `agent on ${servers.map((s) => s.id).join(", ")} ${cancelled ? "cancelled" : `FAILED: ${(err as Error).message}`}`,
         });
       } finally {
         clearInterval(heartbeat);

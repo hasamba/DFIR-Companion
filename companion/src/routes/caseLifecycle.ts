@@ -67,6 +67,7 @@ import {
   type IocBlocklistRequestFormat,
 } from "../reports/iocBlocklist.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js"; // #3327
 
 /**
  * Case-core "everything else" domain — the FINAL router-split extraction. Everything that remained in
@@ -106,16 +107,8 @@ import type { RouteContext } from "./context.js";
  *     reads, so the reload function + precedence accessor/setter were graduated rather than moved.
  */
 export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): void {
-  const {
-    store,
-    options,
-    serverLogger,
-    hasAiProvider,
-    instanceSecret,
-    dispatchNotify,
-    runStateExclusive,
-    reloadImporters,
-  } = ctx;
+  const { store, options, serverLogger, hasAiProvider, instanceSecret, dispatchNotify, reloadImporters } =
+    ctx;
   // Module-private wrappers mirroring createApp's logLine/errLine (serverLogger.info/error) so the
   // moved call sites stay verbatim.
   const logLine = (msg: string): void => serverLogger.info(msg);
@@ -604,7 +597,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       const event = buildManualEvent(req.body);
       const stateStore = options.stateStore;
       // #2060: one indexed insert at its time-ordered place, not a whole-case load, sort and save.
-      await runStateExclusive(caseId, () => insertForensicEventInOrder(stateStore, caseId, event));
+      await runUnfrozenExclusive(ctx, caseId, () => insertForensicEventInOrder(stateStore, caseId, event));
       announceCaseChanged(options, caseId); // after the lock; dashboards get a coalesced push
       await ctx.markConclusionsOutOfDate(caseId, "manual event added"); // #1599: no run of its own
       logLine(`[manual] ${caseId} added event ${event.id} (${event.severity})`);
@@ -612,7 +605,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     } catch (err) {
       if (err instanceof ZodError)
         return res.status(400).json({ error: err.issues.map((i) => i.message).join("; ") });
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
   // User-authored declarative importers (external plugin layer). GLOBAL, shared across cases — these

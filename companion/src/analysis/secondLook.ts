@@ -27,8 +27,9 @@ import type { ForensicEvent, InvestigationQuestion } from "./stateTypes.js";
 import type { Hypothesis } from "./hypothesis.js";
 import { createHash } from "node:crypto";
 import type { IocAnchor } from "./iocAnchors.js";
-import { hostPart, shortHost } from "./iocAnchors.js";
-import { fullHost, sameMachine } from "./correlateHost.js";
+import { hostPart } from "./iocAnchors.js";
+import { fullHost } from "./correlateHost.js";
+import { createSecondLookMatcher, type SecondLookMatcher } from "./secondLookMatch.js";
 import { patternKey } from "./prevalence.js";
 import type { CollectionLeadDetail } from "./collectionLead.js";
 
@@ -257,8 +258,10 @@ function cleanKeywords(values: readonly (string | undefined)[], max: number): st
 
 // Signature that makes two requests with the same effective search identical, so we don't sweep the
 // same terms twice from different sources (a hypothesis and a question can both point at "nfs-01").
+// The same structured tuple as secondLookRequestKey (#3290): a comma-joined form made the one term
+// "a,b" and the two terms "a" and "b" collide, and the second search was silently dropped.
 function requestSignature(r: SecondLookRequest): string {
-  return `${(r.host ?? "").toLowerCase()}|${r.from ?? ""}|${r.to ?? ""}|${[...r.keywords].sort().join(",")}`;
+  return JSON.stringify([(r.host ?? "").toLowerCase(), r.from ?? "", r.to ?? "", [...r.keywords].sort()]);
 }
 
 // #3212: a collection lead's identity — the same effective search, hashed short. Two leads with the
@@ -395,121 +398,27 @@ export function buildSecondLookRequests(input: BuildRequestsInput): SecondLookRe
   return out;
 }
 
-// Combine an event's searchable fields into one lowercased haystack (broader than searchFilter's
-// eventMatchesSearch — includes message/path/process names/artifact, which carry recon/exfil signal).
-function eventHaystack(e: ForensicEvent): string {
-  return [
-    e.description,
-    e.message,
-    e.asset,
-    e.path,
-    e.processName,
-    e.parentName,
-    e.artifactName,
-    ...(e.sources ?? []),
-    ...(e.mitreTechniques ?? []),
-  ]
-    .filter(Boolean)
-    .join("  ")
-    .toLowerCase();
-}
-
-function inWindow(e: ForensicEvent, from: string | undefined, to: string | undefined): boolean {
-  const t = Date.parse(e.timestamp);
-  if (Number.isNaN(t)) return true; // undated kept — can't be proven out of range
-  if (from) {
-    const f = Date.parse(from);
-    if (!Number.isNaN(f) && t < f) return false;
-  }
-  if (to) {
-    const u = Date.parse(to);
-    if (!Number.isNaN(u) && t > u) return false;
-  }
-  return true;
-}
-
 // A host restriction as written, normalised but NOT shortened (#3245): a restriction to
 // ws01.east.example.test must not pull ws01.west.example.test rows. A bare one still matches both.
 function restriction(host: string | undefined): string | undefined {
   return host ? fullHost(hostPart(host)) || undefined : undefined;
 }
 
-function hostMatches(e: ForensicEvent, host: string | undefined, distinct?: ReadonlySet<string>): boolean {
-  if (!host) return true;
-  if (!e.asset) return false;
-  return shortHost(e.asset) === shortHost(host) && sameMachine(hostPart(e.asset), hostPart(host), distinct);
-}
-
-function eventMs(e: ForensicEvent): number {
-  const t = Date.parse(e.timestamp);
-  return Number.isNaN(t) ? Infinity : t;
-}
-
-// The bounded record of what this request hit. It holds the rows the allowance actually selected PLUS
-// the hits that were already analyzed, because emptiness here is the SOLE trigger for a collection
-// lead: a request that matched 200 rows the AI can already see must not be reported as "nothing was
-// found", when something was found and is simply already in hand. Both halves are capped, so a request
-// whose keywords match the whole archive cannot grow this list without limit.
-function matchedIds(
-  matched: readonly ForensicEvent[],
-  selected: readonly ForensicEvent[],
-  forensicEventIds: ReadonlySet<string>,
-  perTerm: number,
-): string[] {
-  const chosen = new Set(selected.map((e) => e.id));
-  const out: string[] = [];
-  let analyzed = 0;
-  for (const e of matched) {
-    if (chosen.has(e.id)) {
-      out.push(e.id);
-      continue;
-    }
-    if (!forensicEventIds.has(e.id) || analyzed >= perTerm) continue;
-    analyzed += 1;
-    out.push(e.id);
-  }
-  return out;
-}
-
-function resolveOne(
-  request: SecondLookRequest,
-  candidates: readonly ForensicEvent[],
-  forensicEventIds: ReadonlySet<string>,
-  hay: Map<string, string>,
-  perTerm: number,
-  distinct?: ReadonlySet<string>,
-): SecondLookResolution {
-  const matched: ForensicEvent[] = [];
-  for (const e of candidates) {
-    if (!inWindow(e, request.from, request.to)) continue;
-    if (!hostMatches(e, request.host, distinct)) continue;
-    let h = hay.get(e.id);
-    if (h === undefined) {
-      h = eventHaystack(e);
-      hay.set(e.id, h);
-    }
-    if (!request.keywords.some((k) => h.includes(k))) continue;
-    matched.push(e);
-  }
-  // Undated rows sort last (Infinity), so a source with no usable timestamps is the first casualty of
-  // the allowance. That is deliberate and it stays: the sweep exists to put evidence ON the forensic
-  // timeline for a re-synthesis that reasons about sequence, and a row with no time cannot be placed
-  // there or corroborate an ordering claim. Two things blunt the edge — the allowance is no longer
-  // burned by already-analyzed rows, which is what used to exhaust it before any undated row was
-  // reached, and an unpromoted row stays in the super-timeline for the analyst to search.
-  matched.sort((a, b) => eventMs(a) - eventMs(b));
-  // THE FIX (#1554): fill the allowance from rows that can actually be promoted. Capping first and
-  // filtering second spent the allowance on rows already in the forensic timeline — re-promoting one
-  // is a no-op — so on a real case three of six open questions promoted ZERO rows while unseen
-  // evidence sat behind the cap.
-  const promotable = matched.filter((e) => !forensicEventIds.has(e.id)).slice(0, perTerm);
-  return { request, matchedEventIds: matchedIds(matched, promotable, forensicEventIds, perTerm), promotable };
-}
-
 // Resolve each request against the candidate pool (the omitted scoped events + the super-timeline
 // within the window). `promotable` is the allowance: up to perTerm matched events, earliest first, that
 // are NOT yet in the analyzed timeline — the genuine recall gain. `matchedEventIds` answers the
-// separate, narrower question of whether the request found anything at all (see matchedIds).
+// separate, narrower question of whether the request found anything at all: the selected rows PLUS up
+// to perTerm hits that were already analyzed, because emptiness there is the SOLE trigger for a
+// collection lead — a request whose evidence is already in hand is not a blind spot.
+//
+// Undated rows sort last, so a source with no usable timestamps is the first casualty of the
+// allowance. That is deliberate: the sweep exists to put evidence ON the forensic timeline for a
+// re-synthesis that reasons about sequence, and a row with no time cannot be placed there. An
+// unpromoted row stays in the super-timeline for the analyst to search. THE FIX (#1554): the allowance
+// is filled from rows that can actually be promoted, never spent on rows already analyzed.
+//
+// The matching itself is secondLookMatch.ts, which takes the pool a page at a time (#3345); this is
+// the whole pool in one page, for callers that already hold it.
 export function resolveSecondLookRequests(
   requests: readonly SecondLookRequest[],
   candidates: readonly ForensicEvent[],
@@ -518,10 +427,20 @@ export function resolveSecondLookRequests(
   // Bare names dismissed as different machines from an FQDN of their name (#3250).
   distinctBareHosts?: ReadonlySet<string>,
 ): SecondLookResolution[] {
+  const matcher = createSecondLookResolver(requests, forensicEventIds, caps, distinctBareHosts);
+  matcher.add(candidates);
+  return matcher.finish();
+}
+
+/** The same resolution, fed page by page (#3345): the sweep never holds the whole window. */
+export function createSecondLookResolver(
+  requests: readonly SecondLookRequest[],
+  forensicEventIds: ReadonlySet<string>,
+  caps: SecondLookCaps = {},
+  distinctBareHosts?: ReadonlySet<string>,
+): SecondLookMatcher {
   const perTerm = caps.perTerm ?? SECOND_LOOK_PER_TERM_DEFAULT;
-  // Precompute haystacks once — a sweep can scan tens of thousands of raw rows per request.
-  const hay = new Map<string, string>();
-  return requests.map((r) => resolveOne(r, candidates, forensicEventIds, hay, perTerm, distinctBareHosts));
+  return createSecondLookMatcher(requests, forensicEventIds, perTerm, distinctBareHosts);
 }
 
 // The normalized SHAPE of a row, for the per-shape cap. Reuses prevalence.patternKey — the case-wide

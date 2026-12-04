@@ -91,6 +91,29 @@ describe("checkLaunch", () => {
     if (!r.ok) expect(r.reason).toContain("more than one");
   });
 
+  it("refuses an IP target whose only neighbour is another address on the same /8 (#3331)", () => {
+    const ipInv: VeloClientRecord[] = [
+      { clientId: "C.ip77", hostname: "203.0.113.77", fqdn: "203.0.113.77" },
+    ];
+    const r = checkLaunch(
+      { vql: PSLIST, mode: "collection", hostname: "203.0.113.8" },
+      { inventory: ipInv, deployed: new Set<string>(), matchClient },
+    );
+    expect(r).toEqual({ ok: false, reason: "host not in the case's Velociraptor fleet" });
+  });
+
+  it("resolves an exact IP target beside another address on the same /8 (#3331)", () => {
+    const ipInv: VeloClientRecord[] = [
+      { clientId: "C.ip8", hostname: "203.0.113.8", fqdn: "" },
+      { clientId: "C.ip77", hostname: "203.0.113.77", fqdn: "" },
+    ];
+    const r = checkLaunch(
+      { vql: PSLIST, mode: "collection", hostname: "203.0.113.8" },
+      { inventory: ipInv, deployed: new Set<string>(), matchClient },
+    );
+    expect(r.ok).toBe(true);
+  });
+
   it("refuses a fleet hunt that names a host", () => {
     expect(checkLaunch({ vql: PSLIST, mode: "hunt", hostname: "wks-alpha" }, ctx()).ok).toBe(false);
   });

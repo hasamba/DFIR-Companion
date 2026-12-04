@@ -3,6 +3,7 @@ import { vqlAllowed } from "./vqlAllowed.js";
 import { splitReasons } from "./vqlRiskClass.js";
 import { tokenizeVql } from "./vqlTokens.js";
 import { launchFingerprints } from "./launchFingerprint.js";
+import { shortHostKey } from "../../../hostShortKey.js";
 import { sanitizeVqlDurations, splitVqlStatements, unsafeVqlCharProblem } from "../../../vqlStatements.js";
 
 // The pure gate every Watson launch passes through (phase 3). Order: shape → size → allowlist →
@@ -60,20 +61,20 @@ const AMBIGUOUS_HOST = "host name matches more than one client in the case's Vel
 
 const refuse = (reason: string): LaunchCheck => ({ ok: false, reason });
 
-/** Clients a host name could mean: an exact hostname/FQDN match, else every first-label match. */
+/**
+ * Clients a host name could mean: an exact hostname/FQDN match, else every short-host-key match. The
+ * same rule as matchClient (hostShortKey.ts): an address is kept whole, never cut at its first dot (#3331).
+ */
 function candidates(inventory: readonly LaunchClient[], host: string): LaunchClient[] {
   const target = host.toLowerCase();
   const exact = inventory.filter((r) => lcEq(r.hostname, target) || lcEq(r.fqdn, target));
   if (exact.length > 0) return exact;
-  const short = target.split(".")[0];
-  return inventory.filter((r) => firstLabel(r.hostname) === short || firstLabel(r.fqdn) === short);
+  const short = shortHostKey(target);
+  if (!short) return [];
+  return inventory.filter((r) => shortHostKey(r.hostname) === short || shortHostKey(r.fqdn) === short);
 }
 
 const lcEq = (a: string, b: string): boolean => String(a ?? "").toLowerCase() === b;
-const firstLabel = (s: string): string =>
-  String(s ?? "")
-    .toLowerCase()
-    .split(".")[0];
 
 function resolveHost(hostname: unknown, ctx: LaunchContext): LaunchCheck | LaunchClient {
   const inventory = ctx.inventory;

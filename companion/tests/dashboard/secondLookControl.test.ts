@@ -171,6 +171,18 @@ describe("the preview, before anything is pressed", () => {
     expect(html).toContain("not full coverage of the archive");
   });
 
+  // #3290: a window larger than one sweep reads makes "found nothing" mean "nothing in the rows read".
+  it("says how much of the case window it read when it could not read all of it", async () => {
+    const cut = { ...FULL_PREVIEW, searchedRows: 100_000, windowRows: 240_000 };
+    const html = (await withPreview(cut)).el("secondLookPreview").innerHTML;
+    expect(html).toContain("Searched only the first");
+    expect(html).toContain(`${(100_000).toLocaleString()} of ${(240_000).toLocaleString()}`);
+    const whole = { ...FULL_PREVIEW, searchedRows: 900, windowRows: 900 };
+    expect((await withPreview(whole)).el("secondLookPreview").innerHTML).not.toContain(
+      "Searched only the first",
+    );
+  });
+
   it("offers no button on a case with nothing to look for", async () => {
     const h = await withPreview({
       configured: true,
@@ -673,5 +685,150 @@ describe("the preview after the record changes (#2622)", () => {
       connect.indexOf("second_opinion_changed"),
     );
     expect(state).toContain("scheduleSecondLookReload(caseId)");
+  });
+});
+
+// #3351: every preview reads the whole case window on the server (up to 100k archive rows). The card
+// asks one at a time, and not at all while the analyst cannot see it.
+describe("the preview's cost while the case is busy (#3351)", () => {
+  it("keeps one re-measure in flight and queues at most one more behind it", async () => {
+    const h = await withPreview();
+    vi.useFakeTimers();
+    try {
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+      expect(h.pending).toHaveLength(1);
+      // Two more pushes land while that one is out: no request beside it.
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+      expect(h.pending, "nothing beside the one in flight").toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.pending.shift()!.resolve(FULL_PREVIEW);
+    await settle();
+    expect(h.pending, "exactly one more once it answers").toHaveLength(1);
+    h.pending.shift()!.resolve(FULL_PREVIEW);
+    await settle();
+    expect(h.pending, "and no third").toHaveLength(0);
+  });
+
+  it("does not let a superseded answer fire the queued re-measure", async () => {
+    const h = await withPreview();
+    vi.useFakeTimers();
+    try {
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(h.pending).toHaveLength(1);
+    const old = h.pending.shift()!;
+    void h.api.loadSecondLookPreview("case-2"); // a case switch supersedes it
+    expect(h.pending).toHaveLength(1);
+    old.resolve(FULL_PREVIEW);
+    await settle();
+    expect(h.pending, "the old answer queued nothing for the new case").toHaveLength(1);
+    expect(h.pending[0].url).toBe("/cases/case-2/second-look/preview");
+  });
+
+  function hiddenHarness() {
+    const vis = { shown: false };
+    const leads: string[] = [];
+    const shownHooks: (() => void)[] = [];
+    const resets: ((c: string | null) => void)[] = [];
+    const h = harness({
+      isSectionVisible: (id: string) => id !== "sec-second-look" || vis.shown,
+      loadSectionsVis: () => ({}),
+      isSectionRevealed: () => false,
+      loadSecondLookLeads: (caseId: string) => {
+        leads.push(caseId);
+      },
+      DfirPanelDefer: {
+        onReset: (fn: (c: string | null) => void) => resets.push(fn),
+        onShown: (fn: () => void) => shownHooks.push(fn),
+      },
+    });
+    h.api.initSecondLook();
+    const show = () => {
+      vis.shown = true;
+      shownHooks.forEach((fn) => fn());
+    };
+    return { ...h, vis, leads, show, resets };
+  }
+
+  it("loads the leads but no preview while the section is hidden, and measures once when shown", async () => {
+    const h = hiddenHarness();
+    await h.api.loadSecondLookPreview("case-1");
+    expect(h.pending, "no whole-window read for a hidden card").toHaveLength(0);
+    expect(h.leads).toEqual(["case-1"]);
+    vi.useFakeTimers();
+    try {
+      h.api.scheduleSecondLookReload("case-1");
+      vi.advanceTimersByTime(800);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(h.pending, "a state push while hidden reads nothing either").toHaveLength(0);
+    expect(h.leads, "but the leads still refresh").toEqual(["case-1", "case-1"]);
+
+    h.show();
+    h.show(); // every repaint calls the hook; only the first one measures
+    expect(h.pending).toHaveLength(1);
+    expect(h.pending[0].url).toBe("/cases/case-1/second-look/preview");
+    h.pending.shift()!.resolve(FULL_PREVIEW);
+    await settle();
+    expect(h.el("secondLookPreview").innerHTML).toContain("7 open questions");
+    h.show();
+    expect(h.pending, "shown and up to date: nothing more").toHaveLength(0);
+  });
+
+  it("still runs the case-switch reset while hidden", async () => {
+    const h = hiddenHarness();
+    h.vis.shown = true;
+    const load = h.api.loadSecondLookPreview("case-1");
+    h.pending.shift()!.resolve(FULL_PREVIEW);
+    await load;
+    await settle();
+    void h.api.runSecondLook();
+    expect(h.pending).toHaveLength(1);
+    const run = h.pending.shift()!;
+    h.vis.shown = false;
+    await h.api.loadSecondLookPreview("case-2");
+    expect(h.pending, "hidden: no preview for case-2").toHaveLength(0);
+    expect(h.leads).toContain("case-2");
+    run.resolve({
+      promoted: 3,
+      leads: [],
+      summary: "s",
+      resynthesized: true,
+      shapeCapped: 0,
+      truncated: false,
+    });
+    await settle();
+    // The old case's run cannot paint on case-2, nor leave the button locked.
+    expect(h.el("secondLookStatus").textContent).not.toContain("3");
+    expect(h.pending, "its landing re-measures nothing for a hidden card").toHaveLength(0);
+    h.show();
+    expect(h.pending).toHaveLength(1);
+    expect(h.pending[0].url).toBe("/cases/case-2/second-look/preview");
+    h.pending.shift()!.resolve(FULL_PREVIEW);
+    await settle();
+    expect(h.el("secondLookRunBtn").disabled, "the old run left no busy flag on").toBe(false);
+  });
+
+  it("measures once on a toolbar reveal of a hidden card", async () => {
+    const h = hiddenHarness();
+    await h.api.loadSecondLookPreview("case-1");
+    expect(h.pending).toHaveLength(0);
+    h.vis.shown = true; // the reveal's own repaint shows the section and calls the hook
+    const markRevealed = h.show;
+    markRevealed();
+    h.el("secondLookBtn").click();
+    expect(h.pending, "one reveal, one request").toHaveLength(1);
   });
 });

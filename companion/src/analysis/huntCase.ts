@@ -3,8 +3,6 @@ import type { InvestigationState } from "./stateTypes.js";
 
 /** The built-in report template a hunt case defaults to (reports/reportTemplate.ts defines it). */
 export const HUNT_REPORT_TEMPLATE_ID = "threat-hunt-summary";
-/** The report template a case has when nobody picked one (reports/reportTemplate.ts). */
-const STANDARD_TEMPLATE_ID = "standard";
 
 /**
  * Hunt-case lifecycle helpers (#2670): the report a hunt case defaults to, and "Convert to incident".
@@ -17,8 +15,9 @@ const STANDARD_TEMPLATE_ID = "standard";
 
 /** Where the selected report template lives (ReportTemplateControlStore's shape). */
 export interface TemplateControl {
-  load(caseId: string): Promise<{ templateId: string }>;
-  set(caseId: string, patch: { templateId: string }): Promise<unknown>;
+  /** Selects the template only while the case still has the default one; true when it did. The
+   *  check and the write are serialized with the analyst's own pick (#3329). */
+  setIfDefault(caseId: string, templateId: string): Promise<boolean>;
 }
 
 /** A hunt case defaults to the Threat hunt summary — unless the analyst already picked a template. */
@@ -28,10 +27,7 @@ export async function applyHuntDefaults(
   type: IncidentType | null,
 ): Promise<boolean> {
   if (!control || !isHuntType(type)) return false;
-  const current = await control.load(caseId);
-  if (current.templateId && current.templateId !== STANDARD_TEMPLATE_ID) return false;
-  await control.set(caseId, { templateId: HUNT_REPORT_TEMPLATE_ID });
-  return true;
+  return control.setIfDefault(caseId, HUNT_REPORT_TEMPLATE_ID);
 }
 
 /** The incident type a conversion lands on when the analyst names none. */

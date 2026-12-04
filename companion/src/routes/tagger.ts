@@ -10,6 +10,7 @@ import { compileText, TaggerRulesConflictError } from "../analysis/taggerStore.j
 import { runAndApplyTagger, readTaggerSettings, TAGGER_AUTHOR_PREFIX } from "../analysis/taggerRun.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { syncTrustedActivity } from "../analysis/trustedActivitySync.js";
 import { trustedSyncDeps } from "./trustedActivityDeps.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
@@ -116,7 +117,8 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
       if (!ruleset.rules.length)
         return res.status(200).json({ scope, totalMatched: 0, tagsWritten: 0, mutatedCount: 0, perRule: [] });
 
-      const summary = await ctx.runStateExclusive(caseId, async () => {
+      // #3349: a case closed while the run waited for the lock is refused (423), not re-tagged.
+      const summary = await runUnfrozenExclusive(ctx, caseId, async () => {
         const state = await options.stateStore!.load(caseId);
         // The super side streams in one batch at a time (#1444) — never the whole array.
         const acc = createTaggerAccumulator(ruleset);
@@ -193,7 +195,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
         })),
       });
     } catch (err) {
-      return res.status(400).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err, 400)).json({ error: (err as Error).message });
     }
   });
 

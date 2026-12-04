@@ -37,6 +37,7 @@ import { AI_AGENT_HUNT_EXPIRY_SECONDS, launchAiAgentRun } from "./aiAgentLaunch.
 import { preflightAiAgentRun, type AiAgentEndpoint } from "./aiAgentPreflight.js";
 import { readUploadManifestStatus } from "./uploadVql.js";
 import { CLIENT_RE } from "./clientInventory.js";
+import { shortHostKey } from "../../analysis/hostShortKey.js";
 import { CLIENT_LOOKUP_LIMIT } from "./clientSnapshot.js";
 import { saveFiledRun, updateFiledRun, type FiledFrom } from "../../reports/aiAgentFiledRuns.js";
 import {
@@ -386,7 +387,8 @@ export async function startAiAgentRun(
   return { caseId, run, sweep };
 }
 
-const shortHost = (h: string): string => h.trim().toLowerCase().split(".")[0];
+// The shared short-host rule: an IP-named endpoint is kept whole, so a sibling address does not hide it (#3332).
+const shortHost = (h: string): string => shortHostKey(h);
 
 /** A launched endpoint that returned no row yet is listed as such — never silently absent. */
 export function withSilentEndpoints(

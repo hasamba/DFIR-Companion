@@ -3,6 +3,7 @@ import { isTerminal, type Job } from "../analysis/jobRegistry.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { RestorePartialError } from "../storage/backupRestoreRollback.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * State backups (#180) — GET /cases/:id/backups and POST /cases/:id/restore-backup.
@@ -16,7 +17,7 @@ import type { RouteContext } from "./context.js";
  * (#2177): that file sits at its size-ledger cap.
  */
 export function registerStateBackupRoutes(app: Express, ctx: RouteContext): void {
-  const { store, options, runStateExclusive } = ctx;
+  const { store, options } = ctx;
 
   app.get("/cases/:id/backups", async (req: Request, res: Response) => {
     if (!options.backupManager)
@@ -55,7 +56,10 @@ export function registerStateBackupRoutes(app: Express, ctx: RouteContext): void
       //     clobbered by the job's next save. No lock can serialize against that, so refuse while
       //     any job is in flight for this case and let the operator cancel it or wait it out.
       //     Every kind writes case state, hence the check is on all of them, not just synthesis.
-      const outcome = await runStateExclusive(
+      // runUnfrozenExclusive re-checks the case on entry (#3348): a close from another tab does not
+      // take the lock, so it can land while the restore waits and must not be rolled back.
+      const outcome = await runUnfrozenExclusive(
+        ctx,
         caseId,
         async (): Promise<{ busy: Job } | { restored: string[] }> => {
           const busy = options.jobManager?.list(caseId).find((j) => !isTerminal(j.status));
@@ -83,6 +87,11 @@ export function registerStateBackupRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(outcome);
     } catch (err) {
+      // Closed or archived while the restore waited (#3348): nothing ran, so nothing is logged.
+      // Checked first so a message change can never turn the refusal into a 404.
+      if (lockedWriteStatus(err, 0) === 423) {
+        return res.status(423).json({ error: (err as Error).message });
+      }
       // A failed restore is undone, so it changes nothing and logs nothing. One that could not be fully
       // undone left the case changed, so it goes on the audit trail with the files on each side (#3187).
       if (err instanceof RestorePartialError) {

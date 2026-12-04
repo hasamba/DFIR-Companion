@@ -218,7 +218,6 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     resolveImportKind: imports.resolveImportKind,
     ingestStreamed: imports.ingestStreamed,
     persistRawEvidence: imports.persistRawEvidence,
-    pushImportCheckpoint: appliers.pushImportCheckpoint,
   });
   options.onSocratesRecoveryReady?.(tools.resumeSocratesJobs); // #2408: startServer runs it after listen()
   const drops = createDropFolder({

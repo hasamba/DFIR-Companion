@@ -71,6 +71,30 @@ regexes = [
   '''(?i)\binstance-data\.ec2\.internal\b''',
 ]
 
+# JS/TS property accesses whose property is named local / internal / lan / home / corp (an AI
+# settings object's `local` flag, a geo-map entry's `internal` flag, an `internal(...)` callback) are
+# not hosts, yet the rule regex reads them as FQDNs (#3292). Each new one used to need a rename or its
+# own entry above. This block lets them through in code files only, and only when the line has no
+# quote, backtick or comment opener before the match, the identifier is not part of a dotted or
+# hyphenated name, and a code token (or end of line) follows. So:
+#   - an unquoted `if (obj.<prop>) {` in a .ts/.js file passes;
+#   - a quoted multi-label hostname in a .ts/.js file still fails;
+#   - a hostname in a `//` or `/*` comment still fails;
+#   - the same property-access line in a .md / .yml / any non-code file still fails (path scope).
+# condition = "AND" is required: by default paths and regexes are OR'd, which would silence the rule
+# for every code file. Residual risk: the match is per line, so a line holding both a property access
+# and, after it, a quoted internal FQDN is passed for this rule only. The per-identifier entries above
+# stay, because `betterleaks git .` also scans older commits.
+[[allowlists]]
+description = "JS/TS property access ending in .local/.internal/... (not a hostname)"
+targetRules = ["internal-hostname"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''\.(?:ts|js|mjs|cjs)$''']
+regexes = [
+  '''^\s*(?:[^\s*"'`/\w$.-]|(?:[^\s*"'`/]|/[^/*"'`])(?:[^"'`/]|/[^/*"'`])*?[^\w$."'`/-])?[A-Za-z_$][\w$]*\.(?:local|internal|lan|home|corp)\s*(?:[()\[\];,?.&|=!:}]|$)''',
+]
+
 # The token/key rules stay ON, but their only matches here are deliberate FAKE fixtures — a Stripe
 # TEST-mode key with "Fake" in the name, the canonical AWS docs example key, a fake JWT, and a false
 # match on Windows Event-ID tradecraft prose. Allowlist those exact fixtures; a real leaked key still fails.

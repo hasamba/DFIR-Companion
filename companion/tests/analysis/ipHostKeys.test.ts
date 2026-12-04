@@ -15,6 +15,8 @@ import { shortHostName as huntShortName } from "../../src/analysis/huntHostKey.j
 import { mergeHostRenameRecords, type HostRenameRecord } from "../../src/analysis/hostRenameRecord.js";
 import { hostBuildMarkers, splitHostHistory } from "../../src/analysis/gapHostHistory.js";
 import { windowsAddressKeys, windowsDestinationHost } from "../../src/analysis/winAddressFields.js";
+import { HuntAggregation } from "../../src/analysis/huntQueryAggregation.js";
+import { withSilentEndpoints } from "../../src/integrations/velociraptor/aiAgentRuns.js";
 import { realmCompatible } from "../../src/analysis/kerberoastChain.js";
 import { heldBuildWindows, heldEngineContext } from "../../src/analysis/ai/watson/heldWindows.js";
 
@@ -175,5 +177,46 @@ describe("a chain signature stored by the old rule heals (#3317)", () => {
     expect(withSignature(named).chainSignature).toBe("importer-set-value");
     const custom = { ...old, chainSignature: "importer-set-value" };
     expect(withSignature(custom).chainSignature).toBe("importer-set-value");
+  });
+});
+
+describe("the last private first-dot host keys (#3332)", () => {
+  const prevalence = (assets: string[]) => {
+    const agg = new HuntAggregation([{ kind: "prevalence", field: "description", limit: 10 }], 100);
+    assets.forEach((asset, i) => agg.add(ev(`p${i}`, asset)));
+    return agg.finish().rows;
+  };
+
+  it("hunt prevalence counts two IP-named hosts as two hosts", () => {
+    expect(prevalence([A, B])).toEqual([{ description: "Process Create", hosts: 2, of_hosts: 2, events: 2 }]);
+  });
+
+  it("hunt prevalence still meets a short name and its FQDN as one host", () => {
+    expect(prevalence(["ws-01.corp.example", "WS-01"])[0]).toMatchObject({ hosts: 1, of_hosts: 1 });
+  });
+
+  const reportOn = (host: string) => ({
+    builtAt: "2026-01-02T10:00:00.000Z",
+    ruleSetVersion: "v",
+    endpoints: [{ host, tools: [], mcpServers: [], credentialStores: 0, hits: 0, coverage: [] }],
+    hits: [],
+    notRun: [],
+    unreadableRows: 0,
+    provisionalGrades: true as const,
+  });
+
+  it("AI agent run: an IP-named endpoint that returned nothing is not hidden by a sibling address", () => {
+    const out = withSilentEndpoints(reportOn(B), [
+      { clientId: "C.ip8", hostname: A },
+      { clientId: "C.ip77", hostname: B },
+    ]);
+    expect(out.endpoints.map((e) => e.host)).toEqual([B, A]);
+  });
+
+  it("AI agent run: a name still matches its FQDN in a report with no client id", () => {
+    const out = withSilentEndpoints(reportOn("ws-01.corp.example"), [
+      { clientId: "C.w1", hostname: "WS-01" },
+    ]);
+    expect(out.endpoints.map((e) => e.host)).toEqual(["ws-01.corp.example"]);
   });
 });

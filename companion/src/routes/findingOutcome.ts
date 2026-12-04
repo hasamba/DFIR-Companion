@@ -3,6 +3,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import type { FindingOutcomePatch } from "../analysis/findingOutcome.js";
 import { CONTROL_DISPOSITIONS, EXECUTION_OUTCOMES } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { deriveSemanticKey } from "../analysis/semanticKey.js";
 import { reconcileSimulationVerdict } from "../analysis/simulationVerdict.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
@@ -101,9 +102,6 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
     const by = typeof req.body?.updatedBy === "string" ? req.body.updatedBy.slice(0, 200) : "";
     const caseId = req.params.id;
     try {
-      // Flag first, then the findings, both before answering: a synthesis persisting in between
-      // reads the new flag under the state lock, and this write re-applies it over that result.
-      await meta.setSimulationOverride(caseId, treatAsReal, by);
       // The same host identities synthesis uses, or an undo on a case whose hosts are joined only by
       // an analyst merge would find nothing to cap.
       const aliasIndex = await loadHostAliasIndex(
@@ -113,7 +111,10 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
         },
         caseId,
       );
-      const next = await ctx.runStateExclusive(caseId, async () => {
+      const next = await runUnfrozenExclusive(ctx, caseId, async () => {
+        // The flag inside the lock, after the closed-case re-check (#3347), so a refused write
+        // leaves no override behind. A synthesis persisting later reads it under the same lock.
+        await meta.setSimulationOverride(caseId, treatAsReal, by);
         const state = await stateStore.load(caseId);
         const applied = reconcileSimulationVerdict(state, { treatAsReal, aliasIndex });
         if (applied !== state) await stateStore.save({ ...applied, updatedAt: new Date().toISOString() });
@@ -132,7 +133,7 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
       });
       return res.status(200).json({ treatAsReal });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 }

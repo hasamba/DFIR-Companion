@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 // #2767: two decisions on one held file, or a failed move, must never leave a zero-byte reservation.
 // Synthetic values only.
 
-const fsState = vi.hoisted(() => ({ failNextRename: false }));
+const fsState = vi.hoisted(() => ({ failNextRename: false, slowCopyRename: false }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -18,6 +18,15 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${from}'`), {
           code: "ENOENT",
         });
+      }
+      if (fsState.slowCopyRename) {
+        // #3291: a rename that is not atomic against a second one on the same source (the shape seen
+        // on Windows CI): the source stays readable until the copy is done, so without per-file
+        // serialization two decisions can both "win".
+        await actual.copyFile(from, to);
+        await new Promise((r) => setTimeout(r, 50));
+        await actual.rm(from, { force: true });
+        return;
       }
       return actual.rename(from, to);
     },
@@ -51,6 +60,7 @@ async function walk(dir: string, base = dir): Promise<{ rel: string; size: numbe
 
 beforeEach(() => {
   fsState.failNextRename = false;
+  fsState.slowCopyRename = false;
 });
 
 describe("held-file moves leave no reservation behind (#2767)", () => {
@@ -87,6 +97,19 @@ describe("held-file moves leave no reservation behind (#2767)", () => {
       expect(await readFile(join(drop, ...winners[0].to!.split("/")), "utf8")).toBe(BODY);
     });
   }
+
+  it("two decisions on one held file run one at a time even when the move is not atomic (#3291)", async () => {
+    const { drop, store } = await setup();
+    fsState.slowCopyRename = true;
+    const results = await Promise.all([
+      decideHeldFile(store, "c1", drop, "_held/a.json", "skip"),
+      decideHeldFile(store, "c1", drop, "_held/a.json", "import"),
+    ]);
+    const winners = results.filter((r) => r.to);
+    expect(winners, JSON.stringify(results)).toHaveLength(1);
+    expect(results.find((r) => !r.to)?.error).toBe("already decided: the file is no longer held");
+    expect((await walk(drop)).map((f) => f.rel)).toEqual([winners[0].to]);
+  });
 
   it("a decision on a held file that was already moved gets the same clean refusal", async () => {
     const { drop, store } = await setup();

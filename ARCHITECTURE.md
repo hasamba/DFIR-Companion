@@ -476,6 +476,14 @@ share is about 9; 12 leaves depth for a case with few live questions while stopp
 claiming more than 6% of what enters the record. The measured effect was better coverage with FEWER
 rows promoted, which is the shape to preserve if these numbers are ever revisited.
 
+**The sweep reads the whole active window, page by page (#3290, #3345, #3351).** It used to take the
+first 500 rows of the window, so a request whose evidence sat later became a false collection lead.
+It now pages through the window on a lean keyset read (no per-page count or facets) up to the
+super-timeline row budget, matches each page as it arrives and keeps only the earliest 12 new and
+12 analysed rows per request, so memory stays flat. A cut-short read says "searched N of M rows".
+The dashboard's automatic preview runs one at a time, only while the section is shown, and is cached
+on the case read revision plus a hash of the built requests; the analyst-pressed run never uses it.
+
 **Selection by model judgement was tried and rejected — see #1553.** Scoring the rows one real case
 actually promoted, against that case's own open questions, put the rows its findings cite at median
 position 117 of 265 where chance is 132. A relevance floor kept 17 rows and dropped all 15 the

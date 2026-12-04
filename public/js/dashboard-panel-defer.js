@@ -67,6 +67,9 @@
   // #2900: a cancelled (or failed) case load leaves nothing loading, so the mask must not say it is.
   const STOPPED = "Not loaded — the case load was stopped. Open a case to load this panel.";
   const resetListeners = []; // #2900: panels outside PANELS that keep their own placeholder
+  // #3351: eager panels outside PANELS (Second Look) that skip their own heavy read while hidden.
+  // Called on every flush, so each must return at once when it has nothing to do.
+  const shownListeners = [];
 
   const pending = new Set(); // keys skipped while hidden, loaded on reveal
   const loadedOnPage = new Set(); // sections some load has started for on this page
@@ -315,6 +318,13 @@
   // is pending, which is what it is on almost every render.
   function flushRevealed() {
     flushQueued = false;
+    for (const fn of shownListeners) {
+      try {
+        fn();
+      } catch {
+        /* one panel's re-measure must not stop the others */
+      }
+    }
     if (!pending.size) return;
     const caseId = caseOnScreen();
     if (!caseId) {
@@ -369,6 +379,10 @@
   function onReset(fn) {
     if (typeof fn === "function" && !resetListeners.includes(fn)) resetListeners.push(fn);
   }
+  // #3351: be told whenever sections may have been shown (every applySectionsVis repaint).
+  function onShown(fn) {
+    if (typeof fn === "function" && !shownListeners.includes(fn)) shownListeners.push(fn);
+  }
   // #2937: for an action in a module that owns no case (whitelist / NSRL Apply, the false-positive
   // modal, Synthesize, import undo). Its answer still paints while live() — the case it was sent for
   // is on screen and no other case has opened (nor a load been cancelled) since.
@@ -383,6 +397,7 @@
     flushRevealed,
     reset,
     onReset,
+    onShown,
     actionLive,
     stoppedText: STOPPED,
     panels: () => JSON.parse(JSON.stringify(PANELS)),

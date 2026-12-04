@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { applyIncidentTypeToState } from "../analysis/incidentTypes.js";
 import { applyHuntDefaults } from "../analysis/huntCase.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * Incident-type domain (#236): list/get the built-in + custom incident-type library, and apply a
@@ -72,7 +73,7 @@ export function registerIncidentTypeRoutes(app: Express, ctx: RouteContext): voi
       // a synthesis result or an analyst edit saved at the same moment is not overwritten. The
       // type record is written in the same section: two concurrent applies then cannot leave the
       // record naming one type while the case holds the other's questions.
-      const { record, questionsAdded, nextStepsAdded } = await ctx.runStateExclusive(caseId, async () => {
+      const { record, questionsAdded, nextStepsAdded } = await runUnfrozenExclusive(ctx, caseId, async () => {
         const state = await stateStore.load(caseId);
         const applied = applyIncidentTypeToState(state, type, { replace });
         await stateStore.save(applied.state);
@@ -87,7 +88,7 @@ export function registerIncidentTypeRoutes(app: Express, ctx: RouteContext): voi
       await applyHuntDefaults(options.reportTemplateControlStore, req.params.id, type);
       return res.status(200).json({ record, type, questionsAdded, nextStepsAdded });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 }

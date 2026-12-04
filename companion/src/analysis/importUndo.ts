@@ -6,6 +6,7 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import { StateLock } from "./stateLock.js";
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { applyUndoDelta, computeUndoDelta, isStateDelta, type StateDelta } from "./importUndoDelta.js";
+import { keepAnalystEdits } from "./importUndoKeepAnalyst.js";
 import { carryHostRenames, renameLedgerChanged, type RenameLedger } from "./hostRenameCarry.js";
 import { principalLedgerChanged } from "./principalNames.js";
 import { nameCallers } from "./principalNameCarry.js";
@@ -194,7 +195,7 @@ export function applyUndo(
 ): UndoStepResult | null {
   if (stack.undo.length === 0) return null;
   const top = stack.undo[stack.undo.length - 1];
-  const restore = restoreOf(top, current);
+  const restore = keepAnalystEdits(restoreOf(top, current), current, top); // #3352
   const redoEntry = mirrorOf(top, deltaCheckpoint(top.label, at, current, restore));
   const depth = Math.max(1, Math.floor(maxDepth));
   let redo = [...stack.redo, redoEntry];
@@ -219,7 +220,7 @@ export function applyRedo(
 ): UndoStepResult | null {
   if (stack.redo.length === 0) return null;
   const top = stack.redo[stack.redo.length - 1];
-  const restore = restoreOf(top, current);
+  const restore = keepAnalystEdits(restoreOf(top, current), current, top); // #3353
   const undoEntry: ImportCheckpoint = {
     ...mirrorOf(top, deltaCheckpoint(top.label, at, current, restore)),
     redone: true,

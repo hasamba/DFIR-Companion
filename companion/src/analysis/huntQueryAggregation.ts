@@ -1,6 +1,7 @@
 import { readHuntField } from "./huntQueryFields.js";
 import type { HuntPipelineStage, HuntStatistic } from "./huntQueryTypes.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import { shortHostKey } from "./hostShortKey.js";
 
 type HuntRow = Record<string, string | number | boolean | null>;
 
@@ -93,9 +94,12 @@ function sortRows(rows: HuntRow[], pipeline: readonly HuntPipelineStage[]): void
   });
 }
 
-/** The host a row is about, as the short upper-cased name hosts are compared on; "" when none. */
+/**
+ * The host a row is about, as the short upper-cased key hosts are compared on; "" when none. An
+ * IP-named host is kept whole, so a /8 of addresses is not one host (#3332).
+ */
 function hostOf(event: ForensicEvent): string {
-  return (event.asset ?? "").trim().split(".")[0].toUpperCase();
+  return shortHostKey(event.asset).toUpperCase();
 }
 
 export class HuntAggregation {

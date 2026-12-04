@@ -6,6 +6,7 @@ import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import { applySeverityRestores, severityCapOf } from "../analysis/findingSeverityRestore.js";
 import type { Finding } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 // Analyst severity restore (#1973): "Restore High" on a finding a grading gate capped. POST stores
 // the restore and DELETE removes it. Both apply STRAIGHT to the stored findings, like the
@@ -38,15 +39,13 @@ async function handle(ctx: RouteContext, req: Request, res: Response, restore: b
   if (restore && !cap)
     return res.status(409).json({ error: `finding ${findingId} has no severity cap to restore` });
   try {
-    // Record first, then the findings, both before answering: a synthesis persisting in between
-    // reads the new record, and this write re-applies it over that result.
-    if (restore)
-      await store.restore(caseId, findingId, {
-        semanticKey: finding.semanticKey || deriveSemanticKey(finding),
-        by,
-      });
-    else await store.clear(caseId, findingId);
-    const next = await applyNow(ctx, caseId);
+    // The record is written inside the lock, after the closed-case re-check (#3347), so a refused
+    // write leaves no record behind. A synthesis persisting later re-reads it under the same lock.
+    const semanticKey = finding.semanticKey || deriveSemanticKey(finding);
+    const next = await applyNow(ctx, caseId, async () => {
+      if (restore) await store.restore(caseId, findingId, { semanticKey, by });
+      else await store.clear(caseId, findingId);
+    });
     options.onState?.(next);
     void logActivity(options.activityLogStore, options.onActivity, caseId, {
       category: "triage",
@@ -60,17 +59,15 @@ async function handle(ctx: RouteContext, req: Request, res: Response, restore: b
     });
     return res.status(200).json({ restored: restore });
   } catch (err) {
-    return res.status(500).json({ error: (err as Error).message });
+    return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
   }
 }
 
-// Re-apply every restore record, then the simulation step with the analyst's own override and the
-// same host identities synthesis uses.
-async function applyNow(ctx: RouteContext, caseId: string) {
+// Write the record, re-apply every restore record, then the simulation step with the analyst's own
+// override and the same host identities synthesis uses. The write and both reads run in the lock.
+async function applyNow(ctx: RouteContext, caseId: string, writeRecord: () => Promise<void>) {
   const { options } = ctx;
   const stateStore = options.stateStore!;
-  const records = await options.findingSeverityRestoreStore!.load(caseId);
-  const treatAsReal = (await options.synthMetaStore?.treatAsReal(caseId)) ?? false;
   const aliasIndex = await loadHostAliasIndex(
     {
       ...(options.assetOverridesStore ? { assetOverrides: options.assetOverridesStore } : {}),
@@ -78,7 +75,10 @@ async function applyNow(ctx: RouteContext, caseId: string) {
     },
     caseId,
   );
-  return ctx.runStateExclusive(caseId, async () => {
+  return runUnfrozenExclusive(ctx, caseId, async () => {
+    await writeRecord();
+    const records = await options.findingSeverityRestoreStore!.load(caseId);
+    const treatAsReal = (await options.synthMetaStore?.treatAsReal(caseId)) ?? false;
     const state = await stateStore.load(caseId);
     const restored = applySeverityRestores(state, records);
     const applied = reconcileSimulationVerdict(restored, { treatAsReal, aliasIndex });

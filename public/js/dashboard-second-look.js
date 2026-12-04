@@ -47,9 +47,39 @@
   let slBusy = false;
   let slRunGen = 0; // whose resolution owns the busy flag
   let slLoadGen = 0;
+  // #3351: one preview request at a time. Each one reads the whole case window on the server (up to
+  // 100k archive rows), so a state push that lands while one is out queues exactly one more instead
+  // of starting a second; the queued one goes out when the first answers. Tied to slLoadGen: a load
+  // that supersedes the one in flight owns the flag from then on.
+  let slInFlight = false;
+  let slQueued = false;
+  // #3351: a measure skipped because the section is hidden. The card is out of date; it re-measures
+  // once when the section is shown (DfirPanelDefer's show hook, or the toolbar reveal).
+  let slDirty = false;
 
   const slNum = (v) => (typeof v === "number" && isFinite(v) ? v.toLocaleString() : "0");
   const slPlural = (n, one, many) => (n === 1 ? one : many);
+
+  // #3290: a sweep reads at most a fixed number of archive rows from the case window. When the window
+  // holds more, "matches nothing" only means "nothing in the rows read", and the panel must say so.
+  function slCoverageLine(x) {
+    // The archive changed between the first and last page: a row written behind the read was missed.
+    const changed =
+      x && x.changedDuringRead === true
+        ? `<p class="sl-line sl-warn">The archive rows changed while the search read them. A search that` +
+          ` found nothing may still have a match in a row added during the search.</p>`
+        : "";
+    return changed + slCutShortLine(x);
+  }
+
+  function slCutShortLine(x) {
+    if (!x || typeof x.searchedRows !== "number" || typeof x.windowRows !== "number") return "";
+    if (x.searchedRows >= x.windowRows) return "";
+    return (
+      `<p class="sl-line sl-warn">Searched only the first ${slNum(x.searchedRows)} of ${slNum(x.windowRows)} archive` +
+      ` rows in the case window. A search that found nothing may still have a match in the rows not read.</p>`
+    );
+  }
 
   /** The counts the preview quotes, as "7 open questions, 3 hypotheses, 12 IOCs". Never a total we invented. */
   function slScopeParts(p) {
@@ -110,6 +140,8 @@
         `<p class="sl-line sl-warn">More rows match than one sweep reads. This is not full coverage of the archive.</p>`,
       );
     }
+    const coverage = slCoverageLine(p);
+    if (coverage) lines.push(coverage);
     return lines.join("");
   }
 
@@ -155,6 +187,8 @@
           ` coverage of the archive.</p>`,
       );
     }
+    const coverage = slCoverageLine(r);
+    if (coverage) lines.push(coverage);
     lines.push(
       r.resynthesized === true
         ? `<p class="sl-line sl-muted">The conclusions were written again afterwards, so they take these rows into account.</p>`
@@ -336,6 +370,9 @@
     slPreview = null;
     slPreviewError = "";
     slPreviewState = id ? "loading" : "idle";
+    slInFlight = false;
+    slQueued = false;
+    slDirty = false;
     renderSecondLook();
     if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(id); // #3212
   }
@@ -348,8 +385,7 @@
     // A RE-MEASURE OF THE SAME CASE IS NOT. The last thing this function does after a successful
     // run is call itself, and clearing the result there would wipe the report of the run the
     // analyst had just pressed — one render after it appeared.
-    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
-      DfirPanelDefer.onReset(onSlReset);
+    slHookDefer();
     const switched = slCaseId !== caseId;
     slCaseId = caseId;
     slBusy = false;
@@ -357,7 +393,27 @@
     if (switched) {
       slResult = null;
       slRunError = "";
+      slQueued = false;
     }
+    // #3212: the last sweep's collection leads re-read with every measure — case connect, a run that
+    // landed, a reveal. They are recorded facts, so this costs a synth-meta read, not a sweep. They
+    // also show outside this card, so they load even while the card is hidden.
+    if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(caseId);
+    // #3351: HIDDEN — the cleanup above ran (a case switch must still drop the old run), but the
+    // whole-window measure waits until the analyst can see the card.
+    if (!slShown()) {
+      slDirty = true;
+      slLoadGen++; // an answer still on its way is for a card nobody is looking at
+      slInFlight = false;
+      if (switched || slPreviewState !== "ready") {
+        slPreview = null;
+        slPreviewError = "";
+        slPreviewState = "idle";
+      }
+      renderSecondLook();
+      return Promise.resolve();
+    }
+    slDirty = false;
     // #2622: a quiet re-measure of the same case (synthesis landed) keeps the old numbers on screen
     // until the new ones arrive, so the card does not flash a spinner on every state push.
     const quiet = !!(opts && opts.keep) && !switched && slPreviewState === "ready";
@@ -367,10 +423,8 @@
       slPreviewState = "loading";
       renderSecondLook();
     }
-    // #3212: the last sweep's collection leads re-read with every measure — case connect, a run that
-    // landed, a reveal. They are recorded facts, so this costs a synth-meta read, not a sweep.
-    if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(caseId);
     const gen = ++slLoadGen;
+    slInFlight = true;
     return fetch(`/cases/${encodeURIComponent(caseId)}/second-look/preview`)
       .then((r) => r.json().then((body) => ({ ok: r.ok, code: r.status, body })))
       .then((r) => {
@@ -397,8 +451,43 @@
         slPreviewState = "error";
       })
       .finally(() => {
-        if (slCaseId === caseId && slLoadGen === gen) renderSecondLook();
+        if (slCaseId !== caseId || slLoadGen !== gen) return; // superseded: the newer load owns the flags
+        slInFlight = false;
+        renderSecondLook();
+        // A state push arrived while this one was out: its answer may predate that write.
+        if (slQueued) {
+          slQueued = false;
+          remeasureSecondLook();
+        }
       });
+  }
+
+  /**
+   * #3351: is the card where the analyst can see it? The same rule as js/dashboard-panel-defer.js:
+   * the stored layout or this page load's reveal. FAILS OPEN — without the section-visibility
+   * functions every card counts as shown, so a missing module costs the saving, never the card.
+   */
+  function slShown() {
+    if (typeof isSectionVisible !== "function" || typeof loadSectionsVis !== "function") return true;
+    try {
+      if (isSectionVisible("sec-second-look", loadSectionsVis())) return true;
+      return typeof isSectionRevealed === "function" && !!isSectionRevealed("sec-second-look");
+    } catch {
+      return true;
+    }
+  }
+
+  /** #3351: shown again after a skipped measure — measure once. Called on every section repaint. */
+  function slOnShown() {
+    if (!slDirty || !slCaseId || slBusy || !slShown()) return;
+    loadSecondLookPreview(slCaseId, { keep: true });
+  }
+
+  // DfirPanelDefer may load after this file, so the hooks are attached on first use.
+  function slHookDefer() {
+    if (typeof DfirPanelDefer === "undefined") return;
+    if (typeof DfirPanelDefer.onReset === "function") DfirPanelDefer.onReset(onSlReset);
+    if (typeof DfirPanelDefer.onShown === "function") DfirPanelDefer.onShown(slOnShown);
   }
 
   /**
@@ -408,12 +497,27 @@
    * lands, and a failed run's message is left alone.
    */
   function remeasureSecondLook() {
-    if (!slCaseId || slBusy || slPreviewState === "loading") return;
+    if (!slCaseId || slBusy) return;
+    // #3351: hidden — mark it out of date; the leads still refresh (they show outside this card).
+    if (!slShown()) {
+      slDirty = true;
+      if (typeof loadSecondLookLeads === "function") loadSecondLookLeads(slCaseId);
+      return;
+    }
+    // #3351: one at a time. The request already out may predate the write this push reports, so
+    // exactly one more goes out when it answers — never a second one beside it.
+    if (slInFlight) {
+      slQueued = true;
+      return;
+    }
+    if (slPreviewState === "loading") return;
     loadSecondLookPreview(slCaseId, { keep: true });
   }
 
   // The live `state` push calls this on every change. The preview route is behind the heavy-read
-  // gate, so the re-measure is debounced well clear of an import's burst of pushes.
+  // gate, so the re-measure is debounced well clear of an import's burst of pushes. No minimum
+  // interval beyond that (#3351): the single-flight queue above bounds the rate instead, and a card
+  // stale by a fixed time would be a product call nobody made.
   let slReloadTimer = null;
   function scheduleSecondLookReload(caseId) {
     if (!caseId || caseId !== slCaseId) return;
@@ -435,10 +539,14 @@
     if (typeof markSectionRevealed === "function") markSectionRevealed("sec-second-look");
     sec.classList.remove("collapsed");
     sec.scrollIntoView({ behavior: "smooth", block: "start" });
-    remeasureSecondLook(); // #2622: the counts on the card may predate the synthesis that just ran
+    // #2622: the counts on the card may predate the synthesis that just ran. #3351: the reveal may
+    // already have started that measure (the show hook), and one reveal is one request — it never
+    // queues a second behind it.
+    if (!slInFlight) remeasureSecondLook();
   }
 
   function initSecondLook() {
+    slHookDefer();
     document.getElementById("secondLookBtn")?.addEventListener("click", revealSecondLook);
     const btn = document.getElementById("secondLookRunBtn");
     if (!btn) return;

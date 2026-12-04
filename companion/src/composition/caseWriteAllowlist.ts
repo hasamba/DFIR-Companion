@@ -48,7 +48,8 @@ const EXPORTS: Entry[] = [
  * an AI-cost line or a saved hunt's run counter: ephemeral AI answers, previews, syntax checks,
  * searches and cloud probes. /tools/:t/update-rules updates the tool's own rule files, not the case.
  * NOT here, because they persist or promote: /narrative, /questions, /deobfuscate, /events/:e/explain
- * and /starred-report (both promote, CLAUDE.md §7), /customer-exposure/check, /containment-check.
+ * and /starred-report (both promote, CLAUDE.md §7), /customer-exposure/check, /containment-check,
+ * /hunt-query/finding-evidence (saves the events onto the finding, #3327).
  */
 const READS_AS_POST: Entry[] = [
   ["POST", re("/tags/tagger-for")],
@@ -56,7 +57,7 @@ const READS_AS_POST: Entry[] = [
   ["POST", re("/tagger/(suggest-rule|preview)")],
   ["POST", re("/sigma/(compile|dry-run)")],
   ["POST", re("/translate-query")],
-  ["POST", re("/hunt-query/(validate|execute|finding-evidence)")],
+  ["POST", re("/hunt-query/(validate|execute)")],
   ["POST", re("/timeline-gaps/hypothesize")],
   ["POST", re("/sessions/:seg/summary")],
   ["POST", re("/custody/verify")],

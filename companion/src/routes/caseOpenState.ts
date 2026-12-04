@@ -53,6 +53,11 @@ export interface CaseOpenStateSource {
 /** A shared, read-only case reader: `load` honours only `signal`; it never takes a write path. */
 export interface CaseOpenStateReader extends CaseStateReader {
   forensicHostsInOrder?(caseId: string): Promise<string[]>;
+  /**
+   * #3351: the case's exact read revision (caseReadRevision), or null when it cannot be known. A
+   * GET that keeps its own derived answer keys it on this; the shared state above already is.
+   */
+  readRevision(caseId: string): Promise<string | null>;
 }
 
 // One cache per StateStore (production has one). Weak, so a test's store and its cache go together.
@@ -99,6 +104,7 @@ export function caseOpenState(cases: CaseStore, source: CaseOpenStateSource): Ca
   };
   return {
     load: (caseId, opts) => cache.load(caseId, read(caseId), opts?.signal),
+    readRevision: (caseId) => caseReadRevision(cases, source.databasePath(caseId), caseId),
     ...(source.forensicHostsInOrder
       ? { forensicHostsInOrder: (caseId: string) => source.forensicHostsInOrder!(caseId) }
       : {}),

@@ -107,7 +107,7 @@ export async function isFrozenCase(store: CaseStore, caseId: string): Promise<bo
 }
 
 export async function frozenCaseRefusal(
-  store: CaseStore,
+  store: Pick<CaseStore, "getCaseMeta">,
   caseId: string,
   purpose = "importing evidence",
 ): Promise<string | null> {
@@ -115,6 +115,41 @@ export async function frozenCaseRefusal(
   if (status !== "closed" && status !== "archived") return null;
   const action = status === "archived" ? "restore it" : "reopen it";
   return `Case "${caseId}" is ${status} — ${action} before ${purpose}`;
+}
+
+/** The case was closed or archived while a locked write waited for the state lock (#2404, #3327). */
+export class CaseFrozenWhileWaitingError extends Error {}
+
+/** What runUnfrozenExclusive needs: the case metadata and the per-case state lock (a RouteContext fits). */
+export interface UnfrozenExclusiveDeps {
+  store: Pick<CaseStore, "getCaseMeta">;
+  runStateExclusive<T>(caseId: string, fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Run an analyst write's section under the case state lock, re-checking the case on entry (#3327).
+ * The request-time gate (composition/caseWriteGuard.ts) checks the case before the write queues;
+ * a close from another tab does not take the lock, so it can land while the write waits. A frozen
+ * case throws CaseFrozenWhileWaitingError before `fn` runs, so nothing after the section runs either.
+ * Opt-in per analyst route: the lock itself stays unchecked, because a running import still
+ * finishes on a closed case (#2404).
+ */
+export function runUnfrozenExclusive<T>(
+  deps: UnfrozenExclusiveDeps,
+  caseId: string,
+  fn: () => Promise<T>,
+  purpose = "changing it",
+): Promise<T> {
+  return deps.runStateExclusive(caseId, async () => {
+    const refusal = await frozenCaseRefusal(deps.store, caseId, purpose);
+    if (refusal) throw new CaseFrozenWhileWaitingError(refusal);
+    return fn();
+  });
+}
+
+/** 423 for a write refused by runUnfrozenExclusive, otherwise the route's own error status. */
+export function lockedWriteStatus(err: unknown, fallback = 500): number {
+  return err instanceof CaseFrozenWhileWaitingError ? 423 : fallback;
 }
 
 // The two routes that consume the analyst's "asset for this import" (#1496): the unified sniffing

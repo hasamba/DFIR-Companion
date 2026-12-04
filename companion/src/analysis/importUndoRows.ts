@@ -13,6 +13,7 @@ import {
   type StateDelta,
 } from "./importUndoDelta.js";
 import type { ImportCheckpoint } from "./importUndo.js";
+import { keepAnalystEdits, type UndoSource } from "./importUndoKeepAnalyst.js";
 import { isManualId } from "./manualId.js";
 
 /**
@@ -96,12 +97,13 @@ export async function baselineCheckpoint(
  */
 export async function restoreImportBaseline(store: StateStore, baseline: ImportBaseline): Promise<boolean> {
   const at = new Date().toISOString();
-  let target = baseline.full;
-  if (!target) {
-    const checkpoint = await baselineCheckpoint(store, baseline, "rollback", at);
-    if (!checkpoint?.delta) return false;
-    target = applyUndoDelta(await store.load(baseline.caseId), checkpoint.delta);
-  }
+  const checkpoint: UndoSource | null = baseline.full
+    ? { state: baseline.full }
+    : await baselineCheckpoint(store, baseline, "rollback", at);
+  if (!checkpoint?.state && !checkpoint?.delta) return false;
+  const current = await store.load(baseline.caseId);
+  const restored = checkpoint.state ?? applyUndoDelta(current, checkpoint.delta as StateDelta);
+  const target = keepAnalystEdits(restored, current, checkpoint); // #3352: analyst text stays
   await store.save({ ...target, caseId: baseline.caseId, updatedAt: at });
   return true;
 }

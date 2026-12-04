@@ -164,6 +164,18 @@ describe("buildSecondLookRequests", () => {
     expect(requests[0].host).toBe("dc01");
   });
 
+  // #3290: the one term "a,b" and the two terms "a" and "b" are different searches. The dedupe
+  // signature used to comma-join the terms, so the second one was dropped as a repeat of the first.
+  it("keeps one comma-bearing term and the same words as two terms as different searches", () => {
+    const requests = buildSecondLookRequests({
+      modelRequests: [
+        { keywords: ["admin,svc-backup"], reason: "the account list as one string" },
+        { keywords: ["admin", "svc-backup"], reason: "the two accounts" },
+      ],
+    });
+    expect(requests.map((r) => r.keywords)).toEqual([["admin,svc-backup"], ["admin", "svc-backup"]]);
+  });
+
   it("drops keyword-less requests and dedupes identical searches", () => {
     const requests = buildSecondLookRequests({
       hypotheses: [hyp({ id: "h_empty", title: "the and for", expectedOutcome: "with that this" })], // all stopwords → no keywords

@@ -719,6 +719,7 @@ async function dispatch(message) {
     case "dropSummaryRows": return dropSummaryRows(message.dbPath, message.prefix, message.keepIds);
     case "scanSuper": return scanSuper(message.dbPath, message.query || {});
     case "querySuper": return querySuper(message.dbPath, message.query || {});
+    case "pageSuperWindow": return pageSuperWindow(message.dbPath, message.query || {}); // #3345
     case "getSuper": return getSuper(message.dbPath, message.id);
     case "setSuperLabels": return setSuperLabels(message.dbPath, message.eventId, message.labels);
     case "protectSuper": return protectSuper(message.dbPath, message.eventId);

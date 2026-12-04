@@ -32,4 +32,32 @@ describe("ReportTemplateControlStore", () => {
     const saved = await store.set("case-1", { templateId: "   " });
     expect(saved.templateId).toBe(DEFAULT_REPORT_TEMPLATE_CONTROL.templateId);
   });
+
+  // #3329: the hunt default only fills an unpicked selection, serialized with the analyst's pick.
+  it("setIfDefault fills a case that has no picked template", async () => {
+    expect(await store.setIfDefault("case-1", "threat-hunt-summary")).toBe(true);
+    expect((await store.load("case-1")).templateId).toBe("threat-hunt-summary");
+  });
+
+  it("setIfDefault never replaces a template the analyst picked", async () => {
+    await store.set("case-1", { templateId: "executive-brief" });
+    expect(await store.setIfDefault("case-1", "threat-hunt-summary")).toBe(false);
+    expect((await store.load("case-1")).templateId).toBe("executive-brief");
+  });
+
+  it("an analyst pick started together with the hunt default wins, in either order", async () => {
+    await Promise.all([
+      store.setIfDefault("case-1", "threat-hunt-summary"),
+      store.set("case-1", { templateId: "executive-brief" }),
+    ]);
+    expect((await store.load("case-1")).templateId).toBe("executive-brief");
+
+    await store.set("case-1", { templateId: "standard" });
+    const [, applied] = await Promise.all([
+      store.set("case-1", { templateId: "technical-detail" }),
+      store.setIfDefault("case-1", "threat-hunt-summary"),
+    ]);
+    expect(applied).toBe(false);
+    expect((await store.load("case-1")).templateId).toBe("technical-detail");
+  });
 });

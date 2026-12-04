@@ -183,7 +183,7 @@ and the rest still save. The selection stays, so you can assign and then set a s
 names already used on this case (assignees, the people who changed a status, comment authors and
 your own investigator name). Pick one or type a new name. If you type a name that differs from a
 listed one only in upper/lower case, the listed spelling is used, so one person stays one group in
-the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving.
+the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving. Scrolling the page or resizing the window also closes the box without saving.
 
 **Pinned Findings** — pin key findings (📌 on the finding card) to a sticky strip at the top of this
 panel that stays visible while you scroll the rest of the findings list. Drag to reorder, click a
@@ -214,6 +214,7 @@ You can edit three AI-written parts of the case: the **Attack Path**, the **Narr
 - A saved edit shows **✎ Edited by <your name> · <time>** and adds a line to the Activity Log.
 - Synthesis never overwrites your text. When a later synthesis (or **✨ Generate**) writes something different, the section shows **AI has a newer version**. **Compare** shows your text and the AI text side by side. **Use AI version** replaces your text and removes the edit mark. **Keep mine** discards the AI text.
 - If a newer AI version arrives after you compared, the click is refused and you compare again. If the text changed after you opened the editor, the save is refused and you reload.
+- **Undo import** keeps an edit you saved while the import ran or after it. It still takes back the import's rows and the AI text of the synthesis that followed. An AI version waiting beside your kept edit is dropped, because it came from that synthesis. **Redo** keeps an edit you saved between Undo and Redo in the same way. It still puts back the import's rows and that synthesis's AI text.
 - Reports (Markdown, HTML, DOCX, JSON) use your text, and the Markdown/HTML/DOCX reports say under the section that the analyst edited it. Edits travel in a `.dfircase` export.
 - A narrative edited before this version has no edit mark. Save it once to keep it across synthesis.
 

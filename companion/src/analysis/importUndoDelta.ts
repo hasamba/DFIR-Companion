@@ -18,7 +18,12 @@ import type { InvestigationState } from "./stateTypes.js";
 //
 // THE RULE WHEN ANOTHER WRITER CHANGED THE CASE AFTER THE IMPORT (the old full-copy undo simply
 // overwrote everything):
-//  - small fields go back to their pre-import values, as before;
+//  - small fields go back to their pre-import values, as before — EXCEPT analyst-written text
+//    (#3352): an Attack Path, Narrative Timeline or key-question answer whose #3215 analyst mark is
+//    a different edit from the one stored here was written during or after the import, and Undo
+//    keeps it (and its mark, minus any AI version the reverted synthesis left on it). Unmarked AI
+//    text is still reverted. That step is importUndoKeepAnalyst.ts, run by applyUndo and by
+//    restoreImportBaseline on top of applyUndoDelta, which itself still restores every field;
 //  - a row or IOC the import ADDED is removed, even if edited since;
 //  - a row or IOC the import CHANGED or REMOVED is put back exactly as it was before the import;
 //  - a row or IOC the import did NOT touch is left as it is now — a later analyst edit, an

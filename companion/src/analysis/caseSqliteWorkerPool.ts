@@ -38,6 +38,7 @@ const READ_OPS = new Set([
   "cloudInactiveBatches", // #2301: the batches an Undo forgot
   "scanSuper",
   "querySuper",
+  "pageSuperWindow", // #3345: the second look's lean window read
   "getSuper",
   "listSuperProtected",
   "superMeta",

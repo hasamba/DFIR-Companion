@@ -136,6 +136,7 @@ export interface ImportIngest {
      * ingestStreamed makes its own, so the success line is still written.
      */
     debug?: ImportDebugRecorder,
+    undoLabel?: string, // set: an undo checkpoint is pushed inside the section when rows were added (#3339)
   ): Promise<StreamedIngestResult>;
   /** A cloud export or Plaso file streamed from an open handle: the drop folder's large/gzip path (#2336). */
   ingestDiskFile: IngestDiskFile;
@@ -579,6 +580,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     assetHost?: string, // the analyst-declared host (#1496): a drop subfolder named asset=<HOST>
     modelCall?: ModelCallHooks,
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
+    undoLabel?: string,
   ): Promise<StreamedIngestResult> {
     const pipeline = options.pipeline;
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -629,7 +631,11 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     const counts = await importLock.runSized(caseId, sized, async () => {
       const baseline = await baselineOf(caseId);
       try {
-        return await dispatchAndSettle(baseline);
+        const s = await dispatchAndSettle(baseline);
+        // From the baseline while the section is held (#3339): the journal goes with the section.
+        if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0))
+          await deps.pushImportCheckpoint(caseId, baseline, undoLabel);
+        return s;
       } finally {
         await releaseBaseline(baseline);
       }

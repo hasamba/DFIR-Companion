@@ -7,6 +7,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import { SuperScanMemo } from "./superTimelineMemo.js";
+import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } from "./superWindowPage.js";
 import { abortError } from "./abortable.js";
 import { trackedWork } from "./pendingWork.js";
 import {
@@ -72,9 +73,8 @@ interface MigrateSuperResult {
 // THIS IS AN ORDER, NOT A PROMISE. "Evicted last" is not "never evicted": a case big enough to
 // exhaust the cap on tier 1 alone still loses tier-2 rows, and so does one whose set-aside rows
 // fill the tier. The answer is still to re-import. What changed is that everything else goes first,
-// and the cap now SAYS what it dropped — including how many of the rows it took were set aside,
-// whether or not they still had the tier.
-// What changed is that everything else goes first, and the cap now SAYS what it dropped —
+// and the cap now SAYS what it dropped, including how many of the rows it took were set aside
+// (whether or not they still had the tier) —
 // `appendReporting` returns it for the append that caused it, and `meta().evictedTotal` /
 // `meta().lastEviction` are the case's durable record, including evictions caused by unstarring a
 // row, which no import summary ever sees.
@@ -742,6 +742,12 @@ export class SuperTimelineStore {
       read += 1;
       yield row.event;
     }
+  }
+
+  /** The second look's lean, keyset read of a window (#3345): see superWindowPage.ts. */
+  async windowPage(caseId: string, q: SuperWindowPageQuery): Promise<SuperWindowPage> {
+    await this.ensureMigrated(caseId);
+    return readSuperWindowPage(this.databasePath(caseId), q);
   }
 
   async protectedIds(caseId: string): Promise<string[]> {

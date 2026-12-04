@@ -1,5 +1,5 @@
 import { lstat, mkdir, open, readdir, realpath, rename, unlink, utimes } from "node:fs/promises";
-import { dirname, extname, join, relative, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { DROP_HELD, DROP_SKIPPED } from "./dropScan.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
@@ -61,14 +61,40 @@ async function freeTarget(dropDir: string, rel: string): Promise<string> {
 }
 
 /**
+ * One promise chain per source file (#3291): two moves of the same file (a double-click, or two analysts
+ * deciding one held file) run one at a time, so the second finds the source gone and gets the clean
+ * "already decided" refusal. Exclusion then no longer rests on the file system making two renames of
+ * one source atomic against each other, which Windows CI showed it does not always do.
+ */
+const moveChains = new Map<string, Promise<void>>();
+
+async function oneMoveAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const next = (moveChains.get(key) ?? Promise.resolve()).then(run);
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  moveChains.set(key, tail);
+  try {
+    return await next;
+  } finally {
+    if (moveChains.get(key) === tail) moveChains.delete(key);
+  }
+}
+
+/**
  * Move one drop file from `fromRel` to `toRel` (both relative to drop/), keeping its modification time.
  * Never overwrites; returns where it landed (relative to drop/).
  */
 export async function moveWithinDrop(dropDir: string, fromRel: string, toRel: string): Promise<string> {
   if (!isSafeDropRelpath(fromRel) || !isSafeDropRelpath(toRel))
     throw new Error("unsafe drop path (security)");
+  const from = join(dropDir, ...fromRel.split("/"));
+  return oneMoveAtATime(resolve(from), () => moveOnce(dropDir, from, fromRel, toRel));
+}
+
+async function moveOnce(dropDir: string, from: string, fromRel: string, toRel: string): Promise<string> {
   return withCaseWrite(dropDir, async () => {
-    const from = join(dropDir, ...fromRel.split("/"));
     const st = await lstat(from);
     if (!st.isFile()) throw new Error(`${fromRel} is not a regular file`);
     // The source's folders must resolve inside drop/ too: a linked folder must not bring a file in.

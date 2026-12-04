@@ -145,7 +145,12 @@ function harness(opts: { comments?: { author?: string }[][]; investigator?: stri
     },
   };
   const docListeners: Record<string, ((e: unknown) => void)[]> = {};
+  const winListeners: Record<string, ((e: unknown) => void)[]> = {};
   const globals = {
+    addEventListener: (t: string, fn: (e: unknown) => void) => (winListeners[t] ||= []).push(fn),
+    removeEventListener: (t: string, fn: (e: unknown) => void) => {
+      winListeners[t] = (winListeners[t] || []).filter((f) => f !== fn);
+    },
     document: {
       body,
       getElementById: (id: string) => (id === "caseId" ? caseEl : walk(body, (e) => e.id === id)[0] || null),
@@ -196,6 +201,7 @@ function harness(opts: { comments?: { author?: string }[][]; investigator?: stri
     renders,
     toasts,
     docListeners,
+    winListeners,
     prompted: () => prompted,
     setCase: (id: string) => {
       caseInput = id;
@@ -516,5 +522,54 @@ describe("code-review fixes (#3219)", () => {
     expect(
       h.toasts.some((t) => t.kind === "error" && t.text.includes("status") && t.text.includes("store broke")),
     ).toBe(true);
+  });
+});
+
+// #3295: the picker is placed once at a fixed screen position, so a scroll of the page or of any
+// scrolling panel left it floating away from the finding it edits. It now closes, without saving,
+// on an outside scroll or a window resize — the same as an outside click.
+describe("assign picker closes on scroll and resize (#3295)", () => {
+  const fireAll = (list: ((e: unknown) => void)[] | undefined, e: unknown) =>
+    (list || []).slice().forEach((fn) => fn(e));
+
+  it("a scroll anywhere outside the picker closes it and sends nothing", async () => {
+    const h = harness();
+    await opened(h);
+    h.api.assignFinding("f1");
+    h.pickerInput().value = "bob@example.test";
+    fireAll(h.docListeners.scroll, { target: fakeEl("div") });
+    expect(h.api.findingAssigneePickerOpen()).toBe(false);
+    await flush();
+    expect(h.pending).toHaveLength(0);
+  });
+
+  it("a scroll inside the picker keeps it open", async () => {
+    const h = harness();
+    await opened(h);
+    h.api.assignFinding("f1");
+    fireAll(h.docListeners.scroll, { target: h.pickerInput() });
+    expect(h.api.findingAssigneePickerOpen()).toBe(true);
+  });
+
+  it("a window resize closes it and sends nothing", async () => {
+    const h = harness();
+    await opened(h);
+    h.api.bulkAssignFindings(["f1", "f2"]);
+    h.pickerInput().value = "bob@example.test";
+    fireAll(h.winListeners.resize, {});
+    expect(h.api.findingAssigneePickerOpen()).toBe(false);
+    await flush();
+    expect(h.pending).toHaveLength(0);
+  });
+
+  it("closing removes the scroll and resize listeners", async () => {
+    const h = harness();
+    await opened(h);
+    h.api.assignFinding("f1");
+    expect(h.docListeners.scroll).toHaveLength(1);
+    expect(h.winListeners.resize).toHaveLength(1);
+    h.pickerButton("Cancel").fire("click");
+    expect(h.docListeners.scroll).toHaveLength(0);
+    expect(h.winListeners.resize).toHaveLength(0);
   });
 });

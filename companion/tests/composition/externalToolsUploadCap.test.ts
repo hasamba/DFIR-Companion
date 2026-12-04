@@ -54,7 +54,6 @@ async function harness() {
     resolveImportKind: refuse,
     ingestStreamed: refuse,
     persistRawEvidence: refuse,
-    pushImportCheckpoint: refuse,
   });
   return { root, tools };
 }

@@ -16,6 +16,7 @@ import { explainHuntQuery, HuntQuerySyntaxError, parseHuntQuery } from "../analy
 import { SqliteHuntEventSource } from "../analysis/huntQuerySource.js";
 import { SavedHuntStore, type SavedHuntExecutionStatus } from "../analysis/savedHuntStore.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 const parameterValueSchema = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
 const parametersSchema = z.record(parameterValueSchema).default({});
@@ -307,7 +308,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
       const requested = [...new Set(body.data.eventIds)];
       const found = await options.stateStore.hasForensicEventIds(req.params.id, requested);
       const addedEventIds = requested.filter((id) => found.has(id));
-      const updated = await ctx.runStateExclusive(req.params.id, async () => {
+      const updated = await runUnfrozenExclusive(ctx, req.params.id, async () => {
         const state = await options.stateStore?.load(req.params.id);
         if (!state) return false;
         let changed = false;
@@ -340,7 +341,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
       });
       return res.status(200).json({ addedEventIds });
     } catch (error) {
-      return res.status(500).json({ error: (error as Error).message });
+      return res.status(lockedWriteStatus(error)).json({ error: (error as Error).message });
     }
   });
 }

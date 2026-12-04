@@ -3,6 +3,12 @@ import { withTransientRetry } from "./extractionRetry.js";
 import type { CaptureMetadata } from "../../types.js";
 import { chunkToCsvText, parseCsv } from "../csvImport.js";
 import { lastImportEventSequence } from "../importResume.js";
+import {
+  fingerprintItems,
+  IMPORT_ITEM_CURSOR_FORMAT,
+  resumeOffset,
+  type ImportItemCursor,
+} from "../importItemCursor.js";
 import { aggregateLogLines, type AggregateStats } from "../logAggregate.js";
 import { parseLogLines } from "../logImport.js";
 import { batchByBudget, estimateTokens, remainingBudget } from "../promptBudget.js";
@@ -73,9 +79,11 @@ interface ImportExtractionOptions {
   idPrefix: string; // unique per import (e.g. "m3") so event ids never collide
   importedAt: string; // ISO time used for timeline/firstSeen context
   minSeverity?: Severity; // gate-aware import floor (unified Import button) — see applySeverityFloor
-  onProgress?: (done: number, total: number) => void | Promise<void>;
+  /** `cursor` is where to resume after this batch (#3293); the job checkpoint stores it. */
+  onProgress?: (done: number, total: number, cursor?: ImportItemCursor) => void | Promise<void>;
   signal?: AbortSignal; // #225: analyst cancel — aborts the in-flight AI call + stops between batches
-  startBatch?: number;
+  startBatch?: number; // legacy resume (a job saved before #3293): a batch number in a fresh plan
+  resumeFrom?: ImportItemCursor; // #3293: resume at this item offset; wins over startBatch
   debug?: ImportDebugRecorder; // #1736 — rows in, events out; a failed batch throws, so no skip code
 }
 
@@ -250,8 +258,12 @@ interface ImportExtractionSpec<T> {
   defaultSource: string;
   /** The raw payload, pre-scanned once alongside the state summary. */
   payloadText: string;
-  /** Split the items into batches. Takes the loaded state because the summary is prompt overhead. */
-  planBatches(state: InvestigationState): T[][];
+  /** Every item (CSV row / log pattern) of the import, in order. */
+  items: readonly T[];
+  /** A fingerprint of the whole item list; a resume whose list differs is refused (#3293). */
+  fingerprint: string;
+  /** Split items into batches. Takes the loaded state because the summary is prompt overhead. */
+  planBatches(state: InvestigationState, items: readonly T[]): T[][];
   buildPrompt(state: InvestigationState, batch: T[], index: number, total: number): string;
 }
 
@@ -370,6 +382,10 @@ async function runBatchedImport<T>(
   opts: ImportExtractionOptions,
   spec: ImportExtractionSpec<T>,
 ): Promise<InvestigationState> {
+  // #3293: refuse a mismatched resume before any pre-scan, AI call or save.
+  const offset = opts.resumeFrom
+    ? resumeOffset(opts.resumeFrom, spec.items.length, spec.fingerprint)
+    : undefined;
   return ctx.withStateLock(caseId, async () => {
     let state = await ctx.opts.stateStore.load(caseId);
     let evSeq = lastImportEventSequence(state.forensicTimeline, opts.idPrefix);
@@ -377,15 +393,20 @@ async function runBatchedImport<T>(
     // year anywhere, and a batch boundary is an artifact of the token budget, not of the evidence.
     const sourceYears = yearsPresentIn(spec.payloadText);
     const coverage = await preScanWholeImport(ctx, caseId, state, spec.payloadText);
-    const batches = spec.planBatches(state);
+    // A cursor resume re-plans only the items left, so the current budget can move the remaining
+    // boundaries freely; the legacy path re-plans everything and trusts the batch number.
+    const batches = spec.planBatches(state, offset === undefined ? spec.items : spec.items.slice(offset));
+    const batchBase = offset === undefined ? 0 : (opts.resumeFrom?.batchesDone ?? 0);
+    const firstBatch = offset === undefined ? (opts.startBatch ?? 0) : 0;
+    let itemsDone = (offset ?? 0) + batches.slice(0, firstBatch).reduce((n, batch) => n + batch.length, 0);
 
     let kept = 0;
-    for (let b = opts.startBatch ?? 0; b < batches.length; b++) {
+    for (let b = firstBatch; b < batches.length; b++) {
       if (opts.signal?.aborted) {
         opts.debug?.observed("cancelled_between_batches");
         break; // #225: cancelled — stop before the next batch, keep prior batches
       }
-      const userPrompt = spec.buildPrompt(state, batches[b], b, batches.length);
+      const userPrompt = spec.buildPrompt(state, batches[b], batchBase + b, batchBase + batches.length);
 
       const delta = await ctx
         .withRetry(
@@ -429,13 +450,20 @@ async function runBatchedImport<T>(
       );
       opts.debug?.counts({ kept: (kept += renumbered.forensicEvents.length) });
       state = await ctx.mergeWithAliases(state, renumbered, {
-        windowSequence: -(b + 1), // negative: distinguishes import batches from capture windows
+        windowSequence: -(batchBase + b + 1), // negative: distinguishes import batches from capture windows
         timestamp: opts.importedAt,
         sourceScreenshots: [opts.label], // evidence traceability: the uploaded file
       });
       await ctx.opts.stateStore.save(state);
       ctx.opts.onState?.(state);
-      await opts.onProgress?.(b + 1, batches.length);
+      itemsDone += batches[b].length;
+      await opts.onProgress?.(batchBase + b + 1, batchBase + batches.length, {
+        format: IMPORT_ITEM_CURSOR_FORMAT,
+        batchesDone: batchBase + b + 1,
+        itemsDone,
+        itemsTotal: spec.items.length,
+        itemsHash: spec.fingerprint,
+      });
     }
     return state;
   });
@@ -464,17 +492,19 @@ export async function analyzeCsv(
     resolveSystemPrompt: getCsvPrompt,
     defaultSource: "CSV import",
     payloadText: csvText,
+    items: rows,
+    fingerprint: fingerprintItems([headers, ...rows], (r) => JSON.stringify(r)),
     // Batch by BOTH the row cap and a token budget: wide rows (long EDR/SIEM command-lines) could
     // otherwise pack 50 rows into a prompt that overflows the model context. Reserve room for the
     // system prompt, the state summary prepended to every batch, and the repeated header row.
-    planBatches: (state) => {
+    planBatches: (state, items) => {
       const overhead =
         estimateTokens(withEvidenceRule(getCsvPrompt())) +
         estimateTokens(buildStateSummary(state)) +
         estimateTokens(chunkToCsvText(headers, [])) +
         64;
       const budget = remainingBudget(overhead);
-      return batchByBudget(rows, opts.rowsPerBatch ?? 50, (r) => r.join(","), budget);
+      return batchByBudget(items, opts.rowsPerBatch ?? 50, (r) => r.join(","), budget);
     },
     buildPrompt: (state, batch, index, total) =>
       `${buildStateSummary(state)}\n\nCSV ARTIFACT ROWS (batch ${index + 1}/${total}; the source file name is the ` +
@@ -520,15 +550,19 @@ export async function analyzeLog(
     resolveSystemPrompt: getLogPrompt,
     defaultSource: "Log import",
     payloadText: logText,
+    items: templates,
+    fingerprint: fingerprintItems(templates, (t) =>
+      JSON.stringify([t.template, t.count, t.firstTimestamp, t.lastTimestamp, t.example]),
+    ),
     // Batch by BOTH the pattern cap and a token budget — a few patterns with very long examples
     // shouldn't form a prompt that overflows the model context.
-    planBatches: (state) => {
+    planBatches: (state, items) => {
       const render = (t: (typeof templates)[number]) =>
         `×${t.count} ${t.firstTimestamp ?? ""} ${t.lastTimestamp ?? ""} ${t.example}`;
       const overhead =
         estimateTokens(withEvidenceRule(getLogPrompt())) + estimateTokens(buildStateSummary(state)) + 96;
       const budget = remainingBudget(overhead);
-      return batchByBudget(templates, opts.patternsPerBatch ?? 120, render, budget);
+      return batchByBudget(items, opts.patternsPerBatch ?? 120, render, budget);
     },
     buildPrompt: (state, batch, index, total) =>
       `${buildStateSummary(state)}\n\nDEDUPLICATED LOG PATTERNS (batch ${index + 1}/${total}; ` +

@@ -434,10 +434,12 @@ describe("a bare synthesize() never touches the raw record (#1554)", () => {
   it("never queries the super-timeline", async () => {
     const { pipeline, superTimelineStore } = await synthHarness();
     const query = vi.spyOn(superTimelineStore, "query");
+    const windowPage = vi.spyOn(superTimelineStore, "windowPage"); // the sweep's lean read (#3345)
     await pipeline.synthesize("c1");
     // Not one read. The sweep's candidate pool was a super-timeline query per run, so a single call
     // here means the automatic path is back, whatever it then chose to do with the rows.
     expect(query).not.toHaveBeenCalled();
+    expect(windowPage).not.toHaveBeenCalled();
   });
 
   it("leaves the raw row in the raw record, unpromoted and unstamped", async () => {

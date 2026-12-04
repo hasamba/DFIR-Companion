@@ -141,6 +141,32 @@
     });
     return run;
   }
+  // #3295: the same queue for a writer outside this file (the Now cockpit's assign), which writes
+  // the same store by its own route. enqueueWrite swallows a failure so one bad write cannot stall
+  // the rest; this wrapper hands the task's own result or error back to its caller once it has run.
+  function queueFindingWorkflowWrite(task) {
+    let outcome = null;
+    const run = () => {
+      try {
+        return Promise.resolve(task()).then(
+          (value) => {
+            outcome = { value };
+          },
+          (error) => {
+            outcome = { error };
+          },
+        );
+      } catch (error) {
+        outcome = { error };
+        return undefined;
+      }
+    };
+    return enqueueWrite(run).then(() => {
+      if (!outcome) throw new Error("the queued write did not run");
+      if ("error" in outcome) throw outcome.error;
+      return outcome.value;
+    });
+  }
 
   // One PATCH, answered as { ok, record } or { ok: false, why }. { record: null } is a SUCCESSFUL
   // delete (the server drops a record whose assignee and status are both empty); an answer with no
@@ -297,11 +323,23 @@
   function onPickerOutside(e) {
     if (picker && !picker.root.contains(e.target)) closeAssigneePicker(false);
   }
+  // #3295: the box sits at a fixed screen position, so any scroll outside it (the page or a panel —
+  // caught in the capture phase, as scroll does not bubble) or a resize would leave it floating away
+  // from the finding it edits. Close it without saving, as an outside click does.
+  function onPickerResize() {
+    if (picker) closeAssigneePicker(false);
+  }
+  function setPickerFollowers(on) {
+    const method = on ? "addEventListener" : "removeEventListener";
+    document[method]("mousedown", onPickerOutside, true);
+    document[method]("scroll", onPickerOutside, true);
+    if (typeof window[method] === "function") window[method]("resize", onPickerResize);
+  }
   function closeAssigneePicker(restoreFocus) {
     if (!picker) return;
     const { root, ctx } = picker;
     picker = null;
-    document.removeEventListener("mousedown", onPickerOutside, true);
+    setPickerFollowers(false);
     root.remove();
     if (!restoreFocus || !ctx.fid || typeof document.querySelector !== "function") return;
     const sel = `.fwf-assignee[data-fwf="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(ctx.fid) : ctx.fid}"]`;
@@ -403,9 +441,9 @@
     document.body.appendChild(root);
     placePicker(root, anchor);
     picker = { root, input, hint, ctx, known };
-    document.addEventListener("mousedown", onPickerOutside, true);
     input.focus();
     if (typeof input.select === "function") input.select();
+    setPickerFollowers(true); // after focus, so focusing the input never closes its own box
   }
   function assignFinding(fid, anchor) {
     const caseId = caseNow();
@@ -439,4 +477,5 @@
   window.findingWorkflowStatus = findingWorkflowStatus;
   window.findingWorkflowLoaded = findingWorkflowLoaded;
   window.findingAssigneePickerOpen = findingAssigneePickerOpen;
+  window.queueFindingWorkflowWrite = queueFindingWorkflowWrite;
 })();
