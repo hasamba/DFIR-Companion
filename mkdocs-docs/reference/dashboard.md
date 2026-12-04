@@ -214,6 +214,7 @@ You can edit three AI-written parts of the case: the **Attack Path**, the **Narr
 - A saved edit shows **✎ Edited by <your name> · <time>** and adds a line to the Activity Log.
 - Synthesis never overwrites your text. When a later synthesis (or **✨ Generate**) writes something different, the section shows **AI has a newer version**. **Compare** shows your text and the AI text side by side. **Use AI version** replaces your text and removes the edit mark. **Keep mine** discards the AI text.
 - If a newer AI version arrives after you compared, the click is refused and you compare again. If the text changed after you opened the editor, the save is refused and you reload.
+- **Undo import** keeps an edit you saved while the import ran or after it. It still takes back the import's rows and the AI text of the synthesis that followed. An AI version waiting beside your kept edit is dropped, because it came from that synthesis.
 - Reports (Markdown, HTML, DOCX, JSON) use your text, and the Markdown/HTML/DOCX reports say under the section that the analyst edited it. Edits travel in a `.dfircase` export.
 - A narrative edited before this version has no edit mark. Save it once to keep it across synthesis.
 

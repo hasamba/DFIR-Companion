@@ -750,6 +750,7 @@
     "importResume.ts": "analysis/ingest",
     "importUndo.ts": "analysis/ingest",
     "importUndoDelta.ts": "analysis/ingest",
+    "importUndoKeepAnalyst.ts": "analysis/ingest",
     "importUndoRows.ts": "analysis/ingest",
     "iocCandidatesRequest.ts": "storage",
     "iocJournal.ts": "storage",
