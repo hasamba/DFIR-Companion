@@ -28,14 +28,14 @@
 import { basename, dirname, extname, join, relative } from "node:path";
 import { readdir, stat, lstat, mkdir, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { copyHandleBounded } from "../storage/handleCopy.js";
+import { exportStagingRoot as stagingRoot } from "../storage/exportStaging.js"; // decrypted collections (#3336)
 import type { CaseStore } from "../storage/caseStore.js";
 import { openNoFollow, readHeadNoFollow, LinkGuardError } from "../storage/noFollowRead.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import type { AppOptions } from "./appOptions.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { CaptureMetadata } from "../types.js";
-import type { ToolConfig } from "../integrations/tools/toolConfig.js";
-import { suggestedToolForExtension } from "../integrations/tools/toolConfig.js";
+import { suggestedToolForExtension, type ToolConfig } from "../integrations/tools/toolConfig.js";
 import { createToolRunCache, type ToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { ingestCapture } from "../ingest/captureIngest.js";
 import { detectBinaryImportKind } from "../analysis/macBinaryDetect.js";
@@ -220,7 +220,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const stateDir = (caseId: string): string => store.stateDir(caseId);
   const ingestMap = deps.ingestVeloArtifactMap; // an offline collection zip is checked first (#3336)
   const offline = ingestMap && {
-    ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure },
+    ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
     ...{
       ingestVeloArtifactMap: ingestMap,
       secrets: options.collectorBuildSecrets,

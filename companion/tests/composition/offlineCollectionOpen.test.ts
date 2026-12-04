@@ -3,7 +3,7 @@
  * tested at the open seam with synthetic zips built at runtime (tests/helpers/offlineCollectionZip.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -38,7 +38,7 @@ async function openZipBytes(zip: Buffer, extra: Partial<OpenCollectionInput> = {
       handle,
       fileName: "Collection-HOST-A.zip",
       builds: [],
-      stagingDir: join(dir, "staging"),
+      stagingRoot: join(dir, "staging"),
       ...extra,
     });
     if (r.kind === "open") await r.collection.close();
@@ -141,5 +141,40 @@ describe("entry limits are enforced before and while enumerating (finding C)", (
     expect(await readdir(join(dir, "staging")).catch(() => [])).toEqual([]);
     const ok = await openZipBytes(zip, { builds, maxEntries: 7 });
     expect(ok.kind).toBe("open");
+  });
+});
+
+describe("decrypted staging lives outside the case, one private folder per attempt (finding B)", () => {
+  it("the decrypted data.zip is staged under the staging root and removed on close", async () => {
+    const root = join(dir, "staging");
+    const path = join(dir, "in.zip");
+    await writeFile(path, encryptedCollection(plainCollection(), "pw-x"));
+    const handle = await open(path, "r");
+    try {
+      const r = await openOfflineCollection({
+        handle,
+        fileName: "Collection-HOST-A.zip",
+        builds: [],
+        typedPassword: "pw-x",
+        stagingRoot: root,
+      });
+      expect(r.kind).toBe("open");
+      const attempts = await readdir(root);
+      expect(attempts).toHaveLength(1);
+      if (process.platform !== "win32")
+        expect((await stat(join(root, attempts[0]))).mode & 0o777).toBe(0o700);
+      expect((await readdir(join(root, attempts[0]))).length).toBe(1);
+      if (r.kind === "open") await r.collection.close();
+      expect(await readdir(root)).toEqual([]);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it("a wrong password leaves nothing behind", async () => {
+    const zip = encryptedCollection(plainCollection(), "pw-x");
+    const r = await openZipBytes(zip, { typedPassword: "pw-y" });
+    expect(r.kind).toBe("needs-password");
+    expect(await readdir(join(dir, "staging")).catch(() => [])).toEqual([]);
   });
 });

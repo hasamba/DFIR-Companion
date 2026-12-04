@@ -33,6 +33,8 @@ import {
 export interface OfflineCollectionDeps extends CollectionRowsDeps {
   /** The case's collector builds and their passwords; none when not wired. */
   secrets?: CollectorBuildSecrets;
+  /** Where a decrypted `data.zip` is staged: outside every case (see OpenCollectionInput). */
+  stagingRoot: string;
 }
 
 export interface PrepareInput {
@@ -43,7 +45,6 @@ export interface PrepareInput {
   typedPassword?: string;
   /** The host the analyst declared for this file, used only when the collection names none. */
   declaredHost?: string;
-  stagingDir: string;
 }
 
 export interface ReadyCollection {
@@ -73,7 +74,7 @@ export async function prepareOfflineCollection(
     handle: input.handle,
     fileName: input.fileName,
     builds,
-    stagingDir: input.stagingDir,
+    stagingRoot: deps.stagingRoot,
     ...(input.typedPassword ? { typedPassword: input.typedPassword } : {}),
   });
   if (opened.kind !== "open") return opened;

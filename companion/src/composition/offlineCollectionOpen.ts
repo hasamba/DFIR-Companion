@@ -13,9 +13,8 @@
  * LIMITS ACROSS BOTH LAYERS. One entry-count limit and one expansion budget cover the outer zip,
  * the decrypted `data.zip` and the results read from it; a `data.zip` inside `data.zip` is refused.
  */
-import { mkdir, open, rm, type FileHandle } from "node:fs/promises";
+import { open, rm, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { isSafeZipEntryPath } from "../analysis/caseRestore.js";
 import { passwordCandidates, type CollectorBuildSecret } from "../analysis/ingest/collectorBuildMatch.js";
 import {
@@ -27,7 +26,7 @@ import {
   type PlainCollectionPlan,
 } from "../analysis/ingest/offlineCollectionLayout.js";
 import { ZipPasswordError } from "../analysis/zipCrypto.js";
-import { withCaseWrite } from "../storage/caseIncarnation.js";
+import { createStagingDir } from "../storage/exportStaging.js";
 import {
   listZipMembers,
   openZip,
@@ -85,8 +84,13 @@ export interface OpenCollectionInput {
   builds: readonly CollectorBuildSecret[];
   /** A password the analyst typed for this one attempt; never stored. */
   typedPassword?: string;
-  /** A folder for the decrypted `data.zip` (inside the case). */
-  stagingDir: string;
+  /**
+   * A root OUTSIDE every case folder (the cases root's export staging) for the decrypted `data.zip`:
+   * each decryption attempt gets its own private folder under it, removed by `close()` or on failure,
+   * and swept after a day if a kill ever leaves one. Decrypted content never lands in a case tree,
+   * where a case archive could pick it up.
+   */
+  stagingRoot: string;
   /** Entries allowed across both layers; COLLECTION_MAX_ENTRIES unless a test lowers it. */
   maxEntries?: number;
 }
@@ -202,10 +206,15 @@ export async function openOfflineCollection(input: OpenCollectionInput): Promise
   return openEncrypted({ ...input, maxEntries: limit - members.length }, zip, members, plan);
 }
 
-async function createStaging(dir: string): Promise<{ path: string; handle: FileHandle }> {
-  await withCaseWrite(dir, () => mkdir(dir, { recursive: true }));
-  const path = join(dir, `${randomUUID()}.collection.part`);
-  return { path, handle: await open(path, "wx+", 0o600) };
+/** A private folder (mkdtemp, 0700) for one decryption attempt, and its 0600 staging file. */
+async function createStaging(root: string): Promise<{ dir: string; handle: FileHandle }> {
+  const dir = await createStagingDir(root, "collection-");
+  try {
+    return { dir, handle: await open(join(dir, "data.zip.part"), "wx+", 0o600) };
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 /** `input.maxEntries` here is what the outer layer left for the inner `data.zip`. */
@@ -239,10 +248,10 @@ async function openEncrypted(
   let corrupt = false;
   for (const c of candidates) {
     if (!(await passwordPassesCheck(zip, data.entry, enc, c.password))) continue;
-    const staged = await createStaging(input.stagingDir);
+    const staged = await createStaging(input.stagingRoot);
     const close = async (): Promise<void> => {
       await staged.handle.close().catch(() => undefined);
-      await rm(staged.path, { force: true }).catch(() => undefined);
+      await rm(staged.dir, { recursive: true, force: true }).catch(() => undefined);
     };
     let inner: ZipFile;
     let innerMembers: ZipMember[];

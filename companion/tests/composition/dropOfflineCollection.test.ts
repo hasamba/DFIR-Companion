@@ -4,7 +4,7 @@
  * Synthetic zips built at runtime (tests/helpers/offlineCollectionZip.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -206,6 +206,9 @@ describe("encrypted offline collection", () => {
       "made by collector build abcdef01 (bundle super-timeline-triage), super-timeline only",
     );
     expect(warning).not.toContain("auto-pw");
+    // the decrypted data.zip was staged outside the case, and nothing of it is left (#3336 finding B)
+    expect(await exists(join(dropDir, ".hunt-zip-staging"))).toBe(false);
+    expect(await readdir(join(root, ".export-staging")).catch(() => [])).toEqual([]);
   });
 
   it("another build's password still opens it, but without the suffix match it imports normally", async () => {
@@ -239,6 +242,7 @@ describe("encrypted offline collection", () => {
       maxMemberBytes: 1 << 26,
       ingestVeloArtifactMap: ingest,
       secrets: async () => builds,
+      stagingRoot: join(root, ".export-staging"),
     };
     const rel = "_encrypted/Collection-HOST-A.zip";
     const wrong = await unlockParkedCollection(deps, { caseId: "c1", dropDir, rel, password: "nope" });

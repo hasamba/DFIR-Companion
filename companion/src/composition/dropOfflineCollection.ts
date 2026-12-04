@@ -17,7 +17,6 @@ import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import { logLine } from "../logging/serverLogger.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import type { DropOutcome } from "./dropBatch.js";
-import { HUNT_ZIP_STAGING } from "./dropHuntExtract.js";
 import type { HandleHuntZip, HuntZipArgs } from "./dropHuntZip.js";
 import {
   prepareOfflineCollection,
@@ -80,7 +79,6 @@ export function withOfflineCollections(deps: OfflineDropDeps | null, next: Handl
         handle,
         fileName: rel,
         declaredHost: assetHostFromDropRelpath(rel),
-        stagingDir: join(args.dropDir, HUNT_ZIP_STAGING),
       });
       if (prepared.kind === "not-collection") {
         if (notCollection.size >= NOT_COLLECTION_MEMORY) notCollection.clear();
@@ -140,7 +138,6 @@ export async function unlockParkedCollection(
       fileName: a.rel,
       typedPassword: a.password,
       declaredHost: assetHostFromDropRelpath(a.rel.slice(DROP_ENCRYPTED.length + 1)),
-      stagingDir: join(a.dropDir, HUNT_ZIP_STAGING),
     });
     if (prepared.kind === "needs-password") return { status: "wrong-password", reason: prepared.reason };
     outcome = await importPrepared(deps, prepared, { caseId: a.caseId, rel: a.rel, size, handle });

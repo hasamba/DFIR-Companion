@@ -10,6 +10,7 @@ import { readZip } from "../../src/analysis/zipArchive.js";
 import { isCaseSecretPath } from "../../src/analysis/caseSecretPaths.js";
 import { COLLECTOR_BUILDS_FILE, COLLECTOR_SECRETS_FILE } from "../../src/analysis/collectorBuildStore.js";
 import { NEVER_SNAPSHOT_STATE_FILES } from "../../src/analysis/investigationStateFiles.js";
+import { HUNT_ZIP_STAGING } from "../../src/composition/dropHuntExtract.js";
 
 // #3336: the per-case offline-collector passwords never leave the instance — checked against real
 // archives built from a real case folder, not just the path predicate.
@@ -65,5 +66,48 @@ describe("case archives leave the collector passwords out", () => {
     expect(paths).toContain(`state/${COLLECTOR_BUILDS_FILE}`);
     const { readFile } = await import("node:fs/promises");
     expect((await readFile(result.archivePath)).toString("latin1")).not.toContain(SECRET);
+  });
+});
+
+// #3336 review finding B: an import interrupted mid-decryption (a kill, a power loss) leaves its
+// staging file behind. Decrypted collection content never belongs in an archive handed to a third
+// party, so the drop folder's staging area is left out of both archive writers, whatever is in it.
+describe("case archives leave the drop folder's import staging out", () => {
+  const LEFTOVER = "decrypted-collection-leftover";
+  async function caseWithLeftover(): Promise<{ store: CaseStore; root: string }> {
+    const { store, root } = await caseWithSecrets();
+    const staging = join(store.caseDir("SEC-1"), "drop", HUNT_ZIP_STAGING);
+    await mkdir(join(staging, "sub"), { recursive: true });
+    await writeFile(join(staging, "1234.collection.part"), LEFTOVER);
+    await writeFile(join(staging, "sub", "member.part"), LEFTOVER);
+    await writeFile(join(store.caseDir("SEC-1"), "drop", "evidence.txt"), "kept");
+    return { store, root };
+  }
+
+  it("the path predicate takes the folder and everything under it, nothing beside it", () => {
+    expect(isCaseSecretPath(`drop/${HUNT_ZIP_STAGING}`)).toBe(true);
+    expect(isCaseSecretPath(`drop\\${HUNT_ZIP_STAGING}\\a.part`)).toBe(true);
+    expect(isCaseSecretPath(`drop/${HUNT_ZIP_STAGING}x/a.part`)).toBe(false);
+    expect(isCaseSecretPath(`imports/${HUNT_ZIP_STAGING}/a.part`)).toBe(false);
+  });
+
+  it("the encrypted .dfircase export", async () => {
+    const { store } = await caseWithLeftover();
+    const entries = readZip(
+      await decryptBuffer(await exportEncryptedCase(store, "SEC-1", PASSWORD), PASSWORD),
+    );
+    expect(entries.map((e) => e.path)).toContain("drop/evidence.txt");
+    expect(entries.some((e) => e.path.includes(HUNT_ZIP_STAGING))).toBe(false);
+    for (const e of entries) expect(e.data.toString("latin1")).not.toContain(LEFTOVER);
+  });
+
+  it("the closed-case ZIP and its manifest", async () => {
+    const { store, root } = await caseWithLeftover();
+    const result = await archiveCase(root, "SEC-1", {}, "Secret case", store.caseDir("SEC-1"));
+    const paths = result.manifest.files.map((f) => f.path);
+    expect(paths).toContain("drop/evidence.txt");
+    expect(paths.some((p) => p.includes(HUNT_ZIP_STAGING))).toBe(false);
+    const { readFile } = await import("node:fs/promises");
+    expect((await readFile(result.archivePath)).toString("latin1")).not.toContain(LEFTOVER);
   });
 });

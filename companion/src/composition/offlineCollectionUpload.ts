@@ -10,7 +10,7 @@ import {
 } from "./offlineCollectionImport.js";
 import type { OfflineCollectionsPort, RouteContext } from "../routes/context.js";
 import type { ImportFromHandleInput } from "../routes/importFromHandle.js";
-import { HUNT_ZIP_STAGING } from "./dropHuntExtract.js";
+import { EXPORT_STAGING_DIRNAME } from "../storage/exportStaging.js";
 import { unlockParkedCollection } from "./dropOfflineCollection.js";
 
 /**
@@ -51,6 +51,7 @@ function rowDeps(ctx: RouteContext): OfflineCollectionDeps & { stateDir: (caseId
     maxMemberBytes: dropReadLimitsFromEnv().maxBytes,
     recordImportFailure: ctx.recordImportFailure,
     secrets: ctx.options.collectorBuildSecrets,
+    stagingRoot: join(ctx.store.casesRoot, EXPORT_STAGING_DIRNAME), // outside the case (#3336)
   };
 }
 
@@ -70,8 +71,6 @@ export async function tryImportOfflineCollection(
     fileName: originalName,
     ...(typedPassword(req) ? { typedPassword: typedPassword(req) } : {}),
     ...(typeof body.assetHost === "string" ? { declaredHost: body.assetHost } : {}),
-    // The drop folder's staging area: a crash's leftover is cleared by the next drop sweep.
-    stagingDir: join(ctx.store.caseDir(caseId), "drop", HUNT_ZIP_STAGING),
   };
   const prepared = await prepareOfflineCollection(deps, { ...base, handle });
   if (prepared.kind === "not-collection") return false;

@@ -7,6 +7,10 @@ import { join } from "node:path";
 // that enumerates the cases root, and nothing that walks a case, may mistake it for case content.
 export const EXPORT_STAGING_DIRNAME = ".export-staging";
 
+/** The export staging root of a cases root (outside every case folder). */
+export const exportStagingRoot = (store: { casesRoot: string }): string =>
+  join(store.casesRoot, EXPORT_STAGING_DIRNAME);
+
 // Where a team-mode MCP remote-path delivery puts the private copy it hands the analysis host
 // (#1856). It must be on the share, so it sits inside the cases root rather than beside it — dotted,
 // so nothing that enumerates the cases root mistakes it for a case. Swept like export staging.
