@@ -40,6 +40,7 @@ import {
 import { cappedReadProgram, sortNewest, sortedReadTimeout } from "./veloNewestRead.js";
 import type { NewestOrder, NewestRun } from "./veloNewestRead.js";
 import { parseArtifactTools, parseToolInventory, type VeloArtifactTool } from "./artifactTools.js";
+import { viaQueryFiles } from "./vqlQueryFiles.js"; // a quiet (secret-bearing) program never in argv (#3336)
 
 // Run the hunt-pivot queries the Companion generates against a Velociraptor server through its API.
 // The hunt-pivot is run as a HUNT across ALL enrolled endpoints (not server-side): the pivot VQL is
@@ -264,7 +265,7 @@ export function spawnVqlRunner(config: VelociraptorApiConfig): VqlRunner {
   return (statements, opts) => {
     if (statements.length === 0)
       return Promise.reject(new Error("No runnable VQL found (the query is empty or only comments)"));
-    return retryTransientSpawn(() => spawnVqlOnce(config, statements, opts), {
+    return retryTransientSpawn(() => viaQueryFiles(statements, opts, (s) => spawnVqlOnce(config, s, opts)), {
       retries: Number.isFinite(retries) && retries >= 0 ? retries : undefined,
     });
   };

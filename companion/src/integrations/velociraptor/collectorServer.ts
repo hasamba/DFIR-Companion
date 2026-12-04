@@ -46,7 +46,9 @@ export async function readCollectorDefinition(
 
 /**
  * Launch the CreateCollector server flow. QUIET: the program carries the password, so the child runs
- * without -v and neither its program text nor its stderr is put into the error. Returns the flow id.
+ * without -v, the program reaches it through a private query file rather than its argv
+ * (vqlQueryFiles.ts), and neither its program text nor its stderr is put into the error. Returns the
+ * flow id.
  */
 export async function launchCollectorFlow(
   velo: CollectorVelo,
