@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { reloadEnvPrefix } from "../settings/envManager.js";
 import { logActivity } from "../analysis/activityLog.js";
+import { bundleHuntOs, scopeBundleToOs } from "../analysis/bundleOs.js";
 import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { parseVeloRef, EXTERNAL_IMPORT_NEEDS_SERVER } from "../analysis/veloRef.js";
 import { preflightBundleArtifacts } from "../integrations/velociraptor/bundlePreflight.js";
@@ -441,7 +442,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
     const bundleId = String(req.body?.bundleId ?? "").trim();
     if (!bundleId) return res.status(400).json({ error: "bundleId is required" });
     try {
-      const bundle = await options.artifactBundleStore.get(bundleId);
+      const bundle = scopeBundleToOs(await options.artifactBundleStore.get(bundleId), logLine); // own OS only (#3336)
       if (!bundle) return res.status(404).json({ error: `bundle "${bundleId}" not found` });
       if (!bundle.artifacts.length) return res.status(400).json({ error: "bundle has no artifacts" });
 
@@ -451,9 +452,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         1440,
         Math.max(1, Number.isFinite(reqWait) && reqWait > 0 ? reqWait : fallback),
       );
-      const os = ["windows", "linux", "darwin"].includes(String(req.body?.os))
-        ? (req.body.os as HuntTarget["os"])
-        : undefined;
+      const os = bundleHuntOs(bundle, req.body?.os); // an OS-set bundle hunts its OS, whatever was sent
       const target: HuntTarget = {
         includeLabels: toStringArray(req.body?.includeLabels),
         excludeLabels: toStringArray(req.body?.excludeLabels),
@@ -570,6 +569,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         unknownArtifacts,
         unavailableArtifacts,
         unheldTools,
+        osExcludedArtifacts: bundle.osExcludedArtifacts,
         timeScope: job.timeScope,
       });
     } catch (err) {

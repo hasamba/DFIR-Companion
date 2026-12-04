@@ -1,5 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { BUILT_IN_DASHBOARD_VIEWS } from "../analysis/dashboardViews.js";
+import { isBundleOs } from "../analysis/bundleOs.js";
+import { CollectorSettingsError } from "../analysis/bundleCollectorSettings.js";
 import { UnsafeStoreIdError } from "../storage/safeStoreId.js";
 import type { RouteContext } from "./context.js";
 
@@ -227,8 +229,14 @@ export function registerTemplatesViewsRoutes(app: Express, ctx: RouteContext): v
         filters,
         superTimelineOnly,
         timeScopeParamNames,
+        os,
+        collector,
       } = req.body ?? {};
       if (!name) return res.status(400).json({ error: "name is required" });
+      // #3336: the editor sends the bundle's OS; sending one is the analyst confirming it. A caller that
+      // sends none keeps the old behaviour (the store guesses it from the artifact names, unconfirmed).
+      if (os !== undefined && os !== null && os !== "" && !isBundleOs(os))
+        return res.status(400).json({ error: "os must be windows, linux or macos" });
       if (!Array.isArray(artifacts) || artifacts.length === 0)
         return res.status(400).json({ error: "at least one artifact is required" });
       // Forward EVERY field the store supports. Destructuring a subset here silently wiped a built-in's
@@ -246,12 +254,19 @@ export function registerTemplatesViewsRoutes(app: Express, ctx: RouteContext): v
         filters,
         superTimelineOnly,
         timeScopeParamNames,
+        os: isBundleOs(os) ? os : undefined,
+        osConfirmed: isBundleOs(os),
+        collector,
       });
       return res.status(201).json(saved);
     } catch (err) {
       const message = (err as Error).message;
       // A refused WHERE filter is the caller's input, named by artifact — a 400, not a store failure.
-      if (message.includes("built-in") || message.startsWith("invalid WHERE filter"))
+      if (
+        message.includes("built-in") ||
+        message.startsWith("invalid WHERE filter") ||
+        err instanceof CollectorSettingsError
+      )
         return res.status(400).json({ error: message });
       return storeFailure(res, err);
     }

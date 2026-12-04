@@ -29,6 +29,13 @@ describe("Best Practice artifacts on Watson's safe list", () => {
     expect(bp.filter((a) => !has(a))).toEqual([]);
   });
 
+  it("keeps the Linux and macOS Best Practice artifacts on the list after the OS split (#3336)", () => {
+    for (const id of ["best-practice-linux", "best-practice-macos"]) {
+      expect(bundle(id).length).toBeGreaterThan(0);
+      expect(bundle(id).filter((a) => !has(a))).toEqual([]);
+    }
+  });
+
   it("keeps the Big Hogs artifacts off the list", () => {
     const hogs = bundle("best-practice-big-hogs");
     expect(hogs.length).toBeGreaterThan(0);

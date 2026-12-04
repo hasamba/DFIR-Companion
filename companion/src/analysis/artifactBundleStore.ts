@@ -4,6 +4,12 @@ import { randomUUID } from "node:crypto";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { storeFilePath } from "../storage/safeStoreId.js";
 import { containedWhereOrThrow } from "./vqlInput.js";
+import { BUILT_IN_BUNDLES } from "./builtInBundles.js";
+import { inferBundleOs, isBundleOs, type BundleOs } from "./bundleOs.js";
+import { sanitizeCollectorSettings, type BundleCollectorSettings } from "./bundleCollectorSettings.js";
+
+// The shipped bundles live in builtInBundles.ts; re-exported here, their long-standing import path.
+export { BUILT_IN_BUNDLES } from "./builtInBundles.js";
 
 // A "triage bundle" (a.k.a. blueprint / triage pack) is a named, reusable selection of Velociraptor
 // CLIENT artifacts. The analyst picks one, runs it as a hunt, and the collected results auto-import +
@@ -37,6 +43,28 @@ export interface ArtifactBundle {
   // timeline) — for raw host-triage artifacts (MFT/USN/Prefetch) that would otherwise flood the
   // forensic timeline + IOC list. The analyst promotes individual events up when they matter.
   superTimelineOnly?: boolean;
+  // The one OS this bundle is for (#3336). A built-in's is fixed; a custom bundle saved before bundles
+  // had an OS gets one GUESSED from its artifact names on load (osConfirmed false) until the analyst
+  // saves it in the editor. Undefined = "OS not set" (mixed or no OS-specific artifacts).
+  os?: BundleOs;
+  osConfirmed?: boolean;
+  // How an offline collector built from this bundle writes its output (never a password).
+  collector?: BundleCollectorSettings;
+}
+
+// Built-in ids added after analysts could already save custom bundles under any id (#3336). A custom
+// bundle saved earlier under one of these ids is NOT turned into an override: it stays the analyst's
+// own bundle and the new built-in is not offered.
+const LATER_BUILT_IN_IDS = new Set(["best-practice-linux", "best-practice-macos"]);
+
+// The OS fields as the dashboard and the run path see them: a built-in's own OS (an override cannot
+// change it), a custom bundle's saved OS, or a guess from its artifact names.
+function withOs(b: ArtifactBundle, builtin: ArtifactBundle | undefined): ArtifactBundle {
+  if (builtin) return { ...b, os: builtin.os, osConfirmed: true };
+  if (isBundleOs(b.os)) return { ...b, osConfirmed: b.osConfirmed === true };
+  const guess = inferBundleOs(Array.isArray(b.artifacts) ? b.artifacts : []);
+  const { os: _drop, osConfirmed: _drop2, ...rest } = b;
+  return guess ? { ...rest, os: guess, osConfirmed: false } : rest;
 }
 
 // Per-artifact VQL WHERE filters: keep string values, strip newlines/trailing ';', cap length, and
@@ -94,296 +122,6 @@ function sanitizeTimeScopeParamNames(
   return Object.keys(out).length ? out : undefined;
 }
 
-// The single shipped default. A cross-platform "quick wins" detection sweep (DetectRaptor + Velociraptor
-// detection/triage artifacts, plus collectors like ThorZIP / Hayabusa whose JSON upload is ingested).
-// Editable in place (an edit saves an override; Reset to default restores this). Analysts add their own
-// bundles via the dashboard's artifact picker.
-export const BUILT_IN_BUNDLES: readonly ArtifactBundle[] = [
-  {
-    id: "best-practice",
-    name: "Best Practice",
-    description: "Quick Wins",
-    builtIn: true,
-    artifacts: [
-      "Windows.Detection.Yara.Process",
-      "Windows.Detection.Malfind",
-      "Windows.Hayabusa.Rules",
-      "Windows.EventLogs.Chainsaw",
-      "DetectRaptor.Generic.Detection.BrowserExtensions",
-      "DetectRaptor.Linux.Detection.YaraProcessLinux",
-      "DetectRaptor.Macos.Detection.YaraProcessMacos",
-      "DetectRaptor.Windows.Detection.Amcache",
-      "DetectRaptor.Windows.Detection.Applications",
-      "DetectRaptor.Windows.Detection.BinaryRename",
-      "DetectRaptor.Windows.Detection.Bootloaders",
-      "DetectRaptor.Windows.Detection.Evtx",
-      "DetectRaptor.Windows.Detection.HijackLibsEnv",
-      "DetectRaptor.Windows.Detection.HijackLibsMFT",
-      "DetectRaptor.Windows.Detection.LolDrivers",
-      "DetectRaptor.Windows.Detection.LolDriversMalicious",
-      "DetectRaptor.Windows.Detection.LolDriversVulnerable",
-      "DetectRaptor.Windows.Detection.LolRMM",
-      "DetectRaptor.Windows.Detection.NamedPipes",
-      "DetectRaptor.Windows.Detection.Powershell.ISEAutoSave",
-      "DetectRaptor.Windows.Detection.Powershell.PSReadline",
-      "DetectRaptor.Windows.Detection.Webhistory",
-      "DetectRaptor.Windows.Detection.Yara.LolDrivers",
-      "DetectRaptor.Windows.Detection.ZoneIdentifier",
-      "DetectRaptor.Windows.Detection.YaraProcessWin",
-      "DetectRaptor.Windows.Registry.NetworkProvider",
-      "Windows.Mounted.Mass.Storage",
-      "Windows.Analysis.EvidenceOfDownload",
-      "Windows.Sys.StartupItems",
-      "Windows.Sysinternals.Autoruns.Filtered",
-      "Windows.System.TaskScheduler",
-      "Windows.Persistence.PermanentWMIEvents",
-      "Windows.Forensics.PersistenceSniper",
-      "Windows.Analysis.SuspiciousWMIConsumers",
-      "Linux.Sigma.Triage",
-      "Custom.Windows.System.Powershell.PSReadline.QuickWins",
-      "Windows.System.DNSCache",
-      "Generic.System.Pstree",
-      "Linux.Network.NetstatEnriched",
-      "MacOS.Network.Netstat",
-      "Windows.Network.NetstatEnriched",
-      "Windows.System.UntrustedBinaries",
-      "Windows.Attack.UnexpectedImagePath",
-      "Custom.DFIR.RDPLateralMovementDetection",
-      "Custom.DFIR.TunnelingTools",
-    ],
-    defaultWaitMinutes: 10,
-    timeoutSeconds: 6000, // the sweep includes slow artifacts (THOR/Hayabusa) — well past the 600s default
-    // Hayabusa emits 10k+ rows at its defaults; constrain it at the source (Critical/High/Medium rules,
-    // Stable+Experimental status) so the import stays signal-rich. Tune via Advanced → parameters.
-    params: {
-      "Windows.Hayabusa.Rules": {
-        RuleLevel: "Critical, High, and Medium",
-        RuleStatus: "Stable and Experimental",
-      },
-    },
-    // Drop known-noisy rows at the source: an in-development Evtx rule.
-    // (The Evtx column name is inferred — adjust in the editor if your results use a different one.)
-    filters: {
-      "DetectRaptor.Windows.Detection.Evtx": "NOT Detection =~ 'Powershell large Base64 blob'",
-    },
-  },
-  {
-    id: "best-practice-big-hogs",
-    name: "Best Practice - Big Hogs",
-    description:
-      "Slow full-disk/file scans split out of Best Practice (YaraFile, YaraWebshell, MFT, THOR ZIP)",
-    builtIn: true,
-    artifacts: [
-      "DetectRaptor.Generic.Detection.YaraFile",
-      "DetectRaptor.Generic.Detection.YaraWebshell",
-      "DetectRaptor.Windows.Detection.MFT",
-      "Generic.Scanner.ThorZIP",
-    ],
-    defaultWaitMinutes: 60, // these scan the whole disk — the 10-min Best Practice default collects too early
-    timeoutSeconds: 7200, // longer than the other bundles' 6000s — these four walk the whole disk
-    // YaraFile defaults to `**/*` — every file on the disk, read end to end through the full
-    // Yara-Forge set. Measured on one host: 53% of all hit rows came from C:\pagefile.sys alone, and
-    // the Windows + Program Files trees produced ~98% noise for zero true positives.
-    //
-    // This glob keeps the whole disk EXCEPT C:\Windows and C:\Program Files*, then adds back the
-    // subtrees attackers actually use. Velociraptor's glob cannot negate a NAME (no `!(Windows)`) —
-    // only a character class (`[!W]`) — so "not Windows" is spelled out as prefix divergence: one
-    // branch per position where a folder name can differ. `W[!i]*` keeps C:\worker, `Windows?*`
-    // keeps C:\Windows.old, `Program[! ]*` keeps C:\ProgramData, and only the exact names fall
-    // through. Root-level FILES need a directory component to match, so pagefile.sys drops out free.
-    //
-    // Keep the branches in sync with the trailing add-backs: Windows/{Temp,Tasks,debug,Panther},
-    // System32/{Tasks,spool,wbem,drivers} (DLL sideload + BYOVD targets) and a depth-limited
-    // `Program Files/*/*` (an RMM or archiver planted in an app's own folder) — without recursing
-    // into WinSxS or Edge, where a single msedge.dll is 326 MB.
-    params: {
-      "DetectRaptor.Generic.Detection.YaraFile": {
-        PathGlob:
-          "C:/{[!WP]*/**,W[!i]*/**,Wi[!n]*/**,Win[!d]*/**,Wind[!o]*/**,Windo[!w]*/**,Window[!s]*/**,Windows?*/**,P[!r]*/**,Pr[!o]*/**,Pro[!g]*/**,Prog[!r]*/**,Progr[!a]*/**,Progra[!m]*/**,Program[! ]*/**,Windows/Temp/**,Windows/Tasks/**,Windows/System32/Tasks/**,Windows/System32/spool/**,Windows/System32/wbem/**,Windows/System32/drivers/**,Windows/debug/**,Windows/Panther/**,Program?Files/*/*,Program?Files?(x86)/*/*}",
-      },
-    },
-    // Drop known-noisy rows at the source: YaraFile pagefile hits. (Redundant with the glob above,
-    // which cannot reach root-level files at all — kept as a belt-and-braces default for anyone who
-    // widens PathGlob back out in the bundle editor.)
-    filters: {
-      "DetectRaptor.Generic.Detection.YaraFile": "NOT OSPath =~ 'pagefile'",
-    },
-  },
-  {
-    id: "hayabusa-full",
-    name: "Hayabusa Full",
-    description:
-      "All Hayabusa rules from Low severity up, with no Sysmon exclusions. Run it once the attack timeframe is known, and scope the hunt to that timeframe",
-    builtIn: true,
-    artifacts: ["Windows.Hayabusa.Rules"],
-    defaultWaitMinutes: 10,
-    timeoutSeconds: 6000, // the full ruleset over every event log runs well past the 600s default
-    // The opposite of Best Practice's narrowed Hayabusa. Level stops at Low: Informational rules
-    // fire on routine activity and flood a full-log run. Status is set here so a server with
-    // different defaults still runs every rule.
-    // RuleExclusions REPLACES the artifact's default list, which also drops eight per-event
-    // Sysmon/WMI rules (Proc Exec, File Created, DNS Query, …); only the noisy-tagged rules stay out.
-    params: {
-      "Windows.Hayabusa.Rules": {
-        RuleLevel: "Critical, High, Medium, and Low",
-        RuleStatus: "All Rules",
-        RuleExclusions:
-          "RuleTitleRegex,Reason\nnoisy,All rules marked noisy should be disabled by default.\n",
-      },
-    },
-  },
-  {
-    id: "super-timeline-triage",
-    name: "Super-Timeline Triage",
-    description: "Raw host artifacts (MFT/USN/registry/execution) for the super-timeline",
-    builtIn: true,
-    superTimelineOnly: true,
-    // A broad host-triage super-timeline sweep (file activity, registry, execution, user interaction,
-    // event logs). Names the analyst can verify/trim against their server via the bundle editor — the
-    // run-bundle route drops any artifact the server doesn't have (so a missing one won't fail the hunt).
-    artifacts: [
-      "Windows.NTFS.MFT",
-      "Windows.Registry.UserAssist",
-      "Windows.Registry.AppCompatCache",
-      "Windows.Forensics.Shellbags",
-      "Windows.Forensics.Prefetch",
-      "Windows.Forensics.Amcache",
-      "Windows.Forensics.Lnk",
-      "Windows.Applications.Chrome.History",
-      "Windows.Forensics.RecycleBin",
-      "Windows.System.TaskScheduler",
-      "Windows.Forensics.ActivitiesCache",
-      "Windows.Forensics.Bam",
-      "Windows.Forensics.CertUtil",
-      "Windows.Forensics.Clipboard",
-      "Windows.Forensics.JumpLists",
-      "Windows.Forensics.NotepadParser",
-      "Windows.Forensics.RecentApps",
-      "Windows.Forensics.RecentFileCache",
-      "Windows.Forensics.SAM",
-      "Windows.Forensics.SRUM",
-      "Windows.Forensics.Timeline",
-      "Windows.Forensics.UserAccessLogs",
-      "Windows.Forensics.Usn",
-      "Windows.Timeline.Prefetch.Improved",
-      "Windows.Office.MRU",
-      "Windows.Registry.RDP",
-      "Windows.Registry.ScheduledTasks",
-      "Windows.Registry.Sysinternals.Eulacheck",
-      "Windows.Registry.RecentDocs",
-      "Windows.Registry.TaskCache.HiddenTasks",
-      "Windows.Sys.AllUsers",
-      "Windows.Sys.Programs",
-      "Windows.Sys.Users",
-      "Windows.Timeline.Registry.RunMRU",
-      "Windows.Registry.Hunter",
-      "Windows.EventLogs.Evtx",
-      "Windows.EventLogs.ScheduledTasks",
-      "Custom.Windows.EventLogs.Network.Share.Access",
-      "Windows.System.AppCompatPCAExtend",
-      "Generic.Forensic.SQLiteHunter",
-    ],
-    defaultWaitMinutes: 10,
-    timeoutSeconds: 6000, // a broad forensic sweep (MFT/SRUM/SQLiteHunter) runs well past the 600s default
-  },
-  {
-    // #2670: the starter sweep for a proactive THREAT HUNT. Every artifact here is one the other
-    // built-ins already run, so nothing is invented; each row keeps its honest label (ShimCache and
-    // Amcache = present, Prefetch and UserAssist = ran). NOT super-timeline-only: hunt grading reads
-    // the import's own rows at the seam, before the gate moves the Info rows to the super-timeline.
-    id: "threat-hunt-starter",
-    name: "Threat Hunt Starter",
-    description:
-      "Proactive hunt: installed software, execution and presence evidence, downloads, autoruns / services / tasks, RMM tools, signature check",
-    builtIn: true,
-    artifacts: [
-      "Windows.Sys.Programs",
-      "Windows.Forensics.Amcache",
-      "Windows.Forensics.Prefetch",
-      "Windows.Registry.UserAssist",
-      "Windows.Registry.AppCompatCache",
-      "Windows.Forensics.Bam",
-      "Windows.Analysis.EvidenceOfDownload",
-      "DetectRaptor.Windows.Detection.ZoneIdentifier",
-      "Windows.Sys.StartupItems",
-      "Windows.Sysinternals.Autoruns",
-      "Windows.System.TaskScheduler",
-      "DetectRaptor.Windows.Detection.LolRMM",
-      "Windows.System.UntrustedBinaries",
-    ],
-    defaultWaitMinutes: 15,
-    timeoutSeconds: 3600,
-  },
-  {
-    id: "linux-triage",
-    name: "Linux Triage",
-    description: "Linux host triage: users, persistence, network, packages, and detection artifacts",
-    builtIn: true,
-    artifacts: [
-      "Generic.System.HostsFile",
-      "Linux.Applications.Chrome.Extensions",
-      "Linux.Applications.Docker.Info",
-      "Linux.Carving.SSHLogs",
-      "Linux.Collection.Autoruns",
-      "Linux.Collection.BrowserExtensions",
-      "Linux.Collection.BrowserHistory",
-      "Linux.Collection.CatScale",
-      "Linux.Collection.DBConfig",
-      "Linux.Collection.History",
-      "Linux.Collection.NetworkConfig",
-      "Linux.Collection.SysConfig",
-      "Linux.Collection.SysLogs",
-      "Linux.Collection.UserConfig",
-      "Linux.Debian.AptSources",
-      "Linux.Detection.AnomalousFiles",
-      "Linux.Detection.BruteForce",
-      "Linux.Detection.IncorrectPermissions",
-      "Linux.Detection.SSHKeyFileCmd",
-      "Linux.Detection.Yara.Process",
-      "Linux.Forensics.EnvironmentVariables",
-      "Linux.Forensics.ImmutableFiles",
-      "Linux.Forensics.Journal",
-      "Linux.Forensics.ProcFD",
-      "Linux.Forensics.RecentlyUsed",
-      "Linux.Forensics.Targets",
-      "Linux.LogAnalysis.ChopChopGo",
-      "Linux.Mounts",
-      "Linux.Network.Nethogs",
-      "Linux.Network.Netstat",
-      "Linux.Network.NetstatEnriched",
-      "Linux.Proc.Arp",
-      "Linux.Sigma.Triage",
-      "Linux.Ssh.AuthorizedKeys",
-      "Linux.Ssh.KnownHosts",
-      "Linux.Ssh.PrivateKeys",
-      "Linux.Sys.BashHistory",
-      "Linux.Sys.BashShell",
-      "Linux.Sys.Crontab",
-      "Linux.Sys.Getcap",
-      "Linux.Sys.Groups",
-      "Linux.Sys.JournalCtl",
-      "Linux.Sys.LastUserLogin",
-      "Linux.Sys.Modinfo",
-      "Linux.Sys.Pslist",
-      "Linux.Sys.SUID",
-      "Linux.Sys.Services",
-      "Linux.Sys.Users",
-      "Linux.Sysinternals.Autoruns",
-      "Linux.Syslog.SSHLogin",
-      "Linux.System.BashLogout",
-      "Linux.Triage.UAC",
-      "Linux.Users.RootUsers",
-      "DetectRaptor.Generic.Detection.BrowserExtensions",
-      "DetectRaptor.Generic.Detection.YaraFile",
-      "DetectRaptor.Linux.Detection.YaraProcessLinux",
-    ],
-    defaultWaitMinutes: 10,
-    // CatScale and UAC are broad host-triage collectors that can run well past the 600s default;
-    // Yara/filesystem-walking artifacts (Yara.Glob/Process, ImmutableFiles, AnomalousFiles) add to that.
-    timeoutSeconds: 6000,
-  },
-];
-
 export class ArtifactBundleStore {
   constructor(private readonly root: string) {}
 
@@ -396,6 +134,12 @@ export class ArtifactBundleStore {
   // editable: an edit saves an override file under the same id; deleting it resets to the default.
   isBuiltIn(id: string): boolean {
     return BUILT_IN_BUNDLES.some((b) => b.id === id);
+  }
+
+  // The built-in an id names, unless a custom bundle saved before that built-in existed holds the id.
+  private builtInFor(id: string, saved: ArtifactBundle | null | undefined): ArtifactBundle | undefined {
+    if (LATER_BUILT_IN_IDS.has(id) && saved && saved.builtIn !== true) return undefined;
+    return BUILT_IN_BUNDLES.find((b) => b.id === id);
   }
 
   // Read one saved bundle file (an override for a built-in, or a custom bundle), or null.
@@ -435,26 +179,35 @@ export class ArtifactBundleStore {
   async list(): Promise<ArtifactBundle[]> {
     const saved = await this.loadSavedMap();
     const out: ArtifactBundle[] = [];
+    const shown = new Set<string>();
     for (const b of BUILT_IN_BUNDLES) {
       const override = saved.get(b.id);
+      if (!this.builtInFor(b.id, override)) continue; // a custom bundle holds this id; listed below
+      shown.add(b.id);
       out.push(
-        override ? { ...override, id: b.id, builtIn: true, customized: true } : { ...b, customized: false },
+        withOs(
+          override ? { ...override, id: b.id, builtIn: true, customized: true } : { ...b, customized: false },
+          b,
+        ),
       );
     }
     for (const [id, b] of saved) {
-      if (this.isBuiltIn(id)) continue; // already merged above as an override
-      out.push({ ...b, builtIn: false, customized: false });
+      if (shown.has(id)) continue; // already merged above as an override
+      out.push(withOs({ ...b, builtIn: false, customized: false }, undefined));
     }
     return out;
   }
 
   async get(id: string): Promise<ArtifactBundle | null> {
     const saved = await this.readSaved(id);
-    if (this.isBuiltIn(id)) {
-      const builtin = BUILT_IN_BUNDLES.find((b) => b.id === id)!;
-      return saved ? { ...saved, id, builtIn: true, customized: true } : { ...builtin, customized: false };
+    const builtin = this.builtInFor(id, saved);
+    if (builtin) {
+      return withOs(
+        saved ? { ...saved, id, builtIn: true, customized: true } : { ...builtin, customized: false },
+        builtin,
+      );
     }
-    return saved ? { ...saved, builtIn: false, customized: false } : null;
+    return saved ? withOs({ ...saved, builtIn: false, customized: false }, undefined) : null;
   }
 
   // Save a bundle. A built-in id writes an OVERRIDE (the built-in becomes editable in place);
@@ -464,7 +217,12 @@ export class ArtifactBundleStore {
     input: Omit<ArtifactBundle, "id" | "builtIn" | "customized"> & { id?: string },
   ): Promise<ArtifactBundle> {
     const id = input.id && String(input.id).trim() ? String(input.id).trim() : randomUUID();
-    const builtIn = this.isBuiltIn(id);
+    const builtinDef = this.isBuiltIn(id) ? this.builtInFor(id, await this.readSaved(id)) : undefined;
+    const builtIn = !!builtinDef;
+    // A built-in's OS is fixed. A custom bundle keeps the OS it is given; it is CONFIRMED only when the
+    // caller says so (the bundle editor's save) — a read-modify-write that spreads a guessed OS back in
+    // (the time-scope corrections route) must not turn the guess into the analyst's choice.
+    const os = builtinDef ? builtinDef.os : isBundleOs(input.os) ? input.os : undefined;
     const bundle: ArtifactBundle = {
       id,
       name: String(input.name ?? "").trim(),
@@ -495,10 +253,13 @@ export class ArtifactBundleStore {
       // Carry the super-timeline routing flag through an edit/override; only `true` persists (a missing
       // field stays undefined, not `false` noise) — mirrors the other optionals above.
       superTimelineOnly: input.superTimelineOnly === true ? true : undefined,
+      os,
+      osConfirmed: !builtIn && os && input.osConfirmed === true ? true : undefined,
+      collector: sanitizeCollectorSettings(input.collector),
     };
     await mkdir(this.root, { recursive: true });
     await atomicWrite(this.path(id), JSON.stringify(bundle, null, 2));
-    return { ...bundle, customized: builtIn };
+    return withOs({ ...bundle, customized: builtIn }, builtinDef);
   }
 
   // Remove the saved file: a custom bundle is deleted; a built-in's override is reset to the shipped

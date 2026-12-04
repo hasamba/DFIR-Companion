@@ -26,7 +26,7 @@ const document = {
 
 const collect = loadDashboardModule<VeloCollectApi>(
   "dashboard-velo-collect.js",
-  ["dashboard-escape.js", "dashboard-velo-case.js"],
+  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
   { document, activeCaseId: null, veloEnabled: true },
 );
 
@@ -34,7 +34,7 @@ const collect = loadDashboardModule<VeloCollectApi>(
 // page for the run list to render at all.
 const triage = loadDashboardModule<VeloTriageApi>(
   "dashboard-velo-triage.js",
-  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-collect.js"],
+  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js", "dashboard-velo-collect.js"],
   {
     document,
     fetch: async () => ({ ok: true, json: async () => BUNDLES }),
@@ -105,7 +105,7 @@ describe("renderVeloRunList", () => {
   it("survives a page without the panel", () => {
     const bare = loadDashboardModule<VeloCollectApi>(
       "dashboard-velo-collect.js",
-      ["dashboard-escape.js", "dashboard-velo-case.js"],
+      ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
       { document: { getElementById: () => null }, activeCaseId: "c1", veloEnabled: true },
     );
     expect(() => bare.renderVeloRunList(BUNDLES)).not.toThrow();
@@ -185,6 +185,7 @@ describe("veloRefreshRunFormLabels (#2970)", () => {
       [
         "dashboard-escape.js",
         "dashboard-velo-case.js",
+        "dashboard-velo-os.js",
         "dashboard-velo-clients.js",
         "dashboard-velo-labels.js",
       ],

@@ -1088,9 +1088,18 @@ Both panels are in the **Hunt Prep** view and lead the **Threat Hunt** view.
 
 The case-scoped half of Velociraptor. Everything on this panel lands in the connected case:
 
+- **Bundle OS** — every bundle is for one operating system: Windows, Linux or macOS. The card names
+  it. A hunt from the bundle targets only that OS, so the run form shows a fixed "Hunts Windows
+  endpoints" instead of an OS choice. A custom bundle saved before bundles had an OS shows an OS
+  guessed from its artifact names, "Windows (guessed — confirm in Settings)", until you save it once
+  in the editor; the guess is used meanwhile. A bundle that mixes OSes, or has no OS-specific
+  artifact, shows **OS not set**: its run form keeps the OS choice (default any OS). Built-in Best
+  Practice is now three bundles: Best Practice (Windows), Best Practice - Linux and Best Practice -
+  macOS. An edited built-in keeps the built-in's OS; any artifact in it for another OS is left out of
+  the hunt and the server log says how many.
 - **Run a bundle** — every saved bundle with a **▶ Run** button. The button is disabled, and says
   why, until a case is connected and the Velociraptor API is configured. The run form (wait, expiry,
-  OS, minimum severity, time scope, and the **include labels** / **exclude labels** pickers)
+  OS for a bundle with no OS, minimum severity, time scope, and the **include labels** / **exclude labels** pickers)
   opens under the bundle. Opening it re-reads the case's client list from Velociraptor, so the label
   pickers offer the labels the fleet carries now; a note beside them says when the labels were read,
   or that they may be out of date when the refresh failed (the last list stays usable). The job card above the list shows the running hunt, with **Collect now**
@@ -1114,7 +1123,11 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   (see [Live Monitoring](live-monitoring.md)). The toolbar's **🔴 LIVE** badge jumps here.
 
 Bundles themselves are shared across cases, so building and editing them stays under
-**Settings → Velociraptor**; the panel links there. The connection is set under
+**Settings → Velociraptor**; the panel links there. In the editor, **Operating system** is required
+on save, and the artifact list shows only that OS's artifacts plus OS-neutral ones (`Generic.*`,
+`Custom.*` and others whose name does not say). Changing the OS unticks the artifacts for the old
+OS and says how many were removed before you save. The **Offline collector** section holds how a
+collector built from the bundle writes its output (see Create collector). The connection is set under
 **Settings → Integrations**.
 
 ---

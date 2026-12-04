@@ -54,11 +54,14 @@
     const filter = (
       document.getElementById("veloArtifactSearch").value || ""
     ).toLowerCase();
+    // #3336: only the chosen OS's artifacts plus OS-neutral ones (js/dashboard-velo-os.js).
+    const os = veloEditorOs();
     const list = veloArtifactCache.filter(
       (a) =>
-        !filter ||
-        a.name.toLowerCase().includes(filter) ||
-        (a.description || "").toLowerCase().includes(filter),
+        veloArtifactFitsOs(a.name, os) &&
+        (!filter ||
+          a.name.toLowerCase().includes(filter) ||
+          (a.description || "").toLowerCase().includes(filter)),
     );
     const groups = {};
     for (const a of list) {
@@ -110,6 +113,58 @@
         }),
     );
   }
+  // ── Bundle OS + offline collector settings (#3336) ──────────────────────────────────────────
+  function veloEditorOs() {
+    const sel = document.getElementById("veloBundleOs");
+    return (sel && sel.value) || "";
+  }
+  // The OS changed: untick the artifacts for another OS, and say how many went, before Save.
+  let veloPrevOs = "";
+  function veloOnOsChange() {
+    const os = veloEditorOs();
+    const { keep, removed } = veloSplitForOs([...veloSelected], os);
+    veloSelected = new Set(keep);
+    const note = document.getElementById("veloBundleOsNote");
+    if (note) note.textContent = veloOsRemovedText(removed, veloPrevOs);
+    veloPrevOs = os;
+    renderVeloSelected();
+    renderVeloPicker();
+  }
+  function veloSetEditorOs(os, locked) {
+    const sel = document.getElementById("veloBundleOs");
+    if (sel) {
+      sel.value = os || "";
+      sel.disabled = !!locked; // a built-in's OS is fixed; an override cannot change it
+    }
+    veloPrevOs = os || "";
+    const note = document.getElementById("veloBundleOsNote");
+    if (note) note.textContent = "";
+  }
+  const VELO_COL_FIELDS = [
+    ["veloColEncryption", "encryption", "auto"],
+    ["veloColFormat", "format", "jsonl"],
+    ["veloColCompression", "compression", ""],
+    ["veloColCpu", "cpuLimit", ""],
+    ["veloColTemplate", "fileNameTemplate", ""],
+    ["veloColOutDir", "outputDirectory", ""],
+  ];
+  function veloReadCollectorSettings() {
+    const out = {};
+    for (const [id, key] of VELO_COL_FIELDS) {
+      const el = document.getElementById(id);
+      const v = el ? String(el.value || "").trim() : "";
+      if (v === "") continue;
+      out[key] = key === "compression" || key === "cpuLimit" ? Number(v) : v;
+    }
+    return out;
+  }
+  function veloApplyCollectorSettings(c) {
+    for (const [id, key, dflt] of VELO_COL_FIELDS) {
+      const el = document.getElementById(id);
+      if (el) el.value = c && c[key] !== undefined && c[key] !== null ? String(c[key]) : dflt;
+    }
+  }
+
   function veloAddManual() {
     const inp = document.getElementById("veloArtifactManual");
     const name = (inp.value || "").trim();
@@ -137,6 +192,11 @@
     }
     if (!veloSelected.size) {
       msg.textContent = "select at least one artifact";
+      return;
+    }
+    const os = veloEditorOs();
+    if (!os) {
+      msg.textContent = "choose the bundle's operating system";
       return;
     }
     const paramsRaw = (
@@ -174,6 +234,8 @@
       expirySeconds,
       params,
       filters,
+      os, // sending it is the analyst confirming it (#3336)
+      collector: veloReadCollectorSettings(),
     };
     if (veloEditingId) body.id = veloEditingId; // editing a built-in or custom bundle overrides it in place
     btn.disabled = true;
@@ -226,6 +288,8 @@
         ? JSON.stringify(b.filters, null, 2)
         : "";
     veloSelected = new Set(b.artifacts || []);
+    veloSetEditorOs(b.os, false);
+    veloApplyCollectorSettings(b.collector);
     renderVeloSelected();
     renderVeloPicker();
     const builder = document.getElementById("veloBuilder");
@@ -257,6 +321,8 @@
     document.getElementById("veloBundleParams").value = "";
     document.getElementById("veloBundleFilters").value = "";
     veloSelected = new Set();
+    veloSetEditorOs("", false);
+    veloApplyCollectorSettings(null);
     renderVeloSelected();
     renderVeloPicker();
     veloSetEditing(null);
@@ -265,6 +331,7 @@
     const b = (veloBundlesList() || []).find((x) => x.id === id);
     if (!b) return;
     veloApplyToBuilder(b);
+    veloSetEditorOs(b.os, !!b.builtIn);
     veloSetEditing(b.id, b.name);
     const msg = document.getElementById("veloBuilderMsg");
     if (msg) msg.textContent = "";
@@ -342,6 +409,8 @@
         };
       const search = document.getElementById("veloArtifactSearch");
       if (search) search.oninput = renderVeloPicker;
+      const osSel = document.getElementById("veloBundleOs");
+      if (osSel) osSel.onchange = veloOnOsChange;
       const manual = document.getElementById("veloArtifactManual");
       if (manual)
         manual.onkeydown = (e) => {
@@ -367,5 +436,8 @@
   }
 
   window.resetVeloSelected = resetVeloSelected;
+  window.veloOnOsChange = veloOnOsChange;
+  window.veloReadCollectorSettings = veloReadCollectorSettings;
+  window.veloSaveBundle = veloSaveBundle;
   window.initVeloBundles = initVeloBundles;
 })();
