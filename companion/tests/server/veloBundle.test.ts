@@ -325,6 +325,64 @@ describe("Velociraptor triage bundles — routes", () => {
     expect(job.artifacts).toContain("Generic.System.Pstree");
   });
 
+  // #3336 AC 3: one bundle = one OS. The hunt targets the bundle's OS whatever the request says.
+  it("run-bundle on a Windows bundle hunts os='windows' even when the body says linux", async () => {
+    const seen: string[] = [];
+    const spy: VqlRunner = async (statements, opts) => {
+      seen.push(statements[0]);
+      return runner(statements, opts);
+    };
+    const made = await makeApp(spy);
+    const run = await request(made.app)
+      .post("/cases/c1/velociraptor/run-bundle")
+      .send({ bundleId: "best-practice", waitMinutes: 30, os: "linux" });
+    expect(run.status).toBe(202);
+    const hunt = seen.find((p) => p.includes("hunt(") && p.includes("artifacts=["))!;
+    expect(hunt).toContain("os='windows'");
+    expect(hunt).not.toContain("os='linux'");
+  });
+
+  it("run-bundle leaves out an override's other-OS artifacts and their params, and says so", async () => {
+    const seen: string[] = [];
+    const spy: VqlRunner = async (statements, opts) => {
+      seen.push(statements[0]);
+      return runner(statements, opts);
+    };
+    const made = await makeApp(spy);
+    await request(made.app)
+      .post("/bundles")
+      .send({
+        id: "best-practice",
+        name: "Best Practice",
+        artifacts: ["Windows.System.Pslist", "Linux.Sys.Pslist"],
+        params: { "Linux.Sys.Pslist": { X: "1" } },
+      });
+    const run = await request(made.app)
+      .post("/cases/c1/velociraptor/run-bundle")
+      .send({ bundleId: "best-practice", waitMinutes: 30 });
+    expect(run.status).toBe(202);
+    expect(run.body.osExcludedArtifacts).toEqual(["Linux.Sys.Pslist"]);
+    const hunt = seen.find((p) => p.includes("hunt(") && p.includes("artifacts=["))!;
+    expect(hunt).not.toContain("Linux.Sys.Pslist");
+  });
+
+  it("POST /bundles with an OS confirms it; an unknown OS is a 400", async () => {
+    const ok = await request(app)
+      .post("/bundles")
+      .send({ name: "Lin", artifacts: ["Linux.Sys.Pslist"], os: "linux" });
+    expect(ok.status).toBe(201);
+    expect(ok.body).toMatchObject({ os: "linux", osConfirmed: true });
+    const bad = await request(app)
+      .post("/bundles")
+      .send({ name: "X", artifacts: ["Linux.Sys.Pslist"], os: "beos" });
+    expect(bad.status).toBe(400);
+    const badCol = await request(app)
+      .post("/bundles")
+      .send({ name: "X", artifacts: ["Linux.Sys.Pslist"], os: "linux", collector: { compression: 12 } });
+    expect(badCol.status).toBe(400);
+    expect(badCol.body.error).toMatch(/compression/);
+  });
+
   // The 5-hour dead end this closes: on a server with no egress, ONE tool it has never downloaded fails
   // the whole hunt while Velociraptor compiles it, and the API returns a bare NULL. The analyst saw
   // "no bundle hunt id" and three generic guesses, none of which named an artifact or a tool.

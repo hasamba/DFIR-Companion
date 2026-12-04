@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { isValidCaseId, type CaseStore } from "../storage/caseStore.js";
 import { isTransientCasePath } from "./caseTransientPaths.js";
+import { isCaseSecretPath } from "./caseSecretPaths.js";
 import { buildFromSettledCase, vanishedAs, type SettledBuild } from "./caseArchiveSettle.js";
 import type { CaseMeta } from "../types.js";
 import { createZip, type ZipEntry } from "./zipArchive.js";
@@ -116,7 +117,7 @@ async function walkDir(dir: string, baseRel = ""): Promise<string[]> {
     // name fixes it at the source: the archive never wanted them, and they would make the manifest
     // differ run to run. What counts as transient (and what deliberately does not) is
     // caseTransientPaths.ts — a path that vanishes without matching there still fails loudly.
-    if (isTransientCasePath(rel)) continue;
+    if (isTransientCasePath(rel) || isCaseSecretPath(rel)) continue; // a secret never leaves (#3336)
     // A one-shot export should FAIL LOUDLY on a symlink/hardlink, not silently drop it: this is a
     // security-sensitive export the analyst explicitly requested, and a planted link pointing
     // outside the case directory (e.g. screenshots/loot -> /etc/shadow) is itself a signal worth

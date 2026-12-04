@@ -35,8 +35,10 @@ import { registerToolsRoutes } from "../routes/tools.js";
 import { registerToolRescan } from "./toolRescanWiring.js";
 import { registerImportRoutes } from "../routes/import.js";
 import { registerDropHeldRoutes } from "../routes/dropHeldRoutes.js";
+import { registerDropEncryptedRoutes } from "../routes/dropEncryptedRoutes.js";
 import { registerVelociraptorRoutes } from "../routes/velociraptor.js";
 import { registerVeloHuntCancelRoutes } from "../routes/veloHuntCancel.js";
+import { registerVeloCollectorRoutes } from "../routes/veloCollector.js";
 import { registerAiAgentForensicsRoutes } from "../routes/aiAgentForensics.js";
 import { registerAiAgentPackRoutes } from "../routes/aiAgentPack.js";
 import { registerThreatIntelRoutes } from "../routes/threatIntel.js";
@@ -186,6 +188,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
 
   registerImportRoutes(app, ctx);
   registerDropHeldRoutes(app, ctx); // hunt-zip files held over the size limits (#2746)
+  registerDropEncryptedRoutes(app, ctx); // encrypted offline collections awaiting a password (#3336)
   // The third case gate, and the narrowest: /cases/:id/velociraptor/* additionally requires a case
   // that EXISTS. The two mounted in httpStack.ts do not — caseIdGate validates the SHAPE of :id and
   // caseLockGate lets a case with no meta through — and routes/velociraptor.ts checked caseExists in
@@ -198,6 +201,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   app.use("/cases/:id/velociraptor", createCaseExistsGate(store));
   registerVelociraptorRoutes(app, ctx);
   registerVeloHuntCancelRoutes(app, ctx); // the job card's Cancel (velociraptor.ts is at its size cap)
+  registerVeloCollectorRoutes(app, ctx); // offline collector from a bundle (#3336)
   registerAiAgentForensicsRoutes(app, ctx); // AI Agent Forensics panel (#2690)
   registerAiAgentPackRoutes(app, ctx); // its separate rule pack (#2690)
   registerThreatIntelRoutes(app, ctx);

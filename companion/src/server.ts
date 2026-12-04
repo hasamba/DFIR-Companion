@@ -222,10 +222,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
   options.onSocratesRecoveryReady?.(tools.resumeSocratesJobs); // #2408: startServer runs it after listen()
   const drops = createDropFolder({
     ...{ store, options },
-    hasAiProvider,
-    getControl,
-    recordImportFailure,
-    dispatchNotify,
+    ...{ hasAiProvider, getControl, recordImportFailure, dispatchNotify },
     resolveImportKind: imports.resolveImportKind,
     ingestStreamed: imports.ingestStreamed,
     ingestMacLoginItemBinary: imports.ingestMacLoginItemStreamed,
@@ -239,6 +236,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     captureBuffers: analysis.captureBuffers,
     flush: analysis.flush,
     admitImport: (caseId, hint) => importLock.admitWithoutSection(caseId, hint), // #2785
+    ingestVeloArtifactMap: (...a) => externalIngest.ingestVeloArtifactMap(...a), // created below (#3336)
   });
   const monitors = createVeloMonitors({ store, options, ingestStreamed: imports.ingestStreamed });
   const markConclusionsOutOfDate = createConclusionsOutOfDate({
@@ -347,6 +345,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     applyDeobfuscationToCase: appliers.applyDeobfuscationToCase,
     moveDropFile: drops.moveDropFile,
     fingerprintDropFile: drops.fingerprintDropFile,
+    offlineCollections: drops.offlineCollections, // #3336
     // Threat-intel enrichment engine + reachability poller (composition/enrichment.ts), reached by
     // routes/threatIntel.ts through these members; nsrlDb is live (Settings → NSRL can swap it).
     enrichInBackground: enrichment.enrichInBackground,

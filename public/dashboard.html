@@ -299,6 +299,7 @@
   <script src="/js/dashboard-enrichment.js"></script>
   <!-- Unified import. Wiring only: initUnifiedImport() is the whole module. -->
   <script src="/js/dashboard-unified-import.js"></script>
+  <script src="/js/dashboard-offline-collection.js"></script>
   <!-- Asset overrides. Wiring only: initAssetOverrides() is the whole module. -->
   <script src="/js/dashboard-asset-overrides.js"></script>
   <!-- Encrypted case archive export. initEncryptedExport() binds its three controls. -->
@@ -374,6 +375,8 @@
   <script src="/js/dashboard-ai-toggle.js"></script>
   <!-- Live CLIENT_EVENT monitoring (#84). No initializer. -->
   <script src="/js/dashboard-velo-monitors.js"></script>
+  <!-- One bundle = one OS (#3336). Pure helper for the bundle editor and the run list. -->
+  <script src="/js/dashboard-velo-os.js"></script>
   <!-- Velociraptor triage bundles. initVeloBundles() wires the builder controls. -->
   <script src="/js/dashboard-velo-bundles.js"></script>
   <!-- Import progress bar helpers. No initializer. -->
@@ -440,6 +443,7 @@
   <script src="/js/dashboard-velo-hunt-cancel.js"></script>
   <!-- Velociraptor run list on the Fleet Collection panel. Pure helper over the triage module's cached bundles. -->
   <script src="/js/dashboard-velo-collect.js"></script>
+  <script src="/js/dashboard-velo-collector.js"></script>
   <script src="/js/dashboard-velo-triage.js"></script>
   <!-- Vim-style keyboard navigation. initKeyboardNav() binds its four controls. -->
   <!-- "Server busy, retrying" for heavy reads the server queued past its cap (#1915). Wraps fetch. -->
@@ -2888,6 +2892,16 @@
             </div>
             <input id="veloBundleDesc" placeholder="Description (optional)" data-safe-style="padding:5px" />
             <div data-safe-style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <label for="veloBundleOs" data-safe-style="font-size:12px;color:var(--text-primary)">Operating system</label>
+              <select id="veloBundleOs" title="One bundle is for one operating system: its hunt targets that OS, and an offline collector is built for it. The artifact list shows that OS's artifacts plus OS-neutral ones." data-safe-style="padding:5px">
+                <option value="">choose…</option>
+                <option value="windows">Windows</option>
+                <option value="linux">Linux</option>
+                <option value="macos">macOS</option>
+              </select>
+              <span id="veloBundleOsNote" data-safe-style="font-size:12px;color:var(--text-muted)"></span>
+            </div>
+            <div data-safe-style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <button id="veloBrowseBtn" type="button" title="Query the configured Velociraptor server for its collectable CLIENT artifacts">Browse server artifacts…</button>
               <input id="veloArtifactSearch" placeholder="filter artifacts…" data-safe-style="flex:1;min-width:140px;padding:5px" />
               <input id="veloArtifactManual" placeholder="add by name (e.g. Windows.Forensics.Prefetch)" data-safe-style="flex:1;min-width:200px;padding:5px" />
@@ -2908,6 +2922,20 @@
                 <textarea id="veloBundleFilters" rows="3" spellcheck="false" placeholder='{ "DetectRaptor.Generic.Detection.YaraFile": "NOT OSPath =~ &#39;pagefile&#39;" }' data-safe-style="width:100%;box-sizing:border-box;padding:6px;font-family:var(--font-code);font-size:12px"></textarea>
                 <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:3px">JSON map of <code>artifact → VQL WHERE expression</code> (no <code>WHERE</code> keyword) to drop noisy rows at the source — e.g. exclude pagefile YARA hits, or a specific detection name. Leave blank for none.</div>
               </div>
+            </details>
+            <details id="veloCollectorSettings" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:6px 8px;background:var(--bg-secondary)">
+              <summary data-safe-style="cursor:pointer;font-size:12px;color:var(--text-muted)">Offline collector</summary>
+              <div data-safe-style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px">
+                <label>Encryption <select id="veloColEncryption" data-safe-style="padding:4px"><option value="auto">Auto password (generated per build)</option><option value="analyst">Analyst sets the password at build time</option><option value="none">None</option></select></label>
+                <label>Output format <select id="veloColFormat" data-safe-style="padding:4px"><option value="jsonl">JSON lines</option><option value="csv">CSV and JSON</option></select></label>
+                <label>Compression <input id="veloColCompression" type="number" min="0" max="9" placeholder="5" data-safe-style="width:56px;padding:4px" /></label>
+                <label>CPU limit (%) <input id="veloColCpu" type="number" min="0" max="100" placeholder="0" title="0 = no limit" data-safe-style="width:64px;padding:4px" /></label>
+              </div>
+              <div data-safe-style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px">
+                <label>Output file name <input id="veloColTemplate" placeholder="Collection-%Hostname%-%TIMESTAMP%" data-safe-style="width:240px;padding:4px" /></label>
+                <label>Output folder on the host <input id="veloColOutDir" placeholder="blank = next to the collector program" data-safe-style="width:240px;padding:4px" /></label>
+              </div>
+              <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">Used by <em>Create collector</em> on the bundle's card. No password is ever saved in a bundle: an auto password is kept in the case that built the collector. The collection timeout is the bundle's timeout above.</div>
             </details>
             <div data-safe-style="display:flex;gap:8px;align-items:center">
               <button id="veloSaveBundleBtn" type="button">Save bundle</button>
@@ -4055,6 +4083,7 @@
     <div id="rawToolBanner" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <div id="dropStatus" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <div id="dropHeld" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
+    <div id="dropEncrypted" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <section id="sec-now" data-safe-style="grid-column: 1 / -1">
       <h2>Now
         <span id="cockpitPhase" class="now-phase">triage</span>

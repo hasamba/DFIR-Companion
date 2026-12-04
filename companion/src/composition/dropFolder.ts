@@ -28,14 +28,14 @@
 import { basename, dirname, extname, join, relative } from "node:path";
 import { readdir, stat, lstat, mkdir, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { copyHandleBounded } from "../storage/handleCopy.js";
+import { exportStagingRoot as stagingRoot } from "../storage/exportStaging.js"; // decrypted collections (#3336)
 import type { CaseStore } from "../storage/caseStore.js";
 import { openNoFollow, readHeadNoFollow, LinkGuardError } from "../storage/noFollowRead.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import type { AppOptions } from "./appOptions.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { CaptureMetadata } from "../types.js";
-import type { ToolConfig } from "../integrations/tools/toolConfig.js";
-import { suggestedToolForExtension } from "../integrations/tools/toolConfig.js";
+import { suggestedToolForExtension, type ToolConfig } from "../integrations/tools/toolConfig.js";
 import { createToolRunCache, type ToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { ingestCapture } from "../ingest/captureIngest.js";
 import { detectBinaryImportKind } from "../analysis/macBinaryDetect.js";
@@ -50,6 +50,10 @@ import { createDropStreamer, isGzipMagic, streamGzipDropFile, WINLOG_MIN } from 
 import { prepareHuntDrops } from "./dropHuntFolder.js";
 import { createHuntZipHandler, isZipCandidate } from "./dropHuntZip.js";
 import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
+import { withOfflineCollections } from "./dropOfflineCollection.js";
+import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
+import type { OfflineCollectionsPort } from "../routes/context.js";
+import type { IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
@@ -156,6 +160,7 @@ export interface DropFolderDeps {
   admitImport?: Parameters<typeof createDropWholeReader>[0]["admit"];
   dropEarlyMarkBytes?: number;
   dropWholeReadSafeBytes?: number; // #2813: a whole-read ceiling below the cap, injected by tests
+  ingestVeloArtifactMap?: IngestArtifactMap; // a Velociraptor offline collection zip's rows (#3336)
 }
 
 export interface DropFolder {
@@ -176,6 +181,8 @@ export interface DropFolder {
   scanCaseDrops(caseId: string): Promise<void>;
   /** Arm the global poller. Idempotent — a second call is a no-op. */
   startDropWatcher(): void;
+  /** Offline collection upload + parked-collection unlock for the routes (#3336); absent without the ingest. */
+  readonly offlineCollections?: OfflineCollectionsPort;
 }
 
 export function createDropFolder(deps: DropFolderDeps): DropFolder {
@@ -210,12 +217,23 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     veloSinkWired: () => !!options.bulkImportSink, // #2705
   }); // #2336
   const heldStore = huntHeldStoreFor(store);
-  const handleHuntZip = createHuntZipHandler({
-    ...{ dropMaxBytes, resolveImportKind, ingestStreamed, recordImportFailure },
-    streamDropFile,
-    stateDir: (caseId) => store.stateDir(caseId),
-    held: heldStore, // #2746
-  }); // #2714
+  const stateDir = (caseId: string): string => store.stateDir(caseId);
+  const ingestMap = deps.ingestVeloArtifactMap; // an offline collection zip is checked first (#3336)
+  const offline = ingestMap && {
+    ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
+    ...{
+      ingestVeloArtifactMap: ingestMap,
+      secrets: options.collectorBuildSecrets,
+      onParked: options.onDropStatus,
+    },
+  };
+  const handleHuntZip = withOfflineCollections(
+    offline || null,
+    createHuntZipHandler({
+      ...{ dropMaxBytes, resolveImportKind, ingestStreamed, recordImportFailure },
+      ...{ streamDropFile, stateDir, held: heldStore }, // #2746
+    }),
+  ); // #2714
   // #1866: keyed by (case id, generation), so a deleted case's sweep state never carries into a
   // same-id successor, and its late `finally` never clears the successor's scanning mark.
   const seen = new CaseKeyedMap<Map<string, { size: number; mtimeMs: number }>>(() => store.casesRoot);
@@ -776,5 +794,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     fingerprintDropFile: stuckFiles.fingerprint,
     scanCaseDrops,
     startDropWatcher,
+    ...(ingestMap ? { offlineCollections: offlineCollectionsPort } : {}),
   };
 }

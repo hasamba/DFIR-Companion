@@ -2194,6 +2194,22 @@ describe.skipIf(process.platform === "win32")("spawnVqlRunner output decoding", 
     expect(stderr).toContain("hunt: nope");
   });
 
+  // #3336: the offline-collector launch carries a password, so it runs without -v — through the real
+  // runner's option forwarding and retry wrapper, not just the type.
+  it("a quiet run drops -v and keeps the rest", async () => {
+    const shim = writeNodeShim(
+      join(shimDir, "velo-argv-quiet"),
+      'process.stdout.write(JSON.stringify({argv:process.argv.slice(2)})+"\\n");',
+    );
+    const { rows } = await spawnVqlRunner({ ...cfg, binary: shim })(["SELECT 1 FROM scope()"], {
+      ...runOpts,
+      quiet: true,
+    });
+    const argv = (rows[0] as { argv: string[] }).argv;
+    expect(argv).not.toContain("-v");
+    expect(argv).toContain("--nobanner");
+  });
+
   it("lets output through when its byte length is within the cap", async () => {
     const shim = writeNodeShim(join(shimDir, "velo-ok"), writeOnceScript('{"Path":"日本語"}\n')); // 25 bytes
     const { rows } = await spawnVqlRunner({ ...cfg, binary: shim })(["SELECT * FROM info()"], {

@@ -14,8 +14,10 @@ import { mkdir, open, realpath, rename, rm, type FileHandle } from "node:fs/prom
 import { dirname, extname, join, relative, sep } from "node:path";
 import { DROP_FAILED, DROP_HELD } from "../analysis/dropScan.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
+import { HUNT_ZIP_STAGING } from "../analysis/caseSecretPaths.js";
 
-export const HUNT_ZIP_STAGING = ".hunt-zip-staging";
+// Never archived: caseSecretPaths.ts owns the name and keeps the folder out of both case archives.
+export { HUNT_ZIP_STAGING };
 
 /** The folder a zip's failed members go to, relative to drop/: `_failed/<zip relpath minus .zip>`. */
 export function failedMembersFolder(zipRelpath: string): string {

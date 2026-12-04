@@ -1,0 +1,203 @@
+/**
+ * The rows of an opened Velociraptor offline collection (#3336), imported one artifact at a time
+ * through the SAME seam as a flow pulled from the Velociraptor server (`ingestVeloArtifactMap`, see
+ * routes/velociraptor.ts → import-external): the existing Velociraptor row mapping, the host as the
+ * flow's client (collector basis), and the one merge → tag → demote settle. So grading is unchanged,
+ * and a `superTimelineOnly` collection lands in the super-timeline only.
+ *
+ * - A result file that is not JSON Lines (or a JSON array) of objects is skipped and named.
+ * - A result file over the drop folder's in-memory cap is not imported, and named.
+ * - Every imported file is recorded in the archive's ledger (composition/dropHuntZipLedger.ts) as
+ *   soon as it is committed, so a retry or a restart skips it; a failed file is tried again.
+ */
+import { decodeImportedText } from "../ingest/decodeText.js";
+import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
+import { addCounts, type ImportCounts } from "../analysis/importNotification.js";
+import type { CollectorLink } from "../analysis/ingest/collectorBuildMatch.js";
+import { readZipMember } from "../storage/zipMembers.js";
+import type { HuntZipLedger, MemberOutcome } from "./dropHuntZipLedger.js";
+import type { OpenCollection } from "./offlineCollectionOpen.js";
+import type { VeloExternalIngest } from "./veloExternalIngest.js";
+
+export type IngestArtifactMap = VeloExternalIngest["ingestVeloArtifactMap"];
+
+export interface CollectionRowsDeps {
+  ingestVeloArtifactMap: IngestArtifactMap;
+  /** The most one result file may be to be read whole (the drop folder's in-memory cap). */
+  maxMemberBytes: number;
+  recordImportFailure?: (
+    caseId: string,
+    kind: string,
+    name: string,
+    err: unknown,
+    debug?: ImportDebugRecorder,
+  ) => void;
+}
+
+export interface CollectionRowsArgs {
+  caseId: string;
+  collection: OpenCollection;
+  /** The host the rows came from ("" when none is known: rows keep their own host fields). */
+  host: string;
+  link: CollectorLink;
+  ledger: HuntZipLedger;
+  /** Stable per archive, so re-importing the same collection dedups instead of duplicating. */
+  idBase: string;
+  onProgress?: (done: number, total: number, current?: string) => void;
+}
+
+export interface CollectionRowsResult {
+  /** Outcome per result file: this run's, and the ledger's from earlier runs. */
+  done: Map<string, MemberOutcome>;
+  /** Set when progress could not be recorded: stop, the rest resumes on the next attempt. */
+  interrupted?: string;
+}
+
+const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The file's rows: JSON Lines of objects, or one JSON array of objects. Throws naming the bad line. */
+export function parseResultRows(text: string): Record<string, unknown>[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const isRow = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === "object" && !Array.isArray(v);
+  if (trimmed.startsWith("[")) {
+    const arr: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(arr) || !arr.every(isRow))
+      throw new Error("the JSON array holds something other than rows");
+    return arr;
+  }
+  const rows: Record<string, unknown>[] = [];
+  const lines = trimmed.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    let v: unknown;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      throw new Error(`line ${i + 1} is not JSON`);
+    }
+    if (!isRow(v)) throw new Error(`line ${i + 1} is not a row object`);
+    rows.push(v);
+  }
+  return rows;
+}
+
+async function importOne(
+  deps: CollectionRowsDeps,
+  a: CollectionRowsArgs,
+  path: string,
+  artifact: string,
+  stem: string,
+): Promise<MemberOutcome> {
+  const member = a.collection.byName.get(path);
+  if (!member) return { ok: false, reason: "refused (see the refused members)" };
+  const size = member.entry.uncompressedSize;
+  if (size > deps.maxMemberBytes) {
+    const mb = Math.round(deps.maxMemberBytes / 1048576);
+    return { ok: false, reason: `over the ${mb} MB in-memory cap (DFIR_DROP_MAX_BYTES) — not imported` };
+  }
+  if (!a.collection.spend(size))
+    return { ok: false, reason: "over the collection's expansion limit — refused (security)" };
+  let rows: Record<string, unknown>[];
+  try {
+    rows = parseResultRows(
+      decodeImportedText(await readZipMember(a.collection.zip, member.entry, deps.maxMemberBytes)),
+    );
+  } catch (err) {
+    return { ok: false, reason: `could not be parsed (${msg(err)}) — skipped` };
+  }
+  if (!rows.length) return { ok: true, counts: { added: 0, highCritical: 0 }, warning: "no rows" };
+  const debug = createImportDebugRecorder();
+  try {
+    const hostPart = (a.host || "unknown-host").replace(/[^\w.-]+/g, "_").slice(0, 64);
+    const r = await deps.ingestVeloArtifactMap(a.caseId, JSON.stringify({ [artifact]: rows }), {
+      label: `velo-offline_${hostPart}_${stem}.json`,
+      idBase: `${a.idBase}-${stem}`,
+      superOnly: a.link.superTimelineOnly,
+      ...(a.host ? { hostFallback: a.host } : {}),
+      rows: rows.length,
+      debug,
+    });
+    return { ok: true, ...(r.counts ? { counts: r.counts } : {}) };
+  } catch (err) {
+    deps.recordImportFailure?.(a.caseId, "velociraptor-offline", path, err, debug);
+    return { ok: false, reason: msg(err) };
+  }
+}
+
+/** Import every result file the ledger has not recorded; see the file header. */
+export async function importCollectionResults(
+  deps: CollectionRowsDeps,
+  a: CollectionRowsArgs,
+): Promise<CollectionRowsResult> {
+  const results = a.collection.plan.results;
+  // Only what was COMMITTED is recorded: a retry re-attempts a file that failed, never one that imported.
+  const done = new Map(a.ledger.done);
+  let handled = results.filter((r) => done.has(r.path)).length;
+  a.onProgress?.(handled, results.length);
+  for (const r of results) {
+    if (done.has(r.path)) continue;
+    a.onProgress?.(handled, results.length, r.artifact);
+    const outcome = await importOne(deps, a, r.path, r.artifact, r.stem);
+    done.set(r.path, outcome);
+    a.onProgress?.(++handled, results.length);
+    if (!outcome.ok) continue;
+    try {
+      await a.ledger.record(r.path, outcome);
+    } catch (e) {
+      return { done, interrupted: `could not record progress (${msg(e)}); the rest resumes later` };
+    }
+  }
+  return { done };
+}
+
+export interface CollectionSummary {
+  ok: boolean;
+  /** Imported result files. */
+  imported: number;
+  failed: { path: string; reason: string }[];
+  counts?: ImportCounts;
+  /** One line for the analyst: what was imported, skipped and why. */
+  text: string;
+}
+
+/** The analyst-facing summary of a finished collection import. */
+export function summarizeCollection(
+  c: OpenCollection,
+  done: ReadonlyMap<string, MemberOutcome>,
+  extra: { host: string; link: CollectorLink },
+): CollectionSummary {
+  const results = c.plan.results;
+  const imported = results.filter((r) => done.get(r.path)?.ok);
+  const failed = [
+    ...results
+      .filter((r) => done.has(r.path) && !done.get(r.path)!.ok)
+      .map((r) => ({ path: r.path, reason: done.get(r.path)!.reason ?? "failed" })),
+    ...c.refused.map((r) => ({ path: r.name, reason: r.reason })),
+  ];
+  const zero: ImportCounts = { added: 0, highCritical: 0 };
+  const counts = imported.some((r) => !done.get(r.path)?.counts)
+    ? undefined
+    : imported.reduce<ImportCounts>((s, r) => addCounts(s, done.get(r.path)?.counts) ?? s, zero);
+  const parts = [
+    `Velociraptor offline collection${c.encrypted ? " (encrypted)" : ""}: ${imported.length} of ${results.length} artifact result file(s) imported`,
+    extra.host
+      ? `host ${extra.host}`
+      : "no host in the collection metadata — rows keep their own host fields",
+    extra.link.build
+      ? `made by collector build ${extra.link.build.buildId.slice(0, 8)} (bundle ${extra.link.build.bundleId})${extra.link.superTimelineOnly ? ", super-timeline only" : ""}`
+      : extra.link.note,
+    c.plan.uploads.length ? `${c.plan.uploads.length} uploaded file(s) skipped (uploads are not rows)` : "",
+    c.plan.skipped.length ? `${c.plan.skipped.length} other file(s) skipped` : "",
+    failed.length ? `skipped or failed: ${failed.map((f) => `${f.path} (${f.reason})`).join("; ")}` : "",
+  ];
+  return {
+    ok: imported.length > 0 || (results.length === 0 && c.plan.uploads.length > 0),
+    imported: imported.length,
+    failed,
+    ...(counts ? { counts } : {}),
+    text: parts.filter(Boolean).join(" — "),
+  };
+}

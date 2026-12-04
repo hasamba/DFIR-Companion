@@ -409,7 +409,7 @@
     const waitMinutes = Number(form.querySelector(".velo-wait").value) || 10;
     const expirySeconds =
       Number(form.querySelector(".velo-expiry").value) || undefined;
-    const os = form.querySelector(".velo-os").value;
+    const os = (form.querySelector(".velo-os") || {}).value || ""; // none for an OS-set bundle (#3336)
     const minSeverity = form.querySelector(".velo-minsev").value;
     const includeLabels = veloPickedLabels(form, "inc");
     const excludeLabels = veloPickedLabels(form, "exc");

@@ -44,11 +44,25 @@ export function openZip(handle: FileHandle): Promise<ZipFile> {
   });
 }
 
-/** Every entry of the central directory, each with its decoded name and any refusal. */
-export function listZipMembers(zip: ZipFile): Promise<ZipMember[]> {
+/** The archive holds more entries than the caller allows (declared or found while reading). */
+export class ZipEntryLimitError extends Error {
+  constructor(readonly limit: number) {
+    super(`the zip has over ${limit} entries`);
+  }
+}
+
+/**
+ * Every entry of the central directory, each with its decoded name and any refusal. With `maxEntries`
+ * the count the directory DECLARES is checked before a single entry is read, and the entries read are
+ * counted as they stream, so a directory that holds more than it declares cannot run past the limit
+ * either; both throw ZipEntryLimitError.
+ */
+export function listZipMembers(zip: ZipFile, maxEntries = Infinity): Promise<ZipMember[]> {
+  if (zip.entryCount > maxEntries) return Promise.reject(new ZipEntryLimitError(maxEntries));
   return new Promise((resolve, reject) => {
     const out: ZipMember[] = [];
     zip.on("entry", (entry: Entry) => {
+      if (out.length >= maxEntries) return reject(new ZipEntryLimitError(maxEntries));
       out.push(describe(entry));
       zip.readEntry();
     });

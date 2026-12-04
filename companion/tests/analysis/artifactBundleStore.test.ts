@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
 import { ArtifactBundleStore, BUILT_IN_BUNDLES } from "../../src/analysis/artifactBundleStore.js";
+import { artifactFitsOs } from "../../src/analysis/bundleOs.js";
 
 describe("ArtifactBundleStore", () => {
   let root: string;
@@ -396,5 +398,111 @@ describe("ArtifactBundleStore", () => {
       expect(b.description).toBeTruthy();
       expect(b.artifacts.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("bundle OS (#3336)", () => {
+  let root: string;
+  let store: ArtifactBundleStore;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "dfir-bundles-os-"));
+    store = new ArtifactBundleStore(root);
+  });
+
+  it("every built-in loads with the OS of the table; best-practice is Windows", async () => {
+    const want: Record<string, string> = {
+      "best-practice": "windows",
+      "best-practice-linux": "linux",
+      "best-practice-macos": "macos",
+      "best-practice-big-hogs": "windows",
+      "hayabusa-full": "windows",
+      "super-timeline-triage": "windows",
+      "threat-hunt-starter": "windows",
+      "linux-triage": "linux",
+    };
+    const list = await store.list();
+    for (const [id, os] of Object.entries(want)) {
+      const b = list.find((x) => x.id === id);
+      expect(b?.os, id).toBe(os);
+      expect(b?.osConfirmed, id).toBe(true);
+    }
+  });
+
+  it("the best-practice split leaves no other-OS artifact in any built-in", () => {
+    for (const b of BUILT_IN_BUNDLES)
+      expect(
+        b.artifacts.filter((a) => !artifactFitsOs(a, b.os!)),
+        b.id,
+      ).toEqual([]);
+    const bp = BUILT_IN_BUNDLES.find((b) => b.id === "best-practice")!;
+    expect(bp.params?.["Windows.Hayabusa.Rules"]).toBeDefined();
+    expect(BUILT_IN_BUNDLES.find((b) => b.id === "best-practice-linux")?.artifacts).toContain(
+      "Linux.Sigma.Triage",
+    );
+    expect(BUILT_IN_BUNDLES.find((b) => b.id === "best-practice-macos")?.artifacts).toContain(
+      "MacOS.Network.Netstat",
+    );
+  });
+
+  it("a custom Windows + Generic bundle loads as Windows, guessed", async () => {
+    const raw = { id: "c1", name: "C1", description: "", artifacts: ["Windows.A", "Generic.B"] };
+    await writeFile(join(root, "c1.json"), JSON.stringify(raw));
+    const b = await store.get("c1");
+    expect(b?.os).toBe("windows");
+    expect(b?.osConfirmed).toBe(false);
+    expect((await store.list()).find((x) => x.id === "c1")?.osConfirmed).toBe(false);
+  });
+
+  it("a mixed bundle loads with no OS", async () => {
+    const raw = { id: "c2", name: "C2", description: "", artifacts: ["Windows.A", "Linux.B"] };
+    await writeFile(join(root, "c2.json"), JSON.stringify(raw));
+    const b = await store.get("c2");
+    expect(b?.os).toBeUndefined();
+  });
+
+  it("an editor save confirms the OS; a save without the flag keeps a guess a guess", async () => {
+    const raw = { id: "c3", name: "C3", description: "", artifacts: ["Linux.A"] };
+    await writeFile(join(root, "c3.json"), JSON.stringify(raw));
+    const guessed = (await store.get("c3"))!;
+    await store.save({ ...guessed, osConfirmed: undefined, timeScopeParamNames: {} });
+    expect((await store.get("c3"))?.osConfirmed).toBe(false);
+    await store.save({ ...guessed, os: "linux", osConfirmed: true });
+    expect((await store.get("c3"))?.osConfirmed).toBe(true);
+  });
+
+  it("an override cannot change a built-in's OS", async () => {
+    const bp = (await store.get("best-practice"))!;
+    await store.save({ ...bp, os: "linux" });
+    expect((await store.get("best-practice"))?.os).toBe("windows");
+  });
+
+  it("collector settings round-trip, and a password is never part of them", async () => {
+    const saved = await store.save({
+      name: "Col",
+      description: "",
+      artifacts: ["Windows.A"],
+      os: "windows",
+      osConfirmed: true,
+      collector: { encryption: "analyst", format: "csv", compression: 9, password: "x" } as never,
+    });
+    const back = await store.get(saved.id);
+    expect(back?.collector).toEqual({ encryption: "analyst", format: "csv", compression: 9 });
+    expect(await readFile(join(root, `${saved.id}.json`), "utf8")).not.toContain("password");
+  });
+
+  it("a custom bundle saved earlier under a new built-in id stays the analyst's own", async () => {
+    const raw = {
+      id: "best-practice-linux",
+      name: "Mine",
+      description: "",
+      artifacts: ["Linux.X"],
+      builtIn: false,
+    };
+    await writeFile(join(root, "best-practice-linux.json"), JSON.stringify(raw));
+    const list = await store.list();
+    const mine = list.filter((b) => b.id === "best-practice-linux");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ name: "Mine", builtIn: false });
+    expect((await store.get("best-practice-linux"))?.builtIn).toBe(false);
   });
 });

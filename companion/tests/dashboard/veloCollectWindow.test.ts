@@ -9,7 +9,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 const document = { getElementById: () => null, querySelectorAll: () => [] as unknown[] };
 const api = loadDashboardModule<VeloCollectApi>(
   "dashboard-velo-collect.js",
-  ["dashboard-escape.js", "dashboard-velo-case.js"],
+  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
   { document, activeCaseId: null, veloEnabled: true },
 );
 

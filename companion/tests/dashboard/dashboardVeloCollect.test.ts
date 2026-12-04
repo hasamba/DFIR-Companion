@@ -26,7 +26,7 @@ const document = {
 
 const collect = loadDashboardModule<VeloCollectApi>(
   "dashboard-velo-collect.js",
-  ["dashboard-escape.js", "dashboard-velo-case.js"],
+  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
   { document, activeCaseId: null, veloEnabled: true },
 );
 
@@ -34,7 +34,7 @@ const collect = loadDashboardModule<VeloCollectApi>(
 // page for the run list to render at all.
 const triage = loadDashboardModule<VeloTriageApi>(
   "dashboard-velo-triage.js",
-  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-collect.js"],
+  ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js", "dashboard-velo-collect.js"],
   {
     document,
     fetch: async () => ({ ok: true, json: async () => BUNDLES }),
@@ -57,12 +57,15 @@ describe("renderVeloRunList", () => {
     collect.renderVeloRunList(BUNDLES);
     expect(runList.innerHTML).toContain("Connect to a case first");
     expect(runList.innerHTML).not.toContain("velo-run-btn");
+    expect(runList.innerHTML).not.toContain("velo-col-btn"); // Create collector is blocked the same way (#3336)
   });
 
   it("is live once a case is connected", () => {
     collect.activeCaseId = "c1";
     collect.renderVeloRunList(BUNDLES);
     expect(runList.innerHTML).toContain("velo-run-btn");
+    expect(runList.innerHTML).toContain("velo-col-btn"); // and offers Create collector (#3336)
+    expect(runList.innerHTML).toContain("velo-collector-form");
     expect(runList.innerHTML).not.toContain("Connect to a case first");
   });
 
@@ -105,7 +108,7 @@ describe("renderVeloRunList", () => {
   it("survives a page without the panel", () => {
     const bare = loadDashboardModule<VeloCollectApi>(
       "dashboard-velo-collect.js",
-      ["dashboard-escape.js", "dashboard-velo-case.js"],
+      ["dashboard-escape.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
       { document: { getElementById: () => null }, activeCaseId: "c1", veloEnabled: true },
     );
     expect(() => bare.renderVeloRunList(BUNDLES)).not.toThrow();
@@ -185,6 +188,7 @@ describe("veloRefreshRunFormLabels (#2970)", () => {
       [
         "dashboard-escape.js",
         "dashboard-velo-case.js",
+        "dashboard-velo-os.js",
         "dashboard-velo-clients.js",
         "dashboard-velo-labels.js",
       ],

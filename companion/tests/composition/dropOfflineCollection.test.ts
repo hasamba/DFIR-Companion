@@ -1,0 +1,304 @@
+/**
+ * #3336 — a Velociraptor offline collection zip dropped into a case: plain and password-encrypted,
+ * the build-password ladder, parking for the analyst's password, the collector link, the host.
+ * Synthetic zips built at runtime (tests/helpers/offlineCollectionZip.ts).
+ */
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CaseStore } from "../../src/storage/caseStore.js";
+import { DropStatusStore } from "../../src/analysis/dropStatus.js";
+import { createDropFolder, dropDirOf, type DropFolder } from "../../src/composition/dropFolder.js";
+import { unlockParkedCollection } from "../../src/composition/dropOfflineCollection.js";
+import type { CollectorBuildSecret } from "../../src/analysis/ingest/collectorBuildMatch.js";
+import type { IngestArtifactMap } from "../../src/composition/offlineCollectionRows.js";
+import { WRONG_PASSWORD } from "../../src/composition/offlineCollectionOpen.js";
+import {
+  aesMember,
+  buildZip,
+  encryptedCollection,
+  HOST,
+  plainCollection,
+  plainMember,
+} from "../helpers/offlineCollectionZip.js";
+
+interface MapCall {
+  map: Record<string, unknown[]>;
+  label: string;
+  idBase: string;
+  superOnly?: boolean;
+  hostFallback?: string;
+}
+
+let root = "";
+let store: CaseStore;
+let dropDir = "";
+let calls: MapCall[];
+let builds: CollectorBuildSecret[];
+let failArtifacts: Set<string>;
+let statusStore: DropStatusStore;
+
+const ingest: IngestArtifactMap = async (_caseId, mapJson, opts) => {
+  const map = JSON.parse(mapJson) as Record<string, unknown[]>;
+  if (Object.keys(map).some((a) => failArtifacts.has(a))) throw new Error("synthetic ingest failure");
+  calls.push({
+    map,
+    label: opts.label,
+    idBase: opts.idBase,
+    superOnly: opts.superOnly,
+    hostFallback: opts.hostFallback,
+  });
+  const added = Object.values(map)[0].length;
+  return { addedEvents: added, addedIocs: 0, storedName: opts.label, counts: { added, highCritical: 0 } };
+};
+
+function drops(withOffline = true): DropFolder {
+  const refuse = (): never => {
+    throw new Error("not expected");
+  };
+  return createDropFolder({
+    store,
+    options: { dropStatusStore: statusStore, collectorBuildSecrets: async () => builds },
+    hasAiProvider: () => false,
+    getControl: refuse,
+    recordImportFailure: () => {},
+    dispatchNotify: () => {},
+    resolveImportKind: () => "unknown",
+    ingestStreamed: refuse,
+    ingestMacLoginItemBinary: refuse,
+    ingestDiskFile: refuse,
+    liveToolConfigs: () => new Map(),
+    resolveToolForExt: () => null,
+    rawExtClaimed: () => false,
+    runDropToolAndIngest: refuse,
+    indexCaptureText: refuse,
+    captureBuffers: new Map(),
+    flush: refuse,
+    ...(withOffline ? { ingestVeloArtifactMap: ingest } : {}),
+  });
+}
+
+/** Two sweeps: a file must be seen unchanged twice before it is read. */
+async function sweep(d: DropFolder): Promise<void> {
+  await d.scanCaseDrops("c1");
+  await d.scanCaseDrops("c1");
+}
+
+const exists = (p: string): Promise<boolean> =>
+  stat(p).then(
+    () => true,
+    () => false,
+  );
+const dropLog = (): Promise<string> => readFile(join(dropDir, "drop-log.txt"), "utf8").catch(() => "");
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "dfir-offline-"));
+  store = new CaseStore(root);
+  await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+  dropDir = dropDirOf(store, "c1");
+  await mkdir(dropDir, { recursive: true });
+  statusStore = new DropStatusStore(store);
+  calls = [];
+  builds = [];
+  failArtifacts = new Set();
+  delete process.env.DFIR_DROP_MAX_BYTES;
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe("before #3336 (the characterization)", () => {
+  it("a plain offline collection zip was not imported: it sat pending as a raw tool input", async () => {
+    await writeFile(join(dropDir, "Collection-HOST-A.zip"), plainCollection());
+    await sweep(drops(false));
+    expect(calls).toEqual([]);
+    const status = await statusStore.load("c1");
+    expect(status.pendingRawInputs.map((p) => p.relpath)).toEqual(["Collection-HOST-A.zip"]);
+    expect(await exists(join(dropDir, "Collection-HOST-A.zip"))).toBe(true);
+  });
+});
+
+describe("plain offline collection", () => {
+  it("imports each artifact through the Velociraptor row map, host from client_info.json", async () => {
+    await writeFile(
+      join(dropDir, "renamed-by-analyst.zip"),
+      plainCollection({ uploads: ["uploads/auto/x.bin"] }),
+    );
+    await sweep(drops());
+    expect(calls.map((c) => Object.keys(c.map)[0]).sort()).toEqual([
+      "Windows.EventLogs.Evtx/Security",
+      "Windows.System.Pslist",
+    ]);
+    expect(calls.every((c) => c.hostFallback === HOST && c.superOnly === false)).toBe(true);
+    expect(await exists(join(dropDir, "_processed", "renamed-by-analyst.zip"))).toBe(true);
+    const status = await statusStore.load("c1");
+    const warning = status.warnings[0]?.reason ?? "";
+    expect(warning).toContain("2 of 2 artifact result file(s) imported");
+    expect(warning).toContain("1 uploaded file(s) skipped");
+    expect(warning).toContain("Could not confirm which collector made this zip");
+  });
+
+  it("a result file that does not parse is skipped and named; the rest import", async () => {
+    const zip = plainCollection({
+      results: { "Windows.System.Pslist": '{"Pid":1}\n', "Broken.Artifact": "not json at all\n" },
+    });
+    await writeFile(join(dropDir, "c.zip"), zip);
+    await sweep(drops());
+    expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.System.Pslist"]);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain(
+      "results/Broken.Artifact.json (could not be parsed (line 1 is not JSON) — skipped)",
+    );
+  });
+
+  it("no host in the metadata: the asset=<HOST>/ folder declares it, never the file name", async () => {
+    await mkdir(join(dropDir, "asset=HOST-B"), { recursive: true });
+    await writeFile(join(dropDir, "asset=HOST-B", "Collection-HOST-Z.zip"), plainCollection({ host: null }));
+    await sweep(drops());
+    expect(calls.length).toBe(2);
+    expect(calls.every((c) => c.hostFallback === "HOST-B")).toBe(true);
+  });
+
+  it("a retry skips result files already committed and re-tries the one that failed", async () => {
+    failArtifacts.add("Windows.System.Pslist");
+    await writeFile(join(dropDir, "r.zip"), plainCollection());
+    const d = drops();
+    await sweep(d);
+    expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.EventLogs.Evtx/Security"]);
+    // The analyst drops the same zip again (the first went to _processed/ with one result in).
+    failArtifacts.clear();
+    await writeFile(join(dropDir, "r.zip"), plainCollection());
+    calls = [];
+    await sweep(d);
+    expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.System.Pslist"]);
+  });
+});
+
+describe("encrypted offline collection", () => {
+  const BUILD = "abcdef0123456789";
+  const NAME = `Collection-HOST-A-20261101-c${BUILD.slice(0, 8)}.zip`;
+
+  it("opens with the password of the build its name carries; superTimelineOnly applies when confirmed", async () => {
+    builds = [
+      {
+        buildId: "1111111122222222",
+        password: "other-pw",
+        artifacts: [],
+        superTimelineOnly: false,
+        bundleId: "b0",
+      },
+      {
+        buildId: BUILD,
+        password: "pw-auto",
+        artifacts: ["Windows.EventLogs.Evtx/Security", "Windows.System.Pslist"],
+        superTimelineOnly: true,
+        bundleId: "super-timeline-triage",
+      },
+    ];
+    await writeFile(join(dropDir, NAME), encryptedCollection(plainCollection(), "pw-auto"));
+    await sweep(drops());
+    expect(calls.length).toBe(2);
+    expect(calls.every((c) => c.superOnly === true && c.hostFallback === HOST)).toBe(true);
+    expect(await exists(join(dropDir, "_processed", NAME))).toBe(true);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain(
+      "made by collector build abcdef01 (bundle super-timeline-triage), super-timeline only",
+    );
+    expect(warning).not.toContain("auto-pw");
+    // the decrypted data.zip was staged outside the case, and nothing of it is left (#3336 finding B)
+    expect(await exists(join(dropDir, ".hunt-zip-staging"))).toBe(false);
+    expect(await readdir(join(root, ".export-staging")).catch(() => [])).toEqual([]);
+  });
+
+  it("a renamed zip (no suffix) opened by a build's password is that build's: its superTimelineOnly applies", async () => {
+    builds = [
+      {
+        buildId: BUILD,
+        password: "pw-1",
+        artifacts: ["Windows.System.Pslist"],
+        superTimelineOnly: true,
+        bundleId: "b",
+      },
+    ];
+    await writeFile(join(dropDir, "Collection-HOST-A.zip"), encryptedCollection(plainCollection(), "pw-1"));
+    await sweep(drops());
+    expect(calls.length).toBe(2);
+    expect(calls.every((c) => c.superOnly === true)).toBe(true); // the password is the proof (#3336 E)
+  });
+
+  it("no known password: parked in _encrypted/, nothing imported; a wrong typed password leaves it parked", async () => {
+    await writeFile(
+      join(dropDir, "Collection-HOST-A.zip"),
+      encryptedCollection(plainCollection(), "pw-typed"),
+    );
+    await sweep(drops());
+    expect(calls).toEqual([]);
+    const parked = join(dropDir, "_encrypted", "Collection-HOST-A.zip");
+    expect(await exists(parked)).toBe(true);
+    expect(await dropLog()).toContain("PENDING");
+    const deps = {
+      stateDir: (id: string) => store.stateDir(id),
+      maxMemberBytes: 1 << 26,
+      ingestVeloArtifactMap: ingest,
+      secrets: async () => builds,
+      stagingRoot: join(root, ".export-staging"),
+    };
+    const rel = "_encrypted/Collection-HOST-A.zip";
+    const wrong = await unlockParkedCollection(deps, { caseId: "c1", dropDir, rel, password: "nope" });
+    expect(wrong).toEqual({ status: "wrong-password", reason: WRONG_PASSWORD });
+    expect(calls).toEqual([]);
+    expect(await exists(parked)).toBe(true);
+    const ok = await unlockParkedCollection(deps, { caseId: "c1", dropDir, rel, password: "pw-typed" });
+    expect(ok.status).toBe("done");
+    expect(calls.length).toBe(2);
+    expect(await exists(join(dropDir, "_processed", "Collection-HOST-A.zip"))).toBe(true);
+    expect(await dropLog()).not.toContain("pw-typed");
+  });
+
+  it("works without metadata.json and with an AE-1 entry", async () => {
+    builds = [{ buildId: BUILD, password: "pw", artifacts: [], superTimelineOnly: false, bundleId: "b" }];
+    await writeFile(
+      join(dropDir, NAME),
+      encryptedCollection(plainCollection(), "pw", { metadata: null, ae: 1 }),
+    );
+    await sweep(drops());
+    expect(calls.length).toBe(2);
+  });
+
+  it("an altered data.zip fails the integrity check and imports nothing", async () => {
+    builds = [{ buildId: BUILD, password: "pw", artifacts: [], superTimelineOnly: false, bundleId: "b" }];
+    const zip = encryptedCollection(plainCollection(), "pw", { metadata: null });
+    zip[30 + "data.zip".length + 11 + 18 + 100] ^= 0x40; // inside the ciphertext
+    await writeFile(join(dropDir, NAME), zip);
+    await sweep(drops());
+    expect(calls).toEqual([]);
+    expect(await exists(join(dropDir, "_failed", NAME))).toBe(true);
+    const failed = (await statusStore.load("c1")).failed[0]?.reason ?? "";
+    expect(failed).toContain("failed the integrity check");
+  });
+
+  it("an X.509 collection is refused as unsupported, never parked for a password", async () => {
+    await writeFile(
+      join(dropDir, NAME),
+      encryptedCollection(plainCollection(), "pw", { metadata: { Scheme: "X509" } }),
+    );
+    await sweep(drops());
+    expect(await exists(join(dropDir, "_failed", NAME))).toBe(true);
+    expect((await statusStore.load("c1")).failed[0]?.reason).toContain('"x509" scheme');
+  });
+
+  it("a data.zip inside data.zip is refused as an unrecognised layout", async () => {
+    builds = [{ buildId: BUILD, password: "pw", artifacts: [], superTimelineOnly: false, bundleId: "b" }];
+    const nested = encryptedCollection(plainCollection(), "pw");
+    await writeFile(
+      join(dropDir, NAME),
+      buildZip([aesMember("data.zip", nested, "pw"), plainMember("metadata.json", "{}")]),
+    );
+    await sweep(drops());
+    expect(calls).toEqual([]);
+    expect((await statusStore.load("c1")).failed[0]?.reason).toContain(
+      "Unrecognised Velociraptor collection layout",
+    );
+  });
+});

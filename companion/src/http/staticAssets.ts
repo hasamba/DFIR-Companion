@@ -184,6 +184,8 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-enrichment.js": "application/javascript; charset=utf-8",
   // Unified import — one button, the server decides what the file is. Listener wiring only.
   "/js/dashboard-unified-import.js": "application/javascript; charset=utf-8",
+  // Velociraptor offline collection zips: upload questions + drop/_encrypted/ banner (#3336).
+  "/js/dashboard-offline-collection.js": "application/javascript; charset=utf-8",
   // Asset overrides — rename / add / suppress / link. Listener wiring only.
   "/js/dashboard-asset-overrides.js": "application/javascript; charset=utf-8",
   // Encrypted case archive export — the password-protected archive of a whole case.
@@ -326,6 +328,9 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-velo-labels.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-hunt-cancel.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-collect.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-velo-collector.js": "application/javascript; charset=utf-8",
+  // One bundle = one OS (#3336): the OS label and the artifact-name OS rule.
+  "/js/dashboard-velo-os.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-triage.js": "application/javascript; charset=utf-8",
   // Vim-style keyboard navigation for the Forensic Timeline.
   "/js/dashboard-busy-retry.js": "application/javascript; charset=utf-8",

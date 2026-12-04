@@ -19,9 +19,9 @@ export interface HeldListing {
   mtimeMs: number;
 }
 
-/** Every regular file under drop/_held/ (links are not followed). */
-export async function listHeld(dropDir: string): Promise<HeldListing[]> {
-  const root = join(dropDir, DROP_HELD);
+/** Every regular file under drop/_held/, or another reserved folder of drop/ (links are not followed). */
+export async function listHeld(dropDir: string, folder: string = DROP_HELD): Promise<HeldListing[]> {
+  const root = join(dropDir, folder);
   const out: HeldListing[] = [];
   const walk = async (dir: string): Promise<void> => {
     let entries;

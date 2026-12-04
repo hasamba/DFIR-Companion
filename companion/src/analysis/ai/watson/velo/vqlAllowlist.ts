@@ -73,13 +73,16 @@ const REVIEWED_ARTIFACTS: readonly string[] = [
  * argument makes the query risky: the analyst can approve it, and Auto never launches it.
  */
 export const SAFE_BUNDLE_ID = "best-practice";
+// #3336 split Best Practice into one bundle per OS; its Linux and macOS artifacts moved to these two
+// and stay on Watson's list, so the split changes nothing Watson may run.
+const SAFE_BUNDLE_IDS = [SAFE_BUNDLE_ID, "best-practice-linux", "best-practice-macos"];
 
-const bundleArtifacts = (id: string): readonly string[] =>
-  BUILT_IN_BUNDLES.find((b) => b.id === id)?.artifacts ?? [];
+const safeBundleArtifacts = (): readonly string[] =>
+  SAFE_BUNDLE_IDS.flatMap((id) => BUILT_IN_BUNDLES.find((b) => b.id === id)?.artifacts ?? []);
 
 /** Read-only artifacts Watson may call as `Artifact.<Name>(…)`. */
 export const ALLOWED_ARTIFACTS: readonly string[] = [
-  ...new Set([...REVIEWED_ARTIFACTS, ...bundleArtifacts(SAFE_BUNDLE_ID)]),
+  ...new Set([...REVIEWED_ARTIFACTS, ...safeBundleArtifacts()]),
 ];
 
 const REVIEWED_LC = new Set(REVIEWED_ARTIFACTS.map((a) => a.toLowerCase()));
@@ -87,7 +90,7 @@ const REVIEWED_LC = new Set(REVIEWED_ARTIFACTS.map((a) => a.toLowerCase()));
 /** True for an allowed artifact that is safe only with no arguments (Best Practice, not individually reviewed). */
 export function isDefaultRunOnly(name: string): boolean {
   const n = name.toLowerCase();
-  return !REVIEWED_LC.has(n) && bundleArtifacts(SAFE_BUNDLE_ID).some((a) => a.toLowerCase() === n);
+  return !REVIEWED_LC.has(n) && safeBundleArtifacts().some((a) => a.toLowerCase() === n);
 }
 
 /**
