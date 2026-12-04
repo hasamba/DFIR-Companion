@@ -111,3 +111,6 @@ graphify-out/
 # Local login database (accounts, password verifiers, sessions, audit trail) written beside the
 # cases root by companion/src/auth/authFactory.ts. Per-machine secrets, never source.
 .dfir-auth-*/
+
+# Local lab credentials and tools (Velociraptor API key for testing). Never commit.
+/.lab/
