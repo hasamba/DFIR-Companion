@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { expectLinearScan } from "../helpers/growth.js";
+import { timeBudget } from "../helpers/poll.js";
 import {
   ALL_TOKEN_CATEGORIES,
   createAnonymizer,
@@ -66,7 +67,7 @@ describe("card cuts stay linear (PR #3163 review, #3117)", () => {
         const input = repeatTo(unit, 400_000);
         const t = performance.now();
         const out = a.apply(input);
-        expect(performance.now() - t).toBeLessThan(6000);
+        expect(performance.now() - t).toBeLessThan(timeBudget(6000));
         expect(a.restore(out)).toBe(input);
       },
       HEAVY,
@@ -110,7 +111,7 @@ describe("aliasEnd stays linear in the number of aliases (PR #3163 review, #3071
       const input = repeatTo(`a.::leefd00::abcd:bob${[8, 8, 8, 8].join(".")}`, 400_000);
       const t = performance.now();
       const out = a.apply(input);
-      expect(performance.now() - t).toBeLessThan(7000);
+      expect(performance.now() - t).toBeLessThan(timeBudget(7000));
       expect(a.restore(out)).toBe(input);
     },
     HEAVY,

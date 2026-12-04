@@ -47,6 +47,12 @@ export type PollBudgetMs = number & { readonly __pollBudget: unique symbol };
 /** Scale a Linux-measured budget for this platform. The ONLY way to build a `timeoutMs` override. */
 export const pollBudget = (linuxMs: number): PollBudgetMs => (linuxMs * PLATFORM_SLOWDOWN) as PollBudgetMs;
 
+/**
+ * Scale a Linux-measured elapsed-time limit (`expect(elapsed).toBeLessThan(timeBudget(7000))`) by the
+ * same platform factor (#3291). A plain number, not a PollBudgetMs: it is never a poll timeout.
+ */
+export const timeBudget = (linuxMs: number): number => linuxMs * PLATFORM_SLOWDOWN;
+
 /** Platform-scaled default. Also the right constant for an `it()` timeout, which nothing scales. */
 export const POLL_TIMEOUT_MS = pollBudget(10_000);
 const POLL_INTERVAL_MS = 20;
