@@ -3655,8 +3655,11 @@ waited in the "run a tool" banner and no rows came in.
 
 **What is recognised.** A zip with `collection_context.json` or `client_info.json` at the top and a
 `results/` folder is a plain collection. A zip whose only content is an encrypted `data.zip` (with or
-without `metadata.json`) is an encrypted collection. A hunt export (it has `hunt_info.json`) is
-handled as above, and any other `.zip` is handled exactly as before.
+without `metadata.json`) is an encrypted collection. A collection whose artifacts returned nothing
+holds only `collection_context.json`, `requests.json`, `client_info.json` and the log; it is
+recognised, nothing is imported, and the summary says "This collection contains no results". A hunt
+export (it has `hunt_info.json`) is handled as above, and any other `.zip` is handled exactly as
+before.
 
 **What is imported.** Each `results/<Artifact>.json` is mapped like any other Velociraptor result. The
 `.csv` twin of a JSON result is skipped. Files under `uploads/` are not imported; the summary lists how
@@ -3681,12 +3684,17 @@ password opens the zip and passes its integrity check. A wrong password gives "T
 encrypted and the password did not open it", and the zip stays where it is. A damaged zip, and a
 collection encrypted with a certificate (X.509) instead of a password, are refused with their own
 messages. The limits on the number of files and on how far the zip may inflate cover both the outer
-zip and `data.zip`.
+zip and `data.zip`; a zip that declares more files than the limit is refused before it is read. The
+decrypted `data.zip` is written to a private temporary folder outside the case, deleted when the
+import ends, so it never ends up in a case export or a closed-case ZIP.
 
 **Super-timeline only.** A collector built as super-timeline only sends its rows to the super-timeline
-only when the file name names that collector **and** the zip collected exactly that collector's
-artifacts. Otherwise the zip imports normally and the summary says "Could not confirm which collector
-made this zip".
+only when the zip was opened with **that collector's own password** (one the companion made). The
+password proves which collector made the zip, so a renamed zip still counts; a zip whose file name
+names a different collector of the case does not, and imports normally with "Could not confirm which
+collector made this zip". A zip without a password, or one opened with a password you typed, is never
+confirmed: when its file name and artifact list match a collector, the summary names that collector,
+but the rows import normally.
 
 ### Many small CloudTrail files are imported in batches
 

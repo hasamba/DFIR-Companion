@@ -1121,14 +1121,21 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   the bundle's **Offline collector** settings. Encryption is one of three: a password the companion
   makes (shown once with **Copy**, and kept in this case so the returned collection can be opened
   on import), a password you type twice for each build (never stored), or none. The card polls the
-  build; **Cancel** stops it on the server. When it is ready the card shows the file name, size and
-  SHA-256, and **Download** re-reads the program from the server and serves it only if its size and
-  SHA-256 still match. The **Velociraptor server keeps the collector and its spec.yaml** (which
+  build; **Cancel** stops it on the server. When the server has finished, the companion reads the
+  program once and checks its size and SHA-256 against what the server reported, then writes the
+  activity entry and the chain-of-custody record; only then does the card show it ready, with the
+  file name, size and SHA-256 (a build in this last step still shows as building and can no longer be
+  cancelled; after a restart it finishes the next time the card asks). **Download** re-reads the
+  program from the server and serves it only if its size and SHA-256 still match. A build stays tied
+  to the Velociraptor server it was built on: if the case's server set is changed to point at another
+  server, a build still running fails with "The Velociraptor server for this build changed", and a
+  ready build's download is refused until the set points at that server again. The **Velociraptor server keeps the collector and its spec.yaml** (which
   holds the encryption password) in the build's server collection; the companion keeps no copy.
   The case's activity log and chain of custody record each build (bundle, CPU type, artifacts,
   window, encryption mode, size and SHA-256 — never the password). Building again makes a new build
-  with a new password. A closed or archived case refuses a build and a download, and a case closed
-  while the server was building records nothing. The Velociraptor API user needs the
+  with a new password. A closed or archived case refuses a build and a download, a case closed
+  while the server was building records nothing, and a case closed while a download was being read
+  from the server refuses it (nothing is recorded or sent). The Velociraptor API user needs the
   `COLLECT_SERVER` permission.
 - **Import external hunt/flow** — paste a hunt id, a flow id or a Velociraptor GUI URL to import a
   collection launched outside the Companion. If the hunt or flow is already in the case, the panel
