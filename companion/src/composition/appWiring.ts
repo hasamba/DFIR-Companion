@@ -28,6 +28,7 @@ import type { BulkImportSink } from "../analysis/ingest/velociraptorBulk.js";
 import type { AIProvider } from "../providers/provider.js";
 import type { OcrRunner } from "../analysis/ocrRedact.js";
 import type { BackupManager } from "../storage/backupManager.js";
+import { listCollectorBuildSecrets } from "../analysis/collectorBuildStore.js";
 import type { EvidenceIntegrityMonitor } from "../analysis/custodyIntegrity.js";
 import type { PreflightReport } from "../analysis/preflight.js";
 import { TesseractOcrRunner } from "../analysis/ocrRedact.js";
@@ -430,6 +431,7 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     clientInventoryFor,
     velociraptorClientStore,
     artifactBundleStore,
+    collectorBuildSecrets: listCollectorBuildSecrets, // the offline collection import tries these (#3336)
     iocWhitelistStore,
     importerStore,
     onImporters: () => hub.broadcastAll({ type: "importers_changed" }),
