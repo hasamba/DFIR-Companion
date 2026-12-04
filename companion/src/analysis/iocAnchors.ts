@@ -18,6 +18,7 @@ import { intelOrigins, type LineageInput } from "./intelLineage.js";
 import { MENTIONED_NOTE } from "./iocMentioned.js";
 import { capDisclosure } from "./synthCaps.js";
 import { shortHost as correlateShortHost } from "./correlateHost.js";
+import { isInternalIp as isInternalIpv4, isInternalIpv6 } from "./anonymize.js";
 
 export interface IocAnchor {
   value: string;
@@ -98,12 +99,18 @@ export function isKnownHostAsset(value: string, hostNames: ReadonlySet<string>):
   return hostNames.has(shortHost(value));
 }
 
-// RFC1918 / loopback / link-local / CGNAT — a "verdict" on an internal address is almost always stale
-// or mis-attributed third-party data, not a real external indicator. A HINT toward "conflicted".
-const INTERNAL_IP =
-  /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+// An internal address, either family — a "verdict" on one is almost always stale or mis-attributed
+// third-party data, not a real external indicator. A HINT toward "conflicted". IPv4: RFC1918, loopback,
+// link-local, CGNAT. Both tables come from anonymize.ts (privacy layer): internalIp.ts sits in ingest,
+// which this findings module may not import. IPv6: loopback, link-local, unique-local, and an IPv4-mapped
+// form of an internal IPv4 (#3324). The value is read through hostPart, so `10.1.2.3:443`, a URL and
+// `::ffff:10.1.2.3` (folded to its IPv4) all count, and a domain like `10.example.com` does not. A zone
+// (`fe80::1%eth0`) names an interface, not a range, so it is dropped before the IPv6 test.
 export function isInternalAddress(value: string): boolean {
-  return INTERNAL_IP.test(value.trim());
+  const key = hostPart(value);
+  if (isInternalIpv4(key)) return true;
+  const addr = key.split("%")[0];
+  return isIPv6(addr) && isInternalIpv6(addr);
 }
 
 // The trust class of a threat-intel verdict on one IOC (investigation-guidance #7). The current guard
