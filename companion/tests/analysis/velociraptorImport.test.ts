@@ -120,6 +120,40 @@ describe("parseVelociraptorJson — artifactName provenance", () => {
   });
 });
 
+describe("DetectRaptor MFT event details", () => {
+  it("retains the full NTFS path, rule match, record metadata and both timestamp sets", () => {
+    const path = String.raw`\\.\C:\Program Files\Example\fixture-output\sample_fixture.json`;
+    const created = "2024-01-01T01:02:03.1234567Z";
+    const accessed = "2024-02-02T04:05:06.7654321Z";
+    const row = {
+      Detection: { Name: "Synthetic file match", StringHit: "_fixture.json", Criticality: "High" },
+      OSPath: path,
+      EntryNumber: 0,
+      InUse: false,
+      FileSize: 0,
+      IsDir: false,
+      SITimestamps: { Created0x10: created, LastAccess0x10: accessed },
+      FNTimestamps: { Created0x30: created },
+    };
+    const result = parseVelociraptorJson(JSON.stringify({ "DetectRaptor.Windows.Detection.MFT": [row] }));
+    const e = result.events[0];
+    expect(e.path).toBe(path);
+    expect(splitEventTitle(e.description).title).toBe(
+      "DetectRaptor MFT detection: Synthetic file match — sample_fixture.json",
+    );
+    expect(e.message?.split("\n")).toEqual([
+      "Matched text: _fixture.json",
+      "MFT entry: 0",
+      "In use: false",
+      "File size: 0 bytes",
+      "Directory: false",
+      `$SI Created: ${created}`,
+      `$SI Last access: ${accessed}`,
+      `$FN Created: ${created}`,
+    ]);
+  });
+});
+
 // Velociraptor data indexed into Elasticsearch, then pushed from Kibana by the extension: rows
 // arrive reshaped (dotted keys, `.keyword` multi-fields, the artifact in the `artifact_<name>` index,
 // ES doc metadata). normalizeElasticRow should reverse that so the native mappers fire.
