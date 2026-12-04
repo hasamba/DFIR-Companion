@@ -129,4 +129,13 @@ describe("a collector build is ready only with verified, recorded custody (findi
     expect(ready.sha256).toBe(payloadSha);
     expect(await countBuildRecords(h)).toEqual({ activity: 1, custody: 1 });
   });
+
+  it("a build the server failed keeps the server's reason (not 'Interrupted')", async () => {
+    const fake = makeFake();
+    const h = await makeApp(fake);
+    const buildId = await startBuild(h.app);
+    fake.flowState.value = "ERROR";
+    const failed = await waitFor(h.app, buildId, "failed");
+    expect(String(failed.error)).toMatch(/The server failed to build the collector/);
+  });
 });

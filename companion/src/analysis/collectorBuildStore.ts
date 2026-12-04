@@ -44,6 +44,7 @@ export interface CollectorBuild {
   filtersNotApplied: string[]; // artifacts whose server-side hunt filter an offline run cannot apply
   osExcludedArtifacts: string[]; // other-OS artifacts left out (an old override of a built-in)
   serverSetId: string; // the build is bound to the server set, org and flow it ran on
+  serverIdentity?: string; // hash of the launch server's connection, CA and org (collectorServerIdentity.ts)
   org?: string;
   flowId?: string;
   state: CollectorBuildState;

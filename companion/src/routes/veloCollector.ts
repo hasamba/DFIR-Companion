@@ -38,6 +38,7 @@ import {
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
 import { downloadVerified } from "./veloCollectorDownload.js";
+import { isSameServer, SERVER_CHANGED_ERROR } from "../integrations/velociraptor/collectorServerIdentity.js";
 import { CollectorRequestError, NO_OS_REASON, startCollectorBuild } from "./veloCollectorBuild.js";
 import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
 
@@ -46,7 +47,7 @@ import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
  * finalizing build (verified and recorded before it reads ready) shows as still building.
  */
 function view(b: CollectorBuild) {
-  const { flowId: _flow, uploadPath: _path, recorded: _rec, ...rest } = b;
+  const { flowId: _flow, uploadPath: _path, recorded: _rec, serverIdentity: _id, ...rest } = b;
   return b.state === "finalizing" ? { ...rest, state: "building" as const, finalizing: true } : rest;
 }
 
@@ -140,6 +141,16 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     const caseId = req.params.id;
     const cur = await builds.get(caseId, req.params.buildId);
     if (!cur) return res.status(404).json({ error: "build not found in this case" });
+    const velo = setVelo(cur);
+    if (cur.state === "building" && velo && !(await isSameServer(velo, cur.serverIdentity))) {
+      // Never send a cancel for this flow id to another server: the build cannot be followed any more.
+      await builds.update(caseId, cur.buildId, (b) =>
+        b.state === "building"
+          ? { ...b, state: "failed", error: SERVER_CHANGED_ERROR, finishedAt: new Date().toISOString() }
+          : null,
+      );
+      return res.status(409).json({ error: SERVER_CHANGED_ERROR });
+    }
     const after = await builds.update(caseId, cur.buildId, (b) =>
       b.state === "building" ? { ...b, state: "cancelled", finishedAt: new Date().toISOString() } : null,
     );
@@ -148,7 +159,6 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
         .status(409)
         .json({ error: "the collector is built and being verified; it can no longer be cancelled" });
     if (after?.state !== "cancelled") return res.status(409).json({ error: `the build is ${after?.state}` });
-    const velo = setVelo(cur);
     let serverError: string | undefined;
     if (velo && cur.flowId)
       await cancelCollectorFlow(velo, cur.flowId).catch((e: Error) => (serverError = e.message));
@@ -166,6 +176,10 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
       return res.status(409).json({ error: `the build is ${b.state}` });
     const velo = setVelo(b);
     if (!velo) return res.status(501).json({ error: "Velociraptor is no longer configured for this build" });
+    // Another server behind the set: refuse, but keep the build ready (its password still opens the
+    // collections the collector already made) — pointing the set back at the server serves it again.
+    if (!(await isSameServer(velo, b.serverIdentity)))
+      return res.status(409).json({ error: SERVER_CHANGED_ERROR });
     const outcome = await downloadVerified(ctx, velo, b);
     const removeStaged = () =>
       outcome.ok ? rm(outcome.dir, { recursive: true, force: true }).catch(() => {}) : Promise.resolve();

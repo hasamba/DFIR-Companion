@@ -24,6 +24,7 @@ import {
 } from "../../src/integrations/velociraptor/velociraptorApi.js";
 import { pollFor } from "./poll.js";
 import { veloServerClients } from "./serverClientsStub.js";
+import type { ServerClients } from "../../src/integrations/serverSets/types.js";
 
 export const veloCfg: VelociraptorApiConfig = {
   apiConfigPath: "/x/api.yaml",
@@ -124,7 +125,7 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
 
 export async function makeApp(
   fake: Fake,
-  opts: { activityLogStore?: (store: CaseStore) => ActivityLogStore } = {},
+  opts: { activityLogStore?: (store: CaseStore) => ActivityLogStore; serverClients?: ServerClients } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-velocollector-"));
   const store = new CaseStore(root);
@@ -141,7 +142,7 @@ export async function makeApp(
   const app = createApp(store, {
     pipeline,
     stateStore,
-    serverClients: veloServerClients(new VelociraptorClient(veloCfg, fake.runner)),
+    serverClients: opts.serverClients ?? veloServerClients(new VelociraptorClient(veloCfg, fake.runner)),
     artifactBundleStore: new ArtifactBundleStore(privateBundleDir(root)),
     activityLogStore,
     custodyStore,

@@ -33,6 +33,7 @@ import {
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
 import { BuildRecordError, writeBuildRecords } from "./veloCollectorRecords.js";
+import { isSameServer, SERVER_CHANGED_ERROR } from "../integrations/velociraptor/collectorServerIdentity.js";
 
 export { buildPlatformText, buildRecordText } from "./veloCollectorRecords.js";
 
@@ -119,6 +120,8 @@ export async function finalizeBuild(deps: CollectorJobDeps, caseId: string, buil
     if (!cur || !live(cur) || !cur.flowId) return;
     const velo = deps.velo();
     if (!velo) return await fail(deps, caseId, buildId, "Velociraptor is no longer configured for this case");
+    if (!(await isSameServer(velo, cur.serverIdentity)))
+      return await fail(deps, caseId, buildId, SERVER_CHANGED_ERROR);
     if (cur.state === "building") cur = await enterFinalizing(deps, velo, caseId, cur);
     if (!cur) return;
     if (!(await verifyUpload(velo, cur))) return await fail(deps, caseId, buildId, VERIFY_MISMATCH_ERROR);
@@ -165,18 +168,21 @@ export async function driveBuild(deps: CollectorJobDeps, caseId: string, buildId
       const cur = await deps.builds.get(caseId, buildId);
       if (!cur || cur.state !== "building" || !cur.flowId) return;
       const velo = deps.velo();
-      if (!velo) return fail(deps, caseId, buildId, "Velociraptor is no longer configured for this case");
+      if (!velo)
+        return await fail(deps, caseId, buildId, "Velociraptor is no longer configured for this case");
+      if (!(await isSameServer(velo, cur.serverIdentity)))
+        return await fail(deps, caseId, buildId, SERVER_CHANGED_ERROR);
       const st = await collectorFlowState(velo, cur.flowId).catch(() => ({ state: "", error: "" }));
       if (st.state === "FINISHED") return await finalizeBuild(deps, caseId, buildId);
       if (st.state === "ERROR")
-        return fail(
+        return await fail(
           deps,
           caseId,
           buildId,
           `The server failed to build the collector: ${st.error || "no reason given"}`,
         );
       if (Date.now() > deadline)
-        return fail(deps, caseId, buildId, "The server did not finish building the collector in time");
+        return await fail(deps, caseId, buildId, "The server did not finish building the collector in time");
     }
   } catch (e) {
     await fail(deps, caseId, buildId, (e as Error).message).catch(() => {});

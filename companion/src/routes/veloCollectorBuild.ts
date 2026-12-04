@@ -5,6 +5,7 @@
  * differs from the one the companion builds for. Only a launched flow gets a build record, so a
  * refused build leaves no record, no activity entry and no custody record.
  */
+import { veloServerIdentity } from "../integrations/velociraptor/collectorServerIdentity.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Request } from "express";
 import type { VeloTarget } from "./veloServers.js";
@@ -125,6 +126,7 @@ export async function startCollectorBuild(
     password,
   });
   checkAgainstDefinition(await readCollectorDefinition(velo), env);
+  const serverIdentity = await veloServerIdentity(velo); // the build stays bound to this server (#3336)
   const flowId = await launchCollectorFlow(velo, env);
 
   const build: CollectorBuild = {
@@ -143,6 +145,7 @@ export async function startCollectorBuild(
     filtersNotApplied: Object.keys(bundle.filters ?? {}).filter((a) => pre.artifacts.includes(a)),
     osExcludedArtifacts: bundle.osExcludedArtifacts,
     serverSetId: vc.setId,
+    serverIdentity,
     flowId,
     state: "building",
     createdAt: new Date().toISOString(),
