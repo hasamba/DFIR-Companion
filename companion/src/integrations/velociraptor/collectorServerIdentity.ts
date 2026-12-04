@@ -35,23 +35,37 @@ async function connectionFields(apiConfigPath: string): Promise<{ connection: st
   }
 }
 
-/** The identity of the server `velo` talks to; "" when the client does not say which config it uses. */
-export async function veloServerIdentity(velo: unknown): Promise<string> {
+/**
+ * The identity of the server `velo` talks to; "" when the client does not say which config it uses.
+ * `readable` is false when the config could not be read and the identity fell back to its path.
+ */
+async function identityOf(velo: unknown): Promise<{ id: string; readable: boolean }> {
   const ns = (velo as NamespacedClient | undefined)?.sourceNamespace?.();
-  if (typeof ns !== "string" || !ns) return "";
+  if (typeof ns !== "string" || !ns) return { id: "", readable: false };
   const cut = ns.lastIndexOf("|");
   const path = cut < 0 ? ns : ns.slice(0, cut);
   const org = cut < 0 ? "root" : ns.slice(cut + 1);
   const fields = await connectionFields(path);
-  return sha256(
+  const id = sha256(
     fields
       ? `server:${fields.connection}\nca:${sha256(fields.ca)}\norg:${org}`
       : `config:${path}\norg:${org}`,
   );
+  return { id, readable: !!fields };
 }
 
-/** True when `velo` is the server the build recorded (a build without a recorded identity passes). */
+export async function veloServerIdentity(velo: unknown): Promise<string> {
+  return (await identityOf(velo)).id;
+}
+
+/**
+ * False only when `velo` is provably another server than the one the build recorded. A build without
+ * a recorded identity passes, and so does a config that cannot be read right now (a sync client or
+ * antivirus holding the file): no query reaches any server through it, so nothing goes to the wrong
+ * one, and a passing lock must not fail the build as "server changed" for good.
+ */
 export async function isSameServer(velo: unknown, recorded: string | undefined): Promise<boolean> {
   if (!recorded) return true;
-  return (await veloServerIdentity(velo)) === recorded;
+  const now = await identityOf(velo);
+  return now.id === recorded || (!now.readable && now.id !== "");
 }

@@ -100,6 +100,21 @@ describe("a build is bound to the server it was launched on (finding G)", () => 
     await waitFor(h.app, h.buildId, "ready");
   });
 
+  it("a config that cannot be read for a moment (sync client, antivirus) does not fail the build", async () => {
+    const fake = makeFake();
+    const h = await setup(fake);
+    h.set.use(
+      new VelociraptorClient(
+        { ...veloCfg, apiConfigPath: join(tmpdir(), "locked-missing.yaml") },
+        fake.runner,
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 40)); // several polls against the unreadable config
+    h.set.use(h.a);
+    fake.flowState.value = "FINISHED";
+    await waitFor(h.app, h.buildId, "ready");
+  });
+
   it("a cancel against another server is refused and never sent there", async () => {
     const fake = makeFake();
     const h = await setup(fake);
