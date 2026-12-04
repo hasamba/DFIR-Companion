@@ -183,7 +183,7 @@ and the rest still save. The selection stays, so you can assign and then set a s
 names already used on this case (assignees, the people who changed a status, comment authors and
 your own investigator name). Pick one or type a new name. If you type a name that differs from a
 listed one only in upper/lower case, the listed spelling is used, so one person stays one group in
-the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving.
+the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving. Scrolling the page or resizing the window also closes the box without saving.
 
 **Pinned Findings** — pin key findings (📌 on the finding card) to a sticky strip at the top of this
 panel that stays visible while you scroll the rest of the findings list. Drag to reorder, click a
