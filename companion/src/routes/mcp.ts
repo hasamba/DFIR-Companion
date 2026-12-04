@@ -12,7 +12,6 @@ import { deltaSchema } from "../analysis/responseSchema.js";
 import type { McpServer } from "../integrations/mcp/mcpServerStore.js";
 import { resolveContainedPath } from "../integrations/tools/runToolImport.js";
 import { logActivity } from "../analysis/activityLog.js";
-import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { registerMcpServerRoutes } from "./mcpServers.js";
@@ -36,7 +35,7 @@ import { CaseFrozenWhileWaitingError, lockedWriteStatus } from "./importCaseGuar
  * mysterious.
  */
 export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
-  const { store, options, recordImportFailure, ingestStreamed, pushImportCheckpoint } = ctx;
+  const { store, options, recordImportFailure, ingestStreamed } = ctx;
   const reportStore = new McpReportStore(store);
   /**
    * What Claude Code last reported. Domain-local rather than on RouteContext: nothing outside this
@@ -113,14 +112,10 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
     outName: string,
     debug: ImportDebugRecorder, // the attempt's recorder, which the caller's failure ring also gets (#1736)
   ): Promise<{ addedEvents: number; addedIocs: number }> {
-    let before: InvestigationState | null = null;
-    if (options.stateStore) {
-      try {
-        before = await options.stateStore.load(caseId);
-      } catch {
-        /* keep null */
-      }
-    }
+    // An MCP tool can produce reference data as readily as evidence — a capability listing looks
+    // exactly like a Volatility table to any detector — so the checkpoint matters more here than on
+    // a path where the input was chosen from disk. One click puts the case back. The ingest pushes
+    // it inside its own import section (#3339), so another import's rows never land in it.
     const r = await ingestStreamed(
       caseId,
       kind,
@@ -131,13 +126,8 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
       undefined,
       undefined,
       debug,
+      `MCP: ${serverId}/${tool}`,
     );
-    // An MCP tool can produce reference data as readily as evidence — a capability listing looks
-    // exactly like a Volatility table to any detector — so the checkpoint matters more here than on
-    // a path where the input was chosen from disk. One click puts the case back.
-    if (before && (r.addedEvents > 0 || r.addedIocs > 0)) {
-      await pushImportCheckpoint(caseId, before, `MCP: ${serverId}/${tool}`);
-    }
     detect.logSiemFallback(caseId, label, kind, debug); // a guessed JSON kind (#1824)
     return r;
   }

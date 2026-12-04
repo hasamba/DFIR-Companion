@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -38,7 +38,7 @@ function fakeClaude(opts: { text?: string } = {}): ClaudeRunner {
   });
 }
 
-async function harness(opts: { text?: string; anonymised?: boolean } = {}) {
+async function harness(opts: { text?: string; anonymised?: boolean; importLock?: ImportLock } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-mcprun-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
@@ -68,6 +68,7 @@ async function harness(opts: { text?: string; anonymised?: boolean } = {}) {
     jobManager,
     mcpClaudeRunner: fakeClaude(opts),
     mcpTransferRunner,
+    ...(opts.importLock ? { importLock: opts.importLock } : {}),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   await enableCaseAi(store, "c1");
@@ -334,6 +335,62 @@ describe("preview before import", { timeout: MCP_TEST_TIMEOUT }, () => {
 
     const undo = await request(app).get("/cases/c1/import/undo-stack");
     expect(undo.body.undo?.[0]?.label ?? undo.body.entries?.[0]?.label).toBe("MCP: sift-mcp/run_command");
+  });
+
+  // #3339: the checkpoint is built inside the ingest's own import section. Another import that holds
+  // the case when the approval arrives commits its rows before this import's baseline is taken, so
+  // Undo of the MCP import leaves them alone.
+  it("keeps an import that held the case out of the approved import's undo checkpoint", async () => {
+    const importLock = new ImportLock();
+    const { app, jobManager, store, stateStore, importUndoStore } = await harness({ importLock });
+    const res = await request(app)
+      .post("/cases/c1/mcp/sift-mcp/run")
+      .send({ ...RUN_BODY, preview: true });
+    expect((await settle(jobManager, res.body.jobId)).status).toBe("succeeded");
+
+    const release = await importLock.acquire("c1");
+    const imp = request(app)
+      .post(`/cases/c1/mcp/preview/${res.body.jobId}/import`)
+      .then((r) => r);
+    try {
+      // The approval has stored its output and now waits for the held section.
+      await pollFor(
+        () => "the approved MCP output to be recorded as an import",
+        async () => {
+          const log = await readFile(store.importsLogPath("c1"), "utf8").catch(() => "");
+          return log.includes("sift-mcp-run_command.out") || undefined;
+        },
+      );
+      // The held import commits its own row and checkpoint inside its section.
+      const before = await stateStore.load("c1");
+      const heldIoc = {
+        id: "held-ioc",
+        type: "ip" as const,
+        value: "10.9.9.9",
+        firstSeen: new Date().toISOString(),
+      };
+      const after = { ...before, iocs: [...before.iocs, heldIoc] };
+      await stateStore.save(after);
+      const checkpoint = deltaCheckpoint("Held import", new Date().toISOString(), before, after);
+      await importUndoStore.mutate("c1", (stack) => ({
+        stack: pushCheckpoint(stack, checkpoint),
+        result: undefined,
+      }));
+    } finally {
+      release();
+    }
+    const r = await imp;
+    expect(r.status).toBe(200);
+    expect(r.body.addedEvents + r.body.addedIocs).toBeGreaterThan(0);
+
+    const stack = await request(app).get("/cases/c1/import/undo-stack");
+    const labels = (stack.body.undo as { label: string }[]).map((c) => c.label);
+    expect(labels.slice(-2)).toEqual(["Held import", "MCP: sift-mcp/run_command"]);
+
+    expect((await request(app).post("/cases/c1/import/undo")).status).toBe(200);
+    const state = await stateStore.load("c1");
+    expect(state.iocs.map((i) => i.value)).toEqual(["10.9.9.9"]);
+    expect(state.forensicTimeline).toHaveLength(0);
   });
 
   it("retains an approved preview as a read-only imported analysis", async () => {

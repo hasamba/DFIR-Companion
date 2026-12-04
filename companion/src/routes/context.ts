@@ -207,6 +207,7 @@ export interface RouteContext {
     assetHost?: string,
     modelCall?: ModelCallHooks,
     debug?: ImportDebugRecorder, // this attempt's recorder (#1736)
+    undoLabel?: string, // names the undo checkpoint pushed inside the import section (#3339)
   ): Promise<StreamedIngestResult>;
   // External-tool runner machinery shared between the drop-folder auto-run path + the drop batch route
   // (both still in createApp) and routes/tools.ts. Stable (hoisted function declarations bound at
