@@ -72,4 +72,8 @@ export const NEVER_SNAPSHOT_STATE_FILES = [
   // #3230: analyst records of real-world containment actions (a host isolated, an account reset). An
   // import undo or a synthesis rollback does not un-isolate a host, so a restore never rewinds them.
   "containment.json",
+  // #3336: offline-collector build records (a restore must not erase that a collector was built) and
+  // their auto passwords (a secret, never copied into a backup — see caseSecretPaths.ts).
+  "collector-builds.json",
+  "collector-build-secrets.json",
 ] as const;

@@ -10,12 +10,12 @@ export interface BundleCollectorSettings {
   encryption?: CollectorEncryption; // default "auto"
   format?: CollectorFormat; // JSON lines (default) or CSV and JSON
   compression?: number; // 0–9, default 5
-  fileNameTemplate?: string; // %FQDN% and %TIMESTAMP% allowed; default Collection-%FQDN%-%TIMESTAMP%
+  fileNameTemplate?: string; // %Hostname% and %TIMESTAMP% allowed; default Collection-%Hostname%-%TIMESTAMP%
   outputDirectory?: string; // on the host; blank = next to the collector program
   cpuLimit?: number; // percent, 0–100, 0 = no limit
 }
 
-export const DEFAULT_COLLECTOR_FILE_TEMPLATE = "Collection-%FQDN%-%TIMESTAMP%";
+export const DEFAULT_COLLECTOR_FILE_TEMPLATE = "Collection-%Hostname%-%TIMESTAMP%";
 
 export const COLLECTOR_DEFAULTS: Required<BundleCollectorSettings> = {
   encryption: "auto",

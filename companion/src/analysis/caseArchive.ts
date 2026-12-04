@@ -5,6 +5,7 @@ import { deflateRawSync } from "node:zlib";
 import { portableZipEntryPath, portableArchivePaths } from "../storage/portableFilename.js";
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
 import { isTransientCasePath } from "./caseTransientPaths.js";
+import { isCaseSecretPath } from "./caseSecretPaths.js";
 import { buildFromSettledCase, vanishedAs } from "./caseArchiveSettle.js";
 import { caseNamedFilename } from "./caseFilename.js";
 import { copyNumberedSuffix, writeBufferNewFile } from "./archiveNoClobber.js";
@@ -192,7 +193,7 @@ async function defaultScanFiles(dir: string): Promise<string[]> {
       // export: what counts as transient (and what deliberately does not) is caseTransientPaths.ts.
       // A path that vanishes without matching there makes the whole archive build again (#2784).
       const childRel = rel ? `${rel}/${e.name}` : e.name;
-      if (isTransientCasePath(childRel)) continue;
+      if (isTransientCasePath(childRel) || isCaseSecretPath(childRel)) continue; // never archived (#3336)
       if (e.isDirectory()) {
         await walk(join(abs, e.name), childRel);
       } else {

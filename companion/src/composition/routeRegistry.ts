@@ -38,6 +38,7 @@ import { registerDropHeldRoutes } from "../routes/dropHeldRoutes.js";
 import { registerDropEncryptedRoutes } from "../routes/dropEncryptedRoutes.js";
 import { registerVelociraptorRoutes } from "../routes/velociraptor.js";
 import { registerVeloHuntCancelRoutes } from "../routes/veloHuntCancel.js";
+import { registerVeloCollectorRoutes } from "../routes/veloCollector.js";
 import { registerAiAgentForensicsRoutes } from "../routes/aiAgentForensics.js";
 import { registerAiAgentPackRoutes } from "../routes/aiAgentPack.js";
 import { registerThreatIntelRoutes } from "../routes/threatIntel.js";
@@ -200,6 +201,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   app.use("/cases/:id/velociraptor", createCaseExistsGate(store));
   registerVelociraptorRoutes(app, ctx);
   registerVeloHuntCancelRoutes(app, ctx); // the job card's Cancel (velociraptor.ts is at its size cap)
+  registerVeloCollectorRoutes(app, ctx); // offline collector from a bundle (#3336)
   registerAiAgentForensicsRoutes(app, ctx); // AI Agent Forensics panel (#2690)
   registerAiAgentPackRoutes(app, ctx); // its separate rule pack (#2690)
   registerThreatIntelRoutes(app, ctx);

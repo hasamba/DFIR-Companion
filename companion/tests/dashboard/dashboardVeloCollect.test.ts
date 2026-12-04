@@ -57,12 +57,15 @@ describe("renderVeloRunList", () => {
     collect.renderVeloRunList(BUNDLES);
     expect(runList.innerHTML).toContain("Connect to a case first");
     expect(runList.innerHTML).not.toContain("velo-run-btn");
+    expect(runList.innerHTML).not.toContain("velo-col-btn"); // Create collector is blocked the same way (#3336)
   });
 
   it("is live once a case is connected", () => {
     collect.activeCaseId = "c1";
     collect.renderVeloRunList(BUNDLES);
     expect(runList.innerHTML).toContain("velo-run-btn");
+    expect(runList.innerHTML).toContain("velo-col-btn"); // and offers Create collector (#3336)
+    expect(runList.innerHTML).toContain("velo-collector-form");
     expect(runList.innerHTML).not.toContain("Connect to a case first");
   });
 

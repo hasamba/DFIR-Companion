@@ -1110,6 +1110,26 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   card says so and that the hunt may still be running there. On a closed or archived case, Cancel
   can still stop the hunt or stop tracking it, but the delete choice is refused: deleting would
   destroy collected results.
+- **Create collector** — beside **▶ Run** on each bundle card, for an endpoint the Velociraptor
+  server cannot reach. The Velociraptor server builds an offline collector program from the bundle:
+  pick the endpoint's CPU type (only the types the server offers for the bundle's OS: Windows x64 or ARM64,
+  Linux x64, macOS Apple Silicon or Intel; Windows x64
+  and macOS Apple Silicon are the defaults) and an optional time window, then **Build**. A bundle
+  with no OS cannot build one until its OS is set. The form says what an offline run cannot do: the
+  bundle's hunt filters are not applied (the collection holds every row), and artifacts for another
+  OS are left out. The output format, compression, file name, output folder and CPU limit come from
+  the bundle's **Offline collector** settings. Encryption is one of three: a password the companion
+  makes (shown once with **Copy**, and kept in this case so the returned collection can be opened
+  on import), a password you type twice for each build (never stored), or none. The card polls the
+  build; **Cancel** stops it on the server. When it is ready the card shows the file name, size and
+  SHA-256, and **Download** re-reads the program from the server and serves it only if its size and
+  SHA-256 still match. The **Velociraptor server keeps the collector and its spec.yaml** (which
+  holds the encryption password) in the build's server collection; the companion keeps no copy.
+  The case's activity log and chain of custody record each build (bundle, CPU type, artifacts,
+  window, encryption mode, size and SHA-256 — never the password). Building again makes a new build
+  with a new password. A closed or archived case refuses a build and a download, and a case closed
+  while the server was building records nothing. The Velociraptor API user needs the
+  `COLLECT_SERVER` permission.
 - **Import external hunt/flow** — paste a hunt id, a flow id or a Velociraptor GUI URL to import a
   collection launched outside the Companion. If the hunt or flow is already in the case, the panel
   says when it was pulled in and imports nothing yet. It lists the artifacts that need importing

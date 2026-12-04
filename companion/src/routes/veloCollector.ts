@@ -1,0 +1,178 @@
+/**
+ * Offline collector from a bundle (#3336). Case-scoped, so the frozen-case gate refuses a build or a
+ * cancel on a closed case with 423 like Run; the download is a GET, so it refuses itself.
+ *
+ *   GET    /cases/:id/velociraptor/bundles/:bundleId/collector-options   CPU types the server offers + notes
+ *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, password? } → 202 { buildId, password? }
+ *   GET    /cases/:id/velociraptor/collector-builds                     this case's builds (no passwords)
+ *   GET    /cases/:id/velociraptor/collector-builds/:buildId            { state, fileName?, size?, sha256?, error? }
+ *   DELETE /cases/:id/velociraptor/collector-builds/:buildId            cancel (cancels the server flow)
+ *   GET    /cases/:id/velociraptor/collector-builds/:buildId/download   the collector program
+ *
+ * The auto password is in the POST response ONCE. No other route returns it, so a reload never shows
+ * it again; the import of the returned zip reads it through listCollectorBuildSecrets().
+ */
+import { createReadStream } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Express, Request, Response } from "express";
+import type { RouteContext } from "./context.js";
+import { caseVelo, resolveSetVelo } from "./veloServers.js";
+import { frozenCaseRefusal } from "./importCaseGuard.js";
+import { logActivity } from "../analysis/activityLog.js";
+import { bundleOsLabel, scopeBundleToOs } from "../analysis/bundleOs.js";
+import { resolveCollectorSettings } from "../analysis/bundleCollectorSettings.js";
+import {
+  CollectorBuildStore,
+  registerCollectorBuildStore,
+  type CollectorBuild,
+} from "../analysis/collectorBuildStore.js";
+import {
+  CollectorServerError,
+  collectorArchChoices,
+  serverOsChoices,
+} from "../integrations/velociraptor/collectorSpec.js";
+import {
+  cancelCollectorFlow,
+  readCollectorDefinition,
+  type CollectorVelo,
+} from "../integrations/velociraptor/collectorServer.js";
+import { downloadVerified } from "./veloCollectorDownload.js";
+import { CollectorRequestError, NO_OS_REASON, startCollectorBuild } from "./veloCollectorBuild.js";
+import { driveBuild } from "./veloCollectorJob.js";
+
+/** What the status routes return: the record minus nothing secret (records hold no password). */
+function view(b: CollectorBuild) {
+  const { flowId: _flow, uploadPath: _path, recorded: _rec, ...rest } = b;
+  return rest;
+}
+
+export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): void {
+  const builds = new CollectorBuildStore(ctx.store);
+  registerCollectorBuildStore(builds); // the zip import asks it for this case's build passwords
+  const bundles = () => ctx.options.artifactBundleStore;
+  const setVelo = (b: CollectorBuild): CollectorVelo | undefined => {
+    const r = resolveSetVelo(ctx, b.serverSetId);
+    return r.ok ? r.vc.client : undefined;
+  };
+
+  app.get("/cases/:id/velociraptor/bundles/:bundleId/collector-options", async (req, res) => {
+    const store = bundles();
+    if (!store) return res.status(501).json({ error: "bundle store not configured" });
+    const bundle = scopeBundleToOs(await store.get(req.params.bundleId).catch(() => null));
+    if (!bundle) return res.status(404).json({ error: "bundle not found" });
+    const settings = resolveCollectorSettings(bundle.collector);
+    const notes = {
+      filtersNotApplied: Object.keys(bundle.filters ?? {}),
+      osExcludedCount: bundle.osExcludedArtifacts.length,
+      encryption: settings.encryption,
+    };
+    if (!bundle.os) return res.status(200).json({ ...notes, blocked: NO_OS_REASON, arches: [] });
+    const vc = caseVelo(ctx, req.params.id, res);
+    if (!vc) return;
+    let choices: string[] | undefined;
+    let serverError: string | undefined;
+    try {
+      choices = serverOsChoices(await readCollectorDefinition(vc.client));
+    } catch (e) {
+      serverError = (e as Error).message;
+    }
+    const arches = collectorArchChoices(bundle.os, choices).map(({ arch, label }) => ({ arch, label }));
+    return res
+      .status(200)
+      .json({ ...notes, os: bundle.os, osLabel: bundleOsLabel(bundle.os), arches, serverError });
+  });
+
+  app.post("/cases/:id/velociraptor/bundles/:bundleId/collector", async (req: Request, res: Response) => {
+    const store = bundles();
+    if (!store) return res.status(501).json({ error: "bundle store not configured" });
+    const caseId = req.params.id;
+    const vc = caseVelo(ctx, caseId, res);
+    if (!vc) return;
+    try {
+      const started = await startCollectorBuild(
+        builds,
+        req,
+        caseId,
+        await store.get(req.params.bundleId),
+        vc,
+      );
+      void driveBuild({ ctx, builds, velo: () => setVelo(started.build) }, caseId, started.build.buildId);
+      return res.status(202).json({
+        buildId: started.build.buildId,
+        state: started.build.state,
+        ...(started.password ? { password: started.password } : {}),
+        unknownArtifacts: started.unknownArtifacts,
+        filtersNotApplied: started.build.filtersNotApplied,
+        osExcludedArtifacts: started.build.osExcludedArtifacts,
+      });
+    } catch (e) {
+      const status =
+        e instanceof CollectorRequestError ? e.status : e instanceof CollectorServerError ? 502 : 502;
+      ctx.serverLogger.info(
+        `[velociraptor] collector build refused for case ${caseId}: ${(e as Error).message}`,
+      );
+      return res.status(status).json({ error: (e as Error).message });
+    }
+  });
+
+  app.get("/cases/:id/velociraptor/collector-builds", async (req, res) => {
+    return res.status(200).json((await builds.list(req.params.id)).map(view));
+  });
+
+  app.get("/cases/:id/velociraptor/collector-builds/:buildId", async (req, res) => {
+    const b = await builds.get(req.params.id, req.params.buildId);
+    if (!b) return res.status(404).json({ error: "build not found in this case" });
+    return res.status(200).json(view(b));
+  });
+
+  app.delete("/cases/:id/velociraptor/collector-builds/:buildId", async (req, res) => {
+    const caseId = req.params.id;
+    const cur = await builds.get(caseId, req.params.buildId);
+    if (!cur) return res.status(404).json({ error: "build not found in this case" });
+    const after = await builds.update(caseId, cur.buildId, (b) =>
+      b.state === "building" ? { ...b, state: "cancelled", finishedAt: new Date().toISOString() } : null,
+    );
+    if (after?.state !== "cancelled") return res.status(409).json({ error: `the build is ${after?.state}` });
+    const velo = setVelo(cur);
+    let serverError: string | undefined;
+    if (velo && cur.flowId)
+      await cancelCollectorFlow(velo, cur.flowId).catch((e: Error) => (serverError = e.message));
+    return res.status(200).json({ ...view(after), ...(serverError ? { serverError } : {}) });
+  });
+
+  app.get("/cases/:id/velociraptor/collector-builds/:buildId/download", async (req, res) => {
+    const caseId = req.params.id;
+    // A download writes an activity line, so it is a write: refused on a frozen case like the rest.
+    const frozen = await frozenCaseRefusal(ctx.store, caseId, "downloading a collector");
+    if (frozen) return res.status(423).json({ error: frozen });
+    const b = await builds.get(caseId, req.params.buildId);
+    if (!b) return res.status(404).json({ error: "build not found in this case" });
+    if (b.state !== "ready" || !b.flowId || !b.uploadPath || !b.sha256)
+      return res.status(409).json({ error: `the build is ${b.state}` });
+    const velo = setVelo(b);
+    if (!velo) return res.status(501).json({ error: "Velociraptor is no longer configured for this build" });
+    const outcome = await downloadVerified(ctx, velo, b);
+    const note = outcome.ok
+      ? `downloaded offline collector "${b.fileName}" (SHA-256 ${b.sha256})`
+      : `collector "${b.fileName}" download aborted: ${outcome.error}`;
+    void logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
+      category: "hunt",
+      action: outcome.ok ? "collector-download" : "collector-download-failed",
+      detail: note,
+    });
+    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
+    res.setHeader("content-type", "application/octet-stream");
+    res.setHeader("content-length", String(b.size));
+    res.setHeader(
+      "content-disposition",
+      `attachment; filename="${String(b.fileName).replace(/["\\\r\n]/g, "_")}"`,
+    );
+    const cleanup = () => void rm(outcome.dir, { recursive: true, force: true }).catch(() => {});
+    const stream = createReadStream(join(outcome.dir, "collector.bin"));
+    stream.on("close", cleanup);
+    stream.on("error", () => res.destroy());
+    res.on("close", () => stream.destroy()); // a client that hangs up still removes the temp copy
+    stream.pipe(res);
+  });
+}

@@ -81,7 +81,7 @@ export interface VqlRunResult {
 // the combined rows. Real impl spawns the binary; tests inject a mock.
 export type VqlRunner = (
   statements: string[],
-  opts: { timeoutMs: number; maxOutputBytes: number },
+  opts: { timeoutMs: number; maxOutputBytes: number; quiet?: boolean }, // quiet: no -v (#3336)
 ) => Promise<VqlRunResult>;
 
 // Parse `velociraptor query --format json` output. Primary form is a single JSON array of row
@@ -192,13 +192,13 @@ export async function retryTransientSpawn<T>(
 function spawnVqlOnce(
   config: VelociraptorApiConfig,
   statements: string[],
-  opts: { timeoutMs: number; maxOutputBytes: number },
+  opts: { timeoutMs: number; maxOutputBytes: number; quiet?: boolean },
 ): Promise<VqlRunResult> {
   return new Promise<VqlRunResult>((resolve, reject) => {
     // `-v` is the only way a VQL-level failure becomes visible at all (see vqlDiagnostics.ts);
     // `--nobanner` drops the ASCII art it would otherwise add. Both write to stderr, never stdout,
     // so the jsonl rows stay clean.
-    const flags = ["-v", "--nobanner", "query", "--format", "jsonl"];
+    const flags = [...(opts.quiet ? [] : ["-v"]), "--nobanner", "query", "--format", "jsonl"]; // quiet: a secret-bearing launch (#3336)
     const args = ["--api_config", config.apiConfigPath, ...flags, ...statements];
     const launchFailed = (e: unknown): void => {
       const code = (e as NodeJS.ErrnoException).code || "ESPAWN";
@@ -545,14 +545,20 @@ export class VelociraptorClient {
     program: string,
     maxOutputBytes: number = this.config.maxOutputBytes,
     timeoutMs: number = this.config.timeoutMs,
+    quiet = false,
   ): Promise<{ rows: unknown[]; reason: string; stderr: string }> {
-    const res = await this.runner([program], { timeoutMs, maxOutputBytes });
+    const res = await this.runner([program], { timeoutMs, maxOutputBytes, ...(quiet ? { quiet } : {}) });
     return { rows: res.rows, reason: vqlLogErrors(res.stderr ?? ""), stderr: res.stderr ?? "" };
   }
 
   // A verbatim orchestration program with its log reason — AI Agent Forensics launch + manifest (#2690).
-  async runProgram(program: string, maxOutputBytes?: number): Promise<{ rows: unknown[]; reason: string }> {
-    return this.runRawLogged(program, maxOutputBytes ?? this.collectCap());
+  // `quiet` drops -v for a program carrying a secret (the offline-collector launch, #3336).
+  async runProgram(
+    program: string,
+    maxOutputBytes?: number,
+    quiet = false,
+  ): Promise<{ rows: unknown[]; reason: string }> {
+    return this.runRawLogged(program, maxOutputBytes ?? this.collectCap(), undefined, quiet);
   }
 
   // The larger stdout cap to use for bundle-hunt collection (rows + uploaded JSON), falling back to the

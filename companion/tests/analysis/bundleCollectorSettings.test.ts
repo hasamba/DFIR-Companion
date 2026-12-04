@@ -11,7 +11,7 @@ describe("bundle collector settings (#3336)", () => {
       encryption: "auto",
       format: "jsonl",
       compression: 5,
-      fileNameTemplate: "Collection-%FQDN%-%TIMESTAMP%",
+      fileNameTemplate: "Collection-%Hostname%-%TIMESTAMP%",
       outputDirectory: "",
       cpuLimit: 0,
     });

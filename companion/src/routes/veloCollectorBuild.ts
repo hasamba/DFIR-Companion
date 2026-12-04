@@ -1,0 +1,158 @@
+/**
+ * Starting an offline-collector build from a bundle (#3336): everything that can be refused is
+ * refused HERE, before a record exists — a bundle with no OS, a CPU type the OS does not have, a
+ * missing analyst password, a bad time window, and a server whose Server.Utils.CreateCollector
+ * differs from the one the companion builds for. Only a launched flow gets a build record, so a
+ * refused build leaves no record, no activity entry and no custody record.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Request } from "express";
+import type { VeloTarget } from "./veloServers.js";
+import { requestAuthentication } from "../auth/types.js";
+import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
+import { scopeBundleToOs } from "../analysis/bundleOs.js";
+import { resolveCollectorSettings } from "../analysis/bundleCollectorSettings.js";
+import { buildTimeScopePlan, resolveTimeScope } from "../analysis/veloTimeScope.js";
+import {
+  markBuildActive,
+  type CollectorArch,
+  type CollectorBuild,
+  type CollectorBuildStore,
+} from "../analysis/collectorBuildStore.js";
+import { preflightBundleArtifacts } from "../integrations/velociraptor/bundlePreflight.js";
+import {
+  buildCollectorEnv,
+  buildIdSuffix,
+  checkAgainstDefinition,
+  collectorOsValue,
+  generateCollectorPassword,
+} from "../integrations/velociraptor/collectorSpec.js";
+import {
+  launchCollectorFlow,
+  readCollectorDefinition,
+} from "../integrations/velociraptor/collectorServer.js";
+
+/** A refusal of the analyst's request: the route answers its status with the message. */
+export class CollectorRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CollectorRequestError";
+  }
+}
+
+export const NO_OS_REASON = "Set this bundle's OS in Settings → Velociraptor";
+const MAX_PASSWORD = 256;
+
+function analystPassword(raw: unknown): string {
+  const pw = typeof raw === "string" ? raw : "";
+  if (!pw) throw new CollectorRequestError(400, "This bundle asks the analyst for a password: enter one");
+  if (pw.length > MAX_PASSWORD)
+    throw new CollectorRequestError(400, `The password is too long (max ${MAX_PASSWORD} characters)`);
+  return pw;
+}
+
+function resolveWindow(raw: unknown) {
+  try {
+    return resolveTimeScope(raw as Parameters<typeof resolveTimeScope>[0]);
+  } catch (e) {
+    throw new CollectorRequestError(400, (e as Error).message);
+  }
+}
+
+export interface StartedBuild {
+  build: CollectorBuild;
+  password?: string; // the AUTO password, returned once in the POST response — never again
+  unknownArtifacts: string[];
+}
+
+/**
+ * Validate, check against the server, launch the CreateCollector flow and record the build. Throws
+ * CollectorRequestError (analyst input), CollectorServerError (the server) or a plain Error (I/O).
+ */
+export async function startCollectorBuild(
+  builds: CollectorBuildStore,
+  req: Request,
+  caseId: string,
+  stored: ArtifactBundle | null,
+  vc: VeloTarget,
+): Promise<StartedBuild> {
+  const bundle = scopeBundleToOs(stored);
+  if (!bundle) throw new CollectorRequestError(404, "bundle not found");
+  if (!bundle.os) throw new CollectorRequestError(400, NO_OS_REASON);
+  const arch = String(req.body?.arch ?? "");
+  const collectorOs = collectorOsValue(bundle.os, arch);
+  if (!collectorOs) throw new CollectorRequestError(400, `"${arch}" is not a CPU type for this bundle's OS`);
+  const settings = resolveCollectorSettings(bundle.collector);
+  const password =
+    settings.encryption === "analyst"
+      ? analystPassword(req.body?.password)
+      : settings.encryption === "auto"
+        ? generateCollectorPassword(randomBytes)
+        : undefined;
+  const timeScope = resolveWindow(req.body?.timeScope);
+
+  const velo = vc.client;
+  const pre = await preflightBundleArtifacts(
+    bundle.artifacts,
+    () => velo.listClientArtifacts("client", { refresh: true }),
+    () => velo.listToolInventory(),
+  );
+  if (pre.error) throw new CollectorRequestError(400, pre.error);
+  if (!pre.artifacts.length)
+    throw new CollectorRequestError(400, "none of this bundle's artifacts is on the server");
+  const params = timeScope
+    ? buildTimeScopePlan({
+        artifacts: pre.artifacts,
+        definitions: pre.definitions,
+        scope: timeScope,
+        corrections: bundle.timeScopeParamNames,
+        bundleParams: bundle.params,
+      }).params
+    : bundle.params;
+
+  const buildId = randomUUID();
+  const outputFileTemplate = `${settings.fileNameTemplate}${buildIdSuffix(buildId)}`;
+  const env = buildCollectorEnv({
+    collectorOs,
+    artifacts: pre.artifacts,
+    parameters: params,
+    settings,
+    outputFileTemplate,
+    timeoutSeconds: bundle.timeoutSeconds,
+    password,
+  });
+  checkAgainstDefinition(await readCollectorDefinition(velo), env);
+  const flowId = await launchCollectorFlow(velo, env);
+
+  const build: CollectorBuild = {
+    buildId,
+    bundleId: bundle.id,
+    bundleName: bundle.name,
+    os: bundle.os,
+    arch: arch as CollectorArch,
+    collectorOs,
+    artifacts: [...pre.artifacts],
+    superTimelineOnly: bundle.superTimelineOnly === true,
+    ...(timeScope ? { timeScope } : {}),
+    encryption: settings.encryption,
+    format: settings.format,
+    outputFileTemplate,
+    filtersNotApplied: Object.keys(bundle.filters ?? {}).filter((a) => pre.artifacts.includes(a)),
+    osExcludedArtifacts: bundle.osExcludedArtifacts,
+    serverSetId: vc.setId,
+    flowId,
+    state: "building",
+    createdAt: new Date().toISOString(),
+    createdBy: requestAuthentication(req)?.identity.displayName ?? "analyst",
+  };
+  markBuildActive(buildId);
+  await builds.create(caseId, build, settings.encryption === "auto" ? password : undefined);
+  return {
+    build,
+    ...(settings.encryption === "auto" ? { password } : {}),
+    unknownArtifacts: [...pre.unknownArtifacts],
+  };
+}

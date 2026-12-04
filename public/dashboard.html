@@ -443,6 +443,7 @@
   <script src="/js/dashboard-velo-hunt-cancel.js"></script>
   <!-- Velociraptor run list on the Fleet Collection panel. Pure helper over the triage module's cached bundles. -->
   <script src="/js/dashboard-velo-collect.js"></script>
+  <script src="/js/dashboard-velo-collector.js"></script>
   <script src="/js/dashboard-velo-triage.js"></script>
   <!-- Vim-style keyboard navigation. initKeyboardNav() binds its four controls. -->
   <!-- "Server busy, retrying" for heavy reads the server queued past its cap (#1915). Wraps fetch. -->
@@ -2931,7 +2932,7 @@
                 <label>CPU limit (%) <input id="veloColCpu" type="number" min="0" max="100" placeholder="0" title="0 = no limit" data-safe-style="width:64px;padding:4px" /></label>
               </div>
               <div data-safe-style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px">
-                <label>Output file name <input id="veloColTemplate" placeholder="Collection-%FQDN%-%TIMESTAMP%" data-safe-style="width:240px;padding:4px" /></label>
+                <label>Output file name <input id="veloColTemplate" placeholder="Collection-%Hostname%-%TIMESTAMP%" data-safe-style="width:240px;padding:4px" /></label>
                 <label>Output folder on the host <input id="veloColOutDir" placeholder="blank = next to the collector program" data-safe-style="width:240px;padding:4px" /></label>
               </div>
               <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">Used by <em>Create collector</em> on the bundle's card. No password is ever saved in a bundle: an auto password is kept in the case that built the collector. The collection timeout is the bundle's timeout above.</div>

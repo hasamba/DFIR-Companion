@@ -328,6 +328,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-velo-labels.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-hunt-cancel.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-collect.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-velo-collector.js": "application/javascript; charset=utf-8",
   // One bundle = one OS (#3336): the OS label and the artifact-name OS rule.
   "/js/dashboard-velo-os.js": "application/javascript; charset=utf-8",
   "/js/dashboard-velo-triage.js": "application/javascript; charset=utf-8",

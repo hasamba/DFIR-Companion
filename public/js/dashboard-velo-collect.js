@@ -32,6 +32,10 @@ function renderVeloRunList(bundles) {
         const runBtn = runBlocked
           ? `<button disabled title="${escAttr(runBlocked)}">▶ Run</button>`
           : `<button class="velo-run-btn" data-id="${escAttr(b.id)}" title="Run this bundle as a hunt on the configured Velociraptor server, into the connected case">▶ Run</button>`;
+        // #3336: an offline collector for an endpoint the server cannot reach (js/dashboard-velo-collector.js).
+        const colBtn = runBlocked
+          ? `<button disabled title="${escAttr(runBlocked)}">Create collector</button>`
+          : `<button class="velo-col-btn" data-id="${escAttr(b.id)}" title="Build an offline Velociraptor collector from this bundle, for an endpoint the server cannot reach">Create collector</button>`;
         const badge = b.builtIn
           ? ` <span data-safe-style='color:var(--accent);font-size:11px'>built-in${b.customized ? " · edited" : ""}</span>`
           : "";
@@ -40,7 +44,7 @@ function renderVeloRunList(bundles) {
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <div><strong>${esc(b.name)}</strong>${badge}${osLabel}</div>
-          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap">${runBtn}</div>
+          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap">${runBtn}${colBtn}</div>
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}
         <details class="velo-artifacts" data-safe-style="margin-top:4px">
@@ -48,12 +52,16 @@ function renderVeloRunList(bundles) {
           <div data-safe-style="color:var(--text-dim);font-size:11px;margin-top:4px">${b.artifacts.map((a) => esc(a)).join(", ")}</div>
         </details>
         <div class="velo-run-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>
+        <div class="velo-collector-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>
       </div>`;
       })
       .join("") +
     `<div data-safe-style="font-size:11px;color:var(--text-dim)">Build or edit bundles under <a href="#" class="velo-open-library" data-safe-style="color:var(--accent)">Settings → Velociraptor</a> — bundles are shared across cases; a run goes into this case.</div>`;
   el.querySelectorAll(".velo-run-btn").forEach(
     (btn) => (btn.onclick = () => toggleVeloRunForm(btn.dataset.id)),
+  );
+  el.querySelectorAll(".velo-col-btn").forEach(
+    (btn) => (btn.onclick = () => toggleVeloCollectorForm(btn.dataset.id)),
   );
   veloWireOpenLibrary(el);
 }
