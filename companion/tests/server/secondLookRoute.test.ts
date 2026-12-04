@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { resetLimiters } from "../../src/http/rateLimiter.js";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -12,6 +13,10 @@ import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import { HypothesisStore } from "../../src/analysis/hypothesisStore.js";
+import { ScopeStore } from "../../src/analysis/scope.js";
+import { caseOpenState } from "../../src/routes/caseOpenState.js";
+import { secondLookPreviewKey } from "../../src/analysis/ai/secondLookPreviewCache.js";
 
 // The second look at the route (#1554). It stopped being the tail of every synthesis and became a
 // button, so the properties worth pinning here are the ones only the route can show: the preview
@@ -253,5 +258,235 @@ describe("POST /cases/:id/second-look", () => {
     expect(res.body.resynthesized).toBe(false);
     const after = await stateStore.load("c1");
     expect(after.forensicTimeline.some((e) => e.id === "rawhit")).toBe(true);
+  });
+});
+
+// #3351: the dashboard measures the preview by itself — on connect, reload, reveal, from a second
+// dashboard — and since #3290 every measure reads the whole window. The answer is kept, keyed on the
+// case revision plus a hash of the built requests, so a repeat with nothing changed reads nothing, and
+// any change to an input the sweep reads reads again.
+describe("the preview is kept until an input changes (#3351)", () => {
+  beforeEach(() => resetLimiters()); // a dozen syntheses in one file trip the per-process AI limiter
+  afterEach(() => vi.restoreAllMocks());
+
+  const spyWindow = () => vi.spyOn(SuperTimelineStore.prototype, "windowPage");
+  const preview = async (app: Awaited<ReturnType<typeof harness>>["app"]) => {
+    const res = await request(app).get("/cases/c1/second-look/preview");
+    expect(res.status).toBe(200);
+    return res.body as Record<string, unknown>;
+  };
+  const offlinePipeline = (h: Awaited<ReturnType<typeof harness>>) =>
+    buildRuntimePipeline({
+      stateStore: h.stateStore,
+      store: h.store,
+      imageLoader: async () => ({ base64: "A", mimeType: "image/webp" }),
+    });
+
+  async function seeded() {
+    const h = await harness();
+    await seedSynthesis(h.app);
+    const reads = spyWindow();
+    const first = await preview(h.app);
+    expect(reads.mock.calls.length, "the first preview reads the window").toBeGreaterThan(0);
+    return { ...h, reads, first };
+  }
+
+  it("reads the window once for two previews with no write between them", async () => {
+    const { app, reads, first } = await seeded();
+    const n = reads.mock.calls.length;
+    const second = await preview(app);
+    expect(reads.mock.calls.length).toBe(n);
+    expect(second).toEqual(first);
+    expect(second.searchedRows).toBe(first.searchedRows);
+    expect(second.windowRows).toBe(first.windowRows);
+  });
+
+  it("reads again after a forensic event is added, and the answer shows it", async () => {
+    const { app, reads, first, stateStore } = await seeded();
+    const n = reads.mock.calls.length;
+    const st = await stateStore.load("c1");
+    st.forensicTimeline.push(
+      ev("rawhit", "2026-05-20T10:00:00.000Z", "rsync -a /data nfs-01:/backup archive.zip"),
+    );
+    await stateStore.save(st);
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(first.wouldPromote).toBe(1);
+    expect(next.wouldPromote, "the row is already in the forensic timeline").toBe(0);
+  });
+
+  it("reads again after a super-timeline append, and the answer shows it", async () => {
+    const { app, reads, first, superTimelineStore } = await seeded();
+    const n = reads.mock.calls.length;
+    await superTimelineStore.append("c1", [
+      ev("rawhit2", "2026-05-20T10:30:00.000Z", "rsync again to nfs-01"),
+    ]);
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(next.wouldPromote).toBe((first.wouldPromote as number) + 1);
+  });
+
+  it("reads again after a second look promoted rows", async () => {
+    const { app, reads } = await seeded();
+    const run = await request(app).post("/cases/c1/second-look").send({ resynthesize: false });
+    expect(run.body.promoted).toBe(1);
+    const n = reads.mock.calls.length;
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(next.wouldPromote).toBe(0);
+  });
+
+  it("reads again after a scope change", async () => {
+    const { app, reads, first, store } = await seeded();
+    const n = reads.mock.calls.length;
+    await new ScopeStore(store).save("c1", {
+      start: "2026-05-20T10:30:00.000Z",
+      end: "2026-05-20T12:00:00.000Z",
+    });
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(first.wouldPromote).toBe(1);
+    expect(next.wouldPromote, "the raw hit is outside the new scope").toBe(0);
+  });
+
+  // Hypotheses and the model's evidence requests are NOT in the case revision. They reach the sweep
+  // only through the built requests, which is why the key hashes those too.
+  it("reads again after a hypothesis is added (not in the revision)", async () => {
+    const { app, reads, first, store } = await seeded();
+    const n = reads.mock.calls.length;
+    await new HypothesisStore(store).add("c1", { title: "rsync staging to nfs-01", status: "open" });
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(next.hypotheses).toBe((first.hypotheses as number) + 1);
+  });
+
+  it("reads again after the model's evidence requests change (not in the revision)", async () => {
+    const { app, reads, first, store } = await seeded();
+    const n = reads.mock.calls.length;
+    const path = join(store.stateDir("c1"), "synth-meta.json");
+    const meta = JSON.parse(await readFile(path, "utf8")) as {
+      modelEvidenceRequests: { keywords: string[] }[];
+    };
+    meta.modelEvidenceRequests = [{ ...meta.modelEvidenceRequests[0], keywords: ["nothing-matches-this"] }];
+    await writeFile(path, JSON.stringify(meta));
+    const next = await preview(app);
+    expect(reads.mock.calls.length).toBeGreaterThan(n);
+    expect(first.wouldPromote).toBe(1);
+    expect(next.wouldPromote).toBe(0);
+    expect((next.leads as string[]).length).toBe(1);
+  });
+
+  it("keys on the built requests, so anything that changes them (asset overrides, fleet) misses", () => {
+    const req = {
+      source: "connective-ioc" as const,
+      tag: "[second-look: ioc]",
+      label: "ioc",
+      keywords: ["host-a"],
+      reason: "r",
+    };
+    const base = secondLookPreviewKey("rev", { requests: [req], window: {} });
+    expect(secondLookPreviewKey("rev", { requests: [req], window: {} })).toBe(base);
+    expect(
+      secondLookPreviewKey("rev", { requests: [{ ...req, keywords: ["host-b"] }], window: {} }),
+    ).not.toBe(base);
+    expect(secondLookPreviewKey("rev", { requests: [{ ...req, host: "h" }], window: {} })).not.toBe(base);
+    expect(secondLookPreviewKey("rev", { requests: [req], window: { from: "x" } })).not.toBe(base);
+    expect(
+      secondLookPreviewKey("rev", { requests: [req], window: {}, distinctBareHosts: new Set(["a"]) }),
+    ).not.toBe(base);
+    expect(secondLookPreviewKey("rev2", { requests: [req], window: {} })).not.toBe(base);
+  });
+
+  it("does not keep an answer when a write lands during the sweep", async () => {
+    const h = await harness();
+    await seedSynthesis(h.app);
+    const original = SuperTimelineStore.prototype.windowPage;
+    let wrote = false;
+    const reads = vi.spyOn(SuperTimelineStore.prototype, "windowPage").mockImplementation(async function (
+      this: SuperTimelineStore,
+      caseId,
+      q,
+    ) {
+      if (!wrote) {
+        wrote = true;
+        const st = await h.stateStore.load("c1");
+        st.forensicTimeline.push(ev("late", "2026-05-20T10:10:00.000Z", "late write"));
+        await h.stateStore.save(st);
+      }
+      return original.call(this, caseId, q);
+    });
+    await preview(h.app);
+    const n = reads.mock.calls.length;
+    await preview(h.app);
+    expect(reads.mock.calls.length, "the raced answer was not kept").toBeGreaterThan(n);
+    const m = reads.mock.calls.length;
+    await preview(h.app);
+    expect(reads.mock.calls.length, "the clean one was").toBe(m);
+  });
+
+  it("keeps nothing for an aborted preview", async () => {
+    const h = await harness();
+    await seedSynthesis(h.app);
+    const pipeline = offlinePipeline(h);
+    const reader = caseOpenState(h.store, h.stateStore);
+    const ac = new AbortController();
+    const original = SuperTimelineStore.prototype.windowPage;
+    const reads = vi.spyOn(SuperTimelineStore.prototype, "windowPage").mockImplementation(async function (
+      this: SuperTimelineStore,
+      caseId,
+      q,
+    ) {
+      const page = await original.call(this, caseId, q);
+      ac.abort(); // the client left after the last page was read
+      return page;
+    });
+    await pipeline.secondLookPreview("c1", ac.signal, reader).catch(() => undefined);
+    expect(reads.mock.calls.length).toBeGreaterThan(0);
+    reads.mockRestore();
+    const again = spyWindow();
+    await pipeline.secondLookPreview("c1", undefined, reader);
+    expect(again.mock.calls.length, "the aborted sweep stored nothing").toBeGreaterThan(0);
+    const n = again.mock.calls.length;
+    await pipeline.secondLookPreview("c1", undefined, reader);
+    expect(again.mock.calls.length, "a finished one is kept").toBe(n);
+  });
+
+  it("never serves the run from the cache", async () => {
+    const { app, reads } = await seeded();
+    const n = reads.mock.calls.length;
+    const run = await request(app).post("/cases/c1/second-look").send({ resynthesize: false });
+    expect(run.status).toBe(200);
+    expect(reads.mock.calls.length, "the run read the window itself").toBeGreaterThan(n);
+    expect(run.body.promoted).toBe(1);
+  });
+
+  it("caches nothing without a revision (a reader that cannot name one)", async () => {
+    const h = await harness();
+    await seedSynthesis(h.app);
+    const pipeline = offlinePipeline(h);
+    const reads = spyWindow();
+    await pipeline.secondLookPreview("c1");
+    const n = reads.mock.calls.length;
+    expect(n).toBeGreaterThan(0);
+    await pipeline.secondLookPreview("c1");
+    expect(reads.mock.calls.length).toBe(2 * n);
+  });
+
+  it("gives a deleted and re-created case no hit", async () => {
+    const { app, store, first } = await seeded();
+    expect((await request(app).patch("/cases/c1/status").send({ status: "closed" })).status).toBe(200);
+    const del = await request(app).post("/cases/c1/delete").send({ archiveFirst: "none" });
+    expect(del.status).toBe(200);
+    await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
+    await enableCaseAi(store, "c1");
+    const stateStore = new StateStore(store);
+    const fresh = emptyState("c1");
+    fresh.forensicTimeline.push(ev("e1", "2026-05-20T09:00:00.000Z", "powershell -enc"));
+    await stateStore.save(fresh);
+    const res = await request(app).get("/cases/c1/second-look/preview");
+    expect(res.status).toBe(200);
+    expect(first.requests).toBe(1);
+    expect(res.body.requests, "the new case has no synthesis, so nothing to search").toBe(0);
+    expect(res.body.wouldPromote).toBe(0);
   });
 });

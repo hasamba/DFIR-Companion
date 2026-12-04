@@ -22,6 +22,7 @@ import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import type { SuperWindowPage, SuperWindowPageQuery } from "../superWindowPage.js";
 import type { SecondLookMeta } from "../synthMeta.js";
 import type { LeadOrigin } from "../collectionLead.js";
+import { secondLookPreviewCacheFor, secondLookPreviewKey } from "./secondLookPreviewCache.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
 
 /**
@@ -244,6 +245,24 @@ interface SweptCase {
   coverage?: SecondLookCoverage; // #3290: absent when there was nothing to search for
 }
 
+/** Everything the sweep resolves against, read and built but not yet searched (#3351). */
+interface PreparedSweep {
+  state: InvestigationState;
+  requests: SecondLookRequest[];
+  window: { from?: string; to?: string };
+  scopedEvents: ForensicEvent[];
+  distinctBareHosts?: Set<string>; // the analyst's "different hosts" decisions (#3250)
+  origin?: LeadOrigin;
+}
+
+/**
+ * A case reader that can also name the case's exact read revision (#3351) — the GET's shared
+ * case-open reader (routes/caseOpenState.ts). Only the preview is handed one; the run never is.
+ */
+export interface SecondLookPreviewReader extends CaseStateReader {
+  readRevision?(caseId: string): Promise<string | null>;
+}
+
 // #3212: read with the requests, BEFORE the sweep — a re-synthesis after it must not claim its leads.
 function originOf(
   meta: { lastSynthesizedAt?: string; synthModel?: string } | undefined,
@@ -256,25 +275,22 @@ function originOf(
 }
 
 /**
- * Build the requests, resolve them against the raw record and plan the promotions — and stop there.
- * Nothing here writes: both entry points share it, and the preview is only a preview because this
- * function is where the sweep ends.
+ * Read the case and build the requests — the first half of the sweep. Nothing here writes, and
+ * nothing here reads the super-timeline: that is resolveSweep's half.
  *
  * Returns null when the case has no super-timeline, which is "there is nothing to re-query", not an
- * error. `promptEvents` is empty on purpose: decoupled from a synthesis run there is no prompt to
- * subtract, so every in-scope event joins the pool. None of them is promotable — they are already in
- * the forensic timeline — but they can SATISFY a request, and a request whose evidence is already in
- * hand must not be reported to the analyst as a blind spot.
+ * error. The scoped events are every in-scope event on purpose: decoupled from a synthesis run there
+ * is no prompt to subtract, so every in-scope event joins the pool. None of them is promotable — they
+ * are already in the forensic timeline — but they can SATISFY a request, and a request whose evidence
+ * is already in hand must not be reported to the analyst as a blind spot.
  */
-async function sweepCase(
+async function prepareSweep(
   ctx: SecondLookContext,
   caseId: string,
-  signal?: AbortSignal,
-  reader: CaseStateReader = ctx.opts.stateStore,
-): Promise<SweptCase | null> {
-  const superStore = ctx.opts.superTimelineStore;
-  if (!superStore) return null;
-
+  signal: AbortSignal | undefined,
+  reader: CaseStateReader,
+): Promise<PreparedSweep | null> {
+  if (!ctx.opts.superTimelineStore) return null;
   const state = await reader.load(caseId, { signal });
   const markers = ctx.opts.falsePositiveStore ? await ctx.opts.falsePositiveStore.load(caseId) : [];
   const scope = ctx.opts.scopeStore ? await ctx.opts.scopeStore.load(caseId) : NO_SCOPE;
@@ -299,53 +315,81 @@ async function sweepCase(
     ...(meta?.modelEvidenceRequests ? { modelRequests: meta.modelEvidenceRequests } : {}),
     window,
   });
-  // Nothing to search for. Skip the super-timeline read entirely rather than scan it for no terms.
   const origin = originOf(meta);
-  if (!requests.length) return { state, requests, plan: buildSecondLookPlan([]), origin };
+  // Nothing to search for: no host decisions to read either.
+  const distinctBareHosts = requests.length
+    ? await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId)
+    : undefined;
+  return {
+    state,
+    requests,
+    window,
+    scopedEvents,
+    ...(distinctBareHosts ? { distinctBareHosts } : {}),
+    ...(origin ? { origin } : {}),
+  };
+}
 
+/**
+ * Resolve the prepared requests against the raw record and plan the promotions — and stop there.
+ * Nothing here writes: both entry points share it, and the preview is only a preview because this
+ * function is where the sweep ends.
+ */
+async function resolveSweep(
+  ctx: SecondLookContext,
+  caseId: string,
+  prepared: PreparedSweep,
+  signal?: AbortSignal,
+): Promise<SweptCase> {
+  const { state, requests, origin } = prepared;
+  // Nothing to search for. Skip the super-timeline read entirely rather than scan it for no terms.
+  if (!requests.length) return { state, requests, plan: buildSecondLookPlan([]), origin };
   // A departed preview client, or a cancelled run (#2425), skips the super-timeline read (#2128).
   if (signal?.aborted) throw abortError();
-  // No prompt to subtract (see above): every in-scope event is in the pool.
-  const { resolutions, coverage } = await resolveSecondLookWindow(superStore, caseId, window, {
-    requests,
-    omitted: scopedEvents,
-    forensicEventIds: new Set(state.forensicTimeline.map((e) => e.id)),
-    // The analyst's "different hosts" decisions bound a host restriction too (#3250).
-    distinctBareHosts: await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId),
-    ...(signal ? { signal } : {}),
-  });
+  // No prompt to subtract (see prepareSweep): every in-scope event is in the pool.
+  const { resolutions, coverage } = await resolveSecondLookWindow(
+    ctx.opts.superTimelineStore!,
+    caseId,
+    prepared.window,
+    {
+      requests,
+      omitted: prepared.scopedEvents,
+      forensicEventIds: new Set(state.forensicTimeline.map((e) => e.id)),
+      // The analyst's "different hosts" decisions bound a host restriction too (#3250).
+      ...(prepared.distinctBareHosts ? { distinctBareHosts: prepared.distinctBareHosts } : {}),
+      ...(signal ? { signal } : {}),
+    },
+  );
   return { state, requests, plan: buildSecondLookPlan(resolutions), origin, coverage };
+}
+
+/** Prepare and resolve in one go: the run's sweep. Null when the case has no super-timeline. */
+async function sweepCase(
+  ctx: SecondLookContext,
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<SweptCase | null> {
+  const prepared = await prepareSweep(ctx, caseId, signal, ctx.opts.stateStore);
+  return prepared ? resolveSweep(ctx, caseId, prepared, signal) : null;
 }
 
 const countBy = (requests: readonly SecondLookRequest[], source: SecondLookRequest["source"]): number =>
   requests.filter((r) => r.source === source).length;
 
-/**
- * A TRUE dry run: what pressing the button would promote, and what it would leave as a lead. A
- * paged, budget-bounded read of the window's super-timeline rows (#3290), no AI call, and `promoteSuperTimeline` is never reached — so the
- * forensic record is exactly as it was when this returns.
- */
-export async function secondLookPreview(
-  ctx: SecondLookContext,
-  caseId: string,
-  signal?: AbortSignal,
-  reader?: CaseStateReader, // the GET's shared, read-only case-open state (#2126); the run loads its own
-): Promise<SecondLookPreview> {
-  const swept = await sweepCase(ctx, caseId, signal, reader);
-  if (!swept) {
-    return {
-      configured: false,
-      hypotheses: 0,
-      questions: 0,
-      iocs: 0,
-      modelRequests: 0,
-      requests: 0,
-      wouldPromote: 0,
-      leads: [],
-      truncated: false,
-      shapeHeld: 0,
-    };
-  }
+const notConfigured = (): SecondLookPreview => ({
+  configured: false,
+  hypotheses: 0,
+  questions: 0,
+  iocs: 0,
+  modelRequests: 0,
+  requests: 0,
+  wouldPromote: 0,
+  leads: [],
+  truncated: false,
+  shapeHeld: 0,
+});
+
+function previewOf(swept: SweptCase): SecondLookPreview {
   const { requests, plan, coverage } = swept;
   return {
     configured: true,
@@ -360,6 +404,57 @@ export async function secondLookPreview(
     shapeHeld: plan.shapeCapped,
     ...(coverage ?? {}),
   };
+}
+
+/** The reader's revision, or null when it has none or cannot tell: then nothing is cached. */
+async function revisionOf(
+  reader: SecondLookPreviewReader | undefined,
+  caseId: string,
+): Promise<string | null> {
+  if (!reader?.readRevision) return null;
+  try {
+    return await reader.readRevision(caseId);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A TRUE dry run: what pressing the button would promote, and what it would leave as a lead. A
+ * paged, budget-bounded read of the window's super-timeline rows (#3290), no AI call, and `promoteSuperTimeline` is never reached — so the
+ * forensic record is exactly as it was when this returns.
+ *
+ * #3351: the answer is kept, keyed on the case revision plus a hash of the built requests, so a
+ * repeat with nothing changed does not read the window again (secondLookPreviewCache.ts). The
+ * revision is taken BEFORE any input is read and again after the sweep; a write in between, an
+ * abort, or a reader with no revision keeps nothing.
+ */
+export async function secondLookPreview(
+  ctx: SecondLookContext,
+  caseId: string,
+  signal?: AbortSignal,
+  reader?: SecondLookPreviewReader, // the GET's shared, read-only case-open state (#2126); the run loads its own
+): Promise<SecondLookPreview> {
+  const superStore = ctx.opts.superTimelineStore;
+  if (!superStore) return notConfigured();
+  const revision = await revisionOf(reader, caseId);
+  const prepared = await prepareSweep(ctx, caseId, signal, reader ?? ctx.opts.stateStore);
+  if (!prepared) return notConfigured();
+  const cache = secondLookPreviewCacheFor<SecondLookPreview>(superStore);
+  const key = revision === null ? null : secondLookPreviewKey(revision, prepared);
+  const held = key === null ? undefined : cache.get(caseId, key);
+  if (held) return held;
+  const preview = previewOf(await resolveSweep(ctx, caseId, prepared, signal));
+  // Kept only for a finished sweep that no write raced: the revision has not moved since before
+  // the first input was read.
+  if (key !== null && !signal?.aborted && (await revisionOf(reader, caseId)) === revision) {
+    cache.set(
+      caseId,
+      key,
+      Object.freeze({ ...preview, leads: Object.freeze([...preview.leads]) as string[] }),
+    );
+  }
+  return preview;
 }
 
 /**
