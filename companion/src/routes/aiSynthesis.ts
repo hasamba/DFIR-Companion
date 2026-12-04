@@ -29,6 +29,7 @@ import {
   parseViewSummaryFilters,
 } from "./aiActionArgs.js";
 import type { RouteContext } from "./context.js";
+import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { yieldToEventLoop } from "../analysis/yieldToEventLoop.js";
@@ -502,7 +503,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     const status: QuestionStatus = statusIn === "answered" || statusIn === "partial" ? statusIn : "unknown";
     try {
       const stateStore = options.stateStore;
-      const result = await ctx.runStateExclusive(req.params.id, async () => {
+      const result = await runUnfrozenExclusive(ctx, req.params.id, async () => {
         const state = await stateStore.load(req.params.id);
         const nums = state.keyQuestions
           .map((q) => Number(/^aq(\d+)$/.exec(q.id)?.[1]))
@@ -522,6 +523,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       options.onState?.(result.next);
       return res.status(201).json(result.newQuestion);
     } catch (err) {
+      if (err instanceof CaseFrozenWhileWaitingError) return res.status(423).json({ error: err.message });
       return sendPipelineError(res, err);
     }
   });

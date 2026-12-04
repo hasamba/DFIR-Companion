@@ -6,6 +6,7 @@ import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import { applySeverityRestores, severityCapOf } from "../analysis/findingSeverityRestore.js";
 import type { Finding } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 // Analyst severity restore (#1973): "Restore High" on a finding a grading gate capped. POST stores
 // the restore and DELETE removes it. Both apply STRAIGHT to the stored findings, like the
@@ -60,7 +61,7 @@ async function handle(ctx: RouteContext, req: Request, res: Response, restore: b
     });
     return res.status(200).json({ restored: restore });
   } catch (err) {
-    return res.status(500).json({ error: (err as Error).message });
+    return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
   }
 }
 
@@ -78,7 +79,7 @@ async function applyNow(ctx: RouteContext, caseId: string) {
     },
     caseId,
   );
-  return ctx.runStateExclusive(caseId, async () => {
+  return runUnfrozenExclusive(ctx, caseId, async () => {
     const state = await stateStore.load(caseId);
     const restored = applySeverityRestores(state, records);
     const applied = reconcileSimulationVerdict(restored, { treatAsReal, aliasIndex });

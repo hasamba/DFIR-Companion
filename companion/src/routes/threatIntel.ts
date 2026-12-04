@@ -29,6 +29,7 @@ import type { Tag } from "../analysis/tags.js";
 import type { EnrichmentProvider } from "../enrichment/provider.js";
 import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * Threat-intel domain: IOC management (manual add, bulk-enrich, bulk-tag, provenance/sources), the
@@ -72,8 +73,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       stateStore: options.stateStore!,
       superTimelineStore: options.superTimelineStore,
     }));
-  // Serialize the load->save critical section for a case's investigation state (module-private copy of
-  // createApp's non-exported helper; no-op when no StateLock is wired, e.g. tests).
+  // Serialize a case's state load->save (private copy of createApp's helper; no-op without a StateLock).
   const runStateExclusive = <T>(caseId: string, fn: () => Promise<T>): Promise<T> =>
     options.stateLock ? options.stateLock.runExclusive(caseId, fn) : fn();
 
@@ -270,7 +270,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       const ioc = buildManualIoc(req.body);
       const stateStore = options.stateStore;
       let conflict = false;
-      await runStateExclusive(caseId, async () => {
+      await runUnfrozenExclusive({ store: ctx.store, runStateExclusive }, caseId, async () => {
         // #2060: the overview only. saveOverview leaves the forensic rows as stored (enrichment.ts).
         const state = await stateStore.loadOverview(caseId);
         conflict = state.iocs.some((i) => i.value.toLowerCase() === ioc.value.toLowerCase());
@@ -285,7 +285,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
     } catch (err) {
       if (err instanceof ZodError)
         return res.status(400).json({ error: err.issues.map((i) => i.message).join("; ") });
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 

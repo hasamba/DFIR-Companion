@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { clientGone } from "../http/requestAbort.js";
 import { intelRetirementReview, recordRetirementDecision } from "../analysis/intelRetirement.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 // The intel retirement review (#933 item 19, second half — #1024): GET lists the findings whose
 // intel corroboration rests only on assertions that are no longer actionable, with the assertions
@@ -33,7 +34,7 @@ export function registerIntelRetirementRoutes(app: Express, ctx: RouteContext): 
     const note = typeof req.body?.note === "string" ? req.body.note : undefined;
     const stateStore = options.stateStore;
     try {
-      const next = await ctx.runStateExclusive(req.params.id, async () => {
+      const next = await runUnfrozenExclusive(ctx, req.params.id, async () => {
         const state = await stateStore.load(req.params.id);
         if (!state.findings.some((f) => f.id === findingId)) return "missing" as const;
         const updated = recordRetirementDecision(state, { findingId, decision, ...(note ? { note } : {}) });
@@ -49,7 +50,7 @@ export function registerIntelRetirementRoutes(app: Express, ctx: RouteContext): 
       options.onState?.(next);
       return res.status(200).json(intelRetirementReview(next));
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 }

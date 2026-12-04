@@ -17,6 +17,7 @@ import {
 import type { InvestigationState, QuestionStatus } from "../analysis/stateTypes.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
+import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * Analyst edits to AI-written case text (#3215): the Attack Path, the Narrative Timeline and each
@@ -62,6 +63,7 @@ function status(body: unknown, key: string, required: boolean): QuestionStatus |
 function sendEditError(res: Response, err: unknown): Response {
   if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
   if (err instanceof QuestionNotFoundError) return res.status(404).json({ error: err.message });
+  if (err instanceof CaseFrozenWhileWaitingError) return res.status(423).json({ error: err.message });
   if (err instanceof AnalystEditConflict) return res.status(409).json({ error: err.message, conflict: true });
   return sendPipelineError(res, err);
 }
@@ -84,7 +86,7 @@ export function registerAnalystEditRoutes(app: Express, ctx: RouteContext): void
     if (!stateStore) return res.status(501).json({ error: "state store not configured" });
     const caseId = req.params.id;
     try {
-      const saved = await ctx.runStateExclusive(caseId, async () => {
+      const saved = await runUnfrozenExclusive(ctx, caseId, async () => {
         const next = change(await stateStore.load(caseId));
         await stateStore.save(next);
         return next;

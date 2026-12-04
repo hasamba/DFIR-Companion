@@ -19,7 +19,8 @@
  *
  * A running import still finishes and is recorded (#2404): it writes from its job, not through a
  * route, so the gate never sees it. Routes that wait in a queue re-check after the wait
- * (importUndoRoutes.ts, sigmaRegrade.ts), because a case can close while they wait.
+ * (sigmaRegrade.ts; locked analyst writes through runUnfrozenExclusive in routes/importCaseGuard.ts,
+ * #3327), because a case can close while they wait.
  *
  * The middleware's NAME and arity are what tests/architecture/routeInventory.test.ts records — hence
  * the named `caseWriteGuardGate` below.

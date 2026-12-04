@@ -83,7 +83,6 @@ const EXPECTED_ALLOWED = [
   "POST /translate-query",
   "POST /hunt-query/validate",
   "POST /hunt-query/execute",
-  "POST /hunt-query/finding-evidence",
   "POST /timeline-gaps/hypothesize",
   "POST /sessions/:sid/summary",
   "POST /custody/verify",

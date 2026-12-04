@@ -3,6 +3,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import type { FindingOutcomePatch } from "../analysis/findingOutcome.js";
 import { CONTROL_DISPOSITIONS, EXECUTION_OUTCOMES } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { deriveSemanticKey } from "../analysis/semanticKey.js";
 import { reconcileSimulationVerdict } from "../analysis/simulationVerdict.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
@@ -113,7 +114,7 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
         },
         caseId,
       );
-      const next = await ctx.runStateExclusive(caseId, async () => {
+      const next = await runUnfrozenExclusive(ctx, caseId, async () => {
         const state = await stateStore.load(caseId);
         const applied = reconcileSimulationVerdict(state, { treatAsReal, aliasIndex });
         if (applied !== state) await stateStore.save({ ...applied, updatedAt: new Date().toISOString() });
@@ -132,7 +133,7 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
       });
       return res.status(200).json({ treatAsReal });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 }

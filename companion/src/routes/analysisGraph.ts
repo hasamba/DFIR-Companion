@@ -9,6 +9,7 @@ import {
 } from "../analysis/loginGraph.js";
 import { mergeIocs } from "../analysis/iocMerge.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { trackedWork } from "../analysis/pendingWork.js";
 
 /**
@@ -499,7 +500,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     try {
       const stateStore = options.stateStore;
       let result: Awaited<ReturnType<typeof mergeIocs>> | undefined;
-      await ctx.runStateExclusive(caseId, async () => {
+      await runUnfrozenExclusive(ctx, caseId, async () => {
         const state = await stateStore.load(caseId);
         result = mergeIocs(state, from, into);
         await stateStore.save(result.state);
@@ -517,7 +518,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
       options.onIocMerge?.(caseId);
       return res.status(200).json({ from: result!.from, into: result!.into });
     } catch (err) {
-      return res.status(400).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err, 400)).json({ error: (err as Error).message });
     }
   });
 

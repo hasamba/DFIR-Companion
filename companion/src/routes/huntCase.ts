@@ -8,6 +8,7 @@ import { hasHighOrCritical, reportItemOf } from "../analysis/huntReport.js";
 import { convertedState, convertRefusal, DEFAULT_CONVERT_TYPE_ID } from "../analysis/huntCase.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * Hunt-case routes (#2670):
@@ -81,7 +82,7 @@ export function registerHuntCaseRoutes(app: Express, ctx: RouteContext): void {
       // case state lock, like the incident-type apply (#3319). A concurrent apply then either lands
       // before (and the check sees it) or after (and sees the converted case), never in between.
       // Everything after the section stays outside it: markConclusionsOutOfDate takes the lock itself.
-      const outcome = await ctx.runStateExclusive(caseId, async () => {
+      const outcome = await runUnfrozenExclusive(ctx, caseId, async () => {
         const record = await types.loadRecord(caseId);
         const current = record.typeId ? await types.get(record.typeId) : null;
         const target = await types.get(targetId);
@@ -112,7 +113,7 @@ export function registerHuntCaseRoutes(app: Express, ctx: RouteContext): void {
       const framing = await loadHuntFramingFor({ incidentTypeStore: types }, caseId);
       return res.status(200).json({ record: saved, type: target, hunt: framing.hunt });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 }
