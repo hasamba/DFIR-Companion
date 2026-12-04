@@ -23,6 +23,7 @@ import {
   type VelociraptorApiConfig,
   type VqlRunner,
 } from "../../src/integrations/velociraptor/velociraptorApi.js";
+import { hostClientIds } from "../../src/integrations/velociraptor/clientInventory.js";
 import { catalogSources } from "../../src/integrations/velociraptor/artifactCatalog.js";
 import {
   artifactToolProblem,
@@ -832,6 +833,33 @@ describe("matchClient", () => {
     expect(matchClient([{ clientId: "bad", hostname: "pc1", fqdn: "" }], "pc1")).toBeUndefined();
     expect(matchClient(recs, "unknown-host")).toBeUndefined();
     expect(matchClient([], "pc1")).toBeUndefined();
+  });
+
+  // #3331: an IP literal is not an FQDN — its first dot cut keyed every address on a /8 together.
+  it("never matches an IP target to another address's client", () => {
+    const ipRecs: VeloClientRecord[] = [
+      { clientId: "C.ip77", hostname: "203.0.113.77", fqdn: "203.0.113.77" },
+    ];
+    expect(matchClient(ipRecs, "203.0.113.8")).toBeUndefined();
+    expect(hostClientIds(ipRecs, "203.0.113.8")).toEqual([]);
+    expect(matchClient(ipRecs, "203.0.113.77")?.clientId).toBe("C.ip77");
+  });
+
+  it("never matches an IPv4-mapped IPv6 target to another address's client", () => {
+    const v6: VeloClientRecord[] = [{ clientId: "C.v6", hostname: "::ffff:10.1.2.4", fqdn: "" }];
+    expect(matchClient(v6, "::ffff:10.1.2.3")).toBeUndefined();
+    expect(hostClientIds(v6, "::ffff:10.1.2.3")).toEqual([]);
+  });
+
+  it("does not match a name-shaped first label to an IP-named client", () => {
+    const ipRecs: VeloClientRecord[] = [{ clientId: "C.ip77", hostname: "203.0.113.77", fqdn: "" }];
+    expect(matchClient(ipRecs, "203")).toBeUndefined();
+  });
+
+  it("still matches an FQDN target to its short-name client", () => {
+    const named: VeloClientRecord[] = [{ clientId: "C.ws01", hostname: "WS-01", fqdn: "" }];
+    expect(matchClient(named, "ws-01.corp.example")?.clientId).toBe("C.ws01");
+    expect(hostClientIds(named, "ws-01.corp.example")).toEqual(["C.ws01"]);
   });
 });
 

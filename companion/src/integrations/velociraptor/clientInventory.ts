@@ -2,6 +2,8 @@
 // the Companion persists per endpoint, and the host → record matcher the collect paths resolve
 // against. Pure — no config, subprocess, or API-client dependency.
 
+import { shortHostKey } from "../../analysis/hostShortKey.js";
+
 export const CLIENT_RE = /^C\.[A-Za-z0-9]+$/; // valid Velociraptor client id
 
 // One enrolled endpoint as the Companion records it in the persisted client INVENTORY (issue #70).
@@ -63,27 +65,25 @@ function normalizeLabels(cell: unknown): string[] {
 }
 
 // Pure: every distinct client id a host name could mean — exact hostname/FQDN matches, else every
-// first-label match (the same two passes as matchClient). More than one id means the name is ambiguous.
+// short-host-key match (the same two passes as matchClient). More than one id means the name is ambiguous.
+// An address is its own key (hostShortKey.ts), so an IP target never meets another address (#3331).
 export function hostClientIds(records: readonly VeloClientRecord[], host: string): string[] {
   const target = String(host || "")
     .trim()
     .toLowerCase();
   if (!target) return [];
-  const short = target.split(".")[0];
   const valid = (records ?? []).filter((r) => r && CLIENT_RE.test(r.clientId));
   const lc = (s: string) => String(s ?? "").toLowerCase();
-  const label = (s: string) => lc(s).split(".")[0];
   const exact = valid.filter((r) => lc(r.hostname) === target || lc(r.fqdn) === target);
-  const hits = exact.length
-    ? exact
-    : valid.filter((r) => (r.hostname && label(r.hostname) === short) || (r.fqdn && label(r.fqdn) === short));
+  const hits = exact.length ? exact : valid.filter((r) => sameShortHost(r, shortHostKey(target)));
   return [...new Set(hits.map((r) => r.clientId))];
 }
 
 // Pure: the best client record for a target host, from the inventory. Robust to the two real-world
 // mismatches that make a naive `clients(search='host:<fqdn>')` miss: the client enrolled with its
 // SHORT name while the case asset is an FQDN (or vice-versa). Exact full match (hostname or FQDN) wins
-// over a first-label match; case-insensitive. Returns undefined when nothing matches.
+// over a short-host-key match; case-insensitive. An address is never cut at its first dot, so an IP
+// target only ever matches that exact address (#3331). Returns undefined when nothing matches.
 export function matchClient(
   records: readonly VeloClientRecord[],
   host: string,
@@ -92,16 +92,17 @@ export function matchClient(
     .trim()
     .toLowerCase();
   if (!target) return undefined;
-  const targetShort = target.split(".")[0];
   const valid = (records ?? []).filter((r) => r && CLIENT_RE.test(r.clientId));
   // Pass 1: exact full match on hostname or FQDN (the safest disambiguation).
   for (const r of valid) if (r.hostname.toLowerCase() === target || r.fqdn.toLowerCase() === target) return r;
   // Pass 2: first-label match either way ("WIN11" ↔ "WIN11.windomain.local").
-  for (const r of valid) {
-    const hn = r.hostname.toLowerCase(),
-      fq = r.fqdn.toLowerCase();
-    if (hn && (hn === targetShort || hn.split(".")[0] === targetShort)) return r;
-    if (fq && (fq === targetShort || fq.split(".")[0] === targetShort)) return r;
-  }
-  return undefined;
+  // The label comes from shortHostKey, which keeps an address whole (#3331).
+  const targetShort = shortHostKey(target);
+  return valid.find((r) => sameShortHost(r, targetShort));
+}
+
+/** Whether a record's hostname or FQDN has the given (non-empty) short host key. */
+function sameShortHost(r: VeloClientRecord, short: string): boolean {
+  if (!short) return false;
+  return shortHostKey(r.hostname) === short || shortHostKey(r.fqdn) === short;
 }
