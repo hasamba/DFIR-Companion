@@ -42,7 +42,7 @@ import { stripAiExtractedFrom } from "../responseSchema.js";
 import { filterEventsByScope, NO_SCOPE, type ScopeWindow } from "../scope.js";
 import { applyAcceptedSecondOpinion } from "../secondOpinion.js";
 import type { SecondOpinionStore } from "../secondOpinionStore.js";
-import { applySeverityRestores, type FindingSeverityRestoreStore } from "../findingSeverityRestore.js";
+import { applyStoredSeverityRestores, type FindingSeverityRestoreStore } from "../findingSeverityRestore.js";
 import { primaryCallSnapshot, stampPrimaryCalls } from "../secondOpinionReopen.js";
 import { effectiveTrustMap, type SourceTrustMap } from "../sourceTrust.js";
 import type { SourceTrustStore } from "../sourceTrustStore.js";
@@ -359,9 +359,8 @@ async function finalizeFindings(
   if (record) await yieldToEventLoop(); // a second grading pass follows (#2058)
   const primaryCalls = primaryCallSnapshot(record, () => gradeFindings({ ...gradeInput, next: folded }));
   // #1973: the analyst's per-finding restores lift a grading cap. After grading, which records the
-  // cap, and before the simulation step, whose case-wide cap still applies on top.
-  const restoreStore = ctx.opts.findingSeverityRestoreStore;
-  const restored = restoreStore ? applySeverityRestores(graded, await restoreStore.load(caseId)) : graded;
+  // cap, and before the simulation step. Persist re-reads them under the state lock too (#3347).
+  const restored = await applyStoredSeverityRestores(ctx.opts, caseId, graded);
   // #1595: after grading, which only lowers — the simulation verdict RAISES its own finding. It
   // judges the verdict on the model's own confidence, which grading may have capped.
   const modelConfidence = new Map(
@@ -766,7 +765,8 @@ async function synthesizeInScope(
     loaded,
     next,
     findingsDiff,
-    reconcile: (merged) => reconcileSimulation(ctx, caseId, merged, aliasIndex),
+    reconcile: async (m) =>
+      reconcileSimulation(ctx, caseId, await applyStoredSeverityRestores(ctx.opts, caseId, m), aliasIndex),
     ...logNoteFor(call, unshown.carriedCount),
   });
   // #1608: superseded while persisting — the newer run owns hypotheses, finding tasks, the record.
