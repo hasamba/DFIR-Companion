@@ -32,6 +32,7 @@ import {
   listZipMembers,
   openZip,
   readZipMember,
+  ZipEntryLimitError,
   type ZipFile,
   type ZipMember,
 } from "../storage/zipMembers.js";
@@ -86,7 +87,14 @@ export interface OpenCollectionInput {
   typedPassword?: string;
   /** A folder for the decrypted `data.zip` (inside the case). */
   stagingDir: string;
+  /** Entries allowed across both layers; COLLECTION_MAX_ENTRIES unless a test lowers it. */
+  maxEntries?: number;
 }
+
+const tooManyEntries = (limit: number): CollectionOpen => ({
+  kind: "refused",
+  reason: `the collection has over ${limit} entries — refused (security)`,
+});
 
 const files = (members: readonly ZipMember[]): ZipMember[] => members.filter((m) => !m.dir);
 
@@ -168,19 +176,15 @@ async function describePlain(
 
 /** Classify and open; see the file header. Never throws for a malformed or foreign zip. */
 export async function openOfflineCollection(input: OpenCollectionInput): Promise<CollectionOpen> {
+  const limit = input.maxEntries ?? COLLECTION_MAX_ENTRIES;
   let zip: ZipFile;
   let members: ZipMember[];
   try {
     zip = await openZip(input.handle);
-    members = await listZipMembers(zip);
-  } catch {
-    return { kind: "not-collection" };
+    members = await listZipMembers(zip, limit); // the declared count is checked before reading any
+  } catch (err) {
+    return err instanceof ZipEntryLimitError ? tooManyEntries(limit) : { kind: "not-collection" };
   }
-  if (members.length > COLLECTION_MAX_ENTRIES)
-    return {
-      kind: "refused",
-      reason: `the zip has over ${COLLECTION_MAX_ENTRIES} entries — refused (security)`,
-    };
   const names = files(members).map((m) => m.name);
   const encryptedNames = new Set(
     files(members)
@@ -195,7 +199,7 @@ export async function openOfflineCollection(input: OpenCollectionInput): Promise
       budget: HUNT_ZIP_MAX_TOTAL_BYTES,
       close: async () => undefined,
     });
-  return openEncrypted(input, zip, members, plan.dataZip, plan.metadata);
+  return openEncrypted({ ...input, maxEntries: limit - members.length }, zip, members, plan);
 }
 
 async function createStaging(dir: string): Promise<{ path: string; handle: FileHandle }> {
@@ -204,15 +208,16 @@ async function createStaging(dir: string): Promise<{ path: string; handle: FileH
   return { path, handle: await open(path, "wx+", 0o600) };
 }
 
+/** `input.maxEntries` here is what the outer layer left for the inner `data.zip`. */
 async function openEncrypted(
-  input: OpenCollectionInput,
+  input: OpenCollectionInput & { maxEntries: number },
   zip: ZipFile,
   members: readonly ZipMember[],
-  dataName: string,
-  metadataName: string | undefined,
+  plan: { dataZip: string; metadata?: string },
 ): Promise<CollectionOpen> {
-  const data = files(members).find((m) => m.name === dataName)!;
-  const metaMember = metadataName ? files(members).find((m) => m.name === metadataName) : undefined;
+  const data = files(members).find((m) => m.name === plan.dataZip)!;
+  const meta = plan.metadata;
+  const metaMember = meta ? files(members).find((m) => m.name === meta) : undefined;
   const scheme = metadataScheme(await readJson(zip, metaMember));
   if (scheme && scheme !== "password")
     return {
@@ -252,9 +257,11 @@ async function openEncrypted(
         HUNT_ZIP_MAX_TOTAL_BYTES,
       );
       inner = await openZip(staged.handle);
-      innerMembers = await listZipMembers(inner);
+      innerMembers = await listZipMembers(inner, input.maxEntries);
     } catch (err) {
       await close();
+      // The password opened it and the layers hold too many entries: final, no other password is tried.
+      if (err instanceof ZipEntryLimitError) return tooManyEntries(members.length + input.maxEntries);
       if (err instanceof ZipEntryCorruptError) {
         corrupt = true;
         continue;
@@ -262,13 +269,6 @@ async function openEncrypted(
       if (err instanceof ZipPasswordError && err.reason === "wrong-password") continue;
       corrupt = true; // the decrypted bytes are not a zip: a slipped-through password, or damage
       continue;
-    }
-    if (members.length + innerMembers.length > COLLECTION_MAX_ENTRIES) {
-      await close();
-      return {
-        kind: "refused",
-        reason: `the collection has over ${COLLECTION_MAX_ENTRIES} entries — refused (security)`,
-      };
     }
     const opener = c.source === "build" ? { source: c.source, buildId: c.buildId } : { source: c.source };
     return describePlain(inner, innerMembers, {

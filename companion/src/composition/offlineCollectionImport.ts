@@ -18,7 +18,11 @@ import {
 import { logLine } from "../logging/serverLogger.js";
 import { listZipMembers, openZip } from "../storage/zipMembers.js";
 import { huntZipId, openHuntZipLedger } from "./dropHuntZipLedger.js";
-import { openOfflineCollection, type OpenCollection } from "./offlineCollectionOpen.js";
+import {
+  COLLECTION_MAX_ENTRIES,
+  openOfflineCollection,
+  type OpenCollection,
+} from "./offlineCollectionOpen.js";
 import {
   importCollectionResults,
   summarizeCollection,
@@ -97,7 +101,7 @@ export async function runOfflineCollection(
   input: RunInput,
 ): Promise<{ summary: CollectionSummary; interrupted?: string }> {
   // The ledger is keyed by the OUTER zip's central directory: the same bytes resume, others start over.
-  const outer = await listZipMembers(await openZip(input.ledger.handle));
+  const outer = await listZipMembers(await openZip(input.ledger.handle), COLLECTION_MAX_ENTRIES);
   const id = huntZipId(input.ledger.relpath, input.ledger.size, outer);
   const ledger = await openHuntZipLedger(input.ledger.stateDir, id, {
     relpath: input.ledger.relpath,

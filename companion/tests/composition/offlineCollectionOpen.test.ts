@@ -13,7 +13,12 @@ import {
   type OpenCollectionInput,
 } from "../../src/composition/offlineCollectionOpen.js";
 import { planOfflineCollection } from "../../src/analysis/ingest/offlineCollectionLayout.js";
-import { buildZip, encryptedCollection, plainMember } from "../helpers/offlineCollectionZip.js";
+import {
+  buildZip,
+  encryptedCollection,
+  plainCollection,
+  plainMember,
+} from "../helpers/offlineCollectionZip.js";
 
 let dir = "";
 beforeEach(async () => {
@@ -84,5 +89,57 @@ describe("a collection with no results (finding H)", () => {
       reason: EMPTY_COLLECTION,
     });
     expect(await readdir(join(dir, "staging")).catch(() => [])).toEqual([]);
+  });
+});
+
+/** Rewrite the end-of-central-directory record's entry counts to `n` (the directory is unchanged). */
+function declareEntries(zip: Buffer, n: number): Buffer {
+  const out = Buffer.from(zip);
+  const eocd = out.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  out.writeUInt16LE(n, eocd + 8);
+  out.writeUInt16LE(n, eocd + 10);
+  return out;
+}
+
+const overLimit = (n: number): CollectionOpen => ({
+  kind: "refused",
+  reason: `the collection has over ${n} entries — refused (security)`,
+});
+
+describe("entry limits are enforced before and while enumerating (finding C)", () => {
+  it("a zip whose central directory declares more entries than the limit is refused unread", async () => {
+    // Declares 60000 entries but holds 5: only a check of the declared count can refuse it up front
+    // (enumerating would fail on the short directory and wrongly read as "not a collection").
+    const zip = declareEntries(plainCollection(), 60000);
+    expect(await openZipBytes(zip, { maxEntries: 1000 })).toEqual(overLimit(1000));
+  });
+
+  it("an outer zip over the limit is refused with a terminal message", async () => {
+    expect(await openZipBytes(plainCollection(), { maxEntries: 3 })).toEqual(overLimit(3));
+  });
+
+  it("the inner data.zip gets only what the outer layer left; over it is terminal, not 'corrupt'", async () => {
+    // outer: data.zip + metadata.json (2); inner plainCollection: 5 — 7 in all, limit 6.
+    const zip = encryptedCollection(plainCollection(), "pw-x");
+    const builds = [
+      {
+        buildId: "aaaaaaaa11111111",
+        password: "pw-x",
+        artifacts: [],
+        superTimelineOnly: false,
+        bundleId: "b",
+      },
+      {
+        buildId: "bbbbbbbb22222222",
+        password: "pw-y",
+        artifacts: [],
+        superTimelineOnly: false,
+        bundleId: "b",
+      },
+    ];
+    expect(await openZipBytes(zip, { builds, maxEntries: 6 })).toEqual(overLimit(6));
+    expect(await readdir(join(dir, "staging")).catch(() => [])).toEqual([]);
+    const ok = await openZipBytes(zip, { builds, maxEntries: 7 });
+    expect(ok.kind).toBe("open");
   });
 });
