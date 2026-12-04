@@ -47,7 +47,6 @@ async function harness(teamAuth: TeamAuth | undefined) {
       return { storedName: "out", addedEvents: 1, addedIocs: 0, analyzed: true };
     },
     persistRawEvidence: async () => ({ storedName: "x", importedAt: "", seq: 0 }),
-    pushImportCheckpoint: async () => undefined,
   });
   return {
     store,

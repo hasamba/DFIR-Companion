@@ -39,7 +39,6 @@ async function harness() {
     resolveImportKind: refuse,
     ingestStreamed: refuse,
     persistRawEvidence: refuse,
-    pushImportCheckpoint: refuse,
   });
   // A readable file outside any drop folder, standing in for whatever a traversal relpath names.
   const outsideDir = join(root, "planted");

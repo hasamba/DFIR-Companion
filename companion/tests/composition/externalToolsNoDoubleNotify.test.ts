@@ -46,7 +46,6 @@ describe("the shared tool path sends no import message of its own (#3036)", () =
         counts: { added: 1, highCritical: 0 },
       }),
       persistRawEvidence: refuse,
-      pushImportCheckpoint: refuse,
     });
     const dropDir = dropDirOf(store, "c1");
     await mkdir(dropDir, { recursive: true });

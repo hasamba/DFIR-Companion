@@ -53,7 +53,7 @@ import { md5Buffer, probeAnalysis, uploadBuffer } from "../integrations/socrates
 import type { SocratesJob, SocratesJobStore } from "../integrations/socrates/socratesJobStore.js";
 import { createSocratesJobRunner } from "./socratesJobRunner.js";
 import { createCaseNotifier } from "./caseNotifier.js";
-import type { InvestigationState, Severity } from "../analysis/stateTypes.js";
+import type { Severity } from "../analysis/stateTypes.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 import type { DropToolRun, StreamedIngestResult } from "../routes/context.js";
 
@@ -71,6 +71,7 @@ export interface ExternalToolsDeps {
     assetHost?: string, // the analyst-declared host for the output (#1496)
     modelCall?: undefined,
     debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
+    undoLabel?: string, // set → the ingest pushes the undo checkpoint inside its own section (#3340)
   ) => Promise<StreamedIngestResult>;
   /** Persist a binary original verbatim as evidence (see ImportIngest.persistRawEvidence). */
   persistRawEvidence: (
@@ -79,12 +80,6 @@ export interface ExternalToolsDeps {
     bytes: Buffer,
     provenance?: ArtifactProvenance,
   ) => Promise<{ storedName: string; importedAt: string; seq: number }>;
-  pushImportCheckpoint: (
-    caseId: string,
-    beforeState: InvestigationState,
-    label: string,
-    afterState?: InvestigationState,
-  ) => Promise<void>;
 }
 
 export interface ExternalTools {
@@ -126,8 +121,7 @@ export interface ExternalTools {
 }
 
 export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
-  const { store, options, resolveImportKind, ingestStreamed, persistRawEvidence, pushImportCheckpoint } =
-    deps;
+  const { store, options, resolveImportKind, ingestStreamed, persistRawEvidence } = deps;
 
   // #2408: the background poller, its per-case ingest chain, and startup recovery live together.
   const socrates = createSocratesJobRunner({
@@ -350,17 +344,11 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     const kind = importKind === "auto" ? resolveImportKind(outName, outputText, opts.debug) : importKind;
     if (kind === "unknown")
       throw new Error(`${toolId}: could not detect the tool output's format (not a recognized import)`);
-    // ingestStreamed skips the undo checkpoint (built for high-frequency streaming), so a MANUAL tool
-    // run (Import dialog / Run button) wouldn't be undoable. When a label is given, snapshot the
-    // pre-import state and push an undo checkpoint if the import changed anything — parity with /import.
-    let before: InvestigationState | null = null;
-    if (opts.undoLabel && options.stateStore) {
-      try {
-        before = await options.stateStore.load(caseId);
-      } catch {
-        /* keep null */
-      }
-    }
+    // A MANUAL tool run (Import dialog / Run button) passes an undo label, and the ingest then pushes
+    // the checkpoint from its own baseline while its import section is held — so another import that
+    // commits while this run waits, or writes after it, is never swept into this run's Undo (#3340).
+    // The drop auto-run passes no label and stays non-undoable. Never wrap this call in the import
+    // lock: the lock is not reentrant and the ingest takes it itself.
     // The stored output's custody record now states HOW it was produced — parser version, argv,
     // rule-set hash, exit code, stderr tail, output hash — rather than a bare "companion" (#688).
     const r = await ingestStreamed(
@@ -377,10 +365,8 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       opts.assetHost,
       undefined,
       opts.debug,
+      opts.undoLabel,
     );
-    if (before && opts.undoLabel && (r.addedEvents > 0 || r.addedIocs > 0)) {
-      await pushImportCheckpoint(caseId, before, opts.undoLabel);
-    }
     if (r.analyzed) await recordToolRun(store, caseId, { ...facts, output: r.storedName });
     return r;
   }

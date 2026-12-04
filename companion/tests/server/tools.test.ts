@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -7,8 +7,11 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { ImportUndoStore } from "../../src/analysis/importUndo.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { loadToolConfig, type ToolId, type ToolConfig } from "../../src/integrations/tools/toolConfig.js";
 import type { ToolRunner } from "../../src/integrations/tools/toolRunner.js";
+import { pollFor } from "../helpers/poll.js";
 
 // A canned yara config (stdout mode, rules set so runToolAgainstFile doesn't reject).
 function yaraCfg(): Map<ToolId, ToolConfig> {
@@ -25,7 +28,7 @@ const stubRunner: ToolRunner = async (binary) =>
     ? { stdout: "EvilRule /x/a.bin\n0x10:$s: 4d 5a", stderr: "", code: 0 }
     : { stdout: "updated", stderr: "", code: 0 };
 
-async function harness(opts: { withTools?: boolean } = {}) {
+async function harness(opts: { withTools?: boolean; importLock?: ImportLock } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-tools-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
@@ -42,9 +45,10 @@ async function harness(opts: { withTools?: boolean } = {}) {
     stateStore,
     importUndoStore,
     ...(opts.withTools ? { toolRunner: stubRunner, loadToolConfigs: yaraCfg } : {}),
+    ...(opts.importLock ? { importLock: opts.importLock } : {}),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  return { app, store };
+  return { app, store, stateStore };
 }
 
 describe("external tools routes (#211)", () => {
@@ -97,6 +101,57 @@ describe("external tools routes (#211)", () => {
     const undo = await request(app).post("/cases/c1/import/undo").send({});
     expect(undo.status).toBe(200);
     expect((await request(app).get("/cases/c1/state")).body.forensicTimeline.length).toBe(0);
+  });
+
+  // #3340: the checkpoint is built inside the ingest's own import section. Another import that holds
+  // the case while the tool run waits commits its rows before this run's baseline is taken, so Undo of
+  // the tool run leaves them alone.
+  it("undo of a tool run keeps another import's row that committed while the run waited", async () => {
+    const importLock = new ImportLock();
+    const { app, store, stateStore } = await harness({ withTools: true, importLock });
+    await mkdir(join(store.caseDir("c1"), "drop"), { recursive: true });
+    await writeFile(join(store.caseDir("c1"), "drop", "a.bin"), "sample");
+
+    const release = await importLock.acquire("c1");
+    const run = request(app)
+      .post("/cases/c1/tools/yara/run")
+      .send({ path: "drop/a.bin" })
+      .then((r) => r);
+    try {
+      // The run has stored the tool's output and now waits for the held section.
+      await pollFor(
+        () => "the yara output to be recorded as an import",
+        async () => {
+          const log = await readFile(store.importsLogPath("c1"), "utf8").catch(() => "");
+          return log.includes("a.bin.yara.out") || undefined;
+        },
+      );
+      // The held import commits its own row inside its section.
+      const held = await stateStore.load("c1");
+      const foreign: ForensicEvent = {
+        id: "foreign-3340",
+        timestamp: "2026-06-01T00:00:00Z",
+        description: "FOREIGN-3340",
+        severity: "High",
+        mitreTechniques: [],
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+      };
+      await stateStore.save({ ...held, forensicTimeline: [...held.forensicTimeline, foreign] });
+    } finally {
+      release();
+    }
+    const r = await run;
+    expect(r.status).toBe(200);
+    expect(r.body.addedEvents).toBeGreaterThan(0);
+
+    const stack = await request(app).get("/cases/c1/import/undo-stack");
+    expect(stack.body.nextUndo.label).toMatch(/Tool: yara/);
+
+    expect((await request(app).post("/cases/c1/import/undo").send({})).status).toBe(200);
+    const descriptions = (await stateStore.load("c1")).forensicTimeline.map((e) => e.description);
+    expect(descriptions).toContain("FOREIGN-3340");
+    expect(descriptions.some((d) => /YARA: EvilRule/.test(d))).toBe(false);
   });
 
   it("rejects a path that escapes the case directory", async () => {
