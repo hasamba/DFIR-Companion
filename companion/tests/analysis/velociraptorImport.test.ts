@@ -138,7 +138,9 @@ describe("DetectRaptor MFT event details", () => {
     const result = parseVelociraptorJson(JSON.stringify({ "DetectRaptor.Windows.Detection.MFT": [row] }));
     const e = result.events[0];
     expect(e.path).toBe(path);
-    expect(splitEventTitle(e.description).title).toBe("DetectRaptor MFT detection: Synthetic file match — sample_fixture.json");
+    expect(splitEventTitle(e.description).title).toBe(
+      "DetectRaptor MFT detection: Synthetic file match — sample_fixture.json",
+    );
     expect(e.message?.split("\n")).toEqual([
       "Matched text: _fixture.json",
       "MFT entry: 0",
