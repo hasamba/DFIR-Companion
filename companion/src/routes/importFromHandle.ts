@@ -75,6 +75,7 @@ export async function importFromHandle(
   const aiEnabled = async (id: string): Promise<boolean> => (await getControl(id)).enabled;
   const onAiStatus: typeof options.onAiStatus = (id, event) => options.onAiStatus?.(id, event);
   const settleDeps = routeSettleDeps(ctx);
+  if (await ctx.offlineCollections?.upload(ctx, req, res, input)) return; // a Velociraptor collection zip (#3336)
 
   // Detect the import kind from a bounded HEAD sample — never read the whole file just to sniff
   // it. A Plaso super-timeline can exceed V8's ~512 MB max string length (readFile(utf8) throws

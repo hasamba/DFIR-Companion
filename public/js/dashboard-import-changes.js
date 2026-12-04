@@ -104,6 +104,7 @@
       .then((d) => seq === dropSeq && icOnScreen(caseId) && renderDropStatus(d))
       .catch(() => {});
     loadDropHeld(caseId);
+    if (window.loadDropEncrypted) window.loadDropEncrypted(caseId); // drop/_encrypted/ (#3336)
   }
   // Hunt-zip result files held over the size limits (#2746): their own banner (#dropHeld), so the raw
   // tool prompt above and this one never hide each other. A held file appears without any import

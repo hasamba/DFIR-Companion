@@ -145,6 +145,7 @@ import type { AIProvider as AnalyzeProvider } from "../providers/provider.js";
 import type { UpdateCheckStore } from "../analysis/updateCheckStore.js";
 import type { BackupManager } from "../storage/backupManager.js";
 import type { PreflightReport } from "../analysis/preflight.js";
+import type { CollectorBuildSecrets } from "../analysis/ingest/collectorBuildMatch.js";
 
 // "blocked" is a GATE, not a failure: the pipeline stopped on purpose and is waiting for an analyst
 // decision (a Presidio approval, a duplicate-host merge). It exists because both gates used to
@@ -436,6 +437,10 @@ export interface AppOptions {
   // onDropStatus pings dashboard clients to re-fetch after a sweep that imported or failed something.
   dropStatusStore?: DropStatusStore;
   onDropStatus?: (caseId: string) => void;
+  // The case's offline-collector builds and their passwords (#3336): a returned collection zip's
+  // passwords are tried from here, and a build's superTimelineOnly applies once the zip is linked
+  // to it. Absent → no builds (an encrypted collection asks the analyst for its password).
+  collectorBuildSecrets?: CollectorBuildSecrets;
   // Import undo/redo (#76): before each import the pre-import forensic timeline + IOCs are snapshotted
   // onto a per-case stack so the analyst can roll back an import that floods the dashboard (and redo).
   // onImportUndo pings dashboard clients to re-fetch the undo-stack state (button enable/labels).

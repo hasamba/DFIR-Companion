@@ -23,11 +23,11 @@ const CRC_TABLE: Uint32Array = (() => {
 })();
 
 /**
- * Decrypt a ZipCrypto (legacy PKWARE) entry. Returns the FULL decrypted buffer, including the
- * 12-byte encryption header the caller must strip before inflating. The header's last byte is the
- * password check — see verifyZipCryptoCheckByte.
+ * A ZipCrypto (legacy PKWARE) decipher that keeps its key state between calls, so an entry can be
+ * decrypted chunk by chunk as it streams (#3336). The first 12 bytes it returns are the encryption
+ * header; its last byte is the password check — see verifyZipCryptoCheckByte.
  */
-export function zipCryptoDecrypt(data: Buffer, password: string): Buffer {
+export function createZipCryptoDecipher(password: string): (data: Buffer) => Buffer {
   // Three 32-bit keys with fixed PKWARE initial values, advanced one byte at a time.
   let key0 = 0x12345678;
   let key1 = 0x23456789;
@@ -43,14 +43,25 @@ export function zipCryptoDecrypt(data: Buffer, password: string): Buffer {
 
   for (const b of Buffer.from(password, "utf8")) updateKeys(b);
 
-  const out = Buffer.alloc(data.length);
-  for (let i = 0; i < data.length; i++) {
-    const temp = (key2 | 2) & 0xffff;
-    const plain = data[i] ^ ((Math.imul(temp, temp ^ 1) >> 8) & 0xff);
-    out[i] = plain;
-    updateKeys(plain); // the keystream depends on the PLAINTEXT, so update after decrypting
-  }
-  return out;
+  return (data) => {
+    const out = Buffer.alloc(data.length);
+    for (let i = 0; i < data.length; i++) {
+      const temp = (key2 | 2) & 0xffff;
+      const plain = data[i] ^ ((Math.imul(temp, temp ^ 1) >> 8) & 0xff);
+      out[i] = plain;
+      updateKeys(plain); // the keystream depends on the PLAINTEXT, so update after decrypting
+    }
+    return out;
+  };
+}
+
+/**
+ * Decrypt a ZipCrypto (legacy PKWARE) entry. Returns the FULL decrypted buffer, including the
+ * 12-byte encryption header the caller must strip before inflating. The header's last byte is the
+ * password check — see verifyZipCryptoCheckByte.
+ */
+export function zipCryptoDecrypt(data: Buffer, password: string): Buffer {
+  return createZipCryptoDecipher(password)(data);
 }
 
 /**
@@ -141,19 +152,63 @@ export function parseAesExtra(extra: Buffer): AesParams | null {
 // WinZip AES is AES-CTR with a LITTLE-ENDIAN block counter starting at 1. Node's aes-*-ctr
 // increments the IV as a BIG-ENDIAN 128-bit integer, which agrees only on the first block — so we
 // generate the keystream ourselves with ECB over an explicit LE counter block. Bounded to 2^32
-// blocks (64 GB), far past any realistic entry.
-function aesCtrXor(key: Buffer, input: Buffer): Buffer {
-  const out = Buffer.alloc(input.length);
-  const counter = Buffer.alloc(16);
+// blocks (64 GB), far past any realistic entry. Stateful, so a streamed entry can be fed in chunks
+// of any size (#3336): `pos` is the byte offset into the ciphertext so far.
+export function createAesCtr(key: Buffer): (input: Buffer) => Buffer {
   const ecb = createCipheriv(`aes-${key.length * 8}-ecb`, key, null);
   ecb.setAutoPadding(false);
-  for (let off = 0, block = 1; off < input.length; off += 16, block++) {
-    counter.writeUInt32LE(block, 0);
-    const keystream = ecb.update(counter);
-    const n = Math.min(16, input.length - off);
-    for (let i = 0; i < n; i++) out[off + i] = input[off + i] ^ keystream[i];
-  }
-  return out;
+  let pos = 0;
+  return (input) => {
+    if (input.length === 0) return Buffer.alloc(0);
+    const firstBlock = Math.floor(pos / 16);
+    const lastBlock = Math.floor((pos + input.length - 1) / 16);
+    const counters = Buffer.alloc((lastBlock - firstBlock + 1) * 16);
+    for (let b = firstBlock; b <= lastBlock; b++) counters.writeUInt32LE(b + 1, (b - firstBlock) * 16);
+    const keystream = ecb.update(counters);
+    const skip = pos % 16;
+    const out = Buffer.alloc(input.length);
+    for (let i = 0; i < input.length; i++) out[i] = input[i] ^ keystream[skip + i];
+    pos += input.length;
+    return out;
+  };
+}
+
+function aesCtrXor(key: Buffer, input: Buffer): Buffer {
+  return createAesCtr(key)(input);
+}
+
+/** Bytes before the ciphertext of a WinZip AES entry: the salt and the 2-byte password verifier. */
+export function aesHeaderLength(strength: 1 | 2 | 3): number {
+  return SALT_LEN[strength] + PW_VERIFY_LEN;
+}
+
+/** Bytes after the ciphertext of a WinZip AES entry: the truncated HMAC-SHA1. */
+export const AES_MAC_LENGTH = MAC_LEN;
+
+/**
+ * The keys of a WinZip AES entry from its header (salt || verifier) and a password. Throws
+ * ZipPasswordError("wrong-password") when the 2-byte verifier does not match — the cheap check,
+ * which a wrong password still passes once in 65,536 times, so the MAC is what proves it (#3336).
+ */
+export function deriveAesKeys(
+  header: Buffer,
+  password: string,
+  strength: 1 | 2 | 3,
+): { encKey: Buffer; macKey: Buffer } {
+  const saltLen = SALT_LEN[strength];
+  const keyLen = KEY_LEN[strength];
+  if (header.length !== saltLen + PW_VERIFY_LEN)
+    throw new ZipPasswordError("AES entry is truncated", "unsupported-encryption");
+  const derived = pbkdf2Sync(
+    password,
+    header.subarray(0, saltLen),
+    PBKDF2_ITERATIONS,
+    keyLen * 2 + PW_VERIFY_LEN,
+    "sha1",
+  );
+  if (!timingSafeEqual(derived.subarray(keyLen * 2), header.subarray(saltLen)))
+    throw new ZipPasswordError("wrong password for AES-encrypted entry", "wrong-password");
+  return { encKey: derived.subarray(0, keyLen), macKey: derived.subarray(keyLen, keyLen * 2) };
 }
 
 /**

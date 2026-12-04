@@ -35,6 +35,7 @@ import { registerToolsRoutes } from "../routes/tools.js";
 import { registerToolRescan } from "./toolRescanWiring.js";
 import { registerImportRoutes } from "../routes/import.js";
 import { registerDropHeldRoutes } from "../routes/dropHeldRoutes.js";
+import { registerDropEncryptedRoutes } from "../routes/dropEncryptedRoutes.js";
 import { registerVelociraptorRoutes } from "../routes/velociraptor.js";
 import { registerVeloHuntCancelRoutes } from "../routes/veloHuntCancel.js";
 import { registerAiAgentForensicsRoutes } from "../routes/aiAgentForensics.js";
@@ -186,6 +187,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
 
   registerImportRoutes(app, ctx);
   registerDropHeldRoutes(app, ctx); // hunt-zip files held over the size limits (#2746)
+  registerDropEncryptedRoutes(app, ctx); // encrypted offline collections awaiting a password (#3336)
   // The third case gate, and the narrowest: /cases/:id/velociraptor/* additionally requires a case
   // that EXISTS. The two mounted in httpStack.ts do not — caseIdGate validates the SHAPE of :id and
   // caseLockGate lets a case with no meta through — and routes/velociraptor.ts checked caseExists in

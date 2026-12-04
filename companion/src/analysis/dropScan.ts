@@ -85,6 +85,8 @@ export const DROP_FAILED = "_failed";
 export const DROP_SKIPPED = "_skipped";
 /** Results held over the hunt artifact size limits, waiting for Import anyway / Skip (#2755). */
 export const DROP_HELD = "_held";
+/** Encrypted Velociraptor collections no known password opened, waiting for the analyst's (#3336). */
+export const DROP_ENCRYPTED = "_encrypted";
 
 // The usage hint dropped into an empty drop/ folder; ignored by the scanner.
 export const DROP_README = "README.txt";
@@ -108,8 +110,7 @@ function firstSegment(relpath: string): string {
 /** True for files in the reserved subtrees, the README, dotfiles, and known OS/sync junk. */
 export function shouldIgnoreDropFile(relpath: string): boolean {
   const seg0 = firstSegment(relpath);
-  if (seg0 === DROP_PROCESSED || seg0 === DROP_FAILED || seg0 === DROP_SKIPPED || seg0 === DROP_HELD)
-    return true;
+  if ([DROP_PROCESSED, DROP_FAILED, DROP_SKIPPED, DROP_HELD, DROP_ENCRYPTED].includes(seg0)) return true;
   const base = basename(relpath);
   if (!base) return true;
   if (base.startsWith(".")) return true; // dotfiles / partial-download markers

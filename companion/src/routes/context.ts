@@ -1,6 +1,6 @@
 import type { WatsonFlowWatch } from "../analysis/ai/watson/velo/launchTypes.js";
 import type { DemoteOptions } from "../analysis/gradeMark.js";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
 import type { Logger } from "../logging/logger.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -38,6 +38,30 @@ import type { PerCaseMap, PerCaseSet } from "../storage/caseKeyedState.js";
 import type { WatsonMirror } from "../integrations/telegram/watsonMirror.js";
 import type { CoverageAccessUnknown } from "../analysis/cloudCoverage.js";
 import type { ImportItemCursor } from "../analysis/importItemCursor.js";
+import type { ImportFromHandleInput } from "./importFromHandle.js";
+
+/** What importing a parked encrypted collection came to (#3336). */
+export type OfflineUnlockResult =
+  | { status: "wrong-password"; reason: string }
+  | {
+      status: "done";
+      movedTo: string;
+      outcome: { ok: boolean; reason?: string; warning?: string; deferred?: string; counts?: ImportCounts };
+    };
+
+/**
+ * Velociraptor offline collection imports (#3336), built in composition/offlineCollectionUpload.ts
+ * and reached through RouteContext because a route may not import composition.
+ */
+export interface OfflineCollectionsPort {
+  /** True when the upload was an offline collection zip and the request has been answered. */
+  upload(ctx: RouteContext, req: Request, res: Response, input: ImportFromHandleInput): Promise<boolean>;
+  /** Import a collection parked in drop/_encrypted/ with the analyst's password (used once, never stored). */
+  unlock(
+    ctx: RouteContext,
+    a: { caseId: string; dropDir: string; rel: string; password: string },
+  ): Promise<OfflineUnlockResult>;
+}
 
 /**
  * Dependencies shared across more than one route domain, built once in createApp and passed to
@@ -363,6 +387,7 @@ export interface RouteContext {
       debug?: ImportDebugRecorder; // this artifact's recorder (#1736)
     } & AiAgentHostOptions, // a sweep's shared host names, seeded into this batch's parse (#2745)
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string }>;
+  offlineCollections?: OfflineCollectionsPort; // a Velociraptor offline collection zip (#3336)
   ingestVeloUploads(
     caseId: string,
     uploads: HuntUpload[],

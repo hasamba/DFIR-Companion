@@ -81,9 +81,24 @@
         const rawExtSet = await fetchRawToolExts();
         const isRawTool = (f) =>
           rawExtSet.has(uploadExtOf(f.name));
-        const images = files.filter(isImage);
-        const rawTool = files.filter((f) => !isImage(f) && isRawTool(f));
-        const data = files.filter((f) => !isImage(f) && !isRawTool(f));
+        // A Velociraptor offline collection zip imports its rows instead of waiting on a tool (#3336);
+        // the server asks for a password or a host when it needs one.
+        const collections = [];
+        for (const f of files)
+          if (!isImage(f) && window.isOfflineCollectionZip && (await window.isOfflineCollectionZip(f)))
+            collections.push(f);
+        const notCollections = [];
+        for (const f of collections) {
+          statusEl.textContent = `importing Velociraptor collection ${f.name}…`;
+          const out = await window.importOfflineCollectionFile(caseId, f, "");
+          if (out === "not-collection") notCollections.push(f);
+          else if (out === "imported") statusEl.textContent = `${f.name}: importing in the background (see Jobs)`;
+          else statusEl.textContent = out === "skipped" ? `${f.name}: skipped by you` : out;
+        }
+        const routed = files.filter((f) => !collections.includes(f) || notCollections.includes(f));
+        const images = routed.filter(isImage);
+        const rawTool = routed.filter((f) => !isImage(f) && isRawTool(f));
+        const data = routed.filter((f) => !isImage(f) && !isRawTool(f));
         if (rawTool.length) askRunToolsOnImport(caseId, rawTool);
         if (!data.length && !images.length) {
           e.target.value = "";

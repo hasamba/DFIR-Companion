@@ -299,6 +299,7 @@
   <script src="/js/dashboard-enrichment.js"></script>
   <!-- Unified import. Wiring only: initUnifiedImport() is the whole module. -->
   <script src="/js/dashboard-unified-import.js"></script>
+  <script src="/js/dashboard-offline-collection.js"></script>
   <!-- Asset overrides. Wiring only: initAssetOverrides() is the whole module. -->
   <script src="/js/dashboard-asset-overrides.js"></script>
   <!-- Encrypted case archive export. initEncryptedExport() binds its three controls. -->
@@ -4055,6 +4056,7 @@
     <div id="rawToolBanner" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <div id="dropStatus" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <div id="dropHeld" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
+    <div id="dropEncrypted" class="raw-banner" data-safe-style="display:none;grid-column:1 / -1"></div>
     <section id="sec-now" data-safe-style="grid-column: 1 / -1">
       <h2>Now
         <span id="cockpitPhase" class="now-phase">triage</span>

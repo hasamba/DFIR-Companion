@@ -1,0 +1,117 @@
+/**
+ * Import a Velociraptor offline collection zip (#3336) — the one flow behind the drop folder, the
+ * drop folder's "enter the password" action and the dashboard upload. It opens the zip
+ * (composition/offlineCollectionOpen.ts), settles the host and the collector link, and imports the
+ * rows (composition/offlineCollectionRows.ts).
+ *
+ * The host comes from the collection's own metadata (`client_info.json`, then
+ * `collection_context.json`), else from what the analyst declared for this file (an `asset=<HOST>/`
+ * drop folder, the upload's host prompt). Never from the file name.
+ */
+import type { FileHandle } from "node:fs/promises";
+import {
+  linkCollectorBuild,
+  NO_COLLECTOR_BUILDS,
+  type CollectorBuildSecrets,
+  type CollectorLink,
+} from "../analysis/ingest/collectorBuildMatch.js";
+import { logLine } from "../logging/serverLogger.js";
+import { listZipMembers, openZip } from "../storage/zipMembers.js";
+import { huntZipId, openHuntZipLedger } from "./dropHuntZipLedger.js";
+import { openOfflineCollection, type OpenCollection } from "./offlineCollectionOpen.js";
+import {
+  importCollectionResults,
+  summarizeCollection,
+  type CollectionRowsDeps,
+  type CollectionSummary,
+} from "./offlineCollectionRows.js";
+
+export interface OfflineCollectionDeps extends CollectionRowsDeps {
+  /** The case's collector builds and their passwords; none when not wired. */
+  secrets?: CollectorBuildSecrets;
+}
+
+export interface PrepareInput {
+  caseId: string;
+  handle: FileHandle;
+  /** The zip's file name (the collector-build suffix is read from it). */
+  fileName: string;
+  typedPassword?: string;
+  /** The host the analyst declared for this file, used only when the collection names none. */
+  declaredHost?: string;
+  stagingDir: string;
+}
+
+export interface ReadyCollection {
+  kind: "ready";
+  collection: OpenCollection;
+  host: string;
+  link: CollectorLink;
+}
+
+export type Prepared =
+  | { kind: "not-collection" }
+  | { kind: "refused"; reason: string }
+  | { kind: "needs-password"; reason: string }
+  | ReadyCollection;
+
+/** Open the zip and settle host and link; a ready collection must be `close()`d by the caller. */
+export async function prepareOfflineCollection(
+  deps: OfflineCollectionDeps,
+  input: PrepareInput,
+): Promise<Prepared> {
+  const secrets = deps.secrets ?? NO_COLLECTOR_BUILDS;
+  const builds = await secrets(input.caseId).catch((err: unknown) => {
+    logLine(`[offline-collection] ${input.caseId}: collector builds unavailable — ${(err as Error).message}`);
+    return [];
+  });
+  const opened = await openOfflineCollection({
+    handle: input.handle,
+    fileName: input.fileName,
+    builds,
+    stagingDir: input.stagingDir,
+    ...(input.typedPassword ? { typedPassword: input.typedPassword } : {}),
+  });
+  if (opened.kind !== "open") return opened;
+  const c = opened.collection;
+  const host = c.host || (input.declaredHost ?? "").trim();
+  return {
+    kind: "ready",
+    collection: c,
+    host,
+    link: linkCollectorBuild(input.fileName, builds, c.requested),
+  };
+}
+
+export interface RunInput {
+  caseId: string;
+  /** The outer zip's identity for the ledger: its path (drop relpath or upload name) and size. */
+  ledger: { stateDir: string; relpath: string; size: number; handle: FileHandle };
+  onProgress?: (done: number, total: number, current?: string) => void;
+}
+
+/** Import a ready collection's rows; resumable through the outer zip's ledger. */
+export async function runOfflineCollection(
+  deps: OfflineCollectionDeps,
+  ready: ReadyCollection,
+  input: RunInput,
+): Promise<{ summary: CollectionSummary; interrupted?: string }> {
+  // The ledger is keyed by the OUTER zip's central directory: the same bytes resume, others start over.
+  const outer = await listZipMembers(await openZip(input.ledger.handle));
+  const id = huntZipId(input.ledger.relpath, input.ledger.size, outer);
+  const ledger = await openHuntZipLedger(input.ledger.stateDir, id, {
+    relpath: input.ledger.relpath,
+    size: input.ledger.size,
+  });
+  const r = await importCollectionResults(deps, {
+    caseId: input.caseId,
+    collection: ready.collection,
+    host: ready.host,
+    link: ready.link,
+    ledger,
+    idBase: `offline-${id.slice(0, 16)}`,
+    ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+  });
+  const summary = summarizeCollection(ready.collection, r.done, { host: ready.host, link: ready.link });
+  return { summary, ...(r.interrupted ? { interrupted: r.interrupted } : {}) };
+}

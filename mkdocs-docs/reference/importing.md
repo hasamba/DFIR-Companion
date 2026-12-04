@@ -3647,6 +3647,47 @@ A very large artifact (a Hayabusa result of hundreds of MB, for example) is usua
 post-process it in a Velociraptor notebook, keeping only the rows and columns you need, and drop the
 smaller result into `drop/` instead. 0 turns a limit off.
 
+### Velociraptor offline collection zips
+
+An offline collector (one PC's `Collection-<host>-<date>.zip`) imports its results, whether you drop
+it into `drop/` or pick it in the dashboard's **Import** button (#3336). Before this, such a zip
+waited in the "run a tool" banner and no rows came in.
+
+**What is recognised.** A zip with `collection_context.json` or `client_info.json` at the top and a
+`results/` folder is a plain collection. A zip whose only content is an encrypted `data.zip` (with or
+without `metadata.json`) is an encrypted collection. A hunt export (it has `hunt_info.json`) is
+handled as above, and any other `.zip` is handled exactly as before.
+
+**What is imported.** Each `results/<Artifact>.json` is mapped like any other Velociraptor result. The
+`.csv` twin of a JSON result is skipped. Files under `uploads/` are not imported; the summary lists how
+many were skipped. A result file that cannot be read is skipped and named in the summary; the others
+still import. If the zip is dropped again, result files already imported are not imported twice.
+
+**The host.** It comes from `client_info.json`, then from `collection_context.json`. When neither
+names the PC, the dashboard asks for it (as for a bare Windows log export), and in the drop folder an
+`asset=<HOST>/` folder names it. The file name is never used as the host.
+
+**Encrypted collections.** The password is tried in this order:
+
+1. the password of a collector built in this case whose ID is in the file name (`-c<first 8
+   characters of the build ID>`);
+2. the passwords of the case's other collectors;
+3. yours. In the dashboard a password box opens. In the drop folder the zip moves to
+   `drop/_encrypted/`, a `PENDING` line goes in `drop-log.txt`, and a banner lists it with a password
+   box and an **Import** button.
+
+A password you type is used for that one import and is never stored. Nothing is imported until the
+password opens the zip and passes its integrity check. A wrong password gives "This collection is
+encrypted and the password did not open it", and the zip stays where it is. A damaged zip, and a
+collection encrypted with a certificate (X.509) instead of a password, are refused with their own
+messages. The limits on the number of files and on how far the zip may inflate cover both the outer
+zip and `data.zip`.
+
+**Super-timeline only.** A collector built as super-timeline only sends its rows to the super-timeline
+only when the file name names that collector **and** the zip collected exactly that collector's
+artifacts. Otherwise the zip imports normally and the summary says "Could not confirm which collector
+made this zip".
+
 ### Many small CloudTrail files are imported in batches
 
 AWS delivers CloudTrail to S3 as thousands of small `.json.gz` files. When you drop a folder of
