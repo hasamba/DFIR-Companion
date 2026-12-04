@@ -51,6 +51,17 @@
   const slNum = (v) => (typeof v === "number" && isFinite(v) ? v.toLocaleString() : "0");
   const slPlural = (n, one, many) => (n === 1 ? one : many);
 
+  // #3290: a sweep reads at most a fixed number of archive rows from the case window. When the window
+  // holds more, "matches nothing" only means "nothing in the rows read", and the panel must say so.
+  function slCoverageLine(x) {
+    if (!x || typeof x.searchedRows !== "number" || typeof x.windowRows !== "number") return "";
+    if (x.searchedRows >= x.windowRows) return "";
+    return (
+      `<p class="sl-line sl-warn">Searched only the first ${slNum(x.searchedRows)} of ${slNum(x.windowRows)} archive` +
+      ` rows in the case window. A search that found nothing may still have a match in the rows not read.</p>`
+    );
+  }
+
   /** The counts the preview quotes, as "7 open questions, 3 hypotheses, 12 IOCs". Never a total we invented. */
   function slScopeParts(p) {
     const parts = [];
@@ -110,6 +121,8 @@
         `<p class="sl-line sl-warn">More rows match than one sweep reads. This is not full coverage of the archive.</p>`,
       );
     }
+    const coverage = slCoverageLine(p);
+    if (coverage) lines.push(coverage);
     return lines.join("");
   }
 
@@ -155,6 +168,8 @@
           ` coverage of the archive.</p>`,
       );
     }
+    const coverage = slCoverageLine(r);
+    if (coverage) lines.push(coverage);
     lines.push(
       r.resynthesized === true
         ? `<p class="sl-line sl-muted">The conclusions were written again afterwards, so they take these rows into account.</p>`

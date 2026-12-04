@@ -128,6 +128,29 @@ describe("GET /cases/:id/second-look/preview", () => {
     expect(after.forensicTimeline.map((e) => e.id).sort()).toEqual(["e1", "e2"]);
   });
 
+  // #3290: the sweep read one 500-row page of the window — the EARLIEST rows — so a match later in a
+  // busy window was never seen: the request became a false collection lead and nothing was promoted.
+  it("searches the whole window, not just its first page of rows", async () => {
+    const { app, superTimelineStore } = await harness();
+    // 700 rows earlier than `rawhit` (10:00), all inside the derived 09:00–11:00 window.
+    const noise = Array.from({ length: 700 }, (_, i) =>
+      ev(
+        `noise${i}`,
+        new Date(Date.parse("2026-05-20T09:00:00.000Z") + i * 1000).toISOString(),
+        "svchost heartbeat",
+      ),
+    );
+    await superTimelineStore.append("c1", noise);
+    await seedSynthesis(app);
+
+    const res = await request(app).get("/cases/c1/second-look/preview");
+    expect(res.status).toBe(200);
+    expect(res.body.wouldPromote).toBe(1);
+    expect(res.body.leads).toEqual([]);
+    expect(res.body.searchedRows).toBe(res.body.windowRows);
+    expect(res.body.windowRows).toBeGreaterThanOrEqual(702);
+  });
+
   it("answers 404 for a case that does not exist", async () => {
     const { app } = await harness();
     const res = await request(app).get("/cases/nope/second-look/preview");

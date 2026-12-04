@@ -171,6 +171,18 @@ describe("the preview, before anything is pressed", () => {
     expect(html).toContain("not full coverage of the archive");
   });
 
+  // #3290: a window larger than one sweep reads makes "found nothing" mean "nothing in the rows read".
+  it("says how much of the case window it read when it could not read all of it", async () => {
+    const cut = { ...FULL_PREVIEW, searchedRows: 100_000, windowRows: 240_000 };
+    const html = (await withPreview(cut)).el("secondLookPreview").innerHTML;
+    expect(html).toContain("Searched only the first");
+    expect(html).toContain(`${(100_000).toLocaleString()} of ${(240_000).toLocaleString()}`);
+    const whole = { ...FULL_PREVIEW, searchedRows: 900, windowRows: 900 };
+    expect((await withPreview(whole)).el("secondLookPreview").innerHTML).not.toContain(
+      "Searched only the first",
+    );
+  });
+
   it("offers no button on a case with nothing to look for", async () => {
     const h = await withPreview({
       configured: true,

@@ -18,6 +18,7 @@ import {
   type SecondLookRequest,
 } from "../secondLook.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
+import type { SuperQuery, SuperQueryResult } from "../superTimeline.js";
 import type { SecondLookMeta } from "../synthMeta.js";
 import type { LeadOrigin } from "../collectionLead.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
@@ -52,6 +53,26 @@ const MAX_CONNECTIVE_IOCS = 5;
 /** Collection leads carried on the synth-meta card and into the report. */
 const MAX_LEADS = 10;
 
+/**
+ * Rows read per super-timeline page (#3290) — the store's own largest page, so asking for more is
+ * pointless and asking for less only costs round trips.
+ */
+export const SECOND_LOOK_PAGE_ROWS = 10_000;
+
+/**
+ * The most super-timeline rows one sweep reads from the active window (#3290). Equal to the default
+ * DFIR_SUPERTIMELINE_MAX, so a case at the default cap is always searched whole. Only a case whose
+ * cap was raised above it can be cut short, and then the sweep says so rather than calling a request
+ * that matched nothing in the rows it read a blind spot.
+ */
+export const SECOND_LOOK_ROW_BUDGET = 100_000;
+
+/** How much of the active window a sweep read: rows read, against the rows the window holds. */
+export interface SecondLookCoverage {
+  searchedRows: number;
+  windowRows: number;
+}
+
 /** Second look needs everything synthesis needs: it ends by calling it. */
 export type SecondLookContext = SynthesisContext;
 
@@ -68,6 +89,8 @@ export interface SecondLookPreview {
   leads: string[]; // reasons of the searches that matched nothing anywhere
   truncated: boolean; // the sweep cap would hold promotable rows back
   shapeHeld: number; // rows the per-shape cap would hold back as near-duplicates
+  searchedRows?: number; // #3290: super-timeline rows of the window read; absent when nothing was searched
+  windowRows?: number; // #3290: super-timeline rows the window holds
 }
 
 /** What a sweep DID. */
@@ -78,6 +101,8 @@ export interface SecondLookRunResult {
   resynthesized: boolean;
   shapeCapped: number;
   truncated: boolean;
+  searchedRows?: number; // #3290, as on the preview
+  windowRows?: number;
 }
 
 /**
@@ -90,6 +115,66 @@ function activeWindow(scope: ScopeWindow, scopedEvents: ForensicEvent[]): { from
     : deriveWindow(scopedEvents);
 }
 
+/** The one store method the sweep uses: a paged, window-bounded read. */
+export interface SecondLookWindowSource {
+  query(caseId: string, q: SuperQuery): Promise<SuperQueryResult>;
+}
+
+export interface SecondLookWindowReadOptions {
+  pageRows?: number;
+  rowBudget?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Every super-timeline row in the active window, page by page, up to the row budget (#3290).
+ *
+ * One query with no limit is answered with the store's default 500-row page — the EARLIEST 500 rows
+ * of the window — and the sweep used to treat that page as the whole window. Pages advance by the
+ * rows actually returned (the store clamps a page silently), stop on an empty page (a stub or a
+ * shrinking store must not loop) and check for a cancel between pages (#2128, #2425). `searchedRows`
+ * counts raw store rows, before any dedupe or filter, so it compares like for like with the total.
+ */
+export async function readSecondLookWindow(
+  store: SecondLookWindowSource,
+  caseId: string,
+  window: { from?: string; to?: string },
+  opts: SecondLookWindowReadOptions = {},
+): Promise<{ rows: ForensicEvent[] } & SecondLookCoverage> {
+  const pageRows = opts.pageRows ?? SECOND_LOOK_PAGE_ROWS;
+  const budget = opts.rowBudget ?? SECOND_LOOK_ROW_BUDGET;
+  const rows: ForensicEvent[] = [];
+  let total = 0;
+  while (rows.length < budget) {
+    if (opts.signal?.aborted) throw abortError();
+    const limit = Math.min(pageRows, budget - rows.length);
+    const page = await store.query(caseId, { from: window.from, to: window.to, offset: rows.length, limit });
+    total = page.total;
+    rows.push(...page.events);
+    if (!page.events.length || rows.length >= total) break;
+  }
+  return { rows, searchedRows: rows.length, windowRows: Math.max(total, rows.length) };
+}
+
+/** The disclosure for a read cut short (#3290), or "" when the whole window was read. */
+export function secondLookCoverageNote(c: SecondLookCoverage | undefined): string {
+  if (!c || c.searchedRows >= c.windowRows) return "";
+  const n = (v: number): string => v.toLocaleString("en-US");
+  return `searched only the first ${n(c.searchedRows)} of ${n(c.windowRows)} raw rows in the window`;
+}
+
+/**
+ * The lead words carried on the synth-meta card and into the report. A read cut short turns a lead
+ * from "nothing anywhere" into "nothing in the rows read", and the words must say which (#3290).
+ */
+export function secondLookLeadReasons(
+  plan: Pick<SecondLookPlan, "leads">,
+  coverage?: SecondLookCoverage,
+): string[] {
+  const note = secondLookCoverageNote(coverage);
+  return plan.leads.map((l) => (note ? `${l.reason} (no match; ${note})` : l.reason)).slice(0, MAX_LEADS);
+}
+
 /**
  * The pool the second look searches: the scoped events the sampler OMITTED from the prompt, plus the
  * super-timeline rows inside the active window, deduped by id.
@@ -98,21 +183,27 @@ function activeWindow(scope: ScopeWindow, scopedEvents: ForensicEvent[]): { from
  * check correctly marks it non-promotable — only genuinely-new raw rows are ever promoted.
  */
 async function collectSecondLookCandidates(
-  superStore: NonNullable<SecondLookContext["opts"]["superTimelineStore"]>,
+  superStore: SecondLookWindowSource,
   caseId: string,
   window: { from?: string; to?: string },
-  input: { scopedEvents: ForensicEvent[]; promptEvents: ForensicEvent[] },
-): Promise<ForensicEvent[]> {
+  input: { scopedEvents: ForensicEvent[]; promptEvents: ForensicEvent[]; signal?: AbortSignal },
+): Promise<{ candidates: ForensicEvent[]; coverage: SecondLookCoverage }> {
   const shownIds = new Set(input.promptEvents.map((e) => e.id));
   const omitted = input.scopedEvents.filter((e) => !shownIds.has(e.id));
-  const superRows = (await superStore.query(caseId, { from: window.from, to: window.to })).events;
+  const read = await readSecondLookWindow(superStore, caseId, window, {
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  const superRows = read.rows;
   const byId = new Map<string, ForensicEvent>();
   // A pending lab row (sandbox behaviour nobody promoted) is out of the pool ENTIRELY — not just
   // out of the promotable subset. It may not be promoted, and it may not satisfy a request either:
   // a request whose only match is hidden lab evidence still needs a collection lead. A lab row the
   // analyst promoted is in the forensic timeline by their choice and may match (#932 item 5 part B).
   for (const e of [...omitted, ...superRows]) if (!byId.has(e.id) && !isPendingLabRow(e)) byId.set(e.id, e);
-  return [...byId.values()];
+  return {
+    candidates: [...byId.values()],
+    coverage: { searchedRows: read.searchedRows, windowRows: read.windowRows },
+  };
 }
 
 interface SweptCase {
@@ -120,6 +211,7 @@ interface SweptCase {
   requests: SecondLookRequest[];
   plan: SecondLookPlan;
   origin?: LeadOrigin; // #3212: the synthesis whose questions/requests were searched
+  coverage?: SecondLookCoverage; // #3290: absent when there was nothing to search for
 }
 
 // #3212: read with the requests, BEFORE the sweep — a re-synthesis after it must not claim its leads.
@@ -183,25 +275,24 @@ async function sweepCase(
 
   // A departed preview client, or a cancelled run (#2425), skips the super-timeline read (#2128).
   if (signal?.aborted) throw abortError();
-  const candidates = await collectSecondLookCandidates(superStore, caseId, window, {
+  const { candidates, coverage } = await collectSecondLookCandidates(superStore, caseId, window, {
     scopedEvents,
     promptEvents: [],
+    ...(signal ? { signal } : {}),
   });
   const forensicEventIds = new Set(state.forensicTimeline.map((e) => e.id));
   // The analyst's "different hosts" decisions bound a host restriction too (#3250).
   const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
   const resolutions = resolveSecondLookRequests(requests, candidates, forensicEventIds, {}, distinct);
-  return { state, requests, plan: buildSecondLookPlan(resolutions), origin };
+  return { state, requests, plan: buildSecondLookPlan(resolutions), origin, coverage };
 }
-
-const leadReasons = (plan: SecondLookPlan): string[] => plan.leads.map((l) => l.reason).slice(0, MAX_LEADS);
 
 const countBy = (requests: readonly SecondLookRequest[], source: SecondLookRequest["source"]): number =>
   requests.filter((r) => r.source === source).length;
 
 /**
- * A TRUE dry run: what pressing the button would promote, and what it would leave as a lead. One
- * bounded super-timeline read, no AI call, and `promoteSuperTimeline` is never reached — so the
+ * A TRUE dry run: what pressing the button would promote, and what it would leave as a lead. A
+ * paged, budget-bounded read of the window's super-timeline rows (#3290), no AI call, and `promoteSuperTimeline` is never reached — so the
  * forensic record is exactly as it was when this returns.
  */
 export async function secondLookPreview(
@@ -225,7 +316,7 @@ export async function secondLookPreview(
       shapeHeld: 0,
     };
   }
-  const { requests, plan } = swept;
+  const { requests, plan, coverage } = swept;
   return {
     configured: true,
     hypotheses: countBy(requests, "hypothesis"),
@@ -234,9 +325,10 @@ export async function secondLookPreview(
     modelRequests: countBy(requests, "model"),
     requests: requests.length,
     wouldPromote: plan.promotions.length,
-    leads: leadReasons(plan),
+    leads: secondLookLeadReasons(plan, coverage),
     truncated: plan.truncated,
     shapeHeld: plan.shapeCapped,
+    ...(coverage ?? {}),
   };
 }
 
@@ -274,18 +366,20 @@ export async function secondLookRun(
 ): Promise<SecondLookRunResult | null> {
   const swept = await sweepCase(ctx, caseId, opts.signal);
   if (!swept) return null;
-  const { requests, plan, origin } = swept;
+  const { requests, plan, origin, coverage } = swept;
+  const coverageNote = secondLookCoverageNote(coverage);
   if (opts.signal?.aborted) throw abortError(); // the last stop point before the record changes
 
   const meta = (): SecondLookMeta => ({
     promoted: plan.promotions.length,
     requests: requests.length,
     matched: plan.resolutions.filter((r) => r.matchedEventIds.length > 0).length,
-    leads: leadReasons(plan),
-    summary: summarizeSecondLook(plan),
+    leads: secondLookLeadReasons(plan, coverage),
+    summary: coverageNote ? `${summarizeSecondLook(plan)} (${coverageNote})` : summarizeSecondLook(plan),
     at: new Date().toISOString(),
     leadDetails: collectionLeadDetails(plan.leads),
     ...(origin ? { origin } : {}),
+    ...(coverage ?? {}),
   });
 
   // Promotion changed the in-scope timeline → the synthHash differs → this re-synthesis really runs
@@ -335,5 +429,6 @@ export async function secondLookRun(
     resynthesized: wantsResynthesis,
     shapeCapped: plan.shapeCapped,
     truncated: plan.truncated,
+    ...(coverage ?? {}),
   };
 }

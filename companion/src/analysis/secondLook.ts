@@ -257,8 +257,10 @@ function cleanKeywords(values: readonly (string | undefined)[], max: number): st
 
 // Signature that makes two requests with the same effective search identical, so we don't sweep the
 // same terms twice from different sources (a hypothesis and a question can both point at "nfs-01").
+// The same structured tuple as secondLookRequestKey (#3290): a comma-joined form made the one term
+// "a,b" and the two terms "a" and "b" collide, and the second search was silently dropped.
 function requestSignature(r: SecondLookRequest): string {
-  return `${(r.host ?? "").toLowerCase()}|${r.from ?? ""}|${r.to ?? ""}|${[...r.keywords].sort().join(",")}`;
+  return JSON.stringify([(r.host ?? "").toLowerCase(), r.from ?? "", r.to ?? "", [...r.keywords].sort()]);
 }
 
 // #3212: a collection lead's identity — the same effective search, hashed short. Two leads with the

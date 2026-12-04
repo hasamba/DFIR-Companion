@@ -44,6 +44,10 @@ const secondLookSchema = z.object({
   // #3212: the synthesis whose open questions and requests this sweep searched — read BEFORE the
   // sweep, so a re-synthesis that ran after it is not mistaken for the run that asked.
   origin: leadOriginSchema.optional().catch(undefined),
+  // #3290: how much of the active window the sweep read. Absent on older sweeps and on a sweep with
+  // nothing to search for; searchedRows < windowRows means a lead is "no match in the rows read".
+  searchedRows: z.number().optional().catch(undefined),
+  windowRows: z.number().optional().catch(undefined),
 });
 
 export type SecondLookMeta = z.infer<typeof secondLookSchema>;
