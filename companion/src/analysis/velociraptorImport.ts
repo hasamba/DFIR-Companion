@@ -62,7 +62,7 @@ import { isFlatChainsawRow, mapFlatChainsawRow } from "./chainsawImport.js";
 import { mapPersistenceSniper, isPersistenceSniperRow } from "./persistenceSniperImport.js";
 import { mapBinaryRename } from "./binaryRenameImport.js";
 import { overlayFlatWindowsEid } from "./flatWindowsEvent.js";
-import { applyMftTimeHints, markSharedSourceMtime, noteInheritedFileTime } from "./mftTimeHints.js";
+import { applyMftTimeHints, markSharedSourceMtime, mftDetectionDetails, noteInheritedFileTime } from "./mftTimeHints.js";
 import { msgFingerprint } from "./veloMsgFingerprint.js";
 import { mapAiAgentRow, learnWholeFile, AiAgentHostLedger } from "./aiAgentImport.js"; // AI Agent Forensics rows first (#2690, #2734)
 import type { AiAgentHostsCtx, AiAgentHostOptions } from "./aiAgentImport.js";
@@ -748,6 +748,7 @@ function mapDetection(row: Row, artifact: string, host: string, sink: Map<string
 
   const aggKey = detectionAggKey(host, v.title, path || processName || pipe || subject);
 
+  const detail = /^DetectRaptor\.Windows\.Detection\.MFT$/i.test(artifact.trim()) ? mftDetectionDetails(row) : "";
   const m: MappedEvent = {
     timestamp: pickTime(row),
     description,
@@ -758,6 +759,7 @@ function mapDetection(row: Row, artifact: string, host: string, sink: Map<string
     ...(sha256 ? { sha256 } : {}),
     ...(md5 && !sha256 ? { md5 } : {}),
     ...(path ? { path } : {}),
+    ...(detail ? { message: detail } : {}),
     ...(host ? { asset: host } : {}),
     ...(processName ? { processName } : {}),
     ...(parentName ? { parentName } : {}),

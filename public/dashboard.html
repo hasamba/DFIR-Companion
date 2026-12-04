@@ -5347,13 +5347,8 @@
     const DESC_TITLE_LIMIT = 200;
     function descHtml(desc) { return esc(truncate(desc, DESC_TITLE_LIMIT)); }
 
-    // Builds the unified per-row [details ▶] disclosure (and the split title for the caller's title
-    // line). Returns an empty toggle/panel when there's truly nothing beyond the compact title, so a
-    // plain, fully-described-in-one-line event legitimately shows no toggle — any row carrying extra
-    // context (a raw technical trailer, MITRE, a related finding, a raw tool message, a decoded
-    // payload, evidence, a reassuring chain-check note) gets one. Compact/actionable bits (badges, the
-    // chain-check ⛓/⚠ badge itself, host chip, the Velociraptor deep-link) stay inline in the title
-    // row — this is for the verbose stuff that used to always render.
+    // Both timelines use this disclosure for details beyond the compact title. Skip the toggle
+    // when there is no additional context. Badges, host and flow links stay in the row.
     function eventDetailsBlock(e, id, desc, caseId, opts) {
       opts = opts || {};
       const show = (k) => opts[k] !== false;   // per-field Settings → Timeline row display toggles; default on (ST has none)
@@ -5361,6 +5356,10 @@
       const parts = [];
       if (rest) parts.push(esc(rest));
       if (title.length > DESC_TITLE_LIMIT) parts.push(esc(title));   // the title itself got truncated on display
+      const path = typeof e.path === "string" ? e.path.trim() : "";
+      if (path && !desc.includes(path)) {
+        parts.push(`<div data-safe-style="overflow-wrap:anywhere">Path: ${esc(path)}</div>`);
+      }
       const msg = e.message != null ? String(e.message).trim() : "";
       if (msg && msg !== desc.trim()) {
         parts.push(`<div data-safe-style="font-family:var(--font-code);white-space:pre-wrap;word-break:break-all">${esc(e.message)}</div>`);
