@@ -73,6 +73,39 @@ function stamp(row: Row, top: string, nested: string): string {
   return str(getCI(row, top)) || str(getPath(row, nested));
 }
 
+const MFT_DETAIL_VALUE_LIMIT = 200;
+const MFT_TIMESTAMP_LABELS = [
+  ["Created", "Created"],
+  ["LastModified", "Last modified"],
+  ["LastRecordChange", "Last record change"],
+  ["LastAccess", "Last access"],
+] as const;
+
+export function mftDetectionDetails(row: Row): string {
+  const hit = str(getPath(row, "Detection.StringHit") ?? getPath(row, "Detection.HitString")).trim();
+  const size = str(getCI(row, "FileSize")).trim();
+  const fields = [
+    ["Matched text", hit],
+    ["MFT entry", str(getCI(row, "EntryNumber"))],
+    ["In use", str(getCI(row, "InUse"))],
+    ["File size", size ? `${size} bytes` : ""],
+    ["Directory", str(getCI(row, "IsDir"))],
+  ];
+  for (const [label, group, suffix] of [
+    ["$SI", "SITimestamps", "0x10"],
+    ["$FN", "FNTimestamps", "0x30"],
+  ]) {
+    for (const [name, fieldLabel] of MFT_TIMESTAMP_LABELS) {
+      const key = name + suffix;
+      fields.push([`${label} ${fieldLabel}`, stamp(row, key, `${group}.${key}`)]);
+    }
+  }
+  return fields
+    .filter(([, value]) => value.trim())
+    .map(([label, value]) => `${label}: ${value.trim().slice(0, MFT_DETAIL_VALUE_LIMIT)}`)
+    .join("\n");
+}
+
 export function applyMftTimeHints(row: Row, m: MappedEvent): void {
   const isDir = getCI(row, "IsDir");
   if (isDir === true || str(isDir).toLowerCase() === "true") return;

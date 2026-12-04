@@ -1,5 +1,7 @@
+import { runInNewContext } from "node:vm";
 import { describe, it, expect } from "vitest";
 import { readFile } from "node:fs/promises";
+import { mainInlineScript } from "../helpers/dashboardAst.js";
 import { dashboardClientSource } from "../helpers/dashboardModule.js";
 import { STATIC_ASSETS } from "../../src/http/staticAssets.js";
 
@@ -8,6 +10,33 @@ import { STATIC_ASSETS } from "../../src/http/staticAssets.js";
 // this", not "is this string in that file". Markup assertions still hold — the HTML is the
 // first thing dashboardClientSource() concatenates.
 describe("dashboard.html", () => {
+  it("shows the stored full path and escaped evidence in the existing event details panel", async () => {
+    const helpers = await Promise.all(
+      ["dashboard-escape.js", "dashboard-text.js"].map((file) =>
+        readFile(new URL(`../../../public/js/${file}`, import.meta.url), "utf8"),
+      ),
+    );
+    const { source } = mainInlineScript();
+    const start = source.indexOf("    function eventDetailsBlock(");
+    const end = source.indexOf("\n    }", start);
+    const path = String.raw`\\.\C:\Example & Test\sample_fixture.json`;
+    const panel = runInNewContext(
+      `${helpers.join("\n")}\n${source.slice(start, end + "\n    }".length)}\neventDetailsBlock(event, "e1", desc, "")`,
+      {
+        DESC_TITLE_LIMIT: 200,
+        window: {},
+        prevalenceChip: () => "",
+        lowSignalChip: () => "",
+        event: { path, message: "Matched text: <synthetic>" },
+        desc: "MFT detection - Path: sample_fixture.json",
+      },
+    ) as { title: string; toggle: string; panel: string };
+    expect(panel.title).toBe("MFT detection");
+    expect(panel.toggle).toContain("[details");
+    expect(panel.panel).toContain(String.raw`Path: \\.\C:\Example &amp; Test\sample_fixture.json`);
+    expect(panel.panel).toContain("Matched text: &lt;synthetic&gt;");
+  });
+
   it("does not promise an inherited Jev key in static markup (#1547)", async () => {
     // The hint is server-told now, because only the server knows whether any AI role holds a key.
     // A static sentence here would be a promise the page cannot keep — which is the bug: a setup
