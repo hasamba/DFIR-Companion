@@ -18,6 +18,7 @@ import {
   type CollectorBuild,
 } from "../../src/analysis/collectorBuildStore.js";
 import { encryptedCollection, plainCollection } from "../helpers/offlineCollectionZip.js";
+import { pollFor } from "../helpers/poll.js";
 
 const BUILD_ID = "abcdef01-2345-4678-9abc-def012345678";
 const roots: string[] = [];
@@ -96,6 +97,16 @@ describe("collectorBuildSecrets wiring (#3336)", () => {
       .send(encryptedCollection(plainCollection(), "pw-auto"));
     expect(res.status).toBe(202);
     expect(res.body.needsPassword).toBeUndefined();
+    // The import runs on after the 202: let it finish before teardown removes the case under it.
+    await pollFor(
+      () => "the import job to settle",
+      async () => {
+        const jobs = rt.jobManager.list("c1");
+        return jobs.length > 0 && jobs.every((j) => j.status !== "queued" && j.status !== "running")
+          ? true
+          : undefined;
+      },
+    );
   });
 
   it("without the build the same zip asks for its password", async () => {
