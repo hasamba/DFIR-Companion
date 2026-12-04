@@ -220,7 +220,7 @@ export function applyRedo(
 ): UndoStepResult | null {
   if (stack.redo.length === 0) return null;
   const top = stack.redo[stack.redo.length - 1];
-  const restore = restoreOf(top, current);
+  const restore = keepAnalystEdits(restoreOf(top, current), current, top); // #3353
   const undoEntry: ImportCheckpoint = {
     ...mirrorOf(top, deltaCheckpoint(top.label, at, current, restore)),
     redone: true,

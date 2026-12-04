@@ -146,4 +146,24 @@ describe("#3352 — Undo of an import keeps the analyst's Attack Path", () => {
     },
     POLL_TIMEOUT_MS * 2,
   );
+  it(
+    "#3353: Redo brings the import's row back and keeps an edit saved between Undo and Redo",
+    async () => {
+      const { app, stateStore } = await makeApp();
+      expect((await request(app).post("/cases/c1/import").send(FILE)).status).toBe(202);
+      await canUndo(app);
+      expect((await request(app).post("/cases/c1/import/undo")).status).toBe(200);
+      expect((await stateStore.load("c1")).forensicTimeline).toHaveLength(0);
+      await saveAttackPath(app, "analyst path (between)");
+      const mark = (await stateStore.load("c1")).analystEdits?.attackerPath;
+      expect(mark?.editedBy).toBeTruthy();
+
+      expect((await request(app).post("/cases/c1/import/redo")).status).toBe(200);
+      const redone = await stateStore.load("c1");
+      expect(redone.forensicTimeline).toHaveLength(1);
+      expect(redone.attackerPath).toBe("analyst path (between)");
+      expect(redone.analystEdits?.attackerPath).toEqual(mark);
+    },
+    POLL_TIMEOUT_MS * 2,
+  );
 });

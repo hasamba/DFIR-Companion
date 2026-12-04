@@ -29,8 +29,9 @@ import type { InvestigationQuestion, InvestigationState } from "./stateTypes.js"
  * touch the field, so `restored` still carries the current marks. A section not kept gets the
  * checkpoint's mark (or none), so a reverted text never keeps a mark made after the baseline.
  *
- * Used by Undo (importUndo.ts applyUndo) and the failed-action rollback (importUndoRows.ts
- * restoreImportBaseline). Not by Redo: the redo entry already holds the analyst's text.
+ * Used by Undo (importUndo.ts applyUndo), Redo (applyRedo, #3353: an edit saved between Undo and
+ * Redo has a mark the redo entry does not hold) and the failed-action rollback (importUndoRows.ts
+ * restoreImportBaseline). A Redo with no edit since the Undo puts the post-import state back as it was.
  * Pure: returns `restored` itself when nothing changes, and never changes its inputs.
  */
 export function keepAnalystEdits(

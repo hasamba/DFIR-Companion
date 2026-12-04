@@ -209,6 +209,31 @@ describe("keepAnalystEdits (#3352)", () => {
     expect(redone?.restore).toEqual(now);
   });
 
+  it("Redo keeps an Attack Path and an answer the analyst saved between Undo and Redo (#3353)", () => {
+    const LATER = "2026-12-01T12:00:00.000Z";
+    const before = pre();
+    const afterImport = imported(before);
+    const undone = undoOnce(before, afterImport, synthesized(afterImport));
+    const edited = editAnalystText(undone.restore, "attackerPath", "analyst path", "bob", LATER);
+    const between = {
+      ...edited,
+      keyQuestions: editAnalystAnswer(edited.keyQuestions, "q1", { answer: "analyst 1" }, "bob", LATER),
+    };
+    const redone = applyRedo(undone.stack, between);
+    if (!redone) throw new Error("nothing to redo");
+    const r = redone.restore;
+    expect(r.forensicTimeline.map((e) => e.id)).toEqual(["a", "imported"]);
+    expect(r.lastSummary).toBe("post summary");
+    expect(r.narrativeTimeline).toBe("post AI story");
+    expect(r.attackerPath).toBe("analyst path");
+    expect(r.analystEdits?.attackerPath).toEqual({ editedAt: LATER, editedBy: "bob" });
+    expect(r.keyQuestions[0].answer).toBe("analyst 1");
+    expect(r.keyQuestions[0].analystEdit).toEqual({ editedAt: LATER, editedBy: "bob" });
+    expect(r.keyQuestions[1].answer).toBe("post AI for q2");
+    const again = applyUndo(redone.stack, r);
+    expect(again?.restore.attackerPath).toBe("analyst path");
+  });
+
   it("keeps analyst text over a legacy full-state checkpoint too", () => {
     const before = pre();
     const now = editAnalystText(
