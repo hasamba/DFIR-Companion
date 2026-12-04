@@ -990,6 +990,8 @@ export const FEATURES: Feature[] = [
       "findingWorkflowStatus",
       "findingWorkflowLoaded",
       "findingAssigneePickerOpen",
+      // #3295: the cockpit assign waits in this module's ordered write queue.
+      "queueFindingWorkflowWrite",
     ],
     private: ["workflowByFinding", "FINDING_WF_STATUS_LABELS", "patchSeq", "picker"],
   },
