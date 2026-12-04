@@ -48,6 +48,8 @@ const secondLookSchema = z.object({
   // nothing to search for; searchedRows < windowRows means a lead is "no match in the rows read".
   searchedRows: z.number().optional().catch(undefined),
   windowRows: z.number().optional().catch(undefined),
+  // #3290: the raw timeline changed during the read, so rows written behind its cursor were not read.
+  changedDuringRead: z.literal(true).optional().catch(undefined),
 });
 
 export type SecondLookMeta = z.infer<typeof secondLookSchema>;

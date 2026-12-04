@@ -63,6 +63,16 @@
   // #3290: a sweep reads at most a fixed number of archive rows from the case window. When the window
   // holds more, "matches nothing" only means "nothing in the rows read", and the panel must say so.
   function slCoverageLine(x) {
+    // The archive changed between the first and last page: a row written behind the read was missed.
+    const changed =
+      x && x.changedDuringRead === true
+        ? `<p class="sl-line sl-warn">The archive rows changed while the search read them. A search that` +
+          ` found nothing may still have a match in a row added during the search.</p>`
+        : "";
+    return changed + slCutShortLine(x);
+  }
+
+  function slCutShortLine(x) {
     if (!x || typeof x.searchedRows !== "number" || typeof x.windowRows !== "number") return "";
     if (x.searchedRows >= x.windowRows) return "";
     return (

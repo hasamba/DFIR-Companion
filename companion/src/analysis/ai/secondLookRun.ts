@@ -69,10 +69,15 @@ export const SECOND_LOOK_PAGE_ROWS = 10_000;
  */
 export const SECOND_LOOK_ROW_BUDGET = 100_000;
 
-/** How much of the active window a sweep read: rows read, against the rows the window holds. */
+/**
+ * How much of the active window a sweep read: rows read, against the rows the window holds. The
+ * total is counted on the first page, so `changedDuringRead` says the raw timeline's rows changed
+ * before the last page: a row written behind the cursor was never read, whatever the counts say.
+ */
 export interface SecondLookCoverage {
   searchedRows: number;
   windowRows: number;
+  changedDuringRead?: true;
 }
 
 /** Second look needs everything synthesis needs: it ends by calling it. */
@@ -93,6 +98,7 @@ export interface SecondLookPreview {
   shapeHeld: number; // rows the per-shape cap would hold back as near-duplicates
   searchedRows?: number; // #3290: super-timeline rows of the window read; absent when nothing was searched
   windowRows?: number; // #3290: super-timeline rows the window holds
+  changedDuringRead?: true; // #3290: the raw timeline changed between the first and last page
 }
 
 /** What a sweep DID. */
@@ -105,6 +111,7 @@ export interface SecondLookRunResult {
   truncated: boolean;
   searchedRows?: number; // #3290, as on the preview
   windowRows?: number;
+  changedDuringRead?: true;
 }
 
 /**
@@ -117,9 +124,13 @@ function activeWindow(scope: ScopeWindow, scopedEvents: ForensicEvent[]): { from
     : deriveWindow(scopedEvents);
 }
 
-/** The one store method the sweep uses: a lean, keyset read of the window (#3345). */
+/**
+ * What the sweep reads: a lean, keyset read of the window (#3345), and the store's row-content
+ * version (#3290), which moves only when a row is inserted, rewritten or deleted.
+ */
 export interface SecondLookWindowSource {
   windowPage(caseId: string, q: SuperWindowPageQuery): Promise<SuperWindowPage>;
+  meta?(caseId: string): Promise<{ version: string }>;
 }
 
 export interface SecondLookWindowReadOptions {
@@ -152,6 +163,7 @@ export async function readSecondLookWindow(
   let searched = 0;
   let total = 0;
   let cursor: SuperWindowPageQuery["cursor"] = null;
+  const version = await store.meta?.(caseId).then((m) => m.version);
   while (searched < budget) {
     if (opts.signal?.aborted) throw abortError();
     const limit = Math.min(pageRows, budget - searched);
@@ -162,14 +174,23 @@ export async function readSecondLookWindow(
     cursor = page.nextCursor;
     if (!page.events.length || !cursor) break;
   }
-  return { searchedRows: searched, windowRows: Math.max(total, searched) };
+  const coverage = { searchedRows: searched, windowRows: Math.max(total, searched) };
+  // #3290: a write between pages may sit behind the cursor; then the read is not the whole window.
+  const moved = version !== undefined && (await store.meta?.(caseId))?.version !== version;
+  return moved ? { ...coverage, changedDuringRead: true } : coverage;
 }
 
 /** The disclosure for a read cut short (#3290), or "" when the whole window was read. */
 export function secondLookCoverageNote(c: SecondLookCoverage | undefined): string {
-  if (!c || c.searchedRows >= c.windowRows) return "";
+  if (!c) return "";
   const n = (v: number): string => v.toLocaleString("en-US");
-  return `searched only the first ${n(c.searchedRows)} of ${n(c.windowRows)} raw rows in the window`;
+  const notes = [
+    ...(c.searchedRows < c.windowRows
+      ? [`searched only the first ${n(c.searchedRows)} of ${n(c.windowRows)} raw rows in the window`]
+      : []),
+    ...(c.changedDuringRead ? ["the raw timeline changed during the search"] : []),
+  ];
+  return notes.join("; ");
 }
 
 /**

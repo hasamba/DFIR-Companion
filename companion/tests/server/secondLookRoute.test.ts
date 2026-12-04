@@ -46,7 +46,7 @@ const DELTA = JSON.stringify({
   evidenceRequests: [{ keywords: ["rsync"], reason: "rows the prompt did not show" }],
 });
 
-async function harness(opts: { withSuperTimeline?: boolean } = {}) {
+async function harness(opts: { withSuperTimeline?: boolean; superRows?: ForensicEvent[] } = {}) {
   const withSuper = opts.withSuperTimeline !== false;
   const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-secondlook-route-")));
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
@@ -60,10 +60,13 @@ async function harness(opts: { withSuperTimeline?: boolean } = {}) {
   await stateStore.save(seeded);
 
   const superTimelineStore = new SuperTimelineStore(store);
-  await superTimelineStore.append("c1", [
-    ev("rawhit", "2026-05-20T10:00:00.000Z", "rsync -a /data nfs-01:/backup archive.zip"),
-    ev("rawmiss", "2026-05-20T10:05:00.000Z", "unrelated noise"),
-  ]);
+  await superTimelineStore.append(
+    "c1",
+    opts.superRows ?? [
+      ev("rawhit", "2026-05-20T10:00:00.000Z", "rsync -a /data nfs-01:/backup archive.zip"),
+      ev("rawmiss", "2026-05-20T10:05:00.000Z", "unrelated noise"),
+    ],
+  );
 
   const provider = new MockProvider("mock", DELTA);
   const pipeline = buildRuntimePipeline({
@@ -191,6 +194,52 @@ describe("POST /cases/:id/second-look", () => {
 
     // Recorded AFTER the re-synthesis, which rewrites this document wholesale.
     expect((await synthMetaStore.load("c1")).secondLook?.promoted).toBe(1);
+  });
+
+  // #3290: a row written into the raw timeline while the sweep pages through it can land behind the
+  // cursor — here a backdated match. The read then never sees it, yet used to count the first page's
+  // total as the whole window and report the request as a blind spot searched in full.
+  it("says the search was incomplete when the raw timeline changed during it", async () => {
+    const { app, superTimelineStore, synthMetaStore } = await harness({
+      superRows: [
+        ev("noise1", "2026-05-20T10:05:00.000Z", "unrelated noise"),
+        ev("noise2", "2026-05-20T10:06:00.000Z", "more unrelated noise"),
+      ],
+    });
+    await seedSynthesis(app);
+    const original = SuperTimelineStore.prototype.windowPage;
+    let wrote = false;
+    const reads = vi.spyOn(SuperTimelineStore.prototype, "windowPage").mockImplementation(async function (
+      this: SuperTimelineStore,
+      caseId,
+      q,
+    ) {
+      const page = await original.call(this, caseId, { ...q, limit: 1 }); // one row a page
+      if (!wrote) {
+        wrote = true; // an import lands between pages, with a row earlier than the cursor
+        await superTimelineStore.append("c1", [
+          ev("late", "2026-05-20T09:30:00.000Z", "rsync -a /data nfs-01:/backup"),
+        ]);
+      }
+      return page;
+    });
+
+    const res = await request(app)
+      .post("/cases/c1/second-look")
+      .send({ resynthesize: false })
+      .then((r) => r)
+      .finally(() => reads.mockRestore());
+    expect(wrote).toBe(true);
+    expect(res.status).toBe(200);
+    expect(res.body.promoted).toBe(0);
+    expect(res.body.leads).toHaveLength(1);
+    expect(res.body.leads[0]).toContain("the raw timeline changed during the search");
+    expect(res.body.summary).toContain("the raw timeline changed during the search");
+    const meta = await synthMetaStore.load("c1");
+    expect(meta.secondLook?.leads?.[0]).toContain("the raw timeline changed during the search");
+    // Carried as a flag too, so the panel can say so even when no search became a lead.
+    expect(res.body.changedDuringRead).toBe(true);
+    expect(meta.secondLook?.changedDuringRead).toBe(true);
   });
 
   it("promotes without re-synthesizing when the analyst sends resynthesize: false", async () => {
