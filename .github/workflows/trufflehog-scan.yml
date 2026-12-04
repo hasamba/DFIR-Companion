@@ -33,9 +33,31 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The action below runs a plain `docker run`, so a single registry hiccup (ghcr.io answering
+      # EOF) failed the job with exit 125 before any scanning (#3292). Pull the same image first with
+      # a bounded retry; the action then finds it locally. The tag MUST equal the action's
+      # `version:` input below — bump TRUFFLEHOG_VERSION, `version:` and the pinned SHA together.
+      - name: Pre-pull TruffleHog image (with retry)
+        env:
+          TRUFFLEHOG_VERSION: 3.95.9
+        run: |
+          image="ghcr.io/trufflesecurity/trufflehog:${TRUFFLEHOG_VERSION}"
+          for attempt in 1 2 3 4; do
+            if docker pull "$image"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "docker pull failed (attempt ${attempt}/4); retrying in $((attempt * 10))s"
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "::error::could not pull ${image} after 4 attempts"
+          exit 1
+
       - name: TruffleHog Scan
         # Pinned to a commit, not a moving ref (#817)
         uses: trufflesecurity/trufflehog@27b0417c16317ca9a472a9a8092acce143b49c55 # v3.95.9
         with:
+          # Keep equal to TRUFFLEHOG_VERSION in the pre-pull step above.
           version: 3.95.9
           extra_args: --results=verified,unknown
