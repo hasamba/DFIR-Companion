@@ -3,6 +3,7 @@ import { isHuntType } from "../analysis/incidentTypes.js";
 import { regradeHuntCase } from "../analysis/huntRegrade.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { RouteContext } from "./context.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 /**
  * POST /cases/:id/hunt/regrade (#2670) — "Re-grade with current baseline". Analyst-pressed and
@@ -24,7 +25,8 @@ export function registerHuntRegradeRoutes(app: Express, ctx: RouteContext): void
     try {
       if (!isHuntType(await options.incidentTypeStore.loadType(caseId)))
         return res.status(409).json({ error: "this case is not a threat hunt" });
-      const result = await ctx.runStateExclusive(caseId, () =>
+      // #3349: a case closed while the re-grade waited for the lock is refused (423), not re-graded.
+      const result = await runUnfrozenExclusive(ctx, caseId, () =>
         regradeHuntCase(
           {
             ...deps,
@@ -46,7 +48,7 @@ export function registerHuntRegradeRoutes(app: Express, ctx: RouteContext): void
       if (result.changed) options.onStateChanged?.(caseId);
       return res.status(200).json(result);
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err, 500)).json({ error: (err as Error).message });
     }
   });
 }
