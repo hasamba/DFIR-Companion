@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { StateLock } from "../analysis/stateLock.js";
 import { DEFAULT_TEMPLATE_ID } from "./reportTemplate.js";
 
 // Per-case selection of which report template (issue #60) renders the case's report. The templates
@@ -22,6 +23,11 @@ const reportTemplateControlSchema = z
   .catch(DEFAULT_REPORT_TEMPLATE_CONTROL);
 
 export class ReportTemplateControlStore {
+  /** #3329: per-case mutex for every write, so the hunt default's check-then-set cannot land on top
+   *  of an analyst's pick. Its own lock, not the case state lock: a template pick never waits
+   *  behind a synthesis save. The server is one process, so an in-process mutex is enough. */
+  private readonly lock = new StateLock();
+
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
@@ -39,7 +45,22 @@ export class ReportTemplateControlStore {
     }
   }
 
-  async set(caseId: string, patch: Partial<ReportTemplateControl>): Promise<ReportTemplateControl> {
+  set(caseId: string, patch: Partial<ReportTemplateControl>): Promise<ReportTemplateControl> {
+    return this.lock.runExclusive(caseId, () => this.write(caseId, patch));
+  }
+
+  /** Selects `templateId` only while the case still has the default (unpicked) template. Returns
+   *  whether it was selected. Checked and written under the same lock as `set`. */
+  setIfDefault(caseId: string, templateId: string): Promise<boolean> {
+    return this.lock.runExclusive(caseId, async () => {
+      if ((await this.load(caseId)).templateId !== DEFAULT_TEMPLATE_ID) return false;
+      await this.write(caseId, { templateId });
+      return true;
+    });
+  }
+
+  /** The unlocked read-merge-write; callers hold `lock`. */
+  private async write(caseId: string, patch: Partial<ReportTemplateControl>): Promise<ReportTemplateControl> {
     const next: ReportTemplateControl = {
       ...(await this.load(caseId)),
       ...(typeof patch.templateId === "string"

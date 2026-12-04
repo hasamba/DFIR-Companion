@@ -77,22 +77,31 @@ export function registerHuntCaseRoutes(app: Express, ctx: RouteContext): void {
       return res.status(400).json({ error: "typeId must be a non-empty string" });
     const targetId = typeof raw === "string" ? raw.trim() : DEFAULT_CONVERT_TYPE_ID;
     try {
-      const record = await types.loadRecord(caseId);
-      const current = record.typeId ? await types.get(record.typeId) : null;
-      const target = await types.get(targetId);
-      const refusal = convertRefusal(current, target);
-      if (refusal === "not-hunt") return res.status(409).json({ error: "this case is not a threat hunt" });
-      if (refusal) return res.status(400).json({ error: `cannot convert to "${targetId}" (${refusal})` });
-      const now = new Date().toISOString();
-      const run = ctx.runStateExclusive;
-      await run(caseId, async () => {
+      // #3329: the hunt check, the converted state and the new type record are one section under the
+      // case state lock, like the incident-type apply (#3319). A concurrent apply then either lands
+      // before (and the check sees it) or after (and sees the converted case), never in between.
+      // Everything after the section stays outside it: markConclusionsOutOfDate takes the lock itself.
+      const outcome = await ctx.runStateExclusive(caseId, async () => {
+        const record = await types.loadRecord(caseId);
+        const current = record.typeId ? await types.get(record.typeId) : null;
+        const target = await types.get(targetId);
+        const refusal = convertRefusal(current, target);
+        if (refusal || !target) return { refusal: refusal ?? "unknown-target" } as const;
+        const now = new Date().toISOString();
         const state = await stateStore.load(caseId);
-        await stateStore.save(convertedState(state, target!, now));
+        await stateStore.save(convertedState(state, target, now));
+        const saved = await types.saveRecord(caseId, targetId, now, {
+          convertedFrom: record.typeId,
+          convertedAt: now,
+        });
+        return { saved, target } as const;
       });
-      const saved = await types.saveRecord(caseId, targetId, now, {
-        convertedFrom: record.typeId,
-        convertedAt: now,
-      });
+      if ("refusal" in outcome) {
+        if (outcome.refusal === "not-hunt")
+          return res.status(409).json({ error: "this case is not a threat hunt" });
+        return res.status(400).json({ error: `cannot convert to "${targetId}" (${outcome.refusal})` });
+      }
+      const { saved, target } = outcome;
       await ctx.markConclusionsOutOfDate(caseId, CONVERT_REASON);
       void logActivity(options.activityLogStore, options.onActivity, caseId, {
         category: "hunt",
