@@ -30,6 +30,7 @@ import type { Severity } from "./stateTypes.js";
 import type { DefenderBlock } from "./canonicalDefender.js";
 import { appendDerivedNote, splitDerivedNotes } from "./derivedNote.js";
 import { canonicalHostName } from "./hostAlias.js";
+import { shortHostKey } from "./hostShortKey.js";
 import { filePath, type FilePath } from "./downloadExecution.js";
 import { createHash } from "node:crypto";
 
@@ -212,7 +213,9 @@ export function defenderEpisodes<T extends DefenderTimelineShape>(
 
 // ───────────────────────────── hosts and paths ─────────────────────────────
 
-const label = (host: string): string => host.split(".")[0];
+// The shared short-host rule (#3332): an address is its own label. sameHost already refused a pair of
+// IP-named hosts sharing a first octet; this keeps their buckets apart too.
+const label = (host: string): string => shortHostKey(host);
 
 /**
  * How many distinct FULL host names (the bare label not counted) each first label has across the
