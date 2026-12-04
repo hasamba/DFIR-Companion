@@ -37,6 +37,7 @@ import type { CloudBatchHooks } from "../analysis/ingest/cloudStreamImport.js";
 import type { PerCaseMap, PerCaseSet } from "../storage/caseKeyedState.js";
 import type { WatsonMirror } from "../integrations/telegram/watsonMirror.js";
 import type { CoverageAccessUnknown } from "../analysis/cloudCoverage.js";
+import type { ImportItemCursor } from "../analysis/importItemCursor.js";
 
 /**
  * Dependencies shared across more than one route domain, built once in createApp and passed to
@@ -57,11 +58,12 @@ export type ImportBase = {
   label: string;
   idPrefix: string;
   importedAt: string;
-  onProgress?: (done: number, total: number) => void | Promise<void>;
+  onProgress?: (done: number, total: number, cursor?: ImportItemCursor) => void | Promise<void>;
   onParseProgress?: (done: number, total: number, detail?: string) => void | Promise<void>;
   minSeverity?: Severity;
   signal?: AbortSignal;
   startBatch?: number;
+  resumeFrom?: ImportItemCursor; // #3293: CSV/log resume at an item offset — read only by analyzeCsv/analyzeLog
   // Analyst-declared web-log trailer profile (#993) — read only by the "combinedlog" importer;
   // every other kind ignores it.
   combinedLog?: CombinedLogImportOptions;

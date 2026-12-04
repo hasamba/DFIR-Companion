@@ -1,4 +1,6 @@
 import type { JobManager, RegisteredJob } from "../analysis/jobManager.js";
+import { IMPORT_ITEM_CURSOR_START, type ImportItemCursor } from "../analysis/importItemCursor.js";
+import { isAiDependent } from "./importKinds.js";
 
 export const IMPORT_JOB_PENDING_DETAIL = "evidence committed; waiting for processing";
 
@@ -16,16 +18,20 @@ export function createImportJobTracking(
           done: 0,
           total: 1,
           detail: `${kind} import — evidence committed; processing`,
+          // #3293: marks a CSV/log job as item-cursor based before its first batch, so a crash
+          // before the first checkpoint resumes at row 0, never through the batch-number path.
+          ...(isAiDependent(kind) ? { cursor: IMPORT_ITEM_CURSOR_START } : {}),
         });
       }
     },
-    onProgress: async (done: number, total: number): Promise<void> => {
+    onProgress: async (done: number, total: number, cursor?: ImportItemCursor): Promise<void> => {
       reportStatus(done, total);
       if (job) {
         await manager?.checkpoint(job.jobId, {
           done,
           total,
           detail: `${kind} import — committed batch ${done}/${total}`,
+          ...(cursor ? { cursor } : {}), // #3293: where a resume continues
         });
       }
     },

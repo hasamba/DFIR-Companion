@@ -7,6 +7,7 @@ import { clearGradePending } from "./importSettlePaged.js";
 import { runUnlocked } from "./importSettleRows.js";
 import { diffIocs } from "../analysis/iocsDiff.js";
 import { lastCommittedImportBatch } from "../analysis/importResume.js";
+import { storedImportItemCursor } from "../analysis/importItemCursor.js";
 import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { addedForensicEvents, diffTimeline } from "../analysis/timelineDiff.js";
 import type { ImportBase, RouteContext } from "./context.js";
@@ -75,10 +76,18 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
       };
       try {
         const before = await options.stateStore.load(job.caseId);
-        const startBatch = Math.max(
-          job.lastCheckpoint?.progress.done ?? 0,
-          lastCommittedImportBatch(before.timeline, parameters.storedName),
-        );
+        // #3293: a CSV/log job saved with an item cursor resumes at the committed row/pattern; the
+        // batch-number path below stays for jobs saved before it and for every other kind.
+        const resumeFrom = isAiDependent(parameters.kind)
+          ? storedImportItemCursor(job.lastCheckpoint?.cursor)
+          : undefined;
+        const startBatch = resumeFrom
+          ? 0
+          : Math.max(
+              job.lastCheckpoint?.progress.done ?? 0,
+              lastCommittedImportBatch(before.timeline, parameters.storedName),
+            );
+        const resumedFromStart = resumeFrom ? resumeFrom.itemsDone === 0 : startBatch === 0;
         // This attempt's own recorder (#1736): the kind is the saved one, so nothing was sniffed.
         const recorder = createImportDebugRecorder();
         recorder.detected(parameters.kind, { confident: true, decision: "resumed_job" });
@@ -91,8 +100,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           ...(minSeverity ? { minSeverity } : {}),
           ...(assetHost ? { assetHost } : {}), // the same declaration the interrupted import ran with (#1496)
           ...(signal ? { signal } : {}),
-          startBatch,
-          onProgress: async (done, total) => {
+          ...(resumeFrom ? { resumeFrom } : { startBatch }),
+          onProgress: async (done, total, cursor) => {
             // The same status every live import route emits, so a resumed import gets the throttled
             // `[import]` progress line through the shared onAiStatus handler (#1438).
             options.onAiStatus?.(caseId, {
@@ -105,6 +114,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
               done,
               total,
               detail: `${parameters.kind} import — committed batch ${done}/${total}`,
+              ...(cursor ? { cursor } : {}), // a resume of a resume continues from here (#3293)
             });
           },
           onParseProgress: (done, total, detail = "reading Windows events") => {
@@ -116,7 +126,9 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           status: "analyzing",
           phase: "extracting",
           at: new Date().toISOString(),
-          detail: `resuming ${parameters.kind} import after committed batch ${startBatch}`,
+          detail: resumeFrom
+            ? `resuming ${parameters.kind} import after committed item ${resumeFrom.itemsDone}`
+            : `resuming ${parameters.kind} import after committed batch ${startBatch}`,
         });
         // #1735: counts and kinds only — the always-on debug log keeps these at any live level.
         const debug = (step: string): void =>
@@ -127,7 +139,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             },
           );
         debug(
-          `start startBatch=${startBatch} streaming=${parameters.streaming} ` +
+          `start startBatch=${startBatch} startItem=${resumeFrom?.itemsDone ?? "-"} streaming=${parameters.streaming} ` +
             `forensicBefore=${before.forensicTimeline.length}`,
         );
         const outcome = trackRouteImport(ctx, job.caseId, parameters.storedName); // #2978
@@ -239,7 +251,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
                 truncation: null,
                 // #2460: a resume past batch 0 counts only the batches it re-ran, so "kept 0" there
                 // would not mean the file yielded nothing — leave the count out rather than mislead.
-                ...(startBatch === 0
+                ...(resumedFromStart
                   ? {
                       aiExtraction: aiExtractionFromDebug(
                         parameters.kind === "csv" || parameters.kind === "log" ? "ai" : "deterministic",
