@@ -241,7 +241,7 @@
       value = assignee;
     }
     el.disabled = true;
-    try {
+    const send = async () => {
       const response = await fetch(
         `/cases/${encodeURIComponent(caseId)}/cockpit/cards/${encodeURIComponent(cardId)}`,
         {
@@ -253,6 +253,16 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok)
         throw new Error(payload.error || `HTTP ${response.status}`);
+    };
+    try {
+      // #3295: an assign writes the finding workflow store too, so it waits its turn in the same
+      // queue as every other workflow write — a bulk assign still running cannot overwrite it.
+      if (
+        action === "assign" &&
+        typeof window.queueFindingWorkflowWrite === "function"
+      )
+        await window.queueFindingWorkflowWrite(send);
+      else await send();
       await loadCockpit(caseId);
       if (action === "pin" || action === "unpin") loadPins(caseId);
       if (action === "assign") {
