@@ -12,6 +12,8 @@ import { JobManager } from "../../src/analysis/jobManager.js";
 import { McpServerStore } from "../../src/integrations/mcp/mcpServerStore.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { StateLock } from "../../src/analysis/stateLock.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
+import { deltaCheckpoint, pushCheckpoint } from "../../src/analysis/importUndo.js";
 import type { TransferRunner } from "../../src/integrations/mcp/mcpDelivery.js";
 import type { ClaudeRunner } from "../../src/providers/claudeRunner.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
@@ -395,7 +397,12 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
   });
 
   async function agentHarness(
-    opts: { agentEnabled?: boolean; runner?: ClaudeRunner; stateLock?: StateLock } = {},
+    opts: {
+      agentEnabled?: boolean;
+      runner?: ClaudeRunner;
+      stateLock?: StateLock;
+      importLock?: ImportLock;
+    } = {},
   ) {
     const h = await harness();
     await h.mcpServerStore.update("sift-mcp", { agentEnabled: opts.agentEnabled ?? true });
@@ -411,6 +418,7 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
       mcpTransferRunner: h.mcpTransferRunner,
       mcpAgentRunner: opts.runner ?? agentRunner,
       ...(opts.stateLock ? { stateLock: opts.stateLock } : {}),
+      ...(opts.importLock ? { importLock: opts.importLock } : {}),
     });
     return { ...h, app };
   }
@@ -578,6 +586,142 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
     const state = await stateStore.load("c1");
     expect(state.attackerPath).toBe("Analyst-edited path");
     expect(state.findings.some((f) => f.title === "Injected process")).toBe(true);
+  });
+
+  // #3328: the agent merge is one ordered commit, in the order Import Undo uses — the import lock,
+  // then the state lock with the case re-checked on entry, then the undo checkpoint while the import
+  // lock is still held. These tests hold the import section the way a running import does.
+  describe("the merge waits for a running import (#3328)", () => {
+    /** A real ImportLock that reports each section as it is queued. */
+    class SpyImportLock extends ImportLock {
+      private readonly listeners: Array<() => void> = [];
+      override runExclusive<T>(caseId: string, fn: () => Promise<T>): Promise<T> {
+        for (const l of this.listeners.splice(0)) l();
+        return super.runExclusive(caseId, fn);
+      }
+      nextQueued(): Promise<void> {
+        return new Promise((resolve) => this.listeners.push(resolve));
+      }
+    }
+
+    /** Wait for the merge to queue behind the held section, or for `done` to settle first. */
+    async function queuedOrDone(queued: Promise<void>, done: Promise<unknown>): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("timed out waiting for the merge to queue")),
+          POLL_TIMEOUT_MS,
+        );
+      });
+      try {
+        await Promise.race([queued, done, timedOut]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    /** Resolves once every section queued ahead of this one has finished. */
+    async function drained(lock: ImportLock): Promise<void> {
+      (await lock.acquire("c1"))();
+    }
+
+    it("lands its checkpoint after the held import's, so Undo pops the agent's merge", async () => {
+      const importLock = new SpyImportLock();
+      const { app, jobManager, stateStore, importUndoStore } = await agentHarness({ importLock });
+      const release = await importLock.acquire("c1");
+      const queued = importLock.nextQueued();
+      let jobId = "";
+      try {
+        const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go" });
+        expect(res.status).toBe(202);
+        jobId = res.body.jobId;
+        await queuedOrDone(queued, settle(jobManager, jobId));
+        // The held import has not finished, so the merge has not written anything yet.
+        expect((await stateStore.load("c1")).findings).toHaveLength(0);
+        // The held import does its own work inside its section: a state change and its checkpoint.
+        const before = await stateStore.load("c1");
+        const heldIoc = {
+          id: "held-ioc",
+          type: "ip" as const,
+          value: "10.9.9.9",
+          firstSeen: new Date().toISOString(),
+        };
+        const after = { ...before, iocs: [...before.iocs, heldIoc] };
+        await stateStore.save(after);
+        const checkpoint = deltaCheckpoint("Held import", new Date().toISOString(), before, after);
+        await importUndoStore.mutate("c1", (stack) => ({
+          stack: pushCheckpoint(stack, checkpoint),
+          result: undefined,
+        }));
+      } finally {
+        release();
+      }
+      expect((await settle(jobManager, jobId)).status).toBe("succeeded");
+
+      const stack = await request(app).get("/cases/c1/import/undo-stack");
+      const labels = (stack.body.undo as { label: string }[]).map((c) => c.label);
+      expect(labels.slice(-2)).toEqual(["Held import", "MCP agent: sift-mcp"]);
+      expect(labels.at(-1)).toBe("MCP agent: sift-mcp");
+
+      const undo = await request(app).post("/cases/c1/import/undo");
+      expect(undo.status).toBe(200);
+      const state = await stateStore.load("c1");
+      expect(state.findings.some((f) => f.title === "Injected process")).toBe(false);
+      expect(state.iocs.some((i) => i.value === "10.9.9.9")).toBe(true);
+    });
+
+    it("answers 423 and keeps the preview staged when the case closed while it waited", async () => {
+      const importLock = new SpyImportLock();
+      const { app, jobManager, stateStore, store } = await agentHarness({ importLock });
+      const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go", preview: true });
+      expect((await settle(jobManager, res.body.jobId)).status).toBe("succeeded");
+
+      const release = await importLock.acquire("c1");
+      const queued = importLock.nextQueued();
+      const imp = request(app)
+        .post(`/cases/c1/mcp/preview/${res.body.jobId}/import`)
+        .then((r) => r);
+      try {
+        await queuedOrDone(queued, imp);
+        // The case is closed from another tab while the approval waits for the import section.
+        await store.setCaseStatus("c1", "closed");
+      } finally {
+        release();
+      }
+      const r = await imp;
+
+      expect(r.status).toBe(423);
+      expect(String(r.body.error)).toContain("closed");
+      expect((await stateStore.load("c1")).findings).toHaveLength(0);
+      const stack = await request(app).get("/cases/c1/import/undo-stack");
+      expect(stack.body.undo ?? []).toHaveLength(0);
+      expect((await request(app).get("/cases/c1/mcp/reports")).body.reports).toHaveLength(0);
+      const preview = await request(app).get(`/cases/c1/mcp/preview/${res.body.jobId}`);
+      expect(preview.body.imported).toBe(false);
+    });
+
+    it("writes nothing and ends cancelled when the run is cancelled while it waits", async () => {
+      const importLock = new SpyImportLock();
+      const { app, jobManager, stateStore } = await agentHarness({ importLock });
+      const release = await importLock.acquire("c1");
+      const queued = importLock.nextQueued();
+      let jobId = "";
+      try {
+        const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go" });
+        jobId = res.body.jobId;
+        await queuedOrDone(queued, settle(jobManager, jobId));
+        expect((await jobManager.cancel(jobId)).ok).toBe(true);
+      } finally {
+        release();
+      }
+      await drained(importLock); // the merge's section has run and released
+
+      expect((await settle(jobManager, jobId)).status).toBe("cancelled");
+      expect((await stateStore.load("c1")).findings).toHaveLength(0);
+      const stack = await request(app).get("/cases/c1/import/undo-stack");
+      expect(stack.body.undo ?? []).toHaveLength(0);
+      expect((await request(app).get("/cases/c1/mcp/reports")).body.reports).toHaveLength(0);
+    });
   });
 
   it("400s without a prompt", async () => {

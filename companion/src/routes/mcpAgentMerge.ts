@@ -1,0 +1,89 @@
+import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
+import type { AnalysisDelta } from "../analysis/responseSchema.js";
+import type { McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
+import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
+import type { RouteContext } from "./context.js";
+import { runUnfrozenExclusive } from "./importCaseGuard.js";
+
+/** What the merge needs from the route context (a RouteContext fits). */
+export type AgentMergeDeps = Pick<
+  RouteContext,
+  "store" | "options" | "importLock" | "runStateExclusive" | "pushImportCheckpoint"
+>;
+
+/** The agent run was cancelled while its merge waited for the case (#3328): nothing was written. */
+export class AgentMergeCancelledError extends Error {
+  constructor() {
+    super("the agent run was cancelled before its findings were merged");
+  }
+}
+
+/**
+ * Merge an agent's delta into case state, with an undo checkpoint. A row it rewrites names the agent (#2141).
+ * Goes through mergeDelta — the same path every other AI response takes — rather than the import
+ * chain, because a delta is already findings/IOCs/events and has no file format to detect. The
+ * delta was schema-validated and stripped of `extractedFrom` in the runner: everything the agent
+ * saw came from tool output, which is untrusted.
+ *
+ * #3328: one ordered commit, in the order Import Undo takes its locks (analysis/importUndo.ts
+ * runUndoStep). The import lock is held across the whole commit, so the checkpoint covers only this
+ * merge and lands in order with every import's — an Undo cannot run between the save and the push.
+ * Inside it, the state section re-checks the case and the run's cancel before loading: a case closed
+ * or archived while the merge waited throws CaseFrozenWhileWaitingError, and a cancelled run throws
+ * AgentMergeCancelledError, both before anything is written. The import lock is not reentrant: this
+ * must never call the streamed ingest, which takes it itself.
+ */
+export async function applyAgentDelta(
+  deps: AgentMergeDeps,
+  caseId: string,
+  serverLabel: string,
+  delta: AnalysisDelta,
+  signal?: AbortSignal,
+): Promise<McpImportCounts> {
+  const { options } = deps;
+  const stateStore = options.stateStore;
+  if (!stateStore) throw new Error("state store not configured");
+  const { merged, counts } = await deps.importLock.runExclusive(caseId, async () => {
+    // #3319: one read-modify-write under the case state lock, so an analyst edit or a synthesis
+    // result saved at the same moment is not overwritten by a merge of an older snapshot.
+    const { before, next } = await runUnfrozenExclusive(
+      deps,
+      caseId,
+      async () => {
+        if (signal?.aborted) throw new AgentMergeCancelledError();
+        const loaded = await stateStore.load(caseId);
+        // Stamped once the lock is held, so a writer queued ahead cannot leave updatedAt moving back.
+        const window: WindowContext = {
+          windowSequence: 0,
+          timestamp: new Date().toISOString(),
+          sourceScreenshots: [],
+          changeSource: `MCP agent: ${serverLabel}`,
+        };
+        // The analyst's "different hosts" decisions refuse their joins here too (#3248).
+        const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
+        const result = mergeDelta(loaded, delta, mergeCtx);
+        await stateStore.save(result);
+        return { before: loaded, next: result };
+      },
+      "merging an agent's findings",
+    );
+    const beforeFindingIds = new Set(before.findings.map((finding) => finding.id));
+    const beforeEventIds = new Set(before.forensicTimeline.map((event) => event.id));
+    const added: McpImportCounts = {
+      addedFindings: next.findings.length - before.findings.length,
+      updatedFindings: delta.findings.filter((finding) => beforeFindingIds.has(finding.id)).length,
+      addedIocs: next.iocs.length - before.iocs.length,
+      updatedIocs: 0,
+      addedEvents: next.forensicTimeline.length - before.forensicTimeline.length,
+      updatedEvents: (delta.forensicEvents ?? []).filter((event) => beforeEventIds.has(event.id)).length,
+    };
+    // Still inside the import section, so no other import's checkpoint can land between the save
+    // and this push. pushImportCheckpoint takes no import lock of its own.
+    if (Object.values(added).some((count) => count > 0)) {
+      await deps.pushImportCheckpoint(caseId, before, `MCP agent: ${serverLabel}`, next);
+    }
+    return { merged: next, counts: added };
+  });
+  options.onState?.(merged);
+  return counts;
+}
