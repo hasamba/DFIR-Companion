@@ -19,6 +19,16 @@ export class AgentMergeCancelledError extends Error {
 }
 
 /**
+ * A direct run's cancel (#3328). `closeCancel` closes the job's Cancel; it is called right before the
+ * signal is checked, in one synchronous turn, so a cancel either landed already or is refused until
+ * the commit is done (the Second Look promotion's guard, routes/secondLook.ts guardPromotion).
+ */
+export interface AgentMergeCancel {
+  signal?: AbortSignal;
+  closeCancel?: () => void;
+}
+
+/**
  * Merge an agent's delta into case state, with an undo checkpoint. A row it rewrites names the agent (#2141).
  * Goes through mergeDelta — the same path every other AI response takes — rather than the import
  * chain, because a delta is already findings/IOCs/events and has no file format to detect. The
@@ -28,9 +38,10 @@ export class AgentMergeCancelledError extends Error {
  * #3328: one ordered commit, in the order Import Undo takes its locks (analysis/importUndo.ts
  * runUndoStep). The import lock is held across the whole commit, so the checkpoint covers only this
  * merge and lands in order with every import's — an Undo cannot run between the save and the push.
- * Inside it, the state section re-checks the case and the run's cancel before loading: a case closed
- * or archived while the merge waited throws CaseFrozenWhileWaitingError, and a cancelled run throws
- * AgentMergeCancelledError, both before anything is written. The import lock is not reentrant: this
+ * Inside it, the state section re-checks the case on entry: a case closed or archived while the merge
+ * waited throws CaseFrozenWhileWaitingError. Once its reads are done it closes Cancel and checks the
+ * signal in the same turn: a cancelled run throws AgentMergeCancelledError before anything is
+ * written, and a later cancel is refused through the save and the checkpoint. The import lock is not reentrant: this
  * must never call the streamed ingest, which takes it itself.
  */
 export async function applyAgentDelta(
@@ -38,8 +49,9 @@ export async function applyAgentDelta(
   caseId: string,
   serverLabel: string,
   delta: AnalysisDelta,
-  signal?: AbortSignal,
+  cancel: AgentMergeCancel = {},
 ): Promise<McpImportCounts> {
+  const { signal } = cancel;
   const { options } = deps;
   const stateStore = options.stateStore;
   if (!stateStore) throw new Error("state store not configured");
@@ -61,6 +73,9 @@ export async function applyAgentDelta(
         };
         // The analyst's "different hosts" decisions refuse their joins here too (#3248).
         const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
+        // No await between these two lines: that is what makes them atomic with a cancel.
+        cancel.closeCancel?.();
+        if (signal?.aborted) throw new AgentMergeCancelledError();
         const result = mergeDelta(loaded, delta, mergeCtx);
         await stateStore.save(result);
         return { before: loaded, next: result };

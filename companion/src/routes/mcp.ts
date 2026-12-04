@@ -723,13 +723,10 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
         }
 
         // #3328: a cancel or a close that lands while the merge waits writes nothing, not even the report.
-        const r = await applyAgentDelta(
-          ctx,
-          caseId,
-          servers.map((s) => s.id).join(", "),
-          result.delta,
-          job?.signal,
-        );
+        const r = await applyAgentDelta(ctx, caseId, servers.map((s) => s.id).join(", "), result.delta, {
+          signal: job?.signal,
+          closeCancel: () => job && options.jobManager?.setCancellable(job.jobId, false),
+        });
         await reportStore.save(caseId, {
           server: "agent",
           tool: servers.map((s) => s.id).join("+"),

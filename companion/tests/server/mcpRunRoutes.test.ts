@@ -779,6 +779,52 @@ describe("POST /cases/:id/mcp/agent", { timeout: MCP_TEST_TIMEOUT }, () => {
       expect(stack.body.undo ?? []).toHaveLength(0);
       expect((await request(app).get("/cases/c1/mcp/reports")).body.reports).toHaveLength(0);
     });
+
+    // The signal used to be checked BEFORE the merge's own reads, and Cancel stayed open through
+    // them and the save: a cancel that landed while the case state loaded was accepted, and the
+    // merge then saved anyway. Cancel now closes, and the signal is checked, after those reads.
+    it("writes nothing when the run is cancelled while the merge reads the case", async () => {
+      let armed = false;
+      let releaseLoad!: () => void;
+      const loadHeld = new Promise<void>((resolve) => {
+        releaseLoad = resolve;
+      });
+      let loadPending!: () => void;
+      const loadStarted = new Promise<void>((resolve) => {
+        loadPending = resolve;
+      });
+      const runner: ClaudeRunner = async (...args) => {
+        armed = true; // the agent is done: the next case-state read is the merge's
+        return agentRunner(...args);
+      };
+      const importLock = new ImportLock();
+      const { app, jobManager, stateStore } = await agentHarness({ runner, importLock });
+      const load = stateStore.load.bind(stateStore);
+      stateStore.load = async (caseId: string) => {
+        if (armed) {
+          armed = false;
+          loadPending();
+          await loadHeld;
+        }
+        return load(caseId);
+      };
+      let jobId = "";
+      try {
+        const res = await request(app).post("/cases/c1/mcp/agent").send({ prompt: "go" });
+        jobId = res.body.jobId;
+        await queuedOrDone(loadStarted, settle(jobManager, jobId));
+        expect((await jobManager.cancel(jobId)).ok).toBe(true);
+      } finally {
+        releaseLoad();
+      }
+      // The read was inside the merge's import section: once that drains, the merge has ended.
+      await drained(importLock);
+      expect((await settle(jobManager, jobId)).status).toBe("cancelled");
+      const stack = await request(app).get("/cases/c1/import/undo-stack");
+      expect(stack.body.undo ?? []).toHaveLength(0);
+      expect((await load("c1")).findings).toHaveLength(0);
+      expect((await request(app).get("/cases/c1/mcp/reports")).body.reports).toHaveLength(0);
+    });
   });
 
   it("400s without a prompt", async () => {
