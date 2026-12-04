@@ -51,6 +51,7 @@ const METADATA_MAX_BYTES = 16 * 1024 * 1024;
 export const WRONG_PASSWORD = "This collection is encrypted and the password did not open it";
 export const NO_PASSWORD_KNOWN =
   "This collection is encrypted and no password from this case's collectors opens it — enter its password";
+export const EMPTY_COLLECTION = "This collection contains no results";
 export const CORRUPT_COLLECTION =
   "This collection is encrypted; a password matched, but its contents failed the integrity check (altered or corrupt) — nothing was imported";
 
@@ -138,6 +139,10 @@ async function describePlain(
   if (!plan || plan.kind !== "plain") {
     await base.close();
     return { kind: "refused", reason: UNRECOGNISED_LAYOUT };
+  }
+  if (!plan.results.length && !plan.uploads.length && !plan.skipped.length) {
+    await base.close(); // a collection whose artifacts returned nothing: say so, import nothing
+    return { kind: "refused", reason: EMPTY_COLLECTION };
   }
   const context = await readJson(zip, byName.get("collection_context.json"));
   const clientInfo = await readJson(zip, byName.get("client_info.json"));

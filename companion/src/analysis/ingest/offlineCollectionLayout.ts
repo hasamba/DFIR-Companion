@@ -18,6 +18,7 @@ export const COLLECTION_METADATA_FILES = new Set([
   "collection_context.json",
   "client_info.json",
   "log.json",
+  "log.json.index",
   "log.csv",
   "requests.json",
   "uploads.json",
@@ -81,8 +82,20 @@ export function planOfflineCollection(
   }
   const described = top.has("collection_context.json") || top.has("client_info.json");
   const body = names.some((n) => /^(results|uploads)\//i.test(n));
-  if (!described || !body) return null;
-  return planPlain(names);
+  if (described && body) return planPlain(names);
+  return isEmptyCollection(names, top) ? planPlain(names) : null;
+}
+
+/**
+ * A collection whose artifacts returned nothing: Velociraptor writes no results/ or uploads/ folder
+ * at all, only `collection_context.json`, `requests.json`, `client_info.json` and the log
+ * (lab-verified). Matched strictly — the context file, one more collection file, and nothing that is
+ * not collection metadata — so an unrelated zip that happens to hold one of these names is not taken.
+ */
+function isEmptyCollection(names: readonly string[], top: ReadonlySet<string>): boolean {
+  if (!top.has("collection_context.json")) return false;
+  if (!top.has("requests.json") && !top.has("client_info.json")) return false;
+  return names.every((n) => COLLECTION_METADATA_FILES.has(n.toLowerCase()));
 }
 
 function planPlain(names: readonly string[]): PlainCollectionPlan {
