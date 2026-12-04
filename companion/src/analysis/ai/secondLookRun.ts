@@ -11,14 +11,15 @@ import {
   buildSecondLookPlan,
   buildSecondLookRequests,
   collectionLeadDetails,
+  createSecondLookResolver,
   deriveWindow,
-  resolveSecondLookRequests,
   summarizeSecondLook,
   type SecondLookPlan,
   type SecondLookRequest,
+  type SecondLookResolution,
 } from "../secondLook.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
-import type { SuperQuery, SuperQueryResult } from "../superTimeline.js";
+import type { SuperWindowPage, SuperWindowPageQuery } from "../superWindowPage.js";
 import type { SecondLookMeta } from "../synthMeta.js";
 import type { LeadOrigin } from "../collectionLead.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
@@ -115,9 +116,9 @@ function activeWindow(scope: ScopeWindow, scopedEvents: ForensicEvent[]): { from
     : deriveWindow(scopedEvents);
 }
 
-/** The one store method the sweep uses: a paged, window-bounded read. */
+/** The one store method the sweep uses: a lean, keyset read of the window (#3345). */
 export interface SecondLookWindowSource {
-  query(caseId: string, q: SuperQuery): Promise<SuperQueryResult>;
+  windowPage(caseId: string, q: SuperWindowPageQuery): Promise<SuperWindowPage>;
 }
 
 export interface SecondLookWindowReadOptions {
@@ -127,33 +128,40 @@ export interface SecondLookWindowReadOptions {
 }
 
 /**
- * Every super-timeline row in the active window, page by page, up to the row budget (#3290).
+ * Every super-timeline row in the active window, page by page, up to the row budget (#3290), each
+ * page handed to `onPage` and then dropped (#3345).
  *
  * One query with no limit is answered with the store's default 500-row page — the EARLIEST 500 rows
- * of the window — and the sweep used to treat that page as the whole window. Pages advance by the
- * rows actually returned (the store clamps a page silently), stop on an empty page (a stub or a
- * shrinking store must not loop) and check for a cancel between pages (#2128, #2425). `searchedRows`
- * counts raw store rows, before any dedupe or filter, so it compares like for like with the total.
+ * of the window — and the sweep used to treat that page as the whole window. Pages follow the store's
+ * cursor, however many rows it returned (the store clamps a page silently), stop on an empty page (a
+ * stub or a shrinking store must not loop) and check for a cancel between pages (#2128, #2425).
+ * `searchedRows` counts raw store rows, before any dedupe or filter, so it compares like for like
+ * with the total. The caller keeps what it needs of a page; this function keeps none of it, so a
+ * 100,000-row window is never in memory at once.
  */
 export async function readSecondLookWindow(
   store: SecondLookWindowSource,
   caseId: string,
   window: { from?: string; to?: string },
+  onPage: (rows: readonly ForensicEvent[]) => void,
   opts: SecondLookWindowReadOptions = {},
-): Promise<{ rows: ForensicEvent[] } & SecondLookCoverage> {
+): Promise<SecondLookCoverage> {
   const pageRows = opts.pageRows ?? SECOND_LOOK_PAGE_ROWS;
   const budget = opts.rowBudget ?? SECOND_LOOK_ROW_BUDGET;
-  const rows: ForensicEvent[] = [];
+  let searched = 0;
   let total = 0;
-  while (rows.length < budget) {
+  let cursor: SuperWindowPageQuery["cursor"] = null;
+  while (searched < budget) {
     if (opts.signal?.aborted) throw abortError();
-    const limit = Math.min(pageRows, budget - rows.length);
-    const page = await store.query(caseId, { from: window.from, to: window.to, offset: rows.length, limit });
-    total = page.total;
-    rows.push(...page.events);
-    if (!page.events.length || rows.length >= total) break;
+    const limit = Math.min(pageRows, budget - searched);
+    const page = await store.windowPage(caseId, { from: window.from, to: window.to, cursor, limit });
+    if (page.total !== undefined) total = page.total;
+    searched += page.events.length;
+    if (page.events.length) onPage(page.events);
+    cursor = page.nextCursor;
+    if (!page.events.length || !cursor) break;
   }
-  return { rows, searchedRows: rows.length, windowRows: Math.max(total, rows.length) };
+  return { searchedRows: searched, windowRows: Math.max(total, searched) };
 }
 
 /** The disclosure for a read cut short (#3290), or "" when the whole window was read. */
@@ -175,35 +183,57 @@ export function secondLookLeadReasons(
   return plan.leads.map((l) => (note ? `${l.reason} (no match; ${note})` : l.reason)).slice(0, MAX_LEADS);
 }
 
+/** What the sweep resolves against, besides the window it reads. */
+export interface SecondLookWindowInput {
+  requests: readonly SecondLookRequest[];
+  omitted: readonly ForensicEvent[]; // the scoped events the sampler left out of the prompt
+  forensicEventIds: ReadonlySet<string>;
+  distinctBareHosts?: ReadonlySet<string>; // the analyst's "different hosts" decisions (#3250)
+  signal?: AbortSignal;
+  read?: SecondLookWindowReadOptions; // page size and row budget; tests only
+}
+
 /**
- * The pool the second look searches: the scoped events the sampler OMITTED from the prompt, plus the
- * super-timeline rows inside the active window, deduped by id.
+ * Resolve the requests against the pool the second look searches: the scoped events the sampler
+ * OMITTED from the prompt, then the super-timeline rows inside the active window, deduped by id —
+ * matched page by page as the window is read, never collected first (#3345).
  *
- * A super row that is a copy of a forensic event shares its id, so the caller's `forensicEventIds`
- * check correctly marks it non-promotable — only genuinely-new raw rows are ever promoted.
+ * A super row that is a copy of a forensic event shares its id, so the `forensicEventIds` check
+ * correctly marks it non-promotable — only genuinely-new raw rows are ever promoted. The first row
+ * with an id wins, as it did when the pool was one map; a super row repeated across pages is skipped.
  */
-async function collectSecondLookCandidates(
+export async function resolveSecondLookWindow(
   superStore: SecondLookWindowSource,
   caseId: string,
   window: { from?: string; to?: string },
-  input: { scopedEvents: ForensicEvent[]; promptEvents: ForensicEvent[]; signal?: AbortSignal },
-): Promise<{ candidates: ForensicEvent[]; coverage: SecondLookCoverage }> {
-  const shownIds = new Set(input.promptEvents.map((e) => e.id));
-  const omitted = input.scopedEvents.filter((e) => !shownIds.has(e.id));
-  const read = await readSecondLookWindow(superStore, caseId, window, {
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
-  const superRows = read.rows;
-  const byId = new Map<string, ForensicEvent>();
+  input: SecondLookWindowInput,
+): Promise<{ resolutions: SecondLookResolution[]; coverage: SecondLookCoverage }> {
+  const resolver = createSecondLookResolver(
+    input.requests,
+    input.forensicEventIds,
+    {},
+    input.distinctBareHosts,
+  );
+  const seen = new Set<string>();
   // A pending lab row (sandbox behaviour nobody promoted) is out of the pool ENTIRELY — not just
   // out of the promotable subset. It may not be promoted, and it may not satisfy a request either:
   // a request whose only match is hidden lab evidence still needs a collection lead. A lab row the
   // analyst promoted is in the forensic timeline by their choice and may match (#932 item 5 part B).
-  for (const e of [...omitted, ...superRows]) if (!byId.has(e.id) && !isPendingLabRow(e)) byId.set(e.id, e);
-  return {
-    candidates: [...byId.values()],
-    coverage: { searchedRows: read.searchedRows, windowRows: read.windowRows },
+  // It does not claim its id, exactly as it never entered the old pool's map.
+  const feed = (rows: readonly ForensicEvent[]): void => {
+    const fresh = rows.filter((e) => {
+      if (seen.has(e.id) || isPendingLabRow(e)) return false;
+      seen.add(e.id);
+      return true;
+    });
+    if (fresh.length) resolver.add(fresh);
   };
+  feed(input.omitted);
+  const coverage = await readSecondLookWindow(superStore, caseId, window, feed, {
+    ...input.read,
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  return { resolutions: resolver.finish(), coverage };
 }
 
 interface SweptCase {
@@ -275,15 +305,15 @@ async function sweepCase(
 
   // A departed preview client, or a cancelled run (#2425), skips the super-timeline read (#2128).
   if (signal?.aborted) throw abortError();
-  const { candidates, coverage } = await collectSecondLookCandidates(superStore, caseId, window, {
-    scopedEvents,
-    promptEvents: [],
+  // No prompt to subtract (see above): every in-scope event is in the pool.
+  const { resolutions, coverage } = await resolveSecondLookWindow(superStore, caseId, window, {
+    requests,
+    omitted: scopedEvents,
+    forensicEventIds: new Set(state.forensicTimeline.map((e) => e.id)),
+    // The analyst's "different hosts" decisions bound a host restriction too (#3250).
+    distinctBareHosts: await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId),
     ...(signal ? { signal } : {}),
   });
-  const forensicEventIds = new Set(state.forensicTimeline.map((e) => e.id));
-  // The analyst's "different hosts" decisions bound a host restriction too (#3250).
-  const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
-  const resolutions = resolveSecondLookRequests(requests, candidates, forensicEventIds, {}, distinct);
   return { state, requests, plan: buildSecondLookPlan(resolutions), origin, coverage };
 }
 

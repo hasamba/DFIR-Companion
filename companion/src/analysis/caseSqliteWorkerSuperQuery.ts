@@ -229,6 +229,57 @@ function querySuper(dbPath, query) {
   }
 }
 
+// #3345: one lean page of the window for the second look's sweep, in querySuper's order (dated rows by
+// timestamp then row_id, then undated rows by row_id) but on a keyset cursor, with no label join and
+// no facets, and the window total counted once, on the first page. Payloads go back as the stored
+// JSON strings: the caller parses them, which is far cheaper than cloning parsed objects out of the
+// worker. A page tops up across the dated/undated boundary, so an empty page only ever means the
+// window is exhausted.
+function pageSuperWindow(dbPath, query) {
+  if (!existsSync(dbPath)) return { payloads: [], nextCursor: null, total: 0 };
+  const db = openDatabase(dbPath);
+  try {
+    const { where, params } = superWindowClauses(query || {});
+    const limit = Math.max(1, Math.min(10000, Math.floor(Number(query && query.limit) || 1000)));
+    const cursor = query && query.cursor && typeof query.cursor === "object" ? query.cursor : null;
+    const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+    const select = (extra, order, extraParams, n) => db.prepare(
+      "SELECT e.row_id, e.timestamp_ms, e.payload FROM entities e WHERE " + where.concat(extra).join(" AND ") +
+      " ORDER BY " + order + " LIMIT ?"
+    ).all(...params, ...extraParams, n);
+    const page = [];
+    if (!cursor || cursor.phase !== "undated") {
+      const afterMs = cursor ? num(cursor.afterMs, -9007199254740992) : -9007199254740992;
+      const afterRowId = cursor ? num(cursor.afterRowId, 0) : 0;
+      const dated = select(["e.timestamp_ms IS NOT NULL", "(e.timestamp_ms>? OR (e.timestamp_ms=? AND e.row_id>?))"],
+        "e.timestamp_ms, e.row_id", [afterMs, afterMs, afterRowId], limit + 1);
+      if (dated.length > limit) {
+        const last = dated[limit - 1];
+        return superWindowPageOf(db, where, params, cursor, dated.slice(0, limit),
+          { phase: "dated", afterMs: last.timestamp_ms, afterRowId: last.row_id });
+      }
+      page.push(...dated);
+    }
+    const undatedAfter = cursor && cursor.phase === "undated" ? num(cursor.afterRowId, 0) : 0;
+    const room = limit - page.length;
+    const undated = select(["e.timestamp_ms IS NULL", "e.row_id>?"], "e.row_id", [undatedAfter], room + 1);
+    const taken = undated.slice(0, room);
+    const next = undated.length > room
+      ? { phase: "undated", afterMs: 0, afterRowId: taken.length ? taken[taken.length - 1].row_id : undatedAfter }
+      : null;
+    return superWindowPageOf(db, where, params, cursor, page.concat(taken), next);
+  } finally {
+    db.close();
+  }
+}
+
+function superWindowPageOf(db, where, params, cursor, rows, nextCursor) {
+  const out = { payloads: rows.map((row) => row.payload), nextCursor };
+  if (cursor) return out;
+  const total = Number(db.prepare("SELECT count(*) AS n FROM entities e WHERE " + where.join(" AND ")).get(...params).n);
+  return { ...out, total };
+}
+
 // #2217: rows per origin over the whole store, for the Sigma coverage card. The same origin
 // mapping as superFacets (null/empty source = SUPER_UNKNOWN_ORIGIN); super rows only.
 function superOriginCounts(dbPath) {
