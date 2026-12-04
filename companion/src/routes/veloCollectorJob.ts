@@ -1,19 +1,26 @@
 /**
  * Driving one offline-collector build to its end (#3336): poll the server flow, and when it finished,
- * take the program's name, size and SHA-256 from the server's Repacked result, then write the
- * build's records. Nothing of the program is read or kept on the companion's disk at build time.
+ * verify the program and write the build's records. Nothing of the program is kept on disk.
  *
- * RECORDS ARE WRITTEN ONCE, AND ONLY FOR A LIVE CASE. Finalization runs under the case state lock and
- * re-checks the case there (runUnfrozenExclusive): a case closed while the server was building marks
- * the build "failed: case closed" and writes no activity entry and no custody record. A build the
- * analyst cancelled meanwhile stays cancelled — the "still building?" check is inside the same update.
- * `recorded` makes a second finalization a no-op.
+ * READY MEANS VERIFIED AND RECORDED. When the flow finishes, the build turns "finalizing" with the
+ * name, path, size and SHA-256 of the server's Repacked result. Finalization then streams that exact
+ * upload (the same 2 MiB chunk read a download uses), hashes it, and compares size and SHA-256 with
+ * the Repacked values; a mismatch fails the build. Only then, under the case state lock with the case
+ * re-checked (runUnfrozenExclusive), are the activity entry and the custody record written
+ * (veloCollectorRecords.ts), and only when both are durable is the build stored "ready". A failure to
+ * write either fails the build with the reason — never silently ready. A case closed meanwhile fails
+ * it "case closed", recording nothing. A build the analyst cancelled while it was building stays
+ * cancelled: every state change re-checks the state inside the store's update.
+ *
+ * RESUMABLE. "finalizing" survives a restart (a "building" build does not: its poller is gone, and it
+ * reads as interrupted). The next status read resumes it (resumeFinalizing), and the records are
+ * written at most once per build id, so running finalization twice never duplicates them.
  */
+import { createHash } from "node:crypto";
 import type { RouteContext } from "./context.js";
-import { logActivity } from "../analysis/activityLog.js";
-import { SENT_PATH_PREFIX } from "../analysis/custody.js";
-import { bundleOsLabel } from "../analysis/bundleOs.js";
 import {
+  isBuildActive,
+  markBuildActive,
   markBuildInactive,
   type CollectorBuild,
   type CollectorBuildStore,
@@ -22,9 +29,12 @@ import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseG
 import {
   collectorFlowState,
   locateCollectorUpload,
+  readCollectorUpload,
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
-import { collectorArchChoices } from "../integrations/velociraptor/collectorSpec.js";
+import { BuildRecordError, writeBuildRecords } from "./veloCollectorRecords.js";
+
+export { buildPlatformText, buildRecordText } from "./veloCollectorRecords.js";
 
 /** Poll interval and the server-side build deadline (separate from the collector's own opt_timeout). */
 export const collectorJobTiming = { pollMs: 3000, buildTimeoutMs: 20 * 60_000 };
@@ -32,6 +42,8 @@ export const collectorJobTiming = { pollMs: 3000, buildTimeoutMs: 20 * 60_000 };
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
 export const CASE_CLOSED_ERROR = "Case closed while the collector was building; nothing was recorded";
+export const VERIFY_MISMATCH_ERROR =
+  "The collector the server built does not match the server's own record of it (size or SHA-256); nothing was recorded";
 
 export interface CollectorJobDeps {
   ctx: RouteContext;
@@ -39,98 +51,105 @@ export interface CollectorJobDeps {
   velo: () => CollectorVelo | undefined; // the build's own server set, resolved per poll
 }
 
-/** "Windows 64-bit", "macOS Apple Silicon", "Linux 64-bit". */
-export function buildPlatformText(b: Pick<CollectorBuild, "os" | "arch">): string {
-  const label = collectorArchChoices(b.os).find((a) => a.arch === b.arch)?.label ?? b.arch;
-  return `${bundleOsLabel(b.os)} ${label}`;
-}
-
-function windowText(b: CollectorBuild): string {
-  return b.timeScope ? `${b.timeScope.start} → ${b.timeScope.end ?? "(open)"}` : "all time";
-}
-
-/** The activity / custody description of a finished build. Never the password — only its mode. */
-export function buildRecordText(b: CollectorBuild): string {
-  return (
-    `offline collector "${b.fileName}" from bundle "${b.bundleName}" (${b.bundleId}): ` +
-    `${buildPlatformText(b)}, ${b.artifacts.length} artifact(s) [${b.artifacts.join(", ")}], ` +
-    `window ${windowText(b)}, encryption ${b.encryption}, output ${b.outputFileTemplate}.zip, ` +
-    `${b.size} bytes, SHA-256 ${b.sha256}, built by ${b.createdBy}`
-  );
-}
+const live = (b: CollectorBuild): boolean => b.state === "building" || b.state === "finalizing";
 
 async function fail(deps: CollectorJobDeps, caseId: string, buildId: string, error: string): Promise<void> {
   await deps.builds.update(caseId, buildId, (cur) =>
-    cur.state === "building"
-      ? { ...cur, state: "failed", error, finishedAt: new Date().toISOString() }
-      : null,
+    live(cur) ? { ...cur, state: "failed", error, finishedAt: new Date().toISOString() } : null,
   );
 }
 
-/**
- * The collector's name, path, size and SHA-256 as the server's Repacked result reports them
- * (lab-verified to match the program's bytes). Nothing is read here: every download re-reads the
- * program and checks it against these before serving it.
- */
-async function hashCollector(
+/** Building → finalizing, with the program's identity from the server's Repacked result. */
+async function enterFinalizing(
+  deps: CollectorJobDeps,
   velo: CollectorVelo,
-  flowId: string,
-): Promise<{ fileName: string; uploadPath: string; size: number; sha256: string }> {
-  const upload = await locateCollectorUpload(velo, flowId);
-  return { fileName: upload.fileName, uploadPath: upload.path, size: upload.size, sha256: upload.sha256 };
+  caseId: string,
+  cur: CollectorBuild,
+): Promise<CollectorBuild | null> {
+  const up = await locateCollectorUpload(velo, String(cur.flowId));
+  const next = await deps.builds.update(caseId, cur.buildId, (b) =>
+    b.state === "building"
+      ? {
+          ...b,
+          state: "finalizing",
+          fileName: up.fileName,
+          uploadPath: up.path,
+          size: up.size,
+          sha256: up.sha256,
+          finishedAt: new Date().toISOString(),
+        }
+      : null,
+  );
+  return next?.state === "finalizing" ? next : null;
 }
 
-async function writeRecords(deps: CollectorJobDeps, caseId: string, b: CollectorBuild): Promise<void> {
-  const { options } = deps.ctx;
-  const text = buildRecordText(b);
-  await logActivity(options.activityLogStore, options.onActivity, caseId, {
-    category: "hunt",
-    action: "collector-build",
-    detail: `built ${text}`,
-  });
-  await options.custodyStore?.record(caseId, {
-    artifactPath: `${SENT_PATH_PREFIX}velociraptor-collector/${b.fileName}@${String(b.sha256).slice(0, 12)}`,
-    sha256: String(b.sha256),
-    bytes: b.size,
-    collectedBy: b.createdBy,
-    collectedAt: b.finishedAt ?? new Date().toISOString(),
-    source: `Velociraptor ${text}`,
-    trigger: "collector-build",
+/** Stream the exact upload the record names and check its size and SHA-256 against the record. */
+async function verifyUpload(velo: CollectorVelo, b: CollectorBuild): Promise<boolean> {
+  const hash = createHash("sha256");
+  const size = await readCollectorUpload(
+    velo,
+    String(b.flowId),
+    { path: String(b.uploadPath), size: Number(b.size) },
+    (chunk) => void hash.update(chunk),
+  );
+  return size === b.size && hash.digest("hex") === b.sha256;
+}
+
+/** Under the case lock: write the records (once each), then — only then — store "ready". */
+async function recordAndPublish(deps: CollectorJobDeps, caseId: string, buildId: string): Promise<void> {
+  await runUnfrozenExclusive(
+    deps.ctx,
     caseId,
-    event: "transferred",
-  });
+    async () => {
+      const cur = await deps.builds.get(caseId, buildId);
+      if (!cur || cur.state !== "finalizing") return;
+      await writeBuildRecords(deps.ctx, caseId, cur);
+      await deps.builds.update(caseId, buildId, (b) =>
+        b.state === "finalizing" && b.sha256 === cur.sha256 ? { ...b, state: "ready", recorded: true } : null,
+      );
+    },
+    "recording a collector build",
+  );
 }
 
-/** Finish a build whose server flow completed: hash, then (case still open) mark ready + record. */
+/** Finish a build whose server flow completed (or resume one left finalizing); never throws. */
 export async function finalizeBuild(deps: CollectorJobDeps, caseId: string, buildId: string): Promise<void> {
-  const velo = deps.velo();
-  const cur = await deps.builds.get(caseId, buildId);
-  if (!velo || !cur || cur.state !== "building" || !cur.flowId) return;
-  let hashed;
   try {
-    hashed = await hashCollector(velo, cur.flowId);
+    let cur = await deps.builds.get(caseId, buildId);
+    if (!cur || !live(cur) || !cur.flowId) return;
+    const velo = deps.velo();
+    if (!velo) return await fail(deps, caseId, buildId, "Velociraptor is no longer configured for this case");
+    if (cur.state === "building") cur = await enterFinalizing(deps, velo, caseId, cur);
+    if (!cur) return;
+    if (!(await verifyUpload(velo, cur))) return await fail(deps, caseId, buildId, VERIFY_MISMATCH_ERROR);
+    await recordAndPublish(deps, caseId, buildId);
   } catch (e) {
-    await fail(deps, caseId, buildId, (e as Error).message);
-    return;
+    const reason =
+      e instanceof CaseFrozenWhileWaitingError
+        ? CASE_CLOSED_ERROR
+        : e instanceof BuildRecordError
+          ? `${e.message}; the collector was not marked ready`
+          : (e as Error).message;
+    await fail(deps, caseId, buildId, reason).catch(() => {});
   }
-  try {
-    await runUnfrozenExclusive(
-      deps.ctx,
-      caseId,
-      async () => {
-        const ready = await deps.builds.update(caseId, buildId, (b) =>
-          b.state === "building" && !b.recorded
-            ? { ...b, ...hashed, state: "ready", recorded: true, finishedAt: new Date().toISOString() }
-            : null,
-        );
-        if (ready && ready.state === "ready" && ready.sha256 === hashed.sha256 && ready.recorded)
-          await writeRecords(deps, caseId, ready);
-      },
-      "recording a collector build",
+}
+
+/**
+ * Resume every build of the case left "finalizing" with no process driving it (a restart). Called
+ * from the status routes; the build is marked active first, so two reads never run it twice.
+ */
+export function resumeFinalizing(
+  deps: Omit<CollectorJobDeps, "velo">,
+  velo: (b: CollectorBuild) => CollectorVelo | undefined,
+  caseId: string,
+  builds: readonly CollectorBuild[],
+): void {
+  for (const b of builds) {
+    if (b.state !== "finalizing" || isBuildActive(b.buildId)) continue;
+    markBuildActive(b.buildId);
+    void finalizeBuild({ ...deps, velo: () => velo(b) }, caseId, b.buildId).finally(() =>
+      markBuildInactive(b.buildId),
     );
-  } catch (e) {
-    if (e instanceof CaseFrozenWhileWaitingError) await fail(deps, caseId, buildId, CASE_CLOSED_ERROR);
-    else throw e;
   }
 }
 

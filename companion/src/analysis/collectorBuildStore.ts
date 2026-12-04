@@ -23,7 +23,9 @@ import { COLLECTOR_SECRETS_FILE } from "./caseSecretPaths.js";
 export const COLLECTOR_BUILDS_FILE = "collector-builds.json";
 export { COLLECTOR_SECRETS_FILE }; // owned by caseSecretPaths.ts, which keeps it out of every archive
 
-export type CollectorBuildState = "building" | "ready" | "failed" | "cancelled";
+// "finalizing": the server finished; the companion is verifying the program and writing its records.
+// It survives a restart (the next read resumes it), unlike "building".
+export type CollectorBuildState = "building" | "finalizing" | "ready" | "failed" | "cancelled";
 export type CollectorArch = "amd64" | "arm64";
 
 export interface CollectorBuild {
@@ -75,6 +77,9 @@ export function markBuildActive(buildId: string): void {
 }
 export function markBuildInactive(buildId: string): void {
   activeBuilds.delete(buildId);
+}
+export function isBuildActive(buildId: string): boolean {
+  return activeBuilds.has(buildId);
 }
 
 export const INTERRUPTED_ERROR = "Interrupted: the companion stopped while this collector was building";
@@ -155,7 +160,7 @@ export class CollectorBuildStore {
   }
 
   /**
-   * Keep a password only while its build can still be imported (building or ready, and still on the
+   * Keep a password only while its build can still be imported (building, finalizing or ready, and still on the
    * list): a failed, cancelled, interrupted or trimmed build's password is dropped. Caller holds the lock.
    */
   private async writeSecrets(
@@ -167,7 +172,7 @@ export class CollectorBuildStore {
     const live = new Set(
       builds
         .map(settled)
-        .filter((b) => b.state === "building" || b.state === "ready")
+        .filter((b) => b.state === "building" || b.state === "finalizing" || b.state === "ready")
         .map((b) => b.buildId),
     );
     const kept = Object.fromEntries(Object.entries(cur).filter(([id]) => live.has(id)));

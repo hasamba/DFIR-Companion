@@ -39,12 +39,15 @@ import {
 } from "../integrations/velociraptor/collectorServer.js";
 import { downloadVerified } from "./veloCollectorDownload.js";
 import { CollectorRequestError, NO_OS_REASON, startCollectorBuild } from "./veloCollectorBuild.js";
-import { driveBuild } from "./veloCollectorJob.js";
+import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
 
-/** What the status routes return: the record minus nothing secret (records hold no password). */
+/**
+ * What the status routes return: the record minus nothing secret (records hold no password). A
+ * finalizing build (verified and recorded before it reads ready) shows as still building.
+ */
 function view(b: CollectorBuild) {
   const { flowId: _flow, uploadPath: _path, recorded: _rec, ...rest } = b;
-  return rest;
+  return b.state === "finalizing" ? { ...rest, state: "building" as const, finalizing: true } : rest;
 }
 
 export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): void {
@@ -116,13 +119,20 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     }
   });
 
+  // A build a restart left "finalizing" is resumed by the next status read (veloCollectorJob.ts).
+  const resume = (caseId: string, list: CollectorBuild[]) =>
+    resumeFinalizing({ ctx, builds }, setVelo, caseId, list);
+
   app.get("/cases/:id/velociraptor/collector-builds", async (req, res) => {
-    return res.status(200).json((await builds.list(req.params.id)).map(view));
+    const list = await builds.list(req.params.id);
+    resume(req.params.id, list);
+    return res.status(200).json(list.map(view));
   });
 
   app.get("/cases/:id/velociraptor/collector-builds/:buildId", async (req, res) => {
     const b = await builds.get(req.params.id, req.params.buildId);
     if (!b) return res.status(404).json({ error: "build not found in this case" });
+    resume(req.params.id, [b]);
     return res.status(200).json(view(b));
   });
 
@@ -133,6 +143,10 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     const after = await builds.update(caseId, cur.buildId, (b) =>
       b.state === "building" ? { ...b, state: "cancelled", finishedAt: new Date().toISOString() } : null,
     );
+    if (after?.state === "finalizing")
+      return res
+        .status(409)
+        .json({ error: "the collector is built and being verified; it can no longer be cancelled" });
     if (after?.state !== "cancelled") return res.status(409).json({ error: `the build is ${after?.state}` });
     const velo = setVelo(cur);
     let serverError: string | undefined;
