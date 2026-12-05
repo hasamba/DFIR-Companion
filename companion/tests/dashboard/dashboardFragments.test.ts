@@ -547,8 +547,8 @@ describe("ceChip", () => {
 
 describe("evidenceLinks", () => {
   it("links each file under the case, URL-encoding the filename", () => {
-    const html = f.evidenceLinks("case 1", ["a b.evtx"]);
-    expect(html).toContain("/cases/case%201/evidence/a%20b.evtx");
+    const html = f.evidenceLinks("case 1", ["0003_Security.evtx"]);
+    expect(html).toContain("/cases/case%201/evidence/0003_Security.evtx");
     expect(html).toContain('rel="noopener"');
   });
 

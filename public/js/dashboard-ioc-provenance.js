@@ -499,11 +499,10 @@
       );
     const evFiles = Array.from(new Set((screenshots || []).filter(Boolean)));
     if (caseId && evFiles.length) {
+      // evidenceFileRef (js/dashboard-fragments.js) links only what the evidence route can serve
+      // and shows any other source, such as a streamed collection's zip:member, as text (#3365).
       const links = evFiles
-        .map(
-          (fn) =>
-            `<a href="/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(fn)}" target="_blank" rel="noopener" class="ev-jump" title="Open evidence: ${escAttr(fn)}">${esc(fn)}</a>`,
-        )
+        .map((fn) => evidenceFileRef(caseId, fn, 'class="ev-jump"'))
         .join(" · ");
       rows.push(
         `<div class="fev-row"><span class="fev-k">Evidence files</span><span class="fev-v">${links}</span></div>`,

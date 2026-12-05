@@ -412,7 +412,7 @@ The dashboard loads the first 10,000 events of a large case. The heading then sh
 
 The Lead and Executive views show only High and above in the timeline. A decision-cockpit link can switch to one of them. When that floor hides rows, the heading names it, for example "10 of 23 events, 13 hidden by filters (Lead view: High+)". Switch to the Analyst view to see every severity.
 
-Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row.
+Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row. The evidence link opens the stored file; a source that is not stored as its own file, such as a member read straight out of an offline collection zip (`Collection-ws-01.zip:results/…`), shows as plain text instead.
 
 **Evidence trail.** For a Windows logon or a Microsoft 365 / Azure event, the details panel also
 shows where the event came from, so a second examiner can find the source record without asking

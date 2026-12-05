@@ -127,15 +127,35 @@ function ceChip(value, kind, auto) {
     + (auto ? " <small>auto</small>" : ` <span class="x" data-kind="${escAttr(kind)}" data-val="${escAttr(value)}">×</span>`) + "</span>";
 }
 
+// The evidence route's own filename rule (companion/src/routes/captures.ts): a bare name from the
+// case's screenshots/ or imports/ folder, nothing else. Keep the two in step. A row source that
+// fails it is a description, not a stored file. A streamed offline collection names its rows
+// "<zip>:<member path>" and keeps no copy of the member (#3365), so a link to it only ever opened
+// the route's 400 page.
+function isServableEvidenceName(fn) {
+  return typeof fn === "string" && /^[A-Za-z0-9._-]+$/.test(fn) && !fn.includes("..");
+}
+
+// One evidence source: a link that opens it in a new tab when the route can serve it, otherwise
+// the escaped name as plain text. Shared by the event details panel and a finding's "Evidence
+// files" row (js/dashboard-ioc-provenance.js), so the two cannot disagree on what is linkable.
+function evidenceFileRef(caseId, fn, linkAttrs, prefix) {
+  const label = `${prefix || ""}${esc(fn)}`;
+  if (!isServableEvidenceName(fn)) {
+    return `<span title="Not stored as a separate file in the case. The rows came from inside the collection or source named here.">${label} <small>(inside the collection)</small></span>`;
+  }
+  return `<a href="/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(fn)}" ` +
+    `target="_blank" rel="noopener" ${linkAttrs} title="Open evidence: ${escAttr(fn)}">${label}</a>`;
+}
+
 // Clickable links to the underlying evidence (screenshot or imported CSV). Each
 // opens the artifact in a new tab via GET /cases/:id/evidence/:file.
 function evidenceLinks(caseId, files) {
   const list = Array.from(new Set((files || []).filter(Boolean)));
   if (!caseId || !list.length) return "";
-  const links = list.map(fn =>
-    `<a href="/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(fn)}" ` +
-    `target="_blank" rel="noopener" data-safe-style="color:var(--accent)" title="Open evidence: ${escAttr(fn)}">📎 ${esc(fn)}</a>`
-  ).join(" · ");
+  const links = list
+    .map(fn => evidenceFileRef(caseId, fn, 'data-safe-style="color:var(--accent)"', "📎 "))
+    .join(" · ");
   return `<br><small data-safe-style="color:var(--text-muted)">evidence: ${links}</small>`;
 }
 
@@ -514,6 +534,8 @@ window.DfirFragments = {
   citeFindings,
   complianceDueBadge,
   ceChip,
+  isServableEvidenceName,
+  evidenceFileRef,
   evidenceLinks,
   cockpitCardControls,
   cockpitCardHtml,
