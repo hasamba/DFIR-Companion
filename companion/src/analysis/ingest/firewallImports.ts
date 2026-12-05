@@ -9,6 +9,9 @@ import type { FirewallImportOptions } from "../firewallVpn.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, noteParsed, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./cloudRecordIngest.js";
+import { planLogRecords } from "./logRecordIngest.js";
+import { legacyOverlapNote } from "./logOverlapNotice.js";
 
 /**
  * FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (#3237). Deterministic (no AI call):
@@ -44,16 +47,26 @@ export async function importFirewall(
   },
 ): Promise<InvestigationState> {
   const vendor = VENDOR[opts.kind];
+  // Dedup against the case's record ledger as the lines stream (#3294); settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
   const parsedRaw: SiemParseResult = await vendor.parse(
     text,
-    { ...opts.firewall, debug: opts.debug },
+    {
+      ...opts.firewall,
+      debug: opts.debug,
+      ...(ledgerPlan.ledger ? { recordLedger: ledgerPlan.ledger } : {}),
+    },
     (done, total) => opts.onParseProgress?.(done, total, `reading ${vendor.label} log lines`),
     opts.signal,
   );
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const plan = ledgerPlan.result();
+  recordCloudRecordDebug(plan, opts.debug);
+  const dedupNote = cloudRecordNote(plan);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, vendor.label, parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, vendor.label, parsed.total, dedupNote || undefined);
+  const overlapNote = await legacyOverlapNote(ctx, caseId, opts.kind, parsed.events, opts.signal);
 
   const delta = deltaSchema.parse({
     findings: [],
@@ -69,18 +82,22 @@ export async function importFirewall(
     timelineNote:
       `${vendor.label} import: ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
   });
 
-  return ctx.withStateLock(caseId, async () => {
+  const state = await ctx.withStateLock(caseId, async () => {
     abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }

@@ -1,5 +1,5 @@
 import { parseExporterFlowNdjson, type ExporterFlowOptions } from "../exporterFlowImport.js";
-import { parseNetworkLogs, type NetworkImportOptions } from "../networkImport.js";
+import { extractNetworkRecords, parseNetworkLogs, type NetworkImportOptions } from "../networkImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { parseSecurityOnion, type SecurityOnionImportOptions } from "../securityOnionImport.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -11,6 +11,9 @@ import { pickImportYear } from "../timeYearClamp.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./cloudRecordIngest.js";
+import { planZeekConnRecords } from "./zeekConnLedger.js";
+import { legacyOverlapNote } from "./logOverlapNotice.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 
@@ -117,15 +120,27 @@ export async function importNetwork(
 ): Promise<InvestigationState> {
   // Pass the import filename so per-stream Zeek JSON (conn.json / dns.json / … with no `_path`)
   // routes to the right stream (#197).
+  const filename = opts.network?.filename ?? opts.label;
+  // Zeek conn records are classified against the case's record ledger before they fold into flows
+  // (#3294), so a connection imported in two overlapping files counts its bytes once.
+  const records = extractNetworkRecords(text);
+  const zeek = await planZeekConnRecords(ctx, caseId, opts.idPrefix, records, filename);
   const parsedRaw = parseNetworkLogs(text, {
     ...opts.network,
-    filename: opts.network?.filename ?? opts.label,
+    filename,
     debug: opts.debug,
+    records,
+    ...(zeek.connGate ? { connGate: zeek.connGate, provenance: zeek.plan.provenance } : {}),
   });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  recordCloudRecordDebug(zeek.plan, opts.debug);
+  const dedupNote = cloudRecordNote(zeek.plan);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Network", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Network", parsed.total, dedupNote || undefined);
+  const overlapNote = zeek.hasConn
+    ? await legacyOverlapNote(ctx, caseId, "zeek-conn", parsed.events, opts.signal)
+    : "";
 
   const eventIdByAggKey = new Map<string, string>();
   const forensicEvents = parsed.events.map((e, i) => {
@@ -151,21 +166,25 @@ export async function importNetwork(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.alerts > 0 ? `, ${parsed.alerts} alert/notice(s)` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
 
-  return ctx.withStateLock(caseId, async () => {
+  const state = await ctx.withStateLock(caseId, async () => {
     abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, zeek.plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 // Import Security Onion Console (SOC) events — the Alerts / Hunt views the browser extension

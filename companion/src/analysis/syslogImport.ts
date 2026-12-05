@@ -46,6 +46,11 @@ import {
 import { throwIfImportAborted } from "./siemBuildProgress.js";
 import { parseSshAuth, markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
+import { mergeRowIocs } from "./iocSink.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { createLineGate, stampLineRow, type LineRecordLedger } from "./lineRecordGate.js";
+import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
+import type { RecordVerdict } from "./cloudRecordStore.js";
 
 export interface SyslogImportOptions {
   aggregate?: boolean;
@@ -54,6 +59,7 @@ export interface SyslogImportOptions {
   maxIocs?: number;
   assumeYear?: number; // year stamped onto RFC 3164 (year-less) timestamps; default: current UTC year
   debug?: ImportDebugRecorder; // #1736 — this attempt's import debug recorder
+  recordLedger?: LineRecordLedger; // the case's record ledger (#3294); the async parse only
 }
 
 export type SyslogParseResult = SiemParseResult;
@@ -228,8 +234,14 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): MappedEve
 // the streaming rework exists to avoid. finish() runs the correlation, folds the success buffer
 // into the aggregator, and assembles the result. finish() re-sorts by severity/count/timestamp, so
 // relative to the pre-streaming line-order feed, ordering only shifts on exact three-way ties.
+//
+// With the case's record ledger (#3294) a line waits for its batch's verdict (lineRecordGate.ts): a
+// duplicate adds nothing to any group's count, times or IOCs, but its auth fact still feeds the
+// brute-force correlation, and a held success that is itself a duplicate is never emitted again.
 function createSyslogAccumulator(opts: SyslogImportOptions): {
   line(raw: string): void;
+  readonly full: boolean;
+  drain(): Promise<void>;
   finish(): SyslogParseResult;
 } {
   const year = opts.assumeYear ?? new Date().getUTCFullYear();
@@ -241,12 +253,37 @@ function createSyslogAccumulator(opts: SyslogImportOptions): {
       aggregate: opts.aggregate,
       minSeverity: opts.minSeverity,
       maxEvents: opts.maxEvents ?? maxEventsDefault(),
+      ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
     }),
   );
-  const sshEvents: MappedEvent[] = []; // ONLY accepted sshd logins — everything else streams into agg
+  const sshEvents: Array<{ event: MappedEvent; duplicate: boolean }> = []; // ONLY accepted sshd logins
   const sshAuth: SshAuthEvent<number>[] = []; // accepted keyed by index in `sshEvents`; failed carry key -1
-  let total = 0;
-  let [unparsed, yearInferred] = [0, 0];
+  let [total, duplicates, unparsed, yearInferred] = [0, 0, 0, 0];
+
+  const fold = (p: PendingSyslog, verdict?: RecordVerdict, identity?: CloudRecordIdentity): void => {
+    const duplicate = verdict === "duplicate";
+    if (duplicate) duplicates++;
+    else mergeRowIocs(sink, p.iocs);
+    const m = stampLineRow(p.event, verdict, identity);
+    const ms = Date.parse(p.event.timestamp) || 0;
+    // Hold back sshd login SUCCESSES for the brute-force-success correlation in finish() — the
+    // only events markSshBruteForce ever rewrites. A FAILURE contributes just its {ms, ip} to the
+    // correlation (its key is never read; -1 marks "not buffered") and streams into the
+    // aggregator like any other line, so a failed-password flood cannot re-materialize the log.
+    if (p.auth?.result === "accepted") {
+      sshAuth.push({
+        key: sshEvents.push({ event: m, duplicate }) - 1,
+        ms,
+        ip: p.auth.ip,
+        result: "accepted",
+      });
+      return;
+    }
+    if (p.auth) sshAuth.push({ key: -1, ms, ip: p.auth.ip, result: "failed" });
+    if (!duplicate) agg.add(m);
+  };
+  const gate = createLineGate(opts.recordLedger, fold);
+  const identify = createLineIdentifier("syslog");
 
   return {
     line(raw: string): void {
@@ -257,36 +294,23 @@ function createSyslogAccumulator(opts: SyslogImportOptions): {
         unparsed++; // not an RFC 3164 / 5424 line
         return;
       }
-      const m = mapParsedSyslog(p, sink);
+      const iocs = new Map<string, SiemIoc>();
+      const event = mapParsedSyslog(p, iocs);
       total++;
-      if (m.yearInferred) yearInferred++;
-      // Hold back sshd login SUCCESSES for the brute-force-success correlation in finish() — the
-      // only events markSshBruteForce ever rewrites. A FAILURE contributes just its {ms, ip} to the
-      // correlation (its key is never read; -1 marks "not buffered") and streams into the
-      // aggregator like any other line, so a failed-password flood cannot re-materialize the log.
-      if (/^sshd\b/i.test(p.app)) {
-        const auth = parseSshAuth(p.message);
-        if (auth?.result === "accepted") {
-          sshAuth.push({
-            key: sshEvents.push(m) - 1,
-            ms: Date.parse(p.timestamp) || 0,
-            ip: auth.ip,
-            result: "accepted",
-          });
-          return;
-        }
-        if (auth) {
-          sshAuth.push({ key: -1, ms: Date.parse(p.timestamp) || 0, ip: auth.ip, result: "failed" });
-        }
-      }
-      agg.add(m);
+      if (event.yearInferred) yearInferred++;
+      const auth = /^sshd\b/i.test(p.app) ? parseSshAuth(p.message) : null;
+      gate.push({ event, iocs, ...(auth ? { auth } : {}) }, () => identify(line, event.timestamp));
     },
+    get full() {
+      return gate.full;
+    },
+    drain: () => gate.drain(),
     finish(): SyslogParseResult {
       // A successful SSH login preceded by a burst of failures from the same IP = brute force that
       // landed (T1110.001). Escalate that accepted event to Medium and keep it a DISTINCT aggregation
       // group (its digit-masked key would otherwise fold it in with benign accepted logins).
       for (const hit of markSshBruteForce(sshAuth)) {
-        const e = sshEvents[hit.key];
+        const e = sshEvents[hit.key].event;
         e.severity = worst(e.severity, "Medium");
         if (!e.mitre.includes("T1110.001")) e.mitre.push("T1110.001");
         e.description =
@@ -296,26 +320,34 @@ function createSyslogAccumulator(opts: SyslogImportOptions): {
           );
         e.aggKey = `${e.aggKey}|bruteforce|${hit.ip}`.slice(0, 400);
       }
-      for (const m of sshEvents) agg.add(m);
+      for (const s of sshEvents) if (!s.duplicate) agg.add(s.event);
 
       const { events, groups } = agg.finish();
       const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
+      const dropped = Math.max(0, total - duplicates - represented);
       opts.debug?.skipped("unparseable_line", unparsed);
       opts.debug?.observed("timestamp_year_inferred", yearInferred);
-      tally.flush({ total, kept: events.length, groups, dropped: Math.max(0, total - represented) });
+      tally.flush({ total: total - duplicates, kept: events.length, groups, dropped });
 
       return {
         events,
         iocs: [...sink.values()].slice(0, maxIocs),
         total,
         kept: events.length,
-        dropped: Math.max(0, total - represented),
+        dropped,
         groups,
         format: "syslog",
         hostname: "",
       };
     },
   };
+}
+
+// One mapped syslog line waiting for its ledger verdict; `iocs` are its own, merged only if kept.
+interface PendingSyslog {
+  event: MappedEvent;
+  iocs: Map<string, SiemIoc>;
+  auth?: { result: "accepted" | "failed"; ip: string };
 }
 
 // Parse a plain syslog export into the shared SIEM result shape (aggregated + capped). Pure, no AI.
@@ -371,12 +403,14 @@ export async function parseSyslogProgress(
     acc.line(text.slice(cursor, end));
     cursor = end + 1;
     scanned++;
+    if (acc.full) await acc.drain();
     if (scanned % SYSLOG_CHUNK_LINES === 0) {
       await onProgress?.(scanned, total);
       await new Promise<void>((resolve) => setImmediate(resolve));
       throwIfImportAborted(signal);
     }
   }
+  await acc.drain();
   if (scanned % SYSLOG_CHUNK_LINES !== 0) await onProgress?.(scanned, total);
   throwIfImportAborted(signal);
   return acc.finish();

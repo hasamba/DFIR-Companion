@@ -1995,8 +1995,8 @@ says that unmatched addresses may include a named host.
 **Limits that travel with the numbers.** Volume is not content: the panel shows what left, not what
 it was. GCP and sampled NetFlow counts are estimates from sampled packets (marked `~`). Only rows an
 import kept are counted, and when the super-timeline has dropped rows at its size cap the panel says
-so. Two Zeek logs that overlap in time and are imported separately can count their shared connections
-twice; importing the same file again counts it once. Broadcast and multicast traffic is never counted,
+so. A Zeek connection imported in two overlapping files is counted once (imports made before this
+release excepted); importing the same file again counts it once. Broadcast and multicast traffic is never counted,
 and a flow record that did not record the outbound direction adds nothing (the panel says how many).
 
 **Reads the super-timeline, feeds no AI.** Most byte rows are graded Info and live only in the

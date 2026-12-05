@@ -44,6 +44,8 @@ export interface UnionFacts {
   path?: string;
   exec?: string;
   record?: string;
+  /** A log importer's record-ledger group (#3294): two groups are two sets of source records. */
+  logGroup?: string;
   /** "file-write" or "process-start" for a typed row; unset when the row's act is not one of them (#1557). */
   act?: string;
   /** The destination address of a network connection, lowercased (#1922). */
@@ -88,7 +90,17 @@ export function networkPeerFacts(e: NetworkPeerSource): Pick<UnionFacts, "dstAdd
 }
 
 /** How many facts a component carries — the length of every `facts()` tuple. */
-const FACT_KEYS = ["path", "exec", "record", "act", "dstAddr", "dstPort", "proto", "fqdn"] as const;
+const FACT_KEYS = [
+  "path",
+  "exec",
+  "record",
+  "act",
+  "dstAddr",
+  "dstPort",
+  "proto",
+  "fqdn",
+  "logGroup",
+] as const;
 const FACT_COUNT = FACT_KEYS.length;
 type Facts = string[];
 

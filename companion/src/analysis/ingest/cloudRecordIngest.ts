@@ -27,6 +27,15 @@ export interface CloudRecordPlan {
   members: SourceRecordMember[]; // filled by the aggregator through `provenance`
 }
 
+/** The aggregator's provenance sink: groups named `<groupPrefix>:<24 hex>`, members pushed to `members`. */
+export function recordProvenance(groupPrefix: string, members: SourceRecordMember[]): AggregateProvenance {
+  return {
+    groupOf: (key) => `${groupPrefix}:${createHash("sha256").update(key).digest("hex").slice(0, 24)}`,
+    onMember: (group, ref, locator, payloadHash) =>
+      members.push({ group, ref, ...(payloadHash ? { payloadHash } : {}), ...(locator ? { locator } : {}) }),
+  };
+}
+
 /** Classifies an upload's records against the case ledger. Read-only; nothing is marked seen. */
 export async function planCloudRecords(
   ctx: ImportContext,
@@ -39,11 +48,7 @@ export async function planCloudRecords(
   const identities = identify();
   const verdicts = await store.classify(caseId, identities);
   const members: SourceRecordMember[] = [];
-  const provenance: AggregateProvenance = {
-    groupOf: (key) => `${idPrefix}:${createHash("sha256").update(key).digest("hex").slice(0, 24)}`,
-    onMember: (group, ref, locator, payloadHash) =>
-      members.push({ group, ref, ...(payloadHash ? { payloadHash } : {}), ...(locator ? { locator } : {}) }),
-  };
+  const provenance = recordProvenance(idPrefix, members);
   return { gate: { identities, verdicts: verdicts.verdicts }, provenance, identities, verdicts, members };
 }
 

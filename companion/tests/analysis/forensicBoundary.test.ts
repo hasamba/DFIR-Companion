@@ -1374,3 +1374,25 @@ describe("the Data leaving rollup reads the raw record but feeds no AI (#3235)",
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/dataLeaving|transferVolume/);
   });
 });
+
+describe("the old-import overlap notice reads the raw record for analyst text only (#3294)", () => {
+  // An import note says when a new FortiGate / PAN-OS / ASA / syslog / Zeek conn import overlaps one made
+  // before duplicate tracking. Finding those legacy rows means scanning the super-timeline, which is
+  // allowed because the result is one sentence a person reads: no model, prompt or synthesis sees it,
+  // and nothing it reads is promoted or written anywhere.
+  const MODULE = "../../src/analysis/ingest/logOverlapNotice.ts";
+  const src = () => readFileSync(fileURLToPath(new URL(MODULE, import.meta.url)), "utf8");
+
+  it("imports nothing AI-related and starts no synthesis", () => {
+    const specs = [...src().matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
+    expect(specs.length).toBeGreaterThan(0);
+    for (const spec of specs) expect(spec).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
+    expect(src()).not.toMatch(/resynthesizeInBackground|\.synthesize\(|promoteSuperTimeline\(/);
+  });
+
+  it("touches the super-timeline store through collect only, and writes nothing", () => {
+    const calls = [...src().matchAll(/superTimelineStore[?!]?\.(\w+)\(/g)].map((m) => m[1]);
+    expect(calls).toEqual(["collect"]);
+    expect(src()).not.toMatch(/\.save\(|\.append\(|\.promote|logActivity/);
+  });
+});

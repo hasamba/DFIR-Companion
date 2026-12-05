@@ -77,7 +77,8 @@ const SITES: Record<string, number> = {
   "sentinelLinuxImport.ts": 1, // VMConnection (VM Insights) SourceIp — Azure Monitor flow record (#2098)
   "dnsWireRows.ts": 1, // Zeek dns.log id.orig_h
   "exporterFlowImport.ts": 1, // nfdump src4_addr — exporter-observed
-  "networkImport.ts": 3, // Zeek notice.log src / conn.log id.orig_h / Suricata eve src_ip
+  "networkImport.ts": 2, // Zeek notice.log src / Suricata eve src_ip
+  "zeekConnFlows.ts": 1, // Zeek conn.log id.orig_h — moved out of networkImport.ts with the flow fold (#3294)
   "smbChainRows.ts": 1, // Suricata smb src_ip
   "tlsSession.ts": 1, // Zeek ssl.log id.orig_h (id.resp_h when flipped) / Suricata src_ip
   "auditdImport.ts": 1, // Linux auditd SOCKADDR saddr= — decoded from the kernel audit record

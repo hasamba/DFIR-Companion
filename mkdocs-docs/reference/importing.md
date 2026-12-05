@@ -111,6 +111,42 @@ A PAN-OS record with the wrong layout is kept as a plain Info row, and no addres
 column. An example is a record whose address or port columns do not hold addresses or ports. Check Point and
 Ivanti logs are not read yet. They still go to the AI-assisted triage.
 
+### Overlapping exports of the same log
+
+You often import two exports of one log that share a time window: two firewall exports that share an
+hour, or two Zeek `conn` logs pulled at different times. For **FortiGate, PAN-OS, Cisco ASA, plain syslog
+and Zeek `conn`**, the case remembers a fingerprint of every record one of these imports kept. A later
+import adds only the records the case does not already have, and its import result says
+`N duplicate record(s) skipped`.
+
+- **Two adjacent groups.** These importers fold the matching records of one file into one counted event
+  (first time, last time, count). If file A covers 10:00–12:00 and file B covers 11:00–13:00, the case holds
+  A's event exactly as before (10:00–11:59) and a second event for B's new part only (12:00–12:59). A later
+  import never changes an event that is already in the case.
+- **The same file twice adds nothing.** Undo of an import forgets its records, so importing the file again
+  after Undo adds them again. Redo remembers them again.
+- **Brute force still sees every line.** A successful VPN or SSH log-in in file B that follows failed
+  attempts known only from file A is still graded Medium with T1110.001.
+- **Zeek bytes count once.** Each Zeek connection is identified by its `uid` and time. Its bytes are added
+  to the [Data Leaving the Network](dashboard.md) panel once, whichever file it came in. A record with the same
+  `uid` and time but different counters is kept, counted, and flagged as a conflict
+  (`N conflicting record(s) kept and flagged`).
+- **A record the severity floor or the event cap dropped is not remembered**, so a later import can still add
+  it.
+
+Limits:
+
+- **Exact lines only.** For FortiGate, PAN-OS, Cisco ASA and syslog, a record is its exact line, with only a
+  trailing carriage return and surrounding spaces ignored. The same record exported with different text — a
+  different relay header or field order — is a different record. Two identical lines in one file (the same
+  message in the same second) stay two records; an identical line more than 10 minutes out of file order may
+  be taken for an earlier copy of itself. A Zeek `conn` record with no `uid` is identified by its line (TSV) or,
+  in a JSON export, by its JSON content.
+- **Imports made before this release** left no fingerprints. When a new import overlaps one of them for the
+  same importer and device, the import result says `overlaps an import made before duplicate tracking (<window>);
+  counts in that window may be doubled`. A Cisco ASA event records no device, so ASA events match on that alone.
+- **Other importers** are not covered yet.
+
 ### Chat pastes (Watson)
 
 Text you paste into the [Watson](watson.md) chat is stored in the case as evidence and logged in the import list, so it is part of the chain of custody. When the text is in a format a built-in importer reads, it is parsed into rows and graded like a normal import, with these differences:

@@ -24,6 +24,11 @@
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
+import { mergeRowIocs } from "./iocSink.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { LINE_GATE_BATCH, stampLineRow, type LineRecordLedger } from "./lineRecordGate.js";
+import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
+import type { RecordVerdict } from "./cloudRecordStore.js";
 import {
   aggregateEvents,
   addIoc,
@@ -44,6 +49,7 @@ export interface CiscoAsaImportOptions {
   maxIocs?: number;
   assumeYear?: number; // year stamped onto the year-less timestamps (default: current UTC year)
   debug?: ImportDebugRecorder; // #1736 — this attempt's import debug recorder
+  recordLedger?: LineRecordLedger; // the case's record ledger (#3294); parseCiscoAsaLogGated only
 }
 
 export type CiscoAsaParseResult = SiemParseResult;
@@ -163,15 +169,23 @@ export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, Si
   };
 }
 
-// Parse a Cisco ASA syslog export into the shared SIEM result shape (aggregated + capped). Pure.
-export function parseCiscoAsaLog(text: string, opts: CiscoAsaImportOptions = {}): CiscoAsaParseResult {
-  const year = opts.assumeYear ?? new Date().getUTCFullYear();
-  const maxIocs = opts.maxIocs ?? 5000;
-  const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let total = 0;
-  let [notAsa, unmapped] = [0, 0];
+// One ASA line, mapped, with its own IOCs (merged only if the record is kept, #3294).
+interface AsaLine {
+  line: string;
+  event: MappedEvent;
+  iocs: Map<string, SiemIoc>;
+}
 
+interface AsaLines {
+  lines: AsaLine[];
+  total: number;
+  notAsa: number;
+  unmapped: number;
+}
+
+function mapAsaLines(text: string, year: number): AsaLines {
+  const lines: AsaLine[] = [];
+  let [total, notAsa, unmapped] = [0, 0, 0];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
@@ -180,29 +194,78 @@ export function parseCiscoAsaLog(text: string, opts: CiscoAsaImportOptions = {})
       continue;
     }
     total++;
-    const m = mapCiscoAsaLine(line, year, sink);
-    if (m) mapped.push(m);
+    const iocs = new Map<string, SiemIoc>();
+    const event = mapCiscoAsaLine(line, year, iocs);
+    if (event) lines.push({ line, event, iocs });
     else unmapped++;
   }
+  return { lines, total, notAsa, unmapped };
+}
 
+// The ledger's verdict per mapped line (#3294), classified LINE_GATE_BATCH records at a time.
+async function asaVerdicts(
+  lines: readonly AsaLine[],
+  ledger: LineRecordLedger,
+): Promise<{ identities: CloudRecordIdentity[]; verdicts: RecordVerdict[] }> {
+  const identify = createLineIdentifier("asa");
+  const identities = lines.map((l) => identify(l.line, l.event.timestamp));
+  const verdicts: RecordVerdict[] = [];
+  for (let i = 0; i < identities.length; i += LINE_GATE_BATCH)
+    verdicts.push(...(await ledger.classify(identities.slice(i, i + LINE_GATE_BATCH))));
+  return { identities, verdicts };
+}
+
+function finishAsa(
+  mappedLines: AsaLines,
+  opts: CiscoAsaImportOptions,
+  gate?: { identities: CloudRecordIdentity[]; verdicts: RecordVerdict[] },
+): CiscoAsaParseResult {
+  const sink = new Map<string, SiemIoc>();
+  const mapped: MappedEvent[] = [];
+  let duplicates = 0;
+  mappedLines.lines.forEach((l, i) => {
+    const verdict = gate?.verdicts[i];
+    if (verdict === "duplicate") return void duplicates++; // already in the case: no count, no IOC
+    mergeRowIocs(sink, l.iocs);
+    mapped.push(stampLineRow(l.event, verdict, gate?.identities[i]));
+  });
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  opts.debug?.skipped("not_asa_line", notAsa);
-  opts.debug?.skipped("unmapped_message", unmapped);
+  opts.debug?.skipped("not_asa_line", mappedLines.notAsa);
+  opts.debug?.skipped("unmapped_message", mappedLines.unmapped);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
     events,
-    iocs: [...sink.values()].slice(0, maxIocs),
-    total,
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: mappedLines.total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, mappedLines.total - duplicates - represented),
     groups,
     format: "cisco-asa",
     hostname: "",
   };
+}
+
+// Parse a Cisco ASA syslog export into the shared SIEM result shape (aggregated + capped). Pure.
+// Ungated: the import route uses parseCiscoAsaLogGated, which consults the case's record ledger.
+export function parseCiscoAsaLog(text: string, opts: CiscoAsaImportOptions = {}): CiscoAsaParseResult {
+  const { recordLedger: _ledger, ...ungated } = opts;
+  return finishAsa(mapAsaLines(text, opts.assumeYear ?? new Date().getUTCFullYear()), ungated);
+}
+
+// parseCiscoAsaLog with the case's record ledger (#3294): a record an earlier import already holds
+// is skipped before aggregation. Without a ledger the result is parseCiscoAsaLog's.
+export async function parseCiscoAsaLogGated(
+  text: string,
+  opts: CiscoAsaImportOptions = {},
+): Promise<CiscoAsaParseResult> {
+  const mappedLines = mapAsaLines(text, opts.assumeYear ?? new Date().getUTCFullYear());
+  if (!opts.recordLedger) return finishAsa(mappedLines, opts);
+  return finishAsa(mappedLines, opts, await asaVerdicts(mappedLines.lines, opts.recordLedger));
 }
