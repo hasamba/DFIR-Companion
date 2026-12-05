@@ -22,6 +22,8 @@ const PANELS = [
   "all",
   "superTimeline",
   "falsePositives",
+  // Scope & Clearance (#3343): the toolbar search and exclude terms narrow its host lists.
+  "hostScope",
   "derivedViews",
   "excludeChips",
   "searchBox",
@@ -112,7 +114,7 @@ describe("each action refreshes exactly what it declares, once", () => {
   it("setSearch repaints the page, super-timeline and False Positives ONCE each", () => {
     const { view, painted, refreshed } = load();
     view.setSearch("psexec");
-    expect(refreshed()).toEqual(["all", "falsePositives", "searchBox", "superTimeline"]);
+    expect(refreshed()).toEqual(["all", "falsePositives", "hostScope", "searchBox", "superTimeline"]);
     // THE COLLAPSE. This used to render() at its own site and again through renderFalsePositives()'s
     // tail: two full renders, two /collection-plan fetches and four section sweeps per keystroke.
     expect(painted.all).toBe(1);
@@ -121,8 +123,28 @@ describe("each action refreshes exactly what it declares, once", () => {
   it("setExcludeTerms repaints the chips, page, super-timeline and False Positives ONCE each", () => {
     const { view, painted, refreshed } = load();
     view.setExcludeTerms(["noise"]);
-    expect(refreshed()).toEqual(["all", "excludeChips", "falsePositives", "superTimeline"]);
+    expect(refreshed()).toEqual(["all", "excludeChips", "falsePositives", "hostScope", "superTimeline"]);
     expect(painted.all).toBe(1);
+  });
+
+  // #3343: Scope & Clearance reads the same toolbar filter, and its ledger comes from a separate
+  // fetch, so the full-page render does not repaint it — every action that changes the search or
+  // exclude terms must name it.
+  it("clearSearch and clearFilters repaint Scope & Clearance once", () => {
+    const a = load();
+    a.view.setSearch("ws-001");
+    const b = load();
+    b.view.clearSearch();
+    expect(b.painted.hostScope).toBe(1);
+    expect(b.seenDuring.hostScope[0]).toMatchObject({ search: "" });
+    const c = load();
+    c.view.clearFilters();
+    expect(c.painted.hostScope).toBe(1);
+  });
+
+  it("the page wires the hostScope painter to repaintHostScope", async () => {
+    const html = await readFile(DASHBOARD, "utf8");
+    expect(html).toMatch(/hostScope:\s*\(\)\s*=>[^\n]*repaintHostScope\(\)/);
   });
 
   // The time window reaches further than the other filters: Kill Chain and Attack Phases are derived

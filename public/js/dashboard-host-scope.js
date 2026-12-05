@@ -59,6 +59,33 @@
       .sort((a, b) => gapRank(a) - gapRank(b) || a.name.localeCompare(b.name));
   }
 
+  // #3343: the toolbar search box and exclude chips are the page's GLOBAL filter (the timeline,
+  // Findings, IOCs and False Positives already honour them), so a hostname search narrows this
+  // panel too. Search is a case-insensitive substring include; an exclude term hides any host it
+  // matches. The time range does not apply: a host row has no single timestamp to test.
+  // The status board is deliberately NOT filtered — its counts are the case-wide scope figures the
+  // reports quote.
+  function toolbarFilter() {
+    if (typeof DfirTimelineView === "undefined") return { q: "", ex: [] };
+    const q = String(DfirTimelineView.search() || "").toLowerCase();
+    const ex = (DfirTimelineView.excludeTerms() || [])
+      .map((t) => String(t).toLowerCase())
+      .filter(Boolean);
+    return { q, ex };
+  }
+
+  function toolbarFilterActive(f) {
+    return Boolean(f.q) || f.ex.length > 0;
+  }
+
+  // `names` are the strings a row is matched on: the host name, plus — for a gap row — the
+  // collected hosts that named it, so searching a compromised host surfaces what it reached.
+  function matchesToolbarFilter(names, f) {
+    const hay = names.filter(Boolean).map((n) => String(n).toLowerCase());
+    if (f.q && !hay.some((n) => n.includes(f.q))) return false;
+    return !f.ex.some((t) => hay.some((n) => n.includes(t)));
+  }
+
   // The board doubles as the table's filter. setHostScopeFilter shipped with nothing on the page
   // able to call it, which left five inert numbers sitting above a table that can run to thousands
   // of rows — a legend where the obvious control belongs.
@@ -102,8 +129,11 @@
   }
 
   function gapList(ledger) {
-    const gaps = gapsOf(ledger);
-    if (!gaps.length) return `<p class="hs-empty">No scope gaps.</p>`;
+    const all = gapsOf(ledger);
+    if (!all.length) return `<p class="hs-empty">No scope gaps.</p>`;
+    const f = toolbarFilter();
+    const gaps = all.filter((h) => matchesToolbarFilter([h.name, ...(h.referencedBy || [])], f));
+    if (!gaps.length) return `<p class="hs-empty">No scope gaps match the current filter.</p>`;
     const items = gaps
       .map((h) => {
         const why = h.stale ? `clearance needs review — ${h.stale}` : h.gap;
@@ -184,11 +214,19 @@
   // The column classes are on the HEADER cells too, and deliberately: the stylesheet sets
   // table-layout:fixed, which reads its widths from the first row and ignores every later one.
   function hostTable(ledger) {
-    const rows = ledger.hosts.filter(
+    const byStatus = ledger.hosts.filter(
       (h) => hostScopeFilter === "all" || h.effectiveStatus === hostScopeFilter,
     );
-    if (!rows.length) return `<p class="hs-empty">No hosts match this filter.</p>`;
+    if (!byStatus.length) return `<p class="hs-empty">No hosts match this filter.</p>`;
+    const f = toolbarFilter();
+    const rows = byStatus.filter((h) => matchesToolbarFilter([h.name], f));
+    if (!rows.length) return `<p class="hs-empty">No hosts match the current filter.</p>`;
+    // Nothing is hidden silently: with the toolbar filter active the table says how much it shows.
+    const shown = toolbarFilterActive(f)
+      ? `<p class="hs-shown">Showing ${num(rows.length)} of ${num(byStatus.length)} hosts.</p>`
+      : "";
     return (
+      shown +
       `<div class="hs-scroll"><table class="hs-table"><thead><tr>` +
       `<th class="hs-c-host">Host</th><th class="hs-c-status">Status</th>` +
       `<th class="hs-c-presence">Presence</th><th class="hs-c-events">Events</th>` +
@@ -320,6 +358,12 @@
     return true;
   }
 
+  // DfirTimelineView's `hostScope` painter: the toolbar filter changed, so repaint the loaded
+  // ledger — no fetch, the filter is a view over data already here.
+  function repaintHostScope() {
+    paintHostScope();
+  }
+
   function setHostScopeFilter(status) {
     hostScopeFilter = status || "all";
     paintHostScope();
@@ -373,4 +417,5 @@
   globalThis.loadHostScope = loadHostScope;
   globalThis.decideHostScope = decideHostScope;
   globalThis.setHostScopeFilter = setHostScopeFilter;
+  globalThis.repaintHostScope = repaintHostScope;
 })();

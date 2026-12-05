@@ -491,6 +491,7 @@ export interface TimelineViewApi {
     corrobFindings(): number;
 
     setSearch(term: unknown): void;
+    clearSearch(): void;
     setExcludeTerms(terms?: Iterable<string> | null): void;
     setTimeWindow(from: string | null, to: string | null): void;
     showOnlyStarred(on: boolean): void;

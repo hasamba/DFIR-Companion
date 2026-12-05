@@ -375,3 +375,113 @@ describe("loading the host-scope ledger under case switches", () => {
     expect(body.innerHTML).toContain("host-a-cleared");
   });
 });
+
+// #3343: the toolbar search box and exclude chips are the page's GLOBAL filter, and this panel
+// ignored both — a hostname search narrowed every event panel but left Scope & Clearance showing
+// the whole fleet. A stub view stands in for js/dashboard-timeline-view.js.
+interface FilteredHostScopeApi extends HostScopeApi, HostScopeLoadApi {
+  repaintHostScope(): void;
+}
+
+function filteredPanel(filter: { search?: string; exclude?: string[] }, extra: Record<string, unknown> = {}) {
+  const view = {
+    search: () => filter.search || "",
+    excludeTerms: () => filter.exclude || [],
+  };
+  return loadDashboardModule<FilteredHostScopeApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
+    DfirTimelineView: view,
+    ...extra,
+  });
+}
+
+function fleet() {
+  return ledger({
+    hosts: [
+      host({ name: "ws-001", presence: "collected", gap: undefined, referencedBy: [] }),
+      host({ name: "ws-002", presence: "collected", gap: undefined, referencedBy: [] }),
+      host({
+        name: "srv-db01",
+        referencedBy: ["ws-001"],
+        gap: "named by 1 collected host but never collected",
+      }),
+      host({
+        name: "srv-app02",
+        referencedBy: ["ws-002"],
+        gap: "named by 1 collected host but never collected",
+      }),
+    ],
+    counts: { unknown: 4, suspected: 0, confirmed: 0, cleared: 0, "out-of-scope": 0 },
+  });
+}
+
+function tableOf(html: string) {
+  return html.slice(html.indexOf("<h3>Hosts</h3>"));
+}
+function gapsOfHtml(html: string) {
+  return html.slice(html.indexOf("Scope gaps"), html.indexOf("<h3>Hosts</h3>"));
+}
+
+describe("the toolbar search and exclude terms narrow the panel (#3343)", () => {
+  it("lists only hosts whose name contains the search term", () => {
+    const html = filteredPanel({ search: "ws-001" }).renderHostScope(fleet());
+    expect(tableOf(html)).toContain("ws-001");
+    expect(tableOf(html)).not.toContain("ws-002");
+    expect(tableOf(html)).not.toContain("srv-app02");
+  });
+
+  it("matches the search case-insensitively against upper-case host names", () => {
+    const html = filteredPanel({ search: "ws-upper" }).renderHostScope(
+      ledger({ hosts: [host({ name: "WS-UPPER" })] }),
+    );
+    expect(tableOf(html)).toContain("WS-UPPER");
+  });
+
+  it("narrows the gap list the same way, and finds an uncollected host by the host that named it", () => {
+    const html = filteredPanel({ search: "srv-db01" }).renderHostScope(fleet());
+    expect(gapsOfHtml(html)).toContain("srv-db01");
+    expect(gapsOfHtml(html)).not.toContain("srv-app02");
+    const byReferrer = filteredPanel({ search: "ws-002" }).renderHostScope(fleet());
+    expect(gapsOfHtml(byReferrer)).toContain("srv-app02");
+    expect(gapsOfHtml(byReferrer)).not.toContain("srv-db01");
+  });
+
+  it("hides hosts matching an exclude term", () => {
+    const html = filteredPanel({ exclude: ["srv-"] }).renderHostScope(fleet());
+    expect(html).not.toContain("srv-db01");
+    expect(html).not.toContain("srv-app02");
+    expect(tableOf(html)).toContain("ws-001");
+  });
+
+  it("says how many hosts the filter hides, and says so when none match", () => {
+    const html = filteredPanel({ search: "ws-" }).renderHostScope(fleet());
+    expect(tableOf(html)).toContain("2 of 4 hosts");
+    const none = filteredPanel({ search: "nothing-like-this" }).renderHostScope(fleet());
+    expect(tableOf(none)).toContain("No hosts match the current filter");
+    expect(gapsOfHtml(none)).toContain("No scope gaps match the current filter");
+  });
+
+  it("keeps the status board counts case-wide", () => {
+    const html = filteredPanel({ search: "ws-001" }).renderHostScope(fleet());
+    const board = html.slice(0, html.indexOf("Scope gaps"));
+    expect(board).toMatch(/data-hs-filter="all"[^>]*><span class="hs-stat-n">4</);
+  });
+
+  it("renders exactly as before when no filter is active", () => {
+    expect(filteredPanel({}).renderHostScope(fleet())).toBe(panel.renderHostScope(fleet()));
+    expect(filteredPanel({}).renderHostScope(fleet())).not.toContain(" of 4 hosts");
+  });
+
+  it("repaints the loaded ledger with the current filter", async () => {
+    const filter: { search?: string } = {};
+    const body = { innerHTML: "", dataset: {} as Record<string, string>, addEventListener: () => {} };
+    const p = filteredPanel(filter, {
+      fetch: async () => ({ ok: true, status: 200, json: async () => fleet() }),
+      document: { getElementById: (id: string) => (id === "hostScopeBody" ? body : null) },
+    });
+    await p.loadHostScope("case-a");
+    expect(body.innerHTML).toContain("ws-002");
+    filter.search = "ws-001";
+    p.repaintHostScope();
+    expect(tableOf(body.innerHTML)).not.toContain("ws-002");
+  });
+});

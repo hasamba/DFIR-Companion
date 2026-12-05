@@ -547,6 +547,10 @@ The panel also ranks hosts that are **named in the evidence but never collected*
 that usually decides where collection goes next. Reports carry an evidence-bounded scoping statement
 built from the same data.
 
+The toolbar search and exclude terms narrow the gap list and the host table by host name (a gap also
+matches on the collected host that named it), and the table says how many hosts it shows; the status
+counts at the top stay case-wide.
+
 ### Containment
 
 Below the host table, a **Containment** block records what has been done about each compromised host
