@@ -110,6 +110,28 @@ describe("POST import-file with an offline collection zip (#3356 claim 1)", () =
     expect(ok.status, JSON.stringify(ok.body)).toBe(202);
     await waitFor(pslistSeen(stateStore));
   });
+
+  it("importing the same zip again logs 'already imported — nothing new', not a second import (#3367)", async () => {
+    const { app, root, jobManager, activityLogStore } = await makeApp();
+    const path = join(root, "Collection-HOST-A.zip");
+    await writeFile(path, plainCollection());
+    const settled = (n: number) => async () =>
+      jobManager.list("c1").filter((j) => j.status === "succeeded" || j.status === "failed").length >= n;
+    expect((await importFile(app, path)).status).toBe(202);
+    await waitFor(settled(1));
+    expect((await importFile(app, path)).status).toBe(202);
+    await waitFor(settled(2));
+    const entries = await activityLogStore.load("c1", { category: "import" });
+    expect(entries.length).toBe(2);
+    const fresh = entries.filter((e) => !e.detail.includes("already imported"));
+    const again = entries.filter((e) => e.detail.includes("already imported — nothing new"));
+    expect(fresh.length).toBe(1);
+    expect(fresh[0].detail).toMatch(/\d+ of \d+ artifact result file\(s\) imported/);
+    expect(again.length).toBe(1);
+    expect(again[0].detail).toMatch(/\(\d+ result file\(s\) already in the case\)/);
+    expect(again[0].detail).not.toMatch(/\d+ of \d+ artifact result file\(s\) imported/);
+    expect(again[0].outcome).toBe("success");
+  }, 60_000);
 });
 
 describe("a result file over DFIR_DROP_MAX_BYTES is streamed (#3356 claim 2)", () => {

@@ -19,7 +19,7 @@ import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
 import { COLLECTOR_BUILD_TARGET } from "../analysis/collectorBuildStore.js";
 import { logLine } from "../logging/serverLogger.js";
 import { listZipMembers, openZip } from "../storage/zipMembers.js";
-import { huntZipId, openHuntZipLedger } from "./dropHuntZipLedger.js";
+import { huntZipId, openHuntZipLedger, type MemberOutcome } from "./dropHuntZipLedger.js";
 import {
   COLLECTION_MAX_ENTRIES,
   openOfflineCollection,
@@ -113,6 +113,8 @@ export async function runOfflineCollection(
     relpath: input.ledger.relpath,
     size: input.ledger.size,
   });
+  // A snapshot, not the live map: recording this run's files mutates `ledger.done` (#3367).
+  const before = new Set(ledger.done.keys());
   const r = await importCollectionResults(deps, {
     caseId: input.caseId,
     collection: ready.collection,
@@ -125,8 +127,38 @@ export async function runOfflineCollection(
   });
   const summary = summarizeCollection(ready.collection, r.done, { host: ready.host, link: ready.link });
   // An interrupted run resumes later, and that run writes the entry: one per settled import.
-  if (!r.interrupted) await logCollectionActivity(deps, input.caseId, summary, ready.link);
+  if (!r.interrupted) {
+    const thisRun = [...r.done].filter(([path]) => !before.has(path)).map(([, o]) => o);
+    const detail = runActivityText(summary, thisRun, ready, before);
+    await logCollectionActivity(deps, input.caseId, { ...summary, text: detail }, ready.link);
+  }
   return { summary, ...(r.interrupted ? { interrupted: r.interrupted } : {}) };
+}
+
+/**
+ * The activity line for THIS run (#3367). The summary describes the whole collection, earlier runs
+ * included (the ledger), so a run that attempted nothing — every result file was already in the
+ * case — says so instead of repeating "N of N imported". Otherwise the summary, plus the rows this
+ * run added when every one of its files reported counts.
+ */
+function runActivityText(
+  summary: CollectionSummary,
+  thisRun: readonly MemberOutcome[],
+  ready: ReadyCollection,
+  before: ReadonlySet<string>,
+): string {
+  const results = ready.collection.plan.results;
+  if (thisRun.length === 0 && results.length > 0) {
+    const alreadyDone = results.filter((r) => before.has(r.path)).length;
+    const host = ready.host
+      ? `host ${ready.host}`
+      : "no host in the collection metadata — rows keep their own host fields";
+    return `Velociraptor offline collection: already imported — nothing new (${alreadyDone} result file(s) already in the case) — ${host}`;
+  }
+  const ok = thisRun.filter((o) => o.ok);
+  if (ok.length === 0 || ok.some((o) => !o.counts)) return summary.text;
+  const added = ok.reduce((n, o) => n + (o.counts?.added ?? 0), 0);
+  return `${summary.text} — +${added} new event(s)`;
 }
 
 /**

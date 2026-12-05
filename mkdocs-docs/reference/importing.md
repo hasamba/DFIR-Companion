@@ -3753,6 +3753,8 @@ but the rows import normally.
 log, with the summary line, whichever way the zip came in (#3357). When the zip was opened with a
 collector's own password, the entry names that collector build by its full ID, so the build and the
 import of its zip can be matched. An import that stops part way adds its entry when it finishes.
+Importing a collection that is already in the case again adds an "already imported — nothing new"
+entry instead of a second "imported" line (#3367).
 
 ### Many small CloudTrail files are imported in batches
 

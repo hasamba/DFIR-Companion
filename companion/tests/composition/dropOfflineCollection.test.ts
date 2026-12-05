@@ -4,7 +4,7 @@
  * Synthetic zips built at runtime (tests/helpers/offlineCollectionZip.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -15,6 +15,10 @@ import { unlockParkedCollection } from "../../src/composition/dropOfflineCollect
 import type { CollectorBuildSecret } from "../../src/analysis/ingest/collectorBuildMatch.js";
 import type { IngestArtifactFile, IngestArtifactMap } from "../../src/composition/offlineCollectionRows.js";
 import { WRONG_PASSWORD } from "../../src/composition/offlineCollectionOpen.js";
+import {
+  prepareOfflineCollection,
+  runOfflineCollection,
+} from "../../src/composition/offlineCollectionImport.js";
 import {
   aesMember,
   buildZip,
@@ -432,5 +436,56 @@ describe("encrypted offline collection", () => {
     expect((await statusStore.load("c1")).failed[0]?.reason).toContain(
       "Unrecognised Velociraptor collection layout",
     );
+  });
+});
+
+describe("re-importing a collection already in the case (#3367)", () => {
+  /** Open the zip and run it against one ledger state dir, the way the upload's re-import does. */
+  async function runOnce(zipPath: string, stateDir: string): Promise<void> {
+    const deps = {
+      ingestVeloArtifactMap: ingest,
+      maxMemberBytes: 1024 * 1024,
+      stagingRoot: join(root, "staging"),
+      activityLogStore: activity,
+      onActivity: (caseId: string) => activityPings.push(caseId),
+    };
+    const handle = await open(zipPath, "r");
+    try {
+      const ready = await prepareOfflineCollection(deps, { caseId: "c1", handle, fileName: "c.zip" });
+      if (ready.kind !== "ready") throw new Error(`not ready: ${ready.kind}`);
+      try {
+        const { size } = await handle.stat();
+        await runOfflineCollection(deps, ready, {
+          caseId: "c1",
+          ledger: { stateDir, relpath: "c.zip", size, handle },
+        });
+      } finally {
+        await ready.collection.close();
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
+  it("the second run's entry says nothing new, not 'N of N imported'", async () => {
+    const zipPath = join(root, "c.zip");
+    await writeFile(zipPath, plainCollection());
+    const stateDir = join(root, "ledger");
+    await runOnce(zipPath, stateDir);
+    await runOnce(zipPath, stateDir);
+    expect(calls.length).toBe(2); // two result files, both imported by the first run only
+    const entries = await importEntries();
+    expect(entries.length).toBe(2);
+    const details = entries.map((e) => e.detail);
+    const first = details.find((d) => d.includes("2 of 2 artifact result file(s) imported"));
+    const second = details.find((d) => d.includes("already imported — nothing new"));
+    expect(first).toBeDefined();
+    expect(first).not.toContain("already imported");
+    const added = calls.reduce((n, c) => n + Object.values(c.map)[0].length, 0);
+    expect(first).toContain(`+${added} new event(s)`);
+    expect(second).toContain("(2 result file(s) already in the case)");
+    expect(second).toContain(`host ${HOST}`);
+    expect(second).not.toMatch(/\d+ of \d+ artifact result file\(s\) imported/);
+    expect(entries.every((e) => e.outcome === "success")).toBe(true);
   });
 });
