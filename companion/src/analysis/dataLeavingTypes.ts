@@ -20,6 +20,8 @@ export interface ByteRow {
   description: string; // clipped for the evidence list
   inForensic: boolean; // the row is in the forensic timeline (a "jump" target), not only the raw record
   transfer: TransferVolume;
+  /** A log importer's record-ledger group (#3294): two such groups are two sets of records. */
+  recordGroup?: string;
 }
 
 /** A row from a byte-bearing importer that predates the counters: it has bytes only in its text. */

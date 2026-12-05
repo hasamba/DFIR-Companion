@@ -1379,7 +1379,7 @@ describe("the old-import overlap notice reads the raw record for analyst text on
   // An import note says when a new FortiGate / PAN-OS / ASA / syslog / Zeek conn import overlaps one made
   // before duplicate tracking. Finding those legacy rows means scanning the super-timeline, which is
   // allowed because the result is one sentence a person reads: no model, prompt or synthesis sees it,
-  // and nothing it reads is promoted or written anywhere.
+  // and nothing it reads is promoted or written anywhere. The read is bounded by the import's own span.
   const MODULE = "../../src/analysis/ingest/logOverlapNotice.ts";
   const src = () => readFileSync(fileURLToPath(new URL(MODULE, import.meta.url)), "utf8");
 
@@ -1390,9 +1390,11 @@ describe("the old-import overlap notice reads the raw record for analyst text on
     expect(src()).not.toMatch(/resynthesizeInBackground|\.synthesize\(|promoteSuperTimeline\(/);
   });
 
-  it("touches the super-timeline store through collect only, and writes nothing", () => {
-    const calls = [...src().matchAll(/superTimelineStore[?!]?\.(\w+)\(/g)].map((m) => m[1]);
-    expect(calls).toEqual(["collect"]);
+  it("reads the super-timeline through a time-bounded indexed query only, and writes nothing", () => {
+    expect(src()).not.toMatch(/superTimelineStore[?!]?\.\w+\(/);
+    const calls = [...src().matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]);
+    expect(calls).toEqual(["queryIndexed"]);
+    expect(src()).toMatch(/store\.queryIndexed\(caseId, \{\s*from,\s*to,/);
     expect(src()).not.toMatch(/\.save\(|\.append\(|\.promote|logActivity/);
   });
 });

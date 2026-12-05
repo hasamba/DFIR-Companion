@@ -134,8 +134,41 @@ export async function legacyOverlapNote(
   const state = await ctx.opts.stateStore.load(caseId).catch(() => null);
   const pick = (e: ForensicEvent): Interval | undefined => legacyOverlap(importer, windows, e) ?? undefined;
   const fromForensic = (state?.forensicTimeline ?? []).flatMap((e) => pick(e) ?? []);
-  const fromSuper = ctx.opts.superTimelineStore
-    ? await ctx.opts.superTimelineStore.collect(caseId, pick, undefined, signal)
-    : [];
+  const fromSuper = await superOverlaps(ctx, caseId, windows, pick, signal);
   return overlapClause([...fromForensic, ...fromSuper]);
+}
+
+// A grouped legacy row can start before the import's first record and still overlap it. Rows that
+// started more than this long before are not looked at: the scan stays bounded by the import's span
+// instead of reading the whole raw record.
+const LEGACY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const SUPER_PAGE = 1000;
+
+/** The overlaps among super-timeline rows that start inside the import's span (plus the look-back). */
+async function superOverlaps(
+  ctx: ImportContext,
+  caseId: string,
+  windows: ReadonlyMap<string, Interval>,
+  pick: (e: ForensicEvent) => Interval | undefined,
+  signal?: AbortSignal,
+): Promise<Interval[]> {
+  const store = ctx.opts.superTimelineStore;
+  if (!store) return [];
+  const spans = [...windows.values()];
+  const from = new Date(Math.min(...spans.map((w) => w.start)) - LEGACY_LOOKBACK_MS).toISOString();
+  const to = new Date(Math.max(...spans.map((w) => w.end))).toISOString();
+  const out: Interval[] = [];
+  for (let cursor: number | undefined; ;) {
+    signal?.throwIfAborted();
+    const page = await store.queryIndexed(caseId, {
+      from,
+      to,
+      cursor,
+      limit: SUPER_PAGE,
+      includeTotal: false,
+    });
+    out.push(...page.entities.flatMap((e) => pick(e) ?? []));
+    if (page.nextCursor === null || !page.entities.length) return out;
+    cursor = page.nextCursor;
+  }
 }

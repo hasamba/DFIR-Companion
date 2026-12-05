@@ -73,9 +73,12 @@ const field = (row: Record<string, unknown>, name: string): string => str(getCI(
 const CONN_PAYLOAD = ["orig_bytes", "resp_bytes", "orig_pkts", "resp_pkts", "duration"] as const;
 
 // Zeek writes `ts` as epoch seconds (TSV / JSON default) or ISO 8601 (JSON with an ISO timestamp option).
+// A ts outside the Date range (e.g. 1e20) is finite but has no ISO form: such a row goes to the
+// undated bucket instead of aborting the upload.
 function isoOfZeekTs(ts: string): string {
   const n = Number(ts);
-  if (ts && Number.isFinite(n)) return new Date(n * 1000).toISOString();
+  const d = ts && Number.isFinite(n) ? new Date(n * 1000) : null;
+  if (d) return Number.isFinite(d.getTime()) ? d.toISOString() : "";
   return ts;
 }
 

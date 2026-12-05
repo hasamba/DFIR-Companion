@@ -115,3 +115,11 @@ describe("zeekConnIdentity", () => {
     });
   });
 });
+
+describe("zeekConnIdentity with an out-of-range ts (#3294)", () => {
+  it("does not throw for a uid-less row whose ts is finite but outside the Date range", () => {
+    const identify = createLineIdentifier("zeek-conn");
+    const row = { ts: 1e20, "id.orig_h": "10.0.0.5", "id.resp_h": "198.51.100.7" };
+    expect(() => zeekConnIdentity(row, "", identify)).not.toThrow();
+  });
+});

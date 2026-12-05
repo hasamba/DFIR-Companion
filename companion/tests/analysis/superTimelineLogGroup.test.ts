@@ -6,6 +6,8 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { dedupeAppend } from "../../src/analysis/superTimeline.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { projectByteRow, rowFingerprint } from "../../src/analysis/dataLeavingRows.js";
+import type { ByteRow } from "../../src/analysis/dataLeavingTypes.js";
 
 // #3294: two log-importer groups with the same time, text and host stand for different source records
 // (the record ledger told them apart), so the raw record keeps both. A ledgered row still folds into a
@@ -52,5 +54,19 @@ describe("the super-timeline keys log-ledger groups apart (#3294)", () => {
   it("in-memory mirror agrees with the store", () => {
     expect(dedupeAppend([ev("a", G1)], [ev("b", G2)]).map((e) => e.id)).toEqual(["a", "b"]);
     expect(dedupeAppend([ev("old")], [ev("new", G1), ev("plain")]).map((e) => e.id)).toEqual(["old"]);
+  });
+});
+
+describe("Data Leaving keeps two log-ledger groups apart (#3294)", () => {
+  const flow = (id: string, group?: string): ForensicEvent => ({
+    ...ev(id, group),
+    description: "Flow: 10.0.0.5 → 198.51.100.7:443 — 1 connection, sent 1.0 MB",
+    transfer: { kind: "flow", sent: 1_000_000 },
+  });
+  const print = (e: ForensicEvent) => rowFingerprint(projectByteRow(e, false) as ByteRow);
+
+  it("two flows that read the same but carry different groups have different fingerprints", () => {
+    expect(print(flow("a", G1))).not.toBe(print(flow("b", G2)));
+    expect(print(flow("a"))).toBe(print(flow("b")));
   });
 });
