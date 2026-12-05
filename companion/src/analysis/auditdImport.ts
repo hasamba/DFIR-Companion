@@ -184,6 +184,8 @@ const RE_MSG_AUDIT = /(?:msg=)?audit\((\d+)\.(\d+):(\d+)\)/;
 // value runs to the last quote that is followed by another `key=` or the end of the record.
 const RE_AUOMS_CMDLINE = /\scmdline="(.*?)"(?=\s+[A-Za-z0-9_-]+=|\s*$)/;
 const RE_TYPE = /(?:^|\s)type=(\w+)/;
+// `name_format` / audisp-remote write `node=<host> ` ahead of `type=` on every record (#3369).
+const RE_LEADING_NODE = /^node=(\S+)\s+type=/;
 // One key=value pair: bareword, "double", or 'single' quoted.
 const RE_PAIR = /([A-Za-z0-9_-]+)=("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g;
 
@@ -242,7 +244,10 @@ function parseAuditLine(line: string): AuditLine | null {
   // Parse pairs from after the "msg=audit(...):" header so we don't re-capture it.
   const headerEnd = line.indexOf("):", auditM.index);
   const body = headerEnd >= 0 ? line.slice(headerEnd + 2) : line;
-  const fields = parseFields(body);
+  const parsed = parseFields(body);
+  // The header is skipped above, so a leading node= would be lost; a body node (AUOMS) still wins.
+  const leadNode = RE_LEADING_NODE.exec(line)?.[1];
+  const fields = leadNode && !parsed["node"] ? { ...parsed, node: leadNode } : parsed;
   const cmdM = RE_AUOMS_CMDLINE.exec(body);
   return { type: typeM[1], serial, tsMs, fields: cmdM ? { ...fields, cmdline: cmdM[1] } : fields };
 }
@@ -572,10 +577,21 @@ interface ReadAudit {
   hostname: string;
 }
 
+type EventUnit = Extract<AuditUnit, { kind: "event" }>;
+
+// The unit a record with this stamp joins. An aggregated (audisp-remote) log holds several hosts
+// whose stamps can collide, so two records only split when both name a node and the nodes differ;
+// a record with no node joins the event its stamp-mates name (#3369).
+function findEventUnit(units: readonly EventUnit[] | undefined, node: string): EventUnit | undefined {
+  if (!units) return undefined;
+  return units.find((u) => !node || !u.node || u.node === node);
+}
+
 function readAudit(text: string): ReadAudit {
   const lines = text.split(/\r\n|\r|\n/);
   const hostTally = new Map<string, number>();
-  const bySerial = new Map<string, Extract<AuditUnit, { kind: "event" }>>();
+  const byStamp = new Map<string, EventUnit[]>();
+  const eventUnits: EventUnit[] = [];
   const aureport: AuditUnit[] = [];
   let unparsed = 0;
 
@@ -596,7 +612,8 @@ function readAudit(text: string): ReadAudit {
     // boot, so the same serial at a different time is a different event.
     const identity = `${parsed.tsMs}:${parsed.serial}`;
     const node = (parsed.fields["node"] ?? "").trim();
-    let unit = bySerial.get(identity);
+    let unit = findEventUnit(byStamp.get(identity), node);
+    if (unit && !unit.node && node) unit.node = node; // a later record names the host
     if (!unit) {
       const ev: AuditEvent = {
         serial: parsed.serial,
@@ -607,7 +624,8 @@ function readAudit(text: string): ReadAudit {
         pathNames: [],
       };
       unit = { kind: "event", ev, node, lines: [] };
-      bySerial.set(identity, unit);
+      byStamp.set(identity, [...(byStamp.get(identity) ?? []), unit]);
+      eventUnits.push(unit);
     }
     unit.lines.push(l);
     const ev = unit.ev;
@@ -626,8 +644,8 @@ function readAudit(text: string): ReadAudit {
 
   const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {
-    units: [...bySerial.values(), ...aureport],
-    events: bySerial.size,
+    units: [...eventUnits, ...aureport],
+    events: eventUnits.length,
     aureportRows: aureport.length,
     unparsed,
     hostname,

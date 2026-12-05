@@ -119,6 +119,19 @@ describe("record identities (#3361)", () => {
     expect(ids.map((i) => i.key)).toEqual(["log:auditd||1772362800123:500", "log:auditd||1772362860123:501"]);
   });
 
+  it("auditd: a leading node= is part of the identity, so two hosts on one stamp stay apart (#3369)", async () => {
+    const line = (node: string, comm: string) =>
+      `node=${node} type=SYSCALL msg=audit(1764928800.123:4567): syscall=59 success=yes pid=10 uid=0 comm="${comm}" exe="/usr/bin/${comm}"`;
+    const ids = await keysOf(
+      parseAuditdLogGated,
+      [line("web-01.example.test", "curl"), line("db-02.example.test", "wget")].join("\n"),
+    );
+    expect(ids.map((i) => i.key)).toEqual([
+      "log:auditd|web-01.example.test|1764928800123:4567",
+      "log:auditd|db-02.example.test|1764928800123:4567",
+    ]);
+  });
+
   it("auditd: an aureport row falls back to its line", async () => {
     const row = "  1. 03/01/2026 11:05:00 root 198.51.100.7 sshd /usr/sbin/sshd no";
     const [id] = await keysOf(parseAuditdLogGated, row);
