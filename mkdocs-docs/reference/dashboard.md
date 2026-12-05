@@ -1154,7 +1154,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   severity floor. **Import those** reads only those artifacts; the rest are skipped without reading
   their rows. **Re-read everything** reads every artifact again. When the Companion cannot tell
   whether an artifact changed, it counts it as needing an import. Undoing an import makes the next
-  re-import read everything again.
+  re-import read everything again. Every finished hunt collect and every external hunt or flow
+  import adds one "import" entry to the case's activity log, marked as an error when nothing could
+  be imported.
 - **Live Monitoring** — start, stop and watch the CLIENT_EVENT monitors streaming into this case
   (see [Live Monitoring](live-monitoring.md)). The toolbar's **🔴 LIVE** badge jumps here.
 

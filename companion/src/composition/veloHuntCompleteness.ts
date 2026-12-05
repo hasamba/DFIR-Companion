@@ -1,7 +1,7 @@
 import { runHuntSettle } from "../analysis/huntSettleHook.js";
 import type { VeloHuntJob, VeloHuntStore } from "../analysis/veloHuntStore.js";
 import { warnLine } from "../logging/serverLogger.js";
-import { notifyHuntFailed } from "./veloImportNotify.js";
+import { notifyHuntFailed, type ActivitySink } from "./veloImportNotify.js";
 import { createCaseNotifier, type CaseNotifierDeps } from "./caseNotifier.js";
 
 /**
@@ -99,6 +99,9 @@ export interface CollectFailureIo {
   /** The app's notifier settings: a collect that failed as a whole says so on the channels (#2978). */
   notifier?: CaseNotifierDeps["notifier"];
   dashboardBaseUrl?: string;
+  /** The case's activity log: the failed collect's "import" entry (#3366). */
+  activityLogStore?: ActivitySink["activityLogStore"];
+  onActivity?: ActivitySink["onActivity"];
 }
 
 /**
@@ -135,8 +138,9 @@ export async function collectFailed(
     );
   else {
     await quietly("recording the failed collect", () => io.record(err));
-    await quietly("the import notification", () =>
-      notifyHuntFailed(createCaseNotifier(io), caseId, huntId, message),
+    await quietly(
+      "the import notification",
+      () => notifyHuntFailed(createCaseNotifier(io), caseId, huntId, message, io), // + activity entry (#3366)
     );
   }
   await quietly("writing the hunt job after a failure", async () => {

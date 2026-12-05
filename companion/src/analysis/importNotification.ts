@@ -199,3 +199,41 @@ export function artifactGaps(outcome: {
     ...outcome.unread.map((u) => ({ name: u.name, reason: "not read in full (source list unknown)" })),
   ];
 }
+
+/** What the activity entry adds to the outcome: the IOC count, the unit counted, a cancel (#3366). */
+export interface ImportActivityExtra {
+  iocs?: number;
+  unit?: "artifact" | "file";
+  cancelled?: boolean;
+}
+
+function addedParts(o: ImportOutcome, x: ImportActivityExtra): string[] {
+  const c = o.counts;
+  return [
+    ...(o.files ? [`${o.files} ${x.unit ?? "artifact"}(s)`] : []),
+    c ? `+${c.added} event(s)` : "event counts not available",
+    ...(x.iocs !== undefined ? [`+${x.iocs} IOC(s)`] : []),
+    ...(c?.superAdded !== undefined ? [`+${c.superAdded} super-timeline row(s)`] : []),
+    ...(o.failed?.length ? [`${o.failed.length} failed or incomplete`] : []),
+  ];
+}
+
+/**
+ * The one "import" activity-log entry an import writes where it settles (#3366), built from the same
+ * outcome its "import finished" message is. A failed import is outcome "error". An import that added
+ * nothing reads "+0 event(s)", never "already imported": these paths have no real seen-before
+ * signal, and rows the importer drops on a FIRST import also add nothing. Pure: the caller appends it.
+ */
+export function importActivityEntry(
+  o: ImportOutcome,
+  x: ImportActivityExtra = {},
+): { category: "import"; action: "import"; detail: string; outcome: "success" | "error" } {
+  const body = o.ok ? addedParts(o, x).join(", ") : `import failed: ${o.reason ?? "unknown error"}`;
+  const cancel = x.cancelled ? " — cancelled; kept what was imported before the cancel" : "";
+  return {
+    category: "import",
+    action: "import",
+    detail: `${o.source} — ${body}${cancel}`,
+    outcome: o.ok ? "success" : "error",
+  };
+}

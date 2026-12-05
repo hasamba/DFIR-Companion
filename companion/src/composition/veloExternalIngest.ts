@@ -681,6 +681,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           () => ingestVeloUploads(caseId, uploads, opts),
           statusOf,
         ),
+        options, // #3366: and its one "import" activity entry
       ),
   };
 }

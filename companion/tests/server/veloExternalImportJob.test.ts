@@ -202,6 +202,122 @@ describe("importArtifactsUnderJob", () => {
   });
 });
 
+// #3366: one external import writes ONE "import" activity entry where it settles, never one per artifact.
+interface Appended {
+  category: string;
+  action: string;
+  detail: string;
+  outcome?: string;
+}
+function activityStore(opts: { reject?: boolean } = {}) {
+  const entries: Appended[] = [];
+  const store = {
+    add: async (_caseId: string, e: Appended) => {
+      entries.push(e);
+      if (opts.reject) throw new Error("disk full");
+      return e;
+    },
+  };
+  return { entries, store: store as never };
+}
+const oneRow = async () => ({ rows: [{ x: 1 }] });
+
+describe("importArtifactsUnderJob activity entry (#3366)", () => {
+  it("writes exactly one import entry for a multi-artifact import", async () => {
+    const a = activityStore();
+    await importArtifactsUnderJob(
+      { ...deps([]), activityLogStore: a.store },
+      "c1",
+      "hunt H.1 (external import)",
+      ["A.One", "B.Two"],
+      oneRow,
+      async () => ({ addedEvents: 2, addedIocs: 1, counts: { added: 2, highCritical: 0 } }),
+    );
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0]).toMatchObject({ category: "import", action: "import", outcome: "success" });
+    expect(a.entries[0].detail).toContain("velociraptor: hunt H.1 (external import)");
+    expect(a.entries[0].detail).toContain("+4 event(s)");
+    expect(a.entries[0].detail).toContain("+2 IOC(s)");
+  });
+
+  it("is an error entry when every artifact read failed", async () => {
+    const a = activityStore();
+    await importArtifactsUnderJob(
+      { ...deps([]), activityLogStore: a.store },
+      "c1",
+      "label",
+      ["A", "B"],
+      async () => {
+        throw new Error("too large");
+      },
+      async () => ({ addedEvents: 0, addedIocs: 0 }),
+    );
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].outcome).toBe("error");
+    expect(a.entries[0].detail).toContain("no artifact could be read");
+  });
+
+  it("reads an import that added nothing as '+0 event(s)', never 'already imported'", async () => {
+    const a = activityStore();
+    await importArtifactsUnderJob(
+      { ...deps([]), activityLogStore: a.store },
+      "c1",
+      "hunt H.1 (external import)",
+      ["A"],
+      oneRow,
+      async () => ({ addedEvents: 0, addedIocs: 0, counts: { added: 0, highCritical: 0, superAdded: 0 } }),
+    );
+    expect(a.entries[0].outcome).toBe("success");
+    expect(a.entries[0].detail).toContain("+0 event(s)");
+    expect(a.entries[0].detail).not.toContain("already imported");
+  });
+
+  it("a cancel writes the cancelled detail", async () => {
+    const a = activityStore();
+    const d = { ...deps([]), activityLogStore: a.store };
+    await expect(
+      importArtifactsUnderJob(d, "c1", "label", ["A", "B"], oneRow, async () => {
+        await d.jobManager.cancel(d.jobManager.list("c1")[0].id);
+        return { addedEvents: 1, addedIocs: 0, counts: { added: 1, highCritical: 0 } };
+      }),
+    ).rejects.toThrow(/cancelled/);
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].detail).toContain("cancelled; kept what was imported before the cancel");
+  });
+
+  it("an ingest failure writes an error entry", async () => {
+    const a = activityStore();
+    await expect(
+      importArtifactsUnderJob(
+        { ...deps([]), activityLogStore: a.store },
+        "c1",
+        "label",
+        ["A"],
+        oneRow,
+        async () => {
+          throw new Error("ingest exploded");
+        },
+      ),
+    ).rejects.toThrow("ingest exploded");
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].outcome).toBe("error");
+    expect(a.entries[0].detail).toContain("ingest exploded");
+  });
+
+  it("an activity store whose append rejects does not fail the import", async () => {
+    const a = activityStore({ reject: true });
+    const out = await importArtifactsUnderJob(
+      { ...deps([]), activityLogStore: a.store },
+      "c1",
+      "label",
+      ["A"],
+      oneRow,
+      async () => ({ addedEvents: 1, addedIocs: 0 }),
+    );
+    expect(out.imported).toEqual(["A"]);
+  });
+});
+
 describe("externalImportFields (#1645)", () => {
   const base = { imported: [], addedEvents: 0, addedIocs: 0, failed: [], truncated: [], unread: [] };
 
