@@ -24,6 +24,7 @@ import { registerSupportBundleRoutes } from "../routes/supportBundleRoutes.js";
 import { registerGeoTileRoutes } from "../routes/geoTiles.js";
 import { registerAiModelRoutes } from "../routes/aiModels.js";
 import { registerServerSetRoutes } from "../routes/serverSets.js";
+import { registerServerSetTempArtifactRoutes } from "../routes/serverSetTempArtifacts.js";
 import { registerCloudAccountRoutes } from "../routes/cloudAccounts.js";
 import { registerCaseCloudAccountRoutes } from "../routes/cloudAccountsCase.js";
 import { registerCloudCollectRoutes } from "../routes/cloudCollect.js";
@@ -165,6 +166,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerGeoTileRoutes(app, ctx);
   registerAiModelRoutes(app, ctx);
   registerServerSetRoutes(app, ctx); // Settings → Server sets, and GET /cases/:id/server-set
+  registerServerSetTempArtifactRoutes(app, ctx); // its temporary-artifact cleanup (#3334)
   registerCloudAccountRoutes(app, ctx); // Settings → Cloud accounts (#2307), instance admin view
   registerCaseCloudAccountRoutes(app, ctx); // a case's cloud accounts, case writers (#2308)
   registerCloudCollectRoutes(app, ctx); // live cloud collection jobs (#2311), case writers

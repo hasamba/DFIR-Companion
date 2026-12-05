@@ -21,6 +21,7 @@ import type {
   VelociraptorSettings,
 } from "../integrations/serverSets/types.js";
 import { normalizeVeloGuiUrl } from "../integrations/serverSets/veloGuiUrl.js";
+import type { TempArtifactRegistry } from "../integrations/velociraptor/tempArtifactRegistry.js";
 
 /**
  * Outbound integration clients, built from environment variables (#384, moved from server.ts).
@@ -123,8 +124,9 @@ export function velociraptorEnvFrom(s: VelociraptorSettings, base: NodeJS.Proces
 export function buildVelociraptorClientFrom(
   s: VelociraptorSettings,
   base: NodeJS.ProcessEnv,
+  tempArtifacts?: TempArtifactRegistry, // the set's temporary-artifact registry (#3334)
 ): VelociraptorClient | undefined {
-  return buildVelociraptorClient(velociraptorEnvFrom(s, base));
+  return buildVelociraptorClient(velociraptorEnvFrom(s, base), tempArtifacts);
 }
 
 // Build the MISP push client from env (DFIR_MISP_URL + DFIR_MISP_KEY). Returns undefined

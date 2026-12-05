@@ -1376,6 +1376,13 @@ export const FEATURES: Feature[] = [
     private: ["lastList", "editing", "editorOpts"],
   },
   {
+    // Settings → Server sets → Clean up temporary artifacts (#3334): the preview/confirm modal.
+    // No `initializer`: the set row's button opens it, and opening wires its controls.
+    file: "dashboard-velo-temp-artifacts.js",
+    publish: ["openVeloTempArtifacts", "closeVeloTempArtifacts"],
+    private: ["current", "opening"],
+  },
+  {
     // Settings → Cloud accounts (#2307): the vault-backed account list and its form.
     // No `initializer`: initCaseConnect() runs initCloudAccounts(), not the inline script.
     file: "dashboard-cloud-accounts.js",

@@ -119,6 +119,16 @@
     return b;
   }
 
+  // #3334: preview + remove this install's temporary Velociraptor artifacts on the set
+  // (js/dashboard-velo-temp-artifacts.js). The class carries the ::before icon.
+  function cleanupButton(set) {
+    const b = rowButton("Clean up temporary artifacts", () => {
+      if (typeof window.openVeloTempArtifacts === "function") window.openVeloTempArtifacts(set);
+    });
+    b.className = "velo-temp-cleanup-btn";
+    return b;
+  }
+
   function renderRow(set, list) {
     const row = el("div", null, "server-set-row");
     row.setAttribute("role", "listitem");
@@ -133,6 +143,7 @@
     actions.appendChild(rowButton("Edit", () => openServerSetEditor(set)));
     if (set.id !== list.defaultId) actions.appendChild(rowButton("Make default", () => makeDefault(set)));
     actions.appendChild(rowButton("Delete", () => deleteSet(set)));
+    if (set.velociraptor) actions.appendChild(cleanupButton(set));
     row.appendChild(actions);
     return row;
   }

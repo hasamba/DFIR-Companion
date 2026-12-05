@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Clean up temporary Velociraptor artifacts** — a server set's **Clean up temporary artifacts** button previews and removes the query artifacts this install's finished hunts and collections left on the server, a re-import registers the definition again before it reads, and `DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP` adds a daily cleanup (closes #3334)
 - **Offline collector from a bundle** — every bundle is for one OS, and **Create collector** on its card has the Velociraptor server build an offline collector for that OS and CPU type, with a once-shown password, a size + SHA-256 record in activity and custody, and a verified download (closes #3336)
 - **Two more Athar rules** — the PentAGI certificate-name rule and the nginx default-page rule, left out of the first Athar bundle, now ship too (all 212 upstream rule files)
 - **Evidence requests with a UTC window** — a collect request names the period it is about, an import covering part of it leaves the rest open and named ("16:00–18:00 UTC still missing"), **Copy request** gives plain text for a third party, and a GCP collection whose Data Access permission could not be tested reads "permission unknown" and qualifies a negative data-access answer (closes #3231)

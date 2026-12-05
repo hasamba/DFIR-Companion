@@ -628,6 +628,18 @@ the GUI URL belong to each [server set](#server-sets). **Reconnect**, the client
 **↻ Refresh client list** use the open case's set, or the default set when no case is open. The
 label beside them names that set.
 
+### Temporary artifacts
+
+Every hunt and single-host collection registers a temporary `Custom.Hunt.Companion.*` or
+`Custom.Collect.Companion.*` artifact on the Velociraptor server. **Clean up temporary artifacts**
+on a server set (Settings → Server sets) removes the ones this install launched once no hunt or
+collection can still use them; see [Velociraptor → Temporary artifacts](integrations.md#temporary-artifacts).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP` | 0 (off) | `1` also removes them from every server set once a day, starting 15 minutes after the server starts. Restart to apply. |
+| `DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS` | 7 | Each one is kept at least this many days after its last launch and after its hunt expires (1–365). Used by the button and the daily cleanup. |
+
 ### Threat hunting
 
 These apply to [threat-hunt cases](threat-hunting.md#threat-hunt-mode-proactive-hunts) and are read
