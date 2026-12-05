@@ -1,0 +1,160 @@
+import { describe, it, expect } from "vitest";
+import { parseWazuhAlerts, parseWazuhAlertsGated } from "../../src/analysis/wazuhImport.js";
+import { parseSecurityOnion, parseSecurityOnionGated } from "../../src/analysis/securityOnionImport.js";
+import { parseJournald, parseJournaldGated } from "../../src/analysis/journaldImport.js";
+import { parseAuditdLog, parseAuditdLogGated } from "../../src/analysis/auditdImport.js";
+import { parseHayabusaTimelineYielding } from "../../src/analysis/hayabusaImport.js";
+import { parseChainsawReport, parseChainsawReportGated } from "../../src/analysis/chainsawImport.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import { fakeLedger } from "../helpers/logLedgerFixtures.js";
+import {
+  auditdExport,
+  chainsawDetection,
+  chainsawExport,
+  hayabusaExport,
+  hayabusaRow,
+  journaldEntry,
+  journaldExport,
+  securityOnionDoc,
+  securityOnionExport,
+  wazuhAlert,
+  wazuhExport,
+} from "../helpers/siemLogFixtures.js";
+
+// #3361 part B2, inside the parsers: a record the case already holds is folded into no group's count,
+// is not reported as dropped, and without a ledger the gated parse equals the plain one.
+
+const counted = (events: readonly SiemEvent[]) => events.reduce((n, e) => n + (e.count ?? 1), 0);
+type Gated = (
+  text: string,
+  opts: { recordLedger?: ReturnType<typeof fakeLedger>["ledger"] },
+) => Promise<{
+  events: SiemEvent[];
+  dropped: number;
+}>;
+
+const GATED: Array<{ name: string; build: (a: number, b: number) => string; gated: Gated }> = [
+  { name: "Wazuh", build: wazuhExport, gated: parseWazuhAlertsGated },
+  { name: "Security Onion", build: securityOnionExport, gated: parseSecurityOnionGated },
+  { name: "journald", build: journaldExport, gated: parseJournaldGated },
+  { name: "auditd", build: auditdExport, gated: parseAuditdLogGated },
+  { name: "Hayabusa", build: hayabusaExport, gated: parseHayabusaTimelineYielding },
+  { name: "Chainsaw", build: chainsawExport, gated: parseChainsawReportGated },
+];
+
+describe.each(GATED)("$name: the gated parse (#3361)", ({ build, gated }) => {
+  it("folds only B's new records into the group, and does not call the skipped ones dropped", async () => {
+    const a = fakeLedger();
+    await gated(build(0, 20), { recordLedger: a.ledger });
+    const b = fakeLedger(a.keys());
+    const r = await gated(build(10, 30), { recordLedger: b.ledger });
+    expect(counted(r.events)).toBe(10);
+    expect(r.dropped).toBe(0);
+    expect(r.events[0].sourceRecords?.group).toBeTruthy();
+  });
+
+  it("identifies each record by its own id, never by a content hash", async () => {
+    const a = fakeLedger();
+    await gated(build(0, 3), { recordLedger: a.ledger });
+    expect(a.seen).toHaveLength(3);
+    expect(a.seen.every((id) => !id.hashIdentified)).toBe(true);
+  });
+});
+
+describe("without a ledger the gated parse is the plain one (#3361)", () => {
+  it("Wazuh", async () => {
+    const text = [wazuhExport(0, 4), JSON.stringify({ ...wazuhAlert(9), rule: { level: 1 } })].join("\n");
+    expect(await parseWazuhAlertsGated(text)).toEqual(parseWazuhAlerts(text));
+  });
+  it("Security Onion", async () => {
+    const text = securityOnionExport(0, 4);
+    expect(await parseSecurityOnionGated(text)).toEqual(parseSecurityOnion(text));
+  });
+  it("journald", async () => {
+    const text = journaldExport(0, 4);
+    expect(await parseJournaldGated(text)).toEqual(parseJournald(text));
+  });
+  it("auditd", async () => {
+    const text = [
+      auditdExport(0, 4),
+      "  1. 03/01/2026 11:05:00 root 198.51.100.7 sshd /usr/sbin/sshd no",
+    ].join("\n");
+    expect(await parseAuditdLogGated(text)).toEqual(parseAuditdLog(text));
+  });
+  it("Chainsaw", async () => {
+    const text = chainsawExport(0, 4);
+    expect(await parseChainsawReportGated(text)).toEqual(parseChainsawReport(text));
+  });
+});
+
+describe("record identities (#3361)", () => {
+  const keysOf = async (gated: Gated, text: string) => {
+    const a = fakeLedger();
+    await gated(text, { recordLedger: a.ledger });
+    return a.seen;
+  };
+
+  it("Wazuh: the manager-qualified alert id; envelope-free payload", async () => {
+    const [id] = await keysOf(parseWazuhAlertsGated, wazuhExport(0, 1));
+    expect(id.key).toBe("log:wazuh|wazuh-manager|1772362800.1000");
+  });
+
+  it("Security Onion: _index + _id, and the forwarded _Source stamp is not content", async () => {
+    const [x] = await keysOf(parseSecurityOnionGated, JSON.stringify(securityOnionDoc(0)));
+    const [y] = await keysOf(
+      parseSecurityOnionGated,
+      JSON.stringify({ ...securityOnionDoc(0), _Source: "Security Onion Hunt" }),
+    );
+    expect(x.key).toBe("log:security-onion|so-ids-2026.03.01|soDoc0000");
+    expect(y.payloadHash).toBe(x.payloadHash);
+  });
+
+  it("journald: the entry's cursor", async () => {
+    const [id] = await keysOf(parseJournaldGated, JSON.stringify(journaldEntry(0)));
+    expect(id.key).toBe(`log:journald|${journaldEntry(0).__CURSOR}`);
+  });
+
+  it("auditd: one identity per logical event, keyed on its audit(time:serial) stamp", async () => {
+    const ids = await keysOf(parseAuditdLogGated, auditdExport(0, 2));
+    expect(ids.map((i) => i.key)).toEqual(["log:auditd||1772362800123:500", "log:auditd||1772362860123:501"]);
+  });
+
+  it("auditd: an aureport row falls back to its line", async () => {
+    const row = "  1. 03/01/2026 11:05:00 root 198.51.100.7 sshd /usr/sbin/sshd no";
+    const [id] = await keysOf(parseAuditdLogGated, row);
+    expect(id.hashIdentified).toBe(true);
+  });
+
+  it("Hayabusa: two rules on one record are two records", async () => {
+    const other = { ...hayabusaRow(0), RuleTitle: "Logon Failure (Wrong Password)" };
+    const ids = await keysOf(
+      parseHayabusaTimelineYielding,
+      [JSON.stringify(hayabusaRow(0)), JSON.stringify(other)].join("\n"),
+    );
+    expect(ids.map((i) => i.key)).toEqual([
+      "log:hayabusa|ws01.example.test|evtx:security:7000|failed logon - incorrect password",
+      "log:hayabusa|ws01.example.test|evtx:security:7000|logon failure (wrong password)",
+    ]);
+  });
+
+  it("Hayabusa: a row with no record number falls back to its content", async () => {
+    const { RecordID: _r, ...noId } = hayabusaRow(0);
+    const [id] = await keysOf(parseHayabusaTimelineYielding, JSON.stringify(noId));
+    expect(id.hashIdentified).toBe(true);
+  });
+
+  it("Chainsaw: one identity per embedded event of an aggregate detection", async () => {
+    const one = chainsawDetection(0);
+    const agg = {
+      ...one,
+      kind: "aggregate",
+      document: undefined,
+      documents: [one.document, chainsawDetection(1).document],
+    };
+    const ids = await keysOf(parseChainsawReportGated, JSON.stringify([agg]));
+    expect(ids.map((i) => i.key)).toEqual([
+      "log:chainsaw|ws01.example.test|evtx:security:7000|failed logon from public ip",
+      "log:chainsaw|ws01.example.test|evtx:security:7001|failed logon from public ip",
+    ]);
+  });
+});

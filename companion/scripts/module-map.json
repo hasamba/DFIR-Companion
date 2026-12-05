@@ -424,6 +424,7 @@
     "logRecordIdentity.ts": "analysis/ingest",
     "lineRecordGate.ts": "analysis/ingest",
     "providerRecordIdentity.ts": "analysis/ingest",
+    "siemRecordIdentity.ts": "analysis/ingest",
     "firewallAccumulator.ts": "analysis/ingest",
     "fortigateImport.ts": "analysis/ingest",
     "panosFields.ts": "analysis/ingest",

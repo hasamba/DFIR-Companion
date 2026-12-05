@@ -40,7 +40,13 @@ export type LogRecordImporter =
   | "google-workspace"
   | "k8s-audit"
   | "azure-storage"
-  | "crowdstrike";
+  | "crowdstrike"
+  | "wazuh" // #3361 B2: provider-id SIEM and host logs (siemRecordIdentity.ts)
+  | "security-onion"
+  | "journald"
+  | "auditd"
+  | "hayabusa"
+  | "chainsaw";
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;

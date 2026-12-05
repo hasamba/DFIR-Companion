@@ -69,6 +69,10 @@ import {
 } from "./rowDecisionDebug.js";
 import { createSliceClock, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { titleSafe } from "./velociraptorTitle.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier, type LineIdentifier } from "./logRecordIdentity.js";
+import { evtxDetectionIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -487,6 +491,7 @@ interface ParseRun {
   iocSink: Map<string, SiemIoc>;
   hostTally: Map<string, number>;
   mapped: MappedEvent[];
+  mappedFrom: HayabusaRecord[]; // the record each `mapped` row came from, index for index (#3361)
   withRaw: { raw: Row; m: MappedEvent }[];
   aliases: HostRenameMap;
   fallback: { host: string; basis: "collector" | "analyst" };
@@ -509,6 +514,7 @@ function startParse(text: string, opts: HayabusaImportOptions): ParseRun | null 
     iocSink: new Map<string, SiemIoc>(),
     hostTally: new Map<string, number>(),
     mapped: [],
+    mappedFrom: [],
     withRaw: [],
     aliases,
     fallback: { host: (opts.hostFallback ?? "").trim(), basis: opts.hostFallbackBasis ?? "collector" },
@@ -527,7 +533,8 @@ function isVelociraptorRow(rec: Row): boolean {
   );
 }
 
-function mapOne(run: ParseRun, { rec, details, fullMessage }: HayabusaRecord): void {
+function mapOne(run: ParseRun, item: HayabusaRecord): void {
+  const { rec, details, fullMessage } = item;
   const { iocSink, aliases, renames, fallback, tally, hostTally } = run;
   const origin = run.opts.fromVelociraptor || isVelociraptorRow(rec) ? "Velociraptor Hayabusa" : "Hayabusa";
   const r = mapRecord(rec, details, iocSink, fullMessage, aliases, renames, fallback, origin);
@@ -538,6 +545,7 @@ function mapOne(run: ParseRun, { rec, details, fullMessage }: HayabusaRecord): v
   if (tally) tallyRecord(tally, rec, details, r.rh, r.mapped.timestamp);
   if (r.host) hostTally.set(r.host, (hostTally.get(r.host) ?? 0) + 1);
   run.mapped.push(r.mapped);
+  run.mappedFrom.push(item);
   run.withRaw.push({ raw: rec, m: r.mapped });
 }
 
@@ -555,7 +563,7 @@ export function parseHayabusaTimeline(text: string, opts: HayabusaImportOptions 
  */
 export async function parseHayabusaTimelineYielding(
   text: string,
-  opts: HayabusaImportOptions = {},
+  opts: HayabusaImportOptions & { recordLedger?: LineRecordLedger } = {},
 ): Promise<HayabusaParseResult> {
   const run = startParse(text, opts);
   if (!run) return emptyResult();
@@ -565,24 +573,72 @@ export async function parseHayabusaTimelineYielding(
     mapOne(run, item);
     if (clock.due()) await yieldToEventLoop();
   }
-  return finishParse(run);
+  const ledger = opts.recordLedger;
+  if (!ledger) return finishParse(run);
+  // #3361: every row is mapped first — the rename evidence and the OS-behaviour rules read the whole
+  // file, overlap included — and then classified against the case's record ledger, so a row an
+  // earlier, overlapping export already brought in is not counted again.
+  prepareRows(run);
+  const identify = createLineIdentifier("hayabusa");
+  const gated = await gateMappedRecords(
+    ledger,
+    run.mapped.keys(),
+    (i) => hayabusaRowIdentity(run.mappedFrom[i], identify),
+    (i) => run.mapped[i],
+  );
+  return aggregateRun(run, gated.rows, { duplicates: gated.duplicates, provenance: ledger.provenance });
+}
+
+// The identity of one Hayabusa row: its rule and the Windows record it fired on (siemRecordIdentity.ts).
+function hayabusaRowIdentity({ rec, details, fullMessage }: HayabusaRecord, identify: LineIdentifier) {
+  const timestamp = firstStr(rec, ["Timestamp", "@timestamp", "datetime"]);
+  const rule = firstStr(rec, ["RuleTitle", "Rule Title", "RuleName", "Title"]);
+  // The row's content, never its export envelope (a Velociraptor row's client and flow ids differ
+  // between two pulls of one result). A consolidated script block stands for several records, so it
+  // takes the content hash.
+  const payload: Row = { timestamp, rule, level: firstStr(rec, ["Level"]), details, fullMessage };
+  return evtxDetectionIdentity(
+    "hayabusa",
+    {
+      computer: firstStr(rec, ["Computer"]),
+      channel: firstStr(rec, ["Channel"]),
+      recordId: fullMessage ? "" : firstStr(rec, ["RecordID", "Record ID", "RecordId", "EventRecordID"]),
+      rule,
+    },
+    payload,
+    hayaTime(timestamp),
+    identify,
+  );
+}
+
+// A parent's handle to its own child at creation, and an AppX update's firewall rule swap (#1621).
+// Only a row that carries the parsed record (Velociraptor's Windows.Hayabusa.Rules `_Event`) gives
+// the rules their fields; a plain csv/json timeline's rendered Details gives them none, and they
+// stay silent (osBehaviourRules.ts).
+function prepareRows(run: ParseRun): void {
+  applyOsBehaviourRules(run.withRaw);
+  run.tally?.flush(run.opts.debug);
 }
 
 function finishParse(run: ParseRun): HayabusaParseResult {
-  const { opts, mapped, withRaw, renames, tally, iocSink, hostTally, aliases, format } = run;
+  prepareRows(run);
+  return aggregateRun(run, run.mapped);
+}
+
+function aggregateRun(
+  run: ParseRun,
+  rows: MappedEvent[],
+  gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
+): HayabusaParseResult {
+  const { opts, renames, iocSink, hostTally, aliases, format } = run;
   const total = run.records.length;
   const maxIocs = opts.maxIocs ?? 5000;
-  // A parent's handle to its own child at creation, and an AppX update's firewall rule swap (#1621).
-  // Only a row that carries the parsed record (Velociraptor's Windows.Hayabusa.Rules `_Event`) gives
-  // the rules their fields; a plain csv/json timeline's rendered Details gives them none, and they
-  // stay silent (osBehaviourRules.ts).
-  applyOsBehaviourRules(withRaw);
-  tally?.flush(opts.debug);
 
-  const { events, groups } = aggregateEvents([...mapped, ...renames.events()], {
+  const { events, groups } = aggregateEvents([...rows, ...renames.events()], {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
@@ -593,7 +649,7 @@ function finishParse(run: ParseRun): HayabusaParseResult {
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     format,
     hostname,

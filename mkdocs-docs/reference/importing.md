@@ -140,6 +140,11 @@ import adds only the records the case does not already have, and its import resu
   Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
   `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
   record without one is its exact content. CrowdStrike alerts from the Falcon API are not checked.
+- **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
+  journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
+  cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
+  it fired on. A record without an id is identified by its content. The same record in two export formats
+  (for example a Wazuh `alerts.json` and an API export) is still one record.
 
 Limits:
 

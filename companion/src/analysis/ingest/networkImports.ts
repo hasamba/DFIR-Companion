@@ -1,7 +1,7 @@
 import { parseExporterFlowNdjson, type ExporterFlowOptions } from "../exporterFlowImport.js";
 import { extractNetworkRecords, parseNetworkLogs, type NetworkImportOptions } from "../networkImport.js";
 import { deltaSchema } from "../responseSchema.js";
-import { parseSecurityOnion, type SecurityOnionImportOptions } from "../securityOnionImport.js";
+import { parseSecurityOnionGated, type SecurityOnionImportOptions } from "../securityOnionImport.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { resolveExtractedFrom } from "../siemImport.js";
 import { SNORT_SOURCE, parseSnortLog, type SnortImportOptions } from "../snortImport.js";
@@ -16,6 +16,8 @@ import { planZeekConnRecords } from "./zeekConnLedger.js";
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 
 /**
  * Network sensors and captures.
@@ -206,11 +208,18 @@ export async function importSecurityOnion(
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseSecurityOnion(text, { ...opts.securityOnion, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseSecurityOnionGated(text, {
+    ...opts.securityOnion,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Security Onion", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Security Onion", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "security-onion", dedupNote, parsed.events);
 
   const eventIdByAggKey = new Map<string, string>();
   const forensicEvents = parsed.events.map((e, i) => {
@@ -235,20 +244,11 @@ export async function importSecurityOnion(
       `Security Onion import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import nfdump's -o ndjson exporter flow records: interim/duplicate normalization, then an

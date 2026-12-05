@@ -60,12 +60,20 @@ async function classifyAgainstLedger(
   return batch.map((id) => byVariant.get(variantOf(id)) ?? "new");
 }
 
-export function planLogRecords(ctx: ImportContext, caseId: string, idPrefix: string): LogRecordPlan {
+// `groupPrefix` (#3361): Hayabusa and Chainsaw rows carry a Windows record identity of their own, so
+// they take the plain cloud-style group (`<idPrefix>:…`) — a `log-` group would keep them from the
+// cross-parser record merge (#688) and from correlating with each other in correlate.ts.
+export function planLogRecords(
+  ctx: ImportContext,
+  caseId: string,
+  idPrefix: string,
+  groupPrefix = logGroupPrefix(idPrefix),
+): LogRecordPlan {
   if (!ctx.opts.cloudRecordStore) return { result: () => ({ identities: [], members: [] }) };
   const kept: CloudRecordIdentity[] = [];
   const keptVerdicts: RecordVerdict[] = [];
   const members: SourceRecordMember[] = [];
-  const provenance = recordProvenance(logGroupPrefix(idPrefix), members);
+  const provenance = recordProvenance(groupPrefix, members);
   let [duplicates, conflicts] = [0, 0];
   const ledger: LineRecordLedger = {
     provenance,

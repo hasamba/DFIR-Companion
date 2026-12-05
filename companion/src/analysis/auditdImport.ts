@@ -37,6 +37,10 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import { interpreterTechniques } from "./processInterpreter.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { auditdEventIdentity } from "./siemRecordIdentity.js";
 
 type Fields = Record<string, string>;
 
@@ -554,14 +558,25 @@ function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): Map
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
-export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): AuditdParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const lines = text.split(/\r\n|\r|\n/);
+// One unit the importer maps to one event: a logical audit event (its records' lines) or an
+// aureport row (its line).
+type AuditUnit =
+  | { kind: "event"; ev: AuditEvent; node: string; lines: string[] }
+  | { kind: "aureport"; row: RegExpMatchArray; line: string };
 
-  const iocSink = new Map<string, SiemIoc>();
+interface ReadAudit {
+  units: AuditUnit[];
+  events: number;
+  aureportRows: number;
+  unparsed: number;
+  hostname: string;
+}
+
+function readAudit(text: string): ReadAudit {
+  const lines = text.split(/\r\n|\r|\n/);
   const hostTally = new Map<string, number>();
-  const bySerial = new Map<string, AuditEvent>();
-  const aureportRows: RegExpMatchArray[] = [];
+  const bySerial = new Map<string, Extract<AuditUnit, { kind: "event" }>>();
+  const aureport: AuditUnit[] = [];
   let unparsed = 0;
 
   for (const line of lines) {
@@ -572,7 +587,7 @@ export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): Au
     const parsed = parseAuditLine(l);
     if (!parsed) {
       const am = RE_AUREPORT.exec(l);
-      if (am) aureportRows.push(am);
+      if (am) aureport.push({ kind: "aureport", row: am, line: l });
       else unparsed++; // neither an audit record nor an aureport row
       continue;
     }
@@ -580,11 +595,22 @@ export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): Au
     // An audit event's identity is its whole `audit(<time>:<serial>)` stamp: serials restart at
     // boot, so the same serial at a different time is a different event.
     const identity = `${parsed.tsMs}:${parsed.serial}`;
-    let ev = bySerial.get(identity);
-    if (!ev) {
-      ev = { serial: parsed.serial, tsMs: parsed.tsMs, types: [], fields: {}, argv: [], pathNames: [] };
-      bySerial.set(identity, ev);
+    const node = (parsed.fields["node"] ?? "").trim();
+    let unit = bySerial.get(identity);
+    if (!unit) {
+      const ev: AuditEvent = {
+        serial: parsed.serial,
+        tsMs: parsed.tsMs,
+        types: [],
+        fields: {},
+        argv: [],
+        pathNames: [],
+      };
+      unit = { kind: "event", ev, node, lines: [] };
+      bySerial.set(identity, unit);
     }
+    unit.lines.push(l);
+    const ev = unit.ev;
     if (!ev.types.includes(parsed.type)) ev.types.push(parsed.type);
     if (parsed.tsMs && (!ev.tsMs || parsed.tsMs < ev.tsMs)) ev.tsMs = parsed.tsMs;
 
@@ -595,38 +621,88 @@ export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): Au
     if (parsed.type === "PATH" && parsed.fields["name"]) ev.pathNames.push(decodeHex(parsed.fields["name"]));
     if (parsed.type === "SOCKADDR" && parsed.fields["saddr"]) ev.saddr = parsed.fields["saddr"];
 
-    const node = (parsed.fields["node"] ?? "").trim();
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
   }
 
-  const mapped: MappedEvent[] = [];
-  for (const ev of bySerial.values()) mapped.push(mapAuditEvent(ev, iocSink));
-  for (const row of aureportRows) mapped.push(mapAureportRow(row, iocSink));
+  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return {
+    units: [...bySerial.values(), ...aureport],
+    events: bySerial.size,
+    aureportRows: aureport.length,
+    unparsed,
+    hostname,
+  };
+}
 
-  const total = bySerial.size + aureportRows.length;
-  const format = bySerial.size > 0 ? "auditd" : aureportRows.length > 0 ? "aureport" : "empty";
+const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): MappedEvent =>
+  u.kind === "event" ? mapAuditEvent(u.ev, iocSink) : mapAureportRow(u.row, iocSink);
+
+function finishAudit(
+  text: string,
+  read: ReadAudit,
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: AuditdImportOptions,
+  gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
+): AuditdParseResult {
+  const total = read.events + read.aureportRows;
+  const format = read.events > 0 ? "auditd" : read.aureportRows > 0 ? "aureport" : "empty";
 
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
   });
   const finalEvents = stampSourceArtifactHash(events, text);
-  opts.debug?.skipped("unparseable_line", unparsed);
-  opts.debug?.fallback("aureport_rows", aureportRows.length);
+  opts.debug?.skipped("unparseable_line", read.unparsed);
+  opts.debug?.fallback("aureport_rows", read.aureportRows);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   const represented = finalEvents.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
   return {
     events: finalEvents,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: finalEvents.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     format,
-    hostname,
+    hostname: read.hostname,
   };
+}
+
+export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): AuditdParseResult {
+  const read = readAudit(text);
+  const iocSink = new Map<string, SiemIoc>();
+  const mapped = read.units.map((u) => mapUnit(u, iocSink));
+  return finishAudit(text, read, mapped, iocSink, opts);
+}
+
+/**
+ * The import path (#3361): every logical audit event (and aureport row) is classified against the
+ * case's record ledger before it is aggregated, so an event an earlier, overlapping export already
+ * brought in is not counted again. Identity is the event's node + `audit(<time>:<serial>)` stamp; an
+ * aureport row is its line (siemRecordIdentity.ts). Without a ledger this is parseAuditdLog.
+ */
+export async function parseAuditdLogGated(
+  text: string,
+  opts: AuditdImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<AuditdParseResult> {
+  const ledger = opts.recordLedger;
+  if (!ledger) return parseAuditdLog(text, opts);
+  const read = readAudit(text);
+  const iocSink = new Map<string, SiemIoc>();
+  const identifyLine = createLineIdentifier("auditd");
+  const { rows, duplicates } = await gateMappedRecords(
+    ledger,
+    read.units,
+    (u) =>
+      u.kind === "event"
+        ? auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines)
+        : identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp),
+    (u) => mapUnit(u, iocSink),
+  );
+  return finishAudit(text, read, rows, iocSink, opts, { duplicates, provenance: ledger.provenance });
 }

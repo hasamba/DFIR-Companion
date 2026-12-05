@@ -18,11 +18,13 @@ import { parseSocrates, type SocratesImportOptions } from "../socratesImport.js"
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import { parseTheHive, type TheHiveImportOptions } from "../theHiveImport.js";
 import { detectTool } from "../toolDetect.js";
-import { parseWazuhAlerts, type WazuhImportOptions } from "../wazuhImport.js";
+import { parseWazuhAlertsGated, type WazuhImportOptions } from "../wazuhImport.js";
 import { YARA_SOURCE, parseYaraOutput, type YaraImportOptions } from "../yaraImport.js";
 import { describeFloor } from "./floorNote.js";
 import { abortIfCancelled, commitDelta, noteEmptyImport, noteParsed } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { ForensicEvent } from "../stateTypes.js";
 
@@ -462,11 +464,18 @@ export async function importWazuh(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseWazuhAlerts(text, { ...opts.wazuh, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseWazuhAlertsGated(text, {
+    ...opts.wazuh,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Wazuh", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Wazuh", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "wazuh", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -484,12 +493,11 @@ export async function importWazuh(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return commitDelta(ctx, caseId, delta, opts);
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import YARA CLI scan output (`yara -s -m <rules> <target>`). Deterministic (no AI): each rule

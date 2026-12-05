@@ -1,4 +1,4 @@
-import { parseChainsawReport, type ChainsawImportOptions } from "../chainsawImport.js";
+import { parseChainsawReportGated, type ChainsawImportOptions } from "../chainsawImport.js";
 import { parseCybertriage, type CybertriageImportOptions } from "../cybertriageImport.js";
 import { parseKapeCsv, type KapeImportOptions } from "../kapeImport.js";
 import { deltaSchema } from "../responseSchema.js";
@@ -38,6 +38,8 @@ import type { ImportContext } from "./importContext.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SuperEviction } from "../superTimelineStore.js";
 import { recordParsedImport } from "./parsedDebug.js";
+import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 import { recordFloorCounts } from "../rowDecisionDebug.js";
 
 /**
@@ -125,11 +127,20 @@ export async function importChainsaw(
   },
 ): Promise<InvestigationState> {
   const known = await knownHostIdentity(ctx, caseId); // the case's rename ledger seeds the parse (#1495)
-  const parsedRaw = parseChainsawReport(jsonText, { ...known, ...opts.chainsaw, debug: opts.debug });
+  // #3361: a plain group, not a log- one — see planLogRecords.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix, opts.idPrefix);
+  const parsedRaw = await parseChainsawReportGated(jsonText, {
+    ...known,
+    ...opts.chainsaw,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0 && parsed.hostRenames.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Chainsaw", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Chainsaw", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "chainsaw", dedupNote, parsed.events);
 
   const fallback = parsed.detections > 0 ? "Chainsaw" : "EVTX";
   const raw = {
@@ -152,21 +163,11 @@ export async function importChainsaw(
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import Velociraptor native JSON output (collection results / hunt export). Like the

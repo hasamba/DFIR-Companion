@@ -65,6 +65,10 @@ import {
   type DecisionTally,
   type ImportDebugRecorder,
 } from "./rowDecisionDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { evtxDetectionIdentity, recordContent } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -370,30 +374,84 @@ export function mapFlatChainsawRow(rec: Row, host: string, iocSink: Map<string, 
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
-export function parseChainsawReport(text: string, opts: ChainsawImportOptions = {}): ChainsawParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
+const emptyChainsaw = (): ChainsawParseResult => ({
+  events: [],
+  iocs: [],
+  total: 0,
+  kept: 0,
+  dropped: 0,
+  groups: 0,
+  detections: 0,
+  format: "empty",
+  hostname: "",
+  hostRenames: [],
+  collectorHostnames: [],
+});
 
+// What a mapped row's record identity is read from (#3361): the rule and the Windows record it fired
+// on, and the row's content for the payload hash (or for the identity, when it has no record number).
+interface ChainsawOrigin {
+  computer: string;
+  channel: string;
+  recordId: unknown;
+  rule: string;
+  payload: Row;
+  timestamp: string;
+}
+
+// Every record mapped, the collector's footprint resolved: what the aggregation step needs.
+interface ChainsawRun {
+  opts: ChainsawImportOptions;
+  total: number;
+  iocSink: Map<string, SiemIoc>;
+  hostTally: Map<string, number>;
+  mapped: MappedEvent[];
+  origins: ChainsawOrigin[]; // index for index with `mapped`
+  renames: HostRenameLedger;
+  aliases: HostRenameMap;
+  detections: number;
+  sawEvtx: boolean;
+}
+
+const flatOrigin = (rec: Row, meta: SigmaMeta): ChainsawOrigin => {
+  const sys = getCI(rec, "SystemData");
+  return {
+    computer: str(getCI(rec, "Computer")),
+    channel: str(getCI(rec, "Channel")),
+    recordId: getCI(rec, "EventRecordID") ?? (isObject(sys) ? getCI(sys, "EventRecordID") : undefined),
+    rule: meta.ruleName,
+    payload: recordContent(rec),
+    timestamp: meta.ts,
+  };
+};
+
+const docOrigin = (flat: Row, computer: string, event: Row, meta: SigmaMeta | null): ChainsawOrigin => ({
+  computer,
+  channel: str(flat["channel"]),
+  recordId: flat["EventRecordID"],
+  rule: meta?.ruleName ?? "",
+  payload: { rule: meta?.ruleName ?? "", level: meta?.level ?? "", event },
+  timestamp: str(flat["@timestamp"]),
+});
+
+const verdictOrigin = (rec: Row, meta: SigmaMeta): ChainsawOrigin => ({
+  computer: "",
+  channel: "",
+  recordId: undefined,
+  rule: meta.ruleName,
+  payload: recordContent(rec),
+  timestamp: meta.ts,
+});
+
+function collectChainsaw(text: string, opts: ChainsawImportOptions): ChainsawRun | null {
   const { records } = extractRecords(text);
   const total = records.length;
-  if (total === 0) {
-    return {
-      events: [],
-      iocs: [],
-      total: 0,
-      kept: 0,
-      dropped: 0,
-      groups: 0,
-      detections: 0,
-      format: "empty",
-      hostname: "",
-      hostRenames: [],
-      collectorHostnames: [],
-    };
-  }
+  if (total === 0) return null;
 
   const iocSink = new Map<string, SiemIoc>();
   const hostTally = new Map<string, number>();
   const mapped: MappedEvent[] = [];
+  const origins: ChainsawOrigin[] = [];
   const renames = new HostRenameLedger();
   let detections = 0;
   let sawEvtx = false;
@@ -426,13 +484,14 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
   // drops of the spawned process, are held until the whole file has been read and then attributed
   // by process GUID / id — collectorChildren.ts has the bound.
   const ledger = new CollectorFootprintLedger(loadCollectorInfrastructure());
-  const push = (ev: MappedEvent, host: RowHost, raw: Row): void => {
+  const push = (ev: MappedEvent, host: RowHost, raw: Row, origin: ChainsawOrigin): void => {
     ev.description = withFormerHostSuffix(ev.description, host.formerName);
     if (host.assetRecord) ev.assetRecord = host.assetRecord; // a bare row's own name, for a rename learned later (#1495)
     demoteSampleHost(ev, host);
     ledger.offer(raw, [ev]);
     renames.note(host, ev.timestamp);
     mapped.push(ev);
+    origins.push(origin);
   };
 
   for (const rec of records) {
@@ -441,7 +500,7 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
       const rh = hostOf(rec);
       if (rh.asset) hostTally.set(rh.asset, (hostTally.get(rh.asset) ?? 0) + 1);
       sawEvtx = true; // this shape always has EventID/Channel/EventData, i.e. a real EVTX row
-      push(mapFlatChainsawRow(rec, rh.asset, iocSink), rh, rec);
+      push(mapFlatChainsawRow(rec, rh.asset, iocSink), rh, rec, flatOrigin(rec, readFlatSigmaMeta(rec)));
       if (tally) tallyFlatRow(tally, rec, rh);
       continue;
     }
@@ -456,7 +515,8 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
         // ledger apply to a verdict-only detection too (Codex, review of #1496).
         const rh = hostOf(rec);
         if (rh.asset) hostTally.set(rh.asset, (hostTally.get(rh.asset) ?? 0) + 1);
-        push(genericDetection(readSigmaMeta(rec), rh.asset), rh, rec);
+        const meta = readSigmaMeta(rec);
+        push(genericDetection(meta, rh.asset), rh, rec, verdictOrigin(rec, meta));
         tally?.fallbacks.add("verdict_only_detection");
         if (tally) tallyRowHost(tally, rec, rh);
       } else tally?.skipped.add("no_event_document");
@@ -472,30 +532,40 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
       const mappedWin = mapWindows(flat, host, iocSink);
       const win = mappedWin ? withReadableTime(mappedWin) : null;
       const raw: Row = { Event: event };
+      const origin = docOrigin(flat, recordName, event, meta);
       if (tally)
         tallyRowHost(tally, { ...rec, Event: event }, rh, recordName ? "System.Computer" : undefined);
       if (!win) {
-        if (meta) push(genericDetection(meta, host), rh, raw);
+        if (meta) push(genericDetection(meta, host), rh, raw, origin);
         if (meta) tally?.fallbacks.add("generic_detection");
         else tally?.skipped.add("unmapped_windows_event");
         continue;
       }
       if (tally) tallyEventKeys(tally, event);
       sawEvtx = true;
-      if (meta) push(applySigma(win, meta), rh, raw);
+      if (meta) push(applySigma(win, meta), rh, raw, origin);
       else {
         win.sources = ["EVTX"];
-        push(win, rh, raw);
+        push(win, rh, raw, origin);
       }
     }
   }
   ledger.resolve();
   tally?.flush(opts.debug);
+  return { opts, total, iocSink, hostTally, mapped, origins, renames, aliases, detections, sawEvtx };
+}
 
-  const { events, groups } = aggregateEvents([...mapped, ...renames.events()], {
+function aggregateChainsaw(
+  run: ChainsawRun,
+  rows: MappedEvent[],
+  gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
+): ChainsawParseResult {
+  const { opts, total, renames, hostTally, detections, sawEvtx, aliases } = run;
+  const { events, groups } = aggregateEvents([...rows, ...renames.events()], {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
@@ -506,10 +576,10 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
 
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...run.iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     detections,
     format,
@@ -517,4 +587,37 @@ export function parseChainsawReport(text: string, opts: ChainsawImportOptions = 
     hostRenames: mergeHostRenameRecords(aliases.records(), renames.records()),
     collectorHostnames: renames.collectorHostnames(),
   };
+}
+
+export function parseChainsawReport(text: string, opts: ChainsawImportOptions = {}): ChainsawParseResult {
+  const run = collectChainsaw(text, opts);
+  return run ? aggregateChainsaw(run, run.mapped) : emptyChainsaw();
+}
+
+/**
+ * The import path (#3361): every record is mapped first — the rename evidence and the collector's
+ * footprint read the whole file, overlap included — and each mapped row is then classified against
+ * the case's record ledger, so a row an earlier, overlapping export already brought in is not counted
+ * again. Identity is the rule and the Windows record it fired on (siemRecordIdentity.ts). Without a
+ * ledger this is parseChainsawReport.
+ */
+export async function parseChainsawReportGated(
+  text: string,
+  opts: ChainsawImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<ChainsawParseResult> {
+  const ledger = opts.recordLedger;
+  if (!ledger) return parseChainsawReport(text, opts);
+  const run = collectChainsaw(text, opts);
+  if (!run) return emptyChainsaw();
+  const identify = createLineIdentifier("chainsaw");
+  const gated = await gateMappedRecords(
+    ledger,
+    run.mapped.keys(),
+    (i) => {
+      const o = run.origins[i];
+      return evtxDetectionIdentity("chainsaw", o, o.payload, chainsawTime(o.timestamp), identify);
+    },
+    (i) => run.mapped[i],
+  );
+  return aggregateChainsaw(run, gated.rows, { duplicates: gated.duplicates, provenance: ledger.provenance });
 }

@@ -1,5 +1,5 @@
 import { sigmaImportNote } from "../sigmaImportGrade.js";
-import { parseAuditdLog, type AuditdImportOptions } from "../auditdImport.js";
+import { parseAuditdLogGated, type AuditdImportOptions } from "../auditdImport.js";
 import { parseShellHistoryFile, userFromHistoryFilename } from "../bashHistoryImport.js";
 import { CISCO_ASA_SOURCE, parseCiscoAsaLogGated, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
 import {
@@ -8,7 +8,7 @@ import {
   type CombinedLogImportOptions,
 } from "../combinedLogImport.js";
 import { parseDiskImageLog } from "../diskImageAcquisitionLog.js";
-import { parseJournald, type JournaldImportOptions } from "../journaldImport.js";
+import { parseJournaldGated, type JournaldImportOptions } from "../journaldImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { resolveExtractedFrom } from "../siemImport.js";
@@ -29,6 +29,8 @@ import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./c
 import { planLogRecords } from "./logRecordIngest.js";
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { finishLedgerPlan, ledgerClauses, ledgerOpt } from "./logRecordIngest.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 
 /**
  * Line-oriented host and appliance logs, where each record is one line of text.
@@ -394,11 +396,18 @@ export async function importAuditd(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseAuditdLog(text, { ...opts.auditd, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseAuditdLogGated(text, {
+    ...opts.auditd,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "auditd", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "auditd", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "auditd", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -416,21 +425,11 @@ export async function importAuditd(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a systemd-journald structured log (`journalctl -o json` / `-o json-pretty`). Deterministic
@@ -452,11 +451,18 @@ export async function importJournald(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseJournald(text, { ...opts.journald, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseJournaldGated(text, {
+    ...opts.journald,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "journald", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "journald", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "journald", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -474,21 +480,11 @@ export async function importJournald(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a sysdig / Falco export (Falco alert JSON and/or sysdig `-j` event JSON). Deterministic

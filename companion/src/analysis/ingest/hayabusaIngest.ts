@@ -22,14 +22,9 @@ import { type InvestigationState, type Severity } from "../stateTypes.js";
 import type { VelociraptorImportOptions } from "../velociraptorImport.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { describeFloor } from "./floorNote.js";
-import {
-  deltaIocs,
-  hostIdentityDelta,
-  knownHostIdentity,
-  noteEmptyImport,
-  abortIfCancelled,
-  mergeAndSaveDelta,
-} from "./importState.js";
+import { deltaIocs, hostIdentityDelta, knownHostIdentity, noteEmptyImport } from "./importState.js";
+import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 import type { ImportContext } from "./importContext.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import { importVelociraptor } from "./endpointImports.js";
@@ -57,15 +52,20 @@ export async function importHayabusa(
   },
 ): Promise<InvestigationState> {
   const known = await knownHostIdentity(ctx, caseId); // the case's rename ledger seeds the parse (#1495)
+  // #3361: a plain group, not a log- one — see planLogRecords.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix, opts.idPrefix);
   const parsedRaw = await parseHayabusaTimelineYielding(text, {
     ...known,
     ...opts.hayabusa,
     debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
   });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0 && parsed.hostRenames.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Hayabusa", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Hayabusa", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "hayabusa", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -88,21 +88,11 @@ export async function importHayabusa(
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // The Velociraptor options that mean the same thing to the Hayabusa parser. Only keys the caller set
