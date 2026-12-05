@@ -114,6 +114,62 @@ describe("record identities (#3361)", () => {
     expect(id.key).toBe(`log:journald|${journaldEntry(0).__CURSOR}`);
   });
 
+  describe("journald without a __CURSOR: the fallback keeps the entry's host, boot, process and time", () => {
+    const { __CURSOR: _c, ...cursorless } = journaldEntry(0);
+    const hourLater = String(Number(cursorless.__REALTIME_TIMESTAMP) + 3_600_000_000);
+    const jsonl = (...recs: object[]) => recs.map((r) => JSON.stringify(r)).join("\n");
+
+    it("the same message on two hosts, exported separately, is two records", async () => {
+      const [x] = await keysOf(parseJournaldGated, jsonl(cursorless));
+      const other = { ...cursorless, _HOSTNAME: "web02", _BOOT_ID: "0a1b2c3d4e5f60718293a4b5c6d7e8f9" };
+      const [y] = await keysOf(parseJournaldGated, jsonl(other));
+      expect(y.key).not.toBe(x.key);
+    });
+
+    it("the same message an hour apart is two records", async () => {
+      const at = (us: string) => ({ ...cursorless, __REALTIME_TIMESTAMP: us });
+      const [x] = await keysOf(parseJournaldGated, jsonl(at(cursorless.__REALTIME_TIMESTAMP)));
+      const [y] = await keysOf(parseJournaldGated, jsonl(at(hourLater)));
+      expect(x.key).not.toBe(y.key);
+      const [z] = await keysOf(
+        parseJournaldGated,
+        jsonl({ ...cursorless, _SOURCE_REALTIME_TIMESTAMP: hourLater }),
+      );
+      expect(z.key).not.toBe(x.key);
+    });
+
+    it("a shipper's lower-cased field names still keep host and time in the identity", async () => {
+      const lower = (r: Record<string, string>) =>
+        Object.fromEntries(Object.entries(r).map(([k, v]) => [k.toLowerCase(), v]));
+      const [x] = await keysOf(parseJournaldGated, jsonl(lower(cursorless)));
+      const [y] = await keysOf(parseJournaldGated, jsonl(lower({ ...cursorless, _HOSTNAME: "web02" })));
+      const [z] = await keysOf(
+        parseJournaldGated,
+        jsonl(lower({ ...cursorless, __REALTIME_TIMESTAMP: hourLater })),
+      );
+      expect(new Set([x.key, y.key, z.key]).size).toBe(3);
+    });
+
+    it("an overlapping export of the same entry is a duplicate, whatever wrapper its exporter added", async () => {
+      const a = fakeLedger();
+      await parseJournaldGated(jsonl(cursorless), { recordLedger: a.ledger });
+      const b = fakeLedger(a.keys());
+      const pulled = { ...cursorless, _Source: "Linux.Forensics.Journal", _FlowId: "F.EXAMPLE1" };
+      const r = await parseJournaldGated(jsonl(pulled), { recordLedger: b.ledger });
+      expect(b.seen[0].key).toBe(a.seen[0].key);
+      expect(b.seen[0].payloadHash).toBe(a.seen[0].payloadHash);
+      expect(counted(r.events)).toBe(0);
+    });
+  });
+
+  it("journald: an exporter's wrapper keys are not part of a cursor-identified entry's payload", async () => {
+    const [x] = await keysOf(parseJournaldGated, JSON.stringify(journaldEntry(0)));
+    const pulled = { ...journaldEntry(0), _Source: "Linux.Forensics.Journal", _FlowId: "F.EXAMPLE1" };
+    const [y] = await keysOf(parseJournaldGated, JSON.stringify(pulled));
+    expect(y.key).toBe(x.key);
+    expect(y.payloadHash).toBe(x.payloadHash);
+  });
+
   it("auditd: one identity per logical event, keyed on its audit(time:serial) stamp", async () => {
     const ids = await keysOf(parseAuditdLogGated, auditdExport(0, 2));
     expect(ids.map((i) => i.key)).toEqual(["log:auditd||1772362800123:500", "log:auditd||1772362860123:501"]);
@@ -154,6 +210,16 @@ describe("record identities (#3361)", () => {
     const { RecordID: _r, ...noId } = hayabusaRow(0);
     const [id] = await keysOf(parseHayabusaTimelineYielding, JSON.stringify(noId));
     expect(id.hashIdentified).toBe(true);
+  });
+
+  it("Hayabusa: two hosts' rows with no record number, exported separately, stay two records", async () => {
+    const { RecordID: _r, ...noId } = hayabusaRow(0);
+    const [x] = await keysOf(parseHayabusaTimelineYielding, JSON.stringify(noId));
+    const [y] = await keysOf(
+      parseHayabusaTimelineYielding,
+      JSON.stringify({ ...noId, Computer: "WS02.example.test" }),
+    );
+    expect(y.key).not.toBe(x.key);
   });
 
   it("Chainsaw: one identity per embedded event of an aggregate detection", async () => {
