@@ -446,7 +446,7 @@ Row actions:
 - **Origins** — one level more specific than Source: show/hide by the exact artifact that produced the event (e.g. `DetectRaptor.Windows.Detection.MFT`)
 - **Date range** — filter by time window (or use the **Scope** bar to set the investigation scope)
 - **🔍 Screenshot text** — full-text search across OCR'd screenshots
-- **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings matching any of several exclude terms
+- **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings / Scope & Clearance hosts matching any of several exclude terms
 - **Corroboration lens** — show only events observed by 2+ or 3+ distinct tools (see below)
 - **Pagination** — 50 (default) / 100 / 250 / 500 / All rows per page; the Prev/Next bar sits above the event rows
 
