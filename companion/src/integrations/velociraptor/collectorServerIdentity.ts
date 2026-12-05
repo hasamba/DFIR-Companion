@@ -39,12 +39,12 @@ async function connectionFields(apiConfigPath: string): Promise<{ connection: st
  * The identity of the server `velo` talks to; "" when the client does not say which config it uses.
  * `readable` is false when the config could not be read and the identity fell back to its path.
  */
-async function identityOf(velo: unknown): Promise<{ id: string; readable: boolean }> {
+async function identityOf(velo: unknown, withOrg = true): Promise<{ id: string; readable: boolean }> {
   const ns = (velo as NamespacedClient | undefined)?.sourceNamespace?.();
   if (typeof ns !== "string" || !ns) return { id: "", readable: false };
   const cut = ns.lastIndexOf("|");
   const path = cut < 0 ? ns : ns.slice(0, cut);
-  const org = cut < 0 ? "root" : ns.slice(cut + 1);
+  const org = !withOrg ? "-" : cut < 0 ? "root" : ns.slice(cut + 1);
   const fields = await connectionFields(path);
   const id = sha256(
     fields
@@ -55,12 +55,19 @@ async function identityOf(velo: unknown): Promise<{ id: string; readable: boolea
 }
 
 /**
- * The identity plus whether it is the real one (#3334): the temporary-artifact cleanup and the
- * restore-before-read need a STRICT match, so an unreadable config fails their check rather than
- * passing as isSameServer() lets it.
+ * The identity of the server the VQL queries reach, plus whether it is the real one (#3334): the
+ * temporary-artifact cleanup and the restore-before-read need a STRICT match, so an unreadable config
+ * fails their check rather than passing as isSameServer() lets it. The GUI org is left out: queries
+ * run with the API config alone, so two sets that share it reach the same artifacts whatever their
+ * GUI org says.
  */
 export async function veloServerIdentityStrict(velo: unknown): Promise<{ id: string; readable: boolean }> {
-  return identityOf(velo);
+  return identityOf(velo, false);
+}
+
+/** veloServerIdentityStrict's id alone: what a temporary-artifact launch is recorded under. */
+export async function veloQueryServerIdentity(velo: unknown): Promise<string> {
+  return (await identityOf(velo, false)).id;
 }
 
 export async function veloServerIdentity(velo: unknown): Promise<string> {

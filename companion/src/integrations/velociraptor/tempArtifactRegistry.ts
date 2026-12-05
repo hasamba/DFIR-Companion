@@ -52,6 +52,8 @@ export interface TempArtifactRegistry {
   readonly locks: NameLocks;
   /** Add or update the name's record. Never throws: a failed save is logged and marks it unsaved. */
   recordLaunch(input: TempLaunchInput): Promise<void>;
+  /** A launch whose outcome is unknown: moves an existing record's lastLaunchedAt forward. Never throws. */
+  recordAttempt(name: string, at: string): Promise<void>;
   get(name: string): Promise<TempArtifactRecord | undefined>;
   list(): Promise<TempArtifactRecord[]>;
   isUnsaved(name: string): boolean;
@@ -191,6 +193,21 @@ function createRegistry(setId: string, file: string, dir: string, sh: Shared): T
     }
   }
 
+  async function recordAttempt(name: string, at: string): Promise<void> {
+    try {
+      await ensureLoaded();
+      const prev = records.get(name);
+      if (!prev || at <= prev.lastLaunchedAt) return;
+      const { deletedAt: _registeredAgain, ...rest } = prev;
+      records.set(name, { ...rest, lastLaunchedAt: at });
+      await persist([name]);
+    } catch (err) {
+      log(
+        `[velociraptor] temp-artifact registry: recording an attempt on ${name} failed: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async function setDeleted(name: string, at: string | undefined): Promise<{ saved: boolean }> {
     await ensureLoaded();
     const rec = records.get(name);
@@ -204,6 +221,7 @@ function createRegistry(setId: string, file: string, dir: string, sh: Shared): T
     setId,
     locks: sh.locks,
     recordLaunch,
+    recordAttempt,
     get: async (name) => (await ensureLoaded(), records.get(name)),
     list: async () => (await ensureLoaded(), [...records.values()]),
     isUnsaved: (name) => unsaved.has(name),

@@ -5,8 +5,9 @@
  * delete can never land between registering the definition and scheduling it, nor between scheduling
  * it and recording the new hunt or flow (the delete's eligibility re-check would not see it yet).
  * Recording never fails the launch: the registry logs a failed save and marks the name unsaved.
+ * A launch that fails still counts as a launch for retention: its answer may be all that was lost.
  */
-import { veloServerIdentity } from "./collectorServerIdentity.js";
+import { veloQueryServerIdentity } from "./collectorServerIdentity.js";
 import type { TempArtifactRegistry, TempLaunch } from "./tempArtifactRegistry.js";
 
 export async function launchTracked<T>(
@@ -17,8 +18,17 @@ export async function launchTracked<T>(
 ): Promise<T> {
   if (!registry) return (await launch()).result;
   return registry.locks.shared(artifact.name, async () => {
-    const { result, record } = await launch();
-    const serverIdentity = await veloServerIdentity(velo).catch(() => "");
+    let launched: { result: T; record: TempLaunch };
+    try {
+      launched = await launch();
+    } catch (err) {
+      // The server may have scheduled it and only the answer was lost: restart the retention window
+      // so a cleanup does not delete the definition under a flow or hunt nobody recorded.
+      await registry.recordAttempt(artifact.name, new Date().toISOString());
+      throw err;
+    }
+    const { result, record } = launched;
+    const serverIdentity = await veloQueryServerIdentity(velo).catch(() => "");
     await registry.recordLaunch({
       name: artifact.name,
       definition: artifact.yaml,

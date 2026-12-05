@@ -1380,7 +1380,7 @@ export const FEATURES: Feature[] = [
     // No `initializer`: the set row's button opens it, and opening wires its controls.
     file: "dashboard-velo-temp-artifacts.js",
     publish: ["openVeloTempArtifacts", "closeVeloTempArtifacts"],
-    private: ["current"],
+    private: ["current", "opening"],
   },
   {
     // Settings → Cloud accounts (#2307): the vault-backed account list and its form.

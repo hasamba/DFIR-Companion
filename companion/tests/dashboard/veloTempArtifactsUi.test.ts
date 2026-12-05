@@ -179,4 +179,57 @@ describe("temporary-artifact cleanup UI", () => {
     expect(sizes).toEqual([500, 1]);
     expect(el("veloTempResult").textContent).toContain("Deleted 501, kept 0, failed 0.");
   });
+
+  it("a late preview for a closed opening does not replace the set now shown (Codex review)", async () => {
+    let releaseA!: () => void;
+    const held = new Promise<void>((r) => (releaseA = r));
+    const { api, el } = boot({
+      "GET /server-sets/a/velo-temp-artifacts": async () => (await held, { body: PREVIEW }),
+      "GET /server-sets/b/velo-temp-artifacts": { body: { items: [] } },
+    });
+    const openA = api.openVeloTempArtifacts(SETS.sets[0]);
+    await api.openVeloTempArtifacts(SETS.sets[1]);
+    releaseA();
+    await openA;
+    await flush();
+    expect(el("veloTempTitle").textContent).toBe("Temporary artifacts on 'IRIS only'");
+    expect(el("veloTempDelete").textContent).toBe("Delete 0 artifacts");
+    expect(el("veloTempBody").querySelectorAll("td")).toEqual([]);
+  });
+
+  it("every batch of a confirmed delete goes to the confirmed set, even after reopening another", async () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({
+      name: `Custom.Hunt.Companion.n${i}.D${"c".repeat(32)}`,
+      label: `n${i}`,
+      lastLaunchedAt: "2026-11-01T00:00:00.000Z",
+      launches: 1,
+      eligible: true,
+    }));
+    let releaseFirst!: () => void;
+    const held = new Promise<void>((r) => (releaseFirst = r));
+    const urls: string[] = [];
+    const answer = async (call: FetchCall) => {
+      urls.push(call.url);
+      if (urls.length === 1) await held;
+      return { body: { deleted: (call.body?.names ?? []) as string[], kept: [], failed: [] } };
+    };
+    const { api, el } = boot({
+      "GET /server-sets/a/velo-temp-artifacts": { body: { items: many } },
+      "GET /server-sets/b/velo-temp-artifacts": { body: { items: many } },
+      "POST /server-sets/a/velo-temp-artifacts/cleanup": answer,
+      "POST /server-sets/b/velo-temp-artifacts/cleanup": answer,
+    });
+    await api.openVeloTempArtifacts(SETS.sets[0]);
+    await flush();
+    el("veloTempDelete").onclick?.({ type: "click", preventDefault: () => {} });
+    await flush();
+    await api.openVeloTempArtifacts(SETS.sets[1]);
+    releaseFirst();
+    await flush();
+    expect(urls).toEqual([
+      "/server-sets/a/velo-temp-artifacts/cleanup",
+      "/server-sets/a/velo-temp-artifacts/cleanup",
+    ]);
+    expect(el("veloTempResult").textContent).toBe(""); // B's modal shows no result of A's delete
+  });
 });

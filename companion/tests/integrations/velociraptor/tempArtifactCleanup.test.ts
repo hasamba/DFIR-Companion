@@ -2,7 +2,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { VelociraptorClient } from "../../../src/integrations/velociraptor/velociraptorApi.js";
 import { createTempArtifactRegistries } from "../../../src/integrations/velociraptor/tempArtifactRegistry.js";
 import { veloServerIdentityStrict } from "../../../src/integrations/velociraptor/collectorServerIdentity.js";
@@ -234,6 +234,50 @@ describe("runCleanup", () => {
     t.setClock(Date.now() + 30 * DAY);
     const item = (await previewCleanup({ ...t.deps, siblings: [sibling] })).items[0];
     expect(item).toMatchObject({ reason: "waiting-flow" });
+  });
+
+  it("a sibling set on the same API config with another GUI org is the same server (Codex review)", async () => {
+    const t = setup();
+    const l = await t.client.collectOnClient("C.1", VQL, "svc check");
+    t.finish(l.flowId);
+    const sibling = t.regs.forSet("set-2");
+    const other = new VelociraptorClient(
+      {
+        apiConfigPath: t.apiConfigPath,
+        guiOrg: "O123",
+        binary: "v",
+        timeoutMs: 5000,
+        maxRows: 100,
+        maxOutputBytes: 1 << 20,
+      },
+      t.server.runner,
+      { tempArtifacts: sibling },
+    );
+    await other.collectOnClient("C.2", VQL, "svc check"); // RUNNING, through the same API config
+    t.setClock(Date.now() + 30 * DAY);
+    const item = (await previewCleanup({ ...t.deps, siblings: [sibling] })).items[0];
+    expect(item).toMatchObject({ reason: "waiting-flow" });
+  });
+
+  it("a relaunch whose answer was lost restarts the retention window (Codex review)", async () => {
+    const t = setup();
+    const l = await t.client.collectOnClient("C.1", VQL, "svc check");
+    t.finish(l.flowId);
+    const lostAt = Date.now() + 20 * DAY;
+    t.setClock(lostAt);
+    vi.useFakeTimers({ now: lostAt, toFake: ["Date"] });
+    try {
+      t.server.beforeRun = (p) => {
+        if (p.includes("collect_client(")) throw new Error("velociraptor timed out"); // the answer is lost
+      };
+      await expect(t.client.collectOnClient("C.1", VQL, "svc check")).rejects.toThrow(/timed out/);
+      t.server.beforeRun = null;
+    } finally {
+      vi.useRealTimers();
+    }
+    t.setClock(lostAt + 2 * DAY);
+    const item = (await previewCleanup(t.deps)).items[0];
+    expect(item).toMatchObject({ eligible: false, reason: "retention" });
   });
 });
 

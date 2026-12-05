@@ -11,7 +11,8 @@
 (function () {
   const BATCH = 500;
   const byId = (id) => document.getElementById(id);
-  let current = null; // { set, items }
+  let current = null; // { set, items, token }
+  let opening = 0; // bumped by every open and close; a reply for an older one is ignored
 
   function el(tag, text, cls) {
     const node = document.createElement(tag);
@@ -120,8 +121,11 @@
     return body;
   }
 
+  // The set, the names and the opening are fixed when the analyst confirms: every batch goes to that
+  // set even if the modal is closed or reopened on another set while the delete runs.
   async function confirmDelete() {
     if (!current) return;
+    const { set, token } = current;
     const names = eligibleNames();
     if (!names.length) return;
     const btn = byId("veloTempDelete");
@@ -130,18 +134,19 @@
     let result = { deleted: [], kept: [], failed: [] };
     for (let i = 0; i < names.length; i += BATCH) {
       try {
-        result = merge(result, await postBatch(current.set, names.slice(i, i + BATCH)));
+        result = merge(result, await postBatch(set, names.slice(i, i + BATCH)));
       } catch (e) {
         const failed = names.slice(i, i + BATCH).map((name) => ({ name, error: e.message }));
         result = merge(result, { failed });
       }
     }
+    if (token !== opening) return; // the modal now shows another opening
     setMsg("");
     renderResult(result);
-    await loadPreview(current.set);
+    await loadPreview(set, token);
   }
 
-  async function loadPreview(set) {
+  async function loadPreview(set, token) {
     setMsg("Checking the server…");
     let body;
     try {
@@ -149,13 +154,15 @@
       body = await readJson(res);
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
     } catch (e) {
-      current = { set, items: [] };
+      if (token !== opening) return;
+      current = { set, items: [], token };
       renderTable([]);
       syncDeleteButton();
       setMsg(`The preview could not be loaded: ${e.message}`, true);
       return;
     }
-    current = { set, items: Array.isArray(body.items) ? body.items : [] };
+    if (token !== opening) return; // a reply for a closed or replaced opening
+    current = { set, items: Array.isArray(body.items) ? body.items : [], token };
     renderTable(current.items);
     syncDeleteButton();
     setMsg("");
@@ -164,6 +171,7 @@
   function closeVeloTempArtifacts() {
     const overlay = byId("veloTempOverlay");
     if (overlay) overlay.classList.remove("open");
+    opening++;
     current = null;
   }
 
@@ -180,11 +188,12 @@
     };
     const result = byId("veloTempResult");
     if (result) result.textContent = "";
-    current = { set, items: [] };
+    const token = ++opening;
+    current = { set, items: [], token };
     renderTable([]);
     syncDeleteButton();
     overlay.classList.add("open");
-    await loadPreview(set);
+    await loadPreview(set, token);
   }
 
   window.openVeloTempArtifacts = openVeloTempArtifacts;
