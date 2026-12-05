@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile as fsWriteFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atomicWrite, atomicWriteRetries, isAtomicWriteTempPath } from "../../src/storage/atomicWrite.js";
@@ -16,6 +16,30 @@ describe("atomicWrite", () => {
     const target = join(dir, "x.json");
     await atomicWrite(target, '{"a":1}');
     expect(await readFile(target, "utf8")).toBe('{"a":1}');
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "writes the file owner-only when a mode is given (#3358)",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-atomic-"));
+      const target = join(dir, "secret.json");
+      await atomicWrite(target, "{}", { mode: 0o600 });
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
+      const bin = join(dir, "secret.bin");
+      await atomicWrite(bin, new Uint8Array([1, 2]), { mode: 0o600 });
+      expect((await stat(bin)).mode & 0o777).toBe(0o600);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("leaves the default mode alone when no mode is given", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dfir-atomic-"));
+    const probe = join(dir, "probe");
+    await fsWriteFile(probe, "x");
+    const umaskDefault = (await stat(probe)).mode & 0o777;
+    await unlink(probe);
+    const target = join(dir, "record.json");
+    await atomicWrite(target, "{}");
+    expect((await stat(target)).mode & 0o777).toBe(umaskDefault);
   });
 
   it("retries the rename through a transient EPERM lock and succeeds", async () => {

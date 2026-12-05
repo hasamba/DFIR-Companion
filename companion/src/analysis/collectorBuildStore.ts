@@ -178,7 +178,8 @@ export class CollectorBuildStore {
     );
     const kept = Object.fromEntries(Object.entries(cur).filter(([id]) => live.has(id)));
     if (Object.keys(kept).length === Object.keys(cur).length && !Object.keys(add).length) return;
-    await atomicWrite(this.secretsPath(caseId), JSON.stringify(kept, null, 2));
+    // Owner-only: this file holds plaintext collection passwords (#3358).
+    await atomicWrite(this.secretsPath(caseId), JSON.stringify(kept, null, 2), { mode: 0o600 });
   }
 
   /** This case's READY builds with what an import needs; the password only for auto-password builds. */
