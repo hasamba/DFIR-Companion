@@ -34,7 +34,7 @@ import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } fro
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
-import { logLedgerGroup } from "./logLedgerGroup.js";
+import { logGroupFacts } from "./logLedgerGroup.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -116,7 +116,7 @@ function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlyS
     path: e.path?.trim().toLowerCase() || undefined,
     exec: executionIdentity(e) || undefined,
     record: e.sourceRecordId?.trim() || undefined,
-    logGroup: logLedgerGroup(e.sourceRecords?.group), // two imports' records stay two rows (#3294)
+    ...logGroupFacts(e.sourceRecords?.group), // two imports' records stay two rows (#3294, #3361)
     act: writeOrLaunch(e),
     ...networkPeerFacts(e), // a connection's peer: two peers are two rows (#1922)
   };

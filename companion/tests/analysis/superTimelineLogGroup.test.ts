@@ -57,6 +57,15 @@ describe("the super-timeline keys log-ledger groups apart (#3294)", () => {
   });
 });
 
+describe("the super-timeline keys Hayabusa and Chainsaw groups apart (#3361)", () => {
+  it("two Hayabusa imports' rows with the same time, text and host are both kept", async () => {
+    const s = await store();
+    await s.append("c1", [ev("a", "log-hayabusa.1:8a43474c6062d6ca9c3a725d")]);
+    await s.append("c1", [ev("b", "log-hayabusa.2:8a43474c6062d6ca9c3a725d")]);
+    expect(await ids(s)).toEqual(["a", "b"]);
+  });
+});
+
 describe("Data Leaving keeps two log-ledger groups apart (#3294)", () => {
   const flow = (id: string, group?: string): ForensicEvent => ({
     ...ev(id, group),

@@ -46,6 +46,9 @@ export interface UnionFacts {
   record?: string;
   /** A log importer's record-ledger group (#3294): two groups are two sets of source records. */
   logGroup?: string;
+  /** A Hayabusa or Chainsaw import's group (#3361): its own fact, so the two parsers' rows still merge (#688). */
+  hayabusaGroup?: string;
+  chainsawGroup?: string;
   /** "file-write" or "process-start" for a typed row; unset when the row's act is not one of them (#1557). */
   act?: string;
   /** The destination address of a network connection, lowercased (#1922). */
@@ -100,6 +103,8 @@ const FACT_KEYS = [
   "proto",
   "fqdn",
   "logGroup",
+  "hayabusaGroup",
+  "chainsawGroup",
 ] as const;
 const FACT_COUNT = FACT_KEYS.length;
 type Facts = string[];

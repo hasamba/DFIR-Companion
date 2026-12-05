@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import { allEvents, importLog, logLedgerApp, undoStep, type LogLedgerApp } from "../helpers/logLedgerApp.js";
 import {
   auditdExport,
+  chainsawDetection,
   chainsawExport,
   hayabusaExport,
+  hayabusaRow,
   journaldExport,
   securityOnionExport,
   wazuhApiExport,
@@ -72,6 +74,68 @@ describe("Hayabusa and Chainsaw on one Windows record (#3361, #688)", () => {
       (e) => e.sourceRecordId === "evtx:security:7000",
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+// Two exports whose kept records are DIFFERENT Windows records of the same rule, host and minute: each
+// export folds its two records into one multi-record row (no record id), so the two rows read the same.
+// Their ledger groups must keep them two rows, or the second export's records are marked seen while the
+// saved count never took them in. B also carries one detection of another rule, so its import changes
+// what the timeline reads and leaves an undo step (an import that only adds same-reading rows leaves
+// none: the undo checkpoint is pushed on a time + text diff).
+type Rec = { k: number; recordId: number; otherRule?: boolean };
+const SAME_TIMES: { a: Rec[]; b: Rec[] } = {
+  a: [
+    { k: 0, recordId: 7000 },
+    { k: 1, recordId: 7001 },
+  ],
+  b: [
+    { k: 0, recordId: 7500 },
+    { k: 1, recordId: 7501 },
+    { k: 2, recordId: 7502, otherRule: true },
+  ],
+};
+const OTHER_RULE = "Logon Failure - Unknown Username";
+const hayabusaOf = (recs: Rec[]) =>
+  recs
+    .map(({ k, recordId, otherRule }) =>
+      JSON.stringify({
+        ...hayabusaRow(k),
+        RecordID: recordId,
+        ...(otherRule ? { RuleTitle: OTHER_RULE } : {}),
+      }),
+    )
+    .join("\n");
+const chainsawOf = (recs: Rec[]) =>
+  JSON.stringify(
+    recs.map(({ k, recordId, otherRule }) => {
+      const d = chainsawDetection(k);
+      const event = d.document.data.Event;
+      const System = { ...event.System, EventRecordID: recordId };
+      const name = otherRule ? OTHER_RULE : d.name;
+      return { ...d, name, document: { ...d.document, data: { Event: { ...event, System } } } };
+    }),
+  );
+
+describe.each([
+  { source: "Hayabusa", file: "hayabusa-results.jsonl", build: hayabusaOf },
+  { source: "Chainsaw", file: "chainsaw-hunt.json", build: chainsawOf },
+])("$source: two exports whose grouped rows read the same (#3361)", ({ source, file, build }) => {
+  it("keep the union through import, undo and retry", async () => {
+    const h = await logLedgerApp();
+    await importLog(h, build(SAME_TIMES.a), `a-${file}`);
+    await importLog(h, build(SAME_TIMES.b), `b-${file}`);
+    expect(await countOf(h, source)).toBe(5);
+    // Undo restores the forensic timeline (the journald test below reads it the same way).
+    expect(await forensicCountOf(h, source)).toBe(5);
+    await undoStep(h, "undo"); // B
+    expect(await forensicCountOf(h, source)).toBe(2);
+    const again = await importLog(h, build(SAME_TIMES.b), `b2-${file}`);
+    expect(again).not.toContain("duplicate");
+    expect(await forensicCountOf(h, source)).toBe(5);
+    const retry = await importLog(h, build(SAME_TIMES.b), `b3-${file}`);
+    expect(retry).toContain("3 duplicate record(s) skipped");
+    expect(await forensicCountOf(h, source)).toBe(5);
   });
 });
 

@@ -10,7 +10,7 @@
 // unset matches unset), the import's window is [first time, last time]. An existing event is a legacy
 // overlap when it comes from the same importer (its source label), the same device, its span
 // [timestamp, endTimestamp ?? timestamp] overlaps the window, and it carries no log-ledger
-// provenance group (Hayabusa / Chainsaw: no provenance group at all). Both the forensic timeline and the super-timeline are scanned — legacy rows of
+// provenance group. Both the forensic timeline and the super-timeline are scanned — legacy rows of
 // these importers are mostly Info, which lives in the super-timeline.
 //
 // ANALYST-FACING TEXT ONLY. The super-timeline is read here to write one sentence of the import note
@@ -97,19 +97,13 @@ export function importWindows(
   return out;
 }
 
-// Hayabusa and Chainsaw rows are ledgered under a plain group, not a log- one (#3361, see
-// planLogRecords): for them any provenance group marks a tracked import.
-const PLAIN_GROUP_IMPORTERS: ReadonlySet<LogRecordImporter> = new Set(["hayabusa", "chainsaw"]);
-const trackedGroup = (importer: LogRecordImporter, group: string | undefined): boolean =>
-  PLAIN_GROUP_IMPORTERS.has(importer) ? !!group : !!logLedgerGroup(group);
-
 /** The overlap of a legacy event with its device's window, or null. */
 export function legacyOverlap(
   importer: LogRecordImporter,
   windows: ReadonlyMap<string, Interval>,
   e: Spanned & Pick<ForensicEvent, "sourceRecords">,
 ): Interval | null {
-  if (trackedGroup(importer, e.sourceRecords?.group) || !fromImporter(importer, e)) return null;
+  if (logLedgerGroup(e.sourceRecords?.group) || !fromImporter(importer, e)) return null;
   const window = windows.get(deviceOf(e));
   const span = window ? spanOf(e) : null;
   if (!window || !span) return null;

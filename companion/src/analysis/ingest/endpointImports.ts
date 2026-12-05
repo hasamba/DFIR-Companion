@@ -39,6 +39,7 @@ import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SuperEviction } from "../superTimelineStore.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { recordParserGroupPrefix } from "../logRecordIdentity.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 import { settleCloudRecords } from "./cloudRecordIngest.js";
 import { recordFloorCounts } from "../rowDecisionDebug.js";
@@ -128,8 +129,13 @@ export async function importChainsaw(
   },
 ): Promise<InvestigationState> {
   const known = await knownHostIdentity(ctx, caseId); // the case's rename ledger seeds the parse (#1495)
-  // #3361: a plain group, not a log- one — see planLogRecords.
-  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix, opts.idPrefix);
+  // #3361: a group that names the parser — see planLogRecords.
+  const ledgerPlan = planLogRecords(
+    ctx,
+    caseId,
+    opts.idPrefix,
+    recordParserGroupPrefix("chainsaw", opts.idPrefix),
+  );
   const parsedRaw = await parseChainsawReportGated(jsonText, {
     ...known,
     ...opts.chainsaw,

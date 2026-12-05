@@ -24,6 +24,7 @@ import type { ImportDebugRecorder } from "../importDebug.js";
 import { describeFloor } from "./floorNote.js";
 import { deltaIocs, hostIdentityDelta, knownHostIdentity, noteEmptyImport } from "./importState.js";
 import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
+import { recordParserGroupPrefix } from "../logRecordIdentity.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 import type { ImportContext } from "./importContext.js";
 import { recordParsedImport } from "./parsedDebug.js";
@@ -52,8 +53,13 @@ export async function importHayabusa(
   },
 ): Promise<InvestigationState> {
   const known = await knownHostIdentity(ctx, caseId); // the case's rename ledger seeds the parse (#1495)
-  // #3361: a plain group, not a log- one — see planLogRecords.
-  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix, opts.idPrefix);
+  // #3361: a group that names the parser — see planLogRecords.
+  const ledgerPlan = planLogRecords(
+    ctx,
+    caseId,
+    opts.idPrefix,
+    recordParserGroupPrefix("hayabusa", opts.idPrefix),
+  );
   const parsedRaw = await parseHayabusaTimelineYielding(text, {
     ...known,
     ...opts.hayabusa,

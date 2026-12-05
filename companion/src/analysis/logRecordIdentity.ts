@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson, type CloudRecordIdentity } from "./cloudRecordIdentity.js";
 import { getCI, str } from "./siemFieldPick.js";
 
-export { LOG_GROUP_PREFIX, logLedgerGroup } from "./logLedgerGroup.js";
+export { LOG_GROUP_PREFIX, logLedgerGroup, recordParserGroupPrefix } from "./logLedgerGroup.js";
 
 export type LogRecordImporter =
   | "fortigate"

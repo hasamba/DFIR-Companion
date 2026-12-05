@@ -60,9 +60,9 @@ async function classifyAgainstLedger(
   return batch.map((id) => byVariant.get(variantOf(id)) ?? "new");
 }
 
-// `groupPrefix` (#3361): Hayabusa and Chainsaw rows carry a Windows record identity of their own, so
-// they take the plain cloud-style group (`<idPrefix>:…`) — a `log-` group would keep them from the
-// cross-parser record merge (#688) and from correlating with each other in correlate.ts.
+// `groupPrefix` (#3361): Hayabusa and Chainsaw take a group that names the parser
+// (recordParserGroupPrefix), so correlation keeps two imports of one parser apart while a Hayabusa row
+// and a Chainsaw row of one Windows record still merge (#688).
 export function planLogRecords(
   ctx: ImportContext,
   caseId: string,
