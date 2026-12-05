@@ -1726,7 +1726,9 @@ inside the window. It reports these facts:
   machines (for example `web` for `web.a.example.com` and `web.b.example.com`) links to neither:
   its evidence stays under the short name as a host of its own. When the case also holds evidence
   under a full name, Duplicate Hosts lists the short name against each full name until you merge
-  or dismiss the pair.
+  or dismiss the pair. With two or more pairs pending, the panel also shows **Different hosts —
+  all** and **Same host — merge all**; merge all skips every pair whose host name is in another
+  pair, such as that short name, and tells you how many pairs it left for you to decide.
 - Each row that named the artifact. For each row, the check shows the match type:
     - `exact`.
     - `weak`. This applies to a path that matches on the file name only, to an account with no

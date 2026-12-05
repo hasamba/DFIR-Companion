@@ -59,6 +59,40 @@
     return `<details class="hd-dismissed"><summary>Previously dismissed (${dismissedList.length})</summary>${rows}</details>`;
   }
 
+  // #3341: a pair whose host name (either side, any case) appears in another pending pair is left
+  // out of merge-all. The merge store is keyed by the merged-away name, so merging `web` into two
+  // full names keeps only the last merge and folds one machine's evidence into the wrong host
+  // (#3141). Dismissing has no such risk — it changes no evidence and is undoable per pair.
+  function mergeAllPairs(list) {
+    const seen = new Map();
+    const key = (name) => String(name || "").toLowerCase();
+    for (const d of list)
+      for (const name of new Set([key(d.canonical), key(d.other)]))
+        seen.set(name, (seen.get(name) || 0) + 1);
+    return list.filter(
+      (d) => seen.get(key(d.canonical)) === 1 && seen.get(key(d.other)) === 1,
+    );
+  }
+
+  // Same threshold as Second opinion's accept/reject all: two or more pairs.
+  function bulkButtons(list) {
+    if (list.length < 2) return "";
+    const mergeable = mergeAllPairs(list).length;
+    const leftOut = list.length - mergeable;
+    const mergeBtn =
+      mergeable >= 2
+        ? `<button data-hd-all="merge" title="Treat each pair as one host. Pairs that share a host name with another pair stay listed for you.">Same host — merge all (${mergeable})</button> `
+        : "";
+    const dismissBtn = `<button data-hd-all="dismiss" title="Every pending pair is two different machines. You can undo each one under Previously dismissed.">Different hosts — all (${list.length})</button>`;
+    const one = leftOut === 1;
+    const note = leftOut
+      ? `<div class="hd-bulk-note">${leftOut} pair${one ? " is" : "s are"} left for you: ` +
+        `${one ? "its" : "each one's"} host name appears in more than one pair, so merge all skips ` +
+        `${one ? "it" : "them"}. Decide ${one ? "it" : "each one"} below.</div>`
+      : "";
+    return `<div class="so-bulk hd-bulk">${mergeBtn}${dismissBtn}</div>${note}`;
+  }
+
   function renderHostDuplicates(list, dismissedList) {
     if ((!list || !list.length) && (!dismissedList || !dismissedList.length))
       return "";
@@ -98,7 +132,12 @@
         `already in this case.</div>${networkIdentityRows}`
       : "";
 
-    return blockingBlock + networkIdentityBlock + dismissedRows(dismissedList);
+    return (
+      bulkButtons(list) +
+      blockingBlock +
+      networkIdentityBlock +
+      dismissedRows(dismissedList)
+    );
   }
 
   // #1284: the one line the analyst sees when a refresh failed. Every other panel that reports a
@@ -281,6 +320,50 @@
     }
   }
 
+  // #3341: one POST per pair, strictly in turn (the merge store mutates per call), through the
+  // same routes as the per-pair buttons. The server kicks the held run once, on the answer that
+  // clears the last blocking pair (#1599). Stops at the first failed answer; paints once at the end
+  // from the last good answer, and kicks the AI state once if anything changed.
+  async function resolveAll(caseId, action, pairs) {
+    const live = hdActionLive(caseId);
+    let last = null;
+    for (const p of pairs) {
+      try {
+        const r = await fetch(
+          `/cases/${encodeURIComponent(caseId)}/host-duplicates/${action}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ canonical: p.canonical, other: p.other }),
+          },
+        );
+        if (!r.ok) break;
+        last = await r.json();
+      } catch {
+        break;
+      }
+      if (!live()) return; // the analyst switched case, or cancelled and reopened it, meanwhile
+    }
+    if (!last || !live()) return;
+    pending = last.pending || [];
+    paint();
+    kickAiState(caseId);
+  }
+
+  function onBulkClick(caseId, which) {
+    if (which === "merge") {
+      const pairs = mergeAllPairs(pending);
+      if (pairs.length < 2) return;
+      if (!confirm(`Treat each of these ${pairs.length} pairs as one host?`)) return;
+      void resolveAll(caseId, "merge", pairs);
+      return;
+    }
+    const pairs = pending.slice();
+    if (pairs.length < 2) return;
+    if (!confirm(`Mark all ${pairs.length} pairs as different hosts?`)) return;
+    void resolveAll(caseId, "dismiss", pairs);
+  }
+
   // #1170: undo never kicks a resynthesis — re-arming the gate (if it was a blocking pair) is the
   // correct, expected outcome of an explicit "reconsider this" action, not a resume.
   async function undoDismiss(caseId, canonical, other) {
@@ -314,11 +397,15 @@
     const target = evt.target && evt.target.closest ? evt.target : null;
     if (!target) return;
     const button = target.closest(
-      "[data-hd-merge], [data-hd-dismiss], [data-hd-undo]",
+      "[data-hd-merge], [data-hd-dismiss], [data-hd-undo], [data-hd-all]",
     );
     if (!button) return;
     const caseId = (document.getElementById("caseId") || {}).value;
     if (!caseId || !caseId.trim()) return;
+    if (button.hasAttribute("data-hd-all")) {
+      onBulkClick(caseId.trim(), button.getAttribute("data-hd-all"));
+      return;
+    }
     const canonical = button.getAttribute("data-hd-canonical");
     const other = button.getAttribute("data-hd-other");
     if (button.hasAttribute("data-hd-undo")) {
