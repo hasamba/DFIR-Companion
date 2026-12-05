@@ -93,9 +93,9 @@ export interface HostEvidenceSource {
   ): Promise<T>;
 }
 
-// v2 (#3342): each cached asset also keeps its High/Critical row ids, so a scan cached before that
-// shape is never reused.
-const HOST_EVIDENCE_SCAN = "host-scope-evidence-v2";
+// v2 (#3342): each cached asset also keeps its High/Critical row ids. v3 (#3363): and its linked
+// row ids. A scan cached before either shape is never reused.
+const HOST_EVIDENCE_SCAN = "host-scope-evidence-v3";
 
 // A real case has hundreds to a few thousand host spellings. Telemetry with a new spelling or peer
 // name on nearly every row would make the cached collection grow with the row count, so past this
@@ -260,7 +260,8 @@ export async function loadHostScopeLedger(
     index,
     falsePositiveEventIds(markers),
   );
-  // The super-timeline is never synthesized, so it carries no finding links. Without this overlay a
+  // The super-timeline is never synthesized, so it rarely carries finding links (only a demoted
+  // forensic copy keeps synthesis's, filtered per row in the fold, #3363). Without this overlay a
   // host with a Critical finding against it still derives as `unknown` — see overlayFindingLinks.
   overlayFindingLinks(state.forensicTimeline, index, evidence);
 

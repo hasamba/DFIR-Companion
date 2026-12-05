@@ -9,6 +9,7 @@ import {
   foldRawHostEvidence,
   overlayFindingLinks,
   MAX_SEVERE_IDS_PER_ASSET,
+  MAX_LINKED_ROWS_PER_ASSET,
   type HostEvidenceMap,
 } from "../../src/analysis/hostScopeAggregate.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
@@ -425,5 +426,48 @@ describe("foldRawHostEvidence with false-positive event ids (#3342)", () => {
     expect(foldRawHostEvidence(collectRawHostEvidence(rows), index).get("ws-042")!.maxSeverity).toBe(
       "Critical",
     );
+  });
+});
+
+// #3363: a false-positive mark takes the marked row's finding links out of the host's evidence.
+describe("foldRawHostEvidence finding links with false-positive event ids (#3363)", () => {
+  const linked = ev({
+    id: "crit-1",
+    asset: "ws-01.example.test",
+    severity: "Critical",
+    relatedFindingIds: ["F-1"],
+  });
+  const plainRow = ev({ id: "low-1", asset: "ws-01.example.test", severity: "Low" });
+  const fold = (rows: ForensicEvent[], marked?: Set<string>) =>
+    foldRawHostEvidence(collectRawHostEvidence(rows), index, marked).get("ws-01.example.test")!;
+
+  it("drops a marked row's finding link when no other row carries it", () => {
+    const host = fold([linked, plainRow], new Set(["crit-1"]));
+    expect([...host.findingIds]).toEqual([]);
+    expect(host.eventCount).toBe(2);
+  });
+
+  it("matches marker ids case-insensitively", () => {
+    const upper = { ...linked, id: "CRIT-1" };
+    expect([...fold([upper], new Set(["crit-1"])).findingIds]).toEqual([]);
+  });
+
+  it("keeps the link when an unmarked row carries the same finding", () => {
+    const second = ev({ id: "low-2", asset: "ws-01.example.test", relatedFindingIds: ["F-1"] });
+    expect([...fold([linked, second], new Set(["crit-1"])).findingIds]).toEqual(["F-1"]);
+  });
+
+  it("keeps every link when the linked-row list overflowed", () => {
+    const many = Array.from({ length: MAX_LINKED_ROWS_PER_ASSET + 1 }, (_, i) =>
+      ev({ id: `row-${i}`, asset: "ws-01.example.test", relatedFindingIds: ["F-1"] }),
+    );
+    const marked = new Set(many.map((e) => e.id));
+    expect([...fold(many, marked).findingIds]).toEqual(["F-1"]);
+  });
+
+  it("is unchanged with no marks, and records only rows that carry links", () => {
+    const raw = collectRawHostEvidence([linked, plainRow]);
+    expect(raw.assets.get("ws-01.example.test")!.linkedRows).toEqual([{ id: "crit-1", findingIds: ["F-1"] }]);
+    expect([...fold([linked, plainRow]).findingIds]).toEqual(["F-1"]);
   });
 });

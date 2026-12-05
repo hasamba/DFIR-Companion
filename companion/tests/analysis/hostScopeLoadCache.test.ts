@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { loadHostEvidence, MAX_CACHED_HOST_EVIDENCE_ENTRIES } from "../../src/analysis/hostScopeLoad.js";
-import { aggregateHostEvidence, type HostEvidenceMap } from "../../src/analysis/hostScopeAggregate.js";
+import {
+  aggregateHostEvidence,
+  type HostEvidenceMap,
+  type RawHostEvidence,
+} from "../../src/analysis/hostScopeAggregate.js";
 import { buildHostAliasIndex } from "../../src/analysis/hostAlias.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -116,6 +120,26 @@ describe("loadHostEvidence (#1881)", () => {
     await loadHostEvidence(source, "c1", index);
     expect(first.size).toBe(MAX_CACHED_HOST_EVIDENCE_ENTRIES);
     expect(scans).toBe(1);
+  });
+
+  // #3363: a scan cached before linked rows were kept must not be reused.
+  it("caches the scan under the v3 key, with each asset's linked rows", async () => {
+    await store.append("c1", [ev("e5", "WS-5", { relatedFindingIds: ["F-1"] })]);
+    const names: string[] = [];
+    let cached: unknown;
+    const memo = source.memoizeScan.bind(source);
+    source.memoizeScan = (async (caseId, name, reduce, opts) => {
+      names.push(name);
+      cached = await memo(caseId, name, reduce, opts);
+      return cached;
+    }) as typeof source.memoizeScan;
+    const index = buildHostAliasIndex([], {});
+    expect([...(await loadHostEvidence(source, "c1", index)).get("ws-5")!.findingIds]).toEqual(["F-1"]);
+    expect(names).toEqual(["host-scope-evidence-v3"]);
+    const raw = cached as RawHostEvidence;
+    expect(raw.assets.get("WS-5")!.linkedRows).toEqual([{ id: "e5", findingIds: ["F-1"] }]);
+    const marked = await loadHostEvidence(source, "c1", index, new Set(["e5"]));
+    expect([...marked.get("ws-5")!.findingIds]).toEqual([]);
   });
 
   it("a caller's changes to the result never reach the next load", async () => {

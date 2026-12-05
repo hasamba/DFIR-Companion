@@ -121,6 +121,41 @@ describe("/cases/:id/host-scope", () => {
     expect((await row()).derivedStatus).toBe("confirmed");
   });
 
+  // #3363: a linked super-timeline row (a demoted forensic copy keeps its synthesis links) that is
+  // marked false positive no longer confirms the host.
+  it("drops a false-positive super-timeline row's finding link", async () => {
+    const linked = {
+      id: "evt-st",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Demoted row with a synthesis link",
+      severity: "Critical" as const,
+      mitreTechniques: [],
+      relatedFindingIds: ["f-1"],
+      sourceScreenshots: [],
+      asset: "ws-01.example.test",
+    };
+    await superTimelineStore.append("c1", [linked]);
+    await stateStore.save(emptyState("c1"));
+    const row = async () =>
+      (await request(app).get("/cases/c1/host-scope")).body.hosts.find(
+        (h: { name: string }) => h.name === "ws-01.example.test",
+      );
+    expect((await row()).derivedStatus).toBe("confirmed");
+
+    await falsePositiveStore.save("c1", [
+      {
+        id: "event:evt-st",
+        kind: "event",
+        ref: "evt-st",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    expect((await row()).derivedStatus).toBe("unknown");
+  });
+
   // #3342: the decision fingerprint and the ledger read the same false-positive view of the tactics.
   it("does not mark a fresh decision stale when a tactic-bearing finding is marked false positive", async () => {
     await stateStore.save({

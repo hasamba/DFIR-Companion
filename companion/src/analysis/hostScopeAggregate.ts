@@ -80,6 +80,17 @@ export interface SevereRow {
 // as recorded whatever is marked, so the cached scan stays bounded by host count (#1881, #3342).
 export const MAX_SEVERE_IDS_PER_ASSET = 64;
 
+// A row carrying finding links, kept by id so a false-positive mark can take its links back out
+// (#3363). Super-timeline rows rarely carry links: only a demoted forensic copy keeps synthesis's.
+export interface LinkedRow {
+  id: string; // trimmed and lowercased, like SevereRow.id
+  findingIds: string[];
+}
+
+// Per asset, at most this many linked rows are kept by id. Past it the asset's links stay as
+// recorded whatever is marked, the same conservative rule as the severe rows (#3363).
+export const MAX_LINKED_ROWS_PER_ASSET = 64;
+
 // Evidence from events whose `asset` is spelled exactly this way.
 export interface RawAssetEvidence {
   eventCount: number;
@@ -91,6 +102,9 @@ export interface RawAssetEvidence {
   maxSeverityBelowHigh: Severity;
   severeRows: SevereRow[];
   severeOverflow: boolean;
+  // The rows that carry finding links, by id (capped), so links are judged per row too (#3363).
+  linkedRows: LinkedRow[];
+  linkOverflow: boolean;
   firstSeen: string;
   lastSeen: string;
 }
@@ -129,6 +143,8 @@ function rawAsset(raw: RawHostEvidence, asset: string): RawAssetEvidence {
     maxSeverityBelowHigh: "Info",
     severeRows: [],
     severeOverflow: false,
+    linkedRows: [],
+    linkOverflow: false,
     firstSeen: "",
     lastSeen: "",
   };
@@ -148,6 +164,25 @@ function recordSeverity(asset: RawAssetEvidence, event: ForensicEvent): void {
   } else {
     asset.severeOverflow = true;
   }
+}
+
+function recordLinks(asset: RawAssetEvidence, event: ForensicEvent): void {
+  if (event.relatedFindingIds.length === 0) return;
+  if (asset.linkedRows.length < MAX_LINKED_ROWS_PER_ASSET) {
+    asset.linkedRows.push({ id: event.id.trim().toLowerCase(), findingIds: [...event.relatedFindingIds] });
+  } else {
+    asset.linkOverflow = true;
+  }
+}
+
+// The asset's finding links once the analyst's false-positive event ids are taken out. An overflowed
+// list cannot prove which links only marked rows carry, so it keeps every recorded link.
+function effectiveFindingIds(
+  evidence: RawAssetEvidence,
+  falsePositiveIds?: ReadonlySet<string>,
+): Iterable<string> {
+  if (!falsePositiveIds?.size || evidence.linkOverflow) return evidence.findingIds;
+  return evidence.linkedRows.filter((row) => !falsePositiveIds.has(row.id)).flatMap((row) => row.findingIds);
 }
 
 // The asset's severity once the analyst's false-positive event ids are taken out. An overflowed list
@@ -176,6 +211,7 @@ export function collectRawHostEvidence(
       for (const findingId of event.relatedFindingIds) asset.findingIds.add(findingId);
       asset.maxSeverity = worse(asset.maxSeverity, event.severity);
       recordSeverity(asset, event);
+      recordLinks(asset, event);
       asset.firstSeen = earlier(asset.firstSeen, event.timestamp);
       asset.lastSeen = later(asset.lastSeen, event.timestamp);
     }
@@ -207,7 +243,7 @@ export function foldRawHostEvidence(
     host.collected = true;
     host.eventCount += evidence.eventCount;
     for (const source of evidence.sources) host.sources.add(source);
-    for (const findingId of evidence.findingIds) host.findingIds.add(findingId);
+    for (const findingId of effectiveFindingIds(evidence, falsePositiveIds)) host.findingIds.add(findingId);
     host.maxSeverity = worse(host.maxSeverity, effectiveSeverity(evidence, falsePositiveIds));
     host.firstSeen = earlier(host.firstSeen, evidence.firstSeen);
     host.lastSeen = later(host.lastSeen, evidence.lastSeen);
