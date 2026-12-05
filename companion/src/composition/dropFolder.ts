@@ -53,7 +53,7 @@ import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
 import { withOfflineCollections } from "./dropOfflineCollection.js";
 import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
 import type { OfflineCollectionsPort } from "../routes/context.js";
-import type { IngestArtifactMap } from "./offlineCollectionRows.js";
+import type { IngestArtifactFile, IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
@@ -161,6 +161,7 @@ export interface DropFolderDeps {
   dropEarlyMarkBytes?: number;
   dropWholeReadSafeBytes?: number; // #2813: a whole-read ceiling below the cap, injected by tests
   ingestVeloArtifactMap?: IngestArtifactMap; // a Velociraptor offline collection zip's rows (#3336)
+  ingestVeloArtifactFile?: IngestArtifactFile; // its results over the in-memory cap, streamed (#3356)
 }
 
 export interface DropFolder {
@@ -218,14 +219,12 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   }); // #2336
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
-  const ingestMap = deps.ingestVeloArtifactMap; // an offline collection zip is checked first (#3336)
+  // An offline collection zip is checked first (#3336); its results over the cap stream (#3356).
+  const { ingestVeloArtifactMap: ingestMap, ingestVeloArtifactFile: ingestFile } = deps;
   const offline = ingestMap && {
     ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
-    ...{
-      ingestVeloArtifactMap: ingestMap,
-      secrets: options.collectorBuildSecrets,
-      onParked: options.onDropStatus,
-    },
+    ...{ ingestVeloArtifactMap: ingestMap, ...(ingestFile ? { ingestVeloArtifactFile: ingestFile } : {}) },
+    ...{ secrets: options.collectorBuildSecrets, onParked: options.onDropStatus },
   };
   const handleHuntZip = withOfflineCollections(
     offline || null,

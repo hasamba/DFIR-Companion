@@ -115,6 +115,7 @@ export async function runOfflineCollection(
     link: ready.link,
     ledger,
     idBase: `offline-${id.slice(0, 16)}`,
+    source: input.ledger.relpath,
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
   });
   const summary = summarizeCollection(ready.collection, r.done, { host: ready.host, link: ready.link });

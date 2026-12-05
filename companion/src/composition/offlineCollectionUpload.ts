@@ -48,6 +48,7 @@ function rowDeps(ctx: RouteContext): OfflineCollectionDeps & { stateDir: (caseId
   return {
     stateDir: (caseId) => ctx.store.stateDir(caseId),
     ingestVeloArtifactMap: ctx.ingestVeloArtifactMap,
+    ingestVeloArtifactFile: ctx.ingestVeloArtifactFile, // a result over the cap streams (#3356)
     maxMemberBytes: dropReadLimitsFromEnv().maxBytes,
     recordImportFailure: ctx.recordImportFailure,
     secrets: ctx.options.collectorBuildSecrets,

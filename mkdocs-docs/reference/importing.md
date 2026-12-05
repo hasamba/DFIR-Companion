@@ -3686,7 +3686,8 @@ smaller result into `drop/` instead. 0 turns a limit off.
 ### Velociraptor offline collection zips
 
 An offline collector (one PC's `Collection-<host>-<date>.zip`) imports its results, whether you drop
-it into `drop/` or pick it in the dashboard's **Import** button (#3336). Before this, such a zip
+it into `drop/`, pick it in the dashboard's **Import** button, or import it from its path on the
+Companion machine (`import-file`, see the API reference) (#3336). Before this, such a zip
 waited in the "run a tool" banner and no rows came in.
 
 **What is recognised.** A zip with `collection_context.json` or `client_info.json` at the top and a
@@ -3701,6 +3702,15 @@ before.
 `.csv` twin of a JSON result is skipped. Files under `uploads/` are not imported; the summary lists how
 many were skipped. A result file that cannot be read is skipped and named in the summary; the others
 still import. If the zip is dropped again, result files already imported are not imported twice.
+
+**Large result files.** A result file larger than the drop folder's in-memory limit
+(`DFIR_DROP_MAX_BYTES`, 200 MB by default), such as an MFT or USN journal result, is no longer
+skipped (#3356). It is copied to a private temporary folder outside the case and read one record at
+a time, and the copy is deleted when its import ends. It still counts toward the limit on how far the
+zip may inflate. Only JSON Lines can be read this way. That is what offline collectors write, so in
+practice every result qualifies. A large result in another layout, or a UTF-16 one, is skipped and
+named in the summary with the reason. The rows of such a file name the collection zip and the file
+inside it as their source, because no second copy of the file is stored in the case.
 
 **The host.** It comes from `client_info.json`, then from `collection_context.json`. When neither
 names the PC, the dashboard asks for it (as for a bare Windows log export), and in the drop folder an

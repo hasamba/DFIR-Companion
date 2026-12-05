@@ -12,7 +12,7 @@ import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { createDropFolder, dropDirOf, type DropFolder } from "../../src/composition/dropFolder.js";
 import { unlockParkedCollection } from "../../src/composition/dropOfflineCollection.js";
 import type { CollectorBuildSecret } from "../../src/analysis/ingest/collectorBuildMatch.js";
-import type { IngestArtifactMap } from "../../src/composition/offlineCollectionRows.js";
+import type { IngestArtifactFile, IngestArtifactMap } from "../../src/composition/offlineCollectionRows.js";
 import { WRONG_PASSWORD } from "../../src/composition/offlineCollectionOpen.js";
 import {
   aesMember,
@@ -53,7 +53,32 @@ const ingest: IngestArtifactMap = async (_caseId, mapJson, opts) => {
   return { addedEvents: added, addedIocs: 0, storedName: opts.label, counts: { added, highCritical: 0 } };
 };
 
-function drops(withOffline = true): DropFolder {
+interface FileCall {
+  path: string;
+  rows: unknown[];
+  label: string;
+  idBase: string;
+  artifact: string;
+  superOnly?: boolean;
+  hostFallback?: string;
+}
+let fileCalls: FileCall[];
+let fileOutcome: "ok" | "refuse" | "throw";
+
+// The streamed twin (#3356): reads the staged file the way the real one streams it, line by line.
+const ingestFile: IngestArtifactFile = async (_caseId, path, opts) => {
+  const text = await readFile(path, "utf8");
+  if (fileOutcome === "throw") throw new Error("synthetic streamed failure");
+  if (fileOutcome === "refuse") return { refused: "not JSON Lines" };
+  const rows = text
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as unknown);
+  fileCalls.push({ path, rows, ...opts });
+  return { addedEvents: rows.length, addedIocs: 0, counts: { added: rows.length, highCritical: 0 } };
+};
+
+function drops(withOffline = true, stream?: { cap: number; file?: boolean }): DropFolder {
   const refuse = (): never => {
     throw new Error("not expected");
   };
@@ -76,6 +101,8 @@ function drops(withOffline = true): DropFolder {
     captureBuffers: new Map(),
     flush: refuse,
     ...(withOffline ? { ingestVeloArtifactMap: ingest } : {}),
+    ...(stream ? { dropWholeReadSafeBytes: stream.cap } : {}),
+    ...(stream?.file ? { ingestVeloArtifactFile: ingestFile } : {}),
   });
 }
 
@@ -102,6 +129,8 @@ beforeEach(async () => {
   calls = [];
   builds = [];
   failArtifacts = new Set();
+  fileCalls = [];
+  fileOutcome = "ok";
   delete process.env.DFIR_DROP_MAX_BYTES;
 });
 afterEach(async () => {
@@ -172,6 +201,80 @@ describe("plain offline collection", () => {
     calls = [];
     await sweep(d);
     expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.System.Pslist"]);
+  });
+});
+
+describe("a result file over the in-memory cap (#3356)", () => {
+  const CAP = 400;
+  const bigRows = Array.from({ length: 12 }, (_, i) => ({
+    Pid: 1000 + i,
+    Name: "svchost.exe",
+    CommandLine: `C:\\Windows\\System32\\svchost.exe -k netsvcs -p -s Schedule${i}`,
+  }));
+  const big = bigRows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  const small = '{"EventID":4624,"Computer":"HOST-A"}\n';
+  const zip = (): Buffer =>
+    plainCollection({
+      results: { "Windows.System.Pslist": big, "Windows.EventLogs.Evtx%2FSecurity": small },
+    });
+  const stagingLeft = async (): Promise<string[]> =>
+    (await readdir(join(root, ".export-staging")).catch(() => [])).filter((n) => n !== ".sweep");
+
+  it("before: it was named and skipped, its rows lost", async () => {
+    expect(big.length).toBeGreaterThan(CAP);
+    await writeFile(join(dropDir, "Collection-HOST-A.zip"), zip());
+    await sweep(drops(true, { cap: CAP }));
+    expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.EventLogs.Evtx/Security"]);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain("results/Windows.System.Pslist.json (over the 0 MB in-memory cap");
+  });
+
+  it("streams it from a staged copy: every row imports, with the host and the collection's name", async () => {
+    await writeFile(join(dropDir, "Collection-HOST-A.zip"), zip());
+    await sweep(drops(true, { cap: CAP, file: true }));
+    expect(calls.map((c) => Object.keys(c.map)[0])).toEqual(["Windows.EventLogs.Evtx/Security"]);
+    expect(fileCalls.length).toBe(1);
+    const f = fileCalls[0];
+    expect(f.rows).toEqual(bigRows);
+    expect(f).toMatchObject({
+      artifact: "Windows.System.Pslist",
+      hostFallback: HOST,
+      superOnly: false,
+      label: "Collection-HOST-A.zip:results/Windows.System.Pslist.json",
+    });
+    expect(f.idBase).toMatch(/^offline-[0-9a-f]{16}-Windows\.System\.Pslist$/);
+    expect(f.path.startsWith(join(root, ".export-staging"))).toBe(true); // outside the case
+    expect(await exists(f.path)).toBe(false);
+    expect(await stagingLeft()).toEqual([]);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain("2 of 2 artifact result file(s) imported");
+    expect(await exists(join(dropDir, "_processed", "Collection-HOST-A.zip"))).toBe(true);
+  });
+
+  it("a re-drop of the same zip skips the streamed file the ledger recorded", async () => {
+    const d = drops(true, { cap: CAP, file: true });
+    await writeFile(join(dropDir, "r.zip"), zip());
+    await sweep(d);
+    expect(fileCalls.length).toBe(1);
+    await writeFile(join(dropDir, "r.zip"), zip());
+    await sweep(d);
+    expect(fileCalls.length).toBe(1);
+  });
+
+  it("a refusal or a failure is named, and the staged copy is removed either way", async () => {
+    fileOutcome = "refuse";
+    await writeFile(join(dropDir, "a.zip"), zip());
+    const d = drops(true, { cap: CAP, file: true });
+    await sweep(d);
+    let warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain("in-memory cap (DFIR_DROP_MAX_BYTES): not JSON Lines — not imported");
+    expect(await stagingLeft()).toEqual([]);
+    fileOutcome = "throw";
+    await writeFile(join(dropDir, "b.zip"), zip());
+    await sweep(d);
+    warning = (await statusStore.load("c1")).warnings.map((w) => w.reason).join(" | ");
+    expect(warning).toContain("results/Windows.System.Pslist.json (synthetic streamed failure)");
+    expect(await stagingLeft()).toEqual([]);
   });
 });
 

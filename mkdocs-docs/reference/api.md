@@ -248,6 +248,11 @@ curl -s -X POST http://127.0.0.1:4773/cases/IR-2026-001/import-file \
   The Companion reads the exact file it checked, never the path a second time.
 - A Plaso CSV streams from disk with no size limit. Other formats have a limit of 256 MB
   (`DFIR_MAX_IMPORT_FILE_MB`).
+- A Velociraptor offline collection zip is recognised here too (#3356). It answers `202` with
+  `"kind": "velociraptor-offline-collection"` and the host. An encrypted collection that no collector
+  password opens answers `422` with `"needsPassword": true`. Send the request again with the password
+  in the `X-Collection-Password` header (never in the body or the query string). A collection that
+  names no host answers `422` with `"needsHost": true`. Send it again with `"assetHost"` in the body.
 - In team mode, this endpoint needs a **global administrator**, because it reads the server's disk.
   A service token cannot call it.
 - Returns `202`, the same as `/import`.
