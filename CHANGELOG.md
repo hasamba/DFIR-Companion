@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bulk decisions in Duplicate Hosts** — "Different hosts — all (N)" dismisses every pending pair and "Same host — merge all (N)" merges every pair whose host name appears in no other pending pair, saying how many it left to decide one by one (closes #3341)
 - **Overlapping log exports count once** — FortiGate, PAN-OS, Cisco ASA, syslog and Zeek `conn` imports skip records the case already holds ("N duplicate record(s) skipped"), so overlapping exports no longer double log-in counts or Data Leaving bytes; an overlap with a pre-release import is named in the import result (closes #3294)
 - **Clean up temporary Velociraptor artifacts** — a server set's **Clean up temporary artifacts** button previews and removes the query artifacts this install's finished hunts and collections left on the server, a re-import registers the definition again before it reads, and `DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP` adds a daily cleanup (closes #3334)
 - **Offline collector from a bundle** — every bundle is for one OS, and **Create collector** on its card has the Velociraptor server build an offline collector for that OS and CPU type, with a once-shown password, a size + SHA-256 record in activity and custody, and a verified download (closes #3336)
@@ -48,6 +49,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **False positives leave the Now story and Scope & Clearance** — a marked event no longer makes or headlines a Now attack-chain stage or keeps a host Suspected/Confirmed, and links from a marked row or to a marked finding no longer confirm a host (closes #3342, closes #3363, closes #3364)
+- **Large offline-collection results import** — a result file over the drop-size limit is streamed into the case instead of skipped; Import from path recognises collections (closes #3356)
+- **Overlapping exports count once in 17 more importers** — AWS VPC and Azure VNet flow logs (Data Leaving bytes included), Okta, Google Workspace, Kubernetes audit, Azure Storage, CrowdStrike, Wazuh, Security Onion, Hayabusa, Chainsaw, journald, auditd, Snort, web access logs, sysdig/Falco and SRUM network skip records the case already holds (closes #3361)
+- **Collector password file owner-only** — the file that keeps auto-generated collector passwords is written readable by its owner only (closes #3358)
+- **Clipboard warning for the collector password** — Copy says the password can stay in clipboard history and its cloud sync, and how to clear it (closes #3359)
+- **Offline collector build** — Cancel works on a closed case, the card shows "Checking the collector…" without Cancel, and the import's activity entry names its build (closes #3357)
+- **Import activity for every import path** — Velociraptor hunt, flow and uploads imports and drop-folder files, hunt zips and batches each write one "import" activity entry (closes #3366, closes #3368)
+- **Repeat offline-collection import** — importing the same collection again logs "already imported — nothing new" instead of a second "N of N imported" (closes #3367)
+- **Collection sources without a broken link** — a source inside an offline-collection zip shows as text, not a link to an error page (closes #3365)
+- **auditd with a node= prefix** — logs written with auditd `name_format` or by audisp-remote are detected as auditd and each event keeps its host (closes #3369)
+- **Event selection banner clears** — after a bulk Mark False Positive the "N events selected" banner goes away (closes #3346)
+- **Search narrows Scope & Clearance** — the toolbar search and exclude terms filter its host table and gap list ("Showing N of M hosts"); the status counts stay case-wide (closes #3343)
 - **Second look searches the whole window** — the sweep reads the active window in pages up to the row budget instead of its first 500 rows, so evidence the case already holds no longer becomes a false collection lead; a cut-short search says "searched N of M rows" (closes #3290)
 - **Faster second look on large windows** — matching runs page by page on a lean read: about 4 s instead of 15 s and flat memory on a 100k-row window, same result (closes #3345)
 - **Second look preview runs once and only when shown** — one automatic preview at a time, none while the section is hidden, and an unchanged case reuses the last result (closes #3351)
