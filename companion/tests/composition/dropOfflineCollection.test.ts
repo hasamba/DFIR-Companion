@@ -73,7 +73,18 @@ interface FileCall {
 let fileCalls: FileCall[];
 let fileOutcome: "ok" | "refuse" | "throw";
 
-// The streamed twin (#3356): reads the staged file the way the real one streams it, line by line.
+// A JSON line that is a row object, else null — the real streamed reader drops such a line silently.
+const lenientRow = (line: string): unknown => {
+  try {
+    const v: unknown = JSON.parse(line);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+};
+
+// The streamed twin (#3356): reads the staged file the way the real one streams it, line by line,
+// and as leniently: a malformed or non-object line is dropped, never thrown (velociraptorFileRowStream).
 const ingestFile: IngestArtifactFile = async (_caseId, path, opts) => {
   const text = await readFile(path, "utf8");
   if (fileOutcome === "throw") throw new Error("synthetic streamed failure");
@@ -81,7 +92,8 @@ const ingestFile: IngestArtifactFile = async (_caseId, path, opts) => {
   const rows = text
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as unknown);
+    .map(lenientRow)
+    .filter((r) => r !== null);
   fileCalls.push({ path, rows, ...opts });
   return { addedEvents: rows.length, addedIocs: 0, counts: { added: rows.length, highCritical: 0 } };
 };
@@ -301,6 +313,58 @@ describe("a result file over the in-memory cap (#3356)", () => {
     await sweep(d);
     warning = (await statusStore.load("c1")).warnings.map((w) => w.reason).join(" | ");
     expect(warning).toContain("results/Windows.System.Pslist.json (synthetic streamed failure)");
+    expect(await stagingLeft()).toEqual([]);
+  });
+
+  // The streamed reader drops a bad line silently; the in-memory path fails the file on it. A streamed
+  // file with a bad line after valid rows must fail the same way: nothing imported, never ledgered.
+  const withBadLine = (bad: string): string => {
+    const lines = big.trimEnd().split("\n");
+    return [...lines.slice(0, 5), bad, ...lines.slice(5)].join("\n") + "\n";
+  };
+  const badZip = (bad: string): Buffer =>
+    plainCollection({
+      results: { "Windows.System.Pslist": withBadLine(bad), "Windows.EventLogs.Evtx%2FSecurity": small },
+    });
+
+  it("a malformed line after valid rows fails the file, names the line, and is not ledgered", async () => {
+    const d = drops(true, { cap: CAP, file: true });
+    await writeFile(join(dropDir, "m.zip"), badZip('{"Pid":2000,"Name":"trunc'));
+    await sweep(d);
+    expect(fileCalls).toEqual([]);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain("1 of 2 artifact result file(s) imported");
+    expect(warning).toContain(
+      "results/Windows.System.Pslist.json (could not be parsed (line 6 is not JSON) — skipped)",
+    );
+    expect(await stagingLeft()).toEqual([]);
+    // Not recorded as imported: the same archive with the file intact imports it on a re-drop.
+    await writeFile(join(dropDir, "m.zip"), zip());
+    await sweep(d);
+    expect(fileCalls.length).toBe(1);
+    expect(fileCalls[0].rows).toEqual(bigRows);
+  });
+
+  it("super-timeline only: a non-object line fails the file the same way", async () => {
+    const BUILD = "abcdef0123456789";
+    builds = [
+      {
+        buildId: BUILD,
+        password: "pw",
+        artifacts: [],
+        superTimelineOnly: true,
+        bundleId: "super-timeline-triage",
+      },
+    ];
+    const name = `Collection-HOST-A-20261101-c${BUILD.slice(0, 8)}.zip`;
+    await writeFile(join(dropDir, name), encryptedCollection(badZip("[1,2,3]"), "pw"));
+    await sweep(drops(true, { cap: CAP, file: true }));
+    expect(fileCalls).toEqual([]);
+    expect(calls.map((c) => c.superOnly)).toEqual([true]);
+    const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
+    expect(warning).toContain(
+      "results/Windows.System.Pslist.json (could not be parsed (line 6 is not a row object) — skipped)",
+    );
     expect(await stagingLeft()).toEqual([]);
   });
 });

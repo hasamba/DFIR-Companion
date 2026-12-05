@@ -9,7 +9,9 @@
  * - A result file over the drop folder's in-memory cap is staged on disk (outside the case) and
  *   streamed a record at a time (#3356) — an MFT or USN result is often larger than the cap. It is
  *   still charged to the collection's expansion budget first. Only JSON Lines streams: anything else
- *   that large, or a server without the batched importer, is not imported, and named.
+ *   that large, or a server without the batched importer, is not imported, and named. Its lines are
+ *   checked first by the same rules as the in-memory parse: the streamed reader would drop a bad line
+ *   silently, so a file with one is skipped and the line named, never ledgered as imported.
  * - Every imported file is recorded in the archive's ledger (composition/dropHuntZipLedger.ts) as
  *   soon as it is committed, so a retry or a restart skips it; a failed file is tried again.
  */
@@ -17,7 +19,9 @@ import { decodeImportedText } from "../ingest/decodeText.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { addCounts, type ImportCounts } from "../analysis/importNotification.js";
 import type { CollectorLink } from "../analysis/ingest/collectorBuildMatch.js";
+import { createReadStream } from "node:fs";
 import { open, rm } from "node:fs/promises";
+import { isUtf16Bom, MAX_NDJSON_RECORD_BYTES } from "../analysis/velociraptorFileRowStream.js";
 import { basename, join } from "node:path";
 import { createStagingDir } from "../storage/exportStaging.js";
 import { readZipMember, writeZipMember, type ZipMember } from "../storage/zipMembers.js";
@@ -97,6 +101,53 @@ export function parseResultRows(text: string): Record<string, unknown>[] {
   return rows;
 }
 
+// One staged line, judged by parseResultRows' rules: blank is fine, else a JSON row object.
+function checkLine(bytes: Buffer, n: number): void {
+  const text = bytes.toString("utf8");
+  const line = (n === 1 && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).trim();
+  if (!line) return;
+  let v: unknown;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    throw new Error(`line ${n} is not JSON`);
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`line ${n} is not a row object`);
+}
+
+/**
+ * Throws naming the first line of the staged result file that is not a JSON row object — the
+ * in-memory path's rule. The streamed importer drops such a line silently, so it runs first: a file
+ * with a bad line imports nothing and is never ledgered. A UTF-16 file is left to the importer's
+ * own refusal. Lines are bounded as the streamed reader bounds them.
+ */
+export async function assertStagedRows(path: string): Promise<void> {
+  let pending: Buffer[] = [];
+  let pendingBytes = 0;
+  let n = 0;
+  const take = (piece: Buffer): void => {
+    n++;
+    if (pendingBytes + piece.length > MAX_NDJSON_RECORD_BYTES) throw new Error(`line ${n} is too long`);
+    checkLine(pending.length ? Buffer.concat([...pending, piece]) : piece, n);
+    pending = [];
+    pendingBytes = 0;
+  };
+  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
+    if (n === 0 && !pendingBytes && isUtf16Bom(chunk)) return;
+    let start = 0;
+    for (let nl = chunk.indexOf(0x0a); nl !== -1; nl = chunk.indexOf(0x0a, start)) {
+      take(chunk.subarray(start, nl));
+      start = nl + 1;
+    }
+    if (start < chunk.length) {
+      pending.push(chunk.subarray(start));
+      pendingBytes += chunk.length - start;
+      if (pendingBytes > MAX_NDJSON_RECORD_BYTES) throw new Error(`line ${n + 1} is too long`);
+    }
+  }
+  if (pendingBytes) take(Buffer.alloc(0));
+}
+
 async function importOne(
   deps: CollectionRowsDeps,
   a: CollectionRowsArgs,
@@ -162,6 +213,11 @@ async function importStreamed(
       }
     } catch (err) {
       return { ok: false, reason: `could not be read from the zip (${msg(err)}) — skipped` };
+    }
+    try {
+      await assertStagedRows(staged);
+    } catch (err) {
+      return { ok: false, reason: `could not be parsed (${msg(err)}) — skipped` };
     }
     const r = await deps.ingestVeloArtifactFile(a.caseId, staged, {
       label: `${basename(a.source ?? "offline-collection.zip")}:${member.name}`,
