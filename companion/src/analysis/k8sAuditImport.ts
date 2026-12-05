@@ -29,6 +29,9 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createProviderIdentifier, k8sRecordId } from "./providerRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -185,40 +188,90 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   };
 }
 
-export function parseK8sAudit(text: string, opts: K8sAuditImportOptions = {}): K8sAuditParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const { records } = extractRecords(text);
-  const total = records.length;
-  if (total === 0) {
-    return { events: [], iocs: [], total: 0, kept: 0, dropped: 0, groups: 0, format: "empty" };
-  }
+// No verb or no objectRef: the record is never mapped (#1736).
+function mapOrSkip(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent | null {
+  const m = mapRecord(rec, sink, debug);
+  if (!m) debug?.skipped("missing_required_field");
+  return m;
+}
 
-  const iocSink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  for (const rec of records) {
-    const m = mapRecord(rec, iocSink, opts.debug);
-    if (m) mapped.push(m);
-    // No verb or no objectRef: the record is never mapped (#1736).
-    else opts.debug?.skipped("missing_required_field");
-  }
+function finishK8s(
+  total: number,
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: K8sAuditImportOptions,
+  duplicates = 0,
+  provenance?: AggregateProvenance,
+): K8sAuditParseResult {
   if (mapped.length === 0) {
-    return { events: [], iocs: [], total, kept: 0, dropped: total, groups: 0, format: "empty" };
+    return {
+      events: [],
+      iocs: [],
+      total,
+      kept: 0,
+      dropped: total - duplicates,
+      groups: 0,
+      format: duplicates ? "k8s-audit" : "empty",
+    };
   }
-
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    // A record the ledger skipped as already imported is not "dropped" (#3361).
+    dropped: Math.max(0, total - duplicates - represented),
     groups,
     format: "k8s-audit",
   };
+}
+
+const EMPTY: K8sAuditParseResult = {
+  events: [],
+  iocs: [],
+  total: 0,
+  kept: 0,
+  dropped: 0,
+  groups: 0,
+  format: "empty",
+};
+
+export function parseK8sAudit(text: string, opts: K8sAuditImportOptions = {}): K8sAuditParseResult {
+  const { records } = extractRecords(text);
+  if (records.length === 0) return EMPTY;
+  const iocSink = new Map<string, SiemIoc>();
+  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, opts.debug) ?? []);
+  return finishK8s(records.length, mapped, iocSink, opts);
+}
+
+/**
+ * The import path (#3361): every audit Event is classified against the case's record ledger before it
+ * is aggregated, so an Event an earlier, overlapping export already brought in is not counted again.
+ * Identity is auditID + stage. Without a ledger this is parseK8sAudit.
+ */
+export async function parseK8sAuditGated(
+  text: string,
+  opts: K8sAuditImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<K8sAuditParseResult> {
+  if (!opts.recordLedger) return parseK8sAudit(text, opts);
+  const { records } = extractRecords(text);
+  if (records.length === 0) return EMPTY;
+  const iocSink = new Map<string, SiemIoc>();
+  const identify = createProviderIdentifier("k8s-audit");
+  const time = (rec: Row): string =>
+    str(getCI(rec, "requestReceivedTimestamp")) || str(getCI(rec, "stageTimestamp"));
+  const { rows, duplicates } = await gateMappedRecords(
+    opts.recordLedger,
+    records,
+    (rec) => identify(rec, k8sRecordId(rec), time(rec)),
+    (rec) => mapOrSkip(rec, iocSink, opts.debug),
+  );
+  return finishK8s(records.length, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }

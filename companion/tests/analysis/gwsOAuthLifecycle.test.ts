@@ -3,7 +3,7 @@
 // was revoked, whether calls continued — joined by tenant + client id + profile id, with every
 // claim placed in time and nothing a record does not say.
 import { describe, expect, it } from "vitest";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import {
   gwsOAuthLifecycles,
   GWS_LIFECYCLES_MAX,

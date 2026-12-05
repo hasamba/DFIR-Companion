@@ -3,7 +3,7 @@
 // Google's own `visibility_change`, the resulting visibility, the target as recorded — and an
 // access record read for what its event means. Nothing the record does not say.
 import { describe, expect, it } from "vitest";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { decodeGwsDrive } from "../../src/analysis/gwsDrive.js";
 import { readGwsParams } from "../../src/analysis/gwsOAuth.js";
 import {

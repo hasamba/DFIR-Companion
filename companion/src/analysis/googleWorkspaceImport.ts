@@ -1,22 +1,12 @@
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey } from "./aggKey.js";
-import { createCanonicalEvent, sourceArtifactHash, stampSourceArtifactHash } from "./canonicalEvent.js";
-import { workspaceCoverage } from "./cloudCoverageBuilders.js";
+import { createCanonicalEvent } from "./canonicalEvent.js";
 import type { CloudCoverageDraft } from "./cloudCoverage.js";
 import { renderAwsDescription } from "./awsDescription.js";
 import { decodeGwsToken, readGwsParams, type GwsTokenReading } from "./gwsOAuth.js";
-import { gwsOAuthLifecycles, GWS_LIFECYCLES_MAX } from "./gwsOAuthLifecycle.js";
 import { decodeGwsDrive, renderDriveDescription, type GwsDriveReading } from "./gwsDrive.js";
+import { decodeGwsTakeout, type GwsTakeoutReading } from "./gwsTakeout.js";
 import {
-  decodeGwsTakeout,
-  gwsTakeoutLifecycles,
-  GWS_TAKEOUT_MAX,
-  type GwsTakeoutReading,
-} from "./gwsTakeout.js";
-import { gwsDriveExposureRows, GWS_EXPOSURE_MAX } from "./gwsDriveExposure.js";
-import {
-  extractRecords,
-  aggregateEvents,
   addIoc,
   oneLine,
   isObject,
@@ -27,7 +17,6 @@ import {
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
-  maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
@@ -160,7 +149,7 @@ function defFor(name: string): EventDef {
 
 // A Reports API activity always carries id.time + id.applicationName. Anything missing those is
 // another product's JSON and is skipped rather than guessed at.
-function isWorkspaceActivity(rec: Row): boolean {
+export function isWorkspaceActivity(rec: Row): boolean {
   const id = getCI(rec, "id");
   if (!isObject(id)) return false;
   return Boolean(getCI(id, "time")) && Boolean(getCI(id, "applicationName"));
@@ -567,7 +556,7 @@ function takeoutEnvelope(
   );
 }
 
-function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locator: string): MappedEvent {
+export function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locator: string): MappedEvent {
   const app = text(getPath(rec, "id.applicationName"));
   const name = text(getCI(event, "name"));
   const who = readActor(rec);
@@ -673,7 +662,7 @@ function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locator: str
  * to this ONE event — one record fans out into a row per event, so a sibling event's name or
  * parameters must never satisfy a rule on this row. Applications no Sigma source covers stay as mapped.
  */
-function gradeEvent(
+export function gradeEvent(
   row: MappedEvent,
   rec: Row,
   event: Row,
@@ -688,107 +677,4 @@ function gradeEvent(
   );
   if (matches.length) onMatch();
   return applySigmaMatches(row, matches, snapshot);
-}
-
-export function parseGoogleWorkspaceReport(
-  input: string,
-  opts: GoogleWorkspaceImportOptions = {},
-): GoogleWorkspaceParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const empty: GoogleWorkspaceParseResult = {
-    events: [],
-    iocs: [],
-    total: 0,
-    kept: 0,
-    dropped: 0,
-    groups: 0,
-    summaries: 0,
-    format: "empty",
-    coverage: [],
-    sigmaRowsMatched: 0,
-  };
-
-  const trimmed = input.trim();
-  if (!trimmed) return empty;
-
-  // extractRecords already unwraps the common containers, `items` among them.
-  const records = extractRecords(trimmed).records;
-  const total = records.length;
-  if (total === 0) return empty;
-
-  // Coverage (#1063): applicationName per tenant, over every record this upload states.
-  const uploadId = sourceArtifactHash(input);
-  const coverage: CloudCoverageDraft[] = workspaceCoverage(records).map((d) => ({ ...d, uploadId }));
-
-  const iocSink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let sigmaRows = 0;
-  records.forEach((raw, recordIndex) => {
-    if (!isObject(raw)) {
-      opts.debug?.skipped("not_an_object");
-      return;
-    }
-    const rec = raw;
-    if (!isWorkspaceActivity(rec)) {
-      opts.debug?.skipped("unrecognized_record");
-      return;
-    }
-    const events = getCI(rec, "events");
-    // One record, N events — each is its own thing that happened, with its own locator.
-    const list = Array.isArray(events) ? events : [];
-    if (list.length === 0) opts.debug?.skipped("no_events");
-    list.forEach((e, eventIndex) => {
-      if (!isObject(e)) {
-        opts.debug?.skipped("not_an_object");
-        return;
-      }
-      const row = mapEvent(rec, e, iocSink, `record:${recordIndex}/event:${eventIndex}`);
-      mapped.push(gradeEvent(row, rec, e, opts, () => sigmaRows++));
-    });
-  });
-
-  if (sigmaRows) opts.debug?.observed("sigma_match", sigmaRows);
-  const aggregated = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: opts.maxEvents ?? maxEventsDefault(),
-  });
-  // The OAuth lifecycles (#983): built over every record of this export, appended AFTER the
-  // source-row cap under their own bound — `maxEvents` bounds source rows, a summary never evicts
-  // one, and `kept` / `dropped` / `groups` count source rows alone.
-  const summaries = [
-    ...aggregateEvents(gwsOAuthLifecycles(records), {
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: GWS_LIFECYCLES_MAX + 1,
-    }).events,
-    // The Takeout job lifecycles (#931 item 11), under their own bound.
-    ...aggregateEvents(gwsTakeoutLifecycles(records), {
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: GWS_TAKEOUT_MAX + 1,
-    }).events,
-    // The Drive document-exposure joins (#1064), under their own bound.
-    ...aggregateEvents(gwsDriveExposureRows(records), {
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: GWS_EXPOSURE_MAX + 1,
-    }).events,
-  ];
-  const events = stampSourceArtifactHash([...aggregated.events, ...summaries], input);
-  const groups = aggregated.groups;
-
-  const represented = aggregated.events.reduce((n, e) => n + (e.count ?? 1), 0);
-  return {
-    events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
-    total,
-    kept: aggregated.events.length,
-    dropped: Math.max(0, mapped.length - represented),
-    groups,
-    summaries: summaries.length,
-    format: mapped.length ? "google-workspace" : "empty",
-    coverage,
-    sigmaRowsMatched: sigmaRows,
-  };
 }

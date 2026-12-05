@@ -35,6 +35,11 @@ const SOURCE_LABEL: Record<Exclude<LogRecordImporter, "zeek-conn">, string> = {
   syslog: "Syslog",
   "aws-vpc-flow": "AWS VPC Flow Logs",
   "azure-vnet-flow": "Azure virtual network flow logs",
+  okta: "Okta",
+  "google-workspace": "Google Workspace",
+  "k8s-audit": "Kubernetes Audit",
+  "azure-storage": "Azure Storage Logs",
+  crowdstrike: "CrowdStrike Falcon",
 };
 const MAX_LISTED = 3;
 

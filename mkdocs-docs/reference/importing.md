@@ -136,6 +136,10 @@ import adds only the records the case does not already have, and its import resu
 - **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs. A flow
   record is its exact line (AWS) or its tuple with its NIC and rule (Azure), so the bytes an AWS export adds to
   the [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
+- **Cloud and EDR logs that skip records already imported:** Okta, Google Workspace, Kubernetes audit, Azure
+  Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
+  `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
+  record without one is its exact content. CrowdStrike alerts from the Falcon API are not checked.
 
 Limits:
 

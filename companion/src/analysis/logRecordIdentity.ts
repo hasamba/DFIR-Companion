@@ -5,6 +5,8 @@
 //   aws-vpc-flow / azure-vnet-flow     hash the same line hash
 //   (#3361: an AWS flow line, timed by its `start`; an Azure tuple prefixed with its
 //    target|mac|rule context, timed by its own timestamp)
+//   okta / google-workspace / k8s-audit / azure-storage / crowdstrike: the provider's own record id
+//   (providerRecordIdentity.ts, #3361), this line identity when a record has none
 //   zeek-conn                          key  log:zeek-conn|<uid>|<raw ts>
 //                                      hash sha256 of orig_bytes|resp_bytes|orig_pkts|resp_pkts|duration
 //
@@ -27,7 +29,18 @@ import { getCI, str } from "./siemFieldPick.js";
 export { LOG_GROUP_PREFIX, logLedgerGroup } from "./logLedgerGroup.js";
 
 export type LogRecordImporter =
-  "fortigate" | "panos" | "asa" | "syslog" | "zeek-conn" | "aws-vpc-flow" | "azure-vnet-flow";
+  | "fortigate"
+  | "panos"
+  | "asa"
+  | "syslog"
+  | "zeek-conn"
+  | "aws-vpc-flow"
+  | "azure-vnet-flow"
+  | "okta"
+  | "google-workspace"
+  | "k8s-audit"
+  | "azure-storage"
+  | "crowdstrike";
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;

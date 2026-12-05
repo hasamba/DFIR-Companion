@@ -1,6 +1,6 @@
 import { expandFieldProvenance } from "../../src/analysis/canonicalProvenanceCompact.js";
 import { describe, it, expect } from "vitest";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
 
 function act(over: Record<string, unknown> = {}): Record<string, unknown> {

@@ -2,7 +2,7 @@
 // event-specific schemas — and the job lifecycle joined only by tenant + TAKEOUT_ID across the
 // started / completed / downloaded records of one export. No stage the record does not carry.
 import { describe, expect, it } from "vitest";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { gwsTakeoutLifecycles, GWS_TAKEOUT_MAX } from "../../src/analysis/gwsTakeout.js";
 import {
   canonicalConformanceIssues,

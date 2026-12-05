@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { loadBundledSigmaRuleSet } from "../../src/analysis/sigmaBundledRules.js";
 import { createSigmaImportGrader } from "../../src/analysis/sigmaImportGrade.js";
 import {

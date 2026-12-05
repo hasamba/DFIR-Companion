@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
-import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { parseCloudTrail } from "../../src/analysis/awsImport.js";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";

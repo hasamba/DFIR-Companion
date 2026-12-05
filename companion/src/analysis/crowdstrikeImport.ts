@@ -29,6 +29,13 @@ export { crowdstrikeTime };
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createCodeTally, createFieldTally, recordAggregation } from "./parseDebugTally.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import {
+  createProviderIdentifier,
+  crowdstrikePayload,
+  crowdstrikeRecordId,
+} from "./providerRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -119,62 +126,133 @@ export function readCrowdstrikeRecords(text: string): { records: Row[]; format: 
 
 // ───────────────────────────── parse ─────────────────────────────
 
-export function parseCrowdstrikeExport(text: string, opts: CrowdstrikeImportOptions = {}): SiemParseResult {
-  const { records, format } = readCrowdstrikeRecords(text);
-  const sink = new Map<string, SiemIoc>();
-  const hostTally = new Map<string, number>();
-  const mapped: MappedEvent[] = [];
-  const fields = createFieldTally();
-  const skipped = createCodeTally();
-  const noted = createCodeTally();
+// One parse's sinks and tallies, shared by the plain and the gated parse.
+function createParseState() {
+  return {
+    sink: new Map<string, SiemIoc>(),
+    hostTally: new Map<string, number>(),
+    fields: createFieldTally(),
+    skipped: createCodeTally(),
+    noted: createCodeTally(),
+  };
+}
+type ParseState = ReturnType<typeof createParseState>;
 
+const countHost = (s: ParseState, asset: string | undefined): void => {
+  if (asset) s.hostTally.set(asset, (s.hostTally.get(asset) ?? 0) + 1);
+};
+
+function mapAlert(s: ParseState, rec: Row, recordIndex: number): MappedEvent[] {
+  const rows = mapCrowdstrikeAlert(rec, recordIndex, s.sink);
+  rows.forEach((a) => countHost(s, a.asset));
+  s.fields.add("timestamp", "alert");
+  return rows;
+}
+
+function mapSensor(s: ParseState, rec: Row, recordIndex: number): MappedEvent | null {
+  const time = crowdstrikeTime(rec);
+  const m = mapCrowdstrikeRecord(rec, time?.iso ?? "", recordIndex, s.sink);
+  if (!m) {
+    s.skipped.add("no_event_simplename");
+    return null;
+  }
+  if (time) s.fields.add("timestamp", time.from);
+  else s.noted.add("empty_timestamp");
+  if (m.asset) {
+    s.fields.add("host", field(rec, "ComputerName") ? "ComputerName" : "aid");
+    countHost(s, m.asset);
+  } else s.noted.add("missing_host");
+  return m;
+}
+
+interface IndexedRecord {
+  rec: Row;
+  recordIndex: number;
+}
+
+/** The upload's records split into API alerts and sensor rows, each with its evidence index. */
+function splitRecords(s: ParseState, records: unknown[], opts: CrowdstrikeImportOptions) {
+  const alerts: IndexedRecord[] = [];
+  const sensor: IndexedRecord[] = [];
   for (const [i, rec] of records.entries()) {
     const recordIndex = opts.recordIndexes?.[i] ?? i;
-    if (!rec || typeof rec !== "object") {
-      skipped.add("not_an_object");
-      continue;
-    }
-    if (isCrowdstrikeAlert(rec)) {
-      for (const a of mapCrowdstrikeAlert(rec, recordIndex, sink)) {
-        mapped.push(a);
-        if (a.asset) hostTally.set(a.asset, (hostTally.get(a.asset) ?? 0) + 1);
-      }
-      fields.add("timestamp", "alert");
-      continue;
-    }
-    const time = crowdstrikeTime(rec);
-    const m = mapCrowdstrikeRecord(rec, time?.iso ?? "", recordIndex, sink);
-    if (!m) {
-      skipped.add("no_event_simplename");
-      continue;
-    }
-    mapped.push(m);
-    if (time) fields.add("timestamp", time.from);
-    else noted.add("empty_timestamp");
-    if (m.asset) {
-      fields.add("host", field(rec, "ComputerName") ? "ComputerName" : "aid");
-      hostTally.set(m.asset, (hostTally.get(m.asset) ?? 0) + 1);
-    } else noted.add("missing_host");
+    if (!rec || typeof rec !== "object") s.skipped.add("not_an_object");
+    else (isCrowdstrikeAlert(rec) ? alerts : sensor).push({ rec: rec as Row, recordIndex });
   }
-  fields.flush(opts.debug);
-  skipped.flush((code, n) => opts.debug?.skipped(code, n));
-  noted.flush((code, n) => opts.debug?.observed(code, n));
+  return { alerts, sensor };
+}
 
+function finishCrowdstrike(
+  s: ParseState,
+  text: string,
+  read: { records: unknown[]; format: string },
+  mapped: MappedEvent[],
+  opts: CrowdstrikeImportOptions,
+  duplicates = 0,
+  provenance?: AggregateProvenance,
+): SiemParseResult {
+  s.fields.flush(opts.debug);
+  s.skipped.flush((code, n) => opts.debug?.skipped(code, n));
+  s.noted.flush((code, n) => opts.debug?.observed(code, n));
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
   recordAggregation(opts.debug, mapped.length, groups, events.length);
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
     events: stampSourceArtifactHash(withExtraSource(events, opts.extraSource), opts.sourceText ?? text),
-    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
-    total: records.length,
+    iocs: [...s.sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: read.records.length,
     kept: events.length,
-    dropped: Math.max(0, records.length - represented),
+    // A record the ledger skipped as already imported is not "dropped" (#3361).
+    dropped: Math.max(0, read.records.length - duplicates - represented),
     groups,
-    format,
-    hostname: [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    format: read.format,
+    hostname: [...s.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
   };
+}
+
+export function parseCrowdstrikeExport(text: string, opts: CrowdstrikeImportOptions = {}): SiemParseResult {
+  const read = readCrowdstrikeRecords(text);
+  const s = createParseState();
+  const mapped: MappedEvent[] = [];
+  for (const [i, rec] of read.records.entries()) {
+    const recordIndex = opts.recordIndexes?.[i] ?? i;
+    if (!rec || typeof rec !== "object") s.skipped.add("not_an_object");
+    else if (isCrowdstrikeAlert(rec)) mapped.push(...mapAlert(s, rec, recordIndex));
+    else {
+      const m = mapSensor(s, rec, recordIndex);
+      if (m) mapped.push(m);
+    }
+  }
+  return finishCrowdstrike(s, text, read, mapped, opts);
+}
+
+/**
+ * The import path (#3361): every sensor event is classified against the case's record ledger before it
+ * is aggregated, so an event an earlier, overlapping export (or search) already brought in is not
+ * counted again. Identity is the host (`aid`) + the event's own id. API alerts are not gated: each is
+ * already its own row under its composite id. Without a ledger this is parseCrowdstrikeExport.
+ */
+export async function parseCrowdstrikeExportGated(
+  text: string,
+  opts: CrowdstrikeImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<SiemParseResult> {
+  if (!opts.recordLedger) return parseCrowdstrikeExport(text, opts);
+  const read = readCrowdstrikeRecords(text);
+  const s = createParseState();
+  const { alerts, sensor } = splitRecords(s, read.records, opts);
+  const identify = createProviderIdentifier("crowdstrike");
+  const { rows, duplicates } = await gateMappedRecords(
+    opts.recordLedger,
+    sensor,
+    ({ rec }) =>
+      identify(rec, crowdstrikeRecordId(rec), crowdstrikeTime(rec)?.iso ?? "", crowdstrikePayload(rec)),
+    ({ rec, recordIndex }) => mapSensor(s, rec, recordIndex),
+  );
+  const mapped = [...alerts.flatMap(({ rec, recordIndex }) => mapAlert(s, rec, recordIndex)), ...rows];
+  return finishCrowdstrike(s, text, read, mapped, opts, duplicates, opts.recordLedger.provenance);
 }
