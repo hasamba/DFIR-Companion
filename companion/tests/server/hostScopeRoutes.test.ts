@@ -156,6 +156,73 @@ describe("/cases/:id/host-scope", () => {
     expect((await row()).derivedStatus).toBe("unknown");
   });
 
+  // #3364: an unmarked event's link to a finding marked false positive no longer confirms the host,
+  // whether the link sits on the forensic row or on a super-timeline row.
+  it("drops links to a finding marked false positive", async () => {
+    const linked = {
+      id: "evt-lat",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Remote service creation",
+      severity: "Low" as const,
+      mitreTechniques: [],
+      relatedFindingIds: ["f-2"],
+      sourceScreenshots: [],
+      asset: "srv-02.example.test",
+    };
+    const stRow = { ...linked, id: "evt-st2", asset: "ws-03.example.test" };
+    await superTimelineStore.append("c1", [{ ...linked, relatedFindingIds: [] }, stRow]);
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [linked],
+      findings: [
+        {
+          id: "f-2",
+          severity: "High",
+          confidence: 80,
+          title: "Lateral movement",
+          description: "",
+          relatedIocs: [],
+          sourceScreenshots: [],
+          mitreTechniques: [],
+          relatedEventIds: ["evt-lat"],
+          firstSeen: "2026-05-02T10:00:00Z",
+          lastUpdated: "2026-05-02T10:00:00Z",
+          status: "open",
+        },
+      ],
+    });
+    type Row = {
+      name: string;
+      derivedStatus: string;
+      eligibility: { criteria: { id: string; met: boolean }[] };
+    };
+    const hosts = async (): Promise<Row[]> => (await request(app).get("/cases/c1/host-scope")).body.hosts;
+    const row = (list: Row[], name: string) => list.find((h) => h.name === name)!;
+    let list = await hosts();
+    expect(row(list, "srv-02.example.test").derivedStatus).toBe("confirmed");
+    expect(row(list, "ws-03.example.test").derivedStatus).toBe("confirmed");
+
+    await falsePositiveStore.save("c1", [
+      {
+        id: "finding:lateral movement",
+        kind: "finding",
+        ref: "Lateral movement",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    list = await hosts();
+    const srv = row(list, "srv-02.example.test");
+    expect(srv.derivedStatus).toBe("unknown");
+    expect(srv.eligibility.criteria.find((c) => c.id === "no-open-signal")!.met).toBe(true);
+    expect(row(list, "ws-03.example.test").derivedStatus).toBe("unknown");
+
+    await falsePositiveStore.save("c1", []);
+    expect(row(await hosts(), "srv-02.example.test").derivedStatus).toBe("confirmed");
+  });
+
   // #3342: the decision fingerprint and the ledger read the same false-positive view of the tactics.
   it("does not mark a fresh decision stale when a tactic-bearing finding is marked false positive", async () => {
     await stateStore.save({

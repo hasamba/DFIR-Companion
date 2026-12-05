@@ -19,6 +19,7 @@ import {
   emptyRawHostEvidence,
   foldRawHostEvidence,
   overlayFindingLinks,
+  withoutFindingLinks,
   type HostEvidenceMap,
   type RawHostEvidence,
 } from "./hostScopeAggregate.js";
@@ -264,9 +265,13 @@ export async function loadHostScopeLedger(
   // forensic copy keeps synthesis's, filtered per row in the fold, #3363). Without this overlay a
   // host with a Critical finding against it still derives as `unknown` — see overlayFindingLinks.
   overlayFindingLinks(state.forensicTimeline, index, evidence);
+  // An unmarked event's link to a finding the analyst marked false positive no longer confirms the
+  // host (#3364). Only the marked findings' ids are dropped, as scopeProject does for techniques.
+  const live = new Set(state.findings.map((f) => f.id));
+  const removed = new Set(raw.findings.map((f) => f.id).filter((id) => !live.has(id)));
 
   return buildHostScopeLedger({
-    evidence,
+    evidence: withoutFindingLinks(evidence, removed),
     decisions: await sources.decisions.load(caseId),
     window,
     caseTactics: caseTacticsOf(state),

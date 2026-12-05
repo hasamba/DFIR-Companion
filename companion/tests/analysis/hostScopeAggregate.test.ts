@@ -8,6 +8,7 @@ import {
   emptyRawHostEvidence,
   foldRawHostEvidence,
   overlayFindingLinks,
+  withoutFindingLinks,
   MAX_SEVERE_IDS_PER_ASSET,
   MAX_LINKED_ROWS_PER_ASSET,
   type HostEvidenceMap,
@@ -469,5 +470,41 @@ describe("foldRawHostEvidence finding links with false-positive event ids (#3363
     const raw = collectRawHostEvidence([linked, plainRow]);
     expect(raw.assets.get("ws-01.example.test")!.linkedRows).toEqual([{ id: "crit-1", findingIds: ["F-1"] }]);
     expect([...fold([linked, plainRow]).findingIds]).toEqual(["F-1"]);
+  });
+});
+
+// #3364: links to a finding the analyst marked false positive no longer confirm a host.
+describe("withoutFindingLinks (#3364)", () => {
+  const build = () =>
+    accumulate(
+      [
+        ev({ id: "1", asset: "srv-02.example.test", severity: "Low", relatedFindingIds: ["f-2", "f-3"] }),
+        ev({ id: "2", asset: "ws-01.example.test", relatedFindingIds: ["f-9"] }),
+      ],
+      index,
+      new Map(),
+    );
+
+  it("drops only the removed finding ids and leaves every other field alone", () => {
+    const acc = build();
+    const out = withoutFindingLinks(acc, new Set(["f-2"]));
+    const host = out.get("srv-02.example.test")!;
+    expect([...host.findingIds]).toEqual(["f-3"]);
+    expect(host.eventCount).toBe(1);
+    expect(host.maxSeverity).toBe("Low");
+    // A link to a finding missing for another reason is not the mark's business: it stays.
+    expect([...out.get("ws-01.example.test")!.findingIds]).toEqual(["f-9"]);
+  });
+
+  it("never changes its input", () => {
+    const acc = build();
+    withoutFindingLinks(acc, new Set(["f-2", "f-9"]));
+    expect([...acc.get("srv-02.example.test")!.findingIds]).toEqual(["f-2", "f-3"]);
+    expect([...acc.get("ws-01.example.test")!.findingIds]).toEqual(["f-9"]);
+  });
+
+  it("returns the input unchanged when nothing was removed", () => {
+    const acc = build();
+    expect(withoutFindingLinks(acc, new Set())).toBe(acc);
   });
 });

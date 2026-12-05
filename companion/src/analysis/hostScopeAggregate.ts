@@ -330,6 +330,22 @@ export function overlayFindingLinks(
   return acc;
 }
 
+// The evidence with links to the findings a false-positive mark removed taken out (#3364). Only those
+// ids: a link to a finding missing for any other reason is left as it is. Returns a new map with new
+// host entries where a link was dropped, never changing `acc`.
+export function withoutFindingLinks(acc: HostEvidenceMap, removedIds: ReadonlySet<string>): HostEvidenceMap {
+  if (removedIds.size === 0) return acc;
+  const out: HostEvidenceMap = new Map();
+  for (const [host, evidence] of acc) {
+    const kept = [...evidence.findingIds].filter((id) => !removedIds.has(id));
+    out.set(
+      host,
+      kept.length === evidence.findingIds.size ? evidence : { ...evidence, findingIds: new Set(kept) },
+    );
+  }
+  return out;
+}
+
 export async function aggregateHostEvidence(
   store: { eventBatches(caseId: string): AsyncGenerator<ForensicEvent[]> },
   caseId: string,
