@@ -1,5 +1,6 @@
 import type { NotificationEvent } from "./notifications.js";
 import type { TimelineDiff } from "./timelineDiff.js";
+import type { IocsDiff } from "./iocsDiff.js";
 
 // "Import finished" notifications (#2978). An analyst who started a long import — a Velociraptor
 // collection, a cloud collection, a drop-folder batch, a big upload — is told on their channels when
@@ -24,6 +25,8 @@ export interface ImportCounts {
   highCritical: number;
   /** Rows the super-timeline retained from this import, when the path knows. */
   superAdded?: number;
+  /** IOCs this import added, when the path knows — read by the import activity entry (#3368). */
+  iocsAdded?: number;
 }
 
 export interface ImportFailedItem {
@@ -60,6 +63,7 @@ export function countsFromSettled(settled: {
   timelineDiff: Pick<TimelineDiff, "added">;
   superTimelineAddedCount?: number;
   superTimelineAvailable?: boolean;
+  iocsDiff?: Pick<IocsDiff, "added">;
 }): ImportCounts {
   const added = settled.timelineDiff.added;
   const superKnown =
@@ -68,8 +72,12 @@ export function countsFromSettled(settled: {
     added: added.length,
     highCritical: added.filter((e) => HIGH_CRITICAL.has(e.severity)).length,
     ...(superKnown ? { superAdded: settled.superTimelineAddedCount } : {}),
+    ...(settled.iocsDiff ? { iocsAdded: settled.iocsDiff.added.length } : {}),
   };
 }
+
+const sumOptional = (a: number | undefined, b: number | undefined): number | undefined =>
+  a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
 
 /** Sum of two counts; unknown stays unknown only when both sides are unknown. */
 export function addCounts(
@@ -78,14 +86,13 @@ export function addCounts(
 ): ImportCounts | undefined {
   if (!a) return b;
   if (!b) return a;
-  const superAdded =
-    a.superAdded === undefined && b.superAdded === undefined
-      ? undefined
-      : (a.superAdded ?? 0) + (b.superAdded ?? 0);
+  const superAdded = sumOptional(a.superAdded, b.superAdded);
+  const iocsAdded = sumOptional(a.iocsAdded, b.iocsAdded);
   return {
     added: a.added + b.added,
     highCritical: a.highCritical + b.highCritical,
     ...(superAdded === undefined ? {} : { superAdded }),
+    ...(iocsAdded === undefined ? {} : { iocsAdded }),
   };
 }
 

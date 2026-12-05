@@ -1,7 +1,8 @@
-import { notifyImport } from "../analysis/importNotification.js";
+import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
+import { notifyImport, type ImportCounts } from "../analysis/importNotification.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { logLine } from "../logging/serverLogger.js";
-import { isDropImage, sweepCounts, type SweepTally } from "./dropBatch.js";
+import { isDropImage, sweepCounts, type DropSweepDeps, type SweepTally } from "./dropBatch.js";
 
 // A drop-folder sweep's "import finished" message (#2978). It replaces the failure-only milestone the
 // sweep used to send, and moves it under the channel's imports toggle.
@@ -52,4 +53,41 @@ export function notifyDropSweepFailed(
   err: unknown,
 ): void {
   notifyImport(dispatch, { caseId, source: SOURCE, ok: false, reason: (err as Error).message }, logLine);
+}
+
+// The "import" activity entry of one finished drop import (#3368) — a file, a hunt zip, or a
+// small-file batch once — the same entry an Import-button upload writes (routes/importActivity.ts).
+// An unknown count is written as not available, never as a false zero (#2982). Fire-and-forget: a
+// failed append never fails an import that already landed.
+
+export interface DropActivitySink {
+  activityLogStore?: ActivityLogStore;
+  onActivity?: (caseId: string) => void;
+}
+
+function countsText(counts: ImportCounts | undefined): string {
+  if (!counts) return "event and IOC counts are not available";
+  const iocs = counts.iocsAdded === undefined ? "IOC count not available" : `+${counts.iocsAdded} IOC(s)`;
+  return `+${counts.added} event(s), ${iocs}`;
+}
+
+export function logDropImportActivity(
+  sink: DropActivitySink,
+  caseId: string,
+  label: string,
+  counts: ImportCounts | undefined,
+): void {
+  void logActivity(sink.activityLogStore, sink.onActivity, caseId, {
+    category: "import",
+    action: "import",
+    detail: `${SOURCE} (${label}) — ${countsText(counts)}`,
+  });
+}
+
+/** The sweep's per-import hook for one case, writing through the case's activity sink. */
+export function dropActivityHook(
+  caseId: string,
+  sink: DropActivitySink,
+): Pick<DropSweepDeps, "onSettledImport"> {
+  return { onSettledImport: (label, counts) => logDropImportActivity(sink, caseId, label, counts) };
 }

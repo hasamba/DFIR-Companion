@@ -10,6 +10,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import type { NotificationEvent } from "../../src/analysis/notifications.js";
 import type { JobManager } from "../../src/analysis/jobManager.js";
+import type { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { detectImportWithCustomEx } from "../../src/analysis/importDecision.js";
 import { createDropFolder, dropDirOf, type DropFolder } from "../../src/composition/dropFolder.js";
 import { rowKeysOf } from "./huntExportFixture.js";
@@ -45,10 +46,17 @@ export interface Harness {
   dropWholeReadSafeBytes?: number;
   /** Every notification the sweep sent (#2982: the "import finished" message). */
   notified: NotificationEvent[];
+  /** The case's activity log, when the test passed one (#3368). */
+  activity?: ActivityLogStore;
 }
 
 export async function makeHarness(
-  opts: { dropMaxBytes?: number; jobManager?: JobManager; dropWholeReadSafeBytes?: number } = {},
+  opts: {
+    dropMaxBytes?: number;
+    jobManager?: JobManager;
+    dropWholeReadSafeBytes?: number;
+    activity?: ActivityLogStore;
+  } = {},
 ): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-hunt-"));
   const store = new CaseStore(root);
@@ -67,6 +75,7 @@ export async function makeHarness(
     notified: [],
     drops: undefined as unknown as DropFolder,
     ...(opts.jobManager ? { jobManager: opts.jobManager } : {}),
+    ...(opts.activity ? { activity: opts.activity } : {}),
     ...(opts.dropWholeReadSafeBytes ? { dropWholeReadSafeBytes: opts.dropWholeReadSafeBytes } : {}),
     sweep: async () => {
       await h.drops.scanCaseDrops("c1");
@@ -104,7 +113,7 @@ function build(h: Harness): DropFolder {
       await h.onIngest?.(h.calls.length);
       // Each ingest settles one event; a name holding "high" grades it High (#2982).
       const highCritical = /high/i.test(name) ? 1 : 0;
-      const counts = { added: 1, highCritical };
+      const counts = { added: 1, highCritical, iocsAdded: 0 };
       return { storedName: "s", addedEvents: 1, addedIocs: 0, analyzed: true, counts };
     },
   );
@@ -116,6 +125,7 @@ function build(h: Harness): DropFolder {
     options: {
       dropStatusStore: new DropStatusStore(h.store),
       ...(h.jobManager ? { jobManager: h.jobManager } : {}),
+      ...(h.activity ? { activityLogStore: h.activity } : {}),
     },
     hasAiProvider: () => false,
     getControl: refuse,

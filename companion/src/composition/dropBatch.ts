@@ -46,6 +46,8 @@ export interface DropOutcome {
   deferred?: string;
   /** The import's settled counts (#2982); absent when the path could not see its settle. */
   counts?: ImportCounts;
+  /** The import wrote its own "import" activity entry (an offline collection, #3357): the sweep adds none (#3368). */
+  selfLogged?: true;
 }
 
 export interface SweepTally {
@@ -102,6 +104,11 @@ export interface DropSweepDeps {
   onRecorded?: (tally: SweepTally) => Promise<void>;
   /** The crash-loop guard (#2713, composition/dropInFlight.ts); absent → no guard. */
   inFlight?: DropInFlight;
+  /**
+   * One finished evidence import — a file, or a batch once — for its "import" activity entry (#3368).
+   * Called as each settles, so a later file that throws does not lose the earlier entries.
+   */
+  onSettledImport?: (label: string, counts: ImportCounts | undefined) => void;
 }
 
 /** Import `ready` in relpath order, batching what may batch; every file's outcome is recorded. */
@@ -154,6 +161,8 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
     }
     for (const res of r.results) await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
     noteBatchCounts(tally, r);
+    const done = r.results.filter((res) => res.ok).length;
+    if (done) d.onSettledImport?.(`drop batch (${done} file${done === 1 ? "" : "s"})`, r.counts);
     const rest = r.rest.map((f) => stats.get(f.relpath)!);
     if (!rest.length) continue;
     if (r.stop === "mismatch") {
@@ -299,7 +308,10 @@ async function recordOutcome(
   } else if (res.ok) {
     tally.imported.push(file.relpath);
     // A finished evidence import: submitted files and screenshots have no counts to give (#2982).
-    if (!batched && !isDropImage(file.relpath)) tallyCounts(tally, res.counts);
+    if (!batched && !isDropImage(file.relpath)) {
+      tallyCounts(tally, res.counts);
+      if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
+    }
   } else
     tally.failed.push({
       relpath: file.relpath,

@@ -84,7 +84,7 @@ import { createSweepRecorder } from "./dropIncremental.js";
 import { createDropLinkReporter, type DropLink } from "./dropLinkReport.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
-import { notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
+import { dropActivityHook, notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
@@ -696,7 +696,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         beforeModelRun: (kind: string) =>
           options.jobManager?.pinModel(sweepJob.jobId, { kind: "import", parameters: { kind } }),
       };
-
       const runCache = createToolRunCache();
       // Sorted by relpath, small same-importer files batched (#2540, composition/dropBatch.ts). A hunt
       // zip counts as its result files once its handler knows them (#2742).
@@ -733,6 +732,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         ...(dropBatch ? { dropBatch } : {}),
         onRecorded: recorder.flush,
         inFlight, // #2713
+        ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
       const { imported, failed, pendingRawInputs } = tally;
       if (job) await options.jobManager?.finish(job.jobId);

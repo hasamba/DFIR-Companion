@@ -3607,6 +3607,12 @@ running `drop-log.txt` in the same `drop/` folder — including the terminal out
 previously-pending file is later run manually. Use it as an audit trail of everything the watcher has
 seen for this case.
 
+Each finished drop import also writes one `import` entry in the case's **Activity Log**, as an
+Import-button upload does: a file, a hunt zip, a batch of small files (one entry for the batch) and
+an offline collection each get one, with the events and IOCs it added. When a count is not known,
+the entry says so instead of showing zero. Screenshots, files handed to an external tool and pending
+files write no entry.
+
 A symbolic link or hardlink in `drop/` is never imported (security) and stays where it is, but the
 watcher writes one `SKIPPED` line to `drop-log.txt` and one to the server log the first time it sees
 each link, not on every poll (and once more after a server restart).
