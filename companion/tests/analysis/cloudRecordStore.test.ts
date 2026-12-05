@@ -3,7 +3,11 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
-import { CloudRecordStore, verdictsFor } from "../../src/analysis/cloudRecordStore.js";
+import {
+  CloudRecordStore,
+  importHasLedgerBatches,
+  verdictsFor,
+} from "../../src/analysis/cloudRecordStore.js";
 import { cloudRecordIdentity } from "../../src/analysis/cloudRecordIdentity.js";
 import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
@@ -190,4 +194,21 @@ describe("CloudRecordStore (#2301)", () => {
     expect(tail.members[9].ref).toBe(`ual|t|r${N}`);
     expect(tail.next).toBeNull();
   }, 30_000);
+});
+
+describe("importHasLedgerBatches (#3370)", () => {
+  it("is false with no store, no batch, or a store that fails; true once the import committed a batch", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-cloudrec-"));
+    const cases = new CaseStore(root);
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const store = new CloudRecordStore(cases);
+    expect(await importHasLedgerBatches(undefined, "c1", "m365 (0001_a.json)")).toBe(false);
+    expect(await importHasLedgerBatches(store, "c1", "m365 (0001_a.json)")).toBe(false);
+    await store.commit("c1", [ual("a")], ["new"], "batch-1", "0001_a.json");
+    expect(await importHasLedgerBatches(store, "c1", "m365 (0001_a.json)")).toBe(true);
+    expect(await importHasLedgerBatches(store, "c1", "m365 (0002_b.json)")).toBe(false);
+    expect(await importHasLedgerBatches(store, "c1", "drop batch", ["0001_a.json"])).toBe(true);
+    const broken = { claimBatches: () => Promise.reject(new Error("db locked")) };
+    expect(await importHasLedgerBatches(broken, "c1", "m365 (0001_a.json)")).toBe(false);
+  });
 });

@@ -7,6 +7,7 @@ import { aiExtractionFromDebug } from "../analysis/importMeta.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { matchFpPropagation } from "../analysis/fpPropagation.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import type { Severity } from "../analysis/stateTypes.js";
 import { isStringTooLongError } from "../storage/boundedRead.js";
 import type { RouteContext } from "./context.js";
@@ -265,7 +266,8 @@ export async function importFromHandle(
               tDiff.removed.length ||
               iDiff.added.length ||
               iDiff.removed.length ||
-              settled.principalNamesChanged // #2490: names an Undo must be able to take back
+              settled.principalNamesChanged || // #2490: names an Undo must be able to take back
+              (await importHasLedgerBatches(options.cloudRecordStore, caseId, `${kind} (${storedName})`)) // #3370
             ) {
               await pushImportCheckpoint(caseId, baseline, `${kind} (${storedName})`);
             }

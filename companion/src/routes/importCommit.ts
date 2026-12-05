@@ -20,6 +20,7 @@ import { abortIfCancelled, ImportCancelledError } from "../analysis/ingest/impor
 import { safeKind, createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { aiExtractionFromDebug } from "../analysis/importMeta.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { emitImportDebug } from "./importDebugEmit.js";
 import { admitDedicatedImport, type DedicatedImportJob } from "./importCommitJob.js";
 import { trackRouteImport } from "./importNotify.js";
@@ -266,8 +267,9 @@ export function commitDedicatedImport(
               (partial ? " — cancelled; kept what was imported before the cancel" : ""),
           });
           // #76: snapshot the pre-import state for undo — only when the import changed something,
-          // so a no-op re-import does not pile up dead levels.
-          if (changed || settled.principalNamesChanged) {
+          // so a no-op re-import does not pile up dead levels. A committed ledger batch counts (#3370).
+          const ledgered = await importHasLedgerBatches(options.cloudRecordStore, caseId, label);
+          if (changed || settled.principalNamesChanged || ledgered) {
             await pushImportCheckpoint(caseId, baseline, label);
           }
         } catch {

@@ -63,6 +63,7 @@ import { createImportJobTracking, IMPORT_JOB_PENDING_DETAIL } from "./importJobT
 import { beginImportSection, type ImportSection } from "./importSection.js";
 import { gradeArmOf } from "./importSettle.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { importFromHandle } from "./importFromHandle.js";
 import { registerImportUploadRoute } from "./importUpload.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
@@ -402,7 +403,8 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
                 tDiff.removed.length ||
                 iDiff.added.length ||
                 iDiff.removed.length ||
-                settled.principalNamesChanged // #2490: names an Undo must be able to take back
+                settled.principalNamesChanged || // #2490: names an Undo must be able to take back
+                (await importHasLedgerBatches(options.cloudRecordStore, caseId, `${kind} (${storedName})`)) // #3370
               ) {
                 await pushImportCheckpoint(caseId, baseline, `${kind} (${storedName})`);
               }
