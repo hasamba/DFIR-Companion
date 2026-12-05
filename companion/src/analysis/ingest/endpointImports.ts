@@ -1,6 +1,6 @@
 import { parseChainsawReportGated, type ChainsawImportOptions } from "../chainsawImport.js";
 import { parseCybertriage, type CybertriageImportOptions } from "../cybertriageImport.js";
-import { parseKapeCsv, type KapeImportOptions } from "../kapeImport.js";
+import { parseKapeCsvGated, type KapeImportOptions } from "../kapeImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { resolveExtractedFrom } from "../siemImport.js";
@@ -40,6 +40,7 @@ import type { SuperEviction } from "../superTimelineStore.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
+import { settleCloudRecords } from "./cloudRecordIngest.js";
 import { recordFloorCounts } from "../rowDecisionDebug.js";
 
 /**
@@ -303,11 +304,30 @@ export async function importKape(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseKapeCsv(text, { ...opts.kape, debug: opts.debug });
+  // #3361: a SRUM network-usage CSV is classified against the case's record ledger (other profiles
+  // are untouched — the gated parse ignores the ledger for them, and the settle then commits nothing).
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseKapeCsvGated(text, {
+    ...opts.kape,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, `KAPE/${parsed.artifact}`, parsed.total);
+    return noteEmptyImport(
+      ctx,
+      caseId,
+      opts,
+      `KAPE/${parsed.artifact}`,
+      parsed.total,
+      dedupNote || undefined,
+    );
+  const clauses =
+    parsed.artifact === "SRUM"
+      ? await ledgerClauses(ctx, caseId, "srum-network", dedupNote, parsed.events)
+      : "";
 
   const raw = {
     findings: [],
@@ -323,21 +343,24 @@ export async function importKape(
     timelineNote:
       `KAPE/${parsed.artifact} import: ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      clauses,
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
 
-  return ctx.withStateLock(caseId, async () => {
+  const state = await ctx.withStateLock(caseId, async () => {
     abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 /**

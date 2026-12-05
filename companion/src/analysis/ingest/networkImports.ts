@@ -4,7 +4,7 @@ import { deltaSchema } from "../responseSchema.js";
 import { parseSecurityOnionGated, type SecurityOnionImportOptions } from "../securityOnionImport.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { resolveExtractedFrom } from "../siemImport.js";
-import { SNORT_SOURCE, parseSnortLog, type SnortImportOptions } from "../snortImport.js";
+import { SNORT_SOURCE, parseSnortLogGated, type SnortImportOptions } from "../snortImport.js";
 
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import { pickImportYear } from "../timeYearClamp.js";
@@ -15,6 +15,13 @@ import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./c
 import { planZeekConnRecords } from "./zeekConnLedger.js";
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import { recordParsedImport } from "./parsedDebug.js";
+import {
+  finishLedgerPlan,
+  ledgerClauses,
+  ledgerOpt,
+  planLogRecords,
+  saveAndSettle,
+} from "./logRecordIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
@@ -49,10 +56,13 @@ export async function importSnort(
   // outweigh clampOutlierYears' post-hoc ≥90% minority-outlier guard).
   const priorState = await ctx.opts.stateStore.load(caseId).catch(() => null);
   const assumeYear = opts.snort?.assumeYear ?? pickImportYear(priorState?.forensicTimeline ?? []);
-  const parsedRaw = parseSnortLog(text, {
+  // #3361: alerts are classified against the case's record ledger before they are aggregated.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseSnortLogGated(text, {
     ...opts.snort,
     ...(assumeYear !== undefined ? { assumeYear } : {}),
     debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
   });
   // Every Snort row is year-less: the year comes from the caller, the case's dominant year, or now.
   opts.debug?.fallback(
@@ -65,8 +75,10 @@ export async function importSnort(
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   if (parsed.events.length > 0) opts.debug?.observed("timestamp_inferred", parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Snort", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Snort", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "snort", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -85,20 +97,11 @@ export async function importSnort(
     timelineNote:
       `Snort import (${parsed.format}): ${parsed.events.length} alert(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import network-monitor logs — Suricata `eve.json` and Zeek JSON (Security Onion's

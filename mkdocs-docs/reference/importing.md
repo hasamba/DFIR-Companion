@@ -145,6 +145,9 @@ import adds only the records the case does not already have, and its import resu
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
   it fired on. A record without an id is identified by its content. The same record in two export formats
   (for example a Wazuh `alerts.json` and an API export) is still one record.
+- **Snort, web access logs, sysdig/Falco and SRUM network usage skip records already imported.** A Snort alert
+  or access-log request is its exact line; a sysdig or Falco record, or a SRUM row (KAPE), is its full content.
+  A SRUM total still describes the whole file it came from.
 
 Limits:
 

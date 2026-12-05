@@ -7,6 +7,8 @@
 //    target|mac|rule context, timed by its own timestamp)
 //   okta / google-workspace / k8s-audit / azure-storage / crowdstrike: the provider's own record id
 //   (providerRecordIdentity.ts, #3361), this line identity when a record has none
+//   snort / combined-log               hash the same line hash, timed by the record's own time
+//   falco / sysdig / srum-network      hash the same, over the record's canonical JSON (no line)
 //   zeek-conn                          key  log:zeek-conn|<uid>|<raw ts>
 //                                      hash sha256 of orig_bytes|resp_bytes|orig_pkts|resp_pkts|duration
 //
@@ -46,7 +48,12 @@ export type LogRecordImporter =
   | "journald"
   | "auditd"
   | "hayabusa"
-  | "chainsaw";
+  | "chainsaw"
+  | "snort" // #3361 part C: the exact alert line
+  | "combined-log" // the exact access-log line
+  | "falco" // a Falco alert's canonical JSON
+  | "sysdig" // a sysdig event's canonical JSON
+  | "srum-network"; // a SrumECmd NetworkUsages row (its header-keyed canonical JSON)
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;

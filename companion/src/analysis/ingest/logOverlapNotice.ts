@@ -22,7 +22,10 @@ import type { SiemEvent } from "../siemImport.js";
 import { logLedgerGroup, type LogRecordImporter } from "../logRecordIdentity.js";
 import type { ImportContext } from "./importContext.js";
 
-type Spanned = Pick<ForensicEvent, "timestamp" | "endTimestamp" | "asset" | "sources" | "canonical">;
+type Spanned = Pick<
+  ForensicEvent,
+  "timestamp" | "endTimestamp" | "asset" | "sources" | "canonical" | "description"
+>;
 interface Interval {
   start: number;
   end: number;
@@ -46,14 +49,21 @@ const SOURCE_LABEL: Record<Exclude<LogRecordImporter, "zeek-conn">, string> = {
   auditd: "auditd",
   hayabusa: "Hayabusa",
   chainsaw: "Chainsaw",
+  snort: "Snort",
+  "combined-log": "Web Access Log",
+  falco: "Falco",
+  sysdig: "sysdig",
+  "srum-network": "SRUM",
 };
 const MAX_LISTED = 3;
 
 /** Does the event come from this importer? Zeek: flow rows only (not dns/tls/http rows, also "Zeek"). */
 export function fromImporter(
   importer: LogRecordImporter,
-  e: Pick<Spanned, "sources" | "canonical">,
+  e: Pick<Spanned, "sources" | "canonical"> & Partial<Pick<Spanned, "description">>,
 ): boolean {
+  // A "SRUM total" row is the KAPE import's per-file summary, never a ledger record (#3361).
+  if (importer === "srum-network" && e.description?.startsWith("SRUM total:")) return false;
   if (importer !== "zeek-conn") return e.sources?.includes(SOURCE_LABEL[importer]) === true;
   return (
     e.sources?.includes("Zeek") === true &&
