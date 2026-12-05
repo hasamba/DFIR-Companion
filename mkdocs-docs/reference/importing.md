@@ -133,6 +133,9 @@ import adds only the records the case does not already have, and its import resu
   (`N conflicting record(s) kept and flagged`).
 - **A record the severity floor or the event cap dropped is not remembered**, so a later import can still add
   it.
+- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs. A flow
+  record is its exact line (AWS) or its tuple with its NIC and rule (Azure), so the bytes an AWS export adds to
+  the [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
 
 Limits:
 

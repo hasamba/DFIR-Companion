@@ -33,6 +33,8 @@ const SOURCE_LABEL: Record<Exclude<LogRecordImporter, "zeek-conn">, string> = {
   panos: "PAN-OS",
   asa: "Cisco ASA",
   syslog: "Syslog",
+  "aws-vpc-flow": "AWS VPC Flow Logs",
+  "azure-vnet-flow": "Azure virtual network flow logs",
 };
 const MAX_LISTED = 3;
 

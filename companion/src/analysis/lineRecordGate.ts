@@ -55,6 +55,34 @@ export function createLineGate<T>(ledger: LineRecordLedger | undefined, fold: Li
 }
 
 /**
+ * Whole-file importers (#3361): a parser that has read every record before it aggregates runs them
+ * through the same gate, in file order and LINE_GATE_BATCH at a time. `map` is called only for a record
+ * the case does not hold yet (so a duplicate feeds no IOC sink) and may return null for a record it
+ * cannot map; each kept row is stamped with its identity. Without a ledger every record maps at once
+ * with no verdict — the ungated parse. `duplicates` counts the records the ledger skipped.
+ */
+export async function gateMappedRecords<T>(
+  ledger: LineRecordLedger | undefined,
+  records: Iterable<T>,
+  identify: (record: T) => CloudRecordIdentity,
+  map: (record: T) => MappedEvent | null,
+): Promise<{ rows: MappedEvent[]; duplicates: number }> {
+  const rows: MappedEvent[] = [];
+  let duplicates = 0;
+  const gate = createLineGate<T>(ledger, (record, verdict, identity) => {
+    if (verdict === "duplicate") return void duplicates++;
+    const row = map(record);
+    if (row) rows.push(stampLineRow(row, verdict, identity));
+  });
+  for (const record of records) {
+    gate.push(record, () => identify(record));
+    if (gate.full) await gate.drain();
+  }
+  await gate.drain();
+  return { rows, duplicates };
+}
+
+/**
  * One kept row stamped with its record identity (provenance, and the conflict flag and key split a
  * conflicting record gets) — the cloud gate's own stamping, for a single row. Without a verdict the
  * row is returned unchanged.

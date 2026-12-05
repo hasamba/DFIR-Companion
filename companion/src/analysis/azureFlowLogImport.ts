@@ -78,6 +78,9 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -274,24 +277,39 @@ function mapTuple(t: Tuple, ctx: RecordContext, sink: Map<string, SiemIoc>): Map
   };
 }
 
-export function parseAzureFlowLog(
-  text: string,
-  opts: AzureFlowLogImportOptions = {},
-): AzureFlowLogParseResult {
-  const { records } = extractRecords(text);
-  const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let tuples = 0;
-  let malformed = 0;
-  let legacyNsg = 0;
-  let unsupportedVersion = 0;
-  let unspecifiedRule = 0;
-  let noTarget = 0;
+interface ReadTuple {
+  tuple: Tuple;
+  ctx: RecordContext;
+  identityLine: string; // target|mac|rule|<the raw tuple>: the same tuple under another rule is another record
+}
 
+interface ReadFlowLog {
+  tuples: ReadTuple[];
+  records: number;
+  tupleCount: number;
+  malformed: number;
+  legacyNsg: number;
+  unsupportedVersion: number;
+  unspecifiedRule: number;
+  noTarget: number;
+}
+
+function readFlowLog(text: string, opts: AzureFlowLogImportOptions): ReadFlowLog {
+  const { records } = extractRecords(text);
+  const out: ReadFlowLog = {
+    tuples: [],
+    records: records.length,
+    tupleCount: 0,
+    malformed: 0,
+    legacyNsg: 0,
+    unsupportedVersion: 0,
+    unspecifiedRule: 0,
+    noTarget: 0,
+  };
   records.forEach((rec, r) => {
     const category = str(getCI(rec, "category")).trim().toLowerCase();
     if (category === NSG_CATEGORY) {
-      legacyNsg++;
+      out.legacyNsg++;
       return;
     }
     if (category !== FLOW_CATEGORY) {
@@ -299,11 +317,11 @@ export function parseAzureFlowLog(
       return;
     }
     if (Number(getCI(rec, "flowLogVersion")) !== SUPPORTED_VERSION) {
-      unsupportedVersion++;
+      out.unsupportedVersion++;
       return;
     }
     const target = str(getCI(rec, "targetResourceID")).trim();
-    if (!target) noTarget++;
+    if (!target) out.noTarget++;
     const subscription = (SUBSCRIPTION_RE.exec(target)?.[1] ?? "").toLowerCase();
     const mac = str(getCI(rec, "macAddress")).trim();
     const flowRecords = getCI(rec, "flowRecords");
@@ -314,56 +332,107 @@ export function parseAzureFlowLog(
       (Array.isArray(groups) ? groups : []).forEach((group, g) => {
         if (!isObject(group)) return;
         const rule = str(getCI(group, "rule")).trim();
-        if (rule.toLowerCase() === "unspecified") unspecifiedRule++;
+        if (rule.toLowerCase() === "unspecified") out.unspecifiedRule++;
         const list = getCI(group, "flowTuples");
         (Array.isArray(list) ? list : []).forEach((raw, i) => {
-          tuples++;
+          out.tupleCount++;
           const t = typeof raw === "string" ? parseTuple(raw) : null;
           if (!t) {
-            malformed++;
+            out.malformed++;
             return;
           }
-          // One tuple's mapping must never abort the upload: anything the validators missed that
-          // the canonical schema rejects is counted here, not thrown out of the whole parse.
-          try {
-            mapped.push(
-              mapTuple(
-                t,
-                { mac, target, subscription, rule, locator: `record:${r}/flow:${f}/group:${g}/tuple:${i}` },
-                sink,
-              ),
-            );
-          } catch {
-            malformed++;
-          }
+          out.tuples.push({
+            tuple: t,
+            ctx: { mac, target, subscription, rule, locator: `record:${r}/flow:${f}/group:${g}/tuple:${i}` },
+            identityLine: `${target}|${mac}|${rule}|${String(raw)}`,
+          });
         });
       });
     });
   });
+  return out;
+}
 
+// One tuple's mapping must never abort the upload: anything the validators missed that the canonical
+// schema rejects is counted as malformed, not thrown out of the whole parse.
+function safeMapper(sink: Map<string, SiemIoc>, onMalformed: () => void) {
+  return (t: ReadTuple): MappedEvent | null => {
+    try {
+      return mapTuple(t.tuple, t.ctx, sink);
+    } catch {
+      onMalformed();
+      return null;
+    }
+  };
+}
+
+function finishFlowLog(
+  read: ReadFlowLog,
+  mapped: MappedEvent[],
+  sink: Map<string, SiemIoc>,
+  mapFailures: number,
+  opts: AzureFlowLogImportOptions,
+  provenance?: AggregateProvenance,
+): AzureFlowLogParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-
   return {
     events,
     iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
-    records: records.length,
-    tuples,
-    total: tuples,
+    records: read.records,
+    tuples: read.tupleCount,
+    total: read.tupleCount,
     kept: events.length,
     dropped: Math.max(0, mapped.length - represented),
     groups,
     format: "azure-vnet-flow-log",
-    malformed,
-    legacyNsg,
-    unsupportedVersion,
-    unspecifiedRule,
-    noTarget,
+    malformed: read.malformed + mapFailures,
+    legacyNsg: read.legacyNsg,
+    unsupportedVersion: read.unsupportedVersion,
+    unspecifiedRule: read.unspecifiedRule,
+    noTarget: read.noTarget,
   };
+}
+
+export function parseAzureFlowLog(
+  text: string,
+  opts: AzureFlowLogImportOptions = {},
+): AzureFlowLogParseResult {
+  const read = readFlowLog(text, opts);
+  const sink = new Map<string, SiemIoc>();
+  let failures = 0;
+  const map = safeMapper(sink, () => failures++);
+  const mapped = read.tuples.flatMap((t) => map(t) ?? []);
+  return finishFlowLog(read, mapped, sink, failures, opts);
+}
+
+/**
+ * The import path (#3361): every tuple is classified against the case's record ledger before it is
+ * aggregated, so a tuple an earlier, overlapping export already brought in is not counted again — the
+ * B/D rows fold by hour and would otherwise add to the group's count. Identity is the tuple with its
+ * target|mac|rule context plus its occurrence, bucketed by the tuple's own time. Without a ledger this
+ * is parseAzureFlowLog.
+ */
+export async function parseAzureFlowLogGated(
+  text: string,
+  opts: AzureFlowLogImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<AzureFlowLogParseResult> {
+  const read = readFlowLog(text, opts);
+  const sink = new Map<string, SiemIoc>();
+  let failures = 0;
+  const identify = createLineIdentifier("azure-vnet-flow");
+  const { rows } = await gateMappedRecords(
+    opts.recordLedger,
+    read.tuples,
+    (t) => identify(t.identityLine, new Date(t.tuple.timeMs).toISOString()),
+    safeMapper(sink, () => failures++),
+  );
+  return finishFlowLog(read, rows, sink, failures, opts, opts.recordLedger?.provenance);
 }
 
 /**

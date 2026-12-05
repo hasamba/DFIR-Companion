@@ -2,7 +2,9 @@
 // (cloudRecordIdentity.ts) so the case's record ledger (cloudRecordStore.ts) is reused unchanged.
 //
 //   fortigate / panos / asa / syslog   key  log:<importer>|sha256:<hex of the normalized line>|#<n>
-//                                      hash the same line hash
+//   aws-vpc-flow / azure-vnet-flow     hash the same line hash
+//   (#3361: an AWS flow line, timed by its `start`; an Azure tuple prefixed with its
+//    target|mac|rule context, timed by its own timestamp)
 //   zeek-conn                          key  log:zeek-conn|<uid>|<raw ts>
 //                                      hash sha256 of orig_bytes|resp_bytes|orig_pkts|resp_pkts|duration
 //
@@ -24,7 +26,8 @@ import { getCI, str } from "./siemFieldPick.js";
 
 export { LOG_GROUP_PREFIX, logLedgerGroup } from "./logLedgerGroup.js";
 
-export type LogRecordImporter = "fortigate" | "panos" | "asa" | "syslog" | "zeek-conn";
+export type LogRecordImporter =
+  "fortigate" | "panos" | "asa" | "syslog" | "zeek-conn" | "aws-vpc-flow" | "azure-vnet-flow";
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;
