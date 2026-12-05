@@ -5,7 +5,12 @@ import { deriveCockpit, type CockpitAction, type CockpitSnapshot } from "../anal
 import { CockpitStore } from "../analysis/cockpitStore.js";
 import { importStepsOf, type ImportSteps } from "../analysis/cockpitImportSteps.js";
 import type { HostAliasIndex } from "../analysis/hostAlias.js";
-import { loadHostAliasIndex, loadPendingHostDuplicates } from "../analysis/hostScopeLoad.js";
+import {
+  loadHostAliasIndex,
+  loadPendingHostDuplicates,
+  stateWithoutFalsePositives,
+} from "../analysis/hostScopeLoad.js";
+import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { PinLimitError } from "../analysis/pinnedFindings.js";
@@ -40,6 +45,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
   const { options, store } = ctx;
   const cockpitStore = new CockpitStore(store);
   const handoffCheckpoints = new HandoffCheckpointStore(store); // #3239 shared baseline
+  const falsePositives = new FalsePositiveStore(store); // #3342; peek only — a read never migrates
   const containmentSrc = containmentSources(ctx);
 
   async function resolveInvestigator(caseId: string, requested: unknown): Promise<string> {
@@ -140,24 +146,38 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       ? await caseOpenState(store, stateStore).load(caseId, { signal })
       : await stateStore.load(caseId);
     if (signal?.aborted) return null; // #2121: the caller has gone, derive nothing for it
-    const [hypotheses, workflows, pins, importMeta, synthMeta, decisions, hostDuplicates, aliasIndex, steps] =
-      await Promise.all([
-        options.hypothesisStore?.load(caseId) ?? Promise.resolve([]),
-        options.findingWorkflowStore?.load(caseId) ?? Promise.resolve([]),
-        options.pinnedFindingsStore?.load(caseId) ?? Promise.resolve([]),
-        options.importMetaStore?.load(caseId),
-        options.synthMetaStore?.load(caseId),
-        cockpitStore.load(caseId),
-        pendingHostDuplicates(caseId, state),
-        hostAliasIndex(caseId),
-        importSteps(caseId),
-      ]);
+    const [
+      hypotheses,
+      workflows,
+      pins,
+      importMeta,
+      synthMeta,
+      decisions,
+      hostDuplicates,
+      aliasIndex,
+      steps,
+      markers,
+    ] = await Promise.all([
+      options.hypothesisStore?.load(caseId) ?? Promise.resolve([]),
+      options.findingWorkflowStore?.load(caseId) ?? Promise.resolve([]),
+      options.pinnedFindingsStore?.load(caseId) ?? Promise.resolve([]),
+      options.importMetaStore?.load(caseId),
+      options.synthMetaStore?.load(caseId),
+      cockpitStore.load(caseId),
+      pendingHostDuplicates(caseId, state),
+      hostAliasIndex(caseId),
+      importSteps(caseId),
+      falsePositives.peek(caseId),
+    ]);
     const sinceHandoff = await cockpitSinceHandoff(ctx, caseId, state, workflows, importMeta ?? null, () =>
       handoffCheckpoints.latest(caseId),
     );
     const containment = await containmentCounts(caseId, state, aliasIndex);
+    // #3342: every card judges the case without its false-positive events, findings and IOCs, as
+    // the report does. Duplicate hosts, containment and the handoff digest keep the raw state.
     const snapshot = deriveCockpit({
-      state,
+      state: stateWithoutFalsePositives(state, markers),
+      evidencePresent: state.forensicTimeline.length > 0 || state.timeline.length > 0,
       sinceHandoff,
       ...(options.hypothesisStore ? { hypotheses } : {}),
       ...(options.findingWorkflowStore ? { workflows } : {}),

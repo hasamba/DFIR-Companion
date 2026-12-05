@@ -11,6 +11,7 @@ import { FindingWorkflowStore } from "../../src/analysis/findingWorkflow.js";
 import { PinnedFindingsStore } from "../../src/analysis/pinnedFindings.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
+import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
 import { AssetOverridesStore } from "../../src/analysis/assetOverrides.js";
 import { ImportUndoStore, emptyUndoStack, pushCheckpoint } from "../../src/analysis/importUndo.js";
 
@@ -294,5 +295,69 @@ describe("cockpit routes — an undone import is a change since the last review 
     );
     expect((await request(app).get("/cases/c1/cockpit")).status).toBe(200);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #3342: a false-positive mark takes the event out of the Now panel's attack chain.
+describe("cockpit routes — a false-positive event leaves the story (#3342)", () => {
+  async function makeFpApp() {
+    const cases = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-cockpit-fp-")));
+    const stateStore = new StateStore(cases);
+    const app = createApp(cases, { stateStore });
+    await request(app)
+      .post("/cases")
+      .send({ caseId: "c1", name: "Case", investigator: "Case Owner", aiProvider: null });
+    const staged = (id: string, technique: string, severity: "High" | "Critical") => ({
+      id,
+      timestamp: "2026-07-30T09:00:00.000Z",
+      description: `Event ${id}`,
+      severity,
+      mitreTechniques: [technique],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+      asset: "WS01",
+    });
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [staged("exec-1", "T1059", "High"), staged("persist-1", "T1547.001", "Critical")],
+      updatedAt: "2026-07-30T10:00:00.000Z",
+    });
+    return { app, falsePositives: new FalsePositiveStore(cases) };
+  }
+
+  const marker = (ref: string) => ({
+    id: `event:${ref.toLowerCase()}`,
+    kind: "event" as const,
+    ref,
+    reason: "authorized-test" as const,
+    note: "",
+    markedAt: "2026-07-30T11:00:00.000Z",
+    markedBy: "analyst",
+  });
+  const tactics = (body: { story: { stages: { tactic: string }[] } }) =>
+    body.story.stages.map((stage) => stage.tactic);
+
+  it("drops the stage whose only event is marked, and restores it on unmark", async () => {
+    const { app, falsePositives } = await makeFpApp();
+    expect(tactics((await request(app).get("/cases/c1/cockpit")).body)).toContain("Persistence");
+
+    await falsePositives.save("c1", [marker("PERSIST-1")]);
+    const marked = (await request(app).get("/cases/c1/cockpit")).body;
+    expect(tactics(marked)).not.toContain("Persistence");
+    expect(marked.story.missingStages).toContain("Persistence");
+
+    await falsePositives.save("c1", []);
+    expect(tactics((await request(app).get("/cases/c1/cockpit")).body)).toContain("Persistence");
+  });
+
+  it("still treats the case as holding evidence when every forensic row is marked", async () => {
+    const { app, falsePositives } = await makeFpApp();
+    await falsePositives.save("c1", [marker("exec-1"), marker("persist-1")]);
+    const body = (await request(app).get("/cases/c1/cockpit")).body;
+    expect(body.story.stages).toEqual([]);
+    const blockerIds = body.sections.blockers.map((card: { id: string }) => card.id);
+    expect(blockerIds).not.toContain("blocker:no-evidence");
+    const gapIds = body.sections.gaps.map((card: { id: string }) => card.id);
+    expect(gapIds).not.toContain("gap:import-evidence");
   });
 });

@@ -3,7 +3,8 @@ import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { requestAuthentication } from "../auth/types.js";
 import { canonicalHostName } from "../analysis/hostAlias.js";
 import { emptyHostFingerprint, type HostScopeLedger } from "../analysis/hostScope.js";
-import { loadHostScopeLedger, caseTacticsOf } from "../analysis/hostScopeLoad.js";
+import { loadHostScopeLedger, caseTacticsOf, stateWithoutFalsePositives } from "../analysis/hostScopeLoad.js";
+import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import type { HostScopeStatus } from "../analysis/hostScopeStore.js";
 import { ScopeStore } from "../analysis/scope.js";
 import type { IrisTactic } from "../analysis/mitreTactics.js";
@@ -34,13 +35,23 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   // ScopeStore is not an AppOptions field — ReportWriterImpl constructs its own the same way.
   const scopeStore = new ScopeStore(ctx.store);
   const containment = containmentSources(ctx);
+  // A read, never the legacy marker migration's write (see handoffLoad.ts).
+  const falsePositiveStore = new FalsePositiveStore(ctx.store);
+  const falsePositives = { load: (caseId: string) => falsePositiveStore.peek(caseId) };
 
   async function context(caseId: string): Promise<{
     window: { start: string | null; end: string | null };
     tactics: IrisTactic[];
   }> {
-    const state = await options.stateStore!.load(caseId);
-    return { window: await scopeStore.load(caseId), tactics: caseTacticsOf(state) };
+    const [state, markers] = await Promise.all([
+      options.stateStore!.load(caseId),
+      falsePositives.load(caseId),
+    ]);
+    // The same false-positive view the ledger judges (#3342), or every fingerprint reads as stale.
+    return {
+      window: await scopeStore.load(caseId),
+      tactics: caseTacticsOf(stateWithoutFalsePositives(state, markers)),
+    };
   }
 
   // Only the GET passes a signal: the POST reads the ledger to record a decision, and a closed tab
@@ -52,6 +63,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
         superTimeline: options.superTimelineStore!,
         decisions: options.hostScopeStore!,
         scope: scopeStore,
+        falsePositives,
         ...(options.assetOverridesStore ? { assetOverrides: options.assetOverridesStore } : {}),
         ...(options.hostDuplicateDismissalStore ? { dismissals: options.hostDuplicateDismissalStore } : {}),
         ...(options.velociraptorClientStore ? { fleet: options.velociraptorClientStore } : {}),

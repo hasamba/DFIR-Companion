@@ -70,12 +70,27 @@ function referencedHosts(event: ForensicEvent): string[] {
   return names.filter((n): n is string => typeof n === "string" && n.trim() !== "");
 }
 
+// A High/Critical row on an asset, kept by id so a false-positive mark can take it back out (#3342).
+export interface SevereRow {
+  id: string; // trimmed and lowercased, the way falsePositiveEventIds stores marker refs
+  severity: Severity;
+}
+
+// Per asset, at most this many High/Critical rows are kept by id. Past it the asset's severity stays
+// as recorded whatever is marked, so the cached scan stays bounded by host count (#1881, #3342).
+export const MAX_SEVERE_IDS_PER_ASSET = 64;
+
 // Evidence from events whose `asset` is spelled exactly this way.
 export interface RawAssetEvidence {
   eventCount: number;
   sources: Set<string>;
   findingIds: Set<string>;
   maxSeverity: Severity;
+  // The worst severity below High, and the High/Critical rows by id (capped). Only High/Critical
+  // matter here: the scope status and eligibility test only for those levels (#3342).
+  maxSeverityBelowHigh: Severity;
+  severeRows: SevereRow[];
+  severeOverflow: boolean;
   firstSeen: string;
   lastSeen: string;
 }
@@ -111,11 +126,39 @@ function rawAsset(raw: RawHostEvidence, asset: string): RawAssetEvidence {
     sources: new Set(),
     findingIds: new Set(),
     maxSeverity: "Info",
+    maxSeverityBelowHigh: "Info",
+    severeRows: [],
+    severeOverflow: false,
     firstSeen: "",
     lastSeen: "",
   };
   raw.assets.set(asset, fresh);
   return fresh;
+}
+
+function isSevere(severity: Severity): boolean {
+  return SEVERITY_RANK[severity] <= SEVERITY_RANK.High;
+}
+
+function recordSeverity(asset: RawAssetEvidence, event: ForensicEvent): void {
+  if (!isSevere(event.severity)) {
+    asset.maxSeverityBelowHigh = worse(asset.maxSeverityBelowHigh, event.severity);
+  } else if (asset.severeRows.length < MAX_SEVERE_IDS_PER_ASSET) {
+    asset.severeRows.push({ id: event.id.trim().toLowerCase(), severity: event.severity });
+  } else {
+    asset.severeOverflow = true;
+  }
+}
+
+// The asset's severity once the analyst's false-positive event ids are taken out. An overflowed list
+// cannot prove every severe row is marked, so it keeps the recorded severity.
+function effectiveSeverity(evidence: RawAssetEvidence, falsePositiveIds?: ReadonlySet<string>): Severity {
+  if (!falsePositiveIds?.size || evidence.severeOverflow) return evidence.maxSeverity;
+  let severity = evidence.maxSeverityBelowHigh;
+  for (const row of evidence.severeRows) {
+    if (!falsePositiveIds.has(row.id)) severity = worse(severity, row.severity);
+  }
+  return severity;
 }
 
 // Fold a batch into `raw` (a new accumulator when absent). Call once per batch; the result is the
@@ -132,6 +175,7 @@ export function collectRawHostEvidence(
       for (const source of event.sources ?? []) asset.sources.add(source);
       for (const findingId of event.relatedFindingIds) asset.findingIds.add(findingId);
       asset.maxSeverity = worse(asset.maxSeverity, event.severity);
+      recordSeverity(asset, event);
       asset.firstSeen = earlier(asset.firstSeen, event.timestamp);
       asset.lastSeen = later(asset.lastSeen, event.timestamp);
     }
@@ -146,8 +190,14 @@ export function collectRawHostEvidence(
 }
 
 // Resolve the raw collection under `index`. Same result as accumulate() over every event, but the
-// cost is bounded by distinct spellings and edges, not by event count.
-export function foldRawHostEvidence(raw: RawHostEvidence, index: HostAliasIndex): HostEvidenceMap {
+// cost is bounded by distinct spellings and edges, not by event count. `falsePositiveIds` (lowercased
+// event ids the analyst marked false positive) is applied here, never in the cached collection:
+// marking an event does not change the super-timeline's version (#3342).
+export function foldRawHostEvidence(
+  raw: RawHostEvidence,
+  index: HostAliasIndex,
+  falsePositiveIds?: ReadonlySet<string>,
+): HostEvidenceMap {
   const acc: HostEvidenceMap = new Map();
 
   for (const [asset, evidence] of raw.assets) {
@@ -158,7 +208,7 @@ export function foldRawHostEvidence(raw: RawHostEvidence, index: HostAliasIndex)
     host.eventCount += evidence.eventCount;
     for (const source of evidence.sources) host.sources.add(source);
     for (const findingId of evidence.findingIds) host.findingIds.add(findingId);
-    host.maxSeverity = worse(host.maxSeverity, evidence.maxSeverity);
+    host.maxSeverity = worse(host.maxSeverity, effectiveSeverity(evidence, falsePositiveIds));
     host.firstSeen = earlier(host.firstSeen, evidence.firstSeen);
     host.lastSeen = later(host.lastSeen, evidence.lastSeen);
   }
@@ -248,8 +298,9 @@ export async function aggregateHostEvidence(
   store: { eventBatches(caseId: string): AsyncGenerator<ForensicEvent[]> },
   caseId: string,
   index: HostAliasIndex,
+  falsePositiveIds?: ReadonlySet<string>,
 ): Promise<HostEvidenceMap> {
   const raw = emptyRawHostEvidence();
   for await (const batch of store.eventBatches(caseId)) collectRawHostEvidence(batch, raw);
-  return foldRawHostEvidence(raw, index);
+  return foldRawHostEvidence(raw, index, falsePositiveIds);
 }

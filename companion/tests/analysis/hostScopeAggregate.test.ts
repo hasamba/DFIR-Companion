@@ -8,6 +8,7 @@ import {
   emptyRawHostEvidence,
   foldRawHostEvidence,
   overlayFindingLinks,
+  MAX_SEVERE_IDS_PER_ASSET,
   type HostEvidenceMap,
 } from "../../src/analysis/hostScopeAggregate.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
@@ -385,5 +386,44 @@ describe("foldRawHostEvidence", () => {
       normalize(foldRawHostEvidence(collectRawHostEvidence(events), fleetIndex)),
     );
     expectFoldMatchesAccumulate(events, fleetIndex);
+  });
+});
+
+// #3342: a false-positive mark takes the marked row's severity out of the host's evidence.
+describe("foldRawHostEvidence with false-positive event ids (#3342)", () => {
+  const rows = [
+    ev({ id: "crit-1", asset: "WS-042", severity: "Critical" }),
+    ev({ id: "low-1", asset: "WS-042", severity: "Low" }),
+  ];
+
+  it("drops a marked row's severity when it was the host's only severe row", () => {
+    const host = foldRawHostEvidence(collectRawHostEvidence(rows), index, new Set(["crit-1"])).get("ws-042")!;
+    expect(host.maxSeverity).toBe("Low");
+    expect(host.eventCount).toBe(2);
+  });
+
+  it("matches marker ids case-insensitively, the way falsePositiveEventIds stores them", () => {
+    const raw = collectRawHostEvidence([ev({ id: "CRIT-1", asset: "WS-042", severity: "Critical" })]);
+    expect(foldRawHostEvidence(raw, index, new Set(["crit-1"])).get("ws-042")!.maxSeverity).toBe("Info");
+  });
+
+  it("keeps the worst unmarked severe row", () => {
+    const raw = collectRawHostEvidence([...rows, ev({ id: "high-1", asset: "WS-042", severity: "High" })]);
+    expect(foldRawHostEvidence(raw, index, new Set(["crit-1"])).get("ws-042")!.maxSeverity).toBe("High");
+  });
+
+  it("keeps the recorded severity when the severe-row list overflowed", () => {
+    const many = Array.from({ length: MAX_SEVERE_IDS_PER_ASSET + 1 }, (_, i) =>
+      ev({ id: `crit-${i}`, asset: "WS-042", severity: "Critical" }),
+    );
+    const marked = new Set(many.slice(0, MAX_SEVERE_IDS_PER_ASSET).map((e) => e.id));
+    const raw = collectRawHostEvidence(many);
+    expect(foldRawHostEvidence(raw, index, marked).get("ws-042")!.maxSeverity).toBe("Critical");
+  });
+
+  it("is unchanged with no marks", () => {
+    expect(foldRawHostEvidence(collectRawHostEvidence(rows), index).get("ws-042")!.maxSeverity).toBe(
+      "Critical",
+    );
   });
 });

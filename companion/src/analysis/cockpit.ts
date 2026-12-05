@@ -138,6 +138,9 @@ export interface CockpitInput {
   investigator?: string;
   now?: string;
   sinceHandoff?: CockpitHandoffBaseline | null; // #3239
+  // Whether the case holds evidence, judged on the RAW state (#3342). The route passes a state with
+  // false-positive events filtered out; a case whose every row is marked still holds evidence.
+  evidencePresent?: boolean;
 }
 
 interface ScoredCard {
@@ -362,8 +365,11 @@ function collectionAction(collect: CollectDirective | undefined, fallback: strin
   return `Collect ${what}${where}${outcome}`;
 }
 
-function gapCards(state: InvestigationState): CockpitCard[] {
-  const hasEvidence = state.forensicTimeline.length > 0 || state.timeline.length > 0;
+function stateHasEvidence(state: InvestigationState): boolean {
+  return state.forensicTimeline.length > 0 || state.timeline.length > 0;
+}
+
+function gapCards(state: InvestigationState, hasEvidence: boolean): CockpitCard[] {
   if (!hasEvidence && state.findings.length === 0 && state.iocs.length === 0) {
     return [
       {
@@ -540,6 +546,7 @@ function blockerCards(
   state: InvestigationState,
   jobs: readonly Job[],
   hostDuplicates: readonly NearDuplicate[],
+  hasEvidence: boolean,
 ): CockpitCard[] {
   const cards: CockpitCard[] = [];
   // FIRST, and Critical: this one is not "the report isn't finished yet", it is "the pipeline is
@@ -565,7 +572,6 @@ function blockerCards(
       action: "Resolve duplicate hosts",
     });
   }
-  const hasEvidence = state.forensicTimeline.length > 0 || state.timeline.length > 0;
   if (!hasEvidence) {
     cards.push({
       id: "blocker:no-evidence",
@@ -698,14 +704,15 @@ export function deriveCockpit(input: CockpitInput): CockpitSnapshot {
   const decisions = input.decisions ?? EMPTY_DECISIONS;
   const review = decisions.reviews.find((item) => item.investigatorKey === identityKey(investigator));
   const lastReviewedAt = review?.reviewedAt ?? null;
-  const blockers = blockerCards(input.state, input.jobs ?? [], input.hostDuplicates ?? []);
+  const hasEvidence = input.evidencePresent ?? stateHasEvidence(input.state);
+  const blockers = blockerCards(input.state, input.jobs ?? [], input.hostDuplicates ?? [], hasEvidence);
   const leads = leadCards(input).map((item) => item.card);
   const raw: CockpitSections = {
     leads,
     hypotheses: hypothesisCards(input.hypotheses ?? []),
     steps: stepCards(input.state),
     contradictions: contradictionCards(input),
-    gaps: gapCards(input.state),
+    gaps: gapCards(input.state, hasEvidence),
     changes: changeCards(input, lastReviewedAt),
     activity: activityCards(input.jobs ?? []),
     blockers,
@@ -721,7 +728,6 @@ export function deriveCockpit(input: CockpitInput): CockpitSnapshot {
       return [key, active.slice(0, limit)];
     }),
   ) as unknown as CockpitSections;
-  const hasEvidence = input.state.forensicTimeline.length > 0 || input.state.timeline.length > 0;
   const readinessReady = blockers.length === 0;
   const phase: CockpitPhase =
     !hasEvidence || input.state.findings.length === 0
