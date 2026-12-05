@@ -5,6 +5,7 @@
 import type { ForensicEvent } from "./stateTypes.js";
 import { eventMatchesSearch, eventMatchesExclude } from "./searchFilter.js";
 import { cleanDescription } from "./correlate.js";
+import { logLedgerGroup } from "./logLedgerGroup.js";
 
 export type SuperLabelMap = Record<string, string[]>;
 
@@ -108,17 +109,23 @@ export function dedupeAppend(existing: ForensicEvent[], incoming: ForensicEvent[
     `${e.timestamp} ${cleanDescription(e.description)} ${superHostOf(e)}`;
   const recordId = (e: ForensicEvent): string =>
     typeof e.sourceRecordId === "string" ? e.sourceRecordId.trim() : "";
+  // (#3294) A log importer's record-ledger group keys apart the same way, and folds into an existing
+  // row stored with neither a record id nor a group (an import made before duplicate tracking).
+  const logGroup = (e: ForensicEvent): string => logLedgerGroup(e.sourceRecords?.group) ?? "";
   const contentKey = (e: ForensicEvent): string => {
     const rec = recordId(e);
-    return rec ? `${baseKey(e)}\u001frec:${rec}` : baseKey(e);
+    const group = logGroup(e);
+    return (rec ? `${baseKey(e)}\u001frec:${rec}` : baseKey(e)) + (group ? `\u001flog:${group}` : "");
   };
   const seenContent = new Set(existing.map(contentKey));
   const existingBase = new Set(existing.map(baseKey));
+  const existingBare = new Set(existing.filter((e) => !recordId(e) && !logGroup(e)).map(baseKey));
   const fresh = incoming.filter((e) => {
     if (seenIds.has(e.id)) return false;
     const ck = contentKey(e);
     if (seenContent.has(ck)) return false;
     if (recordId(e) && existingBase.has(baseKey(e))) return false;
+    if (logGroup(e) && existingBare.has(baseKey(e))) return false;
     seenContent.add(ck);
     return true;
   });

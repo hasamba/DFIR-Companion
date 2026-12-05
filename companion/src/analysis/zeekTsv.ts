@@ -52,9 +52,19 @@ function convert(raw: string, type: string, b: Block): unknown {
   return raw.split(b.setSep).map((v) => scalar(v, inner));
 }
 
+// Each row's exact source line (#3294): a uid-less conn record is identified by it in the record
+// ledger. Kept beside the row, never on it, so no reader sees an extra field.
+const SOURCE_LINE = new WeakMap<Row, string>();
+
+/** The TSV line a row was read from, or "" for a row this module did not read. */
+export function zeekTsvSourceLine(row: Row): string {
+  return SOURCE_LINE.get(row) ?? "";
+}
+
 function toRow(line: string, b: Block): Row {
   const values = line.split(b.sep);
   const row: Row = b.path ? { _path: b.path } : {};
+  SOURCE_LINE.set(row, line);
   b.fields.forEach((field, i) => {
     const raw = values[i];
     if (raw === undefined || raw === b.unset) return; // unset omits the key, as Zeek JSON does

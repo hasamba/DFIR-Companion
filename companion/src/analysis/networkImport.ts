@@ -52,7 +52,8 @@ import {
 import { mapDnsRows, tallyDnsChains } from "./dnsWireRows.js";
 import { asciiName, isIndicatorName } from "./dnsRecord.js";
 import { looksLikeZeekTsv, parseZeekTsv } from "./zeekTsv.js";
-import { addCounter, byteCounter, flowTransfer } from "./transferVolume.js";
+import { mapFlow, tallyFlow, type ConnVerdict, type FlowAgg } from "./zeekConnFlows.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
 export { countLines } from "./zeekTsv.js";
 import {
   extractRecords,
@@ -83,6 +84,11 @@ export interface NetworkImportOptions {
   // dns.json, …). When provided, it's the authoritative stream for records that carry no `_path`.
   filename?: string;
   debug?: ImportDebugRecorder; // this attempt's debug recorder (#1736): decisions and counts only
+  // Record ledger (#3294): the records already extracted by the ingest layer, each Zeek conn record's
+  // ledger verdict by record index, and the aggregator's provenance sink.
+  records?: Row[];
+  connGate?: ReadonlyMap<number, ConnVerdict>;
+  provenance?: AggregateProvenance;
 }
 
 const ZEEK_STREAMS = [
@@ -460,155 +466,6 @@ function mapZeekNotice(row: Row, host: string, sink: Map<string, SiemIoc>, recor
   };
 }
 
-// ───────────────────────── Zeek conn: flow aggregation ─────────────────────────
-// A conn record is one TCP/UDP flow, and a busy sensor emits them by the hundred thousand — far too
-// many to carry one event each, which is why they used to be dropped outright. Dropping them also
-// threw away the one thing only flow telemetry knows: HOW MUCH data moved. On the
-// northpeak-insider-codetheft benchmark the bulk repo clone and the NFS design-doc grab left no
-// trace anywhere else — they are visible only as 1.5 GB pulled from the git server and a single
-// 412 MB NFS read. Folding conn by (src → dst:port/proto) collapses 75,951 rows to ~7,000 and keeps
-// exactly that: peers, connection count, byte totals.
-
-interface FlowAgg {
-  src: string;
-  dst: string;
-  port: string;
-  proto: string;
-  service: string;
-  count: number;
-  origBytes?: number; // undefined until a row carries a counter: Zeek's "-" is unknown, not 0 (#3235)
-  respBytes?: number;
-  firstTs: string;
-  lastTs: string;
-  uids: Set<string>;
-}
-
-const KB = 1024,
-  MB = KB * 1024,
-  GB = MB * 1024;
-function humanBytes(n: number): string {
-  if (n >= GB) return `${(n / GB).toFixed(1)} GB`;
-  if (n >= MB) return `${(n / MB).toFixed(1)} MB`;
-  if (n >= KB) return `${(n / KB).toFixed(1)} KB`;
-  return `${n} B`;
-}
-
-function flowKey(row: Row): string {
-  return [
-    str(getCI(row, "id.orig_h")),
-    str(getCI(row, "id.resp_h")),
-    str(getCI(row, "id.resp_p")),
-    str(getCI(row, "proto")),
-  ].join("|");
-}
-
-// Fold one conn record into the running per-flow tally.
-function tallyFlow(row: Row, sink: Map<string, FlowAgg>): void {
-  const key = flowKey(row);
-  const ts = netTime(getCI(row, "ts"));
-  const existing = sink.get(key);
-  const orig = byteCounter(getCI(row, "orig_bytes"));
-  const resp = byteCounter(getCI(row, "resp_bytes"));
-  // The same conn record read twice (a concatenated or re-exported log) adds nothing (#3235).
-  const uidRaw = str(getCI(row, "uid"));
-  const uid = uidRaw ? `${uidRaw}|${ts}|${orig ?? ""}|${resp ?? ""}` : "";
-  if (existing && uid && existing.uids.has(uid)) return;
-  if (existing) {
-    if (uid) existing.uids.add(uid);
-    existing.count += 1;
-    existing.origBytes = addCounter(existing.origBytes, orig);
-    existing.respBytes = addCounter(existing.respBytes, resp);
-    if (ts && ts < existing.firstTs) existing.firstTs = ts;
-    if (ts && ts > existing.lastTs) existing.lastTs = ts;
-    if (!existing.service) existing.service = str(getCI(row, "service"));
-    return;
-  }
-  sink.set(key, {
-    src: str(getCI(row, "id.orig_h")),
-    dst: str(getCI(row, "id.resp_h")),
-    port: str(getCI(row, "id.resp_p")),
-    proto: str(getCI(row, "proto")),
-    service: str(getCI(row, "service")),
-    count: 1,
-    origBytes: orig,
-    respBytes: resp,
-    firstTs: ts,
-    lastTs: ts,
-    uids: new Set(uid ? [uid] : []),
-  });
-}
-
-function mapFlow(f: FlowAgg, host: string): MappedEvent {
-  const peer = `${f.src} → ${f.dst}${f.port ? `:${f.port}` : ""}`;
-  const proto = [f.proto, f.service].filter(Boolean).join("/");
-  let description =
-    `Flow: ${peer}${proto ? ` (${proto})` : ""}` +
-    ` — ${f.count} connection${f.count === 1 ? "" : "s"},` +
-    ` ${humanBytes(f.origBytes ?? 0)} sent, ${humanBytes(f.respBytes ?? 0)} received`;
-  if (host) description += ` @ ${host}`;
-  const destinationPort = Number(f.port);
-  const canonical = createCanonicalEvent({
-    event: { category: "network", type: "flow", action: "connect" },
-    ...(f.src ? { actor: { kind: "network", address: f.src } } : {}),
-    ...(f.dst
-      ? {
-          target: {
-            kind: "network",
-            address: f.dst,
-            ...(Number.isInteger(destinationPort) && destinationPort > 0 ? { port: destinationPort } : {}),
-          },
-        }
-      : {}),
-    network: {
-      ...(f.src ? { source: { address: f.src, provenance: "edge-observed" } } : {}),
-      ...(f.dst
-        ? {
-            destination: {
-              address: f.dst,
-              ...(Number.isInteger(destinationPort) && destinationPort > 0 ? { port: destinationPort } : {}),
-            },
-          }
-        : {}),
-      ...(f.proto ? { protocol: f.proto } : {}),
-    },
-    time: { observed: f.firstTs, normalized: f.firstTs },
-    evidence: {
-      rawRecords: [{ source: "zeek-conn", locator: `flow:${f.src}|${f.dst}|${f.port}|${f.proto}` }],
-    },
-    producer: { importer: "network", parserVersion: "1", mappingVersion: "zeek-flow-v1" },
-    rawFieldMap: {
-      "time.observed": ["ts"],
-      ...(f.src ? { "actor.address": ["id.orig_h"], "network.source.address": ["id.orig_h"] } : {}),
-      ...(f.dst ? { "target.address": ["id.resp_h"], "network.destination.address": ["id.resp_h"] } : {}),
-      ...(Number.isInteger(destinationPort) && destinationPort > 0
-        ? {
-            "target.port": ["id.resp_p"],
-            "network.destination.port": ["id.resp_p"],
-          }
-        : {}),
-      ...(f.proto ? { "network.protocol": ["proto"] } : {}),
-    },
-  });
-  return {
-    timestamp: f.firstTs,
-    description: description.slice(0, 600),
-    // Pure telemetry: Info keeps it out of the AI prompt (the forensic gate demotes it to the
-    // analyst-only super-timeline) while making it searchable and promotable. No MITRE claim —
-    // a flow on its own asserts nothing about technique.
-    severity: "Info",
-    mitre: [],
-    canonical,
-    // Already unique per flow: the aggregator passes these through; the description, not `count`, carries the tally.
-    aggKey: `zeek|conn|${f.src}|${f.dst}|${f.port}|${f.proto}`.slice(0, 400),
-    sources: ["Zeek"],
-    ...(host ? { asset: host } : {}),
-    ...(f.src ? { srcIp: f.src } : {}),
-    ...(f.dst ? { dstIp: f.dst } : {}),
-    ...(Number.isFinite(Number(f.port)) && f.port ? { port: Number(f.port) } : {}),
-    ...flowTransfer(f.origBytes, f.respBytes, f.lastTs !== f.firstTs ? { last: f.lastTs } : {}),
-  };
-}
-
 // ───────────────────────────── host ─────────────────────────────
 
 function pickHost(row: Row): string {
@@ -619,9 +476,20 @@ function pickHost(row: Row): string {
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
+/** The upload's records: Zeek TSV rows, or the JSON / NDJSON records. */
+export function extractNetworkRecords(text: string): Row[] {
+  return looksLikeZeekTsv(text) ? parseZeekTsv(text) : extractRecords(text).records;
+}
+
+/** The Zeek stream a record belongs to ("" for a Suricata record). One rule for the parser and the ledger. */
+export function zeekStreamOf(row: Row, fileStream: string): string {
+  if (str(getCI(row, "event_type"))) return "";
+  return str(getCI(row, "_path")).toLowerCase() || fileStream || inferZeekStream(row);
+}
+
 export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}): NetworkParseResult {
   const maxIocs = opts.maxIocs ?? 5000;
-  const records = looksLikeZeekTsv(text) ? parseZeekTsv(text) : extractRecords(text).records;
+  const records = opts.records ?? extractNetworkRecords(text);
   const total = records.length;
   if (total === 0) {
     return {
@@ -657,7 +525,7 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     const zpath = str(getCI(row, "_path")).toLowerCase();
     // A Zeek http row's scalar `host` is the HTTP Host header — the server the CLIENT named, never
     // the sensor. Only a shipper's observer/agent fields name the sensor on such a row (#993).
-    const zstream = etype ? "" : zpath || fileStream || inferZeekStream(row);
+    const zstream = zeekStreamOf(row, fileStream);
     noteNetworkStream(opts.debug, etype, zpath, fileStream);
     const host = zstream === "http" ? (sensorOf(row)?.name ?? "") : pickHost(row);
     if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
@@ -709,8 +577,13 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
       } else {
         // conn is folded per-flow (see tallyFlow) and emitted once after the loop, so the byte
         // totals can be summed across every record in the group.
+        // A ledger duplicate (#3294) or an in-file repeat adds no bytes and no IOCs.
+        if (
+          zstream === "conn" &&
+          !tallyFlow(row, netTime(getCI(row, "ts")), flowSink, opts.connGate?.get(recordIndex))
+        )
+          rowSink.clear();
         if (zstream === "conn") {
-          tallyFlow(row, flowSink);
           if (!flowHost && host) flowHost = host;
           const c = readZeekConn(row, recordIndex);
           if (c) addConn(dnsObs, c);
@@ -778,6 +651,7 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(opts.provenance ? { provenance: opts.provenance } : {}),
   });
   const finalEvents = stampSourceArtifactHash(events, text);
 

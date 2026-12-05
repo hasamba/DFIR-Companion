@@ -22,6 +22,20 @@ function superRecordId(event) {
 // A unit-separator char (0x1F) cannot appear in a cleaned description, so the record suffix can
 // never be forged by row text.
 const SUPER_RECORD_SEP = String.fromCharCode(31) + "rec:";
+const SUPER_LOG_GROUP_SEP = String.fromCharCode(31) + "log:";
+
+// A log importer's record-ledger group (#3294), or "". Two such groups are two sets of source
+// records, so they key apart even with the same time, text and host. Mirrors logLedgerGroup.
+function superLogGroup(event) {
+  const group = event && event.sourceRecords && event.sourceRecords.group;
+  return typeof group === "string" && group.startsWith("log-") ? group : "";
+}
+
+// True when the row also folds into a stored row keyed on the base key alone: a record-id'd row
+// (#2140) or a ledgered log row (#3294) meeting a row stored without either — a pre-upgrade import.
+function superFoldsToBase(event) {
+  return !!(superRecordId(event) || superLogGroup(event));
+}
 
 // The content key (#26, #345, #2140). sourceRecordId names one physical log record, so two rows that
 // share time, text and host but carry different record ids are two observations and keep two keys.
@@ -29,7 +43,8 @@ const SUPER_RECORD_SEP = String.fromCharCode(31) + "rec:";
 function superContentKey(event) {
   const base = superBaseContentKey(event);
   const rec = superRecordId(event);
-  return rec ? base + SUPER_RECORD_SEP + rec : base;
+  const group = superLogGroup(event);
+  return (rec ? base + SUPER_RECORD_SEP + rec : base) + (group ? SUPER_LOG_GROUP_SEP + group : "");
 }
 
 // Protect the given ids (#958): a row is protected only when it exists, so the relation never names an
@@ -309,7 +324,7 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
     // #2140, or one stored without a record id. That keeps a re-import after the upgrade from
     // doubling every row already in the store. Checked against stored rows only, never the batch,
     // so two distinct records in one batch both insert.
-    const existingBase = storedSuperContentKeys(db, incoming.filter(superRecordId).map(superBaseContentKey));
+    const existingBase = storedSuperContentKeys(db, incoming.filter(superFoldsToBase).map(superBaseContentKey));
     let ordinal = Number(db.prepare(
       "SELECT coalesce(max(ordinal), -1) AS n FROM entities WHERE kind='superTimeline'"
     ).get().n) + 1;
@@ -323,7 +338,7 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
       const contentKey = superContentKey(event);
       if (id && (seenIds.has(id) || existingIds.has(id))) continue;
       if (seenContent.has(contentKey) || existingContent.has(contentKey) ||
-          (superRecordId(event) && existingBase.has(superBaseContentKey(event)))) {
+          (superFoldsToBase(event) && existingBase.has(superBaseContentKey(event)))) {
         if (relinkCandidates && !seenContent.has(contentKey)) contentDropped.push(event);
         continue;
       }
@@ -506,10 +521,10 @@ function superMissingOfRun(dbPath, afterRowId, importBatchId) {
       after = Number(rows[rows.length - 1].row_id);
       const events = rows.map((row) => JSON.parse(row.payload));
       const stored = storedSuperContentKeys(db, events.map(superContentKey));
-      const storedBase = storedSuperContentKeys(db, events.filter(superRecordId).map(superBaseContentKey));
+      const storedBase = storedSuperContentKeys(db, events.filter(superFoldsToBase).map(superBaseContentKey));
       for (const event of events) {
         const key = superContentKey(event);
-        if (seen.has(key) || stored.has(key) || (superRecordId(event) && storedBase.has(superBaseContentKey(event)))) continue;
+        if (seen.has(key) || stored.has(key) || (superFoldsToBase(event) && storedBase.has(superBaseContentKey(event)))) continue;
         seen.add(key);
         missing++;
       }

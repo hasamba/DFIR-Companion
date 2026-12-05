@@ -22,10 +22,7 @@ import type { Severity } from "./stateTypes.js";
 import { oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import { PANOS_FIELDS, PANOS_HEADER_ALIASES, normalizeHeader } from "./panosFields.js";
 import {
-  createFirewallAccumulator,
   deviceSeverity,
-  feedLines,
-  feedLinesProgress,
   flowText,
   ipOrEmpty,
   splitCsvLine,
@@ -34,6 +31,7 @@ import {
   type FirewallImportOptions,
   type MappedLine,
 } from "./firewallVpn.js";
+import { createFirewallAccumulator, feedLines, feedLinesProgress } from "./firewallAccumulator.js";
 
 export const PANOS_SOURCE = "PAN-OS";
 export type PanosImportOptions = FirewallImportOptions;

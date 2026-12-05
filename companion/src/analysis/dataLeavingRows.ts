@@ -7,6 +7,7 @@ import type { ByteRow, LegacyByteRow } from "./dataLeavingTypes.js";
 import type { TransferVolume } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import { isInternalIpv6 } from "./anonymize.js";
+import { logLedgerGroup } from "./logLedgerGroup.js";
 
 /** How much of an event's text the evidence list carries. */
 export const EVIDENCE_TEXT_MAX = 240;
@@ -52,7 +53,15 @@ export function projectByteRow(e: ForensicEvent, inForensic: boolean): ByteRow |
     description: (e.description ?? "").slice(0, EVIDENCE_TEXT_MAX),
     inForensic,
     transfer,
+    ...recordGroupOf(e),
   };
+}
+
+// Two rows that read the same but carry different log-ledger groups came from different records (the
+// ledger told them apart, #3294), so the content dedup must not fold one into the other.
+function recordGroupOf(e: ForensicEvent): { recordGroup?: string } {
+  const group = logLedgerGroup(e.sourceRecords?.group);
+  return group ? { recordGroup: group } : {};
 }
 
 export function isByteRow(r: ByteRow | LegacyByteRow): r is ByteRow {
@@ -121,5 +130,6 @@ export function rowFingerprint(r: ByteRow): string {
     t.sent ?? "",
     t.received ?? "",
     t.intervals?.length ?? "",
+    r.recordGroup ?? "",
   ].join("|");
 }

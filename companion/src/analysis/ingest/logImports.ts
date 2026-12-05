@@ -1,7 +1,7 @@
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { parseAuditdLog, type AuditdImportOptions } from "../auditdImport.js";
 import { parseShellHistoryFile, userFromHistoryFilename } from "../bashHistoryImport.js";
-import { CISCO_ASA_SOURCE, parseCiscoAsaLog, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
+import { CISCO_ASA_SOURCE, parseCiscoAsaLogGated, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
 import {
   COMBINED_LOG_SOURCE,
   parseCombinedLog,
@@ -25,6 +25,9 @@ import { pickImportYear } from "../timeYearClamp.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, noteParsed, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./cloudRecordIngest.js";
+import { planLogRecords } from "./logRecordIngest.js";
+import { legacyOverlapNote } from "./logOverlapNotice.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 
 /**
@@ -178,15 +181,22 @@ export async function importCiscoAsa(
   // outweigh clampOutlierYears' post-hoc ≥90% minority-outlier guard).
   const priorState = await ctx.opts.stateStore.load(caseId).catch(() => null);
   const assumeYear = opts.ciscoAsa?.assumeYear ?? pickImportYear(priorState?.forensicTimeline ?? []);
-  const parsedRaw = parseCiscoAsaLog(text, {
+  // Dedup against the case's record ledger before aggregation (#3294); settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseCiscoAsaLogGated(text, {
     ...opts.ciscoAsa,
     debug: opts.debug,
     ...(assumeYear !== undefined ? { assumeYear } : {}),
+    ...(ledgerPlan.ledger ? { recordLedger: ledgerPlan.ledger } : {}),
   });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const plan = ledgerPlan.result();
+  recordCloudRecordDebug(plan, opts.debug);
+  const dedupNote = cloudRecordNote(plan);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Cisco ASA", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Cisco ASA", parsed.total, dedupNote || undefined);
+  const overlapNote = await legacyOverlapNote(ctx, caseId, "asa", parsed.events);
 
   const raw = {
     findings: [],
@@ -206,20 +216,24 @@ export async function importCiscoAsa(
     timelineNote:
       `Cisco ASA import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
 
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+  const state = await ctx.withStateLock(caseId, async () => {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 // Import a plain Linux/Unix syslog export (RFC 5424 / RFC 3164). Deterministic (no AI): host
@@ -247,16 +261,27 @@ export async function importSyslog(
   // outweigh clampOutlierYears' post-hoc ≥90% minority-outlier guard).
   const priorState = await ctx.opts.stateStore.load(caseId).catch(() => null);
   const assumeYear = opts.syslog?.assumeYear ?? pickImportYear(priorState?.forensicTimeline ?? []);
+  // Dedup against the case's record ledger as the lines stream (#3294); settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
   const parsedRaw = await parseSyslogProgress(
     text,
-    { ...opts.syslog, ...(assumeYear !== undefined ? { assumeYear } : {}), debug: opts.debug },
+    {
+      ...opts.syslog,
+      ...(assumeYear !== undefined ? { assumeYear } : {}),
+      debug: opts.debug,
+      ...(ledgerPlan.ledger ? { recordLedger: ledgerPlan.ledger } : {}),
+    },
     (done, total) => opts.onParseProgress?.(done, total, "reading syslog lines"),
     opts.signal,
   );
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const plan = ledgerPlan.result();
+  recordCloudRecordDebug(plan, opts.debug);
+  const dedupNote = cloudRecordNote(plan);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Syslog", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Syslog", parsed.total, dedupNote || undefined);
+  const overlapNote = await legacyOverlapNote(ctx, caseId, "syslog", parsed.events, opts.signal);
 
   const raw = {
     findings: [],
@@ -277,20 +302,24 @@ export async function importSyslog(
     timelineNote:
       `Syslog import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
 
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+  const state = await ctx.withStateLock(caseId, async () => {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 // Import Linux telemetry exported from Microsoft Sentinel / Log Analytics (#2098): `Syslog` rows are

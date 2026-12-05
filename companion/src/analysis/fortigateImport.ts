@@ -23,10 +23,7 @@
 import type { Severity } from "./stateTypes.js";
 import { oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import {
-  createFirewallAccumulator,
   deviceSeverity,
-  feedLines,
-  feedLinesProgress,
   flowText,
   ipOrEmpty,
   toPort,
@@ -34,6 +31,7 @@ import {
   type FirewallImportOptions,
   type MappedLine,
 } from "./firewallVpn.js";
+import { createFirewallAccumulator, feedLines, feedLinesProgress } from "./firewallAccumulator.js";
 
 export const FORTIGATE_SOURCE = "FortiGate";
 export type FortigateImportOptions = FirewallImportOptions;
