@@ -1120,7 +1120,8 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   OS are left out. The output format, compression, file name, output folder and CPU limit come from
   the bundle's **Offline collector** settings. Encryption is one of three: a password the companion
   makes (shown once with **Copy**, and kept in this case so the returned collection can be opened
-  on import), a password you type twice for each build (never stored), or none. The card polls the
+  on import; **Copy** puts it in the system clipboard, where clipboard history such as Win+V and
+  its cloud sync can keep it, so clear the history when done), a password you type twice for each build (never stored), or none. The card polls the
   build; **Cancel** stops it on the server. When the server has finished, the companion reads the
   program once and checks its size and SHA-256 against what the server reported, then writes the
   activity entry and the chain-of-custody record; only then does the card show it ready, with the

@@ -141,9 +141,16 @@ function veloCollectorBuild(id, form, opts) {
     });
 }
 
+// What the Copy button says after it runs (pure, #3359). A page cannot take the password back out
+// of the OS clipboard history, and a timed overwrite only adds another history entry — so say so.
+function veloCollectorCopiedText(ok) {
+  if (!ok) return "Could not copy — select the password and copy it by hand.";
+  return "Copied. Your clipboard history (Win+V) and its cloud sync can keep it — clear it there (Win+V → Clear all) when done.";
+}
+
 function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
   const pwRow = hasPassword
-    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:var(--font-code)" /> <button class="velo-col-copy">Copy</button> <span data-safe-style="color:var(--text-dim)">Kept in this case for import.</span></div>`
+    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:var(--font-code)" /> <button class="velo-col-copy">Copy</button> <span data-safe-style="color:var(--text-dim)">Kept in this case for import.</span> <span class="velo-col-copied" data-safe-style="color:var(--warning,#d97706)"></span></div>`
     : encryption === "auto"
       ? `<div data-safe-style="font-size:12px;color:var(--text-dim)">Kept in this case for import.</div>`
       : "";
@@ -185,8 +192,7 @@ function veloLoadCollectorHistory(caseId, bundleId, el, encryption) {
 
 function veloWireCollectorBuild(caseId, buildId, box, startPolling = true) {
   const copy = box.querySelector(".velo-col-copy");
-  if (copy)
-    copy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(box.querySelector(".velo-col-secret").value);
+  if (copy) copy.onclick = () => veloCollectorCopy(box);
   const url = veloCollectorUrl(caseId, `collector-builds/${encodeURIComponent(buildId)}`);
   box.querySelector(".velo-col-cancel").onclick = () =>
     fetch(url, { method: "DELETE" })
@@ -203,6 +209,16 @@ function veloWireCollectorBuild(caseId, buildId, box, startPolling = true) {
       })
       .catch(() => veloCollectorPolls.set(buildId, setTimeout(pollOnce, VELO_COLLECTOR_POLL_MS)));
   if (startPolling) veloCollectorPolls.set(buildId, setTimeout(pollOnce, VELO_COLLECTOR_POLL_MS));
+}
+
+function veloCollectorCopy(box) {
+  const note = box.querySelector(".velo-col-copied");
+  const say = (ok) => note && (note.textContent = veloCollectorCopiedText(ok));
+  if (!navigator.clipboard) return say(false);
+  navigator.clipboard.writeText(box.querySelector(".velo-col-secret").value).then(
+    () => say(true),
+    () => say(false),
+  );
 }
 
 function veloShowCollectorBuild(box, b, url) {

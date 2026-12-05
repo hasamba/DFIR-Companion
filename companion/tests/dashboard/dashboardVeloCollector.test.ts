@@ -9,6 +9,7 @@ interface VeloCollectorApi {
   veloCollectorFormHtml(o: Record<string, unknown>): string;
   veloCollectorBuildHtml(buildId: string, hasPassword: boolean, encryption: string): string;
   veloCollectorHistoryFor(builds: unknown, bundleId: string): Array<{ buildId: string }>;
+  veloCollectorCopiedText(ok: boolean): string;
   veloShowCollectorBuild(box: unknown, b: Record<string, unknown>, url: string): void;
 }
 
@@ -76,6 +77,17 @@ describe("dashboard-velo-collector.js", () => {
     expect(html).toContain("Kept in this case for import");
     expect(html).not.toMatch(/value="[^"]+"/);
     expect(col.veloCollectorBuildHtml("b1", false, "none")).not.toContain("Kept in this case");
+  });
+
+  it("Copy says the password can stay in clipboard history and how to clear it (#3359)", () => {
+    expect(col.veloCollectorBuildHtml("b1", true, "auto")).toContain(`class="velo-col-copied"`);
+    expect(col.veloCollectorBuildHtml("b1", false, "auto")).not.toContain("velo-col-copied");
+    const ok = col.veloCollectorCopiedText(true);
+    expect(ok).toMatch(/^Copied\./);
+    expect(ok).toMatch(/clipboard history \(Win\+V\)/);
+    expect(ok).toMatch(/cloud sync/);
+    expect(ok).toMatch(/Clear all/);
+    expect(col.veloCollectorCopiedText(false)).toMatch(/Could not copy/);
   });
 
   // After a reload the form lists this bundle's earlier builds, so a ready build keeps its Download
