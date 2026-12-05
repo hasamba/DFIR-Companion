@@ -5,6 +5,8 @@
 import { shortHostKey } from "../../analysis/hostShortKey.js";
 
 export const CLIENT_RE = /^C\.[A-Za-z0-9]+$/; // valid Velociraptor client id
+export const HUNT_RE = /^H\.[A-Za-z0-9]+$/; // valid hunt id
+export const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/; // flow id; hunt-launched flows carry a ".H" suffix (F.<base>.H)
 
 // One enrolled endpoint as the Companion records it in the persisted client INVENTORY (issue #70).
 export interface VeloClientRecord {

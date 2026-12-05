@@ -83,6 +83,7 @@ import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { ServerClients } from "../integrations/serverSets/types.js";
 import type { ServerSetStore } from "../integrations/serverSets/serverSetStore.js";
+import type { TempArtifactRegistries } from "../integrations/velociraptor/tempArtifactRegistry.js";
 import type { CloudAccountVault } from "../integrations/cloudAccounts/cloudAccountVault.js";
 import type { QueryUsageStore } from "../integrations/cloudCollect/collectBudget.js";
 import type { CloudCheckRunner } from "../integrations/cloudCheck/runCloudCheck.js";
@@ -502,6 +503,9 @@ export interface AppOptions {
   // The server set store behind /server-sets and the link a new case gets. Tests that omit it get
   // 503 from /server-sets, and new cases stay unlinked.
   serverSetStore?: ServerSetStore;
+  // Per-set registries of the temporary Velociraptor artifacts this install launched (#3334): the
+  // cleanup routes and the daily sweep read them. Tests that omit it get 501 from those routes.
+  veloTempArtifacts?: TempArtifactRegistries;
   // The cloud account vault behind /cloud-accounts (#2307). Tests that omit it get 503 from it.
   cloudAccountVault?: CloudAccountVault;
   // The cloud account read check (#2309): one read per source over the cloud transport. Tests that

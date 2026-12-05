@@ -54,6 +54,15 @@ async function identityOf(velo: unknown): Promise<{ id: string; readable: boolea
   return { id, readable: !!fields };
 }
 
+/**
+ * The identity plus whether it is the real one (#3334): the temporary-artifact cleanup and the
+ * restore-before-read need a STRICT match, so an unreadable config fails their check rather than
+ * passing as isSameServer() lets it.
+ */
+export async function veloServerIdentityStrict(velo: unknown): Promise<{ id: string; readable: boolean }> {
+  return identityOf(velo);
+}
+
 export async function veloServerIdentity(velo: unknown): Promise<string> {
   return (await identityOf(velo)).id;
 }

@@ -394,6 +394,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
   // app.locals is how the host reaches the outbound transports (and the Telegram mirror) to stop them.
   Object.assign(app.locals, registerAllRoutes(app, ctx));
   app.locals.captureAnalysis = analysis; // shutdown cancels its pending host-duplicate checks (#2584)
+  app.locals.veloTempArtifactSweep = hunts.veloTempArtifactSweep; // #3334: shutdown stops its timers
   app.locals.regradeUngraded = ungradedRowRecovery(ctx); // #2891: run once the server listens (startServer)
   app.locals.watsonReactor = createAppWatsonReactor(ctx, analysis.synthesisBusy); // spec §4.6, one per app
   if (app.locals.watsonReactor) options.onWatsonReactorReady?.(app.locals.watsonReactor);
@@ -715,6 +716,7 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     server,
     stopTransports: async () => {
       app.locals.captureAnalysis?.dispose();
+      app.locals.veloTempArtifactSweep?.stop();
       app.locals.watsonReactor?.stop();
       app.locals.watsonFlowWatcher?.stop();
       app.locals.watsonMirror?.stop();

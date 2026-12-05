@@ -39,6 +39,38 @@ Run fleet hunts, collect artifacts, and stream live monitoring events into cases
 - Watson can ask to run VQL on a single host or fleet-wide, with your approval or in Auto for single-host collections (see [Running Velociraptor](watson.md#running-velociraptor))
 - Triage bundles (Best Practice / Best Practice - Big Hogs / Hayabusa Full / Super-Timeline Triage / Linux Triage / custom)
 
+### Temporary artifacts
+
+Every hunt and single-host collection the Companion starts registers a temporary query artifact
+on the server (`Custom.Hunt.Companion.<name>.D<digest>` or `Custom.Collect.Companion.<name>.D<digest>`).
+The same query always gets the same name. These artifacts stay on the server until you remove them.
+
+**Clean up temporary artifacts** (Settings → Server sets, on a set with Velociraptor; instance
+administrators only) shows each temporary artifact this install launched on that server, with
+**Will delete** or **Kept** and the reason. An artifact is kept while a hunt that uses it has not
+finished or expired, a collection that uses it has not finished, another hunt on the server uses
+it, it was launched less than `DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS` ago, or the server could not
+be checked. **Delete N artifacts** checks each one again on the server, then removes only the
+artifact definition. Hunts, collections and their results stay. Artifacts this install did not
+launch are never listed or removed. Each cleanup is recorded in the server log, and in the team
+audit log when team mode is on.
+
+**Re-importing after a cleanup.** Before it reads the results of a hunt or collection, the
+Companion registers the exact same definition again, so the re-import reads the same rows as
+before. When it cannot register it (no write permission, or this install has no record of it),
+the read is reported as failed with "Its results were not read", never as zero rows.
+
+`DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP=1` runs the same cleanup on every server set once a day
+(off by default).
+
+Limits to know:
+
+- Older versions of the Companion, and other tools that read these results, do not register the
+  definition again. After a cleanup they read zero rows from a cleaned-up hunt or collection.
+- The Velociraptor GUI no longer shows the result tabs of a hunt or collection whose artifact was
+  removed, until the definition is registered again (for example by a re-import).
+- The cleanup does not see artifacts that the Companion launched before this version recorded them.
+
 ### AI Agent Forensics
 
 The dashboard's **AI Agent Forensics** panel ([details](dashboard.md#ai-agent-forensics)) checks

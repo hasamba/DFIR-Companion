@@ -400,6 +400,26 @@ describe("a Watson single-host collection", () => {
     expect(await huntEvents()).toHaveLength(1);
   });
 
+  it("a cleaned-up temporary artifact that cannot be registered again is a failure, never 'no rows' (#3334)", async () => {
+    await seed(collection());
+    const notRead =
+      "The query for Custom.Collect.Companion.X is no longer on the Velociraptor server and could not be registered again (this install has no record of its definition). Its results were not read.";
+    const h = harness({
+      velo: () => ({ flowStatus: async () => ({ state: "FINISHED", error: "", rows: 0 }) }),
+      readRows: async () => Promise.reject(new Error(notRead)),
+    });
+    h.watcher.watch(CASE, "wp-coll");
+    await h.t.runOne(h.watcher);
+    expect(await huntEvents()).toEqual([]); // retried, the claim released
+    h.clock.now = T0 + WATSON_WATCH_DEFAULT_MS + WATSON_WATCH_GRACE_MS + 1;
+    await h.t.runAll(h.watcher);
+    const events = (await huntEvents()).map((e) => e.text);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toContain("did not complete: Watson could not read the results: The query for");
+    expect(events[0]).toContain("Its results were not read.");
+    expect(h.ingests).toBe(0);
+  });
+
   it("rows Velociraptor counted but the read did not return are a failure, not 'found nothing'", async () => {
     await seed(collection());
     const h = harness({

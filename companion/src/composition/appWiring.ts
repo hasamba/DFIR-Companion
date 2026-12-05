@@ -72,6 +72,7 @@ import { createAiStatusHandler } from "./aiStatusHandler.js";
 import { caseJobRest } from "./aiStatusIdleGate.js";
 import { getServerLogger, warnLine } from "../logging/serverLogger.js";
 import { fleetInventoryDir } from "../analysis/velociraptorClientStore.js";
+import { createTempArtifactRegistries } from "../integrations/velociraptor/tempArtifactRegistry.js";
 import { suzakuRuleStore } from "./sigmaRules.js";
 
 export interface AppWiringDeps {
@@ -98,6 +99,8 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     inventoryDir: fleetInventoryDir(rt.store.casesRoot),
     markerPath: serverSetMigrationMarker(rt.store.casesRoot),
   });
+  // #3334: one registry per server set, shared by the clients, the cleanup routes and the sweep.
+  const veloTempArtifacts = createTempArtifactRegistries(fleetInventoryDir(rt.store.casesRoot));
   const {
     store,
     hub,
@@ -419,8 +422,11 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     // auto-resumes skipped cases on recovery — set DFIR_ENRICH_HEALTH_POLL_MS=0 to disable it.
     enrichHealthTtlMs: numEnv("DFIR_ENRICH_HEALTH_TTL_MS"),
     enrichHealthPollMs: numEnv("DFIR_ENRICH_HEALTH_POLL_MS") ?? 60_000,
-    serverClients: createServerClients(rt.serverSetStore, process.env),
+    serverClients: createServerClients(rt.serverSetStore, process.env, undefined, {
+      tempArtifacts: veloTempArtifacts,
+    }),
     serverSetStore: rt.serverSetStore,
+    veloTempArtifacts,
     cloudAccountVault: rt.cloudAccountVault,
     // A fresh transport per check, so saved DFIR_CLOUD_* settings apply without a restart.
     cloudCheck: (account, request) =>

@@ -7,8 +7,9 @@
 // two different definitions get different names (collision-resistant, 128 bits), and an identical
 // definition reuses its name, which is harmless because it registers the same query.
 //
-// Nothing deletes these artifacts today. Because one name can serve several launches of the same
-// definition, a future cleanup must never delete a name another flow or hunt may still be using.
+// Because one name can serve several launches of the same definition, the cleanup (#3334,
+// integrations/velociraptor/tempArtifactCleanup.ts) deletes a name only when no flow or hunt can still
+// be using it, and a reader registers a deleted name again before it reads (tempArtifactEnsure.ts).
 import { createHash } from "node:crypto";
 
 const SLUG_MAX = 48;
@@ -54,4 +55,18 @@ const TEMP_DIGEST_RE = /^(Custom\.(?:Collect|Hunt)\.Companion\.[A-Za-z0-9_]+)\.D
  */
 export function tempArtifactLabel(name: string): string {
   return name.replace(TEMP_DIGEST_RE, "$1");
+}
+
+// The same shape, anchored: a whole temporary artifact name, never a source-qualified ref.
+const TEMP_NAME_RE = /^Custom\.(?:Collect|Hunt)\.Companion\.[A-Za-z0-9_]+\.D[0-9a-f]{32}$/;
+
+/** True for a whole Companion temporary artifact name (`Custom.Hunt|Collect.Companion.<slug>.D<digest>`). */
+export function isTempArtifactName(name: string): boolean {
+  return TEMP_NAME_RE.test(String(name ?? ""));
+}
+
+/** The temporary artifact a ref names (`<name>` or `<name>/<source>`), or undefined for any other ref. */
+export function tempArtifactBase(ref: string): string | undefined {
+  const base = String(ref ?? "").split("/")[0];
+  return isTempArtifactName(base) ? base : undefined;
 }
