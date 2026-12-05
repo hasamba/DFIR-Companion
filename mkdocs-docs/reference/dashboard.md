@@ -1125,8 +1125,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   build; **Cancel** stops it on the server. When the server has finished, the companion reads the
   program once and checks its size and SHA-256 against what the server reported, then writes the
   activity entry and the chain-of-custody record; only then does the card show it ready, with the
-  file name, size and SHA-256 (a build in this last step still shows as building and can no longer be
-  cancelled; after a restart it finishes the next time the card asks). **Download** re-reads the
+  file name, size and SHA-256 (during this last step the card shows "Checking the collector…" and
+  hides **Cancel**, because the build can no longer be cancelled; after a restart it finishes the next
+  time the card asks). **Download** re-reads the
   program from the server and serves it only if its size and SHA-256 still match. A build stays tied
   to the Velociraptor server it was built on: if the case's server set is changed to point at another
   server, a build still running fails with "The Velociraptor server for this build changed", and a
@@ -1134,7 +1135,10 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   holds the encryption password) in the build's server collection; the companion keeps no copy.
   The case's activity log and chain of custody record each build (bundle, CPU type, artifacts,
   window, encryption mode, size and SHA-256 — never the password). Building again makes a new build
-  with a new password. A closed or archived case refuses a build and a download, a case closed
+  with a new password. When the collector's zip is imported, the import's activity entry names the
+  build it came from (only when that build's password opened the zip). A closed or archived case
+  refuses a build and a download, but **Cancel** still stops a running build on the server (only the
+  build's state changes; nothing is added to the activity log or chain of custody), a case closed
   while the server was building records nothing, and a case closed while a download was being read
   from the server refuses it (nothing is recorded or sent). The Velociraptor API user needs the
   `COLLECT_SERVER` permission.

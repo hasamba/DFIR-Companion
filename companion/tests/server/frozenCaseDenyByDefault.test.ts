@@ -104,6 +104,7 @@ const EXPECTED_ALLOWED = [
   "DELETE /velociraptor/monitors/:mid",
   "POST /velociraptor/hunt-jobs/:huntId/poll-status",
   "POST /velociraptor/hunt-jobs/:huntId/cancel",
+  "DELETE /velociraptor/collector-builds/:buildId",
   // self-guarded: authenticates its push token first, then refuses a frozen case itself
   "POST /push",
 ].sort();

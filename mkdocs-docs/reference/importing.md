@@ -3745,6 +3745,11 @@ collector made this zip". A zip without a password, or one opened with a passwor
 confirmed: when its file name and artifact list match a collector, the summary names that collector,
 but the rows import normally.
 
+**Activity log.** Each finished import of a collection adds one "import" entry to the case's activity
+log, with the summary line, whichever way the zip came in (#3357). When the zip was opened with a
+collector's own password, the entry names that collector build by its full ID, so the build and the
+import of its zip can be matched. An import that stops part way adds its entry when it finishes.
+
 ### Many small CloudTrail files are imported in batches
 
 AWS delivers CloudTrail to S3 as thousands of small `.json.gz` files. When you drop a folder of

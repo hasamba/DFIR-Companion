@@ -19,6 +19,7 @@ import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { buildBulkImportSink } from "../../src/composition/bulkImportSink.js";
 import type { CollectorBuildSecret } from "../../src/analysis/ingest/collectorBuildMatch.js";
 import { encryptedCollection, HOST, plainCollection } from "../helpers/offlineCollectionZip.js";
@@ -39,15 +40,17 @@ async function makeApp(builds: CollectorBuildSecret[] = []) {
   });
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const jobManager = new JobManager();
+  const activityLogStore = new ActivityLogStore(store);
   const app = createApp(store, {
     pipeline,
     stateStore,
     superTimelineStore,
     bulkImportSink,
     jobManager,
+    activityLogStore,
     collectorBuildSecrets: async () => builds,
   });
-  return { app, root, store, stateStore, superTimelineStore, jobManager };
+  return { app, root, store, stateStore, superTimelineStore, jobManager, activityLogStore };
 }
 
 async function waitFor<T>(fn: () => Promise<T | null | undefined>, ms = 20000): Promise<T> {
@@ -132,7 +135,7 @@ describe("a result file over DFIR_DROP_MAX_BYTES is streamed (#3356 claim 2)", (
   it("imports every row of a forensic collection instead of refusing the file", async () => {
     process.env.DFIR_DROP_MAX_BYTES = "1024";
     expect(big.length).toBeGreaterThan(1024);
-    const { app, root, superTimelineStore, jobManager } = await makeApp();
+    const { app, root, superTimelineStore, jobManager, activityLogStore } = await makeApp();
     const path = join(root, "Collection-HOST-A.zip");
     await writeFile(path, collection());
     const res = await importFile(app, path);
@@ -149,6 +152,12 @@ describe("a result file over DFIR_DROP_MAX_BYTES is streamed (#3356 claim 2)", (
     expect(
       (await readdir(join(root, "cases", ".export-staging")).catch(() => [])).filter((n) => n !== ".sweep"),
     ).toEqual([]);
+    // #3357: the import leaves one "import" activity entry; a plain zip names no collector build.
+    const entries = await activityLogStore.load("c1", { category: "import" });
+    expect(entries.length).toBe(1);
+    expect(entries[0]).toMatchObject({ action: "import", outcome: "success" });
+    expect(entries[0].detail).toContain("1 of 1 artifact result file(s) imported");
+    expect(entries[0].targetId).toBeUndefined();
   }, 60_000);
 
   it("a super-timeline-only build's collection lands in the super-timeline only, with stable ids", async () => {
@@ -160,7 +169,9 @@ describe("a result file over DFIR_DROP_MAX_BYTES is streamed (#3356 claim 2)", (
       superTimelineOnly: true,
       bundleId: "super-timeline-triage",
     };
-    const { app, root, stateStore, superTimelineStore, jobManager } = await makeApp([build]);
+    const { app, root, stateStore, superTimelineStore, jobManager, activityLogStore } = await makeApp([
+      build,
+    ]);
     const path = join(root, "Collection-HOST-A-cabcdef01.zip");
     await writeFile(path, encryptedCollection(collection(), "auto-pw"));
     const res = await importFile(app, path);
@@ -172,5 +183,14 @@ describe("a result file over DFIR_DROP_MAX_BYTES is streamed (#3356 claim 2)", (
     expect(rows.length).toBe(ROWS);
     expect(rows.every((e) => /^offline-[0-9a-f]{16}-Windows\.NTFS\.MFT-e\d+$/.test(e.id))).toBe(true);
     expect((await stateStore.load("c1")).forensicTimeline).toEqual([]);
+    // #3357: the import's activity entry names the build the zip came from, by its full id.
+    const entries = await activityLogStore.load("c1", { category: "import" });
+    expect(entries.length).toBe(1);
+    expect(entries[0]).toMatchObject({
+      action: "import",
+      targetType: "collector-build",
+      targetId: build.buildId,
+    });
+    expect(entries[0].detail).toContain(`collector build ${build.buildId}`);
   }, 60_000);
 });

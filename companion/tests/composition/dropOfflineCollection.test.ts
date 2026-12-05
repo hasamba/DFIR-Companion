@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { createDropFolder, dropDirOf, type DropFolder } from "../../src/composition/dropFolder.js";
 import { unlockParkedCollection } from "../../src/composition/dropOfflineCollection.js";
 import type { CollectorBuildSecret } from "../../src/analysis/ingest/collectorBuildMatch.js";
@@ -38,6 +39,9 @@ let calls: MapCall[];
 let builds: CollectorBuildSecret[];
 let failArtifacts: Set<string>;
 let statusStore: DropStatusStore;
+let activity: ActivityLogStore;
+let activityPings: string[];
+const importEntries = () => activity.load("c1", { category: "import" });
 
 const ingest: IngestArtifactMap = async (_caseId, mapJson, opts) => {
   const map = JSON.parse(mapJson) as Record<string, unknown[]>;
@@ -84,7 +88,12 @@ function drops(withOffline = true, stream?: { cap: number; file?: boolean }): Dr
   };
   return createDropFolder({
     store,
-    options: { dropStatusStore: statusStore, collectorBuildSecrets: async () => builds },
+    options: {
+      dropStatusStore: statusStore,
+      collectorBuildSecrets: async () => builds,
+      activityLogStore: activity,
+      onActivity: (caseId) => activityPings.push(caseId),
+    },
     hasAiProvider: () => false,
     getControl: refuse,
     recordImportFailure: () => {},
@@ -126,6 +135,8 @@ beforeEach(async () => {
   dropDir = dropDirOf(store, "c1");
   await mkdir(dropDir, { recursive: true });
   statusStore = new DropStatusStore(store);
+  activity = new ActivityLogStore(store);
+  activityPings = [];
   calls = [];
   builds = [];
   failArtifacts = new Set();
@@ -166,6 +177,14 @@ describe("plain offline collection", () => {
     expect(warning).toContain("2 of 2 artifact result file(s) imported");
     expect(warning).toContain("1 uploaded file(s) skipped");
     expect(warning).toContain("Could not confirm which collector made this zip");
+    // #3357: one "import" activity entry; an unconfirmed link names no collector build
+    const entries = await importEntries();
+    expect(entries.length).toBe(1);
+    expect(entries[0]).toMatchObject({ action: "import", outcome: "success" });
+    expect(entries[0].detail).toContain("2 of 2 artifact result file(s) imported");
+    expect(entries[0].targetType).toBeUndefined();
+    expect(entries[0].targetId).toBeUndefined();
+    expect(activityPings).toEqual(["c1"]);
   });
 
   it("a result file that does not parse is skipped and named; the rest import", async () => {
@@ -249,6 +268,10 @@ describe("a result file over the in-memory cap (#3356)", () => {
     const warning = (await statusStore.load("c1")).warnings[0]?.reason ?? "";
     expect(warning).toContain("2 of 2 artifact result file(s) imported");
     expect(await exists(join(dropDir, "_processed", "Collection-HOST-A.zip"))).toBe(true);
+    // #3357: a collection with a streamed result still leaves its one "import" activity entry
+    const entries = await importEntries();
+    expect(entries.length).toBe(1);
+    expect(entries[0].detail).toContain("2 of 2 artifact result file(s) imported");
   });
 
   it("a re-drop of the same zip skips the streamed file the ledger recorded", async () => {
@@ -309,6 +332,12 @@ describe("encrypted offline collection", () => {
       "made by collector build abcdef01 (bundle super-timeline-triage), super-timeline only",
     );
     expect(warning).not.toContain("auto-pw");
+    // #3357: the import's activity entry names the build it came from, by its full id
+    const entries = await importEntries();
+    expect(entries.length).toBe(1);
+    expect(entries[0]).toMatchObject({ action: "import", targetType: "collector-build", targetId: BUILD });
+    expect(entries[0].detail).toContain(`collector build ${BUILD}`);
+    expect(JSON.stringify(entries)).not.toContain("pw-auto");
     // the decrypted data.zip was staged outside the case, and nothing of it is left (#3336 finding B)
     expect(await exists(join(dropDir, ".hunt-zip-staging"))).toBe(false);
     expect(await readdir(join(root, ".export-staging")).catch(() => [])).toEqual([]);

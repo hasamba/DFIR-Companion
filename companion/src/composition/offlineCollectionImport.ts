@@ -15,6 +15,8 @@ import {
   type CollectorBuildSecrets,
   type CollectorLink,
 } from "../analysis/ingest/collectorBuildMatch.js";
+import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
+import { COLLECTOR_BUILD_TARGET } from "../analysis/collectorBuildStore.js";
 import { logLine } from "../logging/serverLogger.js";
 import { listZipMembers, openZip } from "../storage/zipMembers.js";
 import { huntZipId, openHuntZipLedger } from "./dropHuntZipLedger.js";
@@ -33,6 +35,9 @@ import {
 export interface OfflineCollectionDeps extends CollectionRowsDeps {
   /** The case's collector builds and their passwords; none when not wired. */
   secrets?: CollectorBuildSecrets;
+  /** Where the settled import's "import" activity entry goes (#3357); none when not wired. */
+  activityLogStore?: ActivityLogStore;
+  onActivity?: (caseId: string) => void;
   /** Where a decrypted `data.zip` is staged: outside every case (see OpenCollectionInput). */
   stagingRoot: string;
 }
@@ -119,5 +124,30 @@ export async function runOfflineCollection(
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
   });
   const summary = summarizeCollection(ready.collection, r.done, { host: ready.host, link: ready.link });
+  // An interrupted run resumes later, and that run writes the entry: one per settled import.
+  if (!r.interrupted) await logCollectionActivity(deps, input.caseId, summary, ready.link);
   return { summary, ...(r.interrupted ? { interrupted: r.interrupted } : {}) };
+}
+
+/**
+ * The settled import's one "import" activity entry (#3357). Every entry point (upload, import from
+ * path, drop folder, a parked collection's password) comes through runOfflineCollection, so all of
+ * them get it. A confirmed collector link names its build as the target, like the build's own entry;
+ * a provisional link names none (its note is in the summary). Never rejects: an audit-line failure
+ * never fails an import that already landed.
+ */
+async function logCollectionActivity(
+  deps: OfflineCollectionDeps,
+  caseId: string,
+  summary: CollectionSummary,
+  link: CollectorLink,
+): Promise<void> {
+  const build = link.build;
+  await logActivity(deps.activityLogStore, deps.onActivity, caseId, {
+    category: "import",
+    action: "import",
+    detail: build ? `${summary.text} — collector build ${build.buildId}` : summary.text,
+    outcome: summary.ok ? "success" : "error",
+    ...(build ? { targetType: COLLECTOR_BUILD_TARGET, targetId: build.buildId } : {}),
+  });
 }

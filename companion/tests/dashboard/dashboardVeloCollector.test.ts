@@ -119,6 +119,23 @@ describe("dashboard-velo-collector.js", () => {
     col.veloShowCollectorBuild(box, { state: "building" }, "/u");
     expect(parts[".velo-col-cancel"].style.display).toBe("");
   });
+
+  // #3357: once the server has the program, the companion checks it; Cancel can no longer stop it.
+  it("a build being checked says so and hides Cancel", () => {
+    expect(col.veloCollectorStatusText({ state: "building", finalizing: true })).toBe(
+      "Checking the collector…",
+    );
+    const el = (): FakeEl => ({ textContent: "", href: "", style: { display: "" } });
+    const parts: Record<string, FakeEl> = {
+      ".velo-col-status": el(),
+      ".velo-col-cancel": el(),
+      ".velo-col-dl": el(),
+    };
+    const box = { querySelector: (s: string) => parts[s] };
+    col.veloShowCollectorBuild(box, { state: "building", finalizing: true }, "/u");
+    expect(parts[".velo-col-status"].textContent).toBe("Checking the collector…");
+    expect(parts[".velo-col-cancel"].style.display).toBe("none");
+  });
 });
 
 interface FakeEl {

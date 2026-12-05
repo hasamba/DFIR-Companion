@@ -21,6 +21,8 @@ import { COLLECTOR_SECRETS_FILE } from "./caseSecretPaths.js";
 // The companion keeps no copy of the collector program itself — only its record.
 
 export const COLLECTOR_BUILDS_FILE = "collector-builds.json";
+/** The activity target type of a build: its own entry and the import of its zip both name it (#3357). */
+export const COLLECTOR_BUILD_TARGET = "collector-build";
 export { COLLECTOR_SECRETS_FILE }; // owned by caseSecretPaths.ts, which keeps it out of every archive
 
 // "finalizing": the server finished; the companion is verifying the program and writing its records.

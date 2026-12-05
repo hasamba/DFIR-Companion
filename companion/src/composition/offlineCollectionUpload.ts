@@ -52,6 +52,8 @@ function rowDeps(ctx: RouteContext): OfflineCollectionDeps & { stateDir: (caseId
     maxMemberBytes: dropReadLimitsFromEnv().maxBytes,
     recordImportFailure: ctx.recordImportFailure,
     secrets: ctx.options.collectorBuildSecrets,
+    activityLogStore: ctx.options.activityLogStore, // the import's activity entry (#3357)
+    onActivity: ctx.options.onActivity,
     stagingRoot: join(ctx.store.casesRoot, EXPORT_STAGING_DIRNAME), // outside the case (#3336)
   };
 }

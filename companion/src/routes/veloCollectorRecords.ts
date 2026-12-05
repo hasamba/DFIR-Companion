@@ -11,11 +11,13 @@
 import type { RouteContext } from "./context.js";
 import { SENT_PATH_PREFIX } from "../analysis/custody.js";
 import { bundleOsLabel } from "../analysis/bundleOs.js";
-import type { CollectorBuild } from "../analysis/collectorBuildStore.js";
+import {
+  COLLECTOR_BUILD_TARGET as BUILD_TARGET,
+  type CollectorBuild,
+} from "../analysis/collectorBuildStore.js";
 import { collectorArchChoices } from "../integrations/velociraptor/collectorSpec.js";
 
 export const BUILD_ACTIVITY_ACTION = "collector-build";
-const BUILD_TARGET = "collector-build";
 
 /** "Windows 64-bit", "macOS Apple Silicon", "Linux 64-bit". */
 export function buildPlatformText(b: Pick<CollectorBuild, "os" | "arch">): string {

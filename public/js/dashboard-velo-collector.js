@@ -13,6 +13,7 @@ const veloCollectorPolls = new Map(); // buildId → timer
 // The status line of one build, in the analyst's words. Pure — tested on its own.
 function veloCollectorStatusText(b) {
   if (!b) return "";
+  if (b.state === "building" && b.finalizing) return "Checking the collector…"; // #3357
   if (b.state === "building") return "Building on the Velociraptor server…";
   if (b.state === "ready") {
     const mb = b.size ? ` (${(b.size / 1048576).toFixed(1)} MB)` : "";
@@ -223,7 +224,8 @@ function veloCollectorCopy(box) {
 
 function veloShowCollectorBuild(box, b, url) {
   box.querySelector(".velo-col-status").textContent = b.error && !b.state ? "error: " + b.error : veloCollectorStatusText(b);
-  box.querySelector(".velo-col-cancel").style.display = b.state === "building" ? "" : "none";
+  // A build being checked can no longer be cancelled (the server answers 409), so no Cancel (#3357).
+  box.querySelector(".velo-col-cancel").style.display = b.state === "building" && !b.finalizing ? "" : "none";
   const dl = box.querySelector(".velo-col-dl");
   if (b.state === "ready") {
     dl.href = url + "/download";

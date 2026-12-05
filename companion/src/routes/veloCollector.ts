@@ -1,6 +1,7 @@
 /**
- * Offline collector from a bundle (#3336). Case-scoped, so the frozen-case gate refuses a build or a
- * cancel on a closed case with 423 like Run; the download is a GET, so it refuses itself.
+ * Offline collector from a bundle (#3336). Case-scoped, so the frozen-case gate refuses a build on a
+ * closed case with 423 like Run; the download is a GET, so it refuses itself. A cancel is allowed on a
+ * closed case (#3357, like hunt cancel): it stops the server build and changes only the build's state.
  *
  *   GET    /cases/:id/velociraptor/bundles/:bundleId/collector-options   CPU types the server offers + notes
  *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, password? } → 202 { buildId, password? }

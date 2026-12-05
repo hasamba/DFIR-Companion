@@ -225,6 +225,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
     ...{ ingestVeloArtifactMap: ingestMap, ...(ingestFile ? { ingestVeloArtifactFile: ingestFile } : {}) },
     ...{ secrets: options.collectorBuildSecrets, onParked: options.onDropStatus },
+    ...{ activityLogStore: options.activityLogStore, onActivity: options.onActivity }, // #3357
   };
   const handleHuntZip = withOfflineCollections(
     offline || null,

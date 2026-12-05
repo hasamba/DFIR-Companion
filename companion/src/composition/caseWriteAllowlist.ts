@@ -75,6 +75,8 @@ const READS_AS_POST: Entry[] = [
  * their jobs, not through a route, so they need no entry. poll-status is the manual tick of a hunt
  * that was launched before the close — the same tick the scheduler runs on its own. Hunt cancel
  * stops such a hunt (#2867); its "delete" choice destroys results, so the route refuses that itself.
+ * Collector build cancel (#3357) stops a server build nobody will download; it records nothing but
+ * the build's own state (no activity line, no custody record), like hunt cancel.
  */
 const RUNNING_WORK: Entry[] = [
   ["POST", re("/hunt-query/executions/:seg/cancel")],
@@ -83,6 +85,7 @@ const RUNNING_WORK: Entry[] = [
   ["DELETE", re("/velociraptor/monitors/:seg")],
   ["POST", re("/velociraptor/hunt-jobs/:seg/poll-status")],
   ["POST", re("/velociraptor/hunt-jobs/:seg/cancel")],
+  ["DELETE", re("/velociraptor/collector-builds/:seg")],
 ];
 
 /**
