@@ -35,7 +35,6 @@ import {
 } from "./logRecordIngest.js";
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
-import { finishLedgerPlan, ledgerClauses, ledgerOpt } from "./logRecordIngest.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 
 /**

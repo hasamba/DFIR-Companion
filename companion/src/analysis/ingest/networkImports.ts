@@ -23,7 +23,6 @@ import {
   saveAndSettle,
 } from "./logRecordIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
-import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./logRecordIngest.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 
 /**
