@@ -2,6 +2,7 @@ import { warnLine } from "../logging/serverLogger.js";
 import type { IrisClient } from "../integrations/iris/irisClient.js";
 import type { TimesketchClient } from "../integrations/timesketch/timesketchClient.js";
 import type { VelociraptorClient } from "../integrations/velociraptor/velociraptorApi.js";
+import type { TempArtifactRegistries } from "../integrations/velociraptor/tempArtifactRegistry.js";
 import type { ServerSetStore } from "../integrations/serverSets/serverSetStore.js";
 import { logSafeError } from "../integrations/serverSets/logSafeError.js";
 import {
@@ -28,7 +29,8 @@ import {
 export interface ServerClientBuilders {
   iris: (s: IrisSettings) => IrisClient;
   timesketch: (s: TimesketchSettings) => TimesketchClient;
-  velociraptor: (s: VelociraptorSettings) => VelociraptorClient | undefined;
+  /** `setId` is set for a saved set only: its client records launches in that set's registry (#3334). */
+  velociraptor: (s: VelociraptorSettings, setId?: string) => VelociraptorClient | undefined;
 }
 
 const fail = (error: string): ResolveResult => ({ ok: false, status: 409, error });
@@ -52,11 +54,13 @@ export function createServerClients(
   store: ServerSetStore,
   env: NodeJS.ProcessEnv,
   builders?: Partial<ServerClientBuilders>,
+  opts: { tempArtifacts?: TempArtifactRegistries } = {},
 ): ServerClients {
   const build: ServerClientBuilders = {
     iris: buildIrisClientFrom,
     timesketch: buildTimesketchClientFrom,
-    velociraptor: (s) => buildVelociraptorClientFrom(s, env),
+    velociraptor: (s, setId) =>
+      buildVelociraptorClientFrom(s, env, setId ? opts.tempArtifacts?.forSet(setId) : undefined),
     ...builders,
   };
   const cache = new Map<string, { revision: number; servers: CaseServers }>();
@@ -132,7 +136,7 @@ function buildServers(set: ServerSet, build: ServerClientBuilders): CaseServers 
     out.timesketchPush = timesketchPushOptionsFrom(t);
   }
   const v = set.velociraptor;
-  if (v?.apiConfigPath) out.velociraptor = build.velociraptor(v);
+  if (v?.apiConfigPath) out.velociraptor = build.velociraptor(v, set.id);
   return out;
 }
 

@@ -599,6 +599,18 @@ body { padding-bottom: var(--preflight-banner-h, 0px); }
   color: var(--accent); }
 .server-set-meta, .server-set-note { font-size: 12px; color: var(--text-muted); }
 .server-set-actions { margin-left: auto; display: flex; gap: 6px; }
+/* Clean up temporary artifacts (#3334) — a trash can: remove leftover query artifacts. */
+.velo-temp-cleanup-btn::before { content: ""; display: inline-block; width: 14px; height: 14px; vertical-align: middle;
+  margin-right: 6px; background: no-repeat center / contain url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd3df' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6h18'/><path d='M8 6V4h8v2'/><path d='M6 6l1 14h10l1-14'/><path d='M10 11v5M14 11v5'/></svg>"); }
+#veloTempOverlay { z-index: 60; } /* above Settings, the overlay it opens from */
+.velo-temp-modal { width: min(820px, 94vw); }
+.velo-temp-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+.velo-temp-table th, .velo-temp-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-color); }
+.velo-temp-table td:first-child { word-break: break-all; }
+.velo-temp-kept td:last-child { color: var(--text-muted); }
+.velo-temp-actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.velo-temp-result-line { font-size: 12px; margin: 2px 0; word-break: break-word; }
+.velo-temp-result-error { font-size: 12px; margin: 2px 0; color: var(--badge-danger-text); word-break: break-word; }
 .server-set-check { display: block; font-size: 12px; margin: 2px 0 6px; }
 /* Above Settings and New Case, the two overlays that open it; below the Browse… picker (65). */
 #serverSetEditorOverlay { z-index: 60; }

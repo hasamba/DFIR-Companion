@@ -72,6 +72,11 @@ const INTERVALS: Record<string, { count: number; kind: "global" | "per-case"; wh
   },
   "http/rateLimiter.ts": { count: 11, kind: "global", why: "in-memory limiter sweeps" },
   "http/httpsStartup.ts": { count: 1, kind: "global", why: "daily HTTPS certificate renewal check (#2285)" },
+  "composition/veloTempArtifactSweep.ts": {
+    count: 1,
+    kind: "global",
+    why: "daily temporary-artifact sweep (#3334): Velociraptor server + per-set registry beside the cases root, no case",
+  },
   "integrations/mcp/mcpDelivery.ts": {
     count: 2,
     kind: "global",

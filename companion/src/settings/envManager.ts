@@ -275,6 +275,7 @@ const WRITABLE_ENV_PREFIXES = [
   "DFIR_PRESENT_",
   "DFIR_VELO_HUNT_",
   "DFIR_VELO_MONITOR_",
+  "DFIR_VELO_TEMP_ARTIFACT_", // #3334: the temporary-artifact cleanup — off switch and retention days
   "DFIR_LOOKALIKE_",
   "DFIR_D3FEND_",
   "DFIR_DEDUP",

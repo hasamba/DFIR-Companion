@@ -307,6 +307,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   // New case creation — name a case, pick a template, seed the demo case.
   "/js/dashboard-new-case.js": "application/javascript; charset=utf-8",
   "/js/dashboard-server-sets.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-velo-temp-artifacts.js": "application/javascript; charset=utf-8",
   "/js/dashboard-case-servers.js": "application/javascript; charset=utf-8",
   // Settings → Cloud accounts (#2307): the vault-backed AWS / Microsoft / GCP account list.
   "/js/dashboard-cloud-accounts.js": "application/javascript; charset=utf-8",

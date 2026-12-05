@@ -10,18 +10,22 @@ export {
   type VeloArtifactInfo,
   type VeloArtifactParam,
 } from "./artifactCatalog.js";
-import { CLIENT_RE, matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
+import {
+  CLIENT_RE,
+  FLOW_RE,
+  HUNT_RE,
+  matchClient,
+  normalizeClientRow,
+  type VeloClientRecord,
+} from "./clientInventory.js";
 import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
 export { matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
 import { ChildOutputCollector } from "../childOutput.js";
 import { containedWhereOrThrow, MAX_READ_WHERE_LENGTH } from "../../analysis/vqlInput.js";
-import {
-  sanitizeVqlDurations,
-  splitVqlStatements,
-  unsafeVqlCharProblem,
-} from "../../analysis/vqlStatements.js";
+import { sanitizeVqlDurations, splitVqlStatements } from "../../analysis/vqlStatements.js";
+import { buildHuntArtifact, normalizeOs, oneLine, sanitizeLabels } from "./huntArtifactYaml.js";
 // Re-exported: moved to analysis/ so Watson's launch check runs on exactly the text launched.
 export { sanitizeVqlDurations, splitVqlStatements } from "../../analysis/vqlStatements.js";
 import { buildHuntSpec, HuntSpecError, type HuntSpecCheck } from "./huntSpec.js";
@@ -41,6 +45,10 @@ import { cappedReadProgram, sortNewest, sortedReadTimeout } from "./veloNewestRe
 import type { NewestOrder, NewestRun } from "./veloNewestRead.js";
 import { parseArtifactTools, parseToolInventory, type VeloArtifactTool } from "./artifactTools.js";
 import { viaQueryFiles } from "./vqlQueryFiles.js"; // a quiet (secret-bearing) program never in argv (#3336)
+import type { TempArtifactRegistry } from "./tempArtifactRegistry.js"; // #3334: launches + restore-before-read
+import { readWithTempArtifacts } from "./tempArtifactEnsure.js";
+import { launchTracked } from "./tempArtifactLaunch.js";
+import { veloServerIdentityStrict } from "./collectorServerIdentity.js";
 
 // Run the hunt-pivot queries the Companion generates against a Velociraptor server through its API.
 // The hunt-pivot is run as a HUNT across ALL enrolled endpoints (not server-side): the pivot VQL is
@@ -417,71 +425,11 @@ export function extractMonitoredArtifacts(rows: readonly unknown[]): string[] {
 export const ARTIFACT_CATALOG_TTL_MS = 45_000;
 
 export const ALL_CLIENTS = "*"; // sentinel client id meaning "every enrolled client"
-const HUNT_RE = /^H\.[A-Za-z0-9]+$/; // valid hunt id
-const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/; // flow id; hunt-launched flows carry a ".H" suffix (F.<base>.H)
-
-// Sanitize free text (e.g. an event label with a `\\.\C:\…` path) for embedding in BOTH a YAML
-// double-quoted scalar and a VQL single-quoted string: collapse to one ASCII line and strip
-// backslashes and quotes (YAML treats `\` as an escape and a stray quote terminates the literal).
-// For descriptions only — artifact parameter VALUES must arrive byte for byte; see vqlParamValue.
-function oneLine(s: string, max = 200): string {
-  return String(s || "")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[^\x20-\x7E]/g, "")
-    .replace(/[\\'"]/g, "")
-    .slice(0, max);
-}
-
-// Sanitize Velociraptor client labels for embedding in a single-quoted VQL string list: keep only a
-// safe charset (so no quote/backslash can break out of the literal), drop empties, cap the count.
-function sanitizeLabels(labels?: string[]): string[] {
-  if (!Array.isArray(labels)) return [];
-  return labels
-    .map((l) =>
-      String(l ?? "")
-        .replace(/[^A-Za-z0-9._\- ]/g, "")
-        .trim(),
-    )
-    .filter(Boolean)
-    .slice(0, 50);
-}
-
-// Constrain a free-text OS to the three Velociraptor client OS values, else undefined (no filter).
-function normalizeOs(os?: string): "windows" | "linux" | "darwin" | undefined {
-  const v = String(os ?? "")
-    .trim()
-    .toLowerCase();
-  return v === "windows" || v === "linux" || v === "darwin" ? v : undefined;
-}
 
 // An analyst-authored VQL WHERE expression, inlined as `WHERE (${where})`: normalized, and REFUSED
 // unless it is one contained boolean expression — see analysis/vqlInput.ts (#843, #853).
 function sanitizeWhere(where?: string): string {
   return where ? containedWhereOrThrow(String(where), undefined, MAX_READ_WHERE_LENGTH) : "";
-}
-
-// A CLIENT artifact (YAML) with one source per pivot statement — collected by the hunt on every endpoint.
-function buildHuntArtifact(
-  name: string,
-  statements: string[],
-  sources: string[],
-  description: string,
-): string {
-  // The artifact is embedded in a raw '''…''' literal on the server: a ''' would end it (G2).
-  if (statements.some((q) => q.includes("'''")))
-    throw new Error("the VQL may not contain ''' (a triple-quoted string)");
-  const unsafe = unsafeVqlCharProblem(statements.join("\n")); // a YAML line break the indent misses (I-1)
-  if (unsafe) throw new Error(unsafe);
-  const blocks = statements
-    .map(
-      (q, i) =>
-        `  - name: ${sources[i]}\n    query: |\n${q
-          .split(/\r?\n/)
-          .map((l) => "      " + l)
-          .join("\n")}`,
-    )
-    .join("\n");
-  return `name: ${name}\ndescription: "${oneLine(description)}"\ntype: CLIENT\nsources:\n${blocks}\n`;
 }
 
 export class VelociraptorClient {
@@ -495,7 +443,19 @@ export class VelociraptorClient {
   constructor(
     private readonly config: VelociraptorApiConfig,
     private readonly runner: VqlRunner = spawnVqlRunner(config),
+    private readonly opts: { tempArtifacts?: TempArtifactRegistry } = {}, // the set's registry (#3334)
   ) {}
+
+  // #3334: a read naming a temporary artifact registers it again first if a cleanup removed it.
+  private ensured<T extends { rows: unknown[] }>(refs: string[], read: () => Promise<T>): Promise<T> {
+    const deps = { registry: this.opts.tempArtifacts, run: (p: string) => this.runRawLogged(p) };
+    const identity = () => veloServerIdentityStrict(this);
+    return readWithTempArtifacts(
+      { ...deps, identity, onRestored: () => this.invalidateArtifactCache() },
+      refs,
+      read,
+    );
+  }
 
   // `diagnostics` (#2700): the read's VQL log errors — rows plus an error is not a complete read.
   private cap(rows: unknown[], max: number = this.config.maxRows, diagnostics = ""): NewestRun {
@@ -547,9 +507,9 @@ export class VelociraptorClient {
     maxOutputBytes: number = this.config.maxOutputBytes,
     timeoutMs: number = this.config.timeoutMs,
     quiet = false,
-  ): Promise<{ rows: unknown[]; reason: string; stderr: string }> {
+  ): Promise<{ rows: unknown[]; reason: string; stderr: string; raw: string }> {
     const res = await this.runner([program], { timeoutMs, maxOutputBytes, ...(quiet ? { quiet } : {}) });
-    return { rows: res.rows, reason: vqlLogErrors(res.stderr ?? ""), stderr: res.stderr ?? "" };
+    return { rows: res.rows, reason: vqlLogErrors(res.stderr ?? ""), stderr: res.stderr ?? "", raw: res.raw };
   }
 
   // A verbatim orchestration program with its log reason — AI Agent Forensics launch + manifest (#2690).
@@ -558,7 +518,7 @@ export class VelociraptorClient {
     program: string,
     maxOutputBytes?: number,
     quiet = false,
-  ): Promise<{ rows: unknown[]; reason: string }> {
+  ): Promise<{ rows: unknown[]; reason: string; raw?: string }> {
     return this.runRawLogged(program, maxOutputBytes ?? this.collectCap(), undefined, quiet);
   }
 
@@ -608,11 +568,15 @@ export class VelociraptorClient {
       `LET def = '''${yaml}'''\n` +
       `LET _set <= artifact_set(definition=def)\n` +
       `SELECT hunt(description='${oneLine("DFIR Companion: " + description)}', artifacts='${name}', expires=now() + ${expires}) AS Hunt FROM scope()`;
-    const { rows, reason } = await this.runRawLogged(program);
-    const hunt = (rows[0] as { Hunt?: Record<string, unknown> })?.Hunt ?? {};
-    const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");
-    if (!HUNT_RE.test(huntId))
-      throw new Error(noLaunchIdMessage("hunt", "ARTIFACT_WRITER and START_HUNT", reason));
+    const { hunt, huntId } = await launchTracked(this.opts.tempArtifacts, this, { name, yaml }, async () => {
+      const { rows, reason } = await this.runRawLogged(program);
+      const hunt = (rows[0] as { Hunt?: Record<string, unknown> })?.Hunt ?? {};
+      const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");
+      if (!HUNT_RE.test(huntId))
+        throw new Error(noLaunchIdMessage("hunt", "ARTIFACT_WRITER and START_HUNT", reason));
+      const [launchedAt, expiresAt] = [0, expires * 1000].map((d) => new Date(Date.now() + d).toISOString());
+      return { result: { hunt, huntId }, record: { kind: "hunt", huntId, launchedAt, expiresAt } };
+    });
     return {
       huntId,
       artifact: name,
@@ -657,10 +621,16 @@ export class VelociraptorClient {
       `LET def = '''${yaml}'''\n` +
       `LET _set <= artifact_set(definition=def)\n` +
       `SELECT collect_client(client_id='${clientId}', artifacts=['${name}']) AS Flow FROM scope()`;
-    const { rows, stderr } = await this.runRawLogged(program);
-    const flow = (rows[0] as { Flow?: Record<string, unknown> })?.Flow ?? {};
-    const flowId = String(flow.flow_id ?? flow.FlowId ?? flow.session_id ?? "");
-    if (!FLOW_RE.test(flowId)) throw collectLaunchError(clientId, stderr); // #2986: not-known is definite
+    const flowId = await launchTracked(this.opts.tempArtifacts, this, { name, yaml }, async () => {
+      const { rows, stderr } = await this.runRawLogged(program);
+      const flow = (rows[0] as { Flow?: Record<string, unknown> })?.Flow ?? {};
+      const flowId = String(flow.flow_id ?? flow.FlowId ?? flow.session_id ?? "");
+      if (!FLOW_RE.test(flowId)) throw collectLaunchError(clientId, stderr); // #2986: not-known is definite
+      return {
+        result: flowId,
+        record: { kind: "flow", clientId, flowId, launchedAt: new Date().toISOString() },
+      };
+    });
     return {
       clientId,
       flowId,
@@ -690,7 +660,7 @@ export class VelociraptorClient {
     const at = `client_id='${clientId}', flow_id='${flowId}'`;
     const froms = refs.map((ref) => `source(${at}, artifact='${ref}')`);
     const program = cappedReadProgram(froms, sanitizeWhere(where), limit);
-    const { rows, reason } = await this.runRawLogged(program, this.collectCap());
+    const { rows, reason } = await this.ensured(refs, () => this.runRawLogged(program, this.collectCap()));
     return this.cap(rows, limit - 1, reason);
   }
 
@@ -842,7 +812,9 @@ export class VelociraptorClient {
     const froms = refs.map((ref) => `hunt_results(hunt_id='${huntId}', artifact='${ref}')`);
     const program = cappedReadProgram(froms, sanitizeWhere(where), limit, order);
     const timeout = order ? sortedReadTimeout(this.config.timeoutMs) : this.config.timeoutMs; // sort = full read
-    const { rows, reason } = await this.runRawLogged(program, this.collectCap(), timeout);
+    const { rows, reason } = await this.ensured(refs, () =>
+      this.runRawLogged(program, this.collectCap(), timeout),
+    );
     return order ? sortNewest(rows, limit - 1, reason) : this.cap(rows, limit - 1, reason); // cut after the merge
   }
 
@@ -1227,7 +1199,8 @@ export function loadVelociraptorConfig(env: NodeJS.ProcessEnv = process.env): Ve
 // Construct a client when configured, else undefined (mirrors buildIrisClient()).
 export function buildVelociraptorClient(
   env: NodeJS.ProcessEnv = process.env,
+  tempArtifacts?: TempArtifactRegistry, // the server set's registry (#3334); absent = nothing recorded
 ): VelociraptorClient | undefined {
   const config = loadVelociraptorConfig(env);
-  return config ? new VelociraptorClient(config) : undefined;
+  return config ? new VelociraptorClient(config, spawnVqlRunner(config), { tempArtifacts }) : undefined;
 }

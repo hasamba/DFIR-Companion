@@ -84,6 +84,7 @@ import {
   superTimelineCap,
 } from "./veloSuperShare.js";
 import { notifyHuntCollect } from "./veloImportNotify.js";
+import { startVeloTempArtifactSweep, type VeloTempArtifactSweep } from "./veloTempArtifactSweep.js";
 
 export interface VeloHuntsDeps {
   store: CaseStore;
@@ -137,6 +138,7 @@ export interface VeloHunts {
    * composition/veloExternalIngest.ts — see that file for why they are not here.
    */
   recordHuntDeploy(caseId: string, input: HuntDeployInput): Promise<void>;
+  readonly veloTempArtifactSweep?: VeloTempArtifactSweep; // #3334: off unless the setting is 1; stop() at shutdown
 }
 
 export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
@@ -792,5 +794,6 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
     stopVeloHuntStatusPoll,
     resumeVeloHuntStatusPolls,
     recordHuntDeploy,
+    veloTempArtifactSweep: startVeloTempArtifactSweep(options), // created + started here, beside the hunt timers
   };
 }

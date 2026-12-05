@@ -418,6 +418,8 @@
        run from initCaseConnect(), the case-load path they belong to, not from the inline script. -->
   <script src="/js/dashboard-server-sets.js"></script>
   <script src="/js/dashboard-case-servers.js"></script>
+  <!-- Settings → Server sets → Clean up temporary artifacts (#3334): the preview/confirm modal. -->
+  <script src="/js/dashboard-velo-temp-artifacts.js"></script>
   <!-- Settings → Cloud accounts (#2307). initCloudAccounts() runs from initCaseConnect(). -->
   <script src="/js/dashboard-cloud-accounts.js"></script>
   <!-- Cloud Collection panel + toolbar button (#2311). initCloudCollect() runs from initCaseConnect(). -->
@@ -1120,6 +1122,21 @@
   <!-- Server set editor (js/dashboard-server-sets.js). Opened from Settings → Server sets and from
        the New Case "Servers" picker, so it sits above both. A stored secret shows the mask and is
        kept unless the analyst types a new value. Each Test button tests the typed values, saved or not. -->
+  <!-- Temporary-artifact cleanup (js/dashboard-velo-temp-artifacts.js, #3334). Opened from a server set's
+       "Clean up temporary artifacts" button; the server re-checks every name before it deletes it. -->
+  <div id="veloTempOverlay" class="comment-overlay" role="dialog" aria-modal="true" aria-labelledby="veloTempTitle">
+    <div class="comment-modal velo-temp-modal">
+      <h3 id="veloTempTitle">Temporary artifacts</h3>
+      <p class="server-set-note">The temporary query artifacts this install's hunts and collections left on the Velociraptor server. Only the artifact definition is removed; hunts, collections and their results stay. A later re-import registers the definition again before it reads.</p>
+      <div id="veloTempBody"></div>
+      <div id="veloTempResult" role="status"></div>
+      <div class="velo-temp-actions">
+        <button id="veloTempDelete" type="button" disabled>Delete 0 artifacts</button>
+        <button id="veloTempClose" type="button">Close</button>
+        <span id="veloTempMsg" role="status" class="server-set-meta"></span>
+      </div>
+    </div>
+  </div>
   <div id="serverSetEditorOverlay" class="comment-overlay" role="dialog" aria-modal="true" aria-labelledby="serverSetEditorTitle">
     <div class="comment-modal server-set-editor">
       <h3 id="serverSetEditorTitle">Server set</h3>
@@ -2653,6 +2670,10 @@
           <div class="sfield"><label for="env-DFIR_VELO_HUNT_WAIT_MIN">Hunt auto-collect wait (min)<span class="sfield-hint">DFIR_VELO_HUNT_WAIT_MIN — default 10 (clamped 1–1440)</span></label><input id="env-DFIR_VELO_HUNT_WAIT_MIN" placeholder="10" /></div>
           <div class="sfield"><label for="env-DFIR_VELOCIRAPTOR_TIMEOUT_MS">Collection timeout (ms)<span class="sfield-hint">DFIR_VELOCIRAPTOR_TIMEOUT_MS</span></label><input id="env-DFIR_VELOCIRAPTOR_TIMEOUT_MS" placeholder="(optional)" /></div>
           <div class="sfield"><label for="env-DFIR_VELOCIRAPTOR_MAX_ROWS">Max rows — view<span class="sfield-hint">DFIR_VELOCIRAPTOR_MAX_ROWS — caps what a result table renders</span></label><input id="env-DFIR_VELOCIRAPTOR_MAX_ROWS" placeholder="(optional)" /></div>
+        </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP">Daily cleanup of temporary artifacts<span class="sfield-hint">DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP — 1 = remove this install's finished temporary artifacts from every server set once a day (default 0 = off; restart to apply)</span></label><input id="env-DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP" placeholder="0" /></div>
+          <div class="sfield"><label for="env-DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS">Temporary artifact retention (days)<span class="sfield-hint">DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS — kept this long after the last launch and the hunt's expiry (default 7, clamped 1–365)</span></label><input id="env-DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS" placeholder="7" /></div>
         </div>
         <div class="sfield-row3">
           <div class="sfield"><label for="env-DFIR_VELOCIRAPTOR_COLLECT_MAX_ROWS">Max rows — collect<span class="sfield-hint">DFIR_VELOCIRAPTOR_COLLECT_MAX_ROWS — caps what a collection INGESTS as evidence (default 100000)</span></label><input id="env-DFIR_VELOCIRAPTOR_COLLECT_MAX_ROWS" placeholder="100000" /></div>
