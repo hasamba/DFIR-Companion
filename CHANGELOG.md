@@ -51,8 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Synthesis focus keeps severe hosts** — a host with hundreds of Medium events no longer pushes a host with Critical/High events out of the AI's signal-concentration hint or the suggested scope window (closes #3389)
-- **Beacon jitter setting honours 0** — `DFIR_BEACON_MAX_JITTER_PCT=0` now means only perfectly regular channels instead of the default 20, and the settings hint and docs name the median-absolute-deviation statistic the detector uses (closes #3390)
+- **Synthesis focus keeps severe hosts** — a host with hundreds of Medium events no longer pushes a host with Critical/High events out of the AI's signal-concentration hint or the suggested scope window; hosts with Critical/High events take the focus slots first (closes #3389)
+- **Beacon jitter setting honours 0** — `DFIR_BEACON_MAX_JITTER_PCT=0` is now honoured (most intervals identical) instead of silently becoming the default 20, and the settings hint and docs name the median-absolute-deviation statistic the detector uses (closes #3390)
 - **Bundle hunts honour labels** — a run with include or exclude labels targets those labels; Velociraptor dropped the labels whenever the hunt also named the bundle's OS, so the hunt reached every client of that OS. The run now leaves the OS out and says so, and warns when the stored target differs from the request (closes #3387)
 - **Collector password wording** — the card says a random password is saved in the case and used automatically on import (Import button or drop folder), and that an own password is not saved and will be asked for at import
 - **Collector build history shows when** — earlier builds on a bundle card say when they were built, and a failed build older than a ready one is no longer listed, so an old failure no longer reads as the new build's (closes #3384)

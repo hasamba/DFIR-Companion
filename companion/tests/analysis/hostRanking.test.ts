@@ -167,6 +167,21 @@ describe("rankHosts (#202)", () => {
     expect(result.suggestedWindow.start).toBe("2024-03-18T09:00:00Z");
   });
 
+  it("keeps a Critical host in focus when five noisier Medium-only hosts outscore it (#3389)", () => {
+    const s = emptyState("c");
+    s.forensicTimeline.push(ev("crit", "HOST-A", "Critical", "2024-03-18T08:00:00Z", [], "critical"));
+    for (const h of ["HOST-B", "HOST-C", "HOST-D", "HOST-E", "HOST-F"])
+      for (let i = 0; i < 15; i++)
+        s.forensicTimeline.push(
+          ev(`${h}-${i}`, h, "Medium", "2024-03-18T20:00:00Z", ["T1059"], "medium noise"),
+        );
+    const result = rankHosts(s);
+    expect(result.topHosts).toContain("HOST-A");
+    expect(result.topHosts.length).toBeLessThanOrEqual(5);
+    expect(buildSignalConcentrationDigest(result)).toContain("HOST-A");
+    expect(result.suggestedWindow.start).toBe("2024-03-18T08:00:00Z");
+  });
+
   it("keeps ranking Medium-only hosts by score and coverage (#3389)", () => {
     const s = emptyState("c");
     for (let i = 0; i < 10; i++)

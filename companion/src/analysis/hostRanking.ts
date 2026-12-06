@@ -7,9 +7,8 @@
 // a compact "signal concentration" hint for the synthesis prompt. No AI, no network.
 //
 // Two guards keep a noisy host from pushing a severe one out of focus (#3389): the Medium-event
-// contribution to the score is capped (MAX_MEDIUM_SCORE), and the top-host coverage cut never drops
-// a host that has at least one Critical or High event — selection only stops on coverage once no
-// remaining host has one (still at most MAX_TOP_HOSTS).
+// contribution to the score is capped (MAX_MEDIUM_SCORE), and hosts with a Critical or High event
+// take top-host slots before any other host (still at most MAX_TOP_HOSTS).
 
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { extractAccounts, buildAssetGraph } from "./assetGraph.js";
@@ -180,20 +179,26 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
 
 const hasSevere = (r: EntityRank): boolean => r.critical > 0 || r.high > 0;
 
-// Top HOSTS (in score order) that cumulatively cover `coverage` of the host signal — min 1, max
-// MAX_TOP_HOSTS. The coverage cut only applies once no remaining host has a Critical/High event, so
-// a severe host is never dropped just because a higher-scoring noisy host already met coverage.
+// Top HOSTS — min 1, max MAX_TOP_HOSTS, returned in score order. Hosts with a Critical event take
+// slots first, then hosts with a High event (score order within each tier), so no number of noisier
+// Medium-only hosts can crowd a severe host out of the focus hint and the scope window. Remaining
+// slots go to the other hosts in score order until they cumulatively cover `coverage` of the signal.
 function selectTopHosts(hostRanks: EntityRank[], coverage: number): EntityRank[] {
   const totalHostScore = hostRanks.reduce((n, r) => n + r.score, 0);
-  const picked: EntityRank[] = [];
-  let acc = 0;
-  for (let i = 0; i < hostRanks.length && picked.length < MAX_TOP_HOSTS; i++) {
-    picked.push(hostRanks[i]);
-    acc += hostRanks[i].score;
-    const covered = totalHostScore > 0 && acc / totalHostScore >= coverage;
-    if (covered && !hostRanks.slice(i + 1).some(hasSevere)) break;
+  const severe = [
+    ...hostRanks.filter((r) => r.critical > 0),
+    ...hostRanks.filter((r) => r.critical === 0 && r.high > 0),
+  ].slice(0, MAX_TOP_HOSTS);
+  const picked = new Set(severe);
+  let acc = severe.reduce((n, r) => n + r.score, 0);
+  for (const r of hostRanks) {
+    if (picked.size >= MAX_TOP_HOSTS) break;
+    if (picked.size > 0 && totalHostScore > 0 && acc / totalHostScore >= coverage) break;
+    if (picked.has(r) || hasSevere(r)) continue;
+    picked.add(r);
+    acc += r.score;
   }
-  return picked;
+  return hostRanks.filter((r) => picked.has(r));
 }
 
 // One-line synthesis-prompt hint so an automatic run is less noise-anchored.
