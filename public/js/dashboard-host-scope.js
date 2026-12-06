@@ -19,6 +19,11 @@
   let hostScopeLoadSeq = 0; // generation token: only the latest load may mutate the ledger
   let hostScopeLoadCase = null; // which case the latest load belongs to (decides decision reconciliation)
   let hostScopeFilter = "all";
+  // Decisions in flight per case (#3344): { count, skipped }. Overlapping decisions share one load
+  // generation, so an older response arriving after a newer one would undo it (a reopen overwritten
+  // by the out-of-scope answer before it). While another decision for the case is out, a response is
+  // not applied; once the last settles, a skipped one means the board reconciles with a fresh load.
+  const decisionsInFlight = new Map();
 
   const STATUS_LABEL = {
     unknown: "Not assessed",
@@ -267,6 +272,12 @@
     if (typeof paintContainment === "function") paintContainment(caseId, summary || null);
   }
 
+  // #3344: js/dashboard-oos-filter.js (the forensic timeline's Hide out-of-scope toggle) reads the
+  // same ledger response. Fed on every accepted load and decision, null on a failed latest load.
+  function feedOutOfScope(caseId, ledger) {
+    if (typeof setOutOfScopeHosts === "function") setOutOfScopeHosts(caseId, ledger || null);
+  }
+
   async function loadHostScope(caseId) {
     if (!caseId) return;
     // A generation token, bumped per load, guards the ledger against out-of-order responses — the
@@ -279,7 +290,16 @@
     // harmless: the panel shows the failure until the next successful reload repaints it.
     const seq = ++hostScopeLoadSeq;
     hostScopeLoadCase = caseId;
-    if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("hostScope", caseId)) return; // #2854 hidden: load on reveal (after the case-switch reset above)
+    // #2854 hidden: load on reveal (after the case-switch reset above). The guard keeps the one-line
+    // form every deferred loader shares; the finally tells the timeline's Hide out-of-scope toggle
+    // (#3344) that this load was deferred, so it can fetch the ledger itself when the analyst wants it.
+    let deferred = true;
+    try {
+      if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("hostScope", caseId)) return;
+      deferred = false;
+    } finally {
+      if (deferred && typeof outOfScopeDeferred === "function") outOfScopeDeferred(caseId);
+    }
     try {
       const r = await fetch(`/cases/${encodeURIComponent(caseId)}/host-scope`);
       if (!r.ok) {
@@ -287,6 +307,7 @@
         if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
         hostScopeLedger = null;
         paintContainmentOf(caseId, null);
+        feedOutOfScope(caseId, null);
         // 501 means the store is not configured — the default "No scope data." empty state is the
         // honest rendering, not an error. Everything else surfaces: routes/hostScope.ts
         // deliberately 500s with the error message when the ledger file is corrupt (fail-loud),
@@ -307,6 +328,7 @@
       hostScopeLedger = ledger;
       paintHostScope();
       paintContainmentOf(caseId, ledger.containment); // #3230: the summary rides on the ledger
+      feedOutOfScope(caseId, ledger);
     } catch {
       // A panel that cannot load must not take the dashboard down with it — but the LATEST load's
       // network failure still clears and repaints, so a case switch while the companion restarts
@@ -314,6 +336,7 @@
       if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
       hostScopeLedger = null;
       paintContainmentOf(caseId, null);
+      feedOutOfScope(caseId, null);
       const el = document.getElementById("hostScopeBody");
       if (el) {
         el.innerHTML = `<p class="hs-empty">Host scope could not be loaded.</p>`;
@@ -328,25 +351,38 @@
     // itself still landed server-side, so the caller's success flow is unaffected; only the
     // local cache and pane are protected from being repainted with the old case's board.
     const seq = hostScopeLoadSeq;
-    const r = await fetch(
-      `/cases/${encodeURIComponent(caseId)}/host-scope/${encodeURIComponent(host)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to, reason }),
-      },
-    );
-    if (!r.ok) {
-      // Throw rather than return false: the ledger is append-only and quoted in the report, so a
-      // decision that never landed must be SAID — the caller surfaces this, no caller consumed
-      // the boolean, and a silent false left the analyst believing their clearance was recorded.
-      const e = await r.json().catch(() => ({}));
-      throw new Error(e.error || "HTTP " + r.status);
+    const flight = decisionsInFlight.get(caseId) || { count: 0, skipped: false };
+    flight.count++;
+    decisionsInFlight.set(caseId, flight);
+    let ledger;
+    try {
+      const r = await fetch(
+        `/cases/${encodeURIComponent(caseId)}/host-scope/${encodeURIComponent(host)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to, reason }),
+        },
+      );
+      if (!r.ok) {
+        // Throw rather than return false: the ledger is append-only and quoted in the report, so a
+        // decision that never landed must be SAID — the caller surfaces this, no caller consumed
+        // the boolean, and a silent false left the analyst believing their clearance was recorded.
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || "HTTP " + r.status);
+      }
+      ledger = await r.json();
+    } catch (err) {
+      settleDecision(caseId, flight, false);
+      throw err;
     }
-    const ledger = await r.json();
+    if (!settleDecision(caseId, flight, true)) return true;
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;
       paintHostScope();
+      feedOutOfScope(caseId, ledger);
+      // #3344: offered only on the accepted response; the filter checks the host is hideable.
+      if (to === "out-of-scope" && typeof offerHideOutOfScope === "function") offerHideOutOfScope(caseId, host);
     } else if (hostScopeLoadCase === caseId) {
       // A SAME-case reload superseded this response — but that reload's read may predate the
       // append this decision just made, so dropping silently could leave a recorded decision
@@ -356,6 +392,22 @@
       void loadHostScope(caseId);
     }
     return true;
+  }
+
+  // Counts one decision as settled. True when its response may be applied: no other decision for the
+  // case is still out and none was skipped. Otherwise the response is not applied, and the last
+  // decision to settle reconciles with a fresh load — unless a different case has taken the panel,
+  // where reloading the old case would clobber the new one.
+  function settleDecision(caseId, flight, answered) {
+    flight.count--;
+    if (flight.count > 0) {
+      if (answered) flight.skipped = true;
+      return false;
+    }
+    decisionsInFlight.delete(caseId);
+    if (!flight.skipped) return answered;
+    if (hostScopeLoadCase === caseId) void loadHostScope(caseId);
+    return false;
   }
 
   // DfirTimelineView's `hostScope` painter: the toolbar filter changed, so repaint the loaded

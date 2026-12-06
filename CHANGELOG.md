@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hide out-of-scope hosts** — a forensic-timeline toggle hides the events of hosts marked out of scope; nothing is deleted, and stale or finding-linked hosts stay visible (closes #3344)
 - **Bulk decisions in Duplicate Hosts** — "Different hosts — all (N)" dismisses every pending pair and "Same host — merge all (N)" merges every pair whose host name appears in no other pending pair, saying how many it left to decide one by one (closes #3341)
 - **Overlapping log exports count once** — FortiGate, PAN-OS, Cisco ASA, syslog and Zeek `conn` imports skip records the case already holds ("N duplicate record(s) skipped"), so overlapping exports no longer double log-in counts or Data Leaving bytes; an overlap with a pre-release import is named in the import result (closes #3294)
 - **Clean up temporary Velociraptor artifacts** — a server set's **Clean up temporary artifacts** button previews and removes the query artifacts this install's finished hunts and collections left on the server, a re-import registers the definition again before it reads, and `DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP` adds a daily cleanup (closes #3334)

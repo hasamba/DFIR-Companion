@@ -448,6 +448,14 @@ Row actions:
 - **🔍 Screenshot text** — full-text search across OCR'd screenshots
 - **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings / Scope & Clearance hosts matching any of several exclude terms
 - **Corroboration lens** — show only events observed by 2+ or 3+ distinct tools (see below)
+- **Hide out-of-scope** — in the timeline heading, shown once the case has a host marked out of scope in
+  [Host Scope & Clearance](#host-scope-clearance). Turned on, it hides the events whose own host is marked
+  out of scope; events that only mention that host stay. Nothing is deleted, and synthesis, reports,
+  exports and the super-timeline still include those events. A host whose out-of-scope decision is
+  stale, or that a finding links to, stays visible — the button's tooltip says how many such hosts need
+  review. The heading count adds *N out-of-scope hidden*, and the choice is remembered per case (off by
+  default). A jump to an event this toggle (or **Hide trusted**) hides does not land on a wrong page:
+  it says which toggle hides the row and leaves the toggle as you set it.
 - **Pagination** — 50 (default) / 100 / 250 / 500 / All rows per page; the Prev/Next bar sits above the event rows
 
 !!! tip
@@ -550,6 +558,10 @@ built from the same data.
 The toolbar search and exclude terms narrow the gap list and the host table by host name (a gap also
 matches on the collected host that named it), and the table says how many hosts it shows; the status
 counts at the top stay case-wide.
+
+When you mark a host out of scope and the timeline's **Hide out-of-scope** toggle is off, the panel
+offers to turn it on. It hides every host marked out of scope (not stale), not only this one, and
+nothing is deleted; turn it off in the timeline heading.
 
 ### Containment
 

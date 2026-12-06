@@ -3,7 +3,8 @@ import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { requestAuthentication } from "../auth/types.js";
 import { canonicalHostName } from "../analysis/hostAlias.js";
 import { emptyHostFingerprint, type HostScopeLedger } from "../analysis/hostScope.js";
-import { loadHostScopeLedger, caseTacticsOf, stateWithoutFalsePositives } from "../analysis/hostScopeLoad.js";
+import { loadHostScopeView, caseTacticsOf, stateWithoutFalsePositives } from "../analysis/hostScopeLoad.js";
+import type { OutOfScopeView } from "../analysis/hostScopeSpellings.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import type { HostScopeStatus } from "../analysis/hostScopeStore.js";
 import { ScopeStore } from "../analysis/scope.js";
@@ -56,8 +57,13 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
 
   // Only the GET passes a signal: the POST reads the ledger to record a decision, and a closed tab
   // must not cut that write short (#2128). The GET also reads the shared case-open state (#2126).
-  async function ledger(caseId: string, signal?: AbortSignal): Promise<HostScopeLedger> {
-    return loadHostScopeLedger(
+  // The view adds the timeline's Hide out-of-scope spellings (#3344) — response-only, never in the
+  // ledger the reports quote.
+  async function view(
+    caseId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ledger: HostScopeLedger } & OutOfScopeView> {
+    return loadHostScopeView(
       {
         state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
         superTimeline: options.superTimelineStore!,
@@ -86,13 +92,15 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
     try {
       const signal = requestAbortSignal(res);
       // One shared case-open load (#2126) for both: started together, the second joins the first.
-      const [body, state] = await Promise.all([
-        ledger(req.params.id, signal),
+      const [{ ledger, ...outOfScope }, state] = await Promise.all([
+        view(req.params.id, signal),
         caseOpenState(ctx.store, options.stateStore!).load(req.params.id, { signal }),
       ]);
       if (clientGone(res)) return; // #2121
       const summary = await loadContainmentSummary(containment, req.params.id, { state });
-      return clientGone(res) ? undefined : res.status(200).json({ ...body, containment: summary });
+      return clientGone(res)
+        ? undefined
+        : res.status(200).json({ ...ledger, ...outOfScope, containment: summary });
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }
@@ -118,7 +126,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
       // every decision would be flagged stale the moment it is written. A host the case holds no
       // evidence for still gets the deterministic empty-evidence fingerprint, so a legitimate
       // "decommissioned before the incident" call is not born needing review.
-      const before = await ledger(caseId);
+      const before = (await view(caseId)).ledger;
       const row = before.hosts.find((h) => h.name === host);
       const { window, tactics } = await context(caseId);
 
@@ -138,7 +146,8 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
           evidenceFingerprint: row?.fingerprint ?? emptyHostFingerprint(window, tactics),
         },
       });
-      return res.status(200).json(await ledger(caseId));
+      const { ledger, ...outOfScope } = await view(caseId);
+      return res.status(200).json({ ...ledger, ...outOfScope });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }

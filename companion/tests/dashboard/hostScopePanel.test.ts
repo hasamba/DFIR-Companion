@@ -376,6 +376,130 @@ describe("loading the host-scope ledger under case switches", () => {
   });
 });
 
+// #3344: the forensic timeline's Hide out-of-scope toggle reads the ledger this panel loads. Every
+// accepted load and decision feeds it, a failed latest load clears it, a deferred load says so, and
+// an accepted out-of-scope decision offers to turn the toggle on.
+describe("feeding the timeline's Hide out-of-scope toggle", () => {
+  function fedPanel(fetchStub: unknown, extra: Record<string, unknown> = {}) {
+    const fed: Array<[string, unknown]> = [];
+    const offers: Array<[string, string]> = [];
+    const deferred: string[] = [];
+    const body = { innerHTML: "", dataset: {} as Record<string, string>, addEventListener: () => {} };
+    const p = loadDashboardModule<HostScopeLoadApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
+      fetch: fetchStub,
+      document: { getElementById: (id: string) => (id === "hostScopeBody" ? body : null) },
+      setOutOfScopeHosts: (caseId: string, ledger: unknown) => fed.push([caseId, ledger]),
+      offerHideOutOfScope: (caseId: string, host: string) => offers.push([caseId, host]),
+      outOfScopeDeferred: (caseId: string) => deferred.push(caseId),
+      ...extra,
+    });
+    return { p, fed, offers, deferred };
+  }
+
+  it("feeds each accepted load, and null on a failed latest load", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed } = fedPanel(fetch);
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    expect(fed.map(([c]) => c)).toEqual(["case-a"]);
+    expect(JSON.stringify(fed[0][1])).toContain("host-a");
+    void p.loadHostScope("case-a");
+    pending[1].resolve({ ok: false, status: 500, json: async () => ({ error: "corrupt" }) });
+    await drain();
+    expect(fed[1]).toEqual(["case-a", null]);
+    void p.loadHostScope("case-a");
+    pending[2].reject(new Error("offline"));
+    await drain();
+    expect(fed[2]).toEqual(["case-a", null]);
+  });
+
+  it("feeds an accepted decision and offers the toggle only after an out-of-scope one", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed, offers } = fedPanel(fetch);
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const cleared = p.decideHostScope("case-a", "host-a", "cleared", "covered");
+    pending[1].resolve(okLedger("host-a"));
+    await cleared;
+    expect(fed).toHaveLength(2);
+    expect(offers).toEqual([]);
+    const oos = p.decideHostScope("case-a", "host-a", "out-of-scope", "decommissioned");
+    pending[2].resolve(okLedger("host-a"));
+    await oos;
+    expect(fed).toHaveLength(3);
+    expect(offers).toEqual([["case-a", "host-a"]]);
+  });
+
+  it("a superseded decision feeds nothing and offers nothing", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed, offers } = fedPanel(fetch);
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const decided = p.decideHostScope("case-a", "host-a", "out-of-scope", "why");
+    void p.loadHostScope("case-b");
+    pending[2].resolve(okLedger("host-b"));
+    await drain();
+    pending[1].resolve(okLedger("host-a"));
+    await decided;
+    expect(fed.map(([c]) => c)).toEqual(["case-a", "case-b"]);
+    expect(offers).toEqual([]);
+  });
+
+  it("overlapping decisions answered out of order converge on a fresh load, not the older answer", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed, offers } = fedPanel(fetch);
+    const body = () => (fed.at(-1)?.[1] as { hosts: Array<{ name: string }> } | null)?.hosts[0]?.name;
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const marked = p.decideHostScope("case-a", "host-a", "out-of-scope", "decommissioned");
+    const reopened = p.decideHostScope("case-a", "host-a", "unknown", "");
+    // The reopen answers first while the out-of-scope decision is still out: not applied.
+    pending[2].resolve(okLedger("reopened"));
+    await reopened;
+    expect(fed).toHaveLength(1);
+    // The older out-of-scope answer arrives last: not applied either, and no offer from it.
+    pending[1].resolve(okLedger("marked"));
+    await marked;
+    expect(fed).toHaveLength(1);
+    expect(offers).toEqual([]);
+    // A fresh load reads the persisted ledger and feeds the panel and the timeline.
+    expect(pending).toHaveLength(4);
+    expect(pending[3].url).toBe("/cases/case-a/host-scope");
+    pending[3].resolve(okLedger("reopened"));
+    await drain();
+    expect(body()).toBe("reopened");
+  });
+
+  it("a rejected decision overlapping another still reconciles once both settle", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed } = fedPanel(fetch);
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const first = p.decideHostScope("case-a", "host-a", "out-of-scope", "why");
+    const second = p.decideHostScope("case-a", "host-a", "cleared", "");
+    pending[1].resolve(okLedger("marked"));
+    await first;
+    pending[2].resolve({ ok: false, status: 400, json: async () => ({ error: "a reason is required" }) });
+    await expect(second).rejects.toThrow("a reason is required");
+    expect(fed).toHaveLength(1);
+    expect(pending).toHaveLength(4);
+  });
+
+  it("tells the toggle when the hidden panel defers its load (#2854)", async () => {
+    const { fetch, pending } = deferredFetch();
+    const { p, fed, deferred } = fedPanel(fetch, { DfirPanelDefer: { skip: () => true } });
+    await p.loadHostScope("case-a");
+    expect(pending).toHaveLength(0);
+    expect(deferred).toEqual(["case-a"]);
+    expect(fed).toEqual([]);
+  });
+});
+
 // #3343: the toolbar search box and exclude chips are the page's GLOBAL filter, and this panel
 // ignored both — a hostname search narrowed every event panel but left Scope & Clearance showing
 // the whole fleet. A stub view stands in for js/dashboard-timeline-view.js.

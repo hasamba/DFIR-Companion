@@ -223,6 +223,8 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-ioc-blocklist.js": "application/javascript; charset=utf-8",
   "/js/dashboard-ioc-attribution.js": "application/javascript; charset=utf-8",
   "/js/dashboard-trusted-activity.js": "application/javascript; charset=utf-8",
+  // Hide out-of-scope (#3344) — the forensic timeline toggle for hosts marked out of scope.
+  "/js/dashboard-oos-filter.js": "application/javascript; charset=utf-8",
   // Per-case report-template picker — which global template this case renders with.
   "/js/dashboard-case-template-picker.js": "application/javascript; charset=utf-8",
   // IOC Whitelist (Phase 2 of #66) — patterns marked never-interesting.

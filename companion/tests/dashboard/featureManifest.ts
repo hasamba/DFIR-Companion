@@ -866,6 +866,23 @@ export const FEATURES: Feature[] = [
     private: [],
   },
   {
+    // Hide out-of-scope (#3344): the forensic timeline toggle for hosts marked out of scope. Fed by
+    // dashboard-host-scope.js; no initializer, its button dispatches by data-act.
+    file: "dashboard-oos-filter.js",
+    publish: [
+      "setOutOfScopeHosts",
+      "outOfScopeDeferred",
+      "outOfScopeHideChosen",
+      "outOfScopeRowsHidden",
+      "isOutOfScopeAsset",
+      "outOfScopeCountIn",
+      "toggleOutOfScopeHidden",
+      "offerHideOutOfScope",
+      "outOfScopeLiveChange",
+    ],
+    private: ["spellings", "owner", "hide"],
+  },
+  {
     // Its one control passes saveCaseTemplate as a value.
     file: "dashboard-case-template-picker.js",
     initializer: "initCaseTemplatePicker",

@@ -10,11 +10,13 @@ import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createApp } from "../../src/server.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
+import { loadHostScopeLedger } from "../../src/analysis/hostScopeLoad.js";
 
 let app: ReturnType<typeof createApp>;
 let stateStore: StateStore;
 let superTimelineStore: SuperTimelineStore;
 let falsePositiveStore: FalsePositiveStore;
+let hostScopeStore: HostScopeStore;
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-hostscope-"));
@@ -23,10 +25,11 @@ beforeEach(async () => {
   stateStore = new StateStore(cases);
   superTimelineStore = new SuperTimelineStore(cases);
   falsePositiveStore = new FalsePositiveStore(cases);
+  hostScopeStore = new HostScopeStore(cases);
   app = createApp(cases, {
     stateStore,
     superTimelineStore,
-    hostScopeStore: new HostScopeStore(cases),
+    hostScopeStore,
   });
 });
 
@@ -271,5 +274,35 @@ describe("/cases/:id/host-scope", () => {
     const res = await request(app).get("/cases/c1/host-scope");
     const row = res.body.hosts.find((h: { name: string }) => h.name === "ws-042");
     expect(row.effectiveStatus).toBe("out-of-scope");
+  });
+
+  // #3344: the forensic timeline's Hide out-of-scope toggle reads these two fields. They ride on the
+  // route's responses only — the ledger the reports and the redacted export quote stays as it was.
+  it("GET and POST carry the out-of-scope spellings; a reopen removes the host again", async () => {
+    const fresh = await request(app).get("/cases/c1/host-scope");
+    expect(fresh.body.outOfScopeSpellings).toEqual([]);
+    expect(fresh.body.outOfScopeShownForReview).toBe(0);
+
+    const marked = await request(app)
+      .post("/cases/c1/host-scope/WS-042")
+      .send({ to: "out-of-scope", reason: "decommissioned" });
+    expect(marked.body.outOfScopeSpellings).toEqual(["ws-042"]);
+    expect((await request(app).get("/cases/c1/host-scope")).body.outOfScopeSpellings).toEqual(["ws-042"]);
+
+    const reopened = await request(app).post("/cases/c1/host-scope/ws-042").send({ to: "unknown" });
+    expect(reopened.body.outOfScopeSpellings).toEqual([]);
+  });
+
+  it("keeps the spellings out of the ledger the reports read", async () => {
+    await request(app)
+      .post("/cases/c1/host-scope/ws-042")
+      .send({ to: "out-of-scope", reason: "decommissioned" });
+    const ledger = await loadHostScopeLedger(
+      { state: stateStore, superTimeline: superTimelineStore, decisions: hostScopeStore },
+      "c1",
+    );
+    expect(ledger.hosts.map((h) => h.name)).toEqual(["ws-042"]);
+    expect(Object.keys(ledger)).not.toContain("outOfScopeSpellings");
+    expect(Object.keys(ledger)).not.toContain("outOfScopeShownForReview");
   });
 });
