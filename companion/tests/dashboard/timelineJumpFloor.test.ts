@@ -32,6 +32,7 @@ interface Setup {
   minSeverity?: string | null;
   corroboration?: number;
   outOfScope?: string[]; // hosts the Hide out-of-scope toggle hides (#3344)
+  trusted?: string[]; // row ids the Hide trusted toggle hides (#2561)
 }
 
 function setup(o: Setup) {
@@ -68,6 +69,8 @@ function setup(o: Setup) {
       showToast: (text: string) => calls.toasts.push(text),
       outOfScopeRowsHidden: () => !!o.outOfScope,
       isOutOfScopeAsset: (asset: string) => !!o.outOfScope && o.outOfScope.includes(asset),
+      trustedRowsHidden: () => !!o.trusted,
+      isTrustedRow: (id: string) => !!o.trusted && o.trusted.includes(String(id)),
     },
   );
   return { sb, calls };
@@ -174,6 +177,35 @@ describe("jumpToEvent under Hide out-of-scope (#3344)", () => {
     expect(calls.toasts).toEqual([
       "That event is on ws-oos, which is out of scope, so Hide out-of-scope hides it. Turn off Hide out-of-scope in the timeline heading to see it.",
     ]);
+  });
+});
+
+// #3344 fold-in: Hide trusted (#2561) is the same kind of surviving lens — the reset leaves it on,
+// so rows it hides shifted the jump page, and a jump to a hidden row landed nowhere.
+describe("jumpToEvent under Hide trusted (#2561)", () => {
+  const events: Ev[] = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, severity: "High" }));
+
+  it("opens the page the event is on once the toggle has removed earlier rows", () => {
+    const { sb, calls } = setup({ events, trusted: ["a", "b", "d"] });
+    sb.jumpToEvent("f");
+    expect(calls.renders).toEqual([1]);
+  });
+
+  it("refuses, and names the toggle, when Hide trusted hides the event", () => {
+    const { sb, calls } = setup({ events, trusted: ["d"], outOfScope: [] });
+    sb.jumpToEvent("d");
+    expect(calls.renders).toEqual([]);
+    expect(calls.resets).toBe(0);
+    expect(calls.toasts).toEqual([
+      "That event is from a source you marked ours / responder, so Hide trusted hides it. Turn off Hide trusted in the timeline heading to see it.",
+    ]);
+  });
+
+  it("names Hide trusted first for a row both toggles hide, as the heading count does", () => {
+    const both: Ev[] = [{ id: "a", severity: "High", asset: "ws-oos" }];
+    const { sb, calls } = setup({ events: both, trusted: ["a"], outOfScope: ["ws-oos"] });
+    sb.jumpToEvent("a");
+    expect(calls.toasts[0]).toMatch(/Hide trusted hides it/);
   });
 });
 

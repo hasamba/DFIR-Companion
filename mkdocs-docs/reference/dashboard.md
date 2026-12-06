@@ -454,7 +454,7 @@ Row actions:
   exports and the super-timeline still include those events. A host whose out-of-scope decision is
   stale, or that a finding links to, stays visible — the button's tooltip says how many such hosts need
   review. The heading count adds *N out-of-scope hidden*, and the choice is remembered per case (off by
-  default). A jump to an event this toggle hides does not land on a wrong page:
+  default). A jump to an event this toggle (or **Hide trusted**) hides does not land on a wrong page:
   it says which toggle hides the row and leaves the toggle as you set it.
 - **Pagination** — 50 (default) / 100 / 250 / 500 / All rows per page; the Prev/Next bar sits above the event rows
 

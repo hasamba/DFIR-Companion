@@ -29,6 +29,7 @@ interface Setup {
   view?: { name: string; filters: { minSeverity?: string } } | null;
   corroboration?: number;
   outOfScope?: string[];
+  trusted?: string[];
 }
 
 function setup(o: Setup) {
@@ -76,6 +77,8 @@ function setup(o: Setup) {
       showToast: (text: string) => toasts.push(text),
       outOfScopeRowsHidden: () => !!o.outOfScope,
       isOutOfScopeAsset: (asset: string) => !!o.outOfScope && o.outOfScope.includes(asset),
+      trustedRowsHidden: () => !!o.trusted,
+      isTrustedRow: (id: string) => !!o.trusted && o.trusted.includes(String(id)),
     },
   );
   return { sb, chip, toasts };
@@ -105,6 +108,18 @@ describe("the event-id filter chip names what holds rows back (#2065)", () => {
     sb.renderEvIdFilterChip(1, 2);
     expect(chip.innerHTML).toMatch(
       /1 on out-of-scope hosts \(turn off Hide out-of-scope in the timeline heading to see them\)/,
+    );
+  });
+
+  it("counts rows the Hide trusted toggle hides (#2561)", () => {
+    const events: Ev[] = [
+      { id: "a", severity: "High" },
+      { id: "b", severity: "High" },
+    ];
+    const { sb, chip } = setup({ events, ids: ["a", "b"], trusted: ["a"] });
+    sb.renderEvIdFilterChip(1, 2);
+    expect(chip.innerHTML).toMatch(
+      /1 from trusted sources \(turn off Hide trusted in the timeline heading to see them\)/,
     );
   });
 
