@@ -160,6 +160,7 @@
     iocSetPageSize: (el) => iocSetPageSize(+el.value),
     iocSetAttribution: (el) => setIocAttribution(el.dataset.value, el.value), // #2543 analyst label
     trustedToggleHidden: () => toggleTrustedHidden(), // #2561 forensic timeline Hide trusted
+    oosToggleHidden: () => void toggleOutOfScopeHidden(), // #3344 forensic timeline Hide out-of-scope
     // #2561 IOC panel Mark a source. A form submit, not a click: the menu sits in the IOC <h2>, whose
     // data-stop-click wrapper stops clicks before they reach this document-level dispatcher.
     trustedMarkSource: (el, e) => {

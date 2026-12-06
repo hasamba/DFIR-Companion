@@ -214,6 +214,8 @@
     // #2561: rows from a source the analyst marked ours / responder — shown, or hidden by the toggle.
     const trustedShown = o.trustedShown > 0 ? o.trustedShown : 0;
     const trustedHidden = o.trustedHidden > 0 ? o.trustedHidden : 0;
+    // #3344: rows on hosts marked out of scope that the Hide out-of-scope toggle removed.
+    const oosHidden = o.oosHidden > 0 ? o.oosHidden : 0;
     let base;
     if (o.filtering) {
       base = partial
@@ -224,6 +226,7 @@
       if (promoted > 0) base += `, ${promoted} promoted kept`;
       if (manual > 0) base += `, ${manual} manual kept`;
       if (trustedHidden > 0) base += `, ${trustedHidden} trusted hidden`;
+      if (oosHidden > 0) base += `, ${oosHidden} out-of-scope hidden`;
       if (partial) base += `; case holds ${partial.total}`;
     } else if (partial) {
       base = `${partial.total} events, first ${partial.loaded} loaded`;
@@ -269,6 +272,11 @@
         `${/[.!?]$/.test(title) ? "" : "."} Trusted: rows from a source you marked ours / responder (${trustedShown} shown, ${trustedHidden} ` +
         "hidden). Their grade is unchanged and they stay in the record; a marked source's high-impact " +
         "actions are never labelled trusted.";
+    }
+    if (oosHidden > 0) {
+      title +=
+        `${/[.!?]$/.test(title) ? "" : "."} Out-of-scope: ${oosHidden} row(s) on hosts marked out of scope are hidden ` +
+        "by Hide out-of-scope. Nothing is deleted; a host whose decision is stale or that a finding links to stays shown.";
     }
     return { text, title };
   }
@@ -318,7 +326,7 @@
     const merges = f.hostMerges && typeof f.hostMerges === "object" ? f.hostMerges : null;
     return JSON.stringify([
       String(f.caseId || ""), scope.start || null, scope.end || null, sorted(f.severities),
-      Array.isArray(f.eventIds) ? sorted(f.eventIds) : null, !!f.starredOnly, !!f.trustedHidden, String(f.search || ""),
+      Array.isArray(f.eventIds) ? sorted(f.eventIds) : null, !!f.starredOnly, !!f.trustedHidden, !!f.oosHidden, String(f.search || ""),
       sorted(f.excludeTerms), f.from || null, f.to || null, sorted(f.hiddenSources), sorted(f.hiddenOrigins),
       sorted(f.hiddenHosts), merges ? Object.keys(merges).sort().map((k) => [k, merges[k]]) : null, Number(f.corroboration) || 0, f.minSeverity || null, String(f.sortKey || ""),
       String(f.sortDir || ""), Number(f.pageSize) || 0,

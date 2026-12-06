@@ -24,6 +24,7 @@ import {
   type RawHostEvidence,
 } from "./hostScopeAggregate.js";
 import { buildHostScopeLedger, type HostScopeLedger } from "./hostScope.js";
+import { outOfScopeView, type OutOfScopeView } from "./hostScopeSpellings.js";
 import type { HostScopeStore } from "./hostScopeStore.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import type { ScopeWindow } from "./scope.js";
@@ -244,6 +245,19 @@ export async function loadHostScopeLedger(
   caseId: string,
   opts: { signal?: AbortSignal } = {},
 ): Promise<HostScopeLedger> {
+  return (await loadHostScopeView(sources, caseId, opts)).ledger;
+}
+
+/**
+ * The ledger plus what the forensic timeline's Hide out-of-scope toggle reads (#3344), both from ONE
+ * alias index, so the toggle hides exactly the spellings the ledger folded into each host. The route
+ * sends the view; reports call loadHostScopeLedger above and never see the extra fields.
+ */
+export async function loadHostScopeView(
+  sources: HostScopeSources,
+  caseId: string,
+  opts: { signal?: AbortSignal } = {},
+): Promise<{ ledger: HostScopeLedger } & OutOfScopeView> {
   const raw = await sources.state.load(caseId, { signal: opts.signal });
   const markers = sources.falsePositives ? await sources.falsePositives.load(caseId) : [];
   const state = stateWithoutFalsePositives(raw, markers);
@@ -270,7 +284,7 @@ export async function loadHostScopeLedger(
   const live = new Set(state.findings.map((f) => f.id));
   const removed = new Set(raw.findings.map((f) => f.id).filter((id) => !live.has(id)));
 
-  return buildHostScopeLedger({
+  const ledger = buildHostScopeLedger({
     evidence: withoutFindingLinks(evidence, removed),
     decisions: await sources.decisions.load(caseId),
     window,
@@ -287,4 +301,5 @@ export async function loadHostScopeLedger(
     ),
     aliasIndex: index,
   });
+  return { ledger, ...outOfScopeView(ledger, index) };
 }

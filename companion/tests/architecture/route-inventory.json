@@ -851,6 +851,7 @@
     "ROUTE GET /js/dashboard-ioc-blocklist.js",
     "ROUTE GET /js/dashboard-ioc-attribution.js",
     "ROUTE GET /js/dashboard-trusted-activity.js",
+    "ROUTE GET /js/dashboard-oos-filter.js",
     "ROUTE GET /js/dashboard-case-template-picker.js",
     "ROUTE GET /js/dashboard-ioc-whitelist.js",
     "ROUTE GET /js/dashboard-search-scope.js",
