@@ -76,9 +76,21 @@ describe("dashboard-velo-collector.js", () => {
   it("the auto password slot is shown once, never put in the markup itself", () => {
     const html = col.veloCollectorBuildHtml("b1", true, "auto");
     expect(html).toContain("Password (shown once)");
-    expect(html).toContain("Kept in this case for import");
+    expect(html).toContain(
+      "Saved in this case: DFIR Companion uses it automatically when you import the collection zip",
+    );
+    expect(html).toContain("Copy it only if you will open the zip outside DFIR Companion");
     expect(html).not.toMatch(/value="[^"]+"/);
-    expect(col.veloCollectorBuildHtml("b1", false, "none")).not.toContain("Kept in this case");
+    expect(col.veloCollectorBuildHtml("b1", false, "none")).not.toMatch(/saved|password/i);
+  });
+
+  it("says after a reload that a random password is saved, and that an own password is not", () => {
+    const later = col.veloCollectorBuildHtml("b1", false, "auto");
+    expect(later).toContain("Password saved in this case: DFIR Companion uses it automatically");
+    expect(later).not.toContain("velo-col-secret");
+    const own = col.veloCollectorBuildHtml("b1", false, "analyst");
+    expect(own).toContain("Your own password is not saved");
+    expect(own).toContain("you'll be asked for it when you import");
   });
 
   it("Copy says the password can stay in clipboard history and how to clear it (#3359)", () => {
