@@ -1134,13 +1134,38 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   with no OS cannot build one until its OS is set. The form says what an offline run cannot do: the
   bundle's hunt filters are not applied (the collection holds every row), and artifacts for another
   OS are left out. The output format, compression, file name, output folder and CPU limit come from
-  the bundle's **Offline collector** settings. Encryption is one of three: a password the companion
-  makes (shown once with **Copy**, and kept in this case so the returned collection can be opened
-  on import; **Copy** puts it in the system clipboard, where clipboard history such as Win+V and
-  its cloud sync can keep it, so clear the history when done), a password you type twice for each build (never stored), or none. The card polls the
-  build; **Cancel** stops it on the server. When the server has finished, the companion reads the
+  the bundle's **Offline collector** settings. The form's **Password** choice picks the encryption
+  for this build only, starting at the bundle's setting (which stays the default): **Random
+  password (shown once)** — the companion makes it, shows it once with **Copy**, and keeps it in
+  this case so the returned collection can be opened on import (**Copy** puts it in the system
+  clipboard, where clipboard history such as Win+V and its cloud sync can keep it, so clear the
+  history when done); **My own password (typed twice)** — never stored; or **No password** — an
+  unencrypted collection. If the Velociraptor server cannot be reached, the form says "The
+  Velociraptor server could not be reached (connection refused)" (or "no answer within N s" when
+  the server does not reply in the configured query time) and offers no **Build**; while it waits
+  it shows "Contacting the Velociraptor server…". A server without the collector builder, or with
+  an older one, gets its own message instead. The card polls the
+  build; **Cancel** stops it on the server.
+  **Large bundles and macOS: the Generic collector.** A one-file collector has room for only about
+  80 KB of artifact definitions, so a large bundle (the built-in Best Practice bundle, for example)
+  is refused by the server with "config file is too large to embed". The companion then rebuilds it
+  once, automatically, as Velociraptor's **Generic collector**: the same artifacts, settings,
+  password and file name, in a separate package file. A macOS bundle is always built this way,
+  because embedding breaks the signature of the macOS program. A Generic build's card offers two
+  downloads — the package (`Collector_velociraptor-collector`) and the matching, unmodified
+  Velociraptor program from the server — and shows the exact command to run them together from one
+  folder, for example `.\velociraptor-v0.77.3-windows-amd64.exe -- --embedded_config
+  Collector_velociraptor-collector` from an administrator prompt on Windows, or `chmod +x <program>
+  && sudo ./<program> -- --embedded_config Collector_velociraptor-collector` on Linux. The
+  Velociraptor server holds no macOS program, so a macOS card names the official macOS release to
+  download (github.com/Velocidex/velociraptor/releases, the same version as the server) and uses
+  that name in its command; the companion has not verified or recorded that program, so check its
+  SHA-256 against the release's published checksum. Otherwise both files are checked and recorded
+  like a one-file collector (a macOS build records only the package), and the
+  returned collection imports the same way. When the server has finished, the companion reads the
   program once and checks its size and SHA-256 against what the server reported, then writes the
-  activity entry and the chain-of-custody record; only then does the card show it ready, with the
+  activity entry and the chain-of-custody record (for a Generic build, both the package and the
+  program are checked and get a custody record each); only then does the card show it ready, with the
   file name, size and SHA-256 (during this last step the card shows "Checking the collector…" and
   hides **Cancel**, because the build can no longer be cancelled; after a restart it finishes the next
   time the card asks). **Download** re-reads the

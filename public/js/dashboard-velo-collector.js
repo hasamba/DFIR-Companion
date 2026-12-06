@@ -17,7 +17,8 @@ function veloCollectorStatusText(b) {
   if (b.state === "building") return "Building on the Velociraptor server…";
   if (b.state === "ready") {
     const mb = b.size ? ` (${(b.size / 1048576).toFixed(1)} MB)` : "";
-    return `Ready: ${b.fileName || "collector"}${mb} · SHA-256 ${b.sha256 || "?"}`;
+    const pkg = b.kind === "package" ? " · Generic collector: run it with the Velociraptor program" : ""; // #3377
+    return `Ready: ${b.fileName || "collector"}${mb} · SHA-256 ${b.sha256 || "?"}${pkg}`;
   }
   if (b.state === "cancelled") return "Cancelled";
   return `Failed: ${b.error || "no reason given"}`;
@@ -44,47 +45,61 @@ function veloCollectorUrl(caseId, rest) {
   return `/cases/${encodeURIComponent(caseId)}/velociraptor/${rest}`;
 }
 
+// Each open of a form gets a token, so an answer to an earlier open can never overwrite a newer one (#3376).
+const veloCollectorOpenSeq = new Map(); // bundle id → latest open token
+
 async function toggleVeloCollectorForm(id) {
   const form = veloCollectorForm(id);
   const caseId = veloCaseId();
   if (!form) return;
+  const token = (veloCollectorOpenSeq.get(id) || 0) + 1;
+  veloCollectorOpenSeq.set(id, token);
   if (form.style.display === "block") {
     form.style.display = "none";
     return;
   }
   form.style.display = "block";
-  form.textContent = "Loading the server's collector options…";
-  let opts;
-  try {
-    const r = await fetch(veloCollectorUrl(caseId, `bundles/${encodeURIComponent(id)}/collector-options`));
-    opts = await r.json();
-    if (!r.ok) throw new Error(opts.error || "failed");
-  } catch (e) {
-    form.textContent = "error: " + e.message;
-    return;
-  }
+  form.textContent = "Contacting the Velociraptor server…"; // a slow, unreachable host is not "nothing happening"
+  const opts = await veloFetchCollectorOptions(caseId, id);
+  if (veloCollectorOpenSeq.get(id) !== token || form.style.display !== "block") return;
   form.innerHTML = veloCollectorFormHtml(opts) + `<div class="velo-col-history" data-safe-style="margin-top:6px"></div>`;
-  veloLoadCollectorHistory(caseId, id, form.querySelector(".velo-col-history"), opts.encryption);
-  if (opts.blocked || !opts.arches.length) return;
+  veloLoadCollectorHistory(caseId, id, form.querySelector(".velo-col-history"));
+  if (opts.blocked || opts.serverError || !opts.arches.length) return;
   const ts = form.querySelector(".velo-timescope");
   const custom = form.querySelector(".velo-ts-custom");
   ts.onchange = () => (custom.style.display = ts.value === "custom" ? "inline-flex" : "none");
-  form.querySelector(".velo-col-go").onclick = () => veloCollectorBuild(id, form, opts);
+  const mode = form.querySelector(".velo-col-pwmode");
+  const pwbox = form.querySelector(".velo-col-pwbox");
+  mode.onchange = () => (pwbox.style.display = mode.value === "analyst" ? "inline-flex" : "none");
+  form.querySelector(".velo-col-go").onclick = () => veloCollectorBuild(id, form);
+}
+
+// The options answer, or a { blocked } stand-in for every way it can fail — a rejected fetch, a
+// non-2xx, a body that is not JSON — so the form always ends in a visible warning (#3376).
+async function veloFetchCollectorOptions(caseId, id) {
+  let r;
+  try {
+    r = await fetch(veloCollectorUrl(caseId, `bundles/${encodeURIComponent(id)}/collector-options`));
+  } catch (e) {
+    return { arches: [], blocked: `Could not load the collector options: ${(e && e.message) || "request failed"}` };
+  }
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || typeof j !== "object")
+    return { arches: [], blocked: (j && j.error) || `Could not load the collector options (HTTP ${r.status})` };
+  return { ...j, arches: Array.isArray(j.arches) ? j.arches : [] };
+}
+
+function veloCollectorWarningHtml(text) {
+  return `<div class="velo-col-warn" role="alert" data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(text)}</div>`;
 }
 
 function veloCollectorFormHtml(opts) {
-  if (opts.blocked)
-    return `<div data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(opts.blocked)}</div>`;
-  if (!opts.arches.length)
-    return `<div data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(opts.serverError || "The server offers no CPU type for this OS")}</div>`;
+  if (opts.blocked || opts.serverError) return veloCollectorWarningHtml(opts.blocked || opts.serverError);
+  if (!opts.arches.length) return veloCollectorWarningHtml("The server offers no CPU type for this OS");
   const archOpts = opts.arches
     .map((a, i) => `<option value="${escAttr(a.arch)}"${i === 0 ? " selected" : ""}>${esc(opts.osLabel)} ${esc(a.label)}</option>`)
     .join("");
-  const pw =
-    opts.encryption === "analyst"
-      ? `<input type="password" class="velo-col-pw" autocomplete="new-password" placeholder="password" data-safe-style="padding:4px;width:120px" />
-         <input type="password" class="velo-col-pw2" autocomplete="new-password" placeholder="again" data-safe-style="padding:4px;width:120px" />`
-      : "";
+  const pw = veloCollectorPasswordHtml(opts.encryption);
   const notes = veloCollectorNotesText(opts)
     .map((t) => `<div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">${esc(t)}</div>`)
     .join("");
@@ -107,17 +122,49 @@ function veloCollectorFormHtml(opts) {
     <div class="velo-col-build" data-safe-style="margin-top:6px"></div>`;
 }
 
-function veloCollectorBuild(id, form, opts) {
-  const caseId = veloCaseId();
-  const msg = form.querySelector(".velo-col-msg");
-  if (veloTimeScopeIncomplete(form)) return void (msg.textContent = "⚠ enter a start date for the custom range");
-  const body = { arch: form.querySelector(".velo-col-arch").value, timeScope: veloTimeScopeBody(form) };
-  if (opts.encryption === "analyst") {
+// The form's Password choice (#3378): preselected from the bundle's mode, sent per build. The
+// typed-twice fields are always rendered and only shown for "My own password".
+const VELO_COLLECTOR_PW_MODES = [
+  ["auto", "Random password (shown once)"],
+  ["analyst", "My own password (typed twice)"],
+  ["none", "No password"],
+];
+
+function veloCollectorPasswordHtml(mode) {
+  const cur = VELO_COLLECTOR_PW_MODES.some(([m]) => m === mode) ? mode : "auto";
+  const options = VELO_COLLECTOR_PW_MODES.map(
+    ([m, label]) => `<option value="${m}"${m === cur ? " selected" : ""}>${esc(label)}</option>`,
+  ).join("");
+  return `<select class="velo-col-pwmode" title="Password for the collection the collector writes (this build only; the bundle's setting is the default)">${options}</select>
+      <span class="velo-col-pwbox" data-safe-style="display:${cur === "analyst" ? "inline-flex" : "none"};gap:4px">
+        <input type="password" class="velo-col-pw" autocomplete="new-password" placeholder="password" data-safe-style="padding:4px;width:120px" />
+        <input type="password" class="velo-col-pw2" autocomplete="new-password" placeholder="again" data-safe-style="padding:4px;width:120px" />
+      </span>`;
+}
+
+// The Build request body, or the reason it cannot be sent yet (pure over the form's fields).
+function veloCollectorBuildBody(form) {
+  if (veloTimeScopeIncomplete(form)) return { error: "⚠ enter a start date for the custom range" };
+  const mode = form.querySelector(".velo-col-pwmode");
+  const body = {
+    arch: form.querySelector(".velo-col-arch").value,
+    timeScope: veloTimeScopeBody(form),
+    encryption: mode ? mode.value : undefined,
+  };
+  if (body.encryption === "analyst") {
     const a = form.querySelector(".velo-col-pw").value;
-    if (!a) return void (msg.textContent = "enter the collector's password");
-    if (a !== form.querySelector(".velo-col-pw2").value) return void (msg.textContent = "the passwords do not match");
+    if (!a) return { error: "enter the collector's password" };
+    if (a !== form.querySelector(".velo-col-pw2").value) return { error: "the passwords do not match" };
     body.password = a;
   }
+  return { body };
+}
+
+function veloCollectorBuild(id, form) {
+  const caseId = veloCaseId();
+  const msg = form.querySelector(".velo-col-msg");
+  const { body, error } = veloCollectorBuildBody(form);
+  if (error) return void (msg.textContent = error);
   const go = form.querySelector(".velo-col-go");
   go.disabled = true;
   msg.textContent = "asking the server to build…";
@@ -131,7 +178,7 @@ function veloCollectorBuild(id, form, opts) {
       if (!ok || j.error) return void (msg.textContent = "error: " + (j.error || "failed"));
       msg.textContent = "";
       const box = form.querySelector(".velo-col-build");
-      box.innerHTML = veloCollectorBuildHtml(j.buildId, Boolean(j.password), opts.encryption);
+      box.innerHTML = veloCollectorBuildHtml(j.buildId, Boolean(j.password), body.encryption);
       if (j.password) box.querySelector(".velo-col-secret").value = j.password; // shown once, never stored
       veloWireCollectorBuild(caseId, j.buildId, box);
     })
@@ -160,7 +207,9 @@ function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
     <div data-safe-style="display:flex;gap:6px;margin-top:4px">
       <button class="velo-col-cancel">Cancel</button>
       <a class="velo-col-dl" data-safe-style="display:none" download>Download</a>
-    </div>`;
+      <a class="velo-col-dl2" data-safe-style="display:none" download>Download</a>
+    </div>
+    <div class="velo-col-run" data-safe-style="display:none;margin-top:4px;font-size:12px"></div>`;
 }
 
 // This bundle's earlier builds in the case (newest first, at most VELO_COLLECTOR_HISTORY), so a reload
@@ -172,7 +221,7 @@ function veloCollectorHistoryFor(builds, bundleId) {
   return (Array.isArray(builds) ? builds : []).filter((b) => b && b.bundleId === bundleId).slice(0, VELO_COLLECTOR_HISTORY);
 }
 
-function veloLoadCollectorHistory(caseId, bundleId, el, encryption) {
+function veloLoadCollectorHistory(caseId, bundleId, el) {
   if (!el) return;
   fetch(veloCollectorUrl(caseId, "collector-builds"))
     .then((r) => (r.ok ? r.json() : []))
@@ -180,8 +229,9 @@ function veloLoadCollectorHistory(caseId, bundleId, el, encryption) {
       for (const b of veloCollectorHistoryFor(all, bundleId)) {
         const box = document.createElement("div");
         box.className = "velo-col-past";
-        const live = b.state === "ready" || b.state === "building"; // a dead build's password is gone
-        box.innerHTML = veloCollectorBuildHtml(b.buildId, false, live ? b.encryption || encryption : "none");
+        // A dead build's password is gone; a live one's mode is the build's own (#3378), not the bundle's.
+        const live = b.state === "ready" || b.state === "building";
+        box.innerHTML = veloCollectorBuildHtml(b.buildId, false, live ? b.encryption || "none" : "none");
         el.appendChild(box);
         const url = veloCollectorUrl(caseId, `collector-builds/${encodeURIComponent(b.buildId)}`);
         veloShowCollectorBuild(box, b, url);
@@ -222,6 +272,19 @@ function veloCollectorCopy(box) {
   );
 }
 
+// A ready Generic package's run block (#3377): why it is a package, the exact command with the
+// downloaded file names, and the admin/sudo note. Pure; every server-supplied string is escaped.
+function veloCollectorRunHtml(b) {
+  const run = b && b.run;
+  if (!run || !run.command) return "";
+  const why = b.fallbackReason
+    ? `<div data-safe-style="color:var(--text-dim)">This bundle was too large for a one-file collector, so Velociraptor's Generic collector was built: a package plus the Velociraptor program that runs it.</div>`
+    : "";
+  return `${why}<div>Run on the endpoint:</div>
+    <code data-safe-style="display:block;padding:4px 6px;margin:2px 0;font-family:var(--font-code);background:var(--bg-secondary);user-select:all;white-space:pre-wrap;word-break:break-all">${esc(run.command)}</code>
+    <div data-safe-style="color:var(--text-dim)">${esc(run.note || "")}</div>`;
+}
+
 function veloShowCollectorBuild(box, b, url) {
   box.querySelector(".velo-col-status").textContent = b.error && !b.state ? "error: " + b.error : veloCollectorStatusText(b);
   // A build being checked can no longer be cancelled (the server answers 409), so no Cancel (#3357).
@@ -231,6 +294,22 @@ function veloShowCollectorBuild(box, b, url) {
     dl.href = url + "/download";
     dl.textContent = `Download ${b.fileName || "collector"}`;
     dl.style.display = "";
+  }
+  // A Generic package also offers the Velociraptor program, and says how to run the two (#3377).
+  const dl2 = box.querySelector(".velo-col-dl2");
+  const program = b.state === "ready" && b.program && b.program.fileName;
+  if (dl2) {
+    if (program) {
+      dl2.href = url + "/program";
+      dl2.textContent = `Download ${program}`;
+    }
+    dl2.style.display = program ? "" : "none";
+  }
+  const run = box.querySelector(".velo-col-run");
+  if (run) {
+    const html = b.state === "ready" ? veloCollectorRunHtml(b) : "";
+    run.innerHTML = html;
+    run.style.display = html ? "" : "none";
   }
 }
 

@@ -2705,7 +2705,7 @@ export const NON_FEATURES = new Set([
   "dashboard-velo-collect.js", // pure helper: the Fleet Collection panel's run list + run form over the cached bundles; holds only the label-refresh token (#2970)
   "dashboard-velo-os.js", // pure helper: a bundle's OS label and the artifact-name OS rule (#3336), holds nothing
   "dashboard-offline-collection.js", // offline collection import (#3336): password dialog + parked-zip banner, holds nothing
-  "dashboard-velo-collector.js", // a bundle card's Create collector form (#3336); holds only its build-status poll timers
+  "dashboard-velo-collector.js", // a bundle card's Create collector form (#3336); holds only its build-status poll timers and per-form open tokens (#3376)
   "dashboard-anon-patterns.js", // helper for the Anonymization panel's custom list (#2946): pattern entries + match tags
   "dashboard-escape.js",
   "dashboard-time.js",

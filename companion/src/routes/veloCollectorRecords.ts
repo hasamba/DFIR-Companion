@@ -29,13 +29,26 @@ function windowText(b: CollectorBuild): string {
   return b.timeScope ? `${b.timeScope.start} → ${b.timeScope.end ?? "(open)"}` : "all time";
 }
 
+/** How a package build is run (#3377): with which stock program, and why it is a package at all. */
+function packageText(b: CollectorBuild): string {
+  if (b.kind !== "package") return "";
+  const why = b.fallbackReason
+    ? ` (rebuilt after the server refused a one-file collector: ${b.fallbackReason})`
+    : "";
+  const p = b.program;
+  const run = p
+    ? `run with the server's Velociraptor program "${p.fileName}" (${p.size} bytes, SHA-256 ${p.sha256})`
+    : "run with the official macOS Velociraptor program";
+  return `, Generic collector package${why}, ${run}`;
+}
+
 /** The activity / custody description of a finished build. Never the password — only its mode. */
 export function buildRecordText(b: CollectorBuild): string {
   return (
     `offline collector "${b.fileName}" (build ${b.buildId}) from bundle "${b.bundleName}" (${b.bundleId}): ` +
     `${buildPlatformText(b)}, ${b.artifacts.length} artifact(s) [${b.artifacts.join(", ")}], ` +
     `window ${windowText(b)}, encryption ${b.encryption}, output ${b.outputFileTemplate}.zip, ` +
-    `${b.size} bytes, SHA-256 ${b.sha256}, built by ${b.createdBy}`
+    `${b.size} bytes, SHA-256 ${b.sha256}${packageText(b)}, built by ${b.createdBy}`
   );
 }
 
@@ -69,23 +82,61 @@ async function recordActivity(ctx: RouteContext, caseId: string, b: CollectorBui
   }
 }
 
+interface CustodyFile {
+  fileName: string;
+  sha256: string;
+  size: number;
+  source: string;
+}
+
+/**
+ * The build's custody records: the collector, or a package AND the stock program it runs with
+ * (#3377). Both are appended in ONE batch, so a failed append never leaves half of the pair; on a
+ * resumed finalization only the records not yet present are written (each at most once).
+ */
 async function recordCustody(ctx: RouteContext, caseId: string, b: CollectorBuild): Promise<void> {
   const store = ctx.options.custodyStore;
   if (!store) return;
-  const artifactPath = buildCustodyPath(b);
-  try {
-    if ((await store.load(caseId)).some((r) => r.artifactPath === artifactPath)) return;
-    await store.record(caseId, {
-      artifactPath,
+  const files: CustodyFile[] = [
+    {
+      fileName: String(b.fileName),
       sha256: String(b.sha256),
-      bytes: Number(b.size),
-      collectedBy: b.createdBy,
-      collectedAt: b.finishedAt ?? new Date().toISOString(),
+      size: Number(b.size),
       source: `Velociraptor ${buildRecordText(b)}`,
-      trigger: BUILD_TARGET,
-      caseId,
-      event: "transferred",
+    },
+  ];
+  const p = b.program;
+  if (p)
+    files.push({
+      fileName: p.fileName,
+      sha256: p.sha256,
+      size: p.size,
+      source:
+        `Velociraptor program "${p.fileName}" (inventory tool ${p.tool}${p.version ? ` ${p.version}` : ""}) ` +
+        `from the server's tool inventory, to run offline collector package "${b.fileName}" (build ${b.buildId})`,
     });
+  try {
+    const existing = new Set((await store.load(caseId)).map((r) => r.artifactPath));
+    const missing = files
+      .map((f) => ({
+        f,
+        artifactPath: buildCustodyPath({ buildId: b.buildId, fileName: f.fileName, sha256: f.sha256 }),
+      }))
+      .filter((x) => !existing.has(x.artifactPath));
+    await store.recordMany(
+      caseId,
+      missing.map(({ f, artifactPath }) => ({
+        artifactPath,
+        sha256: f.sha256,
+        bytes: f.size,
+        collectedBy: b.createdBy,
+        collectedAt: b.finishedAt ?? new Date().toISOString(),
+        source: f.source,
+        trigger: BUILD_TARGET,
+        caseId,
+        event: "transferred" as const,
+      })),
+    );
   } catch (e) {
     throw new BuildRecordError(`Could not write the case's chain of custody: ${(e as Error).message}`);
   }

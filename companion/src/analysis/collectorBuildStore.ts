@@ -29,6 +29,19 @@ export { COLLECTOR_SECRETS_FILE }; // owned by caseSecretPaths.ts, which keeps i
 // It survives a restart (the next read resumes it), unlike "building".
 export type CollectorBuildState = "building" | "finalizing" | "ready" | "failed" | "cancelled";
 export type CollectorArch = "amd64" | "arm64";
+// "embedded": one program with the config inside. "package": Velociraptor's Generic collector — a
+// package file run with the server's stock Velociraptor program (#3377).
+export type CollectorBuildKind = "embedded" | "package";
+
+/** The stock Velociraptor program a package build runs with, as the server's tool inventory has it. */
+export interface CollectorBuildProgram {
+  tool: string;
+  fileName: string;
+  storePath: string;
+  size: number;
+  sha256: string;
+  version?: string;
+}
 
 export interface CollectorBuild {
   buildId: string;
@@ -37,6 +50,8 @@ export interface CollectorBuild {
   os: BundleOs;
   arch: CollectorArch;
   collectorOs: string; // the value sent as Server.Utils.CreateCollector's OS parameter
+  kind?: CollectorBuildKind; // absent = "embedded" (records before #3377)
+  fallbackReason?: string; // the server's refusal that switched this build to a Generic package
   artifacts: string[]; // EXACTLY the list sent to the server (after OS filtering and pre-flight)
   superTimelineOnly: boolean;
   timeScope?: { start: string; end?: string };
@@ -55,6 +70,7 @@ export interface CollectorBuild {
   uploadPath?: string; // its exact upload path in the flow (from the Repacked result)
   size?: number;
   sha256?: string;
+  program?: CollectorBuildProgram; // package builds on Windows/Linux: verified with the package
   recorded?: boolean; // the activity + custody records were written (once per build)
   createdAt: string;
   createdBy: string;

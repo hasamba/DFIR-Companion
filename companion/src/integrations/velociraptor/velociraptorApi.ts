@@ -194,6 +194,14 @@ export async function retryTransientSpawn<T>(
   }
 }
 
+/** The runner's own per-query timeout, TAGGED so callers can tell it from any text (#3376). */
+export class VeloQueryTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`Velociraptor query timed out after ${timeoutMs}ms`);
+    this.name = "VeloQueryTimeoutError";
+  }
+}
+
 // One spawn attempt. A LAUNCH failure (spawn threw synchronously — which Windows does for EPERM, so the
 // 'error' event never fires — OR the async 'error' event) rejects with `spawnCode` set so the caller can
 // retry a transient one. A timeout / output-cap / non-zero exit rejects WITHOUT spawnCode (the binary
@@ -229,7 +237,7 @@ function spawnVqlOnce(
     const timer = setTimeout(() => {
       killed = true;
       child.kill();
-      reject(new Error(`Velociraptor query timed out after ${opts.timeoutMs}ms`));
+      reject(new VeloQueryTimeoutError(opts.timeoutMs));
     }, opts.timeoutMs);
     child.stdout.on("data", (d: Buffer) => {
       if (output.pushStdout(d)) {

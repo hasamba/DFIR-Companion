@@ -4,23 +4,19 @@
  * closed case (#3357, like hunt cancel): it stops the server build and changes only the build's state.
  *
  *   GET    /cases/:id/velociraptor/bundles/:bundleId/collector-options   CPU types the server offers + notes
- *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, password? } → 202 { buildId, password? }
+ *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, encryption?, password? } → 202 { buildId, password? }
  *   GET    /cases/:id/velociraptor/collector-builds                     this case's builds (no passwords)
  *   GET    /cases/:id/velociraptor/collector-builds/:buildId            { state, fileName?, size?, sha256?, error? }
  *   DELETE /cases/:id/velociraptor/collector-builds/:buildId            cancel (cancels the server flow)
- *   GET    /cases/:id/velociraptor/collector-builds/:buildId/download   the collector program
+ *   GET    /cases/:id/velociraptor/collector-builds/:buildId/download   the collector program / package
+ *   GET    /cases/:id/velociraptor/collector-builds/:buildId/program    a package's Velociraptor program (#3377)
  *
  * The auto password is in the POST response ONCE. No other route returns it, so a reload never shows
  * it again; the import of the returned zip reads it through listCollectorBuildSecrets().
  */
-import { createReadStream } from "node:fs";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Express, Request, Response } from "express";
 import type { RouteContext } from "./context.js";
 import { caseVelo, resolveSetVelo } from "./veloServers.js";
-import { CaseFrozenWhileWaitingError, frozenCaseRefusal, runUnfrozenExclusive } from "./importCaseGuard.js";
-import { logActivity } from "../analysis/activityLog.js";
 import { bundleOsLabel, scopeBundleToOs } from "../analysis/bundleOs.js";
 import { resolveCollectorSettings } from "../analysis/bundleCollectorSettings.js";
 import {
@@ -31,14 +27,21 @@ import {
 import {
   CollectorServerError,
   collectorArchChoices,
+  requiredParamsProblem,
   serverOsChoices,
 } from "../integrations/velociraptor/collectorSpec.js";
 import {
   cancelCollectorFlow,
   readCollectorDefinition,
+  veloTransportFailure,
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
-import { downloadVerified } from "./veloCollectorDownload.js";
+import { registerCollectorDownloadRoutes } from "./veloCollectorDownload.js";
+import { packageRunView } from "./veloCollectorPackage.js";
+import { GENERIC_COLLECTOR_OS } from "../integrations/velociraptor/collectorProgram.js";
+
+const NO_GENERIC_FOR_MAC =
+  "This Velociraptor server's Server.Utils.CreateCollector does not offer the Generic collector, which is the only collector that runs on macOS";
 import { isSameServer, SERVER_CHANGED_ERROR } from "../integrations/velociraptor/collectorServerIdentity.js";
 import { CollectorRequestError, NO_OS_REASON, startCollectorBuild } from "./veloCollectorBuild.js";
 import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
@@ -48,7 +51,22 @@ import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
  * finalizing build (verified and recorded before it reads ready) shows as still building.
  */
 function view(b: CollectorBuild) {
-  const { flowId: _flow, uploadPath: _path, recorded: _rec, serverIdentity: _id, ...rest } = b;
+  const { flowId: _flow, uploadPath: _path, recorded: _rec, serverIdentity: _id, program, ...base } = b;
+  const run = packageRunView(b); // #3377: a ready package's run command, with the downloaded names
+  const rest = {
+    ...base,
+    ...(program
+      ? {
+          program: {
+            fileName: program.fileName,
+            size: program.size,
+            sha256: program.sha256,
+            ...(program.version ? { version: program.version } : {}),
+          },
+        }
+      : {}),
+    ...(run ? { run } : {}),
+  };
   return b.state === "finalizing" ? { ...rest, state: "building" as const, finalizing: true } : rest;
 }
 
@@ -75,17 +93,32 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     if (!bundle.os) return res.status(200).json({ ...notes, blocked: NO_OS_REASON, arches: [] });
     const vc = caseVelo(ctx, req.params.id, res);
     if (!vc) return;
-    let choices: string[] | undefined;
-    let serverError: string | undefined;
+    const base = { ...notes, os: bundle.os, osLabel: bundleOsLabel(bundle.os) };
+    let def: Awaited<ReturnType<typeof readCollectorDefinition>>;
     try {
-      choices = serverOsChoices(await readCollectorDefinition(vc.client));
+      def = await readCollectorDefinition(vc.client);
     } catch (e) {
-      serverError = (e as Error).message;
+      // #3376: no fallback CPU list when the definition could not be read — a down server is said so.
+      const unreachable = veloTransportFailure(e);
+      return res.status(200).json({
+        ...base,
+        arches: [],
+        blocked: unreachable ?? (e as Error).message,
+        ...(unreachable ? { serverUnreachable: true } : {}),
+      });
     }
-    const arches = collectorArchChoices(bundle.os, choices).map(({ arch, label }) => ({ arch, label }));
-    return res
-      .status(200)
-      .json({ ...notes, os: bundle.os, osLabel: bundleOsLabel(bundle.os), arches, serverError });
+    const problem = requiredParamsProblem(def);
+    if (problem) return res.status(200).json({ ...base, arches: [], blocked: problem });
+    // macOS builds Generic (#3377), so its CPU types depend on the server offering Generic, not
+    // MacOS/MacOSArm. A definition with no OS choice list (older servers) offers every CPU type.
+    const osChoices = serverOsChoices(def);
+    const macGeneric = bundle.os === "macos";
+    if (macGeneric && osChoices?.length && !osChoices.includes(GENERIC_COLLECTOR_OS))
+      return res.status(200).json({ ...base, arches: [], blocked: NO_GENERIC_FOR_MAC });
+    const arches = collectorArchChoices(bundle.os, macGeneric ? undefined : osChoices).map(
+      ({ arch, label }) => ({ arch, label }),
+    );
+    return res.status(200).json({ ...base, arches });
   });
 
   app.post("/cases/:id/velociraptor/bundles/:bundleId/collector", async (req: Request, res: Response) => {
@@ -102,7 +135,11 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
         await store.get(req.params.bundleId),
         vc,
       );
-      void driveBuild({ ctx, builds, velo: () => setVelo(started.build) }, caseId, started.build.buildId);
+      void driveBuild(
+        { ctx, builds, velo: () => setVelo(started.build), fallbackEnv: started.fallbackEnv },
+        caseId,
+        started.build.buildId,
+      );
       return res.status(202).json({
         buildId: started.build.buildId,
         state: started.build.state,
@@ -161,65 +198,12 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
         .json({ error: "the collector is built and being verified; it can no longer be cancelled" });
     if (after?.state !== "cancelled") return res.status(409).json({ error: `the build is ${after?.state}` });
     let serverError: string | undefined;
-    if (velo && cur.flowId)
-      await cancelCollectorFlow(velo, cur.flowId).catch((e: Error) => (serverError = e.message));
+    // The flow the LOCKED update saw: a Generic rebuild may have swapped in a new one since the first
+    // read, and cancelling the old one would leave the new flow running under a "cancelled" record.
+    if (velo && after.flowId)
+      await cancelCollectorFlow(velo, after.flowId).catch((e: Error) => (serverError = e.message));
     return res.status(200).json({ ...view(after), ...(serverError ? { serverError } : {}) });
   });
 
-  app.get("/cases/:id/velociraptor/collector-builds/:buildId/download", async (req, res) => {
-    const caseId = req.params.id;
-    // A download writes an activity line, so it is a write: refused on a frozen case like the rest.
-    const frozen = await frozenCaseRefusal(ctx.store, caseId, "downloading a collector");
-    if (frozen) return res.status(423).json({ error: frozen });
-    const b = await builds.get(caseId, req.params.buildId);
-    if (!b) return res.status(404).json({ error: "build not found in this case" });
-    if (b.state !== "ready" || !b.flowId || !b.uploadPath || !b.sha256)
-      return res.status(409).json({ error: `the build is ${b.state}` });
-    const velo = setVelo(b);
-    if (!velo) return res.status(501).json({ error: "Velociraptor is no longer configured for this build" });
-    // Another server behind the set: refuse, but keep the build ready (its password still opens the
-    // collections the collector already made) — pointing the set back at the server serves it again.
-    if (!(await isSameServer(velo, b.serverIdentity)))
-      return res.status(409).json({ error: SERVER_CHANGED_ERROR });
-    const outcome = await downloadVerified(ctx, velo, b);
-    const removeStaged = () =>
-      outcome.ok ? rm(outcome.dir, { recursive: true, force: true }).catch(() => {}) : Promise.resolve();
-    const note = outcome.ok
-      ? `downloaded offline collector "${b.fileName}" (SHA-256 ${b.sha256})`
-      : `collector "${b.fileName}" download aborted: ${outcome.error}`;
-    // The transfer took a while: the case may have closed meanwhile. Re-check it under the case state
-    // lock, and record + start the response only while it is still open (#3336).
-    try {
-      await runUnfrozenExclusive(
-        ctx,
-        caseId,
-        async () => {
-          await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
-            category: "hunt",
-            action: outcome.ok ? "collector-download" : "collector-download-failed",
-            detail: note,
-          });
-          if (!outcome.ok) return;
-          res.writeHead(200, {
-            "content-type": "application/octet-stream",
-            "content-length": String(b.size),
-            "content-disposition": `attachment; filename="${String(b.fileName).replace(/["\\\r\n]/g, "_")}"`,
-          });
-        },
-        "downloading a collector",
-      );
-    } catch (e) {
-      await removeStaged();
-      if (!(e instanceof CaseFrozenWhileWaitingError)) throw e;
-      const closed = await frozenCaseRefusal(ctx.store, caseId, "downloading a collector");
-      return res.status(423).json({ error: closed ?? e.message });
-    }
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    const cleanup = () => void removeStaged();
-    const stream = createReadStream(join(outcome.dir, "collector.bin"));
-    stream.on("close", cleanup);
-    stream.on("error", () => res.destroy());
-    res.on("close", () => stream.destroy()); // a client that hangs up still removes the temp copy
-    stream.pipe(res);
-  });
+  registerCollectorDownloadRoutes(app, ctx, builds, setVelo);
 }

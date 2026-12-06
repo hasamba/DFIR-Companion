@@ -225,6 +225,7 @@
     "ROUTE GET /cases/:id/velociraptor/collector-builds/:buildId",
     "ROUTE DELETE /cases/:id/velociraptor/collector-builds/:buildId",
     "ROUTE GET /cases/:id/velociraptor/collector-builds/:buildId/download",
+    "ROUTE GET /cases/:id/velociraptor/collector-builds/:buildId/program",
     "ROUTE GET /ai-agent/rules",
     "ROUTE GET /ai-agent/sweeps",
     "ROUTE POST /ai-agent/runs",

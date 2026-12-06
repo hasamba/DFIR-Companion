@@ -147,3 +147,35 @@ describe("preflightBundleArtifacts", () => {
     expect(pre.definitions.map((d) => d.name)).toEqual(["Windows.NTFS.MFT", "Generic.Scanner.ThorZIP"]);
   });
 });
+
+// #3376: the offline-collector build opts in to stopping on a confirmed transport failure, so a down
+// server fails Build at once; the hunt pre-flight stays best-effort.
+describe("preflightBundleArtifacts with abortOn (#3376)", () => {
+  const down = () => Promise.reject(new Error("rpc error: code = Unavailable desc = connection refused"));
+  const isDown = (e: unknown) => /Unavailable/.test((e as Error).message);
+
+  it("rethrows a catalog failure the caller marks fatal", async () => {
+    await expect(preflightBundleArtifacts(["A"], down, undefined, { abortOn: isDown })).rejects.toThrow(
+      /Unavailable/,
+    );
+  });
+
+  it("rethrows a fatal tool-inventory failure too", async () => {
+    await expect(
+      preflightBundleArtifacts(["A"], () => Promise.resolve([def("A")]), down, { abortOn: isDown }),
+    ).rejects.toThrow(/Unavailable/);
+  });
+
+  it("keeps launching as-is on a failure the caller does not mark fatal", async () => {
+    const pre = await preflightBundleArtifacts(
+      ["A"],
+      () => Promise.reject(new Error("bad yaml")),
+      undefined,
+      {
+        abortOn: isDown,
+      },
+    );
+    expect(pre.artifacts).toEqual(["A"]);
+    expect(pre.notes[0]).toMatch(/launching bundle as-is/);
+  });
+});

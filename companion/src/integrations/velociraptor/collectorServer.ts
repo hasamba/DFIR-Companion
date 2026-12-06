@@ -18,6 +18,7 @@ import {
   parseCollectorDefinition,
   type CollectorDefinitionParam,
 } from "./collectorSpec.js";
+import { VeloQueryTimeoutError } from "./velociraptorApi.js";
 
 /** The part of VelociraptorClient this module uses (tests pass a fake). */
 export interface CollectorVelo {
@@ -26,6 +27,39 @@ export interface CollectorVelo {
     maxOutputBytes?: number,
     quiet?: boolean,
   ): Promise<{ rows: unknown[]; reason: string }>;
+}
+
+export const UNREACHABLE_PREFIX = "The Velociraptor server could not be reached";
+
+const secondsText = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`;
+
+// The CLI's own top-level failure line ("velociraptor: error: query: rpc error: code = …"), at the
+// start of the message or of one of vqlLogErrors' "; "-joined parts — never a phrase inside a log line.
+const CLI_RPC_RE =
+  /(?:^|; |\n)velociraptor: error: query: rpc error: code = (Unavailable|DeadlineExceeded) desc = ([^;\n]*)/;
+
+/**
+ * The analyst's reason when `err` is a CONFIRMED transport failure (#3376), else undefined: the
+ * runner's own per-query timeout (a tagged VeloQueryTimeoutError), or the velociraptor CLI failing
+ * its gRPC call as Unavailable / DeadlineExceeded. The same words inside a reachable server's
+ * diagnostics do not count. The raw gRPC text is never passed on: it carries the server's address.
+ */
+export function veloTransportFailure(err: unknown): string | undefined {
+  if (err instanceof VeloQueryTimeoutError)
+    return `${UNREACHABLE_PREFIX} (no answer within ${secondsText(err.timeoutMs)})`;
+  const m = err instanceof Error ? err.message : "";
+  const rpc = CLI_RPC_RE.exec(m);
+  if (!rpc) return undefined;
+  const [, code, desc] = rpc;
+  const why =
+    code === "DeadlineExceeded"
+      ? "no answer before the deadline"
+      : /connect: connection refused/i.test(desc)
+        ? "connection refused"
+        : /connect: no route to host/i.test(desc)
+          ? "no route to host"
+          : "connection failed";
+  return `${UNREACHABLE_PREFIX} (${why})`;
 }
 
 const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/;
@@ -149,6 +183,11 @@ export const COLLECTOR_CHUNK_BYTES = 2 * 1024 * 1024;
 export function collectorChunkProgram(flowId: string, path: string, offset: number, length: number): string {
   const root = `${flowUploadRoot(flowId)}/`;
   if (!path.startsWith(root)) throw new Error("the collector path is not in this build's flow");
+  return fsChunkProgram(path, offset, length);
+}
+
+/** One base64-encoded chunk of a file on the server's `fs` accessor; the path travels base64-encoded. */
+export function fsChunkProgram(path: string, offset: number, length: number): string {
   const path64 = Buffer.from(path, "utf8").toString("base64");
   return (
     `SELECT base64encode(string=read_file(accessor='fs', filename=base64decode(string='${path64}'), ` +
@@ -168,13 +207,30 @@ export async function readCollectorUpload(
   onChunk: (chunk: Buffer) => Promise<void> | void,
   chunkBytes = COLLECTOR_CHUNK_BYTES,
 ): Promise<number> {
+  return readServerChunks(
+    velo,
+    (offset, length) => collectorChunkProgram(flowId, upload.path, offset, length),
+    upload.size,
+    onChunk,
+    chunkBytes,
+  );
+}
+
+/**
+ * The chunk loop behind every binary read from the server (the collector, and the stock program a
+ * Generic package runs with, #3377): one query per chunk, a short read is an error.
+ */
+export async function readServerChunks(
+  velo: CollectorVelo,
+  chunkProgram: (offset: number, length: number) => string,
+  size: number,
+  onChunk: (chunk: Buffer) => Promise<void> | void,
+  chunkBytes = COLLECTOR_CHUNK_BYTES,
+): Promise<number> {
   let offset = 0;
-  while (offset < upload.size) {
-    const length = Math.min(chunkBytes, upload.size - offset);
-    const { rows } = await velo.runProgram(
-      collectorChunkProgram(flowId, upload.path, offset, length),
-      Math.ceil(length * 1.4) + 64 * 1024,
-    );
+  while (offset < size) {
+    const length = Math.min(chunkBytes, size - offset);
+    const { rows } = await velo.runProgram(chunkProgram(offset, length), Math.ceil(length * 1.4) + 64 * 1024);
     const b64 = (rows[0] as { Chunk?: unknown } | undefined)?.Chunk;
     const chunk = typeof b64 === "string" ? Buffer.from(b64, "base64") : Buffer.alloc(0);
     if (chunk.length === 0)
