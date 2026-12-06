@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Create collector says when the server is down** — the form reports "The Velociraptor server could not be reached (…)" with no Build button instead of doing nothing, and Build fails at once (closes #3376)
+- **Password choice in Create collector** — the form picks random, own (typed twice) or no password per build, starting at the bundle's setting (closes #3378)
+- **Large bundles build a Generic collector** — a bundle too large to embed is rebuilt once as Velociraptor's Generic collector (macOS always), with the package and the server's Velociraptor program as two verified downloads and the exact run command (closes #3377)
 - **False positives leave the Now story and Scope & Clearance** — a marked event no longer makes or headlines a Now attack-chain stage or keeps a host Suspected/Confirmed, and links from a marked row or to a marked finding no longer confirm a host (closes #3342, closes #3363, closes #3364)
 - **Large offline-collection results import** — a result file over the drop-size limit is streamed into the case instead of skipped; Import from path recognises collections (closes #3356)
 - **Overlapping exports count once in 17 more importers** — AWS VPC and Azure VNet flow logs (Data Leaving bytes included), Okta, Google Workspace, Kubernetes audit, Azure Storage, CrowdStrike, Wazuh, Security Onion, Hayabusa, Chainsaw, journald, auditd, Snort, web access logs, sysdig/Falco and SRUM network skip records the case already holds (closes #3361)
