@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   allEvents,
   importLog,
+  importNote,
   importsIdle,
   logLedgerApp,
   postLog,
@@ -32,6 +33,7 @@ const failures = (h1: number, h2: number): string[] => {
 };
 const FILE_A = failures(10, 12).join("\n"); // 10:00–11:50, 12 records
 const FILE_B = failures(11, 13).join("\n"); // 11:00–12:50, 12 records, 6 shared with A
+const DAY = "2026-03-01T";
 
 const aliceGroups = async (h: LogLedgerApp): Promise<ForensicEvent[]> =>
   (await allEvents(h))
@@ -159,19 +161,51 @@ describe("overlapping FortiGate exports (#3294)", () => {
     ]);
   });
 
-  it("two overlapping imports started together give the same groups as one after the other", async () => {
-    const serial = await logLedgerApp();
-    await importLog(serial, FILE_A, "fw-a.log");
-    await importLog(serial, FILE_B, "fw-b.log");
+  // #3373: both imports start together, so the import lock may run either one first. Each serial
+  // order has its own correct grouping; the concurrent result must match one of them exactly.
+  const dupes = (note: string) => Number(/(\d+) duplicate record\(s\) skipped/.exec(note)?.[1] ?? 0);
+  const serialRun = async (first: [string, string], second: [string, string]) => {
+    const h = await logLedgerApp();
+    const notes = [await importLog(h, ...first), await importLog(h, ...second)];
+    return { spans: (await aliceGroups(h)).map(span), dupes: notes.map(dupes) };
+  };
 
+  it("each serial order of two overlapping exports holds the union and reports the overlap once", async () => {
+    const aThenB = await serialRun([FILE_A, "fw-a.log"], [FILE_B, "fw-b.log"]);
+    const bThenA = await serialRun([FILE_B, "fw-b.log"], [FILE_A, "fw-a.log"]);
+    expect(aThenB).toEqual({
+      spans: [
+        [`${DAY}10:00:00.000Z`, `${DAY}11:50:00.000Z`, 12],
+        [`${DAY}12:00:00.000Z`, `${DAY}12:50:00.000Z`, 6],
+      ],
+      dupes: [0, 6],
+    });
+    expect(bThenA).toEqual({
+      spans: [
+        [`${DAY}10:00:00.000Z`, `${DAY}10:50:00.000Z`, 6],
+        [`${DAY}11:00:00.000Z`, `${DAY}12:50:00.000Z`, 12],
+      ],
+      dupes: [0, 6],
+    });
+  });
+
+  it("two overlapping imports started together give the same groups as one serial order", async () => {
     const together = await logLedgerApp();
     await Promise.all([postLog(together, FILE_A, "fw-a.log"), postLog(together, FILE_B, "fw-b.log")]);
     await importLog(together, fail(9, 0), "fw-last.log"); // queued behind both: they are done
     await importsIdle(together);
     const groups = (await aliceGroups(together)).filter((e) => e.timestamp >= "2026-03-01T10");
-    const total = groups.reduce((n, e) => n + (e.count ?? 1), 0);
-    expect(total).toBe(18);
-    // Either order of the two imports is a valid serial order; the first-run order is A then B here.
-    expect(groups.map(span)).toEqual((await aliceGroups(serial)).map(span));
+    // The union: 18 distinct failure records whichever import ran first.
+    expect(groups.reduce((n, e) => n + (e.count ?? 1), 0)).toBe(18);
+    const noteA = dupes(await importNote(together, "fw-a.log"));
+    const noteB = dupes(await importNote(together, "fw-b.log"));
+    // The 6 shared records are skipped exactly once, by whichever import ran second.
+    expect(noteA + noteB).toBe(6);
+    expect([noteA, noteB].sort((x, y) => x - y)).toEqual([0, 6]);
+    const aFirst = noteB === 6;
+    const expected = aFirst
+      ? await serialRun([FILE_A, "fw-a.log"], [FILE_B, "fw-b.log"])
+      : await serialRun([FILE_B, "fw-b.log"], [FILE_A, "fw-a.log"]);
+    expect(groups.map(span)).toEqual(expected.spans);
   });
 });
