@@ -136,4 +136,50 @@ describe("rankHosts (#202)", () => {
     const db = ranks.find((r) => r.name === "DB-01")!;
     expect(db.iocIds).not.toContain("i1");
   });
+
+  it("caps the Medium contribution so a noisy host cannot outrank a Critical host (#3389)", () => {
+    const s = emptyState("c");
+    for (let i = 0; i < 10; i++)
+      s.forensicTimeline.push(ev(`c${i}`, "HOST-A", "Critical", `2024-03-18T10:0${i}:00Z`, [], "critical"));
+    for (let i = 0; i < 300; i++)
+      s.forensicTimeline.push(ev(`m${i}`, "HOST-B", "Medium", "2024-03-18T20:00:00Z", [], "medium noise"));
+    const result = rankHosts(s);
+    const hosts = result.ranks.filter((r) => r.type === "host");
+    expect(hosts.map((r) => r.name)).toEqual(["HOST-A", "HOST-B"]);
+    expect(hosts[1].medium).toBe(300); // the count is kept, only the score is capped
+    expect(result.topHosts).toContain("HOST-A");
+    expect(buildSignalConcentrationDigest(result)).toContain("HOST-A");
+    expect(result.suggestedWindow.start).toBe("2024-03-18T10:00:00Z");
+    expect(result.suggestedWindow.end! >= "2024-03-18T10:09:00Z").toBe(true);
+  });
+
+  it("never drops a host with a Critical/High event from the top hosts by the coverage cut (#3389)", () => {
+    const s = emptyState("c");
+    s.forensicTimeline.push(ev("h1", "HOST-A", "High", "2024-03-18T09:00:00Z", [], "high"));
+    for (let i = 0; i < 200; i++)
+      s.forensicTimeline.push(ev(`m${i}`, "HOST-B", "Medium", "2024-03-18T20:00:00Z", [], "medium noise"));
+    const result = rankHosts(s);
+    // HOST-B still scores higher (capped Medium 15 > one High 3), and covers > 70% of the signal on
+    // its own — but HOST-A has a High event, so it must stay in the focus hint and the window.
+    expect(result.ranks[0].name).toBe("HOST-B");
+    expect(result.topHosts).toEqual(["HOST-B", "HOST-A"]);
+    expect(buildSignalConcentrationDigest(result)).toContain("HOST-A");
+    expect(result.suggestedWindow.start).toBe("2024-03-18T09:00:00Z");
+  });
+
+  it("keeps ranking Medium-only hosts by score and coverage (#3389)", () => {
+    const s = emptyState("c");
+    for (let i = 0; i < 10; i++)
+      s.forensicTimeline.push(ev(`c${i}`, "HOST-C", "Medium", "2024-03-18T10:00:00Z", [], "m"));
+    for (let i = 0; i < 2; i++)
+      s.forensicTimeline.push(ev(`d${i}`, "HOST-D", "Medium", "2024-03-18T11:00:00Z", [], "m"));
+    s.forensicTimeline.push(ev("e0", "HOST-E", "Medium", "2024-03-18T12:00:00Z", [], "m"));
+    const result = rankHosts(s);
+    expect(result.ranks.filter((r) => r.type === "host").map((r) => [r.name, r.score])).toEqual([
+      ["HOST-C", 10],
+      ["HOST-D", 2],
+      ["HOST-E", 1],
+    ]);
+    expect(result.topHosts).toEqual(["HOST-C"]); // 10/13 >= 0.7 coverage
+  });
 });

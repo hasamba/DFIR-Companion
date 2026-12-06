@@ -5,11 +5,24 @@
 // Critical/High) sinks to the bottom regardless of how many events it produced. It also suggests an
 // auto-scope TIME WINDOW covering the top entities' activity (the existing scope is time-based) and
 // a compact "signal concentration" hint for the synthesis prompt. No AI, no network.
+//
+// Two guards keep a noisy host from pushing a severe one out of focus (#3389): the Medium-event
+// contribution to the score is capped (MAX_MEDIUM_SCORE), and the top-host coverage cut never drops
+// a host that has at least one Critical or High event — selection only stops on coverage once no
+// remaining host has one (still at most MAX_TOP_HOSTS).
 
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { extractAccounts, buildAssetGraph } from "./assetGraph.js";
 import { rankConnectiveIocs } from "./iocAnchors.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
+
+// Medium events add at most this much to an entity's score, so hundreds of Medium events on a noisy
+// host cannot outrank a host with real Critical/High events (#3389).
+const MAX_MEDIUM_SCORE = 15;
+// Connective-IOC count that still adds to the score (see the score comment below).
+const MAX_CONNECTIVE_IOCS = 8;
+// Hard ceiling on the number of top hosts named in the focus hint and scope window.
+const MAX_TOP_HOSTS = 5;
 
 export interface EntityRank {
   name: string;
@@ -114,8 +127,13 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
       const connectiveIocs = a.type === "host" ? (connByHost.get(a.name.toLowerCase()) ?? 0) : 0;
       // Real Critical/High events dominate; the connective-IOC contribution is capped so a host that
       // merely shares many (possibly noisy) cross-host indicators can't flatten the ranking past the
-      // host that actually has the severe events.
-      const score = a.crit * 5 + a.high * 3 + a.med * 1 + a.tech.size * 2 + Math.min(connectiveIocs, 8) * 3;
+      // host that actually has the severe events. The Medium contribution is capped the same way.
+      const score =
+        a.crit * 5 +
+        a.high * 3 +
+        Math.min(a.med, MAX_MEDIUM_SCORE) +
+        a.tech.size * 2 +
+        Math.min(connectiveIocs, MAX_CONNECTIVE_IOCS) * 3;
       return {
         name: a.name,
         type: a.type,
@@ -138,16 +156,10 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
         y.score - x.score || y.critical - x.critical || y.high - x.high || x.name.localeCompare(y.name),
     );
 
-  // Top HOSTS that cumulatively cover `coverage` of the host signal (min 1, max 5).
-  const hostRanks = ranks.filter((r) => r.type === "host");
-  const totalHostScore = hostRanks.reduce((n, r) => n + r.score, 0);
-  const topHostRanks: EntityRank[] = [];
-  let acc = 0;
-  for (const r of hostRanks) {
-    topHostRanks.push(r);
-    acc += r.score;
-    if (topHostRanks.length >= 5 || (totalHostScore > 0 && acc / totalHostScore >= coverage)) break;
-  }
+  const topHostRanks = selectTopHosts(
+    ranks.filter((r) => r.type === "host"),
+    coverage,
+  );
   const topHosts = topHostRanks.map((r) => r.name);
 
   const starts = topHostRanks
@@ -164,6 +176,24 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
   };
 
   return { ranks: ranks.slice(0, max), suggestedWindow, topHosts };
+}
+
+const hasSevere = (r: EntityRank): boolean => r.critical > 0 || r.high > 0;
+
+// Top HOSTS (in score order) that cumulatively cover `coverage` of the host signal — min 1, max
+// MAX_TOP_HOSTS. The coverage cut only applies once no remaining host has a Critical/High event, so
+// a severe host is never dropped just because a higher-scoring noisy host already met coverage.
+function selectTopHosts(hostRanks: EntityRank[], coverage: number): EntityRank[] {
+  const totalHostScore = hostRanks.reduce((n, r) => n + r.score, 0);
+  const picked: EntityRank[] = [];
+  let acc = 0;
+  for (let i = 0; i < hostRanks.length && picked.length < MAX_TOP_HOSTS; i++) {
+    picked.push(hostRanks[i]);
+    acc += hostRanks[i].score;
+    const covered = totalHostScore > 0 && acc / totalHostScore >= coverage;
+    if (covered && !hostRanks.slice(i + 1).some(hasSevere)) break;
+  }
+  return picked;
 }
 
 // One-line synthesis-prompt hint so an automatic run is less noise-anchored.
