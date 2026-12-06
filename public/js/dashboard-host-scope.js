@@ -267,6 +267,12 @@
     if (typeof paintContainment === "function") paintContainment(caseId, summary || null);
   }
 
+  // #3344: js/dashboard-oos-filter.js (the forensic timeline's Hide out-of-scope toggle) reads the
+  // same ledger response. Fed on every accepted load and decision, null on a failed latest load.
+  function feedOutOfScope(caseId, ledger) {
+    if (typeof setOutOfScopeHosts === "function") setOutOfScopeHosts(caseId, ledger || null);
+  }
+
   async function loadHostScope(caseId) {
     if (!caseId) return;
     // A generation token, bumped per load, guards the ledger against out-of-order responses — the
@@ -279,7 +285,16 @@
     // harmless: the panel shows the failure until the next successful reload repaints it.
     const seq = ++hostScopeLoadSeq;
     hostScopeLoadCase = caseId;
-    if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("hostScope", caseId)) return; // #2854 hidden: load on reveal (after the case-switch reset above)
+    // #2854 hidden: load on reveal (after the case-switch reset above). The guard keeps the one-line
+    // form every deferred loader shares; the finally tells the timeline's Hide out-of-scope toggle
+    // (#3344) that this load was deferred, so it can fetch the ledger itself when the analyst wants it.
+    let deferred = true;
+    try {
+      if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("hostScope", caseId)) return;
+      deferred = false;
+    } finally {
+      if (deferred && typeof outOfScopeDeferred === "function") outOfScopeDeferred(caseId);
+    }
     try {
       const r = await fetch(`/cases/${encodeURIComponent(caseId)}/host-scope`);
       if (!r.ok) {
@@ -287,6 +302,7 @@
         if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
         hostScopeLedger = null;
         paintContainmentOf(caseId, null);
+        feedOutOfScope(caseId, null);
         // 501 means the store is not configured — the default "No scope data." empty state is the
         // honest rendering, not an error. Everything else surfaces: routes/hostScope.ts
         // deliberately 500s with the error message when the ledger file is corrupt (fail-loud),
@@ -307,6 +323,7 @@
       hostScopeLedger = ledger;
       paintHostScope();
       paintContainmentOf(caseId, ledger.containment); // #3230: the summary rides on the ledger
+      feedOutOfScope(caseId, ledger);
     } catch {
       // A panel that cannot load must not take the dashboard down with it — but the LATEST load's
       // network failure still clears and repaints, so a case switch while the companion restarts
@@ -314,6 +331,7 @@
       if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
       hostScopeLedger = null;
       paintContainmentOf(caseId, null);
+      feedOutOfScope(caseId, null);
       const el = document.getElementById("hostScopeBody");
       if (el) {
         el.innerHTML = `<p class="hs-empty">Host scope could not be loaded.</p>`;
@@ -347,6 +365,9 @@
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;
       paintHostScope();
+      feedOutOfScope(caseId, ledger);
+      // #3344: offered only on the accepted response; the filter checks the host is hideable.
+      if (to === "out-of-scope" && typeof offerHideOutOfScope === "function") offerHideOutOfScope(caseId, host);
     } else if (hostScopeLoadCase === caseId) {
       // A SAME-case reload superseded this response — but that reload's read may predate the
       // append this decision just made, so dropping silently could leave a recorded decision

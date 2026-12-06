@@ -12,6 +12,7 @@ interface Ev {
   severity: string;
   sources?: string[];
   promoted?: boolean;
+  asset?: string;
 }
 
 interface ChipSandbox {
@@ -27,6 +28,7 @@ interface Setup {
   label?: string;
   view?: { name: string; filters: { minSeverity?: string } } | null;
   corroboration?: number;
+  outOfScope?: string[];
 }
 
 function setup(o: Setup) {
@@ -72,6 +74,8 @@ function setup(o: Setup) {
       },
       renderTimelineEvents: noop,
       showToast: (text: string) => toasts.push(text),
+      outOfScopeRowsHidden: () => !!o.outOfScope,
+      isOutOfScopeAsset: (asset: string) => !!o.outOfScope && o.outOfScope.includes(asset),
     },
   );
   return { sb, chip, toasts };
@@ -90,6 +94,18 @@ describe("the event-id filter chip names what holds rows back (#2065)", () => {
     expect(chip.innerHTML).toMatch(/Showing 0 of 2 events/);
     expect(chip.innerHTML).toMatch(/2 hidden by the ⊕ corroboration lens/);
     expect(chip.innerHTML).toMatch(/&quot;any&quot;/);
+  });
+
+  it("counts rows on out-of-scope hosts the Hide out-of-scope toggle hides (#3344)", () => {
+    const events: Ev[] = [
+      { id: "a", severity: "High", asset: "ws-oos" },
+      { id: "b", severity: "High", asset: "ws-1" },
+    ];
+    const { sb, chip } = setup({ events, ids: ["a", "b"], outOfScope: ["ws-oos"] });
+    sb.renderEvIdFilterChip(1, 2);
+    expect(chip.innerHTML).toMatch(
+      /1 on out-of-scope hosts \(turn off Hide out-of-scope in the timeline heading to see them\)/,
+    );
   });
 
   it("names the view and its floor for rows below the view's severity floor", () => {

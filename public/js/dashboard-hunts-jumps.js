@@ -322,8 +322,8 @@
 
   // Filter the forensic timeline to EXACTLY a set of event ids (e.g. every event behind a Timeline
   // Anomaly bucket) so the analyst sees all of them, not just the first. Clears other view filters
-  // first, expands the section, scrolls it into view. The view's severity floor and the ⊕
-  // corroboration lens survive, as they do for jumpToEvent (#1658); renderEvIdFilterChip says how
+  // first, expands the section, scrolls it into view. The view's severity floor, the ⊕ corroboration
+  // lens and Hide out-of-scope survive, as they do for jumpToEvent (#1658); renderEvIdFilterChip says how
   // many rows each holds back (#2065).
   function filterTimelineToEventIds(ids, label) {
     const list = (ids || []).map(String).filter(Boolean);
@@ -365,13 +365,14 @@
       ` <button type="button" data-act="clearEvIdFilter" data-safe-style="margin-left:8px;font-size:11px;background:var(--border-color);border:none;color:var(--text-primary);border-radius:3px;padding:2px 8px;cursor:pointer" title="Clear this filter and show the whole timeline">✕ Clear, show all</button>`;
   }
 
-  // Why the chip shows fewer rows than the filter names (#2065). The id filter keeps the two lenses
-  // jumpToEvent keeps (#1658) — the view's severity floor and the ⊕ corroboration lens — so it
-  // counts, per cause, the ids each one holds back, plus the ids not in the loaded part of the
-  // timeline (#1916). Rows both lenses let through are not attributed. Returns escaped HTML, or "".
+  // Why the chip shows fewer rows than the filter names (#2065). The id filter keeps the lenses
+  // jumpToEvent keeps (#1658) — the view's severity floor, the ⊕ corroboration lens and Hide
+  // out-of-scope (#3344) — so it counts, per cause, the ids each one holds back, plus the ids not in
+  // the loaded part of the timeline (#1916). A row is attributed to the first lens that hides it.
+  // Returns escaped HTML, or "".
   function evIdHeldBackText() {
     const loaded = new Map((DfirState.lastFt() || []).map((e) => [String(e.id), e]));
-    const counts = { floor: 0, corrob: 0, missing: 0 };
+    const counts = { floor: 0, corrob: 0, oos: 0, missing: 0 };
     for (const id of DfirTimelineView.eventIdNames() || []) {
       const ev = loaded.get(String(id));
       const reason = ev ? timelineLensReason(ev) : "missing";
@@ -382,6 +383,7 @@
       parts.push(`${counts.floor} ${lensFloorText()} (${LENS_FIX.floor} to see them)`);
     }
     if (counts.corrob) parts.push(`${counts.corrob} hidden by the ⊕ corroboration lens (${LENS_FIX.corrob} to see them)`);
+    if (counts.oos) parts.push(`${counts.oos} on out-of-scope hosts (${LENS_FIX.oos} to see them)`);
     if (counts.missing) parts.push(`${counts.missing} not in the loaded part of the timeline (search for them to see them)`);
     return parts.length ? " · " + esc(parts.join("; ")) : "";
   }
@@ -391,8 +393,8 @@
   // the section, and if the row isn't on the current page, clear the view filters that could hide it,
   // page to where it lands, re-render, then locate.
   //
-  // Two lenses survive that reset: the dashboard view's severity floor and the corroboration lens
-  // (#1658). The page is counted in the list the renderer shows under them, not in the raw list —
+  // Lenses survive that reset: the dashboard view's severity floor and the corroboration lens
+  // (#1658), and the analyst's Hide out-of-scope toggle (#3344). The page is counted in the list the renderer shows under them, not in the raw list —
   // otherwise every row they drop before the event pushes the jump to a later page. When one of
   // them hides the event, the jump REFUSES and says which lens to change: it does not switch the
   // analyst's view or lens for them, and it does not clear their filters for nothing.
@@ -481,21 +483,28 @@
   const JUMP_RELOAD_FAILED =
     "The timeline could not be reloaded without the search, so the jump did not reach the event. Try again.";
 
-  // The rows the two surviving lenses let through, as renderTimelineEvents applies them — or null
-  // when neither is on. The corroboration count reads every source: that is what the reset leaves
-  // the Sources facet at.
+  // The rows the surviving lenses let through, as renderTimelineEvents applies them — or null when
+  // none is on. The corroboration count reads every source: that is what the reset leaves the
+  // Sources facet at. Hide out-of-scope (#3344) survives the reset too: it is the analyst's saved
+  // per-case choice, and a jump never flips it.
   function timelineLensKeeps() {
     const floor = timelineViewFloor();
     const corrob = DfirTimelineView.corrobTimeline();
-    if (!floor && !(corrob > 1)) return null;
+    const oos = outOfScopeLensOn();
+    if (!floor && !(corrob > 1) && !oos) return null;
     return (e) =>
-      (!floor || viewMeetsMinSev(e.severity, e)) && (!(corrob > 1) || realSourceCount(e.sources) >= corrob);
+      (!floor || viewMeetsMinSev(e.severity, e)) &&
+      (!(corrob > 1) || realSourceCount(e.sources) >= corrob) &&
+      (!oos || !isOutOfScopeAsset(e.asset));
+  }
+  function outOfScopeLensOn() {
+    return typeof outOfScopeRowsHidden === "function" && typeof isOutOfScopeAsset === "function" && outOfScopeRowsHidden();
   }
   function timelineViewFloor() {
     const view = DfirState.activeView();
     return (view && view.filters && view.filters.minSeverity) || null;
   }
-  // Which surviving lens hides an event: "floor", "corrob", or "" when neither does. ONE test and
+  // Which surviving lens hides an event: "floor", "corrob", "oos", or "" when none does. ONE test and
   // ONE set of phrases shared by jumpToEvent's refusal and the id-filter chip (#2065), so the two
   // can never disagree about why a row is hidden or what to change.
   function timelineLensReason(ev) {
@@ -503,6 +512,7 @@
     if (floor && !viewMeetsMinSev(ev.severity, ev)) return "floor";
     const corrob = DfirTimelineView.corrobTimeline();
     if (corrob > 1 && realSourceCount(ev.sources) < corrob) return "corrob";
+    if (outOfScopeLensOn() && isOutOfScopeAsset(ev.asset)) return "oos";
     return "";
   }
   // Raw text — the chip escapes it; the toast is text.
@@ -514,6 +524,7 @@
   const LENS_FIX = {
     floor: "switch to a view without a severity floor, e.g. Analyst,",
     corrob: 'set the timeline\'s ⊕ lens to "any"',
+    oos: "turn off Hide out-of-scope in the timeline heading",
   };
   const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   // Why the event cannot be shown, in the analyst's words — or "" when it can.
@@ -525,6 +536,9 @@
     }
     if (reason === "corrob") {
       return `That event has fewer than ${DfirTimelineView.corrobTimeline()} corroborating sources, so the timeline's ⊕ corroboration lens hides it. ${capitalize(LENS_FIX.corrob)} to see it.`;
+    }
+    if (reason === "oos") {
+      return `That event is on ${ev.asset}, which is out of scope, so Hide out-of-scope hides it. ${capitalize(LENS_FIX.oos)} to see it.`;
     }
     return "";
   }

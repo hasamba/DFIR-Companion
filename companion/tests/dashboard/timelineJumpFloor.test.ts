@@ -14,6 +14,7 @@ interface Ev {
   severity: string;
   sources?: string[];
   promoted?: boolean;
+  asset?: string;
 }
 
 interface JumpSandbox {
@@ -30,6 +31,7 @@ interface Setup {
   pageSize?: number;
   minSeverity?: string | null;
   corroboration?: number;
+  outOfScope?: string[]; // hosts the Hide out-of-scope toggle hides (#3344)
 }
 
 function setup(o: Setup) {
@@ -64,6 +66,8 @@ function setup(o: Setup) {
       },
       renderTimelineEvents: () => calls.renders.push(sb.tlPage),
       showToast: (text: string) => calls.toasts.push(text),
+      outOfScopeRowsHidden: () => !!o.outOfScope,
+      isOutOfScopeAsset: (asset: string) => !!o.outOfScope && o.outOfScope.includes(asset),
     },
   );
   return { sb, calls };
@@ -142,6 +146,37 @@ describe("jumpToEvent under the corroboration lens (#1658)", () => {
   });
 });
 
+// #3344: Hide out-of-scope is a surviving lens like the floor and ⊕ corroboration — the jump's
+// filter reset leaves it on, so the page is counted without its rows, and a hidden target is refused
+// with the toggle to turn off. The jump never flips the analyst's toggle.
+describe("jumpToEvent under Hide out-of-scope (#3344)", () => {
+  const events: Ev[] = [
+    { id: "a", severity: "High", asset: "ws-oos" },
+    { id: "b", severity: "High", asset: "ws-oos" },
+    { id: "c", severity: "High", asset: "ws-1" },
+    { id: "d", severity: "High", asset: "ws-oos" },
+    { id: "e", severity: "High", asset: "ws-1" },
+    { id: "f", severity: "High", asset: "ws-1" },
+  ];
+
+  it("opens the page the event is on once the toggle has removed earlier rows", () => {
+    const { sb, calls } = setup({ events, outOfScope: ["ws-oos"] });
+    sb.jumpToEvent("f");
+    // Rendered list c, e, f → f is row 3 → page index 1. The raw index 5 gave page index 2.
+    expect(calls.renders).toEqual([1]);
+  });
+
+  it("refuses, and names the host and the toggle, when the toggle hides the event", () => {
+    const { sb, calls } = setup({ events, outOfScope: ["ws-oos"] });
+    sb.jumpToEvent("d");
+    expect(calls.renders).toEqual([]);
+    expect(calls.resets).toBe(0);
+    expect(calls.toasts).toEqual([
+      "That event is on ws-oos, which is out of scope, so Hide out-of-scope hides it. Turn off Hide out-of-scope in the timeline heading to see it.",
+    ]);
+  });
+});
+
 describe("timelineJumpPage — the page arithmetic (#1658)", () => {
   const { sb } = setup({ events: [] });
 
@@ -194,6 +229,8 @@ describe("the lenses the jump counts are the ones the renderer applies (#1658)",
       "viewSevFiltering",
     ]);
     expect(body).toContain("viewMeetsMinSev(e.severity, e)");
+    // Hide trusted and Hide out-of-scope ride on the starred line (the inline-script line ratchet).
+    expect(body).toContain("visible = visible.filter(e => !isOutOfScopeAsset(e.asset))");
     expect(body).toContain(
       "realSourceCount(e.sources, DfirFacets.sources.matcher()) >= DfirTimelineView.corrobTimeline()",
     );
