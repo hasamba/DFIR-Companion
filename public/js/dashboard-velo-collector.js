@@ -217,8 +217,31 @@ function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
 // is not among them: it was shown once, in the build's own reply.
 const VELO_COLLECTOR_HISTORY = 3;
 
+// A failed or cancelled build OLDER than a ready one is dropped (#3384): next to the newer build it read as
+// that build's failure. A failure newer than every ready build stays — it is the latest attempt.
 function veloCollectorHistoryFor(builds, bundleId) {
-  return (Array.isArray(builds) ? builds : []).filter((b) => b && b.bundleId === bundleId).slice(0, VELO_COLLECTOR_HISTORY);
+  const mine = (Array.isArray(builds) ? builds : []).filter((b) => b && b.bundleId === bundleId);
+  let readySeen = false;
+  const kept = mine.filter((b) => {
+    const superseded = readySeen && (b.state === "failed" || b.state === "cancelled");
+    if (b.state === "ready") readySeen = true;
+    return !superseded;
+  });
+  return kept.slice(0, VELO_COLLECTOR_HISTORY);
+}
+
+// When a listed build was made, in local time (#3384): "Built today 11:36", "Built yesterday 09:05",
+// or "Built 2026-11-30 23:01". Empty when the record has no usable time. Pure — tested on its own.
+function veloCollectorWhenText(b, now = new Date()) {
+  const t = new Date(b && b.createdAt);
+  if (!b || !b.createdAt || Number.isNaN(t.getTime())) return "";
+  const p2 = (n) => String(n).padStart(2, "0");
+  const hm = `${p2(t.getHours())}:${p2(t.getMinutes())}`;
+  const day = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (day(t) === day(now)) return `Built today ${hm}`;
+  if (day(t) === day(yesterday)) return `Built yesterday ${hm}`;
+  return `Built ${day(t)} ${hm}`;
 }
 
 function veloLoadCollectorHistory(caseId, bundleId, el) {
@@ -232,6 +255,15 @@ function veloLoadCollectorHistory(caseId, bundleId, el) {
         // A dead build's password is gone; a live one's mode is the build's own (#3378), not the bundle's.
         const live = b.state === "ready" || b.state === "building";
         box.innerHTML = veloCollectorBuildHtml(b.buildId, false, live ? b.encryption || "none" : "none");
+        const when = veloCollectorWhenText(b);
+        if (when) {
+          const line = document.createElement("div");
+          line.style.fontSize = "11px";
+          line.style.color = "var(--text-dim)";
+          line.style.marginTop = "6px";
+          line.textContent = when;
+          box.prepend(line);
+        }
         el.appendChild(box);
         const url = veloCollectorUrl(caseId, `collector-builds/${encodeURIComponent(b.buildId)}`);
         veloShowCollectorBuild(box, b, url);
@@ -314,5 +346,6 @@ function veloShowCollectorBuild(box, b, url) {
 }
 
 window.veloCollectorStatusText = veloCollectorStatusText;
+window.veloCollectorWhenText = veloCollectorWhenText;
 window.veloCollectorNotesText = veloCollectorNotesText;
 window.toggleVeloCollectorForm = toggleVeloCollectorForm;
