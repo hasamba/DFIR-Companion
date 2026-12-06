@@ -138,6 +138,8 @@ export interface StreamedIngestResult {
 export interface DropToolRun {
   submitted: boolean;
   counts?: ImportCounts;
+  /** The stored tool output a finished run imported, so a batch's undo step can claim its ledger batches (#3372). */
+  storedName?: string;
 }
 
 export interface RouteContext {

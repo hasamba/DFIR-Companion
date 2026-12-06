@@ -259,7 +259,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     });
     if (!r.analyzed)
       throw new Error(`${toolId} ran but AI is off — output saved as evidence but not analyzed`);
-    return { submitted: false, ...(r.counts ? { counts: r.counts } : {}) };
+    return { submitted: false, storedName: r.storedName, ...(r.counts ? { counts: r.counts } : {}) };
   }
 
   // Run a configured external tool against a raw on-disk file (contained in the case dir) and ingest its
