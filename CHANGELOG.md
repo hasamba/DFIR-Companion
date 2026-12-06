@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Velociraptor artifact list on large servers** — the companion reads only the fields it uses, so a server with many artifacts no longer exceeds the 4 MB gRPC limit (closes #3381)
 - **Create collector says when the server is down** — the form reports "The Velociraptor server could not be reached (…)" with no Build button instead of doing nothing, and Build fails at once (closes #3376)
 - **Password choice in Create collector** — the form picks random, own (typed twice) or no password per build, starting at the bundle's setting (closes #3378)
 - **Large bundles build a Generic collector** — a bundle too large to embed is rebuilt once as Velociraptor's Generic collector (macOS always), with the package and the server's Velociraptor program as two verified downloads and the exact run command (closes #3377)

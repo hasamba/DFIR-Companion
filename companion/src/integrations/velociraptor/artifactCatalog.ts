@@ -82,3 +82,35 @@ export function parseArtifactSources(raw: unknown): string[] {
   }
   return out;
 }
+
+// The catalog read (#3381). It asks only for the fields the parsers above use. Whole definitions
+// carry every parameter default and every source's VQL body: 7.5 MB on a stock 0.77.3 server, which
+// is over the velociraptor CLI's default 4 MB gRPC receive limit, so every catalog consumer failed.
+// This projection was about 0.85 MB on the same server. The artifact `type` is still normalized in
+// TypeScript (casing varies by version). `sources.name` is a list of names (an unnamed source reads
+// ""), and the len() guard keeps a source-less artifact at [] rather than null.
+export const ARTIFACT_CATALOG_VQL =
+  "SELECT name, description, type, " +
+  "{ SELECT name, type FROM foreach(row=parameters) } AS parameters, " +
+  "{ SELECT name, url, hash FROM foreach(row=tools) } AS tools, " +
+  "if(condition=len(list=sources) > 0, then=sources.name, else=[]) AS source_names " +
+  "FROM artifact_definitions() ORDER BY name";
+
+// VQL collapses a one-row subquery to the bare row (a dict), so one parameter or one tool arrives
+// as an object, not a one-element list.
+const asList = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? [v] : v);
+
+/**
+ * A row of ARTIFACT_CATALOG_VQL in the shape the full definition has, so the parsers read both
+ * alike. A row with no `source_names` (a full-shape row) is returned unchanged.
+ */
+export function normalizeCatalogRow(row: Record<string, unknown>): Record<string, unknown> {
+  if (!("source_names" in row)) return row;
+  const { source_names: names, ...rest } = row;
+  return {
+    ...rest,
+    parameters: asList(rest.parameters),
+    tools: asList(rest.tools),
+    sources: Array.isArray(names) ? names.map((name) => ({ name })) : names,
+  };
+}
