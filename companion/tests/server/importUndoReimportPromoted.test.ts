@@ -12,6 +12,7 @@ import { ImportUndoStore } from "../../src/analysis/importUndo.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { TagsStore } from "../../src/analysis/tags.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
+import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 
 // #2619 — Undo an import, import the same file again: the forensic timeline holds the High row again
@@ -77,6 +78,9 @@ async function makeApp() {
     importUndoStore,
     superTimelineStore,
     forensicGateControlStore,
+    // Chainsaw is record-ledger gated (#3361) and buildRuntimePipeline always wires a ledger; the app
+    // needs the same store (as production's buildAppOptions passes it) so Undo forgets the batch.
+    cloudRecordStore: new CloudRecordStore(store),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   return { app, store, stateStore, superTimelineStore, importMetaStore };

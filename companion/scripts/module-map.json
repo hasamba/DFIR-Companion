@@ -397,6 +397,7 @@
     "caseSqliteWorkerSuper.ts": "storage",
     "caseSqliteWorkerSuperQuery.ts": "storage",
     "caseSqliteWorkerSuperRelink.ts": "storage",
+    "caseSqliteWorkerSuperAdopt.ts": "storage",
     "caseSqliteWorkerSaveState.ts": "storage",
     "caseSqliteWorkerFacts.ts": "storage",
     "ltHash.ts": "storage",
