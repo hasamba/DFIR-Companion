@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Collection sources without a broken link** — a source inside an offline-collection zip shows as text, not a link to an error page (closes #3365)
 - **auditd with a node= prefix** — logs written with auditd `name_format` or by audisp-remote are detected as auditd and each event keeps its host (closes #3369)
 - **Event selection banner clears** — after a bulk Mark False Positive the "N events selected" banner goes away (closes #3346)
+- **Super-timeline after Undo and re-import** — re-importing a log file after undoing it no longer adds every super-timeline row a second time, and the rows show as Promoted again (part of #3361)
 - **Undo after a same-reading import** — an import whose new rows read like rows already in the case gets its own undo step, so Undo takes back that import and forgets its records (closes #3370)
 - **Undo after a cancelled import** — an import cancelled after it recorded records keeps its own undo step instead of leaving them marked as seen (closes #3371)
 - **Undo after a Tools batch** — undoing a Tools batch (for example Hayabusa or Chainsaw output) forgets its records, so running the tool again adds them back (closes #3372)
