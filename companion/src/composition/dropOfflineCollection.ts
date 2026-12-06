@@ -58,7 +58,9 @@ async function importPrepared(
     });
     if (interrupted) return { ok: false, deferred: interrupted };
     if (!summary.ok) return { ok: false, reason: summary.text };
-    return { ok: true, warning: summary.text, ...(summary.counts ? { counts: summary.counts } : {}) };
+    // runOfflineCollection wrote the import's activity entry (#3357), so the sweep adds none (#3368).
+    const counts = summary.counts ? { counts: summary.counts } : {};
+    return { ok: true, warning: summary.text, ...counts, selfLogged: true };
   } finally {
     await prepared.collection.close();
   }

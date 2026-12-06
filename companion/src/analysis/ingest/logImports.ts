@@ -1,20 +1,20 @@
 import { sigmaImportNote } from "../sigmaImportGrade.js";
-import { parseAuditdLog, type AuditdImportOptions } from "../auditdImport.js";
+import { parseAuditdLogGated, type AuditdImportOptions } from "../auditdImport.js";
 import { parseShellHistoryFile, userFromHistoryFilename } from "../bashHistoryImport.js";
 import { CISCO_ASA_SOURCE, parseCiscoAsaLogGated, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
 import {
   COMBINED_LOG_SOURCE,
-  parseCombinedLog,
+  parseCombinedLogGated,
   type CombinedLogImportOptions,
 } from "../combinedLogImport.js";
 import { parseDiskImageLog } from "../diskImageAcquisitionLog.js";
-import { parseJournald, type JournaldImportOptions } from "../journaldImport.js";
+import { parseJournaldGated, type JournaldImportOptions } from "../journaldImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { resolveExtractedFrom } from "../siemImport.js";
 
 import { type InvestigationState, type Severity } from "../stateTypes.js";
-import { parseSysdig, type SysdigImportOptions } from "../sysdigImport.js";
+import { parseSysdigGated, type SysdigImportOptions } from "../sysdigImport.js";
 import {
   SENTINEL_SYSLOG_SOURCE,
   parseSentinelLinux,
@@ -26,9 +26,16 @@ import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, noteParsed, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
 import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./cloudRecordIngest.js";
-import { planLogRecords } from "./logRecordIngest.js";
+import {
+  finishLedgerPlan,
+  ledgerClauses,
+  ledgerOpt,
+  planLogRecords,
+  saveAndSettle,
+} from "./logRecordIngest.js";
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { commitAndSettle } from "./siemLedgerIngest.js";
 
 /**
  * Line-oriented host and appliance logs, where each record is one line of text.
@@ -111,11 +118,20 @@ export async function importCombinedLog(
 ): Promise<InvestigationState> {
   // One Sigma snapshot for this whole import, taken before parsing (#2203).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
-  const parsedRaw = parseCombinedLog(text, { ...opts.combinedLog, debug: opts.debug, sigma });
+  // #3361: requests are classified against the case's record ledger before they are aggregated.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseCombinedLogGated(text, {
+    ...opts.combinedLog,
+    debug: opts.debug,
+    sigma,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "combined-log", dedupNote, parsed.events);
 
   const eventIdByAggKey = new Map<string, string>();
   const forensicEvents = parsed.events.map((e, i) => {
@@ -143,20 +159,11 @@ export async function importCombinedLog(
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (parsedRaw.sigmaPack
         ? ` (${parsedRaw.sigmaPack.sourceId === "web-proxy" ? "proxy" : "web server"} rules — ${parsedRaw.sigmaPack.reason})`
-        : ""),
+        : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a Cisco ASA firewall syslog export. Deterministic (no AI): Built/Teardown telemetry
@@ -394,11 +401,18 @@ export async function importAuditd(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseAuditdLog(text, { ...opts.auditd, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseAuditdLogGated(text, {
+    ...opts.auditd,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "auditd", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "auditd", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "auditd", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -416,21 +430,11 @@ export async function importAuditd(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a systemd-journald structured log (`journalctl -o json` / `-o json-pretty`). Deterministic
@@ -452,11 +456,18 @@ export async function importJournald(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseJournald(text, { ...opts.journald, debug: opts.debug });
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseJournaldGated(text, {
+    ...opts.journald,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "journald", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "journald", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "journald", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -474,21 +485,11 @@ export async function importJournald(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a sysdig / Falco export (Falco alert JSON and/or sysdig `-j` event JSON). Deterministic
@@ -510,11 +511,22 @@ export async function importSysdig(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseSysdig(text, { ...opts.sysdig, debug: opts.debug });
+  // #3361: Falco hits and syscall events are classified against the case's record ledger first.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseSysdigGated(text, {
+    ...opts.sysdig,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "sysdig/Falco", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "sysdig/Falco", parsed.total, dedupNote || undefined);
+  // Falco and sysdig rows carry different source labels, so the old-import notice asks for each.
+  const clauses =
+    (await ledgerClauses(ctx, caseId, "sysdig", dedupNote, parsed.events)) +
+    (await ledgerClauses(ctx, caseId, "falco", "", parsed.events));
 
   const raw = {
     findings: [],
@@ -533,21 +545,24 @@ export async function importSysdig(
       (parsed.alerts > 0 ? `, ${parsed.alerts} Falco alert(s)` : "") +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
 
-  return ctx.withStateLock(caseId, async () => {
+  const state = await ctx.withStateLock(caseId, async () => {
     abortIfCancelled(opts.signal);
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+    const saved = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return saved;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 // Import a full-disk-imaging tool's own acquisition/verification log (FTK Imager's `.txt`

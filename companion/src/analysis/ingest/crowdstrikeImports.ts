@@ -1,15 +1,22 @@
 import {
   CROWDSTRIKE_SOURCE,
-  parseCrowdstrikeExport,
+  parseCrowdstrikeExportGated,
   type CrowdstrikeImportOptions,
 } from "../crowdstrikeImport.js";
+import {
+  finishLedgerPlan,
+  ledgerClauses,
+  ledgerOpt,
+  planLogRecords,
+  saveAndSettle,
+} from "./logRecordIngest.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { recordFloor } from "../parseDebugTally.js";
 import { describeFloor } from "./floorNote.js";
-import { noteEmptyImport, mergeAndSaveDelta } from "./importState.js";
+import { noteEmptyImport } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
 
 // Import CrowdStrike Falcon sensor exports (#2592) — Event Search / LogScale / NG-SIEM
@@ -31,12 +38,21 @@ export async function importCrowdstrike(
     debug?: ImportDebugRecorder;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseCrowdstrikeExport(text, { ...opts.crowdstrike, debug: opts.debug });
+  // Sensor events are classified against the case's record ledger before aggregation (#3361), so an
+  // overlapping export or search adds only the events the case does not hold yet; settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseCrowdstrikeExportGated(text, {
+    ...opts.crowdstrike,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   opts.debug?.counts({ total: parsed.total, kept: parsed.events.length, dropped: parsed.dropped });
   recordFloor(opts.debug, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "CrowdStrike Falcon", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "CrowdStrike Falcon", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "crowdstrike", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -53,18 +69,9 @@ export async function importCrowdstrike(
       `CrowdStrike Falcon import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }

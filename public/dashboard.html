@@ -5287,6 +5287,7 @@
       superTimeline: () => { if (DfirState.lastSuperData()) loadSuperTimeline(); },
       serverSearch: () => { if (typeof loadSearchedTimeline === "function") loadSearchedTimeline(); }, // #928
       falsePositives: () => renderFalsePositives(fpMarkers, false),   // panel only — the action asks for `all` itself
+      hostScope: () => typeof repaintHostScope === "function" && repaintHostScope(), // #3343
       iocs: () => { if (DfirState.lastState()) renderIocs(DfirState.lastState().iocs || []); },
       derivedViews: () => refreshFilteredViews(),
       excludeChips: () => renderExcludeChips(),

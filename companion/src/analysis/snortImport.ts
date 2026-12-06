@@ -25,6 +25,9 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
 
 export interface SnortImportOptions {
   aggregate?: boolean;
@@ -121,40 +124,86 @@ export function mapSnortLine(line: string, year: number, sink: Map<string, SiemI
   };
 }
 
-// Parse a Snort/Suricata fast-alert log into the shared SIEM result shape (aggregated + capped). Pure.
-export function parseSnortLog(text: string, opts: SnortImportOptions = {}): SnortParseResult {
-  const year = opts.assumeYear ?? new Date().getUTCFullYear();
-  const maxIocs = opts.maxIocs ?? 5000;
-  const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let total = 0;
-
+// The non-blank lines of the upload: the alert lines (each maps to one event) and the count of the rest.
+function readSnortLines(text: string, debug?: ImportDebugRecorder): string[] {
+  const alerts: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const m = mapSnortLine(line, year, sink);
-    if (m) {
-      total++;
-      mapped.push(m);
-      if (!m.timestamp) opts.debug?.observed("empty_timestamp");
-    } else opts.debug?.skipped("not_an_alert_line");
+    if (ALERT_LINE.test(line) && line.split("[**]").length >= 3) alerts.push(line);
+    else debug?.skipped("not_an_alert_line");
   }
+  return alerts;
+}
 
+function finishSnortLog(
+  total: number,
+  mapped: MappedEvent[],
+  sink: Map<string, SiemIoc>,
+  opts: SnortImportOptions,
+  provenance?: AggregateProvenance,
+): SnortParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-
   return {
     events,
-    iocs: [...sink.values()].slice(0, maxIocs),
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, mapped.length - represented),
     groups,
     format: "snort-fast",
     hostname: "",
   };
+}
+
+function snortMapper(year: number, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder) {
+  return (line: string): MappedEvent | null => {
+    const m = mapSnortLine(line, year, sink);
+    if (m && !m.timestamp) debug?.observed("empty_timestamp");
+    return m;
+  };
+}
+
+// Parse a Snort/Suricata fast-alert log into the shared SIEM result shape (aggregated + capped). Pure.
+export function parseSnortLog(text: string, opts: SnortImportOptions = {}): SnortParseResult {
+  const year = opts.assumeYear ?? new Date().getUTCFullYear();
+  const sink = new Map<string, SiemIoc>();
+  const lines = readSnortLines(text, opts.debug);
+  const map = snortMapper(year, sink, opts.debug);
+  return finishSnortLog(
+    lines.length,
+    lines.flatMap((l) => map(l) ?? []),
+    sink,
+    opts,
+  );
+}
+
+/**
+ * The import path (#3361): every alert line is classified against the case's record ledger before it
+ * is aggregated, so an alert an earlier, overlapping export already brought in is not counted again.
+ * Identity is the exact line plus its occurrence, timed by the alert's own (year-assumed) time — the
+ * key holds no time, so the assumed year cannot split one alert into two. Without a ledger this is
+ * parseSnortLog.
+ */
+export async function parseSnortLogGated(
+  text: string,
+  opts: SnortImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<SnortParseResult> {
+  const year = opts.assumeYear ?? new Date().getUTCFullYear();
+  const sink = new Map<string, SiemIoc>();
+  const lines = readSnortLines(text, opts.debug);
+  const identify = createLineIdentifier("snort");
+  const { rows } = await gateMappedRecords(
+    opts.recordLedger,
+    lines,
+    (line) => identify(line, parseSnortTime(line.split("[**]")[0].trim(), year)),
+    snortMapper(year, sink, opts.debug),
+  );
+  return finishSnortLog(lines.length, rows, sink, opts, opts.recordLedger?.provenance);
 }

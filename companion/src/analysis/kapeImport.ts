@@ -44,6 +44,9 @@ import {
   type SrumRow,
 } from "./srumNetwork.js";
 import type { TransferInterval } from "./transferVolume.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import type { LineRecordLedger } from "./lineRecordGate.js";
+import { classifySrumRows, type SrumRowGate } from "./srumRecordGate.js";
 import { companionLeads, type PrefetchEntry } from "./prefetchResources.js";
 import { NOISY_LOLBINS } from "./winProcessBaseline.js";
 import { createDecisionTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
@@ -548,8 +551,41 @@ function detectProfile(headers: string[]): Profile | null {
 // ───────────────────────────── top-level parse ─────────────────────────────
 
 export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapeParseResult {
+  return parseKapeTable(parseCsv(text), opts);
+}
+
+const rowOf = (headers: readonly string[], cols: readonly string[]): Row =>
+  Object.fromEntries(headers.map((h, i) => [h.trim(), cols[i] ?? ""]));
+
+// The import path (#3361): a SRUM CSV's rows are classified against the case's record ledger first
+// (srumRecordGate.ts). Any other profile, or no ledger, is parseKapeCsv unchanged.
+export async function parseKapeCsvGated(
+  text: string,
+  opts: KapeImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<KapeParseResult> {
+  const table = parseCsv(text);
+  const { headers, rows } = table;
+  const ledger = opts.recordLedger;
+  if (!ledger || !headers.length || detectProfile(headers)?.name !== "SRUM")
+    return parseKapeTable(table, opts);
+  const gate = await classifySrumRows(
+    ledger,
+    rows.length,
+    (i) => {
+      const row = rowOf(headers, rows[i]);
+      return firstStr(row, ["ExeInfo", "AppId", "Application"]) ? row : null;
+    },
+    (row) => ezTime(getCI(row, "Timestamp")),
+  );
+  return parseKapeTable(table, opts, { gate, provenance: ledger.provenance });
+}
+
+function parseKapeTable(
+  { headers, rows }: { headers: string[]; rows: string[][] },
+  opts: KapeImportOptions,
+  srum?: { gate: SrumRowGate; provenance: AggregateProvenance },
+): KapeParseResult {
   const maxIocs = opts.maxIocs ?? 5000;
-  const { headers, rows } = parseCsv(text);
   // The acquisition log shape (_copylog.csv / _skiplog.csv, #932 item 1) is checked FIRST — it
   // describes ACQUISITION of a file, not artifact content, so it never enters the PROFILES
   // dispatch below. Parsed in its own sibling module (kapeAcquisitionLog.ts), never added here.
@@ -586,19 +622,20 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
   const srumSamples = new Map<string, TransferInterval[]>(); // per-row event aggKey → its byte samples (#3235)
   const prefetchEntries: PrefetchEntry[] = [];
   const tally = opts.debug ? createDecisionTally() : undefined;
-  for (const cols of rows) {
-    const row: Row = {};
-    headers.forEach((h, i) => {
-      row[h.trim()] = cols[i] ?? "";
-    });
-    const m = profile.map(row, iocSink);
+  for (const [index, cols] of rows.entries()) {
+    const row = rowOf(headers, cols);
+    // A SRUM row the case already holds (#3361) maps into a throwaway sink and is not kept; it still
+    // counts toward the file's SRUM totals below, which describe the whole export.
+    const duplicate = srum?.gate.isDuplicate(index) ?? false;
+    const read = profile.map(row, duplicate ? new Map() : iocSink);
+    const m = read && !duplicate ? (srum ? srum.gate.stamp(index, read) : read) : null;
     if (m) mapped.push(m);
     if (tally) {
-      const timeKey = m?.timestamp ? profileTimeKey(profile.name, row, m.timestamp) : "";
+      const timeKey = read?.timestamp ? profileTimeKey(profile.name, row, read.timestamp) : "";
       const dir = profile.name === "MFT" && truthy(getCI(row, "IsDirectory"));
-      if (!m) tally.skipped.add(dir ? "directory_entry" : "missing_required_field");
+      if (!read) tally.skipped.add(dir ? "directory_entry" : "missing_required_field");
       else if (timeKey) tally.fields.add("timestamp", timeKey);
-      else tally.observed.add(m.timestamp ? "timestamp_from_other_column" : "empty_timestamp");
+      else tally.observed.add(read.timestamp ? "timestamp_from_other_column" : "empty_timestamp");
     }
     // Bounded. A real $J export runs to millions of rows, and lifecycle reconstruction holds every
     // one it is given, sorts a copy, and allocates a record per row — all BEFORE maxEvents applies.
@@ -735,6 +772,7 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(srum ? { provenance: srum.provenance } : {}),
   });
   const { groups } = aggregated;
   // Each per-row SRUM event carries every byte sample of its group — the rollup reads intervals.
@@ -751,7 +789,7 @@ export function parseKapeCsv(text: string, opts: KapeImportOptions = {}): KapePa
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total: rows.length,
     kept: events.length,
-    dropped: Math.max(0, rows.length - represented),
+    dropped: Math.max(0, rows.length - (srum?.gate.duplicates ?? 0) - represented),
     groups,
     artifact: profile.name,
     format: profile.name,

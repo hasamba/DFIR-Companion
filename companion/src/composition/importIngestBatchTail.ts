@@ -21,6 +21,7 @@ import type { TagOutcome } from "../analysis/gradeMark.js";
 import type { WeaknessFile } from "../analysis/awsAccountWeakness.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import {
   describeCloudStreamDisclosure,
   sumCloudStreamDisclosure,
@@ -223,8 +224,13 @@ async function recordOutcome(deps: BatchTailDeps, a: BatchTailArgs, s: SettledIm
       .then(() => options.onImportMeta?.(a.caseId))
       .catch((e: unknown) => warn(a.caseId, "import-meta", e));
   }
-  if (changed || s.principalNamesChanged) {
-    const labels = a.collect.imported.map((f) => f.storedName);
+  const labels = a.collect.imported.map((f) => f.storedName);
+  // A committed ledger batch needs its undo step even when the diff saw no change (#3370).
+  if (
+    changed ||
+    s.principalNamesChanged ||
+    (await importHasLedgerBatches(options.cloudRecordStore, a.caseId, a.label, labels))
+  ) {
     await deps.pushImportCheckpoint(a.caseId, a.baseline, a.label, undefined, undefined, labels);
   }
 }

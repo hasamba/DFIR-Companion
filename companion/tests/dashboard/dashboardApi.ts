@@ -365,6 +365,8 @@ export interface FragmentsApi {
   complianceDueBadge(deadline: { status?: string; remainingDays?: number; dueAt?: string } | null): string;
   ceChip(value: string, kind: string, auto: boolean): string;
   evidenceLinks(caseId: string, files: Array<string | null> | null): string;
+  isServableEvidenceName(fn: unknown): boolean;
+  evidenceFileRef(caseId: string, fn: string, linkAttrs: string, prefix?: string): string;
   cockpitCardControls(card: Record<string, unknown>, parked: boolean): string;
   cockpitCardHtml(card: Record<string, unknown>, parked: boolean): string;
   rvAnnotationRows(
@@ -489,6 +491,7 @@ export interface TimelineViewApi {
     corrobFindings(): number;
 
     setSearch(term: unknown): void;
+    clearSearch(): void;
     setExcludeTerms(terms?: Iterable<string> | null): void;
     setTimeWindow(from: string | null, to: string | null): void;
     showOnlyStarred(on: boolean): void;

@@ -8,6 +8,9 @@ import {
   emptyRawHostEvidence,
   foldRawHostEvidence,
   overlayFindingLinks,
+  withoutFindingLinks,
+  MAX_SEVERE_IDS_PER_ASSET,
+  MAX_LINKED_ROWS_PER_ASSET,
   type HostEvidenceMap,
 } from "../../src/analysis/hostScopeAggregate.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
@@ -385,5 +388,123 @@ describe("foldRawHostEvidence", () => {
       normalize(foldRawHostEvidence(collectRawHostEvidence(events), fleetIndex)),
     );
     expectFoldMatchesAccumulate(events, fleetIndex);
+  });
+});
+
+// #3342: a false-positive mark takes the marked row's severity out of the host's evidence.
+describe("foldRawHostEvidence with false-positive event ids (#3342)", () => {
+  const rows = [
+    ev({ id: "crit-1", asset: "WS-042", severity: "Critical" }),
+    ev({ id: "low-1", asset: "WS-042", severity: "Low" }),
+  ];
+
+  it("drops a marked row's severity when it was the host's only severe row", () => {
+    const host = foldRawHostEvidence(collectRawHostEvidence(rows), index, new Set(["crit-1"])).get("ws-042")!;
+    expect(host.maxSeverity).toBe("Low");
+    expect(host.eventCount).toBe(2);
+  });
+
+  it("matches marker ids case-insensitively, the way falsePositiveEventIds stores them", () => {
+    const raw = collectRawHostEvidence([ev({ id: "CRIT-1", asset: "WS-042", severity: "Critical" })]);
+    expect(foldRawHostEvidence(raw, index, new Set(["crit-1"])).get("ws-042")!.maxSeverity).toBe("Info");
+  });
+
+  it("keeps the worst unmarked severe row", () => {
+    const raw = collectRawHostEvidence([...rows, ev({ id: "high-1", asset: "WS-042", severity: "High" })]);
+    expect(foldRawHostEvidence(raw, index, new Set(["crit-1"])).get("ws-042")!.maxSeverity).toBe("High");
+  });
+
+  it("keeps the recorded severity when the severe-row list overflowed", () => {
+    const many = Array.from({ length: MAX_SEVERE_IDS_PER_ASSET + 1 }, (_, i) =>
+      ev({ id: `crit-${i}`, asset: "WS-042", severity: "Critical" }),
+    );
+    const marked = new Set(many.slice(0, MAX_SEVERE_IDS_PER_ASSET).map((e) => e.id));
+    const raw = collectRawHostEvidence(many);
+    expect(foldRawHostEvidence(raw, index, marked).get("ws-042")!.maxSeverity).toBe("Critical");
+  });
+
+  it("is unchanged with no marks", () => {
+    expect(foldRawHostEvidence(collectRawHostEvidence(rows), index).get("ws-042")!.maxSeverity).toBe(
+      "Critical",
+    );
+  });
+});
+
+// #3363: a false-positive mark takes the marked row's finding links out of the host's evidence.
+describe("foldRawHostEvidence finding links with false-positive event ids (#3363)", () => {
+  const linked = ev({
+    id: "crit-1",
+    asset: "ws-01.example.test",
+    severity: "Critical",
+    relatedFindingIds: ["F-1"],
+  });
+  const plainRow = ev({ id: "low-1", asset: "ws-01.example.test", severity: "Low" });
+  const fold = (rows: ForensicEvent[], marked?: Set<string>) =>
+    foldRawHostEvidence(collectRawHostEvidence(rows), index, marked).get("ws-01.example.test")!;
+
+  it("drops a marked row's finding link when no other row carries it", () => {
+    const host = fold([linked, plainRow], new Set(["crit-1"]));
+    expect([...host.findingIds]).toEqual([]);
+    expect(host.eventCount).toBe(2);
+  });
+
+  it("matches marker ids case-insensitively", () => {
+    const upper = { ...linked, id: "CRIT-1" };
+    expect([...fold([upper], new Set(["crit-1"])).findingIds]).toEqual([]);
+  });
+
+  it("keeps the link when an unmarked row carries the same finding", () => {
+    const second = ev({ id: "low-2", asset: "ws-01.example.test", relatedFindingIds: ["F-1"] });
+    expect([...fold([linked, second], new Set(["crit-1"])).findingIds]).toEqual(["F-1"]);
+  });
+
+  it("keeps every link when the linked-row list overflowed", () => {
+    const many = Array.from({ length: MAX_LINKED_ROWS_PER_ASSET + 1 }, (_, i) =>
+      ev({ id: `row-${i}`, asset: "ws-01.example.test", relatedFindingIds: ["F-1"] }),
+    );
+    const marked = new Set(many.map((e) => e.id));
+    expect([...fold(many, marked).findingIds]).toEqual(["F-1"]);
+  });
+
+  it("is unchanged with no marks, and records only rows that carry links", () => {
+    const raw = collectRawHostEvidence([linked, plainRow]);
+    expect(raw.assets.get("ws-01.example.test")!.linkedRows).toEqual([{ id: "crit-1", findingIds: ["F-1"] }]);
+    expect([...fold([linked, plainRow]).findingIds]).toEqual(["F-1"]);
+  });
+});
+
+// #3364: links to a finding the analyst marked false positive no longer confirm a host.
+describe("withoutFindingLinks (#3364)", () => {
+  const build = () =>
+    accumulate(
+      [
+        ev({ id: "1", asset: "srv-02.example.test", severity: "Low", relatedFindingIds: ["f-2", "f-3"] }),
+        ev({ id: "2", asset: "ws-01.example.test", relatedFindingIds: ["f-9"] }),
+      ],
+      index,
+      new Map(),
+    );
+
+  it("drops only the removed finding ids and leaves every other field alone", () => {
+    const acc = build();
+    const out = withoutFindingLinks(acc, new Set(["f-2"]));
+    const host = out.get("srv-02.example.test")!;
+    expect([...host.findingIds]).toEqual(["f-3"]);
+    expect(host.eventCount).toBe(1);
+    expect(host.maxSeverity).toBe("Low");
+    // A link to a finding missing for another reason is not the mark's business: it stays.
+    expect([...out.get("ws-01.example.test")!.findingIds]).toEqual(["f-9"]);
+  });
+
+  it("never changes its input", () => {
+    const acc = build();
+    withoutFindingLinks(acc, new Set(["f-2", "f-9"]));
+    expect([...acc.get("srv-02.example.test")!.findingIds]).toEqual(["f-2", "f-3"]);
+    expect([...acc.get("ws-01.example.test")!.findingIds]).toEqual(["f-9"]);
+  });
+
+  it("returns the input unchanged when nothing was removed", () => {
+    const acc = build();
+    expect(withoutFindingLinks(acc, new Set())).toBe(acc);
   });
 });

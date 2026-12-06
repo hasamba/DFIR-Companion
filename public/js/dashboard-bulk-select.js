@@ -124,12 +124,8 @@
       firstId,
       descById.get(firstId) ?? "",
       extraRefs,
-      () => {
-        DfirSelection.events.clear();
-        renderTimelineEvents(DfirState.lastFt());
-        swSelToolbar();
-        swRenderCanvas(); // clear the rings + hide the swimlane selection bar
-      },
+      // clearSelection also redraws the events banner — #3346 left it reading "N events selected".
+      clearSelection,
     );
   }
 

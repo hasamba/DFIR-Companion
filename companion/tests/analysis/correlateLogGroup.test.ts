@@ -46,3 +46,38 @@ describe("correlation keeps two log-ledger groups apart (#3294)", () => {
     ).toHaveLength(1);
   });
 });
+
+// #3361: Hayabusa and Chainsaw groups name their parser. Two imports of ONE parser stay two rows; a
+// Hayabusa row and a Chainsaw row of one Windows record still merge (#688).
+describe("Hayabusa and Chainsaw groups (#3361)", () => {
+  const win = (
+    id: string,
+    group: string,
+    source: string,
+    extra: Partial<ForensicEvent> = {},
+  ): ForensicEvent => ({
+    ...ev(id, group),
+    description: `${source}: Failed Logon (EID 4625 Security) @ WS01.example.test`,
+    asset: "WS01.example.test",
+    sources: [source],
+    ...extra,
+  });
+
+  it("two Hayabusa imports' rows that read the same stay two rows", () => {
+    const out = correlateEvents([
+      win("1e1", "log-hayabusa.1:89b4e9d5c24b868bb2edf180", "Hayabusa"),
+      win("2e1", "log-hayabusa.2:89b4e9d5c24b868bb2edf180", "Hayabusa"),
+    ]);
+    expect(out).toHaveLength(2);
+  });
+
+  it("a Hayabusa row and a Chainsaw row of one Windows record still merge", () => {
+    const record = { sourceRecordId: "evtx:security:7000" };
+    const out = correlateEvents([
+      win("1e1", "log-hayabusa.1:89b4e9d5c24b868bb2edf180", "Hayabusa", record),
+      win("2e1", "log-chainsaw.2:89b4e9d5c24b868bb2edf180", "Chainsaw", record),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].sources).toEqual(expect.arrayContaining(["Hayabusa", "Chainsaw"]));
+  });
+});

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { lookupAwsAction, parseCloudTrail } from "../../../../src/analysis/awsImport.js";
 import { parseCloudActivity } from "../../../../src/analysis/cloudActivityImport.js";
-import { parseGoogleWorkspaceReport } from "../../../../src/analysis/googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "../../../../src/analysis/googleWorkspaceParse.js";
 import { matchGcpRule } from "../../../../src/analysis/gcpSeverityRules.js";
 import { parseM365Audit } from "../../../../src/analysis/m365Import.js";
 import { loadBundledSigmaRuleSet } from "../../../../src/analysis/sigmaBundledRules.js";

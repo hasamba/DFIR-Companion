@@ -65,7 +65,8 @@ describe("the four moments the pill re-derives", () => {
     //
     // #1282: both sites go through one guarded local, so the module never calls the bare name —
     // a missing publisher is a no-op, not a ReferenceError swallowed by the caller's catch.
-    expect(duplicates.match(/^\s*kickAiState\(caseId\);/gm) ?? []).toHaveLength(2);
+    // #3341 added the third site: a bulk merge/dismiss re-reads once after the whole batch.
+    expect(duplicates.match(/^\s*kickAiState\(caseId\);/gm) ?? []).toHaveLength(3);
     expect(duplicates.match(/window\.refreshAiState\?\.\(caseId\)/g) ?? []).toHaveLength(1);
   });
 

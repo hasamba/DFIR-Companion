@@ -18,6 +18,7 @@
 
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
+import { getServerLogger } from "../logging/serverLogger.js";
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
@@ -86,6 +87,31 @@ export function verdictsFor(
 // The stored file name inside an undo checkpoint label ("m365 (0003_m365.json)" → "0003_m365.json").
 function storedNameOf(checkpointLabel: string): string {
   return /\(([^()]+)\)$/.exec(checkpointLabel)?.[1] ?? checkpointLabel;
+}
+
+/**
+ * Whether the import an undo checkpoint label names committed any record-ledger batch (#3370).
+ * Every "push an undo step?" gate asks this alongside its time+text diff: a row that differs from
+ * an existing one only by its ledger group is invisible to that diff, yet the import's batch must
+ * still get a step, or Undo takes back the import before it and the batch is never forgotten.
+ * Read-only. Best-effort: a failed read answers false, leaving the diff to decide as before.
+ */
+export async function importHasLedgerBatches(
+  store: Pick<CloudRecordStore, "claimBatches"> | undefined,
+  caseId: string,
+  checkpointLabel: string,
+  alsoLabels: readonly string[] = [],
+): Promise<boolean> {
+  if (!store) return false;
+  try {
+    return (await store.claimBatches(caseId, checkpointLabel, alsoLabels)).length > 0;
+  } catch (err) {
+    getServerLogger().warn(
+      `[import-undo] could not read the record-ledger batches of "${checkpointLabel}" (${String(err)})`,
+      { caseId },
+    );
+    return false;
+  }
 }
 
 export class CloudRecordStore {

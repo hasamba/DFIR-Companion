@@ -957,6 +957,19 @@ describe("detectImportKind — Linux evidence sources (#62)", () => {
     expect(detectImportKind("audit.log", log)).toBe("auditd");
   });
 
+  it("auditd: records carry a leading node= (name_format / audisp-remote) (#3369)", () => {
+    const log = [
+      'node=web-01.example.test type=SYSCALL msg=audit(1764928800.123:4567): arch=c000003e syscall=59 success=yes exit=0 pid=2271 uid=0 comm="curl" exe="/usr/bin/curl"',
+      'node=web-01.example.test type=EXECVE msg=audit(1764928800.123:4567): argc=2 a0="curl" a1="http://evil.example.test"',
+    ].join("\n");
+    expect(detectImportKind("audit.log", log)).toBe("auditd");
+  });
+  it("not auditd: free text that mentions node= and type= without an audit() stamp (#3369)", () => {
+    expect(
+      detectImportKind("app.log", "Jan  1 00:00:01 host-a app[1]: node=x type=foo reconfigured by admin"),
+    ).not.toBe("auditd");
+  });
+
   it("not auditd: a plain syslog with no audit records is the syslog importer", () => {
     expect(detectImportKind("auth.log", "Jan  1 00:00:01 host sshd[1]: Failed password for root")).toBe(
       "syslog",

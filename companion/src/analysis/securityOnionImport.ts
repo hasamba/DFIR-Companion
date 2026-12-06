@@ -33,6 +33,10 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { securityOnionRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -233,21 +237,32 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   };
 }
 
-export function parseSecurityOnion(
-  text: string,
-  opts: SecurityOnionImportOptions = {},
-): SecurityOnionParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const { records } = extractRecords(text);
-  const total = records.length;
-  if (total === 0) {
-    return { events: [], iocs: [], total: 0, kept: 0, dropped: 0, groups: 0, hostname: "" };
-  }
+interface SoRun {
+  iocSink: Map<string, SiemIoc>;
+  map: (row: Row) => MappedEvent;
+}
 
+// The per-row mapping, merging each row's IOCs into the shared sink under its aggregate key.
+function soRun(opts: SecurityOnionImportOptions): SoRun {
   const iocSink = new Map<string, SiemIoc>();
-  const hostTally = new Map<string, number>();
-  const mapped: MappedEvent[] = [];
+  return {
+    iocSink,
+    map: (row) => {
+      const rowSink = new Map<string, SiemIoc>();
+      const m = mapSecurityOnionRow(row, rowSink, opts.debug);
+      mergeRowIocs(iocSink, rowSink, m.aggKey);
+      return m;
+    },
+  };
+}
 
+// The object rows, with the dominant host tallied over every one of them.
+function readRows(
+  records: readonly unknown[],
+  opts: SecurityOnionImportOptions,
+): { rows: Row[]; hostname: string } {
+  const hostTally = new Map<string, number>();
+  const rows: Row[] = [];
   for (const row of records) {
     if (!isObject(row)) {
       opts.debug?.skipped("not_an_object");
@@ -255,28 +270,86 @@ export function parseSecurityOnion(
     }
     const host = pickHost(row);
     if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
-    const rowSink = new Map<string, SiemIoc>();
-    const m = mapSecurityOnionRow(row, rowSink, opts.debug);
-    mergeRowIocs(iocSink, rowSink, m.aggKey);
-    mapped.push(m);
+    rows.push(row);
   }
+  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return { rows, hostname };
+}
 
+function finishSecurityOnion(
+  total: number,
+  hostname: string,
+  mapped: MappedEvent[],
+  run: SoRun,
+  opts: SecurityOnionImportOptions,
+  gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
+): SecurityOnionParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...run.iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     hostname,
   };
+}
+
+const EMPTY: SecurityOnionParseResult = {
+  events: [],
+  iocs: [],
+  total: 0,
+  kept: 0,
+  dropped: 0,
+  groups: 0,
+  hostname: "",
+};
+
+export function parseSecurityOnion(
+  text: string,
+  opts: SecurityOnionImportOptions = {},
+): SecurityOnionParseResult {
+  const { records } = extractRecords(text);
+  if (records.length === 0) return { ...EMPTY };
+  const { rows, hostname } = readRows(records, opts);
+  const run = soRun(opts);
+  return finishSecurityOnion(records.length, hostname, rows.map(run.map), run, opts);
+}
+
+const docTime = (row: Row): string => soTime(field(row, "@timestamp") ?? getCI(row, "timestamp"));
+
+/**
+ * The import path (#3361): every document is classified against the case's record ledger before it is
+ * aggregated, so a document an earlier, overlapping push or export already brought in is not counted
+ * again. Identity is the document `_id` (siemRecordIdentity.ts). Without a ledger this is
+ * parseSecurityOnion.
+ */
+export async function parseSecurityOnionGated(
+  text: string,
+  opts: SecurityOnionImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<SecurityOnionParseResult> {
+  const ledger = opts.recordLedger;
+  if (!ledger) return parseSecurityOnion(text, opts);
+  const { records } = extractRecords(text);
+  if (records.length === 0) return { ...EMPTY };
+  const { rows, hostname } = readRows(records, opts);
+  const run = soRun(opts);
+  const identify = createLineIdentifier("security-onion");
+  const gated = await gateMappedRecords(
+    ledger,
+    rows,
+    (row) => securityOnionRecordIdentity(row, docTime(row), identify),
+    run.map,
+  );
+  return finishSecurityOnion(records.length, hostname, gated.rows, run, opts, {
+    duplicates: gated.duplicates,
+    provenance: ledger.provenance,
+  });
 }

@@ -47,6 +47,9 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { azureStorageRecordId, createProviderIdentifier } from "./providerRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -287,30 +290,59 @@ export function parseAzureStorageLog(
   opts: AzureStorageLogImportOptions = {},
 ): AzureStorageLogParseResult {
   const records = extractAzureStorageLog(text);
-  const maxIocs = opts.maxIocs ?? 5000;
   const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
+  const mapped = records.flatMap(
+    (rec, index) => mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [],
+  );
+  return finishAzureStorageLog(records.length, mapped, sink, opts);
+}
 
-  records.forEach((rec, index) => {
-    const m = mapAzureStorageLogRecord(rec, sink, index, opts.debug);
-    if (m) mapped.push(m);
-  });
-
+function finishAzureStorageLog(
+  total: number,
+  mapped: MappedEvent[],
+  sink: Map<string, SiemIoc>,
+  opts: AzureStorageLogImportOptions,
+  duplicates = 0,
+  provenance?: AggregateProvenance,
+): AzureStorageLogParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-
   return {
     events,
-    iocs: [...sink.values()].slice(0, maxIocs),
-    total: records.length,
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total,
     kept: events.length,
-    dropped: Math.max(0, records.length - represented),
+    // A record the ledger skipped as already imported is not "dropped" (#3361).
+    dropped: Math.max(0, total - duplicates - represented),
     groups,
     format: "azure-storage-log",
   };
+}
+
+/**
+ * The import path (#3361): every request record is classified against the case's record ledger before
+ * it is aggregated, so a request an earlier, overlapping export already brought in is not counted
+ * again. Identity is the request id (`correlationId`) with its resource, operation and time. Without a
+ * ledger this is parseAzureStorageLog.
+ */
+export async function parseAzureStorageLogGated(
+  text: string,
+  opts: AzureStorageLogImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<AzureStorageLogParseResult> {
+  if (!opts.recordLedger) return parseAzureStorageLog(text, opts);
+  const records = extractAzureStorageLog(text).map((rec, index) => ({ rec, index }));
+  const sink = new Map<string, SiemIoc>();
+  const identify = createProviderIdentifier("azure-storage");
+  const { rows, duplicates } = await gateMappedRecords(
+    opts.recordLedger,
+    records,
+    ({ rec }) => identify(rec, azureStorageRecordId(rec), str(getCI(rec, "time"))),
+    ({ rec, index }) => mapAzureStorageLogRecord(rec, sink, index, opts.debug),
+  );
+  return finishAzureStorageLog(records.length, rows, sink, opts, duplicates, opts.recordLedger.provenance);
 }

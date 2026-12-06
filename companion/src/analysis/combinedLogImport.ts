@@ -72,8 +72,9 @@ import {
 } from "./siemImport.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { boundedAggKey } from "./aggKey.js";
+import { boundRecordVariants, type AttackMeta } from "./webAttackVariants.js";
 import { identityMark, showToken } from "./recordIdentity.js";
-import { inspectRequestFields, MAX_ATTACK_VARIANTS } from "./webRequestDecode.js";
+import { inspectRequestFields } from "./webRequestDecode.js";
 import {
   packTags,
   readSize,
@@ -86,6 +87,9 @@ import {
 import { isIP } from "node:net";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { isRealUtcTime } from "./bsdTime.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
 
 export interface CombinedLogImportOptions {
   aggregate?: boolean;
@@ -198,26 +202,7 @@ function clientAddress(raw: string | undefined): string {
   return isIP(v) ? v : "";
 }
 
-// What the per-path attack-variant bound needs to know about a row (see parseCombinedLog).
-export interface AttackMeta {
-  /** The aggregation key with every variant segment removed — one per method|status|client|host|path. */
-  base: string;
-  /** …kept in its two halves, because the path is attacker-controlled and may contain a `|`. */
-  prefix: string;
-  path: string;
-  families: string[];
-  /** The row's variant identity: its attack payload digest and its unlabelled-trailer digest. */
-  digest: string;
-  /** True when an attack shape fired — an overflow row then names the families. */
-  hasAttack: boolean;
-  /** The description an overflow row takes, minus what it will be given. */
-  overflowTail: string;
-}
-
-/** The overflow row's key segment and marker — family-independent, so the bound is one group per path. */
-export const ATTACK_OVERFLOW = "attack:overflow";
-/** …and the marker for rows whose only variant was an unlabelled trailer value. */
-export const TRAILER_OVERFLOW = "trailer:overflow";
+export { ATTACK_OVERFLOW, TRAILER_OVERFLOW, type AttackMeta } from "./webAttackVariants.js";
 
 // A row with no attack signal keeps today's layout when it fits. When the attacker-controlled
 // target would push the status and the record's own facts past the 600-character clip, the row
@@ -597,62 +582,6 @@ export function mapCombinedLogLine(
   return event;
 }
 
-// Bound the number of attack VARIANTS one path may keep as separate rows (#930 item 3). Each
-// distinct payload is its own aggregation key, so a scanner run with thousands of payloads on one
-// path would otherwise be thousands of groups in the aggregator's map and its pre-cap sort. The
-// first MAX_ATTACK_VARIANTS distinct payloads per base key stay verbatim; every later distinct one
-// is rewritten onto ONE family-independent overflow key per base key (a key that named the
-// families would be one overflow group per family combination — the bound handed back), and a
-// final pass gives every overflow row the same description carrying the finished family union,
-// so the aggregator's first-description-wins rule cannot hide part of it. The bound is per path:
-// different paths are different evidence. Returns old key → overflow key for every rewritten row,
-// so IOC provenance recorded under the old key (mergeRowIocs ran before this) can follow the row.
-function boundRecordVariants(mapped: MappedEvent[], meta: Map<MappedEvent, AttackMeta>): Map<string, string> {
-  const seen = new Map<string, Set<string>>();
-  const overflowFamilies = new Map<string, Set<string>>();
-  const overflowCounts = new Map<string, number>();
-  const overflowRows: Array<{ event: MappedEvent; base: string }> = [];
-  for (const event of mapped) {
-    const m = meta.get(event);
-    if (!m) continue;
-    // Attack-bearing and trailer-only rows are bounded SEPARATELY: sharing one budget let 65
-    // benign trailer values consume it and fold the first real attack payload into a row the
-    // family union then labelled a web-attack — one benign request claimed as an attack, one
-    // attack's evidence lost.
-    const budget = `${m.base}|${m.hasAttack ? "attack" : "trailer"}`;
-    const digests = seen.get(budget) ?? new Set<string>();
-    seen.set(budget, digests);
-    if (digests.has(m.digest)) continue;
-    if (digests.size < MAX_ATTACK_VARIANTS) {
-      digests.add(m.digest);
-      continue;
-    }
-    const fam = overflowFamilies.get(budget) ?? new Set<string>();
-    for (const f of m.families) fam.add(f);
-    overflowFamilies.set(budget, fam);
-    overflowCounts.set(budget, (overflowCounts.get(budget) ?? 0) + 1);
-    overflowRows.push({ event, base: budget });
-  }
-  const rewritten = new Map<string, string>();
-  for (const { event, base } of overflowRows) {
-    const m = meta.get(event)!;
-    // The row's OWN kind decides its marker and words — never the base-wide family union.
-    const families = m.hasAttack ? [...(overflowFamilies.get(base) ?? [])].sort().join(",") : "";
-    // The prefix and the path come from the row, NOT from splitting `base` at its last `|`: the
-    // path is attacker-controlled and a `|` in it would put the marker inside the path, colliding
-    // with an ordinary row whose path merely contains the marker's text.
-    const marker = m.hasAttack ? ATTACK_OVERFLOW : TRAILER_OVERFLOW;
-    const overflowKey = boundedAggKey(`${m.prefix}|${marker}${m.path}`);
-    rewritten.set(event.aggKey, overflowKey);
-    event.aggKey = overflowKey;
-    const what = m.hasAttack ? "distinct payloads" : "distinct appended trailer values";
-    event.description =
-      `${families ? `[web-attack: ${families}] ` : ""}` +
-      `[overflow: ${what} beyond ${MAX_ATTACK_VARIANTS} on this path folded] ${m.overflowTail}`;
-  }
-  return rewritten;
-}
-
 /** Method and target of every line the line grammar accepts — the only lines that vote on the pack. */
 function acceptedRequests(lines: readonly string[]): { method: string; target: string }[] {
   const out: { method: string; target: string }[] = [];
@@ -663,42 +592,71 @@ function acceptedRequests(lines: readonly string[]): { method: string; target: s
   return out;
 }
 
-// Parse a combined-format access/proxy log into the shared SIEM result shape (aggregated + capped).
-// Pure, no AI.
-export function parseCombinedLog(text: string, opts: CombinedLogImportOptions = {}): CombinedLogParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  const attackMeta = new Map<MappedEvent, AttackMeta>();
-  let total = 0;
+interface ReadLine {
+  line: string;
+  event: MappedEvent;
+  rowSink: Map<string, SiemIoc>;
+  sigmaHit: boolean;
+}
 
+interface ReadAccessLog {
+  lines: ReadLine[];
+  attackMeta: Map<MappedEvent, AttackMeta>;
+  pack?: { sourceId: string; reason: string };
+}
+
+// Map every line once. The Sigma pack is chosen over the WHOLE file, never over the lines a ledger
+// keeps, so an overlapping export grades its new lines with the pack the whole file votes for.
+function readAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccessLog {
+  const attackMeta = new Map<MappedEvent, AttackMeta>();
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   // A LogFormat is a property of the deployment, so the trailer profile is DECLARED, never read off
   // the lines (#933 item 1): a Squid-shaped token is the client's to write wherever an Apache format
   // appends a request header, and no count of lines or of clients turns that into the server's
   // format. Without a declaration every appended token is shown unlabelled.
   const profile = opts.trailerProfile ?? null;
-
   // The Sigma pack is chosen ONCE for the whole import (#2203): a declared Squid log, else the
   // majority of requests — never per line, so one crafted request cannot move itself.
   const pack = opts.sigma ? chooseWebPack(acceptedRequests(lines), Boolean(profile)) : undefined;
-  let sigmaRows = 0;
+  let hit = false;
   const sigma: WebSigmaContext | undefined =
     opts.sigma && pack
-      ? { snapshot: opts.sigma, sourceId: pack.sourceId, pack: pack.pack, onMatch: () => void sigmaRows++ }
+      ? { snapshot: opts.sigma, sourceId: pack.sourceId, pack: pack.pack, onMatch: () => void (hit = true) }
       : undefined;
+  const out: ReadLine[] = [];
   let unparsed = 0;
   for (const line of lines) {
     if (!line) continue;
     const rowSink = new Map<string, SiemIoc>();
-    const m = mapCombinedLogLine(line, rowSink, attackMeta, profile, sigma);
-    if (m) {
-      total++;
-      mergeRowIocs(sink, rowSink, m.aggKey);
-      mapped.push(m);
-    } else unparsed++; // not a combined/common-format access-log line
+    hit = false;
+    const event = mapCombinedLogLine(line, rowSink, attackMeta, profile, sigma);
+    if (event) out.push({ line, event, rowSink, sigmaHit: hit });
+    else unparsed++; // not a combined/common-format access-log line
   }
   opts.debug?.skipped("unparseable_line", unparsed);
+  return {
+    lines: out,
+    attackMeta,
+    ...(pack ? { pack: { sourceId: pack.sourceId, reason: pack.reason } } : {}),
+  };
+}
+
+function finishAccessLog(
+  read: ReadAccessLog,
+  kept: ReadonlyArray<{ from: ReadLine; event: MappedEvent }>,
+  opts: CombinedLogImportOptions,
+  provenance?: AggregateProvenance,
+): CombinedLogParseResult {
+  const sink = new Map<string, SiemIoc>();
+  const attackMeta = new Map<MappedEvent, AttackMeta>();
+  let sigmaRows = 0;
+  for (const { from, event } of kept) {
+    mergeRowIocs(sink, from.rowSink, event.aggKey);
+    if (from.sigmaHit) sigmaRows++;
+    const meta = read.attackMeta.get(from.event);
+    if (meta) attackMeta.set(event, meta); // a stamped row is a new object: its meta follows it
+  }
+  const mapped = kept.map((k) => k.event);
   // With aggregation off nothing is folded, so nothing may be rewritten either: every row keeps its
   // own payload — the no-aggregation mode exists to preserve exactly that.
   const rewritten =
@@ -717,21 +675,61 @@ export function parseCombinedLog(text: string, opts: CombinedLogImportOptions = 
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
     events,
-    iocs: [...sink.values()].slice(0, maxIocs),
-    total,
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: read.lines.length,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, mapped.length - represented),
     groups,
     format: "combined-log",
     hostname: "",
-    ...(pack
-      ? { sigmaRowsMatched: sigmaRows, sigmaPack: { sourceId: pack.sourceId, reason: pack.reason } }
-      : {}),
+    ...(read.pack ? { sigmaRowsMatched: sigmaRows, sigmaPack: read.pack } : {}),
   };
+}
+
+// Parse a combined-format access/proxy log into the shared SIEM result shape (aggregated + capped).
+// Pure, no AI.
+export function parseCombinedLog(text: string, opts: CombinedLogImportOptions = {}): CombinedLogParseResult {
+  const read = readAccessLog(text, opts);
+  return finishAccessLog(
+    read,
+    read.lines.map((from) => ({ from, event: from.event })),
+    opts,
+  );
+}
+
+/**
+ * The import path (#3361): every request line is classified against the case's record ledger before it
+ * is aggregated, so a request an earlier, overlapping export already brought in is not counted again.
+ * Identity is the exact line plus its occurrence, timed by the request's own time. Without a ledger
+ * this is parseCombinedLog.
+ */
+export async function parseCombinedLogGated(
+  text: string,
+  opts: CombinedLogImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<CombinedLogParseResult> {
+  const read = readAccessLog(text, opts);
+  const identify = createLineIdentifier("combined-log");
+  const order: ReadLine[] = [];
+  const { rows } = await gateMappedRecords(
+    opts.recordLedger,
+    read.lines,
+    (r) => identify(r.line, r.event.timestamp),
+    (r) => {
+      order.push(r);
+      return r.event;
+    },
+  );
+  return finishAccessLog(
+    read,
+    rows.map((event, i) => ({ from: order[i], event })),
+    opts,
+    opts.recordLedger?.provenance,
+  );
 }

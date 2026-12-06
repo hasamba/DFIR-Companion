@@ -138,6 +138,8 @@ export interface StreamedIngestResult {
 export interface DropToolRun {
   submitted: boolean;
   counts?: ImportCounts;
+  /** The stored tool output a finished run imported, so a batch's undo step can claim its ledger batches (#3372). */
+  storedName?: string;
 }
 
 export interface RouteContext {
@@ -387,6 +389,23 @@ export interface RouteContext {
       debug?: ImportDebugRecorder; // this artifact's recorder (#1736)
     } & AiAgentHostOptions, // a sweep's shared host names, seeded into this batch's parse (#2745)
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string }>;
+  // One artifact's JSON Lines file streamed from disk (#3356): an offline collection's result over the
+  // in-memory cap. A file that cannot stream comes back `refused`, with the reason.
+  ingestVeloArtifactFile(
+    caseId: string,
+    path: string,
+    opts: {
+      label: string;
+      idBase: string;
+      artifact: string;
+      superOnly?: boolean;
+      hostFallback?: string;
+      debug?: ImportDebugRecorder;
+    },
+  ): Promise<
+    | { refused: string }
+    | { refused?: undefined; addedEvents: number; addedIocs: number; counts?: ImportCounts }
+  >;
   offlineCollections?: OfflineCollectionsPort; // a Velociraptor offline collection zip (#3336)
   ingestVeloUploads(
     caseId: string,

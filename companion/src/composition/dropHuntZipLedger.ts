@@ -131,6 +131,7 @@ function countsField(v: unknown): { counts?: ImportCounts } {
       added: c.added,
       highCritical: c.highCritical,
       ...(count(c.superAdded) ? { superAdded: c.superAdded } : {}),
+      ...(count(c.iocsAdded) ? { iocsAdded: c.iocsAdded } : {}), // #3368: a resumed zip's IOC count
     },
   };
 }

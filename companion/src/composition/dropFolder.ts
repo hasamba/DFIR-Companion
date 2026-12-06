@@ -53,7 +53,7 @@ import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
 import { withOfflineCollections } from "./dropOfflineCollection.js";
 import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
 import type { OfflineCollectionsPort } from "../routes/context.js";
-import type { IngestArtifactMap } from "./offlineCollectionRows.js";
+import type { IngestArtifactFile, IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
@@ -84,7 +84,7 @@ import { createSweepRecorder } from "./dropIncremental.js";
 import { createDropLinkReporter, type DropLink } from "./dropLinkReport.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
-import { notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
+import { dropActivityHook, notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
@@ -161,6 +161,7 @@ export interface DropFolderDeps {
   dropEarlyMarkBytes?: number;
   dropWholeReadSafeBytes?: number; // #2813: a whole-read ceiling below the cap, injected by tests
   ingestVeloArtifactMap?: IngestArtifactMap; // a Velociraptor offline collection zip's rows (#3336)
+  ingestVeloArtifactFile?: IngestArtifactFile; // its results over the in-memory cap, streamed (#3356)
 }
 
 export interface DropFolder {
@@ -218,14 +219,13 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   }); // #2336
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
-  const ingestMap = deps.ingestVeloArtifactMap; // an offline collection zip is checked first (#3336)
+  // An offline collection zip is checked first (#3336); its results over the cap stream (#3356).
+  const { ingestVeloArtifactMap: ingestMap, ingestVeloArtifactFile: ingestFile } = deps;
   const offline = ingestMap && {
     ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
-    ...{
-      ingestVeloArtifactMap: ingestMap,
-      secrets: options.collectorBuildSecrets,
-      onParked: options.onDropStatus,
-    },
+    ...{ ingestVeloArtifactMap: ingestMap, ...(ingestFile ? { ingestVeloArtifactFile: ingestFile } : {}) },
+    ...{ secrets: options.collectorBuildSecrets, onParked: options.onDropStatus },
+    ...{ activityLogStore: options.activityLogStore, onActivity: options.onActivity }, // #3357
   };
   const handleHuntZip = withOfflineCollections(
     offline || null,
@@ -696,7 +696,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         beforeModelRun: (kind: string) =>
           options.jobManager?.pinModel(sweepJob.jobId, { kind: "import", parameters: { kind } }),
       };
-
       const runCache = createToolRunCache();
       // Sorted by relpath, small same-importer files batched (#2540, composition/dropBatch.ts). A hunt
       // zip counts as its result files once its handler knows them (#2742).
@@ -733,6 +732,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         ...(dropBatch ? { dropBatch } : {}),
         onRecorded: recorder.flush,
         inFlight, // #2713
+        ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
       const { imported, failed, pendingRawInputs } = tally;
       if (job) await options.jobManager?.finish(job.jobId);

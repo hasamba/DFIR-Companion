@@ -1,5 +1,6 @@
 import type { NotificationEvent } from "./notifications.js";
 import type { TimelineDiff } from "./timelineDiff.js";
+import type { IocsDiff } from "./iocsDiff.js";
 
 // "Import finished" notifications (#2978). An analyst who started a long import — a Velociraptor
 // collection, a cloud collection, a drop-folder batch, a big upload — is told on their channels when
@@ -24,6 +25,8 @@ export interface ImportCounts {
   highCritical: number;
   /** Rows the super-timeline retained from this import, when the path knows. */
   superAdded?: number;
+  /** IOCs this import added, when the path knows — read by the import activity entry (#3368). */
+  iocsAdded?: number;
 }
 
 export interface ImportFailedItem {
@@ -60,6 +63,7 @@ export function countsFromSettled(settled: {
   timelineDiff: Pick<TimelineDiff, "added">;
   superTimelineAddedCount?: number;
   superTimelineAvailable?: boolean;
+  iocsDiff?: Pick<IocsDiff, "added">;
 }): ImportCounts {
   const added = settled.timelineDiff.added;
   const superKnown =
@@ -68,8 +72,12 @@ export function countsFromSettled(settled: {
     added: added.length,
     highCritical: added.filter((e) => HIGH_CRITICAL.has(e.severity)).length,
     ...(superKnown ? { superAdded: settled.superTimelineAddedCount } : {}),
+    ...(settled.iocsDiff ? { iocsAdded: settled.iocsDiff.added.length } : {}),
   };
 }
+
+const sumOptional = (a: number | undefined, b: number | undefined): number | undefined =>
+  a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
 
 /** Sum of two counts; unknown stays unknown only when both sides are unknown. */
 export function addCounts(
@@ -78,14 +86,13 @@ export function addCounts(
 ): ImportCounts | undefined {
   if (!a) return b;
   if (!b) return a;
-  const superAdded =
-    a.superAdded === undefined && b.superAdded === undefined
-      ? undefined
-      : (a.superAdded ?? 0) + (b.superAdded ?? 0);
+  const superAdded = sumOptional(a.superAdded, b.superAdded);
+  const iocsAdded = sumOptional(a.iocsAdded, b.iocsAdded);
   return {
     added: a.added + b.added,
     highCritical: a.highCritical + b.highCritical,
     ...(superAdded === undefined ? {} : { superAdded }),
+    ...(iocsAdded === undefined ? {} : { iocsAdded }),
   };
 }
 
@@ -191,4 +198,42 @@ export function artifactGaps(outcome: {
     ...outcome.truncated.map((t) => ({ name: t.name, reason: "cut short at the row cap" })),
     ...outcome.unread.map((u) => ({ name: u.name, reason: "not read in full (source list unknown)" })),
   ];
+}
+
+/** What the activity entry adds to the outcome: the IOC count, the unit counted, a cancel (#3366). */
+export interface ImportActivityExtra {
+  iocs?: number;
+  unit?: "artifact" | "file";
+  cancelled?: boolean;
+}
+
+function addedParts(o: ImportOutcome, x: ImportActivityExtra): string[] {
+  const c = o.counts;
+  return [
+    ...(o.files ? [`${o.files} ${x.unit ?? "artifact"}(s)`] : []),
+    c ? `+${c.added} event(s)` : "event counts not available",
+    ...(x.iocs !== undefined ? [`+${x.iocs} IOC(s)`] : []),
+    ...(c?.superAdded !== undefined ? [`+${c.superAdded} super-timeline row(s)`] : []),
+    ...(o.failed?.length ? [`${o.failed.length} failed or incomplete`] : []),
+  ];
+}
+
+/**
+ * The one "import" activity-log entry an import writes where it settles (#3366), built from the same
+ * outcome its "import finished" message is. A failed import is outcome "error". An import that added
+ * nothing reads "+0 event(s)", never "already imported": these paths have no real seen-before
+ * signal, and rows the importer drops on a FIRST import also add nothing. Pure: the caller appends it.
+ */
+export function importActivityEntry(
+  o: ImportOutcome,
+  x: ImportActivityExtra = {},
+): { category: "import"; action: "import"; detail: string; outcome: "success" | "error" } {
+  const body = o.ok ? addedParts(o, x).join(", ") : `import failed: ${o.reason ?? "unknown error"}`;
+  const cancel = x.cancelled ? " — cancelled; kept what was imported before the cancel" : "";
+  return {
+    category: "import",
+    action: "import",
+    detail: `${o.source} — ${body}${cancel}`,
+    outcome: o.ok ? "success" : "error",
+  };
 }

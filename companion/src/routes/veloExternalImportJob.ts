@@ -23,7 +23,16 @@ import { truncatedRecord } from "../analysis/veloKeptSpan.js";
 import type { SkippedArtifact } from "../integrations/velociraptor/velociraptorApi.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { ImportMemoryRefusedError } from "../analysis/importMemoryGuard.js";
-import { addCounts, artifactGaps, notifyImport, type ImportCounts } from "../analysis/importNotification.js";
+import {
+  addCounts,
+  artifactGaps,
+  importActivityEntry,
+  notifyImport,
+  type ImportActivityExtra,
+  type ImportCounts,
+  type ImportOutcome,
+} from "../analysis/importNotification.js";
+import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 
 /**
@@ -49,6 +58,9 @@ export interface ExternalImportDeps {
   logLine: (msg: string) => void;
   /** The case notifier: one "import finished" message per external import (#2978). */
   dispatchNotify?: (event: NotificationEvent) => void;
+  /** The case's activity log: one "import" entry per external import, where it settles (#3366). */
+  activityLogStore?: ActivityLogStore;
+  onActivity?: (caseId: string) => void;
   /** The diagnostics ring, which logs the FAILED line itself (#1438); without it the loop logs one. */
   recordImportFailure?: (
     caseId: string,
@@ -158,6 +170,7 @@ export async function importArtifactsUnderJob(
   let addedIocs = 0;
   let counts: ImportCounts | undefined;
   let inFlight: ImportDebugRecorder | undefined; // the artifact being ingested, for a failure (#1736)
+  let entryWritten = false;
   try {
     for (const [index, artifact] of artifacts.entries()) {
       // The popover's ✕ Cancel. Checked between artifacts — the one in flight finishes, so the
@@ -228,11 +241,16 @@ export async function importArtifactsUnderJob(
     const files = { files: total, ...(gaps.length ? { failed: gaps } : {}), ...(counts ? { counts } : {}) };
     // Every artifact failed to read: nothing was imported, so this import failed (#2978).
     const ok = imported.length > 0 || failed.length < total;
-    notifyImport(
-      deps.dispatchNotify,
-      { caseId, source: label, ok, ...files, ...(ok ? {} : { reason: "no artifact could be read" }) },
-      deps.logLine,
-    );
+    const outcome = {
+      caseId,
+      source: label,
+      ok,
+      ...files,
+      ...(ok ? {} : { reason: "no artifact could be read" }),
+    };
+    notifyImport(deps.dispatchNotify, outcome, deps.logLine);
+    await logImportEntry(deps, outcome, { iocs: addedIocs });
+    entryWritten = true; // a later throw (the status callback) must not write a second entry
     deps.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
   } catch (err) {
     // A cancel is the analyst's decision, not a failure: one "cancelled" line, no ring entry.
@@ -251,12 +269,22 @@ export async function importArtifactsUnderJob(
         { caseId },
       );
     if (job) await deps.jobManager?.fail(job.jobId, err);
-    if ((err as Error).name !== "AbortError")
-      notifyImport(
-        deps.dispatchNotify,
-        { caseId, source: label, ok: false, reason: (err as Error).message },
-        deps.logLine,
-      );
+    const cancelled = (err as Error).name === "AbortError";
+    const failedOutcome = { caseId, source: label, ok: false, reason: (err as Error).message };
+    if (!cancelled) notifyImport(deps.dispatchNotify, failedOutcome, deps.logLine);
+    // A cancel keeps what imported before it, so its entry carries those counts (as importCommit.ts).
+    const cancelledOutcome = {
+      caseId,
+      source: label,
+      ok: true,
+      ...(imported.length ? { files: imported.length } : {}), // what imported before the cancel
+      ...(counts ? { counts } : {}),
+    };
+    if (!entryWritten)
+      await logImportEntry(deps, cancelled ? cancelledOutcome : failedOutcome, {
+        iocs: addedIocs,
+        cancelled,
+      });
     deps.onAiStatus?.(caseId, {
       status: "error",
       at: new Date().toISOString(),
@@ -265,6 +293,20 @@ export async function importArtifactsUnderJob(
     throw err;
   }
   return { imported, addedEvents, addedIocs, failed, truncated, unread };
+}
+
+/** The import's one activity entry (#3366). Never rejects: an audit line never fails an import. */
+async function logImportEntry(
+  deps: ExternalImportDeps,
+  outcome: ImportOutcome,
+  extra: ImportActivityExtra,
+): Promise<void> {
+  await logActivity(
+    deps.activityLogStore,
+    deps.onActivity,
+    outcome.caseId,
+    importActivityEntry(outcome, extra),
+  );
 }
 
 function unreadLogLine(what: string, artifact: string, rows: number): string {

@@ -69,6 +69,10 @@ export interface AtomicWriteDeps {
   // false skips the late-write check (#1855). Only for a creator that holds the case lock while it
   // stamps a new case.json (CaseStore.stampNewGeneration); every other writer is checked.
   caseGuard?: boolean;
+  // File mode for the temp file the default writer creates (e.g. 0o600 for a file holding a
+  // secret, #3358). The rename keeps it. Unset → the umask default, as every case record wants.
+  // Ignored by an injected writeFile and mostly by Windows.
+  mode?: number;
 }
 
 // Write `content` to `target` atomically: write a temp file, then rename it over the target.
@@ -94,8 +98,7 @@ export async function atomicWrite(
   content: string | Uint8Array,
   deps: AtomicWriteDeps = {},
 ): Promise<void> {
-  const write =
-    deps.writeFile ?? ((p, c) => (typeof c === "string" ? fsWriteFile(p, c, "utf8") : fsWriteFile(p, c)));
+  const write = deps.writeFile ?? defaultWriter(deps.mode);
   const rename = deps.rename ?? fsRename;
   const unlink = deps.unlink ?? fsUnlink;
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -108,6 +111,14 @@ export async function atomicWrite(
   } finally {
     release();
   }
+}
+
+function defaultWriter(mode: number | undefined): (p: string, c: string | Uint8Array) => Promise<void> {
+  if (mode === undefined) {
+    return (p, c) => (typeof c === "string" ? fsWriteFile(p, c, "utf8") : fsWriteFile(p, c));
+  }
+  return (p, c) =>
+    typeof c === "string" ? fsWriteFile(p, c, { encoding: "utf8", mode }) : fsWriteFile(p, c, { mode });
 }
 
 export interface RenameRetryIo {

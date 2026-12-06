@@ -18,6 +18,10 @@
 
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { canonicalJson } from "./cloudRecordIdentity.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import {
   extractRecords,
@@ -247,72 +251,126 @@ export function looksLikeSysdig(rec: Row): boolean {
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
-export function parseSysdig(text: string, opts: SysdigImportOptions = {}): SysdigParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const { records } = extractRecords(text);
-  const total = records.length;
-  if (total === 0) {
-    return {
-      events: [],
-      iocs: [],
-      total: 0,
-      kept: 0,
-      dropped: 0,
-      groups: 0,
-      alerts: 0,
-      format: "empty",
-      hostname: "",
-    };
-  }
+interface SysdigRecord {
+  rec: Row;
+  falco: boolean;
+}
 
-  const iocSink = new Map<string, SiemIoc>();
+interface ReadSysdig {
+  records: SysdigRecord[];
+  total: number;
+  alerts: number;
+  hostname: string;
+  format: string;
+}
+
+// Route every record once. The alert count, the host and the format describe the WHOLE file, so a
+// ledger skipping records an earlier export brought in does not change them.
+function readSysdig(text: string, opts: SysdigImportOptions): ReadSysdig {
+  const { records: raw } = extractRecords(text);
   const hostTally = new Map<string, number>();
-  const mapped: MappedEvent[] = [];
-  let alerts = 0,
-    sawFalco = false,
-    sawSysdig = false,
-    ignored = 0;
-
-  for (const rec of records) {
-    if (!isObject(rec)) {
-      ignored++;
-      continue;
-    }
-    if (isFalcoAlert(rec)) {
-      sawFalco = true;
-      alerts++;
-      const m = mapFalco(rec, iocSink);
-      mapped.push(m);
-      if (m.asset) hostTally.set(m.asset, (hostTally.get(m.asset) ?? 0) + 1);
-    } else if (isSysdigEvent(rec)) {
-      sawSysdig = true;
-      mapped.push(mapSysdigEvent(rec, iocSink));
-    } else ignored++; // anything else is ignored (not a sysdig/Falco record)
+  const records: SysdigRecord[] = [];
+  let ignored = 0;
+  for (const rec of raw) {
+    if (!isObject(rec)) ignored++;
+    else if (isFalcoAlert(rec)) {
+      records.push({ rec, falco: true });
+      const host = str(getCI(rec, "hostname"));
+      if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
+    } else if (isSysdigEvent(rec)) records.push({ rec, falco: false });
+    else ignored++; // anything else is ignored (not a sysdig/Falco record)
   }
-  opts.debug?.skipped("not_sysdig_or_falco", ignored);
-  opts.debug?.fallback("falco_mapper", alerts);
-  opts.debug?.fallback("sysdig_mapper", mapped.length - alerts);
+  const alerts = records.filter((r) => r.falco).length;
+  const sawSysdig = records.length > alerts;
+  if (raw.length) {
+    opts.debug?.skipped("not_sysdig_or_falco", ignored);
+    opts.debug?.fallback("falco_mapper", alerts);
+    opts.debug?.fallback("sysdig_mapper", records.length - alerts);
+  }
+  return {
+    records,
+    total: raw.length,
+    alerts,
+    hostname: [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    format: alerts && sawSysdig ? "mixed" : alerts ? "falco" : sawSysdig ? "sysdig" : "empty",
+  };
+}
 
+const EMPTY_SYSDIG: SysdigParseResult = {
+  events: [],
+  iocs: [],
+  total: 0,
+  kept: 0,
+  dropped: 0,
+  groups: 0,
+  alerts: 0,
+  format: "empty",
+  hostname: "",
+};
+
+function finishSysdig(
+  read: ReadSysdig,
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: SysdigImportOptions,
+  provenance?: AggregateProvenance,
+): SysdigParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  const format = sawFalco && sawSysdig ? "mixed" : sawFalco ? "falco" : sawSysdig ? "sysdig" : "empty";
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
-
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
-    total,
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: read.total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    dropped: Math.max(0, read.total - (read.records.length - mapped.length) - represented),
     groups,
-    alerts,
-    format,
-    hostname,
+    alerts: read.alerts,
+    format: read.format,
+    hostname: read.hostname,
   };
+}
+
+const mapRecord =
+  (iocSink: Map<string, SiemIoc>) =>
+  (r: SysdigRecord): MappedEvent =>
+    r.falco ? mapFalco(r.rec, iocSink) : mapSysdigEvent(r.rec, iocSink);
+
+export function parseSysdig(text: string, opts: SysdigImportOptions = {}): SysdigParseResult {
+  const read = readSysdig(text, opts);
+  if (read.total === 0) return EMPTY_SYSDIG;
+  const iocSink = new Map<string, SiemIoc>();
+  return finishSysdig(read, read.records.map(mapRecord(iocSink)), iocSink, opts);
+}
+
+/**
+ * The import path (#3361): every record is classified against the case's record ledger before it is
+ * aggregated, so a Falco hit or a syscall event an earlier, overlapping export already brought in is
+ * not counted again. A record has no line of its own (a JSON array or NDJSON), so its identity is its
+ * canonical JSON plus its occurrence, timed by its own time. Without a ledger this is parseSysdig.
+ */
+export async function parseSysdigGated(
+  text: string,
+  opts: SysdigImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<SysdigParseResult> {
+  const read = readSysdig(text, opts);
+  if (read.total === 0) return EMPTY_SYSDIG;
+  const iocSink = new Map<string, SiemIoc>();
+  const identifyFalco = createLineIdentifier("falco");
+  const identifySysdig = createLineIdentifier("sysdig");
+  const { rows } = await gateMappedRecords(
+    opts.recordLedger,
+    read.records,
+    (r) =>
+      r.falco
+        ? identifyFalco(canonicalJson(r.rec), falcoTime(getCI(r.rec, "time")))
+        : identifySysdig(canonicalJson(r.rec), sysdigTime(r.rec)),
+    mapRecord(iocSink),
+  );
+  return finishSysdig(read, rows, iocSink, opts, opts.recordLedger?.provenance);
 }

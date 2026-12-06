@@ -9,6 +9,7 @@ interface VeloCollectorApi {
   veloCollectorFormHtml(o: Record<string, unknown>): string;
   veloCollectorBuildHtml(buildId: string, hasPassword: boolean, encryption: string): string;
   veloCollectorHistoryFor(builds: unknown, bundleId: string): Array<{ buildId: string }>;
+  veloCollectorCopiedText(ok: boolean): string;
   veloShowCollectorBuild(box: unknown, b: Record<string, unknown>, url: string): void;
 }
 
@@ -78,6 +79,17 @@ describe("dashboard-velo-collector.js", () => {
     expect(col.veloCollectorBuildHtml("b1", false, "none")).not.toContain("Kept in this case");
   });
 
+  it("Copy says the password can stay in clipboard history and how to clear it (#3359)", () => {
+    expect(col.veloCollectorBuildHtml("b1", true, "auto")).toContain(`class="velo-col-copied"`);
+    expect(col.veloCollectorBuildHtml("b1", false, "auto")).not.toContain("velo-col-copied");
+    const ok = col.veloCollectorCopiedText(true);
+    expect(ok).toMatch(/^Copied\./);
+    expect(ok).toMatch(/clipboard history \(Win\+V\)/);
+    expect(ok).toMatch(/cloud sync/);
+    expect(ok).toMatch(/Clear all/);
+    expect(col.veloCollectorCopiedText(false)).toMatch(/Could not copy/);
+  });
+
   // After a reload the form lists this bundle's earlier builds, so a ready build keeps its Download
   // and a running one its Cancel.
   it("lists only this bundle's recent builds, newest first, at most three", () => {
@@ -106,6 +118,23 @@ describe("dashboard-velo-collector.js", () => {
     expect(parts[".velo-col-cancel"].style.display).toBe("none");
     col.veloShowCollectorBuild(box, { state: "building" }, "/u");
     expect(parts[".velo-col-cancel"].style.display).toBe("");
+  });
+
+  // #3357: once the server has the program, the companion checks it; Cancel can no longer stop it.
+  it("a build being checked says so and hides Cancel", () => {
+    expect(col.veloCollectorStatusText({ state: "building", finalizing: true })).toBe(
+      "Checking the collector…",
+    );
+    const el = (): FakeEl => ({ textContent: "", href: "", style: { display: "" } });
+    const parts: Record<string, FakeEl> = {
+      ".velo-col-status": el(),
+      ".velo-col-cancel": el(),
+      ".velo-col-dl": el(),
+    };
+    const box = { querySelector: (s: string) => parts[s] };
+    col.veloShowCollectorBuild(box, { state: "building", finalizing: true }, "/u");
+    expect(parts[".velo-col-status"].textContent).toBe("Checking the collector…");
+    expect(parts[".velo-col-cancel"].style.display).toBe("none");
   });
 });
 

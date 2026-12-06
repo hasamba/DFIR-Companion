@@ -63,6 +63,7 @@ import { createImportJobTracking, IMPORT_JOB_PENDING_DETAIL } from "./importJobT
 import { beginImportSection, type ImportSection } from "./importSection.js";
 import { gradeArmOf } from "./importSettle.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { importFromHandle } from "./importFromHandle.js";
 import { registerImportUploadRoute } from "./importUpload.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
@@ -150,6 +151,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         skipped = 0;
       const stillPending: PendingRawInput[] = [];
       const resolvedEntries: DropLogEntry[] = [];
+      const storedOutputs: string[] = []; // the batch's stored tool outputs: its ledger labels (#3372)
       const runCache = createToolRunCache();
       for (const p of pending) {
         const toolId = resolveToolForExt(p.ext, configured);
@@ -168,6 +170,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
             dropRelpath: p.relpath,
             cache: runCache,
           });
+          if (run.storedName) storedOutputs.push(run.storedName);
           const note = await moveFailureNote(moveDropFile(dropDir, p.relpath, true, processed), true); // named (#2281)
           // SO-CRATES has only been HANDED the file at this point; the job appends the outcome when
           // its analysis resolves, so do not claim an import that has not happened.
@@ -196,17 +199,16 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       }
       if (before && ran > 0) {
         const s = await options.stateStore?.load(caseId).catch(() => null);
+        const label = `Tools: drop batch (${ran} file${ran !== 1 ? "s" : ""})`;
+        // The label names no file, so the stored outputs are what claim the batch's ledger batches,
+        // and a committed batch needs its undo step even when the counts did not move (#3372, #3370).
         if (
           !s ||
           s.forensicTimeline.length !== before.forensicTimeline.length ||
-          s.iocs.length !== before.iocs.length
+          s.iocs.length !== before.iocs.length ||
+          (await importHasLedgerBatches(options.cloudRecordStore, caseId, label, storedOutputs))
         ) {
-          await pushImportCheckpoint(
-            caseId,
-            before,
-            `Tools: drop batch (${ran} file${ran !== 1 ? "s" : ""})`,
-            s ?? undefined,
-          );
+          await pushImportCheckpoint(caseId, before, label, s ?? undefined, undefined, storedOutputs);
         }
       }
       if (resolvedEntries.length > 0) {
@@ -402,7 +404,8 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
                 tDiff.removed.length ||
                 iDiff.added.length ||
                 iDiff.removed.length ||
-                settled.principalNamesChanged // #2490: names an Undo must be able to take back
+                settled.principalNamesChanged || // #2490: names an Undo must be able to take back
+                (await importHasLedgerBatches(options.cloudRecordStore, caseId, `${kind} (${storedName})`)) // #3370
               ) {
                 await pushImportCheckpoint(caseId, baseline, `${kind} (${storedName})`);
               }

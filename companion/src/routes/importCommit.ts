@@ -20,6 +20,7 @@ import { abortIfCancelled, ImportCancelledError } from "../analysis/ingest/impor
 import { safeKind, createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { aiExtractionFromDebug } from "../analysis/importMeta.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { emitImportDebug } from "./importDebugEmit.js";
 import { admitDedicatedImport, type DedicatedImportJob } from "./importCommitJob.js";
 import { trackRouteImport } from "./importNotify.js";
@@ -221,7 +222,10 @@ export function commitDedicatedImport(
         );
         const changed =
           tDiff.added.length || tDiff.removed.length || iDiff.added.length || iDiff.removed.length;
-        if (partial && !changed && !settled.superTimelineAddedCount)
+        // A committed ledger batch counts (#3370) — asked before the cancel test too, so a cancel
+        // after the ledger commit keeps its undo step instead of leaving the batch active (#3371).
+        const ledgered = await importHasLedgerBatches(options.cloudRecordStore, caseId, label);
+        if (partial && !changed && !settled.superTimelineAddedCount && !ledgered)
           return reportCancelled(new Error("import cancelled before it wrote anything"));
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         try {
@@ -266,8 +270,8 @@ export function commitDedicatedImport(
               (partial ? " — cancelled; kept what was imported before the cancel" : ""),
           });
           // #76: snapshot the pre-import state for undo — only when the import changed something,
-          // so a no-op re-import does not pile up dead levels.
-          if (changed || settled.principalNamesChanged) {
+          // so a no-op re-import does not pile up dead levels. A committed ledger batch counts (#3370).
+          if (changed || settled.principalNamesChanged || ledgered) {
             await pushImportCheckpoint(caseId, baseline, label);
           }
         } catch {

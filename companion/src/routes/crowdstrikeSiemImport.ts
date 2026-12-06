@@ -17,6 +17,7 @@ import { inferredEventName, siemSearchText, type SiemSearchOutcome } from "../an
 import { crowdstrikeTime } from "../analysis/crowdstrikeTime.js";
 import { eventName } from "../analysis/crowdstrikeFields.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import type { NgsiemRow, NgsiemRunResult } from "../integrations/crowdstrike/ngsiemSearch.js";
 import type { RouteContext } from "./context.js";
 import { beginImportSection } from "./importSection.js";
@@ -144,8 +145,14 @@ async function importAndSettle(
     }
     const changed =
       diff.added.length || diff.removed.length || iocsDiff.added.length || iocsDiff.removed.length;
-    if (changed || settled.principalNamesChanged) {
-      await ctx.pushImportCheckpoint(spec.caseId, baseline, `crowdstrike (${saved.storedName})`);
+    const label = `crowdstrike (${saved.storedName})`;
+    // A committed ledger batch needs its undo step even when the diff saw no change (#3370).
+    if (
+      changed ||
+      settled.principalNamesChanged ||
+      (await importHasLedgerBatches(options.cloudRecordStore, spec.caseId, label))
+    ) {
+      await ctx.pushImportCheckpoint(spec.caseId, baseline, label);
     }
     return countsFromSettled(settled);
   } finally {

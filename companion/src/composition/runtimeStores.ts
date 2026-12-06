@@ -542,6 +542,8 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
             assetOverrides: assetOverridesStore,
             fleet: velociraptorClientStore,
             dismissals: hostDuplicateDismissalStore,
+            // #3342: the same false-positive view the Scope & Clearance panel shows. A read only.
+            falsePositives: { load: (id: string) => new FalsePositiveStore(store).peek(id) },
           },
           caseId,
         ),

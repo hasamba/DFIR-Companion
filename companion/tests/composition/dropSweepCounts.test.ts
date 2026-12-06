@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { join } from "node:path";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type { NotificationEvent } from "../../src/analysis/notifications.js";
 import {
   noteBatchCounts,
@@ -12,7 +13,8 @@ import {
 } from "../../src/composition/dropBatch.js";
 import type { DropFileStat } from "../../src/analysis/dropScan.js";
 import { notifyDropSweep } from "../../src/composition/dropImportNotify.js";
-import { HUNT_ZIP_LEDGER_DIR } from "../../src/composition/dropHuntZipLedger.js";
+import { HUNT_ZIP_LEDGER_DIR, openHuntZipLedger } from "../../src/composition/dropHuntZipLedger.js";
+import { addCounts, countsFromSettled } from "../../src/analysis/importNotification.js";
 import { buildZip, huntTree } from "../helpers/huntExportFixture.js";
 import { makeHarness } from "../helpers/dropHuntHarness.js";
 
@@ -69,6 +71,36 @@ describe("the sweep tally's counts (#2982)", () => {
     expect(tally.counts).toEqual([]);
     noteBatchCounts(tally, { results: [{ relpath: "a.gz", ok: true }] });
     expect(tally.counts).toEqual([null]);
+  });
+});
+
+describe("the IOC count (#3368)", () => {
+  const diff = (n: number) => ({ added: Array.from({ length: n }, () => ({ severity: "Info" })) }) as never;
+
+  it("is read from the settle's IOC diff, and left out when the settle has none", () => {
+    expect(countsFromSettled({ timelineDiff: diff(2), iocsDiff: diff(3) })).toEqual({
+      added: 2,
+      highCritical: 0,
+      iocsAdded: 3,
+    });
+    expect(countsFromSettled({ timelineDiff: diff(2) })).toEqual({ added: 2, highCritical: 0 });
+  });
+
+  it("is summed, and stays unknown only when both sides are unknown", () => {
+    const a = { added: 1, highCritical: 0, iocsAdded: 2 };
+    expect(addCounts(a, { added: 1, highCritical: 0, iocsAdded: 3 })?.iocsAdded).toBe(5);
+    expect(addCounts({ added: 1, highCritical: 0 }, { added: 1, highCritical: 0 })).not.toHaveProperty(
+      "iocsAdded",
+    );
+  });
+
+  it("survives a hunt zip's progress file, so a resumed zip still reports it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dfir-ledger-iocs-"));
+    const zip = { relpath: "hunt.zip", size: 10 };
+    const ledger = await openHuntZipLedger(dir, "id1", zip);
+    await ledger.record("m1", { ok: true, counts: { added: 2, highCritical: 0, iocsAdded: 4 } });
+    const reopened = await openHuntZipLedger(dir, "id1", zip);
+    expect(reopened.done.get("m1")?.counts).toEqual({ added: 2, highCritical: 0, iocsAdded: 4 });
   });
 });
 

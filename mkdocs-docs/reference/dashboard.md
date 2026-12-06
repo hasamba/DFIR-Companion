@@ -140,7 +140,7 @@ Your primary conclusions. Each finding has:
 - **Supporting IOCs** — the indicators that back this finding
 - **Confidence badges** — a finding also shows why it should (or shouldn't) be trusted: **KEV** if independently corroborated by a CISA-KEV actively-exploited CVE, **tool-confirmed** if a tool graded the underlying detection itself, or **unconfirmed lead** if it's supported only by raw Info telemetry with no verdict or threat-intel hit. These are confidence-lowering signals only — never a boost.
 - **Possible rabbit hole** — findings disconnected from the case's main corroborated evidence graph (a planted red herring, an unrelated benign event) are demoted and badged instead of ranking alongside real leads.
-- **Stale — re-synthesis queued** — marking a finding/IOC/event false positive immediately re-evaluates every key question, next step, and hypothesis that depended on it, badging the affected items instead of waiting for the next synthesis run.
+- **Stale — re-synthesis queued** — marking a finding/IOC/event false positive immediately re-evaluates every key question, next step, and hypothesis that depended on it, badging the affected items instead of waiting for the next synthesis run. The mark also takes the event out of the Now panel's attack-chain story and out of Scope & Clearance: a host whose only High/Critical event or finding link was marked no longer shows as Suspected or Confirmed, and links to a finding marked false positive no longer confirm a host.
 - **Attack outcome** — two dropdowns in the card's action row record what happened on two separate axes: **execution** (observed / not observed / unknown — was the malicious action itself seen?) and **control** (blocked before execution / remediated after execution / remediation failed / allowed by control / no control action seen / unknown — what did a security control do?). Both are analyst-set, kept in a side file that a re-synthesis cannot wipe, and printed in the report with each axis attributed. A blocked attack no longer has to be dismissed as a false positive or left open at High.
 - **Containment check** — when the decision model is set up, a shield button in the finding's action row asks it eleven narrow questions about the finding's cited evidence (credentials exposed, persistence, data leaving, reach …) and suggests containment steps from a fixed rule. Each answer shows its probability or confidence. Tick the steps you accept and press **Add to Playbook**. Nothing runs on its own. See *Containment Check* in the advanced reference.
 - **Restore a capped severity** — when a grading check lowers a finding's severity, the card shows a chip such as *capped from High — Defender-tamper timing*. Click **Restore High** to lift that one cap on that one finding. The restore applies at once, is written to the activity log, and stays through later synthesis runs, but a lower severity from the model still wins. A case-wide simulation cap still applies after a restore. Use **Undo restore** to put the cap back. The checks are listed in [Advanced → Finding Severity Caps](advanced.md#finding-severity-caps).
@@ -412,7 +412,7 @@ The dashboard loads the first 10,000 events of a large case. The heading then sh
 
 The Lead and Executive views show only High and above in the timeline. A decision-cockpit link can switch to one of them. When that floor hides rows, the heading names it, for example "10 of 23 events, 13 hidden by filters (Lead view: High+)". Switch to the Analyst view to see every severity.
 
-Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row.
+Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row. The evidence link opens the stored file; a source that is not stored as its own file, such as a member read straight out of an offline collection zip (`Collection-ws-01.zip:results/…`), shows as plain text instead.
 
 **Evidence trail.** For a Windows logon or a Microsoft 365 / Azure event, the details panel also
 shows where the event came from, so a second examiner can find the source record without asking
@@ -446,7 +446,7 @@ Row actions:
 - **Origins** — one level more specific than Source: show/hide by the exact artifact that produced the event (e.g. `DetectRaptor.Windows.Detection.MFT`)
 - **Date range** — filter by time window (or use the **Scope** bar to set the investigation scope)
 - **🔍 Screenshot text** — full-text search across OCR'd screenshots
-- **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings matching any of several exclude terms
+- **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings / Scope & Clearance hosts matching any of several exclude terms
 - **Corroboration lens** — show only events observed by 2+ or 3+ distinct tools (see below)
 - **Pagination** — 50 (default) / 100 / 250 / 500 / All rows per page; the Prev/Next bar sits above the event rows
 
@@ -546,6 +546,10 @@ on the record and the disagreement becomes visible.
 The panel also ranks hosts that are **named in the evidence but never collected**, which is the list
 that usually decides where collection goes next. Reports carry an evidence-bounded scoping statement
 built from the same data.
+
+The toolbar search and exclude terms narrow the gap list and the host table by host name (a gap also
+matches on the collected host that named it), and the table says how many hosts it shows; the status
+counts at the top stay case-wide.
 
 ### Containment
 
@@ -1120,12 +1124,14 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   OS are left out. The output format, compression, file name, output folder and CPU limit come from
   the bundle's **Offline collector** settings. Encryption is one of three: a password the companion
   makes (shown once with **Copy**, and kept in this case so the returned collection can be opened
-  on import), a password you type twice for each build (never stored), or none. The card polls the
+  on import; **Copy** puts it in the system clipboard, where clipboard history such as Win+V and
+  its cloud sync can keep it, so clear the history when done), a password you type twice for each build (never stored), or none. The card polls the
   build; **Cancel** stops it on the server. When the server has finished, the companion reads the
   program once and checks its size and SHA-256 against what the server reported, then writes the
   activity entry and the chain-of-custody record; only then does the card show it ready, with the
-  file name, size and SHA-256 (a build in this last step still shows as building and can no longer be
-  cancelled; after a restart it finishes the next time the card asks). **Download** re-reads the
+  file name, size and SHA-256 (during this last step the card shows "Checking the collector…" and
+  hides **Cancel**, because the build can no longer be cancelled; after a restart it finishes the next
+  time the card asks). **Download** re-reads the
   program from the server and serves it only if its size and SHA-256 still match. A build stays tied
   to the Velociraptor server it was built on: if the case's server set is changed to point at another
   server, a build still running fails with "The Velociraptor server for this build changed", and a
@@ -1133,7 +1139,10 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   holds the encryption password) in the build's server collection; the companion keeps no copy.
   The case's activity log and chain of custody record each build (bundle, CPU type, artifacts,
   window, encryption mode, size and SHA-256 — never the password). Building again makes a new build
-  with a new password. A closed or archived case refuses a build and a download, a case closed
+  with a new password. When the collector's zip is imported, the import's activity entry names the
+  build it came from (only when that build's password opened the zip). A closed or archived case
+  refuses a build and a download, but **Cancel** still stops a running build on the server (only the
+  build's state changes; nothing is added to the activity log or chain of custody), a case closed
   while the server was building records nothing, and a case closed while a download was being read
   from the server refuses it (nothing is recorded or sent). The Velociraptor API user needs the
   `COLLECT_SERVER` permission.
@@ -1145,7 +1154,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   severity floor. **Import those** reads only those artifacts; the rest are skipped without reading
   their rows. **Re-read everything** reads every artifact again. When the Companion cannot tell
   whether an artifact changed, it counts it as needing an import. Undoing an import makes the next
-  re-import read everything again.
+  re-import read everything again. Every finished hunt collect and every external hunt or flow
+  import adds one "import" entry to the case's activity log, marked as an error when nothing could
+  be imported.
 - **Live Monitoring** — start, stop and watch the CLIENT_EVENT monitors streaming into this case
   (see [Live Monitoring](live-monitoring.md)). The toolbar's **🔴 LIVE** badge jumps here.
 
@@ -1725,7 +1736,9 @@ inside the window. It reports these facts:
   machines (for example `web` for `web.a.example.com` and `web.b.example.com`) links to neither:
   its evidence stays under the short name as a host of its own. When the case also holds evidence
   under a full name, Duplicate Hosts lists the short name against each full name until you merge
-  or dismiss the pair.
+  or dismiss the pair. With two or more pairs pending, the panel also shows **Different hosts —
+  all** and **Same host — merge all**; merge all skips every pair whose host name is in another
+  pair, such as that short name, and tells you how many pairs it left for you to decide.
 - Each row that named the artifact. For each row, the check shows the match type:
     - `exact`.
     - `weak`. This applies to a path that matches on the file name only, to an account with no

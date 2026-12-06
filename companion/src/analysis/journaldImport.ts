@@ -35,6 +35,10 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -204,55 +208,103 @@ export function looksLikeJournald(rec: Row): boolean {
   );
 }
 
-export function parseJournald(text: string, opts: JournaldImportOptions = {}): JournaldParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
+const emptyJournal = (total: number): JournaldParseResult => ({
+  events: [],
+  iocs: [],
+  total,
+  kept: 0,
+  dropped: total,
+  groups: 0,
+  format: "empty",
+  hostname: "",
+});
+
+// The journal entries, with the dominant host tallied over every one of them.
+function readJournal(
+  text: string,
+  opts: JournaldImportOptions,
+): { journal: Row[]; total: number; hostname: string } {
   const { records } = extractRecords(text);
   const journal = records.filter((r) => isObject(r) && looksLikeJournald(r));
   opts.debug?.skipped("not_a_journal_entry", records.length - journal.length);
-  if (journal.length === 0) {
-    return {
-      events: [],
-      iocs: [],
-      total: records.length,
-      kept: 0,
-      dropped: records.length,
-      groups: 0,
-      format: "empty",
-      hostname: "",
-    };
-  }
-
-  const iocSink = new Map<string, SiemIoc>();
   const hostTally = new Map<string, number>();
-  const mapped: MappedEvent[] = [];
-  let unmapped = 0;
   for (const rec of journal) {
     const host = firstStr(rec, ["_HOSTNAME", "HOSTNAME"]);
     if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
-    const m = mapEntry(rec, iocSink);
-    if (m) mapped.push(m);
-    else unmapped++;
   }
+  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return { journal, total: records.length, hostname };
+}
 
+function finishJournal(
+  read: { journal: Row[]; hostname: string },
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: JournaldImportOptions,
+  gate: { unmapped: number; duplicates: number; provenance?: AggregateProvenance },
+): JournaldParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  opts.debug?.skipped("unmapped_entry", unmapped);
+  opts.debug?.skipped("unmapped_entry", gate.unmapped);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
-    total: journal.length,
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: read.journal.length,
     kept: events.length,
-    dropped: Math.max(0, journal.length - represented),
+    dropped: Math.max(0, read.journal.length - gate.duplicates - represented),
     groups,
     format: "journald",
-    hostname,
+    hostname: read.hostname,
   };
+}
+
+export function parseJournald(text: string, opts: JournaldImportOptions = {}): JournaldParseResult {
+  const read = readJournal(text, opts);
+  if (read.journal.length === 0) return emptyJournal(read.total);
+  const iocSink = new Map<string, SiemIoc>();
+  const mapped: MappedEvent[] = [];
+  let unmapped = 0;
+  for (const rec of read.journal) {
+    const m = mapEntry(rec, iocSink);
+    if (m) mapped.push(m);
+    else unmapped++;
+  }
+  return finishJournal(read, mapped, iocSink, opts, { unmapped, duplicates: 0 });
+}
+
+/**
+ * The import path (#3361): every entry is classified against the case's record ledger before it is
+ * aggregated, so an entry an earlier, overlapping export already brought in is not counted again.
+ * Identity is the entry's `__CURSOR` (siemRecordIdentity.ts). Without a ledger this is parseJournald.
+ */
+export async function parseJournaldGated(
+  text: string,
+  opts: JournaldImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<JournaldParseResult> {
+  const ledger = opts.recordLedger;
+  if (!ledger) return parseJournald(text, opts);
+  const read = readJournal(text, opts);
+  if (read.journal.length === 0) return emptyJournal(read.total);
+  const iocSink = new Map<string, SiemIoc>();
+  const identify = createLineIdentifier("journald");
+  let unmapped = 0;
+  const { rows, duplicates } = await gateMappedRecords(
+    ledger,
+    read.journal,
+    (rec) => journaldRecordIdentity(rec, journalTime(rec), identify),
+    (rec) => {
+      const m = mapEntry(rec, iocSink);
+      if (!m) unmapped++;
+      return m;
+    },
+  );
+  return finishJournal(read, rows, iocSink, opts, { unmapped, duplicates, provenance: ledger.provenance });
 }

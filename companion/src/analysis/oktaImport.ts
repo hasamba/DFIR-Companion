@@ -15,6 +15,9 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createProviderIdentifier, oktaRecordId } from "./providerRecordIdentity.js";
 
 // Deterministic importer for the Okta System Log (API v1 `/api/v1/logs`) — the identity ingest path
 // for orgs that federate through Okta rather than Entra. Sibling of m365Import.ts; no AI call.
@@ -212,54 +215,84 @@ function mapEvent(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecor
   };
 }
 
-export function parseOktaSystemLog(input: string, opts: OktaImportOptions = {}): OktaParseResult {
-  const maxIocs = opts.maxIocs ?? 5000;
-  const empty: OktaParseResult = {
-    events: [],
-    iocs: [],
-    total: 0,
-    kept: 0,
-    dropped: 0,
-    groups: 0,
-    format: "empty",
-  };
+const EMPTY: OktaParseResult = {
+  events: [],
+  iocs: [],
+  total: 0,
+  kept: 0,
+  dropped: 0,
+  groups: 0,
+  format: "empty",
+};
 
+/** The upload's Okta records (anything else is skipped, with its reason on the debug record). */
+function readOkta(input: string, debug?: ImportDebugRecorder): { total: number; records: Row[] } {
   const trimmed = input.trim();
-  if (!trimmed) return empty;
-
-  const records = extractRecords(trimmed).records;
-  const total = records.length;
-  if (total === 0) return empty;
-
-  const iocSink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  for (const raw of records) {
-    if (!isObject(raw)) {
-      opts.debug?.skipped("not_an_object");
-      continue;
-    }
-    const rec = raw;
-    if (!isOktaEvent(rec)) {
-      opts.debug?.skipped("unrecognized_record");
-      continue;
-    }
-    mapped.push(mapEvent(rec, iocSink, opts.debug));
+  if (!trimmed) return { total: 0, records: [] };
+  const all = extractRecords(trimmed).records;
+  const records: Row[] = [];
+  for (const raw of all) {
+    if (!isObject(raw)) debug?.skipped("not_an_object");
+    else if (!isOktaEvent(raw)) debug?.skipped("unrecognized_record");
+    else records.push(raw);
   }
+  return { total: all.length, records };
+}
 
+function finishOkta(
+  total: number,
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: OktaImportOptions,
+  duplicates = 0,
+  provenance?: AggregateProvenance,
+): OktaParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - represented),
+    // A record the ledger skipped as already imported is not "dropped" (#3361).
+    dropped: Math.max(0, total - duplicates - represented),
     groups,
-    format: mapped.length ? "okta-system-log" : "empty",
+    format: mapped.length || duplicates ? "okta-system-log" : "empty",
   };
+}
+
+export function parseOktaSystemLog(input: string, opts: OktaImportOptions = {}): OktaParseResult {
+  const { total, records } = readOkta(input, opts.debug);
+  if (total === 0) return EMPTY;
+  const iocSink = new Map<string, SiemIoc>();
+  const mapped = records.map((rec) => mapEvent(rec, iocSink, opts.debug));
+  return finishOkta(total, mapped, iocSink, opts);
+}
+
+/**
+ * The import path (#3361): every Okta record is classified against the case's record ledger before it
+ * is aggregated, so a record an earlier, overlapping export already brought in is not counted again.
+ * Identity is the record's `uuid`. Without a ledger this is parseOktaSystemLog.
+ */
+export async function parseOktaSystemLogGated(
+  input: string,
+  opts: OktaImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<OktaParseResult> {
+  if (!opts.recordLedger) return parseOktaSystemLog(input, opts);
+  const { total, records } = readOkta(input, opts.debug);
+  if (total === 0) return EMPTY;
+  const iocSink = new Map<string, SiemIoc>();
+  const identify = createProviderIdentifier("okta");
+  const { rows, duplicates } = await gateMappedRecords(
+    opts.recordLedger,
+    records,
+    (rec) => identify(rec, oktaRecordId(rec), text(getCI(rec, "published"))),
+    (rec) => mapEvent(rec, iocSink, opts.debug),
+  );
+  return finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }

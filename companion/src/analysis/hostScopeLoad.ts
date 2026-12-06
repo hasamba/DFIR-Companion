@@ -19,6 +19,7 @@ import {
   emptyRawHostEvidence,
   foldRawHostEvidence,
   overlayFindingLinks,
+  withoutFindingLinks,
   type HostEvidenceMap,
   type RawHostEvidence,
 } from "./hostScopeAggregate.js";
@@ -30,6 +31,12 @@ import type { AssetOverrides } from "./assetOverrides.js";
 import type { CaseFleetInventory } from "./velociraptorClientStore.js";
 import { abortError } from "./abortable.js";
 import { trackedWork } from "./pendingWork.js";
+import {
+  applyFalsePositive,
+  falsePositiveEventIds,
+  filterFalsePositiveEvents,
+  type FalsePositiveMarker,
+} from "./falsePositive.js";
 
 // One place that turns the case's stores into a HostScopeLedger, so the route and the report writer
 // derive it identically. Everything it needs is injected, which keeps the two callers from growing
@@ -52,6 +59,28 @@ export interface HostScopeSources {
   fleet?: CaseFleetInventory;
   /** Pairs the analyst ruled out. Without it the ledger lists every near-duplicate, ruled out or not. */
   dismissals?: { load(caseId: string): Promise<readonly HostDuplicateDismissal[]> };
+  /**
+   * The analyst's false-positive marks (#3342). A marked event no longer raises a host's severity or
+   * links it to a finding, and a marked finding no longer counts toward the case tactics. Without it
+   * every mark is ignored. A read: pass FalsePositiveStore.peek, never the migrating load.
+   */
+  falsePositives?: { load(caseId: string): Promise<FalsePositiveMarker[]> };
+}
+
+/**
+ * The state the scope ledger and its fingerprint judge: false-positive findings and IOCs dropped, and
+ * false-positive forensic events filtered from a copy (#3342). The route's decision fingerprint reads
+ * this too, so both agree on the case tactics.
+ */
+export function stateWithoutFalsePositives(
+  state: InvestigationState,
+  markers: FalsePositiveMarker[],
+): InvestigationState {
+  if (markers.length === 0) return state;
+  return applyFalsePositive(
+    { ...state, forensicTimeline: filterFalsePositiveEvents(state.forensicTimeline, markers) },
+    markers,
+  );
 }
 
 export interface HostEvidenceSource {
@@ -65,7 +94,9 @@ export interface HostEvidenceSource {
   ): Promise<T>;
 }
 
-const HOST_EVIDENCE_SCAN = "host-scope-evidence";
+// v2 (#3342): each cached asset also keeps its High/Critical row ids. v3 (#3363): and its linked
+// row ids. A scan cached before either shape is never reused.
+const HOST_EVIDENCE_SCAN = "host-scope-evidence-v3";
 
 // A real case has hundreds to a few thousand host spellings. Telemetry with a new spelling or peer
 // name on nearly every row would make the cached collection grow with the row count, so past this
@@ -93,13 +124,14 @@ export async function loadHostEvidence(
   source: HostEvidenceSource,
   caseId: string,
   index: HostAliasIndex,
+  falsePositiveIds?: ReadonlySet<string>,
 ): Promise<HostEvidenceMap> {
   return trackedWork(async () => {
-    if (!source.memoizeScan) return aggregateHostEvidence(source, caseId, index);
+    if (!source.memoizeScan) return aggregateHostEvidence(source, caseId, index, falsePositiveIds);
     const raw = await source.memoizeScan(caseId, HOST_EVIDENCE_SCAN, collectRaw, {
       cacheable: smallEnoughToCache,
     });
-    return foldRawHostEvidence(raw, index);
+    return foldRawHostEvidence(raw, index, falsePositiveIds);
   });
 }
 
@@ -212,7 +244,9 @@ export async function loadHostScopeLedger(
   caseId: string,
   opts: { signal?: AbortSignal } = {},
 ): Promise<HostScopeLedger> {
-  const state = await sources.state.load(caseId, { signal: opts.signal });
+  const raw = await sources.state.load(caseId, { signal: opts.signal });
+  const markers = sources.falsePositives ? await sources.falsePositives.load(caseId) : [];
+  const state = stateWithoutFalsePositives(raw, markers);
   const window = sources.scope ? await sources.scope.load(caseId) : { start: null, end: null };
   const overrides = sources.assetOverrides ? await sources.assetOverrides.load(caseId) : null;
   const inventory = sources.fleet ? await sources.fleet.load(caseId) : { updatedAt: "", clients: [] };
@@ -221,13 +255,23 @@ export async function loadHostScopeLedger(
   const index = buildHostAliasIndex(inventory.clients, hostMergesFromAssetIds(overrides?.merges ?? {}));
   // Checked before the shared, memoized scan, which never takes the signal (see above, #2128).
   if (opts.signal?.aborted) throw abortError();
-  const evidence = await loadHostEvidence(sources.superTimeline, caseId, index);
-  // The super-timeline is never synthesized, so it carries no finding links. Without this overlay a
+  const evidence = await loadHostEvidence(
+    sources.superTimeline,
+    caseId,
+    index,
+    falsePositiveEventIds(markers),
+  );
+  // The super-timeline is never synthesized, so it rarely carries finding links (only a demoted
+  // forensic copy keeps synthesis's, filtered per row in the fold, #3363). Without this overlay a
   // host with a Critical finding against it still derives as `unknown` — see overlayFindingLinks.
   overlayFindingLinks(state.forensicTimeline, index, evidence);
+  // An unmarked event's link to a finding the analyst marked false positive no longer confirms the
+  // host (#3364). Only the marked findings' ids are dropped, as scopeProject does for techniques.
+  const live = new Set(state.findings.map((f) => f.id));
+  const removed = new Set(raw.findings.map((f) => f.id).filter((id) => !live.has(id)));
 
   return buildHostScopeLedger({
-    evidence,
+    evidence: withoutFindingLinks(evidence, removed),
     decisions: await sources.decisions.load(caseId),
     window,
     caseTactics: caseTacticsOf(state),
@@ -236,7 +280,8 @@ export async function loadHostScopeLedger(
     // The same list and the same dismissals the pre-synthesis gate reads, so the banner never shows
     // a pair the gate waves through, or hides one it holds on.
     nearDuplicates: pendingNearDuplicates(
-      hostNamesFromAssets([...hostNamesFromState(state), ...evidence.keys()]),
+      // The raw state: a false-positive mark judges the evidence, not which machines exist.
+      hostNamesFromAssets([...hostNamesFromState(raw), ...evidence.keys()]),
       index,
       sources.dismissals ? await sources.dismissals.load(caseId) : [],
     ),

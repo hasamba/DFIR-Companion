@@ -92,6 +92,7 @@
     all: noop, // render(lastState()) — the whole page
     superTimeline: noop, // loadSuperTimeline()
     falsePositives: noop, // the False Positives PANEL only — never a full render, see below
+    hostScope: noop, // repaintHostScope(): Scope & Clearance host lists, from the loaded ledger (#3343)
     iocs: noop, // renderIocs(lastState().iocs) — the IOC list on its own
     derivedViews: noop, // refreshFilteredViews(): Kill Chain, Attack Phases, the graphs
     excludeChips: noop, // renderExcludeChips()
@@ -122,6 +123,7 @@
     "all",
     "superTimeline",
     "falsePositives",
+    "hostScope",
   ];
 
   /** Run a declared refresh set, each handler at most once. */
@@ -194,7 +196,7 @@
      */
     setSearch(term) {
       search.set(String(term || "").trim().toLowerCase());
-      refresh("searchBox", "serverSearch", "all", "superTimeline", "falsePositives");
+      refresh("searchBox", "serverSearch", "all", "superTimeline", "falsePositives", "hostScope");
     },
 
     /**
@@ -204,13 +206,13 @@
      */
     clearSearch() {
       search.set("");
-      refresh("searchBox", "searchInput", "serverSearch", "all", "superTimeline", "falsePositives");
+      refresh("searchBox", "searchInput", "serverSearch", "all", "superTimeline", "falsePositives", "hostScope");
     },
 
     /** Exclude terms (#216). Persisted by the caller — this owns the value, not the storage. */
     setExcludeTerms(terms) {
       exclude.set(Object.freeze([...(terms || [])]));
-      refresh("excludeChips", "all", "superTimeline", "falsePositives");
+      refresh("excludeChips", "all", "superTimeline", "falsePositives", "hostScope");
     },
 
     /**

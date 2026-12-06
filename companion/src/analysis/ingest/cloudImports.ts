@@ -4,17 +4,25 @@ import {
   recordCloudRecordDebug,
   settleCloudRecords,
 } from "./cloudRecordIngest.js";
-import { parseAzureStorageLog, type AzureStorageLogImportOptions } from "../azureStorageLogImport.js";
-import { parseK8sAudit, type K8sAuditImportOptions } from "../k8sAuditImport.js";
+import { parseAzureStorageLogGated, type AzureStorageLogImportOptions } from "../azureStorageLogImport.js";
+import { parseK8sAuditGated, type K8sAuditImportOptions } from "../k8sAuditImport.js";
 import {
   extractM365Records,
   m365RecordIdentities,
   parseM365Audit,
   type M365ImportOptions,
 } from "../m365Import.js";
-import { parseOktaSystemLog, type OktaImportOptions } from "../oktaImport.js";
+import { parseOktaSystemLogGated, type OktaImportOptions } from "../oktaImport.js";
 import { parseMdeHunting, MDE_HUNTING_SOURCE, type MdeHuntingImportOptions } from "../mdeHuntingImport.js";
-import { parseGoogleWorkspaceReport, type GoogleWorkspaceImportOptions } from "../googleWorkspaceImport.js";
+import type { GoogleWorkspaceImportOptions } from "../googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReportGated } from "../googleWorkspaceParse.js";
+import {
+  finishLedgerPlan,
+  ledgerClauses,
+  ledgerOpt,
+  planLogRecords,
+  saveAndSettle,
+} from "./logRecordIngest.js";
 import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.js";
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
@@ -198,11 +206,20 @@ export async function importOkta(
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseOktaSystemLog(text, { ...opts.okta, debug: opts.debug });
+  // Classified against the case's record ledger before aggregation (#3361): an overlapping export adds
+  // only the records the case does not hold yet. The ledger is settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseOktaSystemLogGated(text, {
+    ...opts.okta,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Okta", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Okta", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "okta", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -219,20 +236,11 @@ export async function importOkta(
       `Okta import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
-      `, ${parsed.iocs.length} IOC(s)`,
+      `, ${parsed.iocs.length} IOC(s)` +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a Microsoft 365 Defender / Defender XDR advanced-hunting export (#2097). Deterministic (no
@@ -304,11 +312,19 @@ export async function importAzureStorageLog(
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseAzureStorageLog(text, { ...opts.azureStorageLog, debug: opts.debug });
+  // Classified against the case's record ledger before aggregation (#3361), settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseAzureStorageLogGated(text, {
+    ...opts.azureStorageLog,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Azure Storage Logs", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Azure Storage Logs", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "azure-storage", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -325,20 +341,11 @@ export async function importAzureStorageLog(
       `Azure Storage log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
-      `, ${parsed.iocs.length} IOC(s)`,
+      `, ${parsed.iocs.length} IOC(s)` +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import a Google Workspace Admin SDK Reports export. Deterministic (no AI call). One activity
@@ -360,14 +367,30 @@ export async function importGoogleWorkspace(
 ): Promise<ImportWithCoverage> {
   // One Sigma snapshot for this whole import, taken before parsing (#2204, #2522).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
-  const parsedRaw = parseGoogleWorkspaceReport(text, { ...opts.gws, debug: opts.debug, sigma });
+  // Classified against the case's record ledger before aggregation (#3361), settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseGoogleWorkspaceReportGated(text, {
+    ...opts.gws,
+    debug: opts.debug,
+    sigma,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return {
-      state: await noteEmptyImport(ctx, caseId, opts, "Google Workspace", parsed.total),
+      state: await noteEmptyImport(
+        ctx,
+        caseId,
+        opts,
+        "Google Workspace",
+        parsed.total,
+        dedupNote || undefined,
+      ),
       coverage: parsed.coverage,
     };
+  const clauses = await ledgerClauses(ctx, caseId, "google-workspace", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -385,20 +408,11 @@ export async function importGoogleWorkspace(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched),
+      sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  const state = await ctx.withStateLock(caseId, async () => {
-    const s = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return s;
-  });
+  const state = await saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
   return { state, coverage: parsed.coverage };
 }
 
@@ -589,11 +603,19 @@ export async function importK8sAudit(
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseK8sAudit(text, { ...opts.k8s, debug: opts.debug });
+  // Classified against the case's record ledger before aggregation (#3361), settled after the save.
+  const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  const parsedRaw = await parseK8sAuditGated(text, {
+    ...opts.k8s,
+    debug: opts.debug,
+    ...ledgerOpt(ledgerPlan),
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Kubernetes audit", parsed.total);
+    return noteEmptyImport(ctx, caseId, opts, "Kubernetes audit", parsed.total, dedupNote || undefined);
+  const clauses = await ledgerClauses(ctx, caseId, "k8s-audit", dedupNote, parsed.events);
 
   const raw = {
     findings: [],
@@ -610,20 +632,11 @@ export async function importK8sAudit(
       `Kubernetes audit import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
-      `, ${parsed.iocs.length} IOC(s)`,
+      `, ${parsed.iocs.length} IOC(s)` +
+      clauses,
     summary: "",
   };
-  const delta = deltaSchema.parse(raw);
-
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+  return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
 // Import osquery scheduled-query result logs (differential `columns` rows + `snapshot` sets).

@@ -29,7 +29,7 @@ type Sites = Record<string, number>;
 const RESYNTHESIZE_IN_BACKGROUND: Sites = {
   // 3. import completion
   "composition/importIngest.ts": 2,
-  "composition/veloExternalIngest.ts": 4,
+  "composition/veloExternalIngest.ts": 6, // + the streamed result file, super-only and forensic (#3356)
   "composition/veloHunts.ts": 1,
   "routes/import.ts": 1,
   "routes/importFromHandle.ts": 1, // /import-file and /import-upload, moved out of import.ts (#2336)

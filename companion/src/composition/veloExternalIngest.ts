@@ -13,6 +13,7 @@
  * paths stay decoupled, and each one's comment says where its parallel lives, so a change to the
  * super-only field mapping is visibly a change in two places rather than invisibly one.
  */
+import { open } from "node:fs/promises";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { DemoteOptions, TagOutcome } from "../analysis/gradeMark.js";
 import { statusFromStore, withIngestAdmission } from "../analysis/caseIngestAdmission.js";
@@ -24,6 +25,8 @@ import type { HuntUpload } from "../integrations/velociraptor/velociraptorApi.js
 import { parseVelociraptorJson } from "../analysis/velociraptorImport.js";
 import type { AiAgentHostOptions } from "../analysis/aiAgentHostLabels.js";
 import { bulkPathApplies, runVelociraptorBulk } from "../analysis/ingest/velociraptorBulk.js";
+import { fileRowSource } from "../analysis/ingest/velociraptorFileImport.js";
+import { probeNdjsonFileHead, UTF16_REFUSAL } from "../analysis/velociraptorFileRowStream.js";
 import { applySeverityFloor } from "../analysis/severityFloor.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
@@ -99,11 +102,60 @@ export interface VeloExternalIngest {
       debug?: ImportDebugRecorder; // this artifact's recorder (#1736)
     } & AiAgentHostOptions, // a sweep's shared host names, seeded into this batch's parse (#2745)
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string; counts?: ImportCounts }>;
+  /**
+   * ONE artifact's JSON Lines result file, streamed from disk (#3356) — the twin of
+   * ingestVeloArtifactMap for a file too large to read whole (an offline collection's MFT or USN
+   * result). The caller owns the file and its evidence: nothing is stored a second time, and `label`
+   * names where the rows came from. A file that cannot stream is refused with the reason, never thrown.
+   */
+  ingestVeloArtifactFile(
+    caseId: string,
+    path: string,
+    opts: VeloArtifactFileOpts,
+  ): Promise<VeloArtifactFileResult>;
   ingestVeloUploads(
     caseId: string,
     uploads: HuntUpload[],
     opts: { minSeverity?: Severity; label: string },
   ): Promise<VeloUploadsOutcome>;
+}
+
+export interface VeloArtifactFileOpts {
+  /** Each row's source (`sourceScreenshots`) and the settle's key: unique per file. */
+  label: string;
+  /** Super-only rows get the stable ids `${idBase}-e<n>`, so a re-import dedups. */
+  idBase: string;
+  artifact: string;
+  superOnly?: boolean;
+  hostFallback?: string;
+  debug?: ImportDebugRecorder;
+}
+
+export type VeloArtifactFileResult =
+  | { refused: string }
+  | { refused?: undefined; addedEvents: number; addedIocs: number; counts?: ImportCounts };
+
+/** The memory guard's refusal for a streamed collection result: the collection zip is the evidence. */
+const OFFLINE_FILE_REFUSAL_WORDING = {
+  saved: "The collection zip is kept",
+  retry: "import the collection again",
+};
+
+const NO_STREAMING_SINK =
+  "too large to read whole, and the batched importer that streams it is not available on this server";
+
+/** The file's size when it can take the streamed path, else why not (the head check of #2705). */
+async function fileStreamRefusal(path: string): Promise<{ refused: string } | number> {
+  const fh = await open(path, "r");
+  try {
+    const verdict = await probeNdjsonFileHead(fh);
+    if (verdict === "utf16") return { refused: UTF16_REFUSAL };
+    if (verdict !== "ndjson")
+      return { refused: "too large to read whole and not JSON Lines — only JSON Lines streams from disk" };
+    return (await fh.stat()).size;
+  } finally {
+    await fh.close();
+  }
 }
 
 // The diff of the merged state as imported, with no demote — the superOnly-without-store fallback.
@@ -150,6 +202,88 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
     demoteForensicForCase,
     runStateExclusive,
   };
+
+  // The forensic tail every artifact import shares (the map below and the streamed file, #3356): the
+  // one settle, the import record, and the whitelist / NSRL passes. Runs inside the caller's section.
+  async function settleForensicArtifact(
+    caseId: string,
+    storedName: string,
+    stateBefore: InvestigationState | null,
+    capDropped: ReturnType<typeof createSuperEvictionTally>,
+    superOnly: boolean,
+  ): Promise<{ addedEvents: number; addedIocs: number; counts?: ImportCounts }> {
+    let addedEvents = 0,
+      addedIocs = 0,
+      counts: ImportCounts | undefined;
+    // The caller's super-only branch returns first only when a super-timeline store exists; a superOnly
+    // request with NO store falls through to the forensic importer and must not demote — there
+    // is nowhere for a demoted row to go — so it gets no settle and no recovery. Every other case
+    // is the forensic path through the one seam (routes/importSettle.ts): dual-write, tag, demote,
+    // diff post-demote. No snapshot / a failed settle → WARN + recovery of this map's rows (#2890).
+    const guard = !superOnly && options.stateStore ? { ...settleDeps, stateStore: options.stateStore } : null;
+    const target = { caseId, storedNames: [storedName], tag: "velociraptor" };
+    const settled = await settleImportOrRecover(guard, target, stateBefore, storedName);
+    if (options.stateStore && stateBefore && (superOnly || settled)) {
+      try {
+        // The super-only branch appends to the store itself, above, and reports there; only the
+        // forensic branch crosses the seam that knows what the cap dropped (#1535).
+        const diffs = settled ?? (await diffWithoutDemote(options.stateStore, caseId, stateBefore));
+        const { timelineDiff: tDiff, iocsDiff: iDiff } = diffs;
+        const superTimelineEvicted: SuperEviction | undefined = settled
+          ? capDropped.plus(settled.superTimelineEvicted)
+          : undefined;
+        addedEvents = tDiff.added.length;
+        addedIocs = iDiff.added.length;
+        counts = countsFromSettled(settled ?? diffs); // #2978: the "import finished" message
+        // settle logs its own done line; this branch bypassed it (#1438).
+        if (superOnly)
+          getServerLogger().info(
+            formatImportSettled({
+              caseId,
+              label: storedName,
+              forensicAdded: addedEvents,
+              forensicRemoved: tDiff.removed.length,
+              superAdded: 0,
+              iocsAdded: addedIocs,
+            }),
+            { caseId },
+          );
+        // Rows the cap dropped are recorded also when the import kept nothing forensic (#2816).
+        const changed = addedEvents || addedIocs || tDiff.removed.length || iDiff.removed.length;
+        if ((changed || superTimelineEvicted?.count) && options.importMetaStore) {
+          await options.importMetaStore.record(caseId, {
+            kind: "velociraptor",
+            file: storedName,
+            diff: tDiff,
+            // #3046: the settle's real count; with no settle this is the super-only request on a
+            // case with no store (one with a store returned above), so there is no count to record.
+            ...(settled
+              ? {
+                  superTimelineAddedCount: settled.superTimelineAddedCount,
+                  superTimelineAvailable: settled.superTimelineAvailable,
+                }
+              : { superTimelineAvailable: false }),
+            superTimelineEvicted,
+            iocsDiff: iDiff,
+          });
+          options.onImportMeta?.(caseId);
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+    try {
+      await applyWhitelistToCase(caseId);
+    } catch {
+      /* non-fatal */
+    }
+    try {
+      await applyNsrlToCase(caseId);
+    } catch {
+      /* non-fatal */
+    }
+    return { addedEvents, addedIocs, ...(counts ? { counts } : {}) };
+  }
 
   // Ingest ONE Velociraptor artifact-map JSON into a case — the shared core used by the external
   // hunt/flow import route (POST .../import-external). Mirrors collectVeloHuntOnce's rows step but is
@@ -303,80 +437,91 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
         debug: opts.debug,
       });
 
-      let addedEvents = 0,
-        addedIocs = 0,
-        counts: ImportCounts | undefined;
-      // The super-only path returns above only when a super-timeline store exists; a superOnly
-      // request with NO store falls through to the forensic importer and must not demote — there
-      // is nowhere for a demoted row to go — so it gets no settle and no recovery. Every other case
-      // is the forensic path through the one seam (routes/importSettle.ts): dual-write, tag, demote,
-      // diff post-demote. No snapshot / a failed settle → WARN + recovery of this map's rows (#2890).
-      const guard =
-        !opts.superOnly && options.stateStore ? { ...settleDeps, stateStore: options.stateStore } : null;
-      const target = { caseId, storedNames: [storedName], tag: "velociraptor" };
-      const settled = await settleImportOrRecover(guard, target, stateBefore, storedName);
-      if (options.stateStore && stateBefore && (opts.superOnly || settled)) {
-        try {
-          // The super-only branch appends to the store itself, above, and reports there; only the
-          // forensic branch crosses the seam that knows what the cap dropped (#1535).
-          const diffs = settled ?? (await diffWithoutDemote(options.stateStore, caseId, stateBefore));
-          const { timelineDiff: tDiff, iocsDiff: iDiff } = diffs;
-          const superTimelineEvicted: SuperEviction | undefined = settled
-            ? capDropped.plus(settled.superTimelineEvicted)
-            : undefined;
-          addedEvents = tDiff.added.length;
-          addedIocs = iDiff.added.length;
-          counts = countsFromSettled(settled ?? diffs); // #2978: the "import finished" message
-          // settle logs its own done line; this branch bypassed it (#1438).
-          if (opts.superOnly)
-            getServerLogger().info(
-              formatImportSettled({
-                caseId,
-                label: storedName,
-                forensicAdded: addedEvents,
-                forensicRemoved: tDiff.removed.length,
-                superAdded: 0,
-                iocsAdded: addedIocs,
-              }),
-              { caseId },
-            );
-          // Rows the cap dropped are recorded also when the import kept nothing forensic (#2816).
-          const changed = addedEvents || addedIocs || tDiff.removed.length || iDiff.removed.length;
-          if ((changed || superTimelineEvicted?.count) && options.importMetaStore) {
-            await options.importMetaStore.record(caseId, {
-              kind: "velociraptor",
-              file: storedName,
-              diff: tDiff,
-              // #3046: the settle's real count; with no settle this is the super-only request on a
-              // case with no store (one with a store returned above), so there is no count to record.
-              ...(settled
-                ? {
-                    superTimelineAddedCount: settled.superTimelineAddedCount,
-                    superTimelineAvailable: settled.superTimelineAvailable,
-                  }
-                : { superTimelineAvailable: false }),
-              superTimelineEvicted,
-              iocsDiff: iDiff,
-            });
-            options.onImportMeta?.(caseId);
-          }
-        } catch {
-          /* non-fatal */
-        }
-      }
-      try {
-        await applyWhitelistToCase(caseId);
-      } catch {
-        /* non-fatal */
-      }
-      try {
-        await applyNsrlToCase(caseId);
-      } catch {
-        /* non-fatal */
-      }
+      const { addedEvents, addedIocs, counts } = await settleForensicArtifact(
+        caseId,
+        storedName,
+        stateBefore,
+        capDropped,
+        !!opts.superOnly,
+      );
       emitImportDebug(caseId, opts.debug, "succeeded");
       resynthesizeInBackground(caseId);
       return { addedEvents, addedIocs, storedName, ...(counts ? { counts } : {}) };
+    } finally {
+      releaseImportLock(); // a lock left held would wedge every later import for this case
+    }
+  }
+
+  // One artifact's JSON Lines file, streamed from disk (#3356); see the interface. The section is sized
+  // by the file's bytes, as a streamed upload's is, so the forensic run's memory re-check has a size.
+  async function ingestVeloArtifactFile(
+    caseId: string,
+    path: string,
+    opts: VeloArtifactFileOpts,
+  ): Promise<VeloArtifactFileResult> {
+    const pipeline = options.pipeline;
+    if (!pipeline) throw new Error("AI pipeline not configured");
+    const bulk = options.bulkImportSink;
+    if (!bulk) return { refused: NO_STREAMING_SINK };
+    const head = await fileStreamRefusal(path);
+    if (typeof head !== "number") return head;
+    opts.debug?.detected("velociraptor", { confident: true, decision: "explicit_route" });
+    const importedAt = new Date().toISOString();
+    const releaseImportLock = await importLock.acquire(
+      caseId,
+      evidenceSizeHint({ bytes: head }, OFFLINE_FILE_REFUSAL_WORDING),
+    );
+    try {
+      let stateBefore: InvestigationState | null = null;
+      if (options.stateStore) {
+        try {
+          stateBefore = await options.stateStore.load(caseId);
+        } catch {
+          /* null */
+        }
+      }
+      const vr = { artifact: opts.artifact, hostFallback: opts.hostFallback };
+      if (opts.superOnly && options.superTimelineStore) {
+        // The same super-only run as the map's batched branch above, reading the file instead.
+        const res = await runVelociraptorBulk(
+          bulk,
+          caseId,
+          fileRowSource(path, head),
+          {
+            label: opts.label,
+            idPrefix: opts.idBase,
+            importedAt,
+            velociraptor: { ...vr, ...knownHostIdentityOf(stateBefore) },
+          },
+          "super-only",
+        );
+        if (!res) return { refused: "could not be read as JSON Lines" };
+        emitImportDebug(caseId, opts.debug, "succeeded");
+        resynthesizeInBackground(caseId);
+        const counts = { added: 0, highCritical: 0, superAdded: res.superAppended };
+        return { addedEvents: res.superAppended, addedIocs: 0, counts };
+      }
+      // Forensic: the streamed upload's importer (routes/importVeloStream.ts), then the map's settle.
+      // A fresh id prefix per run, as the map's evidence sequence number gives it.
+      const capDropped = createSuperEvictionTally();
+      await pipeline.importVelociraptorFile(caseId, path, {
+        label: opts.label,
+        idPrefix: `${opts.idBase}-${Date.now().toString(36)}-`,
+        importedAt,
+        velociraptor: vr,
+        debug: opts.debug,
+        onSuperEvicted: capDropped.add,
+      });
+      const settled = await settleForensicArtifact(
+        caseId,
+        opts.label,
+        stateBefore,
+        capDropped,
+        !!opts.superOnly,
+      );
+      emitImportDebug(caseId, opts.debug, "succeeded");
+      resynthesizeInBackground(caseId);
+      return settled;
     } finally {
       releaseImportLock(); // a lock left held would wedge every later import for this case
     }
@@ -523,6 +668,8 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
   return {
     ingestVeloArtifactMap: (caseId, ...rest) =>
       withIngestAdmission(store.casesRoot, caseId, () => ingestVeloArtifactMap(caseId, ...rest), statusOf),
+    ingestVeloArtifactFile: (caseId, ...rest) =>
+      withIngestAdmission(store.casesRoot, caseId, () => ingestVeloArtifactFile(caseId, ...rest), statusOf),
     ingestVeloUploads: (caseId, uploads, opts) =>
       notifyUploadsImport(
         createCaseNotifier(options), // #2978: an uploads-only import's "import finished" message
@@ -534,6 +681,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           () => ingestVeloUploads(caseId, uploads, opts),
           statusOf,
         ),
+        options, // #3366: and its one "import" activity entry
       ),
   };
 }

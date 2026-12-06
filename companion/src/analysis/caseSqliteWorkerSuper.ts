@@ -329,6 +329,8 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
       "SELECT coalesce(max(ordinal), -1) AS n FROM entities WHERE kind='superTimeline'"
     ).get().n) + 1;
     let added = 0;
+    let adopted = 0;
+    const adopt = superForgottenAdopter(db, writer); // an undone import's rows coming back (#3361)
     let firstRowId = null; // batch rows have the highest row_ids: survivors are one range count
     const seenIds = new Set();
     const seenContent = new Set();
@@ -340,6 +342,12 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
       if (seenContent.has(contentKey) || existingContent.has(contentKey) ||
           (superFoldsToBase(event) && existingBase.has(superBaseContentKey(event)))) {
         if (relinkCandidates && !seenContent.has(contentKey)) contentDropped.push(event);
+        continue;
+      }
+      if (adopt(event)) {
+        adopted++;
+        seenContent.add(contentKey);
+        if (relinkCandidates) contentDropped.push(event);
         continue;
       }
       if (id) seenIds.add(id);
@@ -358,7 +366,7 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
     // the row has one, #2140), so the retained row carries the same stated reason and was claimed
     // on its own append.
     if (firstRowId !== null) markSetAsideRows(db, setAsideMarkers, { fromRowId: firstRowId });
-    if (added > 0) stampSuperContent(db);
+    if (added > 0 || adopted > 0) stampSuperContent(db);
     const evicted = enforceSuperCap(db, max, holdRowId);
     // retained, not inserted: a batch past the cap loses its own head
     const retained = firstRowId === null ? 0 : Number(db.prepare("SELECT count(*) AS n FROM entities WHERE kind='superTimeline' AND row_id>=?").get(firstRowId).n);

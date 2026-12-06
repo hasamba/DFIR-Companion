@@ -6,7 +6,12 @@
  * and a `superTimelineOnly` collection lands in the super-timeline only.
  *
  * - A result file that is not JSON Lines (or a JSON array) of objects is skipped and named.
- * - A result file over the drop folder's in-memory cap is not imported, and named.
+ * - A result file over the drop folder's in-memory cap is staged on disk (outside the case) and
+ *   streamed a record at a time (#3356) — an MFT or USN result is often larger than the cap. It is
+ *   still charged to the collection's expansion budget first. Only JSON Lines streams: anything else
+ *   that large, or a server without the batched importer, is not imported, and named. Its lines are
+ *   checked first by the same rules as the in-memory parse: the streamed reader would drop a bad line
+ *   silently, so a file with one is skipped and the line named, never ledgered as imported.
  * - Every imported file is recorded in the archive's ledger (composition/dropHuntZipLedger.ts) as
  *   soon as it is committed, so a retry or a restart skips it; a failed file is tried again.
  */
@@ -14,17 +19,27 @@ import { decodeImportedText } from "../ingest/decodeText.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { addCounts, type ImportCounts } from "../analysis/importNotification.js";
 import type { CollectorLink } from "../analysis/ingest/collectorBuildMatch.js";
-import { readZipMember } from "../storage/zipMembers.js";
+import { createReadStream } from "node:fs";
+import { open, rm } from "node:fs/promises";
+import { isUtf16Bom, MAX_NDJSON_RECORD_BYTES } from "../analysis/velociraptorFileRowStream.js";
+import { basename, join } from "node:path";
+import { createStagingDir } from "../storage/exportStaging.js";
+import { readZipMember, writeZipMember, type ZipMember } from "../storage/zipMembers.js";
 import type { HuntZipLedger, MemberOutcome } from "./dropHuntZipLedger.js";
 import type { OpenCollection } from "./offlineCollectionOpen.js";
 import type { VeloExternalIngest } from "./veloExternalIngest.js";
 
 export type IngestArtifactMap = VeloExternalIngest["ingestVeloArtifactMap"];
+export type IngestArtifactFile = VeloExternalIngest["ingestVeloArtifactFile"];
 
 export interface CollectionRowsDeps {
   ingestVeloArtifactMap: IngestArtifactMap;
   /** The most one result file may be to be read whole (the drop folder's in-memory cap). */
   maxMemberBytes: number;
+  /** Streams a result file over that cap from disk (#3356); absent → such a file is not imported. */
+  ingestVeloArtifactFile?: IngestArtifactFile;
+  /** Where such a file is staged: outside every case. Required for the streamed path. */
+  stagingRoot?: string;
   recordImportFailure?: (
     caseId: string,
     kind: string,
@@ -43,6 +58,8 @@ export interface CollectionRowsArgs {
   ledger: HuntZipLedger;
   /** Stable per archive, so re-importing the same collection dedups instead of duplicating. */
   idBase: string;
+  /** The collection zip's name: a streamed result's rows name it and the member as their source. */
+  source?: string;
   onProgress?: (done: number, total: number, current?: string) => void;
 }
 
@@ -84,6 +101,53 @@ export function parseResultRows(text: string): Record<string, unknown>[] {
   return rows;
 }
 
+// One staged line, judged by parseResultRows' rules: blank is fine, else a JSON row object.
+function checkLine(bytes: Buffer, n: number): void {
+  const text = bytes.toString("utf8");
+  const line = (n === 1 && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).trim();
+  if (!line) return;
+  let v: unknown;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    throw new Error(`line ${n} is not JSON`);
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`line ${n} is not a row object`);
+}
+
+/**
+ * Throws naming the first line of the staged result file that is not a JSON row object — the
+ * in-memory path's rule. The streamed importer drops such a line silently, so it runs first: a file
+ * with a bad line imports nothing and is never ledgered. A UTF-16 file is left to the importer's
+ * own refusal. Lines are bounded as the streamed reader bounds them.
+ */
+export async function assertStagedRows(path: string): Promise<void> {
+  let pending: Buffer[] = [];
+  let pendingBytes = 0;
+  let n = 0;
+  const take = (piece: Buffer): void => {
+    n++;
+    if (pendingBytes + piece.length > MAX_NDJSON_RECORD_BYTES) throw new Error(`line ${n} is too long`);
+    checkLine(pending.length ? Buffer.concat([...pending, piece]) : piece, n);
+    pending = [];
+    pendingBytes = 0;
+  };
+  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
+    if (n === 0 && !pendingBytes && isUtf16Bom(chunk)) return;
+    let start = 0;
+    for (let nl = chunk.indexOf(0x0a); nl !== -1; nl = chunk.indexOf(0x0a, start)) {
+      take(chunk.subarray(start, nl));
+      start = nl + 1;
+    }
+    if (start < chunk.length) {
+      pending.push(chunk.subarray(start));
+      pendingBytes += chunk.length - start;
+      if (pendingBytes > MAX_NDJSON_RECORD_BYTES) throw new Error(`line ${n + 1} is too long`);
+    }
+  }
+  if (pendingBytes) take(Buffer.alloc(0));
+}
+
 async function importOne(
   deps: CollectionRowsDeps,
   a: CollectionRowsArgs,
@@ -94,12 +158,9 @@ async function importOne(
   const member = a.collection.byName.get(path);
   if (!member) return { ok: false, reason: "refused (see the refused members)" };
   const size = member.entry.uncompressedSize;
-  if (size > deps.maxMemberBytes) {
-    const mb = Math.round(deps.maxMemberBytes / 1048576);
-    return { ok: false, reason: `over the ${mb} MB in-memory cap (DFIR_DROP_MAX_BYTES) — not imported` };
-  }
   if (!a.collection.spend(size))
     return { ok: false, reason: "over the collection's expansion limit — refused (security)" };
+  if (size > deps.maxMemberBytes) return importStreamed(deps, a, member, artifact, stem);
   let rows: Record<string, unknown>[];
   try {
     rows = parseResultRows(
@@ -124,6 +185,55 @@ async function importOne(
   } catch (err) {
     deps.recordImportFailure?.(a.caseId, "velociraptor-offline", path, err, debug);
     return { ok: false, reason: msg(err) };
+  }
+}
+
+/** A result file over the in-memory cap: staged outside the case, streamed, always removed (#3356). */
+async function importStreamed(
+  deps: CollectionRowsDeps,
+  a: CollectionRowsArgs,
+  member: ZipMember,
+  artifact: string,
+  stem: string,
+): Promise<MemberOutcome> {
+  const mb = Math.round(deps.maxMemberBytes / 1048576);
+  const over = `over the ${mb} MB in-memory cap (DFIR_DROP_MAX_BYTES)`;
+  if (!deps.ingestVeloArtifactFile || !deps.stagingRoot)
+    return { ok: false, reason: `${over} — not imported` };
+  const dir = await createStagingDir(deps.stagingRoot, "collection-result-");
+  const staged = join(dir, "result.jsonl");
+  const debug = createImportDebugRecorder();
+  try {
+    try {
+      const out = await open(staged, "wx", 0o600);
+      try {
+        await writeZipMember(a.collection.zip, member.entry, out);
+      } finally {
+        await out.close();
+      }
+    } catch (err) {
+      return { ok: false, reason: `could not be read from the zip (${msg(err)}) — skipped` };
+    }
+    try {
+      await assertStagedRows(staged);
+    } catch (err) {
+      return { ok: false, reason: `could not be parsed (${msg(err)}) — skipped` };
+    }
+    const r = await deps.ingestVeloArtifactFile(a.caseId, staged, {
+      label: `${basename(a.source ?? "offline-collection.zip")}:${member.name}`,
+      idBase: `${a.idBase}-${stem}`,
+      artifact,
+      superOnly: a.link.superTimelineOnly,
+      ...(a.host ? { hostFallback: a.host } : {}),
+      debug,
+    });
+    if (r.refused !== undefined) return { ok: false, reason: `${over}: ${r.refused} — not imported` };
+    return { ok: true, ...(r.counts ? { counts: r.counts } : {}) };
+  } catch (err) {
+    deps.recordImportFailure?.(a.caseId, "velociraptor-offline", member.name, err, debug);
+    return { ok: false, reason: msg(err) };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

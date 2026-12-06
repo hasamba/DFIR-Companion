@@ -54,7 +54,7 @@ describe("the shared tool path sends no import message of its own (#3036)", () =
       name: "Security.evtx",
       dropRelpath: "Security.evtx",
     });
-    expect(r).toEqual({ submitted: false, counts: { added: 1, highCritical: 0 } });
+    expect(r).toEqual({ submitted: false, storedName: "x.out", counts: { added: 1, highCritical: 0 } });
     expect(dispatch).not.toHaveBeenCalled();
   });
 });

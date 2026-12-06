@@ -190,7 +190,9 @@ export function spotlightStoreCsvSig(h: Set<string>): boolean {
 // Linux auditd records ("type=SYSCALL msg=audit(1490451217.272:270): …") — the raw audit.log /
 // `ausearch` format. The `type=… msg=audit(secs.millis:serial)` shape is unique to auditd, so one
 // matching line anywhere in the head is enough to claim it ahead of the generic log fallback.
-const RE_AUDITD = /(?:^|\n)\s*type=\w+\s+msg=audit\(\d+\.\d+:\d+\)/;
+// A log written with `name_format` set, or aggregated through audisp-remote, opens every record
+// with `node=<host> ` — still the same per-line shape, so the optional prefix loosens nothing (#3369).
+const RE_AUDITD = /(?:^|\n)\s*(?:node=\S+\s+)?type=\w+\s+msg=audit\(\d+\.\d+:\d+\)/;
 // 8 KB was not enough: a real audit.log opens with a boot banner and a run of SYSCALL-less noise,
 // and a file whose first `type=… msg=audit(…)` sat past that window sniffed as a plain log and went
 // to AI line-triage. 256 KB clears any realistic preamble while still being a cheap slice — the

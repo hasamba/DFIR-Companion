@@ -32,6 +32,10 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
+import { wazuhRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
 
@@ -193,67 +197,44 @@ function unwrapApiExport(text: string): { records: Row[]; format: string } | nul
   return { records, format: "api-export" };
 }
 
-export function parseWazuhAlerts(text: string, opts: WazuhImportOptions = {}): WazuhParseResult {
-  const minLevel = opts.minLevel ?? 3;
-  const maxIocs = opts.maxIocs ?? 5000;
+interface ReadAlerts {
+  records: Row[]; // records at or above minLevel, in file order
+  total: number;
+  format: string;
+  belowLevel: number;
+}
 
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return { events: [], iocs: [], total: 0, kept: 0, dropped: 0, groups: 0, format: "empty", hostname: "" };
-  }
+const emptyResult = (format: string, total = 0): WazuhParseResult => ({
+  events: [],
+  iocs: [],
+  total,
+  kept: 0,
+  dropped: total,
+  groups: 0,
+  format,
+  hostname: "",
+});
 
+function ruleLevel(rec: Row): number {
+  const rule = getCI(rec, "rule");
+  if (!isObject(rule)) return NaN;
+  const levelRaw = getCI(rule, "level");
+  return typeof levelRaw === "number" ? levelRaw : Number(levelRaw);
+}
+
+function readAlerts(trimmed: string, minLevel: number): ReadAlerts {
   // Try API export envelope first ({ data: { affected_items: [...] } }).
-  let records: Row[];
-  let format: string;
-  const apiResult = unwrapApiExport(trimmed);
-  if (apiResult) {
-    records = apiResult.records;
-    format = apiResult.format;
-  } else {
-    const extracted = extractRecords(trimmed);
-    records = extracted.records;
-    format = extracted.format;
-  }
-
-  const total = records.length;
-  if (total === 0) {
-    return { events: [], iocs: [], total: 0, kept: 0, dropped: 0, groups: 0, format, hostname: "" };
-  }
-
-  const iocSink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let [noise, belowLevel] = [0, 0];
-
-  for (const rec of records) {
-    // Drop low-level noise before mapping.
-    const rule = getCI(rec, "rule");
-    if (isObject(rule)) {
-      const levelRaw = getCI(rule, "level");
-      const level = typeof levelRaw === "number" ? levelRaw : Number(levelRaw);
-      if (Number.isFinite(level) && level < minLevel) {
-        noise++;
-        belowLevel++;
-        continue;
-      }
-    }
-    const m = mapAlert(rec, iocSink);
-    if (m) mapped.push(m);
-    else noise++;
-  }
-
-  opts.debug?.skipped("below_rule_level", belowLevel);
-  opts.debug?.skipped("unmapped_alert", noise - belowLevel);
-  if (mapped.length === 0) {
-    return { events: [], iocs: [], total, kept: 0, dropped: total, groups: 0, format, hostname: "" };
-  }
-
-  const { events, groups } = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: opts.maxEvents ?? maxEventsDefault(),
+  const { records, format } = unwrapApiExport(trimmed) ?? extractRecords(trimmed);
+  // Drop low-level noise before mapping.
+  const kept = records.filter((rec) => {
+    const level = ruleLevel(rec);
+    return !(Number.isFinite(level) && level < minLevel);
   });
+  return { records: kept, total: records.length, format, belowLevel: records.length - kept.length };
+}
 
-  // Best-effort dominant host: most-common agent.name across ALL mapped events.
+// Best-effort dominant host: most-common agent.name across ALL mapped events.
+function dominantHost(mapped: readonly MappedEvent[]): string {
   const hostCount = new Map<string, number>();
   for (const m of mapped) {
     if (m.asset) hostCount.set(m.asset, (hostCount.get(m.asset) ?? 0) + 1);
@@ -266,17 +247,92 @@ export function parseWazuhAlerts(text: string, opts: WazuhImportOptions = {}): W
       hostname = h;
     }
   }
+  return hostname;
+}
+
+interface GateCounts {
+  unmapped: number;
+  duplicates: number;
+  provenance?: AggregateProvenance;
+}
+
+function finishAlerts(
+  read: ReadAlerts,
+  mapped: MappedEvent[],
+  iocSink: Map<string, SiemIoc>,
+  opts: WazuhImportOptions,
+  gate: GateCounts,
+): WazuhParseResult {
+  const { total, format, belowLevel } = read;
+  opts.debug?.skipped("below_rule_level", belowLevel);
+  opts.debug?.skipped("unmapped_alert", gate.unmapped);
+  if (mapped.length === 0) return emptyResult(format, Math.max(0, total - gate.duplicates));
+
+  const { events, groups } = aggregateEvents(mapped, {
+    aggregate: opts.aggregate,
+    minSeverity: opts.minSeverity,
+    maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(gate.provenance ? { provenance: gate.provenance } : {}),
+  });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
   return {
     events,
-    iocs: [...iocSink.values()].slice(0, maxIocs),
+    iocs: [...iocSink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
-    dropped: Math.max(0, total - noise - represented),
+    dropped: Math.max(0, total - belowLevel - gate.unmapped - gate.duplicates - represented),
     groups,
     format,
-    hostname,
+    hostname: dominantHost(mapped),
   };
+}
+
+export function parseWazuhAlerts(text: string, opts: WazuhImportOptions = {}): WazuhParseResult {
+  const trimmed = text.trim();
+  if (!trimmed) return emptyResult("empty");
+  const read = readAlerts(trimmed, opts.minLevel ?? 3);
+  if (read.total === 0) return emptyResult(read.format);
+  const iocSink = new Map<string, SiemIoc>();
+  const mapped: MappedEvent[] = [];
+  let unmapped = 0;
+  for (const rec of read.records) {
+    const m = mapAlert(rec, iocSink);
+    if (m) mapped.push(m);
+    else unmapped++;
+  }
+  return finishAlerts(read, mapped, iocSink, opts, { unmapped, duplicates: 0 });
+}
+
+const alertTime = (rec: Row): string => wazuhTime(getCI(rec, "timestamp") ?? getPath(rec, "@timestamp"));
+
+/**
+ * The import path (#3361): every alert is classified against the case's record ledger before it is
+ * aggregated, so an alert an earlier, overlapping export already brought in is not counted again.
+ * Identity is the alert id (siemRecordIdentity.ts). Without a ledger this is parseWazuhAlerts.
+ */
+export async function parseWazuhAlertsGated(
+  text: string,
+  opts: WazuhImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<WazuhParseResult> {
+  const ledger = opts.recordLedger;
+  const trimmed = text.trim();
+  if (!ledger || !trimmed) return parseWazuhAlerts(text, opts);
+  const read = readAlerts(trimmed, opts.minLevel ?? 3);
+  if (read.total === 0) return emptyResult(read.format);
+  const iocSink = new Map<string, SiemIoc>();
+  const identify = createLineIdentifier("wazuh");
+  let unmapped = 0;
+  const { rows, duplicates } = await gateMappedRecords(
+    ledger,
+    read.records,
+    (rec) => wazuhRecordIdentity(rec, alertTime(rec), identify),
+    (rec) => {
+      const m = mapAlert(rec, iocSink);
+      if (!m) unmapped++;
+      return m;
+    },
+  );
+  return finishAlerts(read, rows, iocSink, opts, { unmapped, duplicates, provenance: ledger.provenance });
 }

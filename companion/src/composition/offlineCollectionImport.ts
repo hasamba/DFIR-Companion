@@ -15,9 +15,11 @@ import {
   type CollectorBuildSecrets,
   type CollectorLink,
 } from "../analysis/ingest/collectorBuildMatch.js";
+import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
+import { COLLECTOR_BUILD_TARGET } from "../analysis/collectorBuildStore.js";
 import { logLine } from "../logging/serverLogger.js";
 import { listZipMembers, openZip } from "../storage/zipMembers.js";
-import { huntZipId, openHuntZipLedger } from "./dropHuntZipLedger.js";
+import { huntZipId, openHuntZipLedger, type MemberOutcome } from "./dropHuntZipLedger.js";
 import {
   COLLECTION_MAX_ENTRIES,
   openOfflineCollection,
@@ -33,6 +35,9 @@ import {
 export interface OfflineCollectionDeps extends CollectionRowsDeps {
   /** The case's collector builds and their passwords; none when not wired. */
   secrets?: CollectorBuildSecrets;
+  /** Where the settled import's "import" activity entry goes (#3357); none when not wired. */
+  activityLogStore?: ActivityLogStore;
+  onActivity?: (caseId: string) => void;
   /** Where a decrypted `data.zip` is staged: outside every case (see OpenCollectionInput). */
   stagingRoot: string;
 }
@@ -108,6 +113,8 @@ export async function runOfflineCollection(
     relpath: input.ledger.relpath,
     size: input.ledger.size,
   });
+  // A snapshot, not the live map: recording this run's files mutates `ledger.done` (#3367).
+  const before = new Set(ledger.done.keys());
   const r = await importCollectionResults(deps, {
     caseId: input.caseId,
     collection: ready.collection,
@@ -115,8 +122,64 @@ export async function runOfflineCollection(
     link: ready.link,
     ledger,
     idBase: `offline-${id.slice(0, 16)}`,
+    source: input.ledger.relpath,
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
   });
   const summary = summarizeCollection(ready.collection, r.done, { host: ready.host, link: ready.link });
+  // An interrupted run resumes later, and that run writes the entry: one per settled import.
+  if (!r.interrupted) {
+    const thisRun = [...r.done].filter(([path]) => !before.has(path)).map(([, o]) => o);
+    const detail = runActivityText(summary, thisRun, ready, before);
+    await logCollectionActivity(deps, input.caseId, { ...summary, text: detail }, ready.link);
+  }
   return { summary, ...(r.interrupted ? { interrupted: r.interrupted } : {}) };
+}
+
+/**
+ * The activity line for THIS run (#3367). The summary describes the whole collection, earlier runs
+ * included (the ledger), so a run that attempted nothing — every result file was already in the
+ * case — says so instead of repeating "N of N imported". Otherwise the summary, plus the rows this
+ * run added when every one of its files reported counts.
+ */
+function runActivityText(
+  summary: CollectionSummary,
+  thisRun: readonly MemberOutcome[],
+  ready: ReadyCollection,
+  before: ReadonlySet<string>,
+): string {
+  const results = ready.collection.plan.results;
+  if (thisRun.length === 0 && results.length > 0) {
+    const alreadyDone = results.filter((r) => before.has(r.path)).length;
+    const host = ready.host
+      ? `host ${ready.host}`
+      : "no host in the collection metadata — rows keep their own host fields";
+    return `Velociraptor offline collection: already imported — nothing new (${alreadyDone} result file(s) already in the case) — ${host}`;
+  }
+  const ok = thisRun.filter((o) => o.ok);
+  if (ok.length === 0 || ok.some((o) => !o.counts)) return summary.text;
+  const added = ok.reduce((n, o) => n + (o.counts?.added ?? 0), 0);
+  return `${summary.text} — +${added} new event(s)`;
+}
+
+/**
+ * The settled import's one "import" activity entry (#3357). Every entry point (upload, import from
+ * path, drop folder, a parked collection's password) comes through runOfflineCollection, so all of
+ * them get it. A confirmed collector link names its build as the target, like the build's own entry;
+ * a provisional link names none (its note is in the summary). Never rejects: an audit-line failure
+ * never fails an import that already landed.
+ */
+async function logCollectionActivity(
+  deps: OfflineCollectionDeps,
+  caseId: string,
+  summary: CollectionSummary,
+  link: CollectorLink,
+): Promise<void> {
+  const build = link.build;
+  await logActivity(deps.activityLogStore, deps.onActivity, caseId, {
+    category: "import",
+    action: "import",
+    detail: build ? `${summary.text} — collector build ${build.buildId}` : summary.text,
+    outcome: summary.ok ? "success" : "error",
+    ...(build ? { targetType: COLLECTOR_BUILD_TARGET, targetId: build.buildId } : {}),
+  });
 }

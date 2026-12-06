@@ -9,18 +9,23 @@ import { HostScopeStore } from "../../src/analysis/hostScopeStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createApp } from "../../src/server.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
+import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
 
 let app: ReturnType<typeof createApp>;
 let stateStore: StateStore;
+let superTimelineStore: SuperTimelineStore;
+let falsePositiveStore: FalsePositiveStore;
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-hostscope-"));
   const cases = new CaseStore(root);
   await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   stateStore = new StateStore(cases);
+  superTimelineStore = new SuperTimelineStore(cases);
+  falsePositiveStore = new FalsePositiveStore(cases);
   app = createApp(cases, {
     stateStore,
-    superTimelineStore: new SuperTimelineStore(cases),
+    superTimelineStore,
     hostScopeStore: new HostScopeStore(cases),
   });
 });
@@ -71,6 +76,192 @@ describe("/cases/:id/host-scope", () => {
     expect(row.effectiveStatus).toBe("out-of-scope");
     expect(row.stale).toBeUndefined();
     expect(row.decision.reason).toBe("decommissioned before the incident");
+  });
+
+  // #3342: the analyst said the evidence is not real, so it stops making the host suspected/confirmed.
+  it("drops a false-positive event from the host's severity, finding links and case tactics", async () => {
+    const critical = {
+      id: "evt-crit",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Suspicious service install",
+      severity: "Critical" as const,
+      mitreTechniques: ["T1543.003"],
+      relatedFindingIds: ["f-1"],
+      sourceScreenshots: [],
+      asset: "WS-042",
+    };
+    const benign = { ...critical, id: "evt-low", severity: "Low" as const, relatedFindingIds: [] };
+    // Synthesis writes finding links onto the forensic row only; the super-timeline row has none.
+    await superTimelineStore.append("c1", [{ ...critical, relatedFindingIds: [] }, benign]);
+    await stateStore.save({ ...emptyState("c1"), forensicTimeline: [critical, benign] });
+
+    const row = async () =>
+      (await request(app).get("/cases/c1/host-scope")).body.hosts.find(
+        (h: { name: string }) => h.name === "ws-042",
+      );
+    expect((await row()).derivedStatus).toBe("confirmed");
+
+    await falsePositiveStore.save("c1", [
+      {
+        id: "event:evt-crit",
+        kind: "event",
+        ref: "EVT-CRIT",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    const after = await row();
+    expect(after.derivedStatus).toBe("unknown");
+    const signal = after.eligibility.criteria.find((c: { id: string }) => c.id === "no-open-signal");
+    expect(signal.met).toBe(true);
+
+    await falsePositiveStore.save("c1", []);
+    expect((await row()).derivedStatus).toBe("confirmed");
+  });
+
+  // #3363: a linked super-timeline row (a demoted forensic copy keeps its synthesis links) that is
+  // marked false positive no longer confirms the host.
+  it("drops a false-positive super-timeline row's finding link", async () => {
+    const linked = {
+      id: "evt-st",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Demoted row with a synthesis link",
+      severity: "Critical" as const,
+      mitreTechniques: [],
+      relatedFindingIds: ["f-1"],
+      sourceScreenshots: [],
+      asset: "ws-01.example.test",
+    };
+    await superTimelineStore.append("c1", [linked]);
+    await stateStore.save(emptyState("c1"));
+    const row = async () =>
+      (await request(app).get("/cases/c1/host-scope")).body.hosts.find(
+        (h: { name: string }) => h.name === "ws-01.example.test",
+      );
+    expect((await row()).derivedStatus).toBe("confirmed");
+
+    await falsePositiveStore.save("c1", [
+      {
+        id: "event:evt-st",
+        kind: "event",
+        ref: "evt-st",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    expect((await row()).derivedStatus).toBe("unknown");
+  });
+
+  // #3364: an unmarked event's link to a finding marked false positive no longer confirms the host,
+  // whether the link sits on the forensic row or on a super-timeline row.
+  it("drops links to a finding marked false positive", async () => {
+    const linked = {
+      id: "evt-lat",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Remote service creation",
+      severity: "Low" as const,
+      mitreTechniques: [],
+      relatedFindingIds: ["f-2"],
+      sourceScreenshots: [],
+      asset: "srv-02.example.test",
+    };
+    const stRow = { ...linked, id: "evt-st2", asset: "ws-03.example.test" };
+    await superTimelineStore.append("c1", [{ ...linked, relatedFindingIds: [] }, stRow]);
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [linked],
+      findings: [
+        {
+          id: "f-2",
+          severity: "High",
+          confidence: 80,
+          title: "Lateral movement",
+          description: "",
+          relatedIocs: [],
+          sourceScreenshots: [],
+          mitreTechniques: [],
+          relatedEventIds: ["evt-lat"],
+          firstSeen: "2026-05-02T10:00:00Z",
+          lastUpdated: "2026-05-02T10:00:00Z",
+          status: "open",
+        },
+      ],
+    });
+    type Row = {
+      name: string;
+      derivedStatus: string;
+      eligibility: { criteria: { id: string; met: boolean }[] };
+    };
+    const hosts = async (): Promise<Row[]> => (await request(app).get("/cases/c1/host-scope")).body.hosts;
+    const row = (list: Row[], name: string) => list.find((h) => h.name === name)!;
+    let list = await hosts();
+    expect(row(list, "srv-02.example.test").derivedStatus).toBe("confirmed");
+    expect(row(list, "ws-03.example.test").derivedStatus).toBe("confirmed");
+
+    await falsePositiveStore.save("c1", [
+      {
+        id: "finding:lateral movement",
+        kind: "finding",
+        ref: "Lateral movement",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    list = await hosts();
+    const srv = row(list, "srv-02.example.test");
+    expect(srv.derivedStatus).toBe("unknown");
+    expect(srv.eligibility.criteria.find((c) => c.id === "no-open-signal")!.met).toBe(true);
+    expect(row(list, "ws-03.example.test").derivedStatus).toBe("unknown");
+
+    await falsePositiveStore.save("c1", []);
+    expect(row(await hosts(), "srv-02.example.test").derivedStatus).toBe("confirmed");
+  });
+
+  // #3342: the decision fingerprint and the ledger read the same false-positive view of the tactics.
+  it("does not mark a fresh decision stale when a tactic-bearing finding is marked false positive", async () => {
+    await stateStore.save({
+      ...emptyState("c1"),
+      findings: [
+        {
+          id: "f-1",
+          severity: "High",
+          confidence: 80,
+          title: "Service persistence",
+          description: "",
+          relatedIocs: [],
+          sourceScreenshots: [],
+          mitreTechniques: ["T1543.003"],
+          relatedEventIds: [],
+          firstSeen: "2026-05-02T10:00:00Z",
+          lastUpdated: "2026-05-02T10:00:00Z",
+          status: "open",
+        },
+      ],
+    });
+    await falsePositiveStore.save("c1", [
+      {
+        id: "finding:service persistence",
+        kind: "finding",
+        ref: "Service persistence",
+        reason: "authorized-test",
+        note: "",
+        markedAt: "2026-05-03T00:00:00Z",
+        markedBy: "analyst",
+      },
+    ]);
+    await request(app)
+      .post("/cases/c1/host-scope/ws-042")
+      .send({ to: "out-of-scope", reason: "decommissioned" });
+    const row = (await request(app).get("/cases/c1/host-scope")).body.hosts.find(
+      (h: { name: string }) => h.name === "ws-042",
+    );
+    expect(row.stale).toBeUndefined();
   });
 
   it("persists the decision across requests", async () => {

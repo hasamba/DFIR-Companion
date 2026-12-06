@@ -2,7 +2,13 @@
 // (cloudRecordIdentity.ts) so the case's record ledger (cloudRecordStore.ts) is reused unchanged.
 //
 //   fortigate / panos / asa / syslog   key  log:<importer>|sha256:<hex of the normalized line>|#<n>
-//                                      hash the same line hash
+//   aws-vpc-flow / azure-vnet-flow     hash the same line hash
+//   (#3361: an AWS flow line, timed by its `start`; an Azure tuple prefixed with its
+//    target|mac|rule context, timed by its own timestamp)
+//   okta / google-workspace / k8s-audit / azure-storage / crowdstrike: the provider's own record id
+//   (providerRecordIdentity.ts, #3361), this line identity when a record has none
+//   snort / combined-log               hash the same line hash, timed by the record's own time
+//   falco / sysdig / srum-network      hash the same, over the record's canonical JSON (no line)
 //   zeek-conn                          key  log:zeek-conn|<uid>|<raw ts>
 //                                      hash sha256 of orig_bytes|resp_bytes|orig_pkts|resp_pkts|duration
 //
@@ -22,9 +28,32 @@ import { createHash } from "node:crypto";
 import { canonicalJson, type CloudRecordIdentity } from "./cloudRecordIdentity.js";
 import { getCI, str } from "./siemFieldPick.js";
 
-export { LOG_GROUP_PREFIX, logLedgerGroup } from "./logLedgerGroup.js";
+export { LOG_GROUP_PREFIX, logLedgerGroup, recordParserGroupPrefix } from "./logLedgerGroup.js";
 
-export type LogRecordImporter = "fortigate" | "panos" | "asa" | "syslog" | "zeek-conn";
+export type LogRecordImporter =
+  | "fortigate"
+  | "panos"
+  | "asa"
+  | "syslog"
+  | "zeek-conn"
+  | "aws-vpc-flow"
+  | "azure-vnet-flow"
+  | "okta"
+  | "google-workspace"
+  | "k8s-audit"
+  | "azure-storage"
+  | "crowdstrike"
+  | "wazuh" // #3361 B2: provider-id SIEM and host logs (siemRecordIdentity.ts)
+  | "security-onion"
+  | "journald"
+  | "auditd"
+  | "hayabusa"
+  | "chainsaw"
+  | "snort" // #3361 part C: the exact alert line
+  | "combined-log" // the exact access-log line
+  | "falco" // a Falco alert's canonical JSON
+  | "sysdig" // a sysdig event's canonical JSON
+  | "srum-network"; // a SrumECmd NetworkUsages row (its header-keyed canonical JSON)
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;

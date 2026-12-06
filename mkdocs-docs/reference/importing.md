@@ -133,6 +133,21 @@ import adds only the records the case does not already have, and its import resu
   (`N conflicting record(s) kept and flagged`).
 - **A record the severity floor or the event cap dropped is not remembered**, so a later import can still add
   it.
+- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs. A flow
+  record is its exact line (AWS) or its tuple with its NIC and rule (Azure), so the bytes an AWS export adds to
+  the [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
+- **Cloud and EDR logs that skip records already imported:** Okta, Google Workspace, Kubernetes audit, Azure
+  Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
+  `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
+  record without one is its exact content. CrowdStrike alerts from the Falcon API are not checked.
+- **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
+  journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
+  cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
+  it fired on. A record without an id is identified by its content. The same record in two export formats
+  (for example a Wazuh `alerts.json` and an API export) is still one record.
+- **Snort, web access logs, sysdig/Falco and SRUM network usage skip records already imported.** A Snort alert
+  or access-log request is its exact line; a sysdig or Falco record, or a SRUM row (KAPE), is its full content.
+  A SRUM total still describes the whole file it came from.
 
 Limits:
 
@@ -3600,6 +3615,12 @@ running `drop-log.txt` in the same `drop/` folder — including the terminal out
 previously-pending file is later run manually. Use it as an audit trail of everything the watcher has
 seen for this case.
 
+Each finished drop import also writes one `import` entry in the case's **Activity Log**, as an
+Import-button upload does: a file, a hunt zip, a batch of small files (one entry for the batch) and
+an offline collection each get one, with the events and IOCs it added. When a count is not known,
+the entry says so instead of showing zero. Screenshots, files handed to an external tool and pending
+files write no entry.
+
 A symbolic link or hardlink in `drop/` is never imported (security) and stays where it is, but the
 watcher writes one `SKIPPED` line to `drop-log.txt` and one to the server log the first time it sees
 each link, not on every poll (and once more after a server restart).
@@ -3686,7 +3707,8 @@ smaller result into `drop/` instead. 0 turns a limit off.
 ### Velociraptor offline collection zips
 
 An offline collector (one PC's `Collection-<host>-<date>.zip`) imports its results, whether you drop
-it into `drop/` or pick it in the dashboard's **Import** button (#3336). Before this, such a zip
+it into `drop/`, pick it in the dashboard's **Import** button, or import it from its path on the
+Companion machine (`import-file`, see the API reference) (#3336). Before this, such a zip
 waited in the "run a tool" banner and no rows came in.
 
 **What is recognised.** A zip with `collection_context.json` or `client_info.json` at the top and a
@@ -3701,6 +3723,15 @@ before.
 `.csv` twin of a JSON result is skipped. Files under `uploads/` are not imported; the summary lists how
 many were skipped. A result file that cannot be read is skipped and named in the summary; the others
 still import. If the zip is dropped again, result files already imported are not imported twice.
+
+**Large result files.** A result file larger than the drop folder's in-memory limit
+(`DFIR_DROP_MAX_BYTES`, 200 MB by default), such as an MFT or USN journal result, is no longer
+skipped (#3356). It is copied to a private temporary folder outside the case and read one record at
+a time, and the copy is deleted when its import ends. It still counts toward the limit on how far the
+zip may inflate. Only JSON Lines can be read this way. That is what offline collectors write, so in
+practice every result qualifies. A large result in another layout, or a UTF-16 one, is skipped and
+named in the summary with the reason. The rows of such a file name the collection zip and the file
+inside it as their source, because no second copy of the file is stored in the case.
 
 **The host.** It comes from `client_info.json`, then from `collection_context.json`. When neither
 names the PC, the dashboard asks for it (as for a bare Windows log export), and in the drop folder an
@@ -3731,6 +3762,13 @@ names a different collector of the case does not, and imports normally with "Cou
 collector made this zip". A zip without a password, or one opened with a password you typed, is never
 confirmed: when its file name and artifact list match a collector, the summary names that collector,
 but the rows import normally.
+
+**Activity log.** Each finished import of a collection adds one "import" entry to the case's activity
+log, with the summary line, whichever way the zip came in (#3357). When the zip was opened with a
+collector's own password, the entry names that collector build by its full ID, so the build and the
+import of its zip can be matched. An import that stops part way adds its entry when it finishes.
+Importing a collection that is already in the case again adds an "already imported — nothing new"
+entry instead of a second "imported" line (#3367).
 
 ### Many small CloudTrail files are imported in batches
 

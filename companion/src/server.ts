@@ -232,11 +232,10 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     resolveToolForExt: tools.resolveToolForExt,
     rawExtClaimed: tools.rawExtClaimed,
     runDropToolAndIngest: tools.runDropToolAndIngest,
-    indexCaptureText,
-    captureBuffers: analysis.captureBuffers,
-    flush: analysis.flush,
+    ...{ indexCaptureText, captureBuffers: analysis.captureBuffers, flush: analysis.flush },
     admitImport: (caseId, hint) => importLock.admitWithoutSection(caseId, hint), // #2785
     ingestVeloArtifactMap: (...a) => externalIngest.ingestVeloArtifactMap(...a), // created below (#3336)
+    ingestVeloArtifactFile: (...a) => externalIngest.ingestVeloArtifactFile(...a), // #3356
   });
   const monitors = createVeloMonitors({ store, options, ingestStreamed: imports.ingestStreamed });
   const markConclusionsOutOfDate = createConclusionsOutOfDate({
@@ -371,6 +370,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     startVeloHuntCollect: hunts.startVeloHuntCollect,
     listVeloHuntJobViews: hunts.listVeloHuntJobViews,
     ingestVeloArtifactMap: externalIngest.ingestVeloArtifactMap,
+    ingestVeloArtifactFile: externalIngest.ingestVeloArtifactFile,
     ingestVeloUploads: externalIngest.ingestVeloUploads,
     createVeloMonitor: monitors.createVeloMonitor,
     verifyVeloMonitorEnabled: monitors.verifyVeloMonitorEnabled,

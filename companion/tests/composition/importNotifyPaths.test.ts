@@ -162,6 +162,122 @@ describe("Velociraptor hunt collect", () => {
   });
 });
 
+// #3366 — each Velociraptor import that settles writes ONE "import" entry to the case's activity log,
+// beside its "import finished" message. A fake store records what was appended.
+interface Appended {
+  caseId: string;
+  category: string;
+  action: string;
+  detail: string;
+  outcome?: string;
+}
+function activitySink(opts: { reject?: boolean } = {}) {
+  const entries: Appended[] = [];
+  const store = {
+    add: async (caseId: string, e: Omit<Appended, "caseId">) => {
+      entries.push({ caseId, ...e });
+      if (opts.reject) throw new Error("disk full");
+      return e;
+    },
+  };
+  return { entries, sink: { activityLogStore: store as never, onActivity: () => undefined } };
+}
+
+describe("Velociraptor import activity entries (#3366)", () => {
+  const job = { bundleName: "Best Practice", huntId: "H.EXAMPLE", artifacts: ["A", "B", "C"] };
+
+  it("a hunt collect writes one import entry named after its bundle", () => {
+    const a = activitySink();
+    notifyHuntCollect({ ...asNotifier(recorder().dispatch), ...a.sink }, "c1", job, {
+      counts: { added: 40, highCritical: 3, superAdded: 900 },
+    });
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0]).toMatchObject({
+      caseId: "c1",
+      category: "import",
+      action: "import",
+      outcome: "success",
+    });
+    expect(a.entries[0].detail).toContain("velociraptor: Best Practice");
+    expect(a.entries[0].detail).toContain("+40 event(s)");
+  });
+
+  it("a collect whose every artifact failed is an error entry", () => {
+    const a = activitySink();
+    const skippedArtifacts = job.artifacts.map((name) => ({ name, error: "download failed" }));
+    notifyHuntCollect(
+      { ...asNotifier(recorder().dispatch), ...a.sink },
+      "c1",
+      { ...job, skippedArtifacts },
+      {},
+    );
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].outcome).toBe("error");
+    expect(a.entries[0].detail).toContain("no artifact could be read");
+  });
+
+  // No seen-before signal on this path: a collect that added nothing may be a FIRST collect whose
+  // rows were all dropped, so it reads "+0", never "already imported".
+  it("a collect that added nothing reads '+0 event(s)', never 'already imported'", () => {
+    const a = activitySink();
+    notifyHuntCollect({ ...asNotifier(recorder().dispatch), ...a.sink }, "c1", job, {
+      counts: { added: 0, highCritical: 0, superAdded: 0 },
+    });
+    expect(a.entries[0].outcome).toBe("success");
+    expect(a.entries[0].detail).toContain("+0 event(s)");
+    expect(a.entries[0].detail).not.toContain("already imported");
+  });
+
+  it("a collect that failed as a whole is an error entry naming the hunt id", () => {
+    const a = activitySink();
+    notifyHuntFailed(recorder().dispatch, "c1", "H.EXAMPLE", "boom", a.sink);
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].outcome).toBe("error");
+    expect(a.entries[0].detail).toContain("hunt H.EXAMPLE");
+    expect(a.entries[0].detail).toContain("boom");
+  });
+
+  it("an uploads-only import writes success when a file imported and error when every file was skipped", async () => {
+    const a = activitySink();
+    const run = (imported: string[], skipped: string[]) =>
+      notifyUploadsImport(
+        undefined,
+        "c1",
+        "velo-flow-uploads_F.EXAMPLE",
+        Promise.resolve({ addedEvents: 2, addedIocs: 1, imported, skipped }),
+        a.sink,
+      );
+    await run(["thor.json"], ["notes.bin"]);
+    await run([], ["notes.bin"]);
+    expect(a.entries.map((e) => e.outcome)).toEqual(["success", "error"]);
+    expect(a.entries[0].detail).toContain("velociraptor: velo-flow-uploads_F.EXAMPLE");
+    expect(a.entries[1].detail).toContain("no uploaded file could be imported");
+  });
+
+  it("an uploads-only import that throws writes an error entry and rethrows", async () => {
+    const a = activitySink();
+    await expect(
+      notifyUploadsImport(undefined, "c1", "u", Promise.reject(new Error("fetch failed")), a.sink),
+    ).rejects.toThrow("fetch failed");
+    expect(a.entries).toHaveLength(1);
+    expect(a.entries[0].outcome).toBe("error");
+    expect(a.entries[0].detail).toContain("fetch failed");
+  });
+
+  it("no store means no entry and no throw; a rejecting store never fails the import", async () => {
+    expect(() => notifyHuntCollect(asNotifier(recorder().dispatch), "c1", job, {})).not.toThrow();
+    const bad = activitySink({ reject: true });
+    const out = await notifyUploadsImport(
+      undefined,
+      "c1",
+      "u",
+      Promise.resolve({ addedEvents: 0, addedIocs: 0, imported: ["a.json"], skipped: [] }),
+      bad.sink,
+    );
+    expect(out.imported).toEqual(["a.json"]);
+  });
+});
+
 describe("drop folder sweep", () => {
   it("sends nothing for a sweep of screenshots only", () => {
     const r = recorder();

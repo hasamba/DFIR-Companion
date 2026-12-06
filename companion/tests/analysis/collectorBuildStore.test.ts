@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import {
   COLLECTOR_BUILDS_FILE,
+  COLLECTOR_SECRETS_FILE,
   CollectorBuildStore,
   INTERRUPTED_ERROR,
   listCollectorBuildSecrets,
@@ -77,6 +78,13 @@ describe("CollectorBuildStore", () => {
     await builds.create("c1", build("a", { state: "ready" }), "auto-pw-secret");
     const text = await readFile(join(cases.stateDir("c1"), COLLECTOR_BUILDS_FILE), "utf8");
     expect(text).not.toContain("auto-pw-secret");
+  });
+
+  it.skipIf(process.platform === "win32")("writes the password file owner-only (#3358)", async () => {
+    const { cases, builds } = await fresh();
+    await builds.create("c1", build("a", { state: "ready" }), "auto-pw-secret");
+    const st = await stat(join(cases.stateDir("c1"), COLLECTOR_SECRETS_FILE));
+    expect(st.mode & 0o777).toBe(0o600);
   });
 
   it("a build left 'building' by a stopped process reads as failed: interrupted", async () => {

@@ -10,7 +10,7 @@ import { parseCloudTrail } from "./awsImport.js";
 import { parseM365Audit } from "./m365Import.js";
 import { parseCombinedLog } from "./combinedLogImport.js";
 import { parseCloudActivity } from "./cloudActivityImport.js";
-import { parseGoogleWorkspaceReport } from "./googleWorkspaceImport.js";
+import { parseGoogleWorkspaceReport } from "./googleWorkspaceParse.js";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";

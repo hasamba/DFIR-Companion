@@ -192,6 +192,27 @@ describe("Create collector (#3336)", () => {
     expect(dl.status).toBe(423);
   });
 
+  it("cancel on a closed case stops the server build and records nothing but the build's state (#3357)", async () => {
+    const fake = makeFake();
+    const { app, activityLogStore, custodyStore } = await makeApp(fake);
+    const id = await saveBundle(app, "none");
+    const post = await request(app)
+      .post(`/cases/c1/velociraptor/bundles/${id}/collector`)
+      .send({ arch: "amd64" });
+    expect((await request(app).patch("/cases/c1/status").send({ status: "closed" })).status).toBe(200);
+    const del = await request(app).delete(`/cases/c1/velociraptor/collector-builds/${post.body.buildId}`);
+    expect(del.status).toBe(200);
+    expect(del.body.state).toBe("cancelled");
+    expect(
+      fake.calls.some((c) => c.program.includes("cancel_flow(client_id='server', flow_id='F.BUILD1')")),
+    ).toBe(true);
+    expect(JSON.stringify(await activityLogStore.load("c1"))).not.toContain("collector-build");
+    expect(await custodyStore.load("c1")).toEqual([]);
+    expect(
+      (await request(app).get(`/cases/c1/velociraptor/collector-builds/${post.body.buildId}`)).body.state,
+    ).toBe("cancelled");
+  });
+
   it("a case closed while building fails the build and records nothing", async () => {
     const fake = makeFake();
     const { app, activityLogStore, custodyStore } = await makeApp(fake);

@@ -86,6 +86,7 @@ export interface ImportIngestDeps {
 // import; re-exported here for the callers that have always taken it from this module.
 import type { ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 export type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 
 export interface ImportIngest {
@@ -632,8 +633,9 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       const baseline = await baselineOf(caseId);
       try {
         const s = await dispatchAndSettle(baseline);
-        // From the baseline while the section is held (#3339): the journal goes with the section.
-        if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0))
+        // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
+        const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
+        if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0 || (await ledgered(undoLabel))))
           await deps.pushImportCheckpoint(caseId, baseline, undoLabel);
         return s;
       } finally {

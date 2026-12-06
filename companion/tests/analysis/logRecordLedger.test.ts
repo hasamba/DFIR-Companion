@@ -9,6 +9,7 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
 import { everyMinutes, fortiFail, syslogFail, syslogInfo } from "../helpers/logLedgerFixtures.js";
+import { awsFlowLine } from "../helpers/flowLogFixtures.js";
 
 // #3294 AC7 and AC11 through the pipeline with a real record ledger on a temp case: a record a floor or
 // the cap dropped is not marked seen, and a ledger write failure after the save never fails the import.
@@ -55,6 +56,27 @@ describe("AC7: a record dropped by the floor or the cap is not marked seen (#329
     const second = await pipeline.importSyslog("c1", MIXED, opts("s2"));
     expect(lastNote(second)).toContain("6 duplicate record(s) skipped");
     expect(second.forensicTimeline.some((e) => e.description.includes("session opened"))).toBe(true);
+  });
+});
+
+describe("#3361: an AWS VPC flow record the cap dropped is not marked seen", () => {
+  // Two hourly groups of two records each; a cap of one event keeps only one group.
+  const FILE = [awsFlowLine(5, 100), awsFlowLine(6, 100), awsFlowLine(65, 100), awsFlowLine(66, 100)].join(
+    "\n",
+  );
+
+  it("only the kept group's records are duplicates on a later import", async () => {
+    const { pipeline } = await makePipeline();
+    await pipeline.importAwsFlowLog("c1", FILE, { ...opts("v1"), awsFlowLog: { maxEvents: 1 } });
+    const second = await pipeline.importAwsFlowLog("c1", FILE, opts("v2"));
+    expect(lastNote(second)).toContain("2 duplicate record(s) skipped");
+  });
+
+  it("the same file twice: every record is a duplicate and the import says so", async () => {
+    const { pipeline } = await makePipeline();
+    await pipeline.importAwsFlowLog("c1", FILE, opts("v1"));
+    const second = await pipeline.importAwsFlowLog("c1", FILE, opts("v2"));
+    expect(lastNote(second)).toContain("4 duplicate record(s) skipped");
   });
 });
 

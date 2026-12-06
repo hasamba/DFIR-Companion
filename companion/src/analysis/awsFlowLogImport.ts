@@ -47,6 +47,9 @@ import {
   aggregateEvents,
   maxEventsDefault,
 } from "./siemImport.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
+import { createLineIdentifier } from "./logRecordIdentity.js";
 
 export interface AwsFlowLogImportOptions {
   aggregate?: boolean;
@@ -220,48 +223,88 @@ function mapFlowRecord(r: FlowRecord, sink: Map<string, SiemIoc>, recordIndex: n
   };
 }
 
-export function parseAwsFlowLog(text: string, opts: AwsFlowLogImportOptions = {}): AwsFlowLogParseResult {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const sink = new Map<string, SiemIoc>();
-  const mapped: MappedEvent[] = [];
-  let nodata = 0;
-  let skipdata = 0;
-  let malformed = 0;
+interface FlowLine {
+  record: FlowRecord;
+  index: number; // the line's index among the upload's non-blank lines (its `record:<n>` locator)
+  line: string;
+}
 
+interface ReadFlowLog {
+  records: FlowLine[];
+  total: number;
+  nodata: number;
+  skipdata: number;
+  malformed: number;
+}
+
+function readFlowLog(text: string): ReadFlowLog {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const out: ReadFlowLog = { records: [], total: lines.length, nodata: 0, skipdata: 0, malformed: 0 };
   lines.forEach((line, index) => {
     const { record, logStatus } = parseLine(line);
-    if (record) {
-      mapped.push(mapFlowRecord(record, sink, index));
-    } else if (logStatus === "NODATA") {
-      nodata++;
-    } else if (logStatus === "SKIPDATA") {
-      skipdata++;
-    } else {
-      malformed++;
-    }
+    if (record) out.records.push({ record, index, line });
+    else if (logStatus === "NODATA") out.nodata++;
+    else if (logStatus === "SKIPDATA") out.skipdata++;
+    else out.malformed++;
   });
+  return out;
+}
 
+function finishFlowLog(
+  read: ReadFlowLog,
+  mapped: MappedEvent[],
+  sink: Map<string, SiemIoc>,
+  opts: AwsFlowLogImportOptions,
+  provenance?: AggregateProvenance,
+): AwsFlowLogParseResult {
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    ...(provenance ? { provenance } : {}),
   });
-
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const maxIocs = opts.maxIocs ?? 5000;
-
   return {
     events,
-    iocs: [...sink.values()].slice(0, maxIocs),
-    total: lines.length,
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total: read.total,
     kept: events.length,
     dropped: Math.max(0, mapped.length - represented),
     groups,
     format: "aws-vpc-flow-log",
-    nodata,
-    skipdata,
-    malformed,
+    nodata: read.nodata,
+    skipdata: read.skipdata,
+    malformed: read.malformed,
   };
+}
+
+export function parseAwsFlowLog(text: string, opts: AwsFlowLogImportOptions = {}): AwsFlowLogParseResult {
+  const read = readFlowLog(text);
+  const sink = new Map<string, SiemIoc>();
+  const mapped = read.records.map((r) => mapFlowRecord(r.record, sink, r.index));
+  return finishFlowLog(read, mapped, sink, opts);
+}
+
+/**
+ * The import path (#3361): every record is classified against the case's record ledger before it is
+ * aggregated, so a record an earlier, overlapping export already brought in adds neither count nor
+ * bytes. Identity is the exact line plus its occurrence, bucketed by the record's `start` — flow lines
+ * carry no id. Without a ledger this is parseAwsFlowLog.
+ */
+export async function parseAwsFlowLogGated(
+  text: string,
+  opts: AwsFlowLogImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<AwsFlowLogParseResult> {
+  const read = readFlowLog(text);
+  const sink = new Map<string, SiemIoc>();
+  const identify = createLineIdentifier("aws-vpc-flow");
+  const { rows } = await gateMappedRecords(
+    opts.recordLedger,
+    read.records,
+    (r) => identify(r.line, new Date(r.record.startSec * 1000).toISOString()),
+    (r) => mapFlowRecord(r.record, sink, r.index),
+  );
+  return finishFlowLog(read, rows, sink, opts, opts.recordLedger?.provenance);
 }
 
 /** True for a plain-text default-format VPC Flow Log line — used by importDetect.ts. */
