@@ -1,6 +1,7 @@
 // #3344: the forensic timeline's "Hide out-of-scope" toggle. The server names the spellings to hide;
 // this file holds them per case, never applies another case's, never hides on unknown data,
 // remembers the toggle per case and offers to turn it on after an out-of-scope decision.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
@@ -14,6 +15,7 @@ interface OosApi {
   outOfScopeCountIn(list: Array<{ asset?: string }>): number;
   toggleOutOfScopeHidden(): Promise<void>;
   offerHideOutOfScope(caseId: string, host: string): boolean;
+  outOfScopeLiveChange(caseId: string): void;
 }
 
 interface Btn {
@@ -244,4 +246,115 @@ describe("timeline count label and filter key for Hide out-of-scope (#3344)", ()
       api.timelineFilterKey({ caseId: "c1", oosHidden: false }),
     );
   });
+});
+
+// Codex review of #3344: a live finding can confirm a hidden host, new rows can make its decision
+// stale, a merge can change its spellings. Each live change drops the spellings before the timeline
+// renders (unknown data hides nothing) and, only while the toggle is on, schedules ONE coalesced
+// refresh through the own-fetch path.
+describe("Hide out-of-scope under live evidence changes", () => {
+  function liveLoad(store: Record<string, string>) {
+    const timers: Array<{ fn: () => void; ms: number; live: boolean }> = [];
+    const bodies: unknown[] = [];
+    const calls: string[] = [];
+    const btn = button();
+    const api = loadDashboardModule<OosApi>("dashboard-oos-filter.js", [], {
+      activeCaseId: "c1",
+      document: { getElementById: (id: string) => (id === "evOosFilterBtn" ? btn : null) },
+      localStorage: {
+        getItem: (k: string) => (k in store ? store[k] : null),
+        setItem: (k: string, v: string) => (store[k] = v),
+      },
+      DfirState: { lastFt: () => [] },
+      renderTimelineEvents: () => {},
+      setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms, live: true }) - 1,
+      clearTimeout: (id: number) => {
+        if (timers[id]) timers[id].live = false;
+      },
+      fetch: (url: string) => {
+        calls.push(url);
+        const body = bodies.shift();
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+      },
+    });
+    const fire = () => {
+      for (const t of timers) {
+        if (!t.live) continue;
+        t.live = false;
+        t.fn();
+      }
+    };
+    const live = () => timers.filter((t) => t.live);
+    return { api, btn, calls, bodies, fire, live };
+  }
+  const drain = () => new Promise((r) => setImmediate(r));
+
+  it("shows a hidden host's rows at once, keeps them while the refresh is out, and keeps the refreshed answer", async () => {
+    const { api, calls, bodies, fire, live } = liveLoad({ "dfir.oosHidden.c1": "1" });
+    api.setOutOfScopeHosts("c1", ledger(["ws-042"], 1));
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(true);
+    api.outOfScopeLiveChange("c1");
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(false);
+    expect(api.outOfScopeHideChosen()).toBe(true);
+    expect(live()).toHaveLength(1);
+    expect(live()[0].ms).toBeGreaterThanOrEqual(1500);
+    // A finding now links to the host: the refreshed ledger no longer lists it.
+    bodies.push(ledger([], 1, 1));
+    fire();
+    expect(calls).toEqual(["/cases/c1/host-scope"]);
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(false);
+    await drain();
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(false);
+  });
+
+  it("coalesces a burst of live updates into one fetch", async () => {
+    const { api, calls, bodies, fire, live } = liveLoad({ "dfir.oosHidden.c1": "1" });
+    api.setOutOfScopeHosts("c1", ledger(["ws-042"], 1));
+    for (let i = 0; i < 5; i++) api.outOfScopeLiveChange("c1");
+    expect(live()).toHaveLength(1);
+    bodies.push(ledger(["ws-042"], 1));
+    fire();
+    await drain();
+    expect(calls).toHaveLength(1);
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(true);
+  });
+
+  it("fetches nothing while the toggle is off, and keeps the button's count", () => {
+    const { api, btn, calls, live } = liveLoad({});
+    api.setOutOfScopeHosts("c1", ledger(["ws-042"], 1));
+    api.outOfScopeLiveChange("c1");
+    expect(live()).toHaveLength(0);
+    expect(calls).toEqual([]);
+    expect(btn.textContent).toBe("Hide out-of-scope (1)");
+  });
+
+  it("ignores another case's live change", () => {
+    const { api, live } = liveLoad({ "dfir.oosHidden.c1": "1" });
+    api.setOutOfScopeHosts("c1", ledger(["ws-042"], 1));
+    api.outOfScopeLiveChange("c2");
+    expect(api.isOutOfScopeAsset("ws-042")).toBe(true);
+    expect(live()).toHaveLength(0);
+  });
+});
+
+describe("live messages reach the out-of-scope filter (#3344)", () => {
+  const src = readFileSync(new URL("../../../public/js/dashboard-case-connect.js", import.meta.url), "utf8");
+  const branch = (type: string) => {
+    const start = src.indexOf(`msg.type === "${type}"`);
+    return src.slice(start, src.indexOf("} else if", start + 1));
+  };
+  const CALL = 'if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId);';
+
+  it("drops the spellings before a state push re-renders the timeline", () => {
+    const state = branch("state");
+    expect(state.indexOf(CALL)).toBeGreaterThan(-1);
+    expect(state.indexOf(CALL)).toBeLessThan(state.indexOf("render(msg.state)"));
+  });
+
+  it.each(["super_timeline_changed", "asset_overrides_changed", "false_positive_changed"])(
+    "%s invalidates them",
+    (type) => {
+      expect(branch(type)).toContain(CALL);
+    },
+  );
 });

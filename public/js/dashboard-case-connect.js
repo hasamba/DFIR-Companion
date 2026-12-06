@@ -587,7 +587,7 @@
     };
     const cockpit = () => once("cockpit", () => loadCockpit(caseId));
     if (msg.type === "state") {
-      typeof render === "function" && render(msg.state);
+      if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId); typeof render === "function" && render(msg.state); // #3344 drop stale out-of-scope spellings first
       cockpit();
       once("assetGraph", () => scheduleAssetGraphReload());
       scheduleEvidenceGraphReload();
@@ -661,7 +661,7 @@
       loadSavedTimeframes(caseId);
     else if (msg.type === "super_timeline_changed") {
       once("superTimeline", () => loadSuperTimeline(caseId));
-      scheduleLoginGraphReload(caseId);
+      scheduleLoginGraphReload(caseId); if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId); // #3344
       // #2217: an import's new origin shows on the Sigma coverage card without a reload.
       if (typeof loadSigmaCoverage === "function") loadSigmaCoverage(caseId);
     } else if (msg.type === "playbook_changed") {
@@ -670,7 +670,7 @@
       if (typeof refreshSecondLookLeads === "function") refreshSecondLookLeads(caseId);
     } else if (msg.type === "asset_overrides_changed") {
       once("assetGraph", () => loadAssetGraph(caseId));
-      loadAssetOverrides(caseId);
+      loadAssetOverrides(caseId); if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId); // #3344 a merge moves spellings
     } else if (msg.type === "import_meta_changed") {
       loadImportMeta(caseId);
       cockpit();
@@ -684,7 +684,7 @@
     else if (msg.type === "importers_changed") {
       if (document.getElementById("stab-importers")) loadImporters();
     } else if (msg.type === "false_positive_changed") {
-      loadFalsePositives(caseId);
+      loadFalsePositives(caseId); if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId); // #3344 a mark changes eligibility (#3342)
       if (typeof loadHandoff === "function") loadHandoff(caseId); // #3233 its dismissal list
     }
     else if (msg.type === "learned_patterns_changed")

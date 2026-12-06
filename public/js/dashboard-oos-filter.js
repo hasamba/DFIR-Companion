@@ -12,16 +12,20 @@
 // (setOutOfScopeHosts), or says its load was deferred because the panel is hidden (#2854,
 // outOfScopeDeferred) — then this file fetches the ledger itself, but only when the toggle is on.
 // Unknown, failed or another case's data never hides a row. The toggle is remembered per case.
+// A live evidence change (js/dashboard-case-connect.js) drops the spellings at once and, while the
+// toggle is on, refreshes them once the burst of pushes is over (outOfScopeLiveChange).
 (function () {
   const STORE_KEY = "dfir.oosHidden.";
   let owner = null; // the case the held data belongs to
-  let status = "none"; // "none" | "deferred" | "loading" | "loaded" | "failed"
+  let status = "none"; // "none" | "deferred" | "loading" | "loaded" | "stale" | "failed"
   let spellings = new Set();
   let hiddenHosts = 0; // hosts whose events the toggle hides
   let shownForReview = 0; // out-of-scope hosts kept visible (stale decision or finding-linked)
   let gen = 0; // generation token: the newest push or own fetch wins
   let hide = false;
   let hideCase = null; // the case `hide` was read for
+  let refreshTimer = null; // the one coalesced refresh after live evidence changes
+  const LIVE_REFRESH_MS = 1500;
 
   function activeCase() {
     return typeof activeCaseId !== "undefined" ? activeCaseId : null;
@@ -93,9 +97,12 @@
           }
         : { show: false };
     }
-    if (!mine || status !== "loaded") {
+    // After a live change the spellings are dropped, but with the toggle off nothing is hidden and
+    // the last count still reads right until the next load.
+    const counted = status === "loaded" || (status === "stale" && !on);
+    if (!mine || !counted) {
       // Deferred (the Scope panel is hidden) or still loading: no count yet.
-      const known = mine && (status === "deferred" || status === "loading");
+      const known = mine && (status === "deferred" || status === "loading" || status === "stale");
       return {
         show: on || known,
         text: on ? "Out-of-scope hidden" : "Hide out-of-scope",
@@ -195,6 +202,25 @@
     return Promise.resolve();
   }
 
+  // Live evidence changed for the case (a state push, new super-timeline rows, a host merge): a
+  // finding may now confirm a hidden host, its decision may be stale, its spellings may differ. The
+  // spellings are dropped BEFORE the timeline re-renders, so nothing is hidden on old data, and an
+  // in-flight own fetch is superseded. Only while the toggle is on, ONE refresh is scheduled — an
+  // import's burst of pushes costs a single ledger read.
+  function outOfScopeLiveChange(caseId) {
+    if (!caseId || caseId !== activeCase() || owner !== caseId) return;
+    gen++;
+    spellings = new Set();
+    if (status === "loaded" || status === "loading" || status === "failed") status = "stale";
+    paintButton();
+    if (!hideChosen() || typeof setTimeout !== "function") return;
+    if (refreshTimer !== null && typeof clearTimeout === "function") clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      if (caseId === activeCase() && hideChosen() && !loadedForActive()) void fetchOwn(caseId);
+    }, LIVE_REFRESH_MS);
+  }
+
   function toggleOutOfScopeHidden() {
     const c = activeCase();
     if (!c) return Promise.resolve();
@@ -232,4 +258,5 @@
   window.outOfScopeCountIn = countIn;
   window.toggleOutOfScopeHidden = toggleOutOfScopeHidden;
   window.offerHideOutOfScope = offerHideOutOfScope;
+  window.outOfScopeLiveChange = outOfScopeLiveChange;
 })();

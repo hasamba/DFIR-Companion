@@ -19,6 +19,11 @@
   let hostScopeLoadSeq = 0; // generation token: only the latest load may mutate the ledger
   let hostScopeLoadCase = null; // which case the latest load belongs to (decides decision reconciliation)
   let hostScopeFilter = "all";
+  // Decisions in flight per case (#3344): { count, skipped }. Overlapping decisions share one load
+  // generation, so an older response arriving after a newer one would undo it (a reopen overwritten
+  // by the out-of-scope answer before it). While another decision for the case is out, a response is
+  // not applied; once the last settles, a skipped one means the board reconciles with a fresh load.
+  const decisionsInFlight = new Map();
 
   const STATUS_LABEL = {
     unknown: "Not assessed",
@@ -346,22 +351,32 @@
     // itself still landed server-side, so the caller's success flow is unaffected; only the
     // local cache and pane are protected from being repainted with the old case's board.
     const seq = hostScopeLoadSeq;
-    const r = await fetch(
-      `/cases/${encodeURIComponent(caseId)}/host-scope/${encodeURIComponent(host)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to, reason }),
-      },
-    );
-    if (!r.ok) {
-      // Throw rather than return false: the ledger is append-only and quoted in the report, so a
-      // decision that never landed must be SAID — the caller surfaces this, no caller consumed
-      // the boolean, and a silent false left the analyst believing their clearance was recorded.
-      const e = await r.json().catch(() => ({}));
-      throw new Error(e.error || "HTTP " + r.status);
+    const flight = decisionsInFlight.get(caseId) || { count: 0, skipped: false };
+    flight.count++;
+    decisionsInFlight.set(caseId, flight);
+    let ledger;
+    try {
+      const r = await fetch(
+        `/cases/${encodeURIComponent(caseId)}/host-scope/${encodeURIComponent(host)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to, reason }),
+        },
+      );
+      if (!r.ok) {
+        // Throw rather than return false: the ledger is append-only and quoted in the report, so a
+        // decision that never landed must be SAID — the caller surfaces this, no caller consumed
+        // the boolean, and a silent false left the analyst believing their clearance was recorded.
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || "HTTP " + r.status);
+      }
+      ledger = await r.json();
+    } catch (err) {
+      settleDecision(caseId, flight, false);
+      throw err;
     }
-    const ledger = await r.json();
+    if (!settleDecision(caseId, flight, true)) return true;
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;
       paintHostScope();
@@ -377,6 +392,22 @@
       void loadHostScope(caseId);
     }
     return true;
+  }
+
+  // Counts one decision as settled. True when its response may be applied: no other decision for the
+  // case is still out and none was skipped. Otherwise the response is not applied, and the last
+  // decision to settle reconciles with a fresh load — unless a different case has taken the panel,
+  // where reloading the old case would clobber the new one.
+  function settleDecision(caseId, flight, answered) {
+    flight.count--;
+    if (flight.count > 0) {
+      if (answered) flight.skipped = true;
+      return false;
+    }
+    decisionsInFlight.delete(caseId);
+    if (!flight.skipped) return answered;
+    if (hostScopeLoadCase === caseId) void loadHostScope(caseId);
+    return false;
   }
 
   // DfirTimelineView's `hostScope` painter: the toolbar filter changed, so repaint the loaded

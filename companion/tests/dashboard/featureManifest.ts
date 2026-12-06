@@ -878,6 +878,7 @@ export const FEATURES: Feature[] = [
       "outOfScopeCountIn",
       "toggleOutOfScopeHidden",
       "offerHideOutOfScope",
+      "outOfScopeLiveChange",
     ],
     private: ["spellings", "owner", "hide"],
   },

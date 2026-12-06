@@ -448,6 +448,48 @@ describe("feeding the timeline's Hide out-of-scope toggle", () => {
     expect(offers).toEqual([]);
   });
 
+  it("overlapping decisions answered out of order converge on a fresh load, not the older answer", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed, offers } = fedPanel(fetch);
+    const body = () => (fed.at(-1)?.[1] as { hosts: Array<{ name: string }> } | null)?.hosts[0]?.name;
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const marked = p.decideHostScope("case-a", "host-a", "out-of-scope", "decommissioned");
+    const reopened = p.decideHostScope("case-a", "host-a", "unknown", "");
+    // The reopen answers first while the out-of-scope decision is still out: not applied.
+    pending[2].resolve(okLedger("reopened"));
+    await reopened;
+    expect(fed).toHaveLength(1);
+    // The older out-of-scope answer arrives last: not applied either, and no offer from it.
+    pending[1].resolve(okLedger("marked"));
+    await marked;
+    expect(fed).toHaveLength(1);
+    expect(offers).toEqual([]);
+    // A fresh load reads the persisted ledger and feeds the panel and the timeline.
+    expect(pending).toHaveLength(4);
+    expect(pending[3].url).toBe("/cases/case-a/host-scope");
+    pending[3].resolve(okLedger("reopened"));
+    await drain();
+    expect(body()).toBe("reopened");
+  });
+
+  it("a rejected decision overlapping another still reconciles once both settle", async () => {
+    const { pending, fetch } = deferredFetch();
+    const { p, fed } = fedPanel(fetch);
+    void p.loadHostScope("case-a");
+    pending[0].resolve(okLedger("host-a"));
+    await drain();
+    const first = p.decideHostScope("case-a", "host-a", "out-of-scope", "why");
+    const second = p.decideHostScope("case-a", "host-a", "cleared", "");
+    pending[1].resolve(okLedger("marked"));
+    await first;
+    pending[2].resolve({ ok: false, status: 400, json: async () => ({ error: "a reason is required" }) });
+    await expect(second).rejects.toThrow("a reason is required");
+    expect(fed).toHaveLength(1);
+    expect(pending).toHaveLength(4);
+  });
+
   it("tells the toggle when the hidden panel defers its load (#2854)", async () => {
     const { fetch, pending } = deferredFetch();
     const { p, fed, deferred } = fedPanel(fetch, { DfirPanelDefer: { skip: () => true } });
