@@ -82,17 +82,32 @@ async function recordActivity(ctx: RouteContext, caseId: string, b: CollectorBui
   }
 }
 
+interface CustodyFile {
+  fileName: string;
+  sha256: string;
+  size: number;
+  source: string;
+}
+
+/**
+ * The build's custody records: the collector, or a package AND the stock program it runs with
+ * (#3377). Both are appended in ONE batch, so a failed append never leaves half of the pair; on a
+ * resumed finalization only the records not yet present are written (each at most once).
+ */
 async function recordCustody(ctx: RouteContext, caseId: string, b: CollectorBuild): Promise<void> {
-  await recordCustodyFile(ctx, caseId, b, {
-    fileName: String(b.fileName),
-    sha256: String(b.sha256),
-    size: Number(b.size),
-    source: `Velociraptor ${buildRecordText(b)}`,
-  });
-  // A package build sends out TWO files: the package and the stock program it runs with (#3377).
+  const store = ctx.options.custodyStore;
+  if (!store) return;
+  const files: CustodyFile[] = [
+    {
+      fileName: String(b.fileName),
+      sha256: String(b.sha256),
+      size: Number(b.size),
+      source: `Velociraptor ${buildRecordText(b)}`,
+    },
+  ];
   const p = b.program;
   if (p)
-    await recordCustodyFile(ctx, caseId, b, {
+    files.push({
       fileName: p.fileName,
       sha256: p.sha256,
       size: p.size,
@@ -100,30 +115,28 @@ async function recordCustody(ctx: RouteContext, caseId: string, b: CollectorBuil
         `Velociraptor program "${p.fileName}" (inventory tool ${p.tool}${p.version ? ` ${p.version}` : ""}) ` +
         `from the server's tool inventory, to run offline collector package "${b.fileName}" (build ${b.buildId})`,
     });
-}
-
-async function recordCustodyFile(
-  ctx: RouteContext,
-  caseId: string,
-  b: CollectorBuild,
-  file: { fileName: string; sha256: string; size: number; source: string },
-): Promise<void> {
-  const store = ctx.options.custodyStore;
-  if (!store) return;
-  const artifactPath = buildCustodyPath({ buildId: b.buildId, fileName: file.fileName, sha256: file.sha256 });
   try {
-    if ((await store.load(caseId)).some((r) => r.artifactPath === artifactPath)) return;
-    await store.record(caseId, {
-      artifactPath,
-      sha256: file.sha256,
-      bytes: file.size,
-      collectedBy: b.createdBy,
-      collectedAt: b.finishedAt ?? new Date().toISOString(),
-      source: file.source,
-      trigger: BUILD_TARGET,
+    const existing = new Set((await store.load(caseId)).map((r) => r.artifactPath));
+    const missing = files
+      .map((f) => ({
+        f,
+        artifactPath: buildCustodyPath({ buildId: b.buildId, fileName: f.fileName, sha256: f.sha256 }),
+      }))
+      .filter((x) => !existing.has(x.artifactPath));
+    await store.recordMany(
       caseId,
-      event: "transferred",
-    });
+      missing.map(({ f, artifactPath }) => ({
+        artifactPath,
+        sha256: f.sha256,
+        bytes: f.size,
+        collectedBy: b.createdBy,
+        collectedAt: b.finishedAt ?? new Date().toISOString(),
+        source: f.source,
+        trigger: BUILD_TARGET,
+        caseId,
+        event: "transferred" as const,
+      })),
+    );
   } catch (e) {
     throw new BuildRecordError(`Could not write the case's chain of custody: ${(e as Error).message}`);
   }

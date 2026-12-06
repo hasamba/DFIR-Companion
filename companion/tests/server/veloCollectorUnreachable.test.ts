@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import request from "supertest";
 import { collectorJobTiming } from "../../src/routes/veloCollectorJob.js";
+import { VeloQueryTimeoutError } from "../../src/integrations/velociraptor/velociraptorApi.js";
 import { makeApp, makeFake, saveBundle } from "../helpers/veloCollectorHarness.js";
 
 // #3376: Create collector with the Velociraptor server down. The options answer says so plainly and
 // offers no CPU type; Build fails fast after ONE server call and leaves no build record.
 
 const REFUSED =
-  'query: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 127.0.0.1:8001: connect: connection refused"';
+  'velociraptor: error: query: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 127.0.0.1:8001: connect: connection refused"';
 const DEFINITION = "names='Server.Utils.CreateCollector'";
 
 const saved = { ...collectorJobTiming };
@@ -34,7 +35,7 @@ describe("collector options with the server down (#3376)", () => {
 
   it("a query that runs past the deadline says how long it waited, in seconds", async () => {
     const fake = makeFake();
-    fake.throwOn = () => "Velociraptor query timed out after 45000ms";
+    fake.throwOn = () => new VeloQueryTimeoutError(45000);
     const { app } = await makeApp(fake);
     const id = await saveBundle(app, "auto");
     const res = await request(app).get(`/cases/c1/velociraptor/bundles/${id}/collector-options`);
@@ -118,5 +119,27 @@ describe("Build with the server down (#3376)", () => {
     const defReads = fake.calls.filter((c) => c.program.includes(DEFINITION));
     expect(defReads).toHaveLength(1);
     expect(fake.calls[0].program).toContain(DEFINITION);
+  });
+});
+
+describe("macOS collector options follow the build's Generic OS (#3377 review)", () => {
+  it("offers both macOS CPU types when the server accepts Generic, even without MacOS/MacOSArm", async () => {
+    const fake = makeFake();
+    fake.osChoices = ["Windows", "Linux", "Generic"];
+    const { app } = await makeApp(fake);
+    const id = await saveBundle(app, "none", "macos");
+    const res = await request(app).get(`/cases/c1/velociraptor/bundles/${id}/collector-options`);
+    expect(res.body.blocked).toBeUndefined();
+    expect(res.body.arches.map((a: { arch: string }) => a.arch)).toEqual(["arm64", "amd64"]);
+  });
+
+  it("a server whose CreateCollector lacks Generic blocks macOS with a specific reason", async () => {
+    const fake = makeFake();
+    fake.osChoices = ["Windows", "WindowsArm64", "Linux", "MacOS", "MacOSArm"];
+    const { app } = await makeApp(fake);
+    const id = await saveBundle(app, "none", "macos");
+    const res = await request(app).get(`/cases/c1/velociraptor/bundles/${id}/collector-options`);
+    expect(res.body.arches).toEqual([]);
+    expect(res.body.blocked).toMatch(/Generic collector.*macOS/);
   });
 });

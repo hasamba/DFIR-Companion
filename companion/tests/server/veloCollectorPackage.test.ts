@@ -2,7 +2,14 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHash } from "node:crypto";
 import request from "supertest";
 import { collectorJobTiming } from "../../src/routes/veloCollectorJob.js";
-import { listCollectorBuildSecrets } from "../../src/analysis/collectorBuildStore.js";
+import {
+  COLLECTOR_BUILDS_FILE,
+  CollectorBuildStore,
+  listCollectorBuildSecrets,
+} from "../../src/analysis/collectorBuildStore.js";
+import { CustodyStore, type CustodyRecordInput } from "../../src/analysis/custody.js";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   binary,
   makeApp,
@@ -176,6 +183,12 @@ describe("macOS always builds a Generic package (#3377)", () => {
       command: `chmod +x velociraptor-darwin-arm64 && sudo ./velociraptor-darwin-arm64 -- --embedded_config ${PACKAGE_NAME}`,
       note: expect.stringMatching(/no macOS Velociraptor program.*releases/),
     });
+    // DFIR Companion did not verify or record this program: the note says so and points at the checksum
+    expect(ready.run).toMatchObject({
+      note: expect.stringMatching(/has not verified or recorded/),
+    });
+    expect(String((ready.run as { note: string }).note)).toMatch(/published checksum/);
+    expect(ready.run).toMatchObject({});
     const custody = await h.custodyStore.load("c1");
     expect(custody).toHaveLength(1);
   });
@@ -221,5 +234,65 @@ describe("a package build is ready only with BOTH files verified and recorded (#
     expect(String(failed.error)).toMatch(/Velociraptor program on the server does not match/);
     expect(await h.custodyStore.load("c1")).toEqual([]);
     expect(JSON.stringify(await h.activityLogStore.load("c1"))).not.toContain("collector-build");
+  });
+});
+
+describe("review fixes (#3377)", () => {
+  it("cancel stops the flow the cancelled record names, even when the Generic flow was swapped in meanwhile", async () => {
+    collectorJobTiming.pollMs = 60_000; // keep the poller out of the way: only DELETE reads the record
+    const fake = packageFake();
+    const h = await makeApp(fake);
+    const id = await saveBundle(h.app, "none");
+    const post = await request(h.app)
+      .post(`/cases/c1/velociraptor/bundles/${id}/collector`)
+      .send({ arch: "amd64" });
+    const file = join(h.store.stateDir("c1"), COLLECTOR_BUILDS_FILE);
+    // Publish a new flow id right after the DELETE route's first read, before its locked update.
+    const origGet = CollectorBuildStore.prototype.get;
+    let swapped = false;
+    CollectorBuildStore.prototype.get = async function (caseId: string, buildId: string) {
+      const b = await origGet.call(this, caseId, buildId);
+      if (!swapped && b?.flowId === "F.BUILD1") {
+        swapped = true;
+        const all = JSON.parse(await readFile(file, "utf8")) as Array<Record<string, unknown>>;
+        await writeFile(
+          file,
+          JSON.stringify(all.map((x) => ({ ...x, flowId: "F.BUILD2", kind: "package" }))),
+        );
+      }
+      return b;
+    };
+    try {
+      const del = await request(h.app).delete(`/cases/c1/velociraptor/collector-builds/${post.body.buildId}`);
+      expect(del.status).toBe(200);
+      expect(del.body.state).toBe("cancelled");
+    } finally {
+      CollectorBuildStore.prototype.get = origGet;
+    }
+    const cancels = fake.calls.filter((c) => c.program.includes("cancel_flow(")).map((c) => c.program);
+    expect(cancels).toEqual([expect.stringContaining("flow_id='F.BUILD2'")]);
+  });
+
+  it("a failure recording the program leaves no custody record for the package either", async () => {
+    const fake = packageFake();
+    class FailingProgram extends CustodyStore {
+      override async record(caseId: string, input: CustodyRecordInput) {
+        if (input.artifactPath.includes(PROGRAM)) throw new Error("disk full");
+        return super.record(caseId, input);
+      }
+      override async recordMany(caseId: string, inputs: CustodyRecordInput[]) {
+        if (inputs.some((i) => i.artifactPath.includes(PROGRAM))) throw new Error("disk full");
+        return super.recordMany(caseId, inputs);
+      }
+    }
+    const h = await makeApp(fake, { custodyStore: (s) => new FailingProgram(s) });
+    const id = await saveBundle(h.app, "none");
+    const post = await request(h.app)
+      .post(`/cases/c1/velociraptor/bundles/${id}/collector`)
+      .send({ arch: "amd64" });
+    fake.flowState.value = "FINISHED";
+    const failed = await waitFor(h.app, post.body.buildId, "failed");
+    expect(String(failed.error)).toMatch(/chain of custody/);
+    expect(await h.custodyStore.load("c1")).toEqual([]);
   });
 });

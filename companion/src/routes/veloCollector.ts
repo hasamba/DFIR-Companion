@@ -38,6 +38,10 @@ import {
 } from "../integrations/velociraptor/collectorServer.js";
 import { registerCollectorDownloadRoutes } from "./veloCollectorDownload.js";
 import { packageRunView } from "./veloCollectorPackage.js";
+import { GENERIC_COLLECTOR_OS } from "../integrations/velociraptor/collectorProgram.js";
+
+const NO_GENERIC_FOR_MAC =
+  "This Velociraptor server's Server.Utils.CreateCollector does not offer the Generic collector, which is the only collector that runs on macOS";
 import { isSameServer, SERVER_CHANGED_ERROR } from "../integrations/velociraptor/collectorServerIdentity.js";
 import { CollectorRequestError, NO_OS_REASON, startCollectorBuild } from "./veloCollectorBuild.js";
 import { driveBuild, resumeFinalizing } from "./veloCollectorJob.js";
@@ -105,11 +109,15 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     }
     const problem = requiredParamsProblem(def);
     if (problem) return res.status(200).json({ ...base, arches: [], blocked: problem });
-    // A definition with no OS choice list (older servers) still offers every CPU type.
-    const arches = collectorArchChoices(bundle.os, serverOsChoices(def)).map(({ arch, label }) => ({
-      arch,
-      label,
-    }));
+    // macOS builds Generic (#3377), so its CPU types depend on the server offering Generic, not
+    // MacOS/MacOSArm. A definition with no OS choice list (older servers) offers every CPU type.
+    const osChoices = serverOsChoices(def);
+    const macGeneric = bundle.os === "macos";
+    if (macGeneric && osChoices?.length && !osChoices.includes(GENERIC_COLLECTOR_OS))
+      return res.status(200).json({ ...base, arches: [], blocked: NO_GENERIC_FOR_MAC });
+    const arches = collectorArchChoices(bundle.os, macGeneric ? undefined : osChoices).map(
+      ({ arch, label }) => ({ arch, label }),
+    );
     return res.status(200).json({ ...base, arches });
   });
 
@@ -190,8 +198,10 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
         .json({ error: "the collector is built and being verified; it can no longer be cancelled" });
     if (after?.state !== "cancelled") return res.status(409).json({ error: `the build is ${after?.state}` });
     let serverError: string | undefined;
-    if (velo && cur.flowId)
-      await cancelCollectorFlow(velo, cur.flowId).catch((e: Error) => (serverError = e.message));
+    // The flow the LOCKED update saw: a Generic rebuild may have swapped in a new one since the first
+    // read, and cancelling the old one would leave the new flow running under a "cancelled" record.
+    if (velo && after.flowId)
+      await cancelCollectorFlow(velo, after.flowId).catch((e: Error) => (serverError = e.message));
     return res.status(200).json({ ...view(after), ...(serverError ? { serverError } : {}) });
   });
 

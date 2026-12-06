@@ -12,7 +12,7 @@
  * BOTH FILES VERIFIED. A package build on Windows/Linux reads ready only when the package AND the
  * program have been streamed and match the server's own size and SHA-256 (the program's from its tool
  * inventory). macOS has no program on the server (see collectorProgram.ts): its card names the
- * official release to use instead.
+ * official release to use instead, and says the companion has neither verified nor recorded it.
  */
 import { createHash } from "node:crypto";
 import type {
@@ -129,7 +129,8 @@ export function packageRunView(b: CollectorBuild): RunCommand | undefined {
     note:
       `This Velociraptor server has no macOS Velociraptor program to offer: download the macOS release ` +
       `for this Mac (${b.arch === "amd64" ? "Intel, darwin-amd64" : "Apple Silicon, darwin-arm64"}) matching ` +
-      `the server's version from https://github.com/Velocidex/velociraptor/releases, save it as ${program}, ` +
-      `then: ${run.note}`,
+      `the server's version from https://github.com/Velocidex/velociraptor/releases and save it as ${program}. ` +
+      `DFIR Companion has not verified or recorded this program (only the package is in the chain of custody): ` +
+      `check its SHA-256 against the release's published checksum before you run it. Then: ${run.note}`,
   };
 }

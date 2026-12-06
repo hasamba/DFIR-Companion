@@ -18,6 +18,7 @@ import {
   parseCollectorDefinition,
   type CollectorDefinitionParam,
 } from "./collectorSpec.js";
+import { VeloQueryTimeoutError } from "./velociraptorApi.js";
 
 /** The part of VelociraptorClient this module uses (tests pass a fake). */
 export interface CollectorVelo {
@@ -32,27 +33,33 @@ export const UNREACHABLE_PREFIX = "The Velociraptor server could not be reached"
 
 const secondsText = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`;
 
+// The CLI's own top-level failure line ("velociraptor: error: query: rpc error: code = …"), at the
+// start of the message or of one of vqlLogErrors' "; "-joined parts — never a phrase inside a log line.
+const CLI_RPC_RE =
+  /(?:^|; |\n)velociraptor: error: query: rpc error: code = (Unavailable|DeadlineExceeded) desc = ([^;\n]*)/;
+
 /**
- * The analyst's reason when `err` is a CONFIRMED transport failure — a refused connection, no route,
- * a failed dial, or the per-query deadline (#3376) — else undefined. The raw gRPC text is never
- * passed on: it carries the server's address. A spawn failure or a VQL error is not "unreachable".
+ * The analyst's reason when `err` is a CONFIRMED transport failure (#3376), else undefined: the
+ * runner's own per-query timeout (a tagged VeloQueryTimeoutError), or the velociraptor CLI failing
+ * its gRPC call as Unavailable / DeadlineExceeded. The same words inside a reachable server's
+ * diagnostics do not count. The raw gRPC text is never passed on: it carries the server's address.
  */
 export function veloTransportFailure(err: unknown): string | undefined {
-  const m = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  if (!m) return undefined;
-  const timeout = /Velociraptor query timed out after (\d+)ms/.exec(m);
-  const why = timeout
-    ? `no answer within ${secondsText(Number(timeout[1]))}`
-    : /code = DeadlineExceeded|context deadline exceeded/i.test(m)
+  if (err instanceof VeloQueryTimeoutError)
+    return `${UNREACHABLE_PREFIX} (no answer within ${secondsText(err.timeoutMs)})`;
+  const m = err instanceof Error ? err.message : "";
+  const rpc = CLI_RPC_RE.exec(m);
+  if (!rpc) return undefined;
+  const [, code, desc] = rpc;
+  const why =
+    code === "DeadlineExceeded"
       ? "no answer before the deadline"
-      : /connection refused/i.test(m)
+      : /connect: connection refused/i.test(desc)
         ? "connection refused"
-        : /no route to host/i.test(m)
+        : /connect: no route to host/i.test(desc)
           ? "no route to host"
-          : /code = Unavailable|dial tcp|Error while dialing/i.test(m)
-            ? "connection failed"
-            : "";
-  return why ? `${UNREACHABLE_PREFIX} (${why})` : undefined;
+          : "connection failed";
+  return `${UNREACHABLE_PREFIX} (${why})`;
 }
 
 const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/;

@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { open, rm } from "node:fs/promises";
+import { open, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Express, Request, Response } from "express";
 import type { RouteContext } from "./context.js";
@@ -68,27 +68,51 @@ function servedFile(b: CollectorBuild, which: "download" | "program"): ServedFil
   };
 }
 
+/** The part of a FileHandle writeAll needs (tests pass a fake). */
+export interface ChunkWriter {
+  write(buffer: Buffer, offset: number, length: number): Promise<{ bytesWritten: number }>;
+}
+
+/** Write the whole chunk: a short write is continued, a write that makes no progress fails. */
+export async function writeAll(file: ChunkWriter, chunk: Buffer): Promise<void> {
+  let offset = 0;
+  while (offset < chunk.length) {
+    const { bytesWritten } = await file.write(chunk, offset, chunk.length - offset);
+    if (!(bytesWritten > 0)) throw new Error("Could not write the downloaded file to the staging folder");
+    offset += bytesWritten;
+  }
+}
+
 export async function downloadVerified(
   ctx: RouteContext,
   velo: CollectorVelo,
   f: Pick<ServedFile, "size" | "sha256" | "mismatch" | "read">,
+  openFile: typeof open = open,
 ): Promise<DownloadOutcome> {
   const dir = await createStagingDir(join(ctx.store.casesRoot, EXPORT_STAGING_DIRNAME), "collector-");
+  const staged = join(dir, "collector.bin");
   let ok = false;
   try {
-    const file = await open(join(dir, "collector.bin"), "wx", 0o600);
+    const file = await openFile(staged, "wx", 0o600);
     const hash = createHash("sha256");
     let size: number;
     try {
       size = await f.read(velo, async (chunk) => {
         hash.update(chunk);
-        await file.write(chunk);
+        await writeAll(file, chunk);
       });
     } finally {
       await file.close();
     }
     if (size !== f.size || hash.digest("hex") !== f.sha256)
       return { ok: false, status: 409, error: f.mismatch };
+    // What is served is the staged file, so it is the staged file's size that must match (#3377).
+    if ((await stat(staged)).size !== f.size)
+      return {
+        ok: false,
+        status: 502,
+        error: "The staged copy of the download is incomplete; nothing was downloaded",
+      };
     ok = true;
     return { ok: true, dir };
   } catch (e) {

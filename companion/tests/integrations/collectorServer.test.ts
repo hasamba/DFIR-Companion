@@ -12,6 +12,7 @@ import {
   VelociraptorClient,
   type VqlRunner,
   type VelociraptorApiConfig,
+  VeloQueryTimeoutError,
 } from "../../src/integrations/velociraptor/velociraptorApi.js";
 
 // #3336: reading the built collector back from the server, binary-safe and in chunks.
@@ -169,27 +170,45 @@ describe("the build launch is quiet", () => {
 });
 
 // #3376: only a CONFIRMED transport failure reads as "could not be reached", and never with the raw
-// gRPC text (it carries the server's address).
+// gRPC text (it carries the server's address). The runner's own query timeout is a TAGGED error; a
+// gRPC failure counts only as the CLI's top-level "velociraptor: error: query: rpc error:" line.
 describe("veloTransportFailure (#3376)", () => {
   const msg = (m: string) => veloTransportFailure(new Error(m));
+  const CLI = "velociraptor: error: query: rpc error:";
   it("names a refused connection without the address", () => {
     const out = msg(
-      'rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 127.0.0.1:8001: connect: connection refused"',
+      `${CLI} code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 127.0.0.1:8001: connect: connection refused"`,
     );
     expect(out).toBe("The Velociraptor server could not be reached (connection refused)");
   });
-  it("names the configured deadline in seconds", () => {
-    expect(msg("Velociraptor query timed out after 60000ms")).toBe(
+  it("finds the CLI line after log diagnostics joined with '; '", () => {
+    expect(msg(`Starting repository manager; ${CLI} code = Unavailable desc = connection error`)).toMatch(
+      /\(connection failed\)$/,
+    );
+  });
+  it("names the runner's tagged deadline in seconds", () => {
+    expect(veloTransportFailure(new VeloQueryTimeoutError(60000))).toBe(
       "The Velociraptor server could not be reached (no answer within 60 s)",
     );
-    expect(msg("Velociraptor query timed out after 1500ms")).toMatch(/within 1\.5 s\)$/);
+    expect(veloTransportFailure(new VeloQueryTimeoutError(1500))).toMatch(/within 1\.5 s\)$/);
   });
-  it("covers no-route, a gRPC deadline and a bare Unavailable", () => {
-    expect(msg("dial tcp 10.9.9.9:8001: connect: no route to host")).toMatch(/\(no route to host\)$/);
-    expect(msg("rpc error: code = DeadlineExceeded desc = context deadline exceeded")).toMatch(
+  it("covers no-route, a gRPC deadline and a bare transport Unavailable", () => {
+    expect(msg(`${CLI} code = Unavailable desc = dial tcp 10.9.9.9:8001: connect: no route to host`)).toMatch(
+      /\(no route to host\)$/,
+    );
+    expect(msg(`${CLI} code = DeadlineExceeded desc = context deadline exceeded`)).toMatch(
       /\(no answer before the deadline\)$/,
     );
-    expect(msg("rpc error: code = Unavailable desc = something")).toMatch(/\(connection failed\)$/);
+    expect(msg(`${CLI} code = Unavailable desc = something`)).toMatch(/\(connection failed\)$/);
+  });
+  it("is undefined when a reachable server's diagnostics merely mention the same phrases", () => {
+    expect(
+      msg("http_client: Get https://x/: dial tcp 10.0.0.1:443: connect: connection refused"),
+    ).toBeUndefined();
+    expect(msg("upload: context deadline exceeded")).toBeUndefined();
+    expect(msg("plugin returned Unavailable; code = Unavailable")).toBeUndefined();
+    expect(msg("Symbol foo not found; rpc error: code = Unavailable desc = in a log line")).toBeUndefined();
+    expect(msg("Velociraptor query timed out after 5000ms")).toBeUndefined(); // untagged text
   });
   it("is undefined for anything else: a spawn failure, a VQL error, a non-error", () => {
     expect(msg("spawn velociraptor ENOENT")).toBeUndefined();

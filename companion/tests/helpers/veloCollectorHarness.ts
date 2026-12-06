@@ -49,7 +49,9 @@ export interface Fake {
   /** Runs before each chunk read is answered (e.g. close the case mid-transfer). */
   onRead?: () => Promise<void>;
   /** A runner failure for the programs it returns a message for (a down server, #3376). */
-  throwOn?: (program: string) => string | undefined;
+  throwOn?: (program: string) => string | Error | undefined;
+  /** The OS choices the server's CreateCollector lists (default: all six, lab-verified). */
+  osChoices?: string[];
   /** The server has no Server.Utils.CreateCollector artifact. */
   noDefinition?: boolean;
   /** #3377: a one-file (non-Generic) build ends ERROR "config file is too large to embed". */
@@ -91,7 +93,7 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
     const p = statements[0];
     fake.calls.push({ program: p, quiet: o.quiet });
     const failure = fake.throwOn?.(p);
-    if (failure) throw new Error(failure);
+    if (failure) throw typeof failure === "string" ? new Error(failure) : failure;
     if (p.includes("names='Server.Utils.CreateCollector'") && fake.noDefinition) return { rows: [], raw: "" };
     if (p.includes("names='Server.Utils.CreateCollector'"))
       return {
@@ -101,7 +103,16 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
             parameters: REQUIRED_COLLECTOR_PARAMS.filter((n) => n !== fake.dropParam).map((name) => ({
               name,
               ...(name === "OS"
-                ? { choices: ["Windows", "WindowsArm64", "Linux", "MacOS", "MacOSArm", "Generic"] }
+                ? {
+                    choices: fake.osChoices ?? [
+                      "Windows",
+                      "WindowsArm64",
+                      "Linux",
+                      "MacOS",
+                      "MacOSArm",
+                      "Generic",
+                    ],
+                  }
                 : {}),
             })),
           },
@@ -187,7 +198,11 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
 
 export async function makeApp(
   fake: Fake,
-  opts: { activityLogStore?: (store: CaseStore) => ActivityLogStore; serverClients?: ServerClients } = {},
+  opts: {
+    activityLogStore?: (store: CaseStore) => ActivityLogStore;
+    custodyStore?: (store: CaseStore) => CustodyStore;
+    serverClients?: ServerClients;
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-velocollector-"));
   const store = new CaseStore(root);
@@ -200,7 +215,7 @@ export async function makeApp(
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
   const activityLogStore = opts.activityLogStore?.(store) ?? new ActivityLogStore(store);
-  const custodyStore = new CustodyStore(store);
+  const custodyStore = opts.custodyStore?.(store) ?? new CustodyStore(store);
   const app = createApp(store, {
     pipeline,
     stateStore,
