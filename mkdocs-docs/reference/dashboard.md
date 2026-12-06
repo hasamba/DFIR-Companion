@@ -1147,7 +1147,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   && sudo ./<program> -- --embedded_config Collector_velociraptor-collector` on Linux. The
   Velociraptor server holds no macOS program, so a macOS card names the official macOS release to
   download (github.com/Velocidex/velociraptor/releases, the same version as the server) and uses
-  that name in its command. Both files are checked and recorded like a one-file collector, and the
+  that name in its command; the companion has not verified or recorded that program, so check its
+  SHA-256 against the release's published checksum. Otherwise both files are checked and recorded
+  like a one-file collector (a macOS build records only the package), and the
   returned collection imports the same way. When the server has finished, the companion reads the
   program once and checks its size and SHA-256 against what the server reported, then writes the
   activity entry and the chain-of-custody record (for a Generic build, both the package and the
