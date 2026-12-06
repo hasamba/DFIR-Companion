@@ -1,3 +1,4 @@
+import type { HuntUpstreamRecord } from "./bundleUpstream.js";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -146,6 +147,8 @@ export interface VeloHuntJob {
   aiAgentRunId?: string; // the AI Agent Forensics run this hunt carries (aiAgentRunStore.ts)
   aiAgentEndpointCount?: number; // endpoints added to that run's paused hunt: the collect waits for each (#2907)
   sensitive?: boolean; // the run may have copied credential files into Velociraptor's file store (§14.3)
+  upstream?: HuntUpstreamRecord; // a bundle whose artifacts come from a repository (LTH Linux)
+  targetNotes?: string[]; // where the hunt goes, when Velociraptor could not target it as asked (#3387)
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { VeloCoverageApi } from "./dashboardApi.js";
+import type { VeloCoverageApi, VeloUpstreamView } from "./dashboardApi.js";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 // public/js/dashboard-velo-coverage.js — the per-artifact accounting line under a collected hunt.
@@ -647,5 +647,71 @@ describe("veloReadGapsHtml", () => {
     expect(cov.veloCoverageHtml({ status: "imported", artifacts: ["A.one"] })).toBe("");
     const failed = cov.veloCoverageHtml({ status: "error", artifacts: ["A.one"], settleWarning: "w" });
     expect(failed).not.toContain("&#9888;");
+  });
+});
+
+describe("repository upstream (LTH Linux)", () => {
+  const upstream = (notebooks: VeloUpstreamView["notebooks"], extra: Partial<VeloUpstreamView> = {}) => ({
+    repo: "mmrjb/linux-threat-hunting-with-velociraptor",
+    commit: "abcdef0123456789abcdef0123456789abcdef01",
+    added: 3,
+    updated: 1,
+    unchanged: 120,
+    failed: [],
+    notebooks,
+    ...extra,
+  });
+
+  it("says which commit the run used, what changed, and that the notebooks are building", () => {
+    const html = cov.veloCoverageHtml({
+      status: "running",
+      artifacts: [],
+      upstream: upstream({ status: "building", total: 15, created: 0, failed: [] }),
+    });
+    expect(html).toContain("mmrjb/linux-threat-hunting-with-velociraptor @ abcdef0");
+    expect(html).toContain("3 added, 1 updated, 120 unchanged");
+    expect(html).toContain("notebooks: building in Velociraptor");
+  });
+
+  it("names the notebooks that were not built and the artifacts the server refused, escaped", () => {
+    const html = cov.veloCoverageHtml({
+      status: "running",
+      artifacts: [],
+      upstream: upstream(
+        { status: "built", total: 2, created: 1, failed: ["02-b: <bad> cell"] },
+        { failed: ["LTH.AuthSSH"] },
+      ),
+    });
+    expect(html).toContain("notebooks: 1 of 2 built in Velociraptor");
+    expect(html).toContain("the server refused 1 artifact(s): LTH.AuthSSH");
+    expect(html).toContain("02-b: &lt;bad&gt; cell");
+  });
+
+  it("stops saying building once the build is long overdue", () => {
+    const html = cov.veloCoverageHtml({
+      status: "running",
+      artifacts: [],
+      launchedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+      upstream: upstream({ status: "building", total: 15, created: 0, failed: [] }),
+    });
+    expect(html).toContain("the build never reported back");
+  });
+
+  it("adds the sync to the launch note", () => {
+    const note = cov.veloLaunchNotesHtml({
+      upstream: upstream({ status: "building", total: 15, created: 0, failed: [] }),
+    });
+    expect(note).toMatch(/^launched ✓ — mmrjb\/linux-threat-hunting-with-velociraptor @ abcdef0/);
+  });
+});
+
+describe("hunt target notes (#3387)", () => {
+  it("shows each note on the card, escaped", () => {
+    const html = cov.veloCoverageHtml({ status: "running", artifacts: [], targetNotes: ["labels <win>"] });
+    expect(html).toContain("labels &lt;win&gt;");
+  });
+
+  it("adds them to the launch note", () => {
+    expect(cov.veloLaunchNotesHtml({ targetNotes: ["names no OS"] })).toContain("names no OS");
   });
 });

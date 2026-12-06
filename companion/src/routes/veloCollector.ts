@@ -38,6 +38,9 @@ import {
 } from "../integrations/velociraptor/collectorServer.js";
 import { registerCollectorDownloadRoutes } from "./veloCollectorDownload.js";
 import { packageRunView } from "./veloCollectorPackage.js";
+import { prepareUpstreamRun, UpstreamPrepareError } from "./veloBundleUpstream.js";
+import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
+import type { VelociraptorClient } from "../integrations/velociraptor/velociraptorApi.js";
 import { GENERIC_COLLECTOR_OS } from "../integrations/velociraptor/collectorProgram.js";
 
 const NO_GENERIC_FOR_MAC =
@@ -121,6 +124,18 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     return res.status(200).json({ ...base, arches });
   });
 
+  // LTH Linux: the collector is built from the server's artifacts, so bring them up to date first.
+  const withUpstream = async (bundle: ArtifactBundle | null, vc: { client: VelociraptorClient }) => {
+    if (!bundle?.upstream) return bundle;
+    const log = (s: string) => ctx.serverLogger.info(s);
+    try {
+      const run = await prepareUpstreamRun(bundle, vc.client, { logLine: log });
+      return { ...bundle, artifacts: run.artifacts };
+    } catch (e) {
+      throw e instanceof UpstreamPrepareError ? new CollectorServerError(e.message) : e;
+    }
+  };
+
   app.post("/cases/:id/velociraptor/bundles/:bundleId/collector", async (req: Request, res: Response) => {
     const store = bundles();
     if (!store) return res.status(501).json({ error: "bundle store not configured" });
@@ -132,7 +147,7 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
         builds,
         req,
         caseId,
-        await store.get(req.params.bundleId),
+        await withUpstream(await store.get(req.params.bundleId), vc),
         vc,
       );
       void driveBuild(

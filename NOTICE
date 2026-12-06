@@ -303,3 +303,24 @@ the MIT License:
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+
+================================================================================
+Linux Threat Hunting with Velociraptor
+================================================================================
+
+Used by: the built-in "LTH Linux" bundle
+         (companion/src/integrations/velociraptor/lth/)
+
+The LTH Linux bundle runs the Velociraptor artifacts and builds the notebooks
+published at https://github.com/mmrjb/linux-threat-hunting-with-velociraptor.
+None of that project's files are copied into this repository or shipped with
+this program. Each run downloads them from the project's main branch and loads
+them into the analyst's own Velociraptor server.
+
+    Linux Threat Hunting with Velociraptor
+    https://github.com/mmrjb/linux-threat-hunting-with-velociraptor
+    Licensed under the GNU Affero General Public License, version 3.
+
+That project credits Velociraptor (https://github.com/Velocidex/velociraptor,
+AGPL-3.0) for the collector definitions it adapts.

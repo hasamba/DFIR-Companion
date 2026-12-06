@@ -226,6 +226,7 @@
     "answerContradiction.ts": "analysis/ai",
     "applyDeobfuscation.ts": "analysis/privacy",
     "artifactBundleStore.ts": "analysis/ingest",
+    "bundleUpstream.ts": "analysis/case",
     "builtInBundles.ts": "analysis/ingest",
     "bundleCollectorSettings.ts": "analysis/ingest",
     "bundleOs.ts": "analysis/ingest",
