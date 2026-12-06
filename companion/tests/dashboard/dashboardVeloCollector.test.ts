@@ -10,6 +10,7 @@ interface VeloCollectorApi {
   veloCollectorBuildHtml(buildId: string, hasPassword: boolean, encryption: string): string;
   veloCollectorHistoryFor(builds: unknown, bundleId: string): Array<{ buildId: string }>;
   veloCollectorCopiedText(ok: boolean): string;
+  veloCollectorWhenText(b: Record<string, unknown>, now?: Date): string;
   veloShowCollectorBuild(box: unknown, b: Record<string, unknown>, url: string): void;
 }
 
@@ -103,6 +104,33 @@ describe("dashboard-velo-collector.js", () => {
     ];
     expect(col.veloCollectorHistoryFor(all, "bp").map((b) => b.buildId)).toEqual(["1", "3", "4"]);
     expect(col.veloCollectorHistoryFor(null, "bp")).toEqual([]);
+  });
+
+  // #3384: an old failure next to a newer ready build looked like the new build had failed.
+  it("hides a failed or cancelled build once a NEWER build of the bundle is ready", () => {
+    const all = [
+      { buildId: "new", bundleId: "bp", state: "ready" },
+      { buildId: "old-fail", bundleId: "bp", state: "failed" },
+      { buildId: "old-cancel", bundleId: "bp", state: "cancelled" },
+      { buildId: "old-ready", bundleId: "bp", state: "ready" },
+    ];
+    expect(col.veloCollectorHistoryFor(all, "bp").map((b) => b.buildId)).toEqual(["new", "old-ready"]);
+    // a failure NEWER than the ready build stays: it is the latest attempt
+    const later = [
+      { buildId: "fail", bundleId: "bp", state: "failed" },
+      { buildId: "ok", bundleId: "bp", state: "ready" },
+    ];
+    expect(col.veloCollectorHistoryFor(later, "bp").map((b) => b.buildId)).toEqual(["fail", "ok"]);
+  });
+
+  it("says when a listed build was made: today, yesterday, or the date (local time)", () => {
+    const now = new Date(2026, 11, 6, 19, 5);
+    const at = (d: Date) => ({ createdAt: d.toISOString() });
+    expect(col.veloCollectorWhenText(at(new Date(2026, 11, 6, 11, 36)), now)).toBe("Built today 11:36");
+    expect(col.veloCollectorWhenText(at(new Date(2026, 11, 5, 9, 5)), now)).toBe("Built yesterday 09:05");
+    expect(col.veloCollectorWhenText(at(new Date(2026, 10, 30, 23, 1)), now)).toBe("Built 2026-11-30 23:01");
+    expect(col.veloCollectorWhenText({ createdAt: "not a date" }, now)).toBe("");
+    expect(col.veloCollectorWhenText({}, now)).toBe("");
   });
 
   it("a listed ready build gets its Download, a running one its Cancel", () => {
