@@ -130,7 +130,14 @@ export function collectLaunchError(clientId: string, stderr: string): Error {
 // query on some builds; NOT the server's Frontend.resources.max_upload_size either — that's a
 // different data path, HTTP client uploads, not this gRPC query connection). No server restart
 // needed: add `max_grpc_recv_size: <bytes>` as a top-level key in the api_client.yaml file.
-export function translateVelociraptorError(stderr: string): string {
+//
+// `fullStderr` is the child's whole log: `diagnosis` is shortened, and earlier
+// log errors can push the size line out of it (#3381). The size line is then appended.
+export function translateVelociraptorError(diagnosis: string, fullStderr = ""): string {
+  const sizeLine = /received message larger than max/i.test(diagnosis)
+    ? ""
+    : (/[^\n]*received message larger than max[^\n]*/i.exec(fullStderr)?.[0].trim() ?? "");
+  const stderr = sizeLine ? (diagnosis ? `${diagnosis}; ${sizeLine}` : sizeLine) : diagnosis;
   if (!stderr) return stderr;
   if (/received message larger than max/i.test(stderr)) {
     return `${stderr} — raise this by adding "max_grpc_recv_size: 67108864" (or larger) as a top-level key in the api_client.yaml file your DFIR_VELOCIRAPTOR_API_CONFIG points to (Velociraptor's ApiClientConfig.max_grpc_recv_size, 4MB by default) — no CLI flag or server restart needed. Or narrow the artifact (fewer rows/hosts) so its output stays under the limit.`;

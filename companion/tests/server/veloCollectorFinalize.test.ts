@@ -10,9 +10,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import request from "supertest";
 import { ActivityLogStore, type NewActivityEntry } from "../../src/analysis/activityLog.js";
-import { COLLECTOR_BUILDS_FILE } from "../../src/analysis/collectorBuildStore.js";
+import { COLLECTOR_BUILDS_FILE, isBuildActive } from "../../src/analysis/collectorBuildStore.js";
 import { collectorJobTiming } from "../../src/routes/veloCollectorJob.js";
 import { makeApp, makeFake, saveBundle, waitFor } from "../helpers/veloCollectorHarness.js";
+import { pollBudget, pollFor } from "../helpers/poll.js";
 
 const saved = { ...collectorJobTiming };
 beforeEach(() => {
@@ -102,7 +103,14 @@ describe("a collector build is ready only with verified, recorded custody (findi
     const fake = makeFake();
     const h = await makeApp(fake);
     const buildId = await startBuild(h.app);
-    await request(h.app).delete(`/cases/c1/velociraptor/collector-builds/${buildId}`); // stop the driver
+    const del = await request(h.app).delete(`/cases/c1/velociraptor/collector-builds/${buildId}`); // stop the driver
+    expect(del.status).toBe(200);
+    expect(del.body.state).toBe("cancelled");
+    // #3382: the cancelled driver exits on its NEXT poll. Rewriting the file before then races it: a
+    // read that lands mid-write throws, and the driver's catch fails the rewritten build. Wait it out.
+    await pollFor("the cancelled driver to stop", async () => (isBuildActive(buildId) ? undefined : true), {
+      timeoutMs: pollBudget(5000),
+    });
     const file = join(h.store.stateDir("c1"), COLLECTOR_BUILDS_FILE);
     const all = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>[];
     const payloadSha = createHash("sha256").update(fake.payload).digest("hex");

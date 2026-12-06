@@ -1,7 +1,13 @@
 import { spawn } from "node:child_process";
 import { ARTIFACT_RE, artifactRefs, isArtifactRef, readHuntArtifactRows } from "./artifactRefs.js";
 import type { HuntResultsByArtifact } from "./artifactRefs.js";
-import { catalogSources, parseArtifactParams, type VeloArtifactInfo } from "./artifactCatalog.js";
+import {
+  ARTIFACT_CATALOG_VQL,
+  catalogSources,
+  normalizeCatalogRow,
+  parseArtifactParams,
+  type VeloArtifactInfo,
+} from "./artifactCatalog.js";
 import * as up from "./uploadVql.js"; // upload readers + the AI Agent Forensics manifest-only guard (#2690)
 // Re-exported so the artifact-definition metadata keeps its long-standing import path.
 export {
@@ -265,7 +271,7 @@ function spawnVqlOnce(
         // Prefer the DIAGNOSIS over the raw log: with `-v` the real error is preceded by a dozen
         // service-startup INFO lines, and dumping those into the analyst's error banner buries it.
         const signal = vqlLogErrors(err) || err.trim();
-        reject(new Error(translateVelociraptorError(signal) || `velociraptor exited with code ${code}`));
+        reject(new Error(translateVelociraptorError(signal, err) || `velociraptor exited with code ${code}`));
         return;
       }
       resolve({ rows: parseVqlOutput(out), raw: out, stderr: err });
@@ -882,13 +888,10 @@ export class VelociraptorClient {
   // time scope maps one collection window onto each artifact's own date parameters, and it can only do
   // that from the server's own parameter metadata.
   private async fetchClientArtifacts(wanted: string): Promise<VeloArtifactInfo[]> {
-    const rows = await this.runRaw(
-      "SELECT name, description, type, parameters, tools, sources FROM artifact_definitions() ORDER BY name",
-      this.collectCap(),
-    );
+    const rows = await this.runRaw(ARTIFACT_CATALOG_VQL, this.collectCap()); // projected: #3381
     const out: VeloArtifactInfo[] = [];
     for (const row of rows) {
-      const r = row as Record<string, unknown>;
+      const r = normalizeCatalogRow(row as Record<string, unknown>);
       const name = String(r.name ?? "").trim();
       if (!name) continue;
       const t = String(r.type ?? "")
