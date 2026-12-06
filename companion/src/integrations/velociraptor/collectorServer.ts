@@ -176,6 +176,11 @@ export const COLLECTOR_CHUNK_BYTES = 2 * 1024 * 1024;
 export function collectorChunkProgram(flowId: string, path: string, offset: number, length: number): string {
   const root = `${flowUploadRoot(flowId)}/`;
   if (!path.startsWith(root)) throw new Error("the collector path is not in this build's flow");
+  return fsChunkProgram(path, offset, length);
+}
+
+/** One base64-encoded chunk of a file on the server's `fs` accessor; the path travels base64-encoded. */
+export function fsChunkProgram(path: string, offset: number, length: number): string {
   const path64 = Buffer.from(path, "utf8").toString("base64");
   return (
     `SELECT base64encode(string=read_file(accessor='fs', filename=base64decode(string='${path64}'), ` +
@@ -195,13 +200,30 @@ export async function readCollectorUpload(
   onChunk: (chunk: Buffer) => Promise<void> | void,
   chunkBytes = COLLECTOR_CHUNK_BYTES,
 ): Promise<number> {
+  return readServerChunks(
+    velo,
+    (offset, length) => collectorChunkProgram(flowId, upload.path, offset, length),
+    upload.size,
+    onChunk,
+    chunkBytes,
+  );
+}
+
+/**
+ * The chunk loop behind every binary read from the server (the collector, and the stock program a
+ * Generic package runs with, #3377): one query per chunk, a short read is an error.
+ */
+export async function readServerChunks(
+  velo: CollectorVelo,
+  chunkProgram: (offset: number, length: number) => string,
+  size: number,
+  onChunk: (chunk: Buffer) => Promise<void> | void,
+  chunkBytes = COLLECTOR_CHUNK_BYTES,
+): Promise<number> {
   let offset = 0;
-  while (offset < upload.size) {
-    const length = Math.min(chunkBytes, upload.size - offset);
-    const { rows } = await velo.runProgram(
-      collectorChunkProgram(flowId, upload.path, offset, length),
-      Math.ceil(length * 1.4) + 64 * 1024,
-    );
+  while (offset < size) {
+    const length = Math.min(chunkBytes, size - offset);
+    const { rows } = await velo.runProgram(chunkProgram(offset, length), Math.ceil(length * 1.4) + 64 * 1024);
     const b64 = (rows[0] as { Chunk?: unknown } | undefined)?.Chunk;
     const chunk = typeof b64 === "string" ? Buffer.from(b64, "base64") : Buffer.alloc(0);
     if (chunk.length === 0)

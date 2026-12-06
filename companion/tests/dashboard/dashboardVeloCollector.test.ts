@@ -309,3 +309,109 @@ describe("Create collector password choice (#3378)", () => {
     );
   });
 });
+
+// #3377: a Generic package build's card — two downloads and the exact run command.
+interface CardEl {
+  textContent: string;
+  innerHTML: string;
+  href: string;
+  style: { display: string };
+}
+const pkgApi = loadDashboardModule<{
+  veloShowCollectorBuild(box: unknown, b: Record<string, unknown>, url: string): void;
+  veloCollectorRunHtml(b: Record<string, unknown>): string;
+  veloCollectorBuildHtml(buildId: string, hasPassword: boolean, encryption: string): string;
+  veloCollectorStatusText(b: Record<string, unknown>): string;
+}>(
+  "dashboard-velo-collector.js",
+  ["dashboard-escape.js", "dashboard-values.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
+  { document: { querySelector: () => null } },
+);
+
+function card() {
+  const el = (): CardEl => ({ textContent: "", innerHTML: "", href: "", style: { display: "none" } });
+  const parts: Record<string, CardEl> = {
+    ".velo-col-status": el(),
+    ".velo-col-cancel": el(),
+    ".velo-col-dl": el(),
+    ".velo-col-dl2": el(),
+    ".velo-col-run": el(),
+  };
+  return { parts, box: { querySelector: (s: string) => parts[s] ?? null } };
+}
+
+const PKG = {
+  state: "ready",
+  kind: "package",
+  fileName: "Collector_velociraptor-collector",
+  size: 45 * 1048576,
+  sha256: "ab",
+  fallbackReason: "client_repack: config file is too large to embed.",
+  program: { fileName: "velociraptor-v0.77.3-windows-amd64.exe", size: 1, sha256: "cd" },
+  run: {
+    command:
+      ".\\velociraptor-v0.77.3-windows-amd64.exe -- --embedded_config Collector_velociraptor-collector",
+    note: "Put both files in one folder and run this from an administrator Command Prompt or PowerShell in that folder.",
+  },
+};
+
+describe("Generic package card (#3377)", () => {
+  it("the card markup has slots for the second download and the run command", () => {
+    const html = pkgApi.veloCollectorBuildHtml("b1", false, "none");
+    expect(html).toContain(`class="velo-col-dl2"`);
+    expect(html).toContain(`class="velo-col-run"`);
+  });
+
+  it("a ready package shows both downloads and the run command", () => {
+    const { parts, box } = card();
+    pkgApi.veloShowCollectorBuild(box, PKG, "/u");
+    expect(parts[".velo-col-dl"]).toMatchObject({
+      href: "/u/download",
+      textContent: "Download Collector_velociraptor-collector",
+    });
+    expect(parts[".velo-col-dl2"]).toMatchObject({
+      href: "/u/program",
+      textContent: "Download velociraptor-v0.77.3-windows-amd64.exe",
+    });
+    expect(parts[".velo-col-dl2"].style.display).toBe("");
+    expect(parts[".velo-col-run"].style.display).toBe("");
+    expect(parts[".velo-col-run"].innerHTML).toContain(
+      ".\\velociraptor-v0.77.3-windows-amd64.exe -- --embedded_config Collector_velociraptor-collector",
+    );
+    expect(parts[".velo-col-run"].innerHTML).toContain("administrator");
+  });
+
+  it("the run block says why it is a package, and shows the command in the code font", () => {
+    const html = pkgApi.veloCollectorRunHtml(PKG);
+    expect(html).toMatch(/too large for a one-file collector/);
+    expect(html).toContain("var(--font-code)");
+    expect(html).not.toMatch(/monospace/);
+    const mac = pkgApi.veloCollectorRunHtml({ ...PKG, fallbackReason: undefined, program: undefined });
+    expect(mac).not.toMatch(/too large/);
+    expect(pkgApi.veloCollectorRunHtml({ state: "ready", fileName: "C.exe" })).toBe("");
+  });
+
+  it("escapes server-supplied text in the run block", () => {
+    const html = pkgApi.veloCollectorRunHtml({ ...PKG, run: { command: "<b>x</b>", note: "<i>" } });
+    expect(html).not.toContain("<b>x</b>");
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("an embedded build or a macOS package without a program shows one download", () => {
+    const embedded = card();
+    pkgApi.veloShowCollectorBuild(embedded.box, { state: "ready", fileName: "C.exe", sha256: "ab" }, "/u");
+    expect(embedded.parts[".velo-col-dl2"].style.display).toBe("none");
+    expect(embedded.parts[".velo-col-run"].style.display).toBe("none");
+    const mac = card();
+    pkgApi.veloShowCollectorBuild(mac.box, { ...PKG, program: undefined }, "/u");
+    expect(mac.parts[".velo-col-dl"].style.display).toBe("");
+    expect(mac.parts[".velo-col-dl2"].style.display).toBe("none");
+    expect(mac.parts[".velo-col-run"].style.display).toBe("");
+  });
+
+  it("the status line says it is a package", () => {
+    expect(pkgApi.veloCollectorStatusText(PKG)).toBe(
+      "Ready: Collector_velociraptor-collector (45.0 MB) · SHA-256 ab · Generic collector: run it with the Velociraptor program",
+    );
+  });
+});

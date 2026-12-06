@@ -17,7 +17,8 @@ function veloCollectorStatusText(b) {
   if (b.state === "building") return "Building on the Velociraptor server…";
   if (b.state === "ready") {
     const mb = b.size ? ` (${(b.size / 1048576).toFixed(1)} MB)` : "";
-    return `Ready: ${b.fileName || "collector"}${mb} · SHA-256 ${b.sha256 || "?"}`;
+    const pkg = b.kind === "package" ? " · Generic collector: run it with the Velociraptor program" : ""; // #3377
+    return `Ready: ${b.fileName || "collector"}${mb} · SHA-256 ${b.sha256 || "?"}${pkg}`;
   }
   if (b.state === "cancelled") return "Cancelled";
   return `Failed: ${b.error || "no reason given"}`;
@@ -206,7 +207,9 @@ function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
     <div data-safe-style="display:flex;gap:6px;margin-top:4px">
       <button class="velo-col-cancel">Cancel</button>
       <a class="velo-col-dl" data-safe-style="display:none" download>Download</a>
-    </div>`;
+      <a class="velo-col-dl2" data-safe-style="display:none" download>Download</a>
+    </div>
+    <div class="velo-col-run" data-safe-style="display:none;margin-top:4px;font-size:12px"></div>`;
 }
 
 // This bundle's earlier builds in the case (newest first, at most VELO_COLLECTOR_HISTORY), so a reload
@@ -269,6 +272,19 @@ function veloCollectorCopy(box) {
   );
 }
 
+// A ready Generic package's run block (#3377): why it is a package, the exact command with the
+// downloaded file names, and the admin/sudo note. Pure; every server-supplied string is escaped.
+function veloCollectorRunHtml(b) {
+  const run = b && b.run;
+  if (!run || !run.command) return "";
+  const why = b.fallbackReason
+    ? `<div data-safe-style="color:var(--text-dim)">This bundle was too large for a one-file collector, so Velociraptor's Generic collector was built: a package plus the Velociraptor program that runs it.</div>`
+    : "";
+  return `${why}<div>Run on the endpoint:</div>
+    <code data-safe-style="display:block;padding:4px 6px;margin:2px 0;font-family:var(--font-code);background:var(--bg-secondary);user-select:all;white-space:pre-wrap;word-break:break-all">${esc(run.command)}</code>
+    <div data-safe-style="color:var(--text-dim)">${esc(run.note || "")}</div>`;
+}
+
 function veloShowCollectorBuild(box, b, url) {
   box.querySelector(".velo-col-status").textContent = b.error && !b.state ? "error: " + b.error : veloCollectorStatusText(b);
   // A build being checked can no longer be cancelled (the server answers 409), so no Cancel (#3357).
@@ -278,6 +294,22 @@ function veloShowCollectorBuild(box, b, url) {
     dl.href = url + "/download";
     dl.textContent = `Download ${b.fileName || "collector"}`;
     dl.style.display = "";
+  }
+  // A Generic package also offers the Velociraptor program, and says how to run the two (#3377).
+  const dl2 = box.querySelector(".velo-col-dl2");
+  const program = b.state === "ready" && b.program && b.program.fileName;
+  if (dl2) {
+    if (program) {
+      dl2.href = url + "/program";
+      dl2.textContent = `Download ${program}`;
+    }
+    dl2.style.display = program ? "" : "none";
+  }
+  const run = box.querySelector(".velo-col-run");
+  if (run) {
+    const html = b.state === "ready" ? veloCollectorRunHtml(b) : "";
+    run.innerHTML = html;
+    run.style.display = html ? "" : "none";
   }
 }
 

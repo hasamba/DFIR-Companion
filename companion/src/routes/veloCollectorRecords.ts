@@ -29,13 +29,26 @@ function windowText(b: CollectorBuild): string {
   return b.timeScope ? `${b.timeScope.start} → ${b.timeScope.end ?? "(open)"}` : "all time";
 }
 
+/** How a package build is run (#3377): with which stock program, and why it is a package at all. */
+function packageText(b: CollectorBuild): string {
+  if (b.kind !== "package") return "";
+  const why = b.fallbackReason
+    ? ` (rebuilt after the server refused a one-file collector: ${b.fallbackReason})`
+    : "";
+  const p = b.program;
+  const run = p
+    ? `run with the server's Velociraptor program "${p.fileName}" (${p.size} bytes, SHA-256 ${p.sha256})`
+    : "run with the official macOS Velociraptor program";
+  return `, Generic collector package${why}, ${run}`;
+}
+
 /** The activity / custody description of a finished build. Never the password — only its mode. */
 export function buildRecordText(b: CollectorBuild): string {
   return (
     `offline collector "${b.fileName}" (build ${b.buildId}) from bundle "${b.bundleName}" (${b.bundleId}): ` +
     `${buildPlatformText(b)}, ${b.artifacts.length} artifact(s) [${b.artifacts.join(", ")}], ` +
     `window ${windowText(b)}, encryption ${b.encryption}, output ${b.outputFileTemplate}.zip, ` +
-    `${b.size} bytes, SHA-256 ${b.sha256}, built by ${b.createdBy}`
+    `${b.size} bytes, SHA-256 ${b.sha256}${packageText(b)}, built by ${b.createdBy}`
   );
 }
 
@@ -70,18 +83,43 @@ async function recordActivity(ctx: RouteContext, caseId: string, b: CollectorBui
 }
 
 async function recordCustody(ctx: RouteContext, caseId: string, b: CollectorBuild): Promise<void> {
+  await recordCustodyFile(ctx, caseId, b, {
+    fileName: String(b.fileName),
+    sha256: String(b.sha256),
+    size: Number(b.size),
+    source: `Velociraptor ${buildRecordText(b)}`,
+  });
+  // A package build sends out TWO files: the package and the stock program it runs with (#3377).
+  const p = b.program;
+  if (p)
+    await recordCustodyFile(ctx, caseId, b, {
+      fileName: p.fileName,
+      sha256: p.sha256,
+      size: p.size,
+      source:
+        `Velociraptor program "${p.fileName}" (inventory tool ${p.tool}${p.version ? ` ${p.version}` : ""}) ` +
+        `from the server's tool inventory, to run offline collector package "${b.fileName}" (build ${b.buildId})`,
+    });
+}
+
+async function recordCustodyFile(
+  ctx: RouteContext,
+  caseId: string,
+  b: CollectorBuild,
+  file: { fileName: string; sha256: string; size: number; source: string },
+): Promise<void> {
   const store = ctx.options.custodyStore;
   if (!store) return;
-  const artifactPath = buildCustodyPath(b);
+  const artifactPath = buildCustodyPath({ buildId: b.buildId, fileName: file.fileName, sha256: file.sha256 });
   try {
     if ((await store.load(caseId)).some((r) => r.artifactPath === artifactPath)) return;
     await store.record(caseId, {
       artifactPath,
-      sha256: String(b.sha256),
-      bytes: Number(b.size),
+      sha256: file.sha256,
+      bytes: file.size,
       collectedBy: b.createdBy,
       collectedAt: b.finishedAt ?? new Date().toISOString(),
-      source: `Velociraptor ${buildRecordText(b)}`,
+      source: file.source,
       trigger: BUILD_TARGET,
       caseId,
       event: "transferred",

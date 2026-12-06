@@ -33,6 +33,14 @@ import {
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
 import { BuildRecordError, writeBuildRecords } from "./veloCollectorRecords.js";
+import {
+  assertPackageName,
+  locatePackageProgram,
+  PROGRAM_MISMATCH_ERROR,
+  relaunchAsGeneric,
+  verifyProgram,
+} from "./veloCollectorPackage.js";
+import { isTooLargeToEmbed } from "../integrations/velociraptor/collectorProgram.js";
 import { isSameServer, SERVER_CHANGED_ERROR } from "../integrations/velociraptor/collectorServerIdentity.js";
 
 export { buildPlatformText, buildRecordText } from "./veloCollectorRecords.js";
@@ -50,6 +58,8 @@ export interface CollectorJobDeps {
   ctx: RouteContext;
   builds: CollectorBuildStore;
   velo: () => CollectorVelo | undefined; // the build's own server set, resolved per poll
+  /** #3377: the Generic launch for ONE rebuild after a too-large-to-embed refusal (in memory only). */
+  fallbackEnv?: Readonly<Record<string, string>>;
 }
 
 const live = (b: CollectorBuild): boolean => b.state === "building" || b.state === "finalizing";
@@ -68,8 +78,11 @@ async function enterFinalizing(
   cur: CollectorBuild,
 ): Promise<CollectorBuild | null> {
   const up = await locateCollectorUpload(velo, String(cur.flowId));
+  if (cur.kind === "package") assertPackageName(up.fileName);
+  // A package runs with the server's stock program, verified and recorded with it (#3377).
+  const program = cur.kind === "package" ? await locatePackageProgram(velo, cur) : undefined;
   const next = await deps.builds.update(caseId, cur.buildId, (b) =>
-    b.state === "building"
+    b.state === "building" && b.flowId === cur.flowId
       ? {
           ...b,
           state: "finalizing",
@@ -77,6 +90,7 @@ async function enterFinalizing(
           uploadPath: up.path,
           size: up.size,
           sha256: up.sha256,
+          ...(program ? { program } : {}),
           finishedAt: new Date().toISOString(),
         }
       : null,
@@ -125,6 +139,8 @@ export async function finalizeBuild(deps: CollectorJobDeps, caseId: string, buil
     if (cur.state === "building") cur = await enterFinalizing(deps, velo, caseId, cur);
     if (!cur) return;
     if (!(await verifyUpload(velo, cur))) return await fail(deps, caseId, buildId, VERIFY_MISMATCH_ERROR);
+    if (cur.program && !(await verifyProgram(velo, cur.program)))
+      return await fail(deps, caseId, buildId, PROGRAM_MISMATCH_ERROR);
     await recordAndPublish(deps, caseId, buildId);
   } catch (e) {
     const reason =
@@ -161,7 +177,8 @@ export function resumeFinalizing(
  * Never throws: every outcome lands on the build record.
  */
 export async function driveBuild(deps: CollectorJobDeps, caseId: string, buildId: string): Promise<void> {
-  const deadline = Date.now() + collectorJobTiming.buildTimeoutMs;
+  let deadline = Date.now() + collectorJobTiming.buildTimeoutMs;
+  let fallback = deps.fallbackEnv; // used at most once
   try {
     for (;;) {
       await delay(collectorJobTiming.pollMs);
@@ -174,6 +191,13 @@ export async function driveBuild(deps: CollectorJobDeps, caseId: string, buildId
         return await fail(deps, caseId, buildId, SERVER_CHANGED_ERROR);
       const st = await collectorFlowState(velo, cur.flowId).catch(() => ({ state: "", error: "" }));
       if (st.state === "FINISHED") return await finalizeBuild(deps, caseId, buildId);
+      if (st.state === "ERROR" && fallback && isTooLargeToEmbed(st.error)) {
+        const env = fallback;
+        fallback = undefined;
+        if (!(await relaunchAsGeneric(deps, velo, caseId, cur, env, st.error))) return;
+        deadline = Date.now() + collectorJobTiming.buildTimeoutMs; // the rebuild gets its own deadline
+        continue;
+      }
       if (st.state === "ERROR")
         return await fail(
           deps,

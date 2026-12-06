@@ -52,6 +52,24 @@ export interface Fake {
   throwOn?: (program: string) => string | undefined;
   /** The server has no Server.Utils.CreateCollector artifact. */
   noDefinition?: boolean;
+  /** #3377: a one-file (non-Generic) build ends ERROR "config file is too large to embed". */
+  tooLarge?: boolean | "always"; // "always": the Generic rebuild fails the same way
+  /** #3377: the stock program the server's tool inventory holds (absent = none). */
+  program?: { payload: Buffer; fileName: string; sha256?: string };
+  /** The CreateCollector OS each launched flow was built for, by flow id. */
+  launchedOs: Record<string, string>;
+}
+
+export const PROGRAM_STORE = "c".repeat(64);
+export const PACKAGE_NAME = "Collector_velociraptor-collector";
+const flowOf = (p: string) => /flow_id='(F\.[A-Za-z0-9]+)'/.exec(p)?.[1] ?? "";
+const repackedName = (fake: Fake, flow: string) =>
+  fake.launchedOs[flow] === "Generic" ? PACKAGE_NAME : "Collector_velociraptor-windows-amd64.exe";
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+
+function launchedEnv(p: string): Record<string, string> {
+  const b64 = /base64decode\(string='([^']+)'\)/.exec(p)?.[1] ?? "";
+  return JSON.parse(Buffer.from(b64, "base64").toString("utf8")) as Record<string, string>;
 }
 
 export function binary(size: number): Buffer {
@@ -65,6 +83,7 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
     calls: [],
     payload: binary(3000),
     flowState: { value: "RUNNING" },
+    launchedOs: {},
     ...opts,
     runner: async () => ({ rows: [], raw: "" }),
   };
@@ -97,16 +116,45 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
         ],
         raw: "",
       };
-    if (p.includes("collect_client("))
-      return { rows: [{ Flow: fake.noFlow ? null : { flow_id: "F.BUILD1" } }], raw: "" };
-    if (p.includes("FROM flows(")) return { rows: [{ state: fake.flowState.value, status: "" }], raw: "" };
+    if (p.includes("collect_client(")) {
+      if (fake.noFlow) return { rows: [{ Flow: null }], raw: "" };
+      const flow = `F.BUILD${Object.keys(fake.launchedOs).length + 1}`;
+      fake.launchedOs[flow] = launchedEnv(p).OS;
+      return { rows: [{ Flow: { flow_id: flow } }], raw: "" };
+    }
+    if (p.includes("FROM flows(")) {
+      const embedded = fake.launchedOs[flowOf(p)] !== "Generic";
+      if (fake.tooLarge && (embedded || fake.tooLarge === "always") && fake.flowState.value !== "RUNNING")
+        return {
+          rows: [{ state: "ERROR", status: "client_repack: config file is too large to embed." }],
+          raw: "",
+        };
+      return { rows: [{ state: fake.flowState.value, status: "" }], raw: "" };
+    }
+    if (p.includes("inventory_get(")) {
+      const pr = fake.program;
+      return {
+        rows: [
+          pr
+            ? {
+                FileName: pr.fileName,
+                StorePath: PROGRAM_STORE,
+                Hash: pr.sha256 ?? sha(pr.payload),
+                Version: "0.77.3",
+                Size: pr.payload.length,
+              }
+            : { FileName: null, StorePath: null, Hash: null, Version: null, Size: null },
+        ],
+        raw: "",
+      };
+    }
     if (p.includes("cancel_flow(")) return { rows: [{ Cancelled: true }], raw: "" };
     if (p.includes("FROM source("))
       return {
         rows: [
           {
             Repacked: {
-              Path: "/Collector_velociraptor-windows-amd64.exe",
+              Path: `/${repackedName(fake, flowOf(p))}`,
               Size: fake.repacked?.size ?? fake.payload.length,
               sha256: fake.repacked?.sha256 ?? createHash("sha256").update(fake.payload).digest("hex"),
             },
@@ -117,11 +165,18 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
     if (p.includes("read_file(")) {
       await fake.onRead?.();
       const path = Buffer.from(/filename=base64decode\(string='([^']+)'\)/.exec(p)![1], "base64").toString();
-      if (path !== EXE) return { rows: [], raw: "" };
+      const flow = /^\/clients\/server\/collections\/(F\.[A-Za-z0-9]+)\/uploads\/scope\/(.+)$/.exec(path);
+      const body =
+        path === `/public/${PROGRAM_STORE}`
+          ? fake.program?.payload
+          : flow && flow[2] === repackedName(fake, flow[1])
+            ? fake.payload
+            : undefined;
+      if (!body) return { rows: [], raw: "" };
       const m = /offset=(\d+), length=(\d+)/.exec(p)!;
       const off = Number(m[1]);
       return {
-        rows: [{ Chunk: fake.payload.subarray(off, off + Number(m[2])).toString("base64") }],
+        rows: [{ Chunk: body.subarray(off, off + Number(m[2])).toString("base64") }],
         raw: "",
       };
     }
@@ -159,12 +214,12 @@ export async function makeApp(
   return { app, store, root, activityLogStore, custodyStore };
 }
 
-export async function saveBundle(app: Parameters<typeof request>[0], encryption: string) {
+export async function saveBundle(app: Parameters<typeof request>[0], encryption: string, os = "windows") {
   const res = await request(app)
     .post("/bundles")
     .send({
       name: "Win triage",
-      os: "windows",
+      os,
       artifacts: ["Windows.System.Pslist", "Generic.System.Pstree"],
       filters: { "Windows.System.Pslist": "Name =~ 'x'" },
       collector: { encryption },
