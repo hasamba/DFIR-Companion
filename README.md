@@ -1372,7 +1372,7 @@ clear any existing webhook with `.../deleteWebhook` first.
 | `DFIR_CORRELATE_WINDOW_S` | `2` | Time window (s) for same-path cross-source event merge |
 | `DFIR_PHASE_GAP_S` | `300` | Gap between events (s) that starts a new attack phase |
 | `DFIR_BEACON_MIN_COUNT` | `5` | Minimum connection events to a (host → dest:port) channel before it's considered for beacon detection |
-| `DFIR_BEACON_MAX_JITTER_PCT` | `20` | Max interval jitter (stddev as % of mean) for a channel to count as a beacon - lower = stricter |
+| `DFIR_BEACON_MAX_JITTER_PCT` | `20` | Max interval jitter (median absolute deviation as a % of the median interval) for a channel to count as a beacon - lower = stricter |
 | `DFIR_GAP_MIN_MINUTES` | `30` | Hard floor for log gap analysis - a timeline silence shorter than this is never flagged |
 | `DFIR_GAP_DENSITY_FACTOR` | `4` | A gap must also be ≥ this × the timeline's median inter-event interval to flag (suppresses normal quiet in sparse timelines; `0` = floor only) |
 | `DFIR_GAP_ACTIVE_HOURS` | _(unset)_ | Optional working hours `"8-18"` (UTC, supports wrap-around `"22-6"`) - flag only gaps overlapping them; supersedes the density heuristic when set |

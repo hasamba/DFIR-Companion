@@ -37,7 +37,8 @@ export interface BeaconCandidate {
 export interface BeaconOptions {
   // Minimum number of connection events to a tuple before it's eligible. Default 5 (≥4 intervals).
   minCount?: number;
-  // Maximum interval jitter (stddev as a % of the mean) for a tuple to count as a beacon. Default 20%.
+  // Maximum interval jitter (median absolute deviation as a % of the median interval) for a tuple
+  // to count as a beacon. Default 20%.
   maxJitterPct?: number;
 }
 
@@ -173,12 +174,21 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
   return candidates;
 }
 
+// Unset, blank or non-numeric → the default; any finite number (0 included) → that number.
+// `Number(raw) || default` would silently turn an explicit 0 into the default.
+function envNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 // Thresholds resolved from the environment so the route and the report agree:
 //   DFIR_BEACON_MIN_COUNT     (default 5)  — minimum connection events to a tuple to consider it
-//   DFIR_BEACON_MAX_JITTER_PCT (default 20) — max interval jitter (% of mean) to call it a beacon
+//   DFIR_BEACON_MAX_JITTER_PCT (default 20) — max interval jitter (median absolute deviation as a
+//                                             % of the median interval) to call it a beacon
 export function beaconEnvOptions(): Required<BeaconOptions> {
   return {
-    minCount: Number(process.env.DFIR_BEACON_MIN_COUNT) || DEFAULT_BEACON_MIN_COUNT,
-    maxJitterPct: Number(process.env.DFIR_BEACON_MAX_JITTER_PCT) || DEFAULT_BEACON_MAX_JITTER_PCT,
+    minCount: envNumber(process.env.DFIR_BEACON_MIN_COUNT, DEFAULT_BEACON_MIN_COUNT),
+    maxJitterPct: envNumber(process.env.DFIR_BEACON_MAX_JITTER_PCT, DEFAULT_BEACON_MAX_JITTER_PCT),
   };
 }
