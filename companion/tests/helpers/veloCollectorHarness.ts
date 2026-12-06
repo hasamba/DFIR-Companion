@@ -48,6 +48,10 @@ export interface Fake {
   repacked?: { size: number; sha256: string };
   /** Runs before each chunk read is answered (e.g. close the case mid-transfer). */
   onRead?: () => Promise<void>;
+  /** A runner failure for the programs it returns a message for (a down server, #3376). */
+  throwOn?: (program: string) => string | undefined;
+  /** The server has no Server.Utils.CreateCollector artifact. */
+  noDefinition?: boolean;
 }
 
 export function binary(size: number): Buffer {
@@ -67,6 +71,9 @@ export function makeFake(opts: { dropParam?: string; noFlow?: boolean } = {}): F
   fake.runner = async (statements, o) => {
     const p = statements[0];
     fake.calls.push({ program: p, quiet: o.quiet });
+    const failure = fake.throwOn?.(p);
+    if (failure) throw new Error(failure);
+    if (p.includes("names='Server.Utils.CreateCollector'") && fake.noDefinition) return { rows: [], raw: "" };
     if (p.includes("names='Server.Utils.CreateCollector'"))
       return {
         rows: [

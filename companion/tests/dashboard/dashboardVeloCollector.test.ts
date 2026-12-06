@@ -143,3 +143,106 @@ interface FakeEl {
   href: string;
   style: { display: string };
 }
+
+// #3376: opening the form with the Velociraptor server down, or the companion failing, always ends in
+// a visible warning with no Build button — never a silent "Loading…" or a normal form.
+interface FormEl {
+  style: { display: string };
+  textContent: string;
+  innerHTML: string;
+  querySelector: (s: string) => null;
+}
+
+function openHarness(fetchImpl: (url: string) => Promise<unknown>) {
+  const form: FormEl = {
+    style: { display: "none" },
+    textContent: "",
+    innerHTML: "",
+    querySelector: () => null,
+  };
+  const mod = loadDashboardModule<{ toggleVeloCollectorForm(id: string): Promise<void> }>(
+    "dashboard-velo-collector.js",
+    ["dashboard-escape.js", "dashboard-values.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
+    {
+      document: { querySelector: () => form },
+      CSS: { escape: (s: string) => s },
+      activeCaseId: "c1",
+      fetch: fetchImpl,
+    },
+  );
+  return { form, open: () => mod.toggleVeloCollectorForm("b1") };
+}
+
+const reply = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: () =>
+    body === undefined ? Promise.reject(new SyntaxError("Unexpected token <")) : Promise.resolve(body),
+});
+
+describe("opening Create collector when something is down (#3376)", () => {
+  it("says it is contacting the server while it waits", () => {
+    const h = openHarness(() => new Promise(() => {}));
+    void h.open();
+    expect(h.form.textContent).toBe("Contacting the Velociraptor server…");
+  });
+
+  it("an unreachable server is a visible warning with no Build button", async () => {
+    const h = openHarness(() =>
+      Promise.resolve(
+        reply(200, {
+          arches: [],
+          serverUnreachable: true,
+          blocked: "The Velociraptor server could not be reached (connection refused)",
+        }),
+      ),
+    );
+    await h.open();
+    expect(h.form.innerHTML).toContain("could not be reached (connection refused)");
+    expect(h.form.innerHTML).toContain("velo-col-warn");
+    expect(h.form.innerHTML).not.toContain("velo-col-go");
+  });
+
+  it("a rejected fetch is a visible warning with no Build button", async () => {
+    const h = openHarness(() => Promise.reject(new TypeError("Failed to fetch")));
+    await h.open();
+    expect(h.form.innerHTML).toContain("velo-col-warn");
+    expect(h.form.innerHTML).toContain("Failed to fetch");
+    expect(h.form.innerHTML).not.toContain("velo-col-go");
+  });
+
+  it("a non-2xx answer, with or without a JSON body, is a visible warning", async () => {
+    const json = openHarness(() => Promise.resolve(reply(502, { error: "server set unavailable" })));
+    await json.open();
+    expect(json.form.innerHTML).toContain("server set unavailable");
+    expect(json.form.innerHTML).not.toContain("velo-col-go");
+    const html = openHarness(() => Promise.resolve(reply(502, undefined)));
+    await html.open();
+    expect(html.form.innerHTML).toContain("HTTP 502");
+    expect(html.form.innerHTML).not.toContain("velo-col-go");
+  });
+
+  it("a stale answer never overwrites a newer open of the same form", async () => {
+    const pending: Array<(v: unknown) => void> = [];
+    const h = openHarness(() => new Promise((res) => pending.push(res)));
+    const first = h.open(); // open (slow)
+    await h.open(); // close
+    const second = h.open(); // open again
+    pending[1](reply(200, { arches: [], blocked: "newer answer" }));
+    await second;
+    pending[0](reply(200, { arches: [], blocked: "stale answer" }));
+    await first;
+    expect(h.form.innerHTML).toContain("newer answer");
+    expect(h.form.innerHTML).not.toContain("stale answer");
+  });
+
+  it("an old-style serverError never renders a Build button, even with CPU types listed", () => {
+    const html = col.veloCollectorFormHtml({
+      osLabel: "Windows",
+      arches: [{ arch: "amd64", label: "64-bit (x64)" }],
+      serverError: "boom",
+    });
+    expect(html).toContain("boom");
+    expect(html).not.toContain("velo-col-go");
+  });
+});

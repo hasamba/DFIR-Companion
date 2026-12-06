@@ -28,6 +28,33 @@ export interface CollectorVelo {
   ): Promise<{ rows: unknown[]; reason: string }>;
 }
 
+export const UNREACHABLE_PREFIX = "The Velociraptor server could not be reached";
+
+const secondsText = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`;
+
+/**
+ * The analyst's reason when `err` is a CONFIRMED transport failure — a refused connection, no route,
+ * a failed dial, or the per-query deadline (#3376) — else undefined. The raw gRPC text is never
+ * passed on: it carries the server's address. A spawn failure or a VQL error is not "unreachable".
+ */
+export function veloTransportFailure(err: unknown): string | undefined {
+  const m = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  if (!m) return undefined;
+  const timeout = /Velociraptor query timed out after (\d+)ms/.exec(m);
+  const why = timeout
+    ? `no answer within ${secondsText(Number(timeout[1]))}`
+    : /code = DeadlineExceeded|context deadline exceeded/i.test(m)
+      ? "no answer before the deadline"
+      : /connection refused/i.test(m)
+        ? "connection refused"
+        : /no route to host/i.test(m)
+          ? "no route to host"
+          : /code = Unavailable|dial tcp|Error while dialing/i.test(m)
+            ? "connection failed"
+            : "";
+  return why ? `${UNREACHABLE_PREFIX} (${why})` : undefined;
+}
+
 const FLOW_RE = /^F\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/;
 const SERVER = "client_id='server'";
 

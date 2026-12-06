@@ -24,6 +24,7 @@ import { preflightBundleArtifacts } from "../integrations/velociraptor/bundlePre
 import {
   buildCollectorEnv,
   buildIdSuffix,
+  CollectorServerError,
   checkAgainstDefinition,
   collectorOsValue,
   generateCollectorPassword,
@@ -31,6 +32,7 @@ import {
 import {
   launchCollectorFlow,
   readCollectorDefinition,
+  veloTransportFailure,
 } from "../integrations/velociraptor/collectorServer.js";
 
 /** A refusal of the analyst's request: the route answers its status with the message. */
@@ -42,6 +44,12 @@ export class CollectorRequestError extends Error {
     super(message);
     this.name = "CollectorRequestError";
   }
+}
+
+/** A confirmed transport failure becomes the analyst's "could not be reached" (502); anything else passes. */
+function rethrowUnreachable(e: unknown): never {
+  const unreachable = veloTransportFailure(e);
+  throw unreachable ? new CollectorServerError(unreachable) : e;
 }
 
 export const NO_OS_REASON = "Set this bundle's OS in Settings → Velociraptor";
@@ -96,11 +104,15 @@ export async function startCollectorBuild(
   const timeScope = resolveWindow(req.body?.timeScope);
 
   const velo = vc.client;
+  // The definition FIRST (#3376): a down server fails here, after one query, and the read is reused
+  // for the parameter check below. The pre-flight then stops on a confirmed transport failure too.
+  const def = await readCollectorDefinition(velo).catch(rethrowUnreachable);
   const pre = await preflightBundleArtifacts(
     bundle.artifacts,
     () => velo.listClientArtifacts("client", { refresh: true }),
     () => velo.listToolInventory(),
-  );
+    { abortOn: (e) => veloTransportFailure(e) !== undefined },
+  ).catch(rethrowUnreachable);
   if (pre.error) throw new CollectorRequestError(400, pre.error);
   if (!pre.artifacts.length)
     throw new CollectorRequestError(400, "none of this bundle's artifacts is on the server");
@@ -125,7 +137,7 @@ export async function startCollectorBuild(
     timeoutSeconds: bundle.timeoutSeconds,
     password,
   });
-  checkAgainstDefinition(await readCollectorDefinition(velo), env);
+  checkAgainstDefinition(def, env);
   const serverIdentity = await veloServerIdentity(velo); // the build stays bound to this server (#3336)
   const flowId = await launchCollectorFlow(velo, env);
 

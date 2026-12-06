@@ -116,6 +116,17 @@ export const REQUIRED_COLLECTOR_PARAMS = [
   "opt_timeout",
 ] as const;
 
+/** Why the server's definition cannot build a collector at all (a required parameter is missing), or undefined. */
+export function requiredParamsProblem(
+  def: ReadonlyMap<string, CollectorDefinitionParam>,
+): string | undefined {
+  const missing = REQUIRED_COLLECTOR_PARAMS.find((n) => !def.has(n));
+  return missing ? missingParamText(missing) : undefined;
+}
+
+const missingParamText = (name: string): string =>
+  `This Velociraptor server's ${CREATE_COLLECTOR_ARTIFACT} has no "${name}" parameter — its version differs from the one the companion builds for, so no collector was built`;
+
 /**
  * Check what we are about to send against the server's definition: every parameter must exist, and a
  * value must be one of the parameter's listed choices when it has any. Throws CollectorServerError
@@ -127,10 +138,7 @@ export function checkAgainstDefinition(
 ): void {
   for (const name of Object.keys(env)) {
     const p = def.get(name);
-    if (!p)
-      throw new CollectorServerError(
-        `This Velociraptor server's ${CREATE_COLLECTOR_ARTIFACT} has no "${name}" parameter — its version differs from the one the companion builds for, so no collector was built`,
-      );
+    if (!p) throw new CollectorServerError(missingParamText(name));
     if (p.choices && !p.choices.includes(env[name]) && CHOICE_CHECKED.has(name))
       throw new CollectorServerError(
         `This Velociraptor server's ${CREATE_COLLECTOR_ARTIFACT} does not accept ${name}="${env[name]}" (it accepts: ${p.choices.join(", ")})`,

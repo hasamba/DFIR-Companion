@@ -5,6 +5,7 @@ import {
   launchCollectorFlow,
   locateCollectorUpload,
   readCollectorUpload,
+  veloTransportFailure,
   type CollectorVelo,
 } from "../../src/integrations/velociraptor/collectorServer.js";
 import {
@@ -164,5 +165,35 @@ describe("the build launch is quiet", () => {
   it("returns the flow id the server started", async () => {
     const runner: VqlRunner = async () => ({ rows: [{ Flow: { flow_id: "F.ABC123" } }], raw: "" });
     expect(await launchCollectorFlow(new VelociraptorClient(cfg, runner), {})).toBe("F.ABC123");
+  });
+});
+
+// #3376: only a CONFIRMED transport failure reads as "could not be reached", and never with the raw
+// gRPC text (it carries the server's address).
+describe("veloTransportFailure (#3376)", () => {
+  const msg = (m: string) => veloTransportFailure(new Error(m));
+  it("names a refused connection without the address", () => {
+    const out = msg(
+      'rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 127.0.0.1:8001: connect: connection refused"',
+    );
+    expect(out).toBe("The Velociraptor server could not be reached (connection refused)");
+  });
+  it("names the configured deadline in seconds", () => {
+    expect(msg("Velociraptor query timed out after 60000ms")).toBe(
+      "The Velociraptor server could not be reached (no answer within 60 s)",
+    );
+    expect(msg("Velociraptor query timed out after 1500ms")).toMatch(/within 1\.5 s\)$/);
+  });
+  it("covers no-route, a gRPC deadline and a bare Unavailable", () => {
+    expect(msg("dial tcp 10.9.9.9:8001: connect: no route to host")).toMatch(/\(no route to host\)$/);
+    expect(msg("rpc error: code = DeadlineExceeded desc = context deadline exceeded")).toMatch(
+      /\(no answer before the deadline\)$/,
+    );
+    expect(msg("rpc error: code = Unavailable desc = something")).toMatch(/\(connection failed\)$/);
+  });
+  it("is undefined for anything else: a spawn failure, a VQL error, a non-error", () => {
+    expect(msg("spawn velociraptor ENOENT")).toBeUndefined();
+    expect(msg("Symbol foo not found")).toBeUndefined();
+    expect(veloTransportFailure(undefined)).toBeUndefined();
   });
 });

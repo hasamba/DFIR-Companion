@@ -31,11 +31,13 @@ import {
 import {
   CollectorServerError,
   collectorArchChoices,
+  requiredParamsProblem,
   serverOsChoices,
 } from "../integrations/velociraptor/collectorSpec.js";
 import {
   cancelCollectorFlow,
   readCollectorDefinition,
+  veloTransportFailure,
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
 import { downloadVerified } from "./veloCollectorDownload.js";
@@ -75,17 +77,28 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
     if (!bundle.os) return res.status(200).json({ ...notes, blocked: NO_OS_REASON, arches: [] });
     const vc = caseVelo(ctx, req.params.id, res);
     if (!vc) return;
-    let choices: string[] | undefined;
-    let serverError: string | undefined;
+    const base = { ...notes, os: bundle.os, osLabel: bundleOsLabel(bundle.os) };
+    let def: Awaited<ReturnType<typeof readCollectorDefinition>>;
     try {
-      choices = serverOsChoices(await readCollectorDefinition(vc.client));
+      def = await readCollectorDefinition(vc.client);
     } catch (e) {
-      serverError = (e as Error).message;
+      // #3376: no fallback CPU list when the definition could not be read — a down server is said so.
+      const unreachable = veloTransportFailure(e);
+      return res.status(200).json({
+        ...base,
+        arches: [],
+        blocked: unreachable ?? (e as Error).message,
+        ...(unreachable ? { serverUnreachable: true } : {}),
+      });
     }
-    const arches = collectorArchChoices(bundle.os, choices).map(({ arch, label }) => ({ arch, label }));
-    return res
-      .status(200)
-      .json({ ...notes, os: bundle.os, osLabel: bundleOsLabel(bundle.os), arches, serverError });
+    const problem = requiredParamsProblem(def);
+    if (problem) return res.status(200).json({ ...base, arches: [], blocked: problem });
+    // A definition with no OS choice list (older servers) still offers every CPU type.
+    const arches = collectorArchChoices(bundle.os, serverOsChoices(def)).map(({ arch, label }) => ({
+      arch,
+      label,
+    }));
+    return res.status(200).json({ ...base, arches });
   });
 
   app.post("/cases/:id/velociraptor/bundles/:bundleId/collector", async (req: Request, res: Response) => {

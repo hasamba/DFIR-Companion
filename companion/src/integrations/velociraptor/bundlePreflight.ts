@@ -28,6 +28,15 @@ export interface BundlePreflight {
   notes: string[]; // what was dropped and why, for the caller's log
 }
 
+export interface PreflightOptions {
+  /**
+   * A read failure this returns true for is RETHROWN instead of tolerated. Opt-in: the offline
+   * collector build stops on a confirmed transport failure (#3376); the hunt pre-flight passes nothing
+   * and stays best-effort.
+   */
+  abortOn?: (err: unknown) => boolean;
+}
+
 /**
  * Resolve a bundle against the server's artifact catalog.
  *
@@ -50,6 +59,7 @@ export async function preflightBundleArtifacts(
   artifacts: readonly string[],
   fetchDefinitions: () => Promise<VeloArtifactInfo[]>,
   fetchToolInventory?: () => Promise<Map<string, VeloArtifactTool>>,
+  opts: PreflightOptions = {},
 ): Promise<BundlePreflight> {
   const asIs = (notes: string[], definitions: VeloArtifactInfo[] = []): BundlePreflight => ({
     artifacts: [...artifacts],
@@ -64,6 +74,7 @@ export async function preflightBundleArtifacts(
   try {
     definitions = await fetchDefinitions();
   } catch (e) {
+    if (opts.abortOn?.(e)) throw e;
     return asIs([`artifact catalog check failed (launching bundle as-is): ${(e as Error).message}`]);
   }
 
@@ -91,6 +102,7 @@ export async function preflightBundleArtifacts(
   try {
     inventory = await fetchToolInventory?.();
   } catch (e) {
+    if (opts.abortOn?.(e)) throw e;
     notes.push(`tool inventory read failed (checking declared tool URLs only): ${(e as Error).message}`);
   }
 

@@ -44,39 +44,54 @@ function veloCollectorUrl(caseId, rest) {
   return `/cases/${encodeURIComponent(caseId)}/velociraptor/${rest}`;
 }
 
+// Each open of a form gets a token, so an answer to an earlier open can never overwrite a newer one (#3376).
+const veloCollectorOpenSeq = new Map(); // bundle id → latest open token
+
 async function toggleVeloCollectorForm(id) {
   const form = veloCollectorForm(id);
   const caseId = veloCaseId();
   if (!form) return;
+  const token = (veloCollectorOpenSeq.get(id) || 0) + 1;
+  veloCollectorOpenSeq.set(id, token);
   if (form.style.display === "block") {
     form.style.display = "none";
     return;
   }
   form.style.display = "block";
-  form.textContent = "Loading the server's collector options…";
-  let opts;
-  try {
-    const r = await fetch(veloCollectorUrl(caseId, `bundles/${encodeURIComponent(id)}/collector-options`));
-    opts = await r.json();
-    if (!r.ok) throw new Error(opts.error || "failed");
-  } catch (e) {
-    form.textContent = "error: " + e.message;
-    return;
-  }
+  form.textContent = "Contacting the Velociraptor server…"; // a slow, unreachable host is not "nothing happening"
+  const opts = await veloFetchCollectorOptions(caseId, id);
+  if (veloCollectorOpenSeq.get(id) !== token || form.style.display !== "block") return;
   form.innerHTML = veloCollectorFormHtml(opts) + `<div class="velo-col-history" data-safe-style="margin-top:6px"></div>`;
   veloLoadCollectorHistory(caseId, id, form.querySelector(".velo-col-history"), opts.encryption);
-  if (opts.blocked || !opts.arches.length) return;
+  if (opts.blocked || opts.serverError || !opts.arches.length) return;
   const ts = form.querySelector(".velo-timescope");
   const custom = form.querySelector(".velo-ts-custom");
   ts.onchange = () => (custom.style.display = ts.value === "custom" ? "inline-flex" : "none");
   form.querySelector(".velo-col-go").onclick = () => veloCollectorBuild(id, form, opts);
 }
 
+// The options answer, or a { blocked } stand-in for every way it can fail — a rejected fetch, a
+// non-2xx, a body that is not JSON — so the form always ends in a visible warning (#3376).
+async function veloFetchCollectorOptions(caseId, id) {
+  let r;
+  try {
+    r = await fetch(veloCollectorUrl(caseId, `bundles/${encodeURIComponent(id)}/collector-options`));
+  } catch (e) {
+    return { arches: [], blocked: `Could not load the collector options: ${(e && e.message) || "request failed"}` };
+  }
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || typeof j !== "object")
+    return { arches: [], blocked: (j && j.error) || `Could not load the collector options (HTTP ${r.status})` };
+  return { ...j, arches: Array.isArray(j.arches) ? j.arches : [] };
+}
+
+function veloCollectorWarningHtml(text) {
+  return `<div class="velo-col-warn" role="alert" data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(text)}</div>`;
+}
+
 function veloCollectorFormHtml(opts) {
-  if (opts.blocked)
-    return `<div data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(opts.blocked)}</div>`;
-  if (!opts.arches.length)
-    return `<div data-safe-style="font-size:12px;color:var(--warning,#d97706)">${esc(opts.serverError || "The server offers no CPU type for this OS")}</div>`;
+  if (opts.blocked || opts.serverError) return veloCollectorWarningHtml(opts.blocked || opts.serverError);
+  if (!opts.arches.length) return veloCollectorWarningHtml("The server offers no CPU type for this OS");
   const archOpts = opts.arches
     .map((a, i) => `<option value="${escAttr(a.arch)}"${i === 0 ? " selected" : ""}>${esc(opts.osLabel)} ${esc(a.label)}</option>`)
     .join("");
