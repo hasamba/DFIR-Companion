@@ -4,7 +4,7 @@
  * closed case (#3357, like hunt cancel): it stops the server build and changes only the build's state.
  *
  *   GET    /cases/:id/velociraptor/bundles/:bundleId/collector-options   CPU types the server offers + notes
- *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, password? } → 202 { buildId, password? }
+ *   POST   /cases/:id/velociraptor/bundles/:bundleId/collector          { arch, timeScope?, encryption?, password? } → 202 { buildId, password? }
  *   GET    /cases/:id/velociraptor/collector-builds                     this case's builds (no passwords)
  *   GET    /cases/:id/velociraptor/collector-builds/:buildId            { state, fileName?, size?, sha256?, error? }
  *   DELETE /cases/:id/velociraptor/collector-builds/:buildId            cancel (cancels the server flow)

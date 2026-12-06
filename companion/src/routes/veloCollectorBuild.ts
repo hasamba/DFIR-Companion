@@ -12,7 +12,7 @@ import type { VeloTarget } from "./veloServers.js";
 import { requestAuthentication } from "../auth/types.js";
 import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
 import { scopeBundleToOs } from "../analysis/bundleOs.js";
-import { resolveCollectorSettings } from "../analysis/bundleCollectorSettings.js";
+import { resolveCollectorSettings, type CollectorEncryption } from "../analysis/bundleCollectorSettings.js";
 import { buildTimeScopePlan, resolveTimeScope } from "../analysis/veloTimeScope.js";
 import {
   markBuildActive,
@@ -63,6 +63,16 @@ function analystPassword(raw: unknown): string {
   return pw;
 }
 
+const ENCRYPTION_MODES: readonly CollectorEncryption[] = ["auto", "analyst", "none"];
+
+/** The build's password mode: the form's choice when sent, else the bundle's (#3378). */
+function buildEncryption(raw: unknown, bundle: { encryption: CollectorEncryption }): CollectorEncryption {
+  if (raw === undefined || raw === null || raw === "") return bundle.encryption;
+  if (!ENCRYPTION_MODES.includes(raw as CollectorEncryption))
+    throw new CollectorRequestError(400, "Unknown password choice: use auto, analyst or none");
+  return raw as CollectorEncryption;
+}
+
 function resolveWindow(raw: unknown) {
   try {
     return resolveTimeScope(raw as Parameters<typeof resolveTimeScope>[0]);
@@ -94,7 +104,9 @@ export async function startCollectorBuild(
   const arch = String(req.body?.arch ?? "");
   const collectorOs = collectorOsValue(bundle.os, arch);
   if (!collectorOs) throw new CollectorRequestError(400, `"${arch}" is not a CPU type for this bundle's OS`);
-  const settings = resolveCollectorSettings(bundle.collector);
+  // #3378: the form's password choice applies to THIS build only; the bundle's mode stays the default.
+  const bundleSettings = resolveCollectorSettings(bundle.collector);
+  const settings = { ...bundleSettings, encryption: buildEncryption(req.body?.encryption, bundleSettings) };
   const password =
     settings.encryption === "analyst"
       ? analystPassword(req.body?.password)

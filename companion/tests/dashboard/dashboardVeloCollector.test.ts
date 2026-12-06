@@ -68,7 +68,8 @@ describe("dashboard-velo-collector.js", () => {
       encryption: "auto",
       arches: [{ arch: "amd64", label: "64-bit" }],
     });
-    expect(auto).not.toContain("velo-col-pw");
+    // #3378: the typed-twice fields are always there, hidden unless "My own password" is chosen
+    expect(auto).toMatch(/class="velo-col-pwbox" data-safe-style="display:none/);
   });
 
   it("the auto password slot is shown once, never put in the markup itself", () => {
@@ -244,5 +245,67 @@ describe("opening Create collector when something is down (#3376)", () => {
     });
     expect(html).toContain("boom");
     expect(html).not.toContain("velo-col-go");
+  });
+});
+
+// #3378: the form's Password choice — preselected from the bundle, sent per build.
+interface InputEl {
+  value: string;
+}
+function buildForm(values: Record<string, string>) {
+  return {
+    querySelector: (s: string): InputEl | null => (s in values ? { value: values[s] } : null),
+  };
+}
+const pwApi = loadDashboardModule<{
+  veloCollectorFormHtml(o: Record<string, unknown>): string;
+  veloCollectorBuildBody(form: unknown): { body?: Record<string, unknown>; error?: string };
+}>(
+  "dashboard-velo-collector.js",
+  ["dashboard-escape.js", "dashboard-values.js", "dashboard-velo-case.js", "dashboard-velo-os.js"],
+  { document: { querySelector: () => null } },
+);
+
+describe("Create collector password choice (#3378)", () => {
+  const form = (encryption: string) =>
+    pwApi.veloCollectorFormHtml({
+      osLabel: "Windows",
+      encryption,
+      arches: [{ arch: "amd64", label: "64-bit" }],
+    });
+
+  it("offers random / own / none, preselected from the bundle's mode", () => {
+    const auto = form("auto");
+    expect(auto).toContain(`<option value="auto" selected>Random password (shown once)</option>`);
+    expect(auto).toContain(`<option value="analyst">My own password (typed twice)</option>`);
+    expect(auto).toContain(`<option value="none">No password</option>`);
+    expect(form("none")).toContain(`<option value="none" selected>No password</option>`);
+    expect(form("analyst")).toContain(`<option value="analyst" selected>`);
+  });
+
+  it("shows the typed-twice fields only for My own password", () => {
+    expect(form("analyst")).toMatch(/class="velo-col-pwbox" data-safe-style="display:inline-flex/);
+    expect(form("auto")).toMatch(/class="velo-col-pwbox" data-safe-style="display:none/);
+    expect(form("auto")).toContain("velo-col-pw2"); // present, so switching to it needs no re-render
+  });
+
+  it("sends the chosen mode, and the password only for My own password", () => {
+    const base = { ".velo-col-arch": "amd64", ".velo-timescope": "" };
+    expect(pwApi.veloCollectorBuildBody(buildForm({ ...base, ".velo-col-pwmode": "none" })).body).toEqual({
+      arch: "amd64",
+      timeScope: undefined,
+      encryption: "none",
+    });
+    const own = { ...base, ".velo-col-pwmode": "analyst", ".velo-col-pw": "pw-x", ".velo-col-pw2": "pw-x" };
+    expect(pwApi.veloCollectorBuildBody(buildForm(own)).body).toMatchObject({
+      encryption: "analyst",
+      password: "pw-x",
+    });
+    expect(pwApi.veloCollectorBuildBody(buildForm({ ...own, ".velo-col-pw2": "pw-y" })).error).toBe(
+      "the passwords do not match",
+    );
+    expect(pwApi.veloCollectorBuildBody(buildForm({ ...own, ".velo-col-pw": "" })).error).toBe(
+      "enter the collector's password",
+    );
   });
 });
