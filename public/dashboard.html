@@ -1721,7 +1721,7 @@
         <div class="settings-group-head">Beacon / C2 detection</div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_BEACON_MIN_COUNT">Min connection count<span class="sfield-hint">DFIR_BEACON_MIN_COUNT — min outbound events before a channel is considered (default 5)</span></label><input id="env-DFIR_BEACON_MIN_COUNT" placeholder="5" /></div>
-          <div class="sfield"><label for="env-DFIR_BEACON_MAX_JITTER_PCT">Max jitter (%)<span class="sfield-hint">DFIR_BEACON_MAX_JITTER_PCT — max interval jitter (stddev % of mean) to flag a channel as a beacon (default 20)</span></label><input id="env-DFIR_BEACON_MAX_JITTER_PCT" placeholder="20" /></div>
+          <div class="sfield"><label for="env-DFIR_BEACON_MAX_JITTER_PCT">Max jitter (%)<span class="sfield-hint">DFIR_BEACON_MAX_JITTER_PCT — max interval jitter (median absolute deviation as a % of the median interval) to flag a channel as a beacon (default 20)</span></label><input id="env-DFIR_BEACON_MAX_JITTER_PCT" placeholder="20" /></div>
         </div>
         <div class="settings-group-head">Timeline gap detection</div>
         <div class="sfield-row3">

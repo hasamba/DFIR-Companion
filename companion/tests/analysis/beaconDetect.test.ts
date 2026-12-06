@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   detectBeacons,
   beaconEnvOptions,
@@ -199,6 +199,33 @@ describe("detectBeacons", () => {
 });
 
 describe("beaconEnvOptions", () => {
+  const ENV_KEYS = ["DFIR_BEACON_MIN_COUNT", "DFIR_BEACON_MAX_JITTER_PCT"] as const;
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const k of ENV_KEYS) saved[k] = process.env[k];
+  });
+  afterEach(() => {
+    for (const k of ENV_KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it("honours an explicit 0 jitter (only perfectly regular channels)", () => {
+    delete process.env.DFIR_BEACON_MIN_COUNT;
+    process.env.DFIR_BEACON_MAX_JITTER_PCT = "0";
+    expect(beaconEnvOptions().maxJitterPct).toBe(0);
+  });
+
+  it.each(["", "abc", "   "])("falls back to defaults for a blank or non-numeric value %j", (raw) => {
+    process.env.DFIR_BEACON_MIN_COUNT = raw;
+    process.env.DFIR_BEACON_MAX_JITTER_PCT = raw;
+    expect(beaconEnvOptions()).toEqual({
+      minCount: DEFAULT_BEACON_MIN_COUNT,
+      maxJitterPct: DEFAULT_BEACON_MAX_JITTER_PCT,
+    });
+  });
+
   it("defaults when env is unset", () => {
     delete process.env.DFIR_BEACON_MIN_COUNT;
     delete process.env.DFIR_BEACON_MAX_JITTER_PCT;
