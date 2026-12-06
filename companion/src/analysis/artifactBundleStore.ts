@@ -6,6 +6,7 @@ import { storeFilePath } from "../storage/safeStoreId.js";
 import { containedWhereOrThrow } from "./vqlInput.js";
 import { BUILT_IN_BUNDLES } from "./builtInBundles.js";
 import { inferBundleOs, isBundleOs, type BundleOs } from "./bundleOs.js";
+import type { BundleUpstreamId } from "./bundleUpstream.js";
 import { sanitizeCollectorSettings, type BundleCollectorSettings } from "./bundleCollectorSettings.js";
 
 // The shipped bundles live in builtInBundles.ts; re-exported here, their long-standing import path.
@@ -50,17 +51,28 @@ export interface ArtifactBundle {
   osConfirmed?: boolean;
   // How an offline collector built from this bundle writes its output (never a password).
   collector?: BundleCollectorSettings;
+  // A built-in whose artifacts come from a repository (bundleUpstream.ts). Taken from the shipped
+  // definition on every read, so neither an override nor a custom bundle can set it.
+  upstream?: BundleUpstreamId;
 }
 
 // Built-in ids added after analysts could already save custom bundles under any id (#3336). A custom
 // bundle saved earlier under one of these ids is NOT turned into an override: it stays the analyst's
 // own bundle and the new built-in is not offered.
-const LATER_BUILT_IN_IDS = new Set(["best-practice-linux", "best-practice-macos"]);
+const LATER_BUILT_IN_IDS = new Set(["best-practice-linux", "best-practice-macos", "lth-linux"]);
 
 // The OS fields as the dashboard and the run path see them: a built-in's own OS (an override cannot
 // change it), a custom bundle's saved OS, or a guess from its artifact names.
-function withOs(b: ArtifactBundle, builtin: ArtifactBundle | undefined): ArtifactBundle {
-  if (builtin) return { ...b, os: builtin.os, osConfirmed: true };
+function withOs(saved: ArtifactBundle, builtin: ArtifactBundle | undefined): ArtifactBundle {
+  const { upstream: _never, ...b } = saved; // only a shipped built-in has an upstream (bundleUpstream.ts)
+  if (builtin) {
+    return {
+      ...b,
+      os: builtin.os,
+      osConfirmed: true,
+      ...(builtin.upstream ? { upstream: builtin.upstream } : {}),
+    };
+  }
   if (isBundleOs(b.os)) return { ...b, osConfirmed: b.osConfirmed === true };
   const guess = inferBundleOs(Array.isArray(b.artifacts) ? b.artifacts : []);
   const { os: _drop, osConfirmed: _drop2, ...rest } = b;

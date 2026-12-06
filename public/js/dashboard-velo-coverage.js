@@ -36,21 +36,32 @@ const VELO_NEWEST_WORDS = {
   "Windows.EventLogs.Evtx": ["events", "event time"],
 };
 function veloNewestLine(t, n, span) {
-  const [unit, by] = VELO_NEWEST_WORDS[t.name] || ["rows", "the artifact's own time"];
-  const partial = t.orderPartial ? "; named sources were not read, so only the rows read were sorted" : "";
+  const [unit, by] = VELO_NEWEST_WORDS[t.name] || [
+    "rows",
+    "the artifact's own time",
+  ];
+  const partial = t.orderPartial
+    ? "; named sources were not read, so only the rows read were sorted"
+    : "";
   return (
     `${esc(t.name)} (kept the newest ${n} ${unit} by ${esc(by)}${span}, newest across all hosts — ` +
     `some hosts may have no rows kept; undated rows sorted last${partial}; older rows were not kept)`
   );
 }
 function veloCutLine(t) {
-  const span = t.earliest && t.latest ? `, dated ${esc(String(t.earliest))} to ${esc(String(t.latest))}` : "";
+  const span =
+    t.earliest && t.latest
+      ? `, dated ${esc(String(t.earliest))} to ${esc(String(t.latest))}`
+      : "";
   const n = esc(String(t.kept));
   if (t.order === "newest") return veloNewestLine(t, n, span);
-  if (!t.windowStart && !t.windowEnd) return `${esc(t.name)} (kept ${n} rows${span}, there were more)`;
+  if (!t.windowStart && !t.windowEnd)
+    return `${esc(t.name)} (kept ${n} rows${span}, there were more)`;
   const from = esc(String(t.windowStart || "the beginning"));
   const win = `the incident window ${from} to ${esc(String(t.windowEnd || "now"))}`;
-  const kept = t.windowFull ? `kept all ${n} rows inside ${win}` : `kept the first ${n} rows inside ${win}`;
+  const kept = t.windowFull
+    ? `kept all ${n} rows inside ${win}`
+    : `kept the first ${n} rows inside ${win}`;
   return `${esc(t.name)} (${kept}${span}, rows outside it were not read)`;
 }
 
@@ -59,7 +70,68 @@ function veloCutLine(t) {
 // one line that says whose results it shows. Fixed text; it never prints without a block under it.
 /* exported veloCoverageHtml */
 function veloCoverageHtml(job) {
-  return veloSettleWarningHtml(job) + veloCoverageWithOrigin(job);
+  return (
+    veloTargetNotesHtml(job) +
+    veloUpstreamHtml(job) +
+    veloSettleWarningHtml(job) +
+    veloCoverageWithOrigin(job)
+  );
+}
+
+// #3387: where the hunt goes when Velociraptor could not target it as asked (labels and an OS cannot
+// be combined; a stored condition that differs from the request). Server text, escaped.
+function veloTargetNotesHtml(job) {
+  const notes = job && Array.isArray(job.targetNotes) ? job.targetNotes : [];
+  return notes
+    .map(
+      (n) =>
+        `<div data-safe-style="font-size:12px;color:#ff9f43;margin-top:2px">&#9888; ${esc(n)}</div>`,
+    )
+    .join("");
+}
+
+// A bundle whose artifacts come from a repository (LTH Linux): which commit the run used, what it
+// changed on the server, and whether the repository's notebooks were built for this hunt.
+// A build takes seconds; one still "building" long after launch was cut off (the companion restarted).
+const VELO_UPSTREAM_STALE_MS = 30 * 60_000;
+
+function veloUpstreamLine(u, launchedAt) {
+  const short = String(u.commit || "").slice(0, 7);
+  const sync = `${u.added} added, ${u.updated} updated, ${u.unchanged} unchanged`;
+  const nb = u.notebooks || {};
+  const stale =
+    launchedAt && Date.now() - Date.parse(launchedAt) > VELO_UPSTREAM_STALE_MS;
+  const notebooks =
+    nb.status !== "building"
+      ? `notebooks: ${nb.created} of ${nb.total} built in Velociraptor`
+      : stale
+        ? "notebooks: the build never reported back (was the companion restarted?) — check Velociraptor's notebook list"
+        : "notebooks: building in Velociraptor…";
+  return `${esc(u.repo)} @ ${esc(short)} — artifacts ${sync}; ${notebooks}`;
+}
+
+function veloUpstreamHtml(job) {
+  const u = job && job.upstream;
+  if (!u || typeof u !== "object") return "";
+  const nbFailed =
+    (u.notebooks && Array.isArray(u.notebooks.failed) && u.notebooks.failed) ||
+    [];
+  const refused = Array.isArray(u.failed) ? u.failed : [];
+  const warn = []
+    .concat(
+      refused.length
+        ? [
+            `the server refused ${refused.length} artifact(s): ${refused.join(", ")}`,
+          ]
+        : [],
+    )
+    .concat(nbFailed.length ? [`not built: ${nbFailed.join("; ")}`] : []);
+  return (
+    `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-top:2px">${veloUpstreamLine(u, job.launchedAt)}</div>` +
+    (warn.length
+      ? `<div data-safe-style="font-size:12px;color:#ff9f43;margin-top:2px">&#9888; ${esc(warn.join(" — "))}</div>`
+      : "")
+  );
 }
 
 // #2889: the collect imported with no failed artifact, but its settle, import record or Undo entry
@@ -79,13 +151,19 @@ function veloCoverageWithOrigin(job) {
 }
 
 function veloCoverageBlock(job) {
-  const cutAll = Array.isArray(job.truncatedArtifacts) ? job.truncatedArtifacts : [];
-  const skipped = Array.isArray(job.skippedArtifacts) ? job.skippedArtifacts : [];
+  const cutAll = Array.isArray(job.truncatedArtifacts)
+    ? job.truncatedArtifacts
+    : [];
+  const skipped = Array.isArray(job.skippedArtifacts)
+    ? job.skippedArtifacts
+    : [];
   const failed = skipped.filter((s) => !s.notImported); // the fetch errored
   const unimported = skipped.filter((s) => s.notImported); // downloaded, not imported (#2835)
   const empty = job.emptyArtifacts || [];
   const unread = job.unreadArtifacts || [];
-  const capped = Array.isArray(job.superCappedArtifacts) ? job.superCappedArtifacts : [];
+  const capped = Array.isArray(job.superCappedArtifacts)
+    ? job.superCappedArtifacts
+    : [];
   const total = (job.artifacts || []).length;
   // "Cut short" is recorded when an artifact is READ, before it is held or the collect stops, so a
   // not-imported artifact can be in both lists. Its rows are not in the case: it is listed once,
@@ -94,16 +172,22 @@ function veloCoverageBlock(job) {
   const cutNames = new Set(cutAll.map((t) => t.name));
   const cut = cutAll.filter((t) => !unimportedNames.has(t.name));
   const alsoPartial = (s) =>
-    cutNames.has(s.name) ? " (this read was also incomplete: not every row was read)" : "";
+    cutNames.has(s.name)
+      ? " (this read was also incomplete: not every row was read)"
+      : "";
 
   const box = (body, color) =>
     `<div data-safe-style="font-size:12px;color:${color};margin-top:2px">${body}</div>`;
-  const tint = (text, color) => `<span data-safe-style="color:${color}">${text}</span>`;
-  const reasons = (list) => list.map((s) => `${esc(s.name)}: ${esc(s.error)}`).join("<br>");
+  const tint = (text, color) =>
+    `<span data-safe-style="color:${color}">${text}</span>`;
+  const reasons = (list) =>
+    list.map((s) => `${esc(s.name)}: ${esc(s.error)}`).join("<br>");
   const unimportedBox = unimported.length
     ? box(
         `&#9888; READ, NOT IMPORTED &mdash; ` +
-          unimported.map((s) => `${esc(s.name)}: ${esc(s.error)}${alsoPartial(s)}`).join("<br>"),
+          unimported
+            .map((s) => `${esc(s.name)}: ${esc(s.error)}${alsoPartial(s)}`)
+            .join("<br>"),
         "#ff9f43",
       )
     : "";
@@ -112,24 +196,40 @@ function veloCoverageBlock(job) {
   // wrote for that come after its first import. A held record is saved before any import starts, so
   // on a failed collect it proves nothing was imported — it is named, and nothing else is claimed.
   // (Records an earlier collect left behind pass the same test; the caller labels them, #2842.)
-  if (job.status === "error" && !unimported.some((s) => s.notImported === "stopped")) return unimportedBox;
+  if (
+    job.status === "error" &&
+    !unimported.some((s) => s.notImported === "stopped")
+  )
+    return unimportedBox;
   if (job.status !== "imported" && job.status !== "error") return "";
-  if (total <= 1 && !cut.length && !unread.length && !capped.length && !unimported.length) return "";
+  if (
+    total <= 1 &&
+    !cut.length &&
+    !unread.length &&
+    !capped.length &&
+    !unimported.length
+  )
+    return "";
 
   const unreadEmpty = unread.filter((u) => !u.rows).length;
-  const returned = total - failed.length - unimported.length - empty.length - unreadEmpty;
+  const returned =
+    total - failed.length - unimported.length - empty.length - unreadEmpty;
   const bits = [`${returned}/${total} artifact(s) returned results`];
-  if (cut.length) bits.push(tint(`${cut.length} cut short at the row cap`, "var(--sev-high)"));
+  if (cut.length)
+    bits.push(
+      tint(`${cut.length} cut short at the row cap`, "var(--sev-high)"),
+    );
   if (empty.length) bits.push(`${empty.length} had no findings`);
-  if (unread.length) bits.push(tint(`${unread.length} not read in full`, "#ff9f43"));
-  if (failed.length) bits.push(tint(`${failed.length} failed to collect`, "#ff9f43"));
-  if (unimported.length) bits.push(tint(`${unimported.length} read but not imported`, "#ff9f43"));
+  if (unread.length)
+    bits.push(tint(`${unread.length} not read in full`, "#ff9f43"));
+  if (failed.length)
+    bits.push(tint(`${failed.length} failed to collect`, "#ff9f43"));
+  if (unimported.length)
+    bits.push(tint(`${unimported.length} read but not imported`, "#ff9f43"));
 
   let html = box(bits.join(" &middot; "), "var(--text-muted)");
   if (cut.length) {
-    const names = cut
-      .map(veloCutLine)
-      .join("<br>");
+    const names = cut.map(veloCutLine).join("<br>");
     html += box(
       `&#9888; INCOMPLETE &mdash; ${names}<br>Findings past the cap were never read. ` +
         (job.timeScope
@@ -206,7 +306,8 @@ function veloReadGapsHtml(gaps, again) {
 /* exported veloLaunchNotesHtml */
 function veloLaunchNotesHtml(j) {
   const list = (v) => (Array.isArray(v) ? v : []);
-  const tint = (items, sev) => `<span data-safe-style="color:var(--sev-${sev})">${esc(items.join(", "))}</span>`;
+  const tint = (items, sev) =>
+    `<span data-safe-style="color:var(--sev-${sev})">${esc(items.join(", "))}</span>`;
   const skipped = list(j.unknownArtifacts).concat(
     list(j.unavailableArtifacts).map((u) => `${u.artifact}: ${u.reason}`),
   );
@@ -222,6 +323,12 @@ function veloLaunchNotesHtml(j) {
       `${unheld.length} tool(s) were not on this server yet — Velociraptor fetches them while it ` +
         "starts the hunt, and if it cannot reach one the run will not start: " +
         tint(unheld, "medium"),
+    );
+  if (Array.isArray(j.targetNotes))
+    j.targetNotes.forEach((n) => notes.push(tint([n], "medium")));
+  if (j.upstream && typeof j.upstream === "object")
+    notes.push(
+      `${veloUpstreamLine(j.upstream)} — the hunt card says when they are ready`,
     );
   return notes.length ? `launched ✓ — ${notes.join("; ")}` : "";
 }
@@ -267,5 +374,9 @@ function veloCollectingDetail(job) {
 function veloCanCollect(job) {
   if (!job) return false;
   if (job.status === "collecting") return job.collectActive === false;
-  return job.status === "running" || job.status === "imported" || job.status === "error";
+  return (
+    job.status === "running" ||
+    job.status === "imported" ||
+    job.status === "error"
+  );
 }

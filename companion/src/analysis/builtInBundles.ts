@@ -324,4 +324,38 @@ export const BUILT_IN_BUNDLES: readonly ArtifactBundle[] = [
     // Yara/filesystem-walking artifacts (Yara.Glob/Process, ImmutableFiles, AnomalousFiles) add to that.
     timeoutSeconds: 6000,
   },
+  {
+    // Linux Threat Hunting with Velociraptor (AGPL-3.0):
+    // https://github.com/mmrjb/linux-threat-hunting-with-velociraptor. Nothing is copied into this
+    // repository. A run reads the repo's main branch, adds or replaces the server's LTH.* artifacts
+    // where they differ, hunts the fourteen main artifacts (each runs its folder's sub-artifacts), and
+    // builds the repo's notebooks for that hunt (integrations/velociraptor/lth/). This list is what an
+    // unedited run falls back to; an unedited run hunts every main artifact the repo has.
+    id: "lth-linux",
+    name: "LTH Linux",
+    description:
+      "Linux Threat Hunting with Velociraptor (github.com/mmrjb/linux-threat-hunting-with-velociraptor): imports or updates the LTH artifacts, hunts the 14 main artifacts, and builds the LTH notebooks for the hunt",
+    builtIn: true,
+    os: "linux",
+    upstream: "lth-linux",
+    superTimelineOnly: true, // mostly inventory rows (processes, users, packages): the notebooks are the analysis
+    artifacts: [
+      "LTH.SystemBaseline",
+      "LTH.UsersPrivileges",
+      "LTH.AuthSSH",
+      "LTH.ProcessServices",
+      "LTH.NetworkConnections",
+      "LTH.Persistence",
+      "LTH.FileTimeline",
+      "LTH.LogSecurityEvents",
+      "LTH.PrivEsc",
+      "LTH.RootkitKernel",
+      "LTH.MalwareTools",
+      "LTH.ContainerCloud",
+      "LTH.DataExfil",
+      "LTH.ConfigSecrets",
+    ],
+    defaultWaitMinutes: 15,
+    timeoutSeconds: 3600, // the upstream hunt templates' own per-client timeout
+  },
 ];

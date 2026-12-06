@@ -1258,7 +1258,7 @@ describe("VelociraptorClient.launchArtifactHunt", () => {
   it("adds include/exclude label + OS clauses and sanitizes label values", async () => {
     let program = "";
     const runner: VqlRunner = async (statements) => {
-      program = statements[0];
+      if (!program) program = statements[0]; // the hunt, not the condition read-back after it
       return { rows: [{ Hunt: { HuntId: "H.B2", state: "RUNNING" } }], raw: "" };
     };
     await new VelociraptorClient(cfg, runner).launchArtifactHunt(["Windows.System.Pslist"], "x", {
@@ -1268,7 +1268,37 @@ describe("VelociraptorClient.launchArtifactHunt", () => {
     });
     expect(program).toContain("include_labels=['workstations']");
     expect(program).toContain("exclude_labels=['servers', 'bad DROP']"); // quote + semicolon stripped
-    expect(program).toContain("os='windows'");
+    // #3387: Velociraptor drops both label lists when a hunt also names an OS, so labels win.
+    expect(program).not.toContain("os=");
+  });
+
+  it("names the OS when no labels are set (#3387)", async () => {
+    let program = "";
+    const runner: VqlRunner = async (statements) => {
+      program = statements[0];
+      return { rows: [{ Hunt: { HuntId: "H.B5", state: "RUNNING" } }], raw: "" };
+    };
+    const res = await new VelociraptorClient(cfg, runner).launchArtifactHunt(["Linux.Sys.Pslist"], "x", {
+      os: "linux",
+    });
+    expect(program).toContain("os='linux'");
+    expect(res.targetNotes).toEqual([]);
+  });
+
+  it("says the OS was left out for labels, and warns when the server stored other labels (#3387)", async () => {
+    const programs: string[] = [];
+    const runner: VqlRunner = async (statements) => {
+      programs.push(statements[0]);
+      if (statements[0].startsWith("SELECT condition FROM hunts(hunt_id='H.B6')"))
+        return { rows: [{ condition: { labels: { label: [] }, excluded_labels: { label: [] } } }], raw: "" };
+      return { rows: [{ Hunt: { HuntId: "H.B6", state: "RUNNING" } }], raw: "" };
+    };
+    const res = await new VelociraptorClient(cfg, runner).launchArtifactHunt(["Linux.Sys.Pslist"], "x", {
+      includeLabels: ["in-scope"],
+      os: "linux",
+    });
+    expect(res.targetNotes?.[0]).toMatch(/targets the labels and names no OS/);
+    expect(res.targetNotes?.[1]).toMatch(/include labels: none \(asked in-scope\)/);
   });
 
   it("ignores an unknown os and omits empty label clauses", async () => {

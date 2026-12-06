@@ -7,7 +7,6 @@ import { parseVeloRef, EXTERNAL_IMPORT_NEEDS_SERVER } from "../analysis/veloRef.
 import { preflightBundleArtifacts } from "../integrations/velociraptor/bundlePreflight.js";
 import { launchWithUnheldToolHint } from "../integrations/velociraptor/artifactTools.js";
 import {
-  normalizeHuntExpirySeconds,
   type HuntTarget,
   type VeloArtifactInfo,
   HuntSpecError,
@@ -43,6 +42,8 @@ import { NOTEBOOK_URL_ERROR } from "./veloPriorImport.js";
 import { flowReimportGate, huntReimportGate } from "./veloReimport.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
 import { withArtifactFlags } from "./huntArtifactFlags.js";
+import { runBundleTimings } from "./runBundleTimings.js";
+import { prepareUpstreamRun } from "./veloBundleUpstream.js";
 
 /**
  * Velociraptor endpoint-integration routes: the top-level /velociraptor/* API surface (run VQL, launch
@@ -446,12 +447,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       if (!bundle) return res.status(404).json({ error: `bundle "${bundleId}" not found` });
       if (!bundle.artifacts.length) return res.status(400).json({ error: "bundle has no artifacts" });
 
-      const fallback = Number(process.env.DFIR_VELO_HUNT_WAIT_MIN) || bundle.defaultWaitMinutes || 10;
-      const reqWait = Number(req.body?.waitMinutes);
-      const waitMinutes = Math.min(
-        1440,
-        Math.max(1, Number.isFinite(reqWait) && reqWait > 0 ? reqWait : fallback),
-      );
+      const { waitMinutes, timeoutSeconds, expirySeconds } = runBundleTimings(bundle, req.body);
       const os = bundleHuntOs(bundle, req.body?.os); // an OS-set bundle hunts its OS, whatever was sent
       const target: HuntTarget = {
         includeLabels: toStringArray(req.body?.includeLabels),
@@ -465,17 +461,6 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         typeof req.body?.dwellWindowId === "string" && req.body.dwellWindowId.trim()
           ? req.body.dwellWindowId.trim()
           : undefined;
-      // Per-collection timeout (seconds): run override > bundle default > Velociraptor's own default (600s).
-      const reqTimeout = Number(req.body?.timeoutSeconds);
-      const rawTimeout = Number.isFinite(reqTimeout) && reqTimeout > 0 ? reqTimeout : bundle.timeoutSeconds;
-      const timeoutSeconds =
-        typeof rawTimeout === "number" && rawTimeout > 0
-          ? Math.min(86_400, Math.max(60, Math.floor(rawTimeout)))
-          : undefined;
-      // Relative hunt expiry (seconds): run override > bundle default > the one-hour default.
-      const expirySeconds = normalizeHuntExpirySeconds(
-        Number(req.body?.expirySeconds) > 0 ? req.body.expirySeconds : bundle.expirySeconds,
-      );
 
       // The analyst's collection window (undefined = all time). Bad input is a 400 BEFORE anything launches.
       let timeScope;
@@ -491,8 +476,9 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       // `unknownArtifacts`/`unavailableArtifacts` are distinct from the JOB's collect-time
       // `skippedArtifacts`, which are artifacts that launched but failed to FETCH.
       const velo = vc.client;
+      const run = await prepareUpstreamRun(bundle, velo, { veloHuntStore: options.veloHuntStore, logLine }); // LTH Linux
       const pre = await preflightBundleArtifacts(
-        bundle.artifacts,
+        run.artifacts,
         () => velo.listClientArtifacts("client", { refresh: true }),
         () => velo.listToolInventory(),
       );
@@ -536,9 +522,13 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         superTimelineOnly: bundle.superTimelineOnly === true,
         dwellWindowId,
         ...(timeScopeProvenance ? { timeScope: timeScopeProvenance } : {}),
+        ...(run.record ? { upstream: run.record } : {}),
+        ...(launch.targetNotes?.length ? { targetNotes: launch.targetNotes } : {}), // #3387
       };
       // Append this hunt (concurrent hunts are kept side by side, keyed by huntId) + its own timer.
       await options.veloHuntStore.upsert(caseId, job);
+      run.afterLaunch(caseId, launch.huntId); // builds the LTH notebooks in the background
+      for (const n of launch.targetNotes ?? []) logLine(`[velociraptor] hunt ${launch.huntId} target: ${n}`);
       // #157: record the bundle deploy (no VQL — bundles are artifact lists; outcome filled on collect).
       await ctx.recordHuntDeploy(caseId, {
         source: "bundle",
@@ -571,6 +561,8 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         unheldTools,
         osExcludedArtifacts: bundle.osExcludedArtifacts,
         timeScope: job.timeScope,
+        upstream: run.record,
+        targetNotes: job.targetNotes,
       });
     } catch (err) {
       logLine(`[velociraptor] run bundle ERROR: ${(err as Error).message}`);

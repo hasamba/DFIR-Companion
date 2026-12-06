@@ -635,6 +635,17 @@ export interface VeloHuntCancelApi {
 
 // public/js/dashboard-velo-coverage.js — the explanatory lines under a hunt job: per-artifact
 // accounting once it has collected, and what it is doing while it still is.
+/** A hunt's repository upstream as the card reads it (HuntUpstreamRecord, LTH Linux). */
+export interface VeloUpstreamView {
+  repo: string;
+  commit: string;
+  added: number;
+  updated: number;
+  unchanged: number;
+  failed: string[];
+  notebooks: { status: string; total: number; created: number; failed: string[] };
+}
+
 export interface VeloCoverageApi {
   veloCollectingDetail(
     job: { status?: string; collectPhase?: string; collectRows?: number; collectActive?: boolean } | null,
@@ -659,6 +670,9 @@ export interface VeloCoverageApi {
     timeScope?: { start: string; end?: string };
     earlierCoverage?: boolean;
     settleWarning?: string;
+    upstream?: VeloUpstreamView;
+    launchedAt?: string;
+    targetNotes?: string[];
   }): string;
   veloUnreadHtml(unread: { name: string; rows: number }[] | undefined, again: string): string;
   veloReadGapsHtml(
@@ -673,6 +687,8 @@ export interface VeloCoverageApi {
     unknownArtifacts?: string[];
     unavailableArtifacts?: { artifact: string; reason: string }[];
     unheldTools?: { tool: string; url?: string; artifacts?: string[] }[];
+    upstream?: VeloUpstreamView;
+    targetNotes?: string[];
   }): string;
 }
 

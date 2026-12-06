@@ -419,6 +419,7 @@ describe("bundle OS (#3336)", () => {
       "super-timeline-triage": "windows",
       "threat-hunt-starter": "windows",
       "linux-triage": "linux",
+      "lth-linux": "linux",
     };
     const list = await store.list();
     for (const [id, os] of Object.entries(want)) {
@@ -504,5 +505,54 @@ describe("bundle OS (#3336)", () => {
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ name: "Mine", builtIn: false });
     expect((await store.get("best-practice-linux"))?.builtIn).toBe(false);
+  });
+});
+
+describe("ArtifactBundleStore — repository upstream (LTH Linux)", () => {
+  let root: string;
+  let store: ArtifactBundleStore;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "dfir-bundles-up-"));
+    store = new ArtifactBundleStore(root);
+  });
+
+  it("ships LTH Linux for Linux, super-timeline only, crediting its repository", async () => {
+    const b = await store.get("lth-linux");
+    expect(b).toMatchObject({ builtIn: true, os: "linux", upstream: "lth-linux", superTimelineOnly: true });
+    expect(b?.description).toContain("github.com/mmrjb/linux-threat-hunting-with-velociraptor");
+    expect(b?.artifacts).toHaveLength(14);
+  });
+
+  it("keeps the upstream through an analyst's edit, which saves an override", async () => {
+    const saved = await store.save({
+      id: "lth-linux",
+      name: "LTH Linux",
+      description: "d",
+      artifacts: ["LTH.AuthSSH"],
+    });
+    expect(saved.upstream).toBe("lth-linux");
+    expect(await store.get("lth-linux")).toMatchObject({
+      customized: true,
+      upstream: "lth-linux",
+      artifacts: ["LTH.AuthSSH"],
+    });
+  });
+
+  it("never lets a custom bundle file claim an upstream", async () => {
+    await writeFile(
+      join(root, "mine.json"),
+      JSON.stringify({ id: "mine", name: "Mine", artifacts: ["LTH.AuthSSH"], upstream: "lth-linux" }),
+    );
+    expect((await store.get("mine"))?.upstream).toBeUndefined();
+    expect((await store.list()).find((b) => b.id === "mine")?.upstream).toBeUndefined();
+  });
+
+  it("leaves a custom bundle an analyst saved earlier under the lth-linux id alone", async () => {
+    await writeFile(
+      join(root, "lth-linux.json"),
+      JSON.stringify({ id: "lth-linux", name: "Old", artifacts: ["Linux.Sys.Pslist"] }),
+    );
+    expect(await store.get("lth-linux")).toMatchObject({ name: "Old", builtIn: false });
+    expect((await store.get("lth-linux"))?.upstream).toBeUndefined();
   });
 });

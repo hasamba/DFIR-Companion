@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **LTH Linux bundle** — runs [Linux Threat Hunting with Velociraptor](https://github.com/mmrjb/linux-threat-hunting-with-velociraptor): each run adds or updates the server's `LTH.*` artifacts from the repo's main branch, hunts its main artifacts with the usual label/OS targeting, and builds the repo's notebooks for that hunt
 - **Hide out-of-scope hosts** — a forensic-timeline toggle hides the events of hosts marked out of scope; nothing is deleted, and stale or finding-linked hosts stay visible (closes #3344)
 - **Bulk decisions in Duplicate Hosts** — "Different hosts — all (N)" dismisses every pending pair and "Same host — merge all (N)" merges every pair whose host name appears in no other pending pair, saying how many it left to decide one by one (closes #3341)
 - **Overlapping log exports count once** — FortiGate, PAN-OS, Cisco ASA, syslog and Zeek `conn` imports skip records the case already holds ("N duplicate record(s) skipped"), so overlapping exports no longer double log-in counts or Data Leaving bytes; an overlap with a pre-release import is named in the import result (closes #3294)
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Bundle hunts honour labels** — a run with include or exclude labels targets those labels; Velociraptor dropped the labels whenever the hunt also named the bundle's OS, so the hunt reached every client of that OS. The run now leaves the OS out and says so, and warns when the stored target differs from the request (closes #3387)
 - **Collector password wording** — the card says a random password is saved in the case and used automatically on import (Import button or drop folder), and that an own password is not saved and will be asked for at import
 - **Collector build history shows when** — earlier builds on a bundle card say when they were built, and a failed build older than a ready one is no longer listed, so an old failure no longer reads as the new build's (closes #3384)
 - **Velociraptor artifact list on large servers** — the companion reads only the fields it uses, so a server with many artifacts no longer exceeds the 4 MB gRPC limit (closes #3381)

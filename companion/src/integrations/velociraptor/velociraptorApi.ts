@@ -31,7 +31,8 @@ export { matchClient, normalizeClientRow, type VeloClientRecord } from "./client
 import { ChildOutputCollector } from "../childOutput.js";
 import { containedWhereOrThrow, MAX_READ_WHERE_LENGTH } from "../../analysis/vqlInput.js";
 import { sanitizeVqlDurations, splitVqlStatements } from "../../analysis/vqlStatements.js";
-import { buildHuntArtifact, normalizeOs, oneLine, sanitizeLabels } from "./huntArtifactYaml.js";
+import { buildHuntArtifact, oneLine } from "./huntArtifactYaml.js";
+import * as tgt from "./huntTarget.js"; // labels win over the OS (#3387)
 // Re-exported: moved to analysis/ so Watson's launch check runs on exactly the text launched.
 export { sanitizeVqlDurations, splitVqlStatements } from "../../analysis/vqlStatements.js";
 import { buildHuntSpec, HuntSpecError, type HuntSpecCheck } from "./huntSpec.js";
@@ -319,6 +320,7 @@ export interface HuntTarget {
 // Result of launching a hunt over a chosen SET of existing artifacts (the bundle flow). Distinct
 // from HuntLaunchResult (the pivot flow, which builds one Custom.* artifact with named sources).
 export interface ArtifactHuntLaunchResult {
+  targetNotes?: string[]; // where the hunt goes, when that differs from the request (#3387)
   huntId: string;
   artifacts: string[]; // the artifacts the hunt collects (echoed back, validated)
   state: string; // RUNNING / PAUSED / …
@@ -528,12 +530,14 @@ export class VelociraptorClient {
 
   // A verbatim orchestration program with its log reason — AI Agent Forensics launch + manifest (#2690).
   // `quiet` drops -v for a program carrying a secret (the offline-collector launch, #3336).
+  // `timeoutMs` for a longer orchestration program (the LTH artifact sync and notebook build).
   async runProgram(
     program: string,
     maxOutputBytes?: number,
     quiet = false,
+    timeoutMs?: number,
   ): Promise<{ rows: unknown[]; reason: string; raw?: string }> {
-    return this.runRawLogged(program, maxOutputBytes ?? this.collectCap(), undefined, quiet);
+    return this.runRawLogged(program, maxOutputBytes ?? this.collectCap(), timeoutMs, quiet);
   }
 
   // The larger stdout cap to use for bundle-hunt collection (rows + uploaded JSON), falling back to the
@@ -1018,6 +1022,16 @@ export class VelociraptorClient {
   // default per-collection timeout (600s) — some artifacts (e.g. THOR via Generic.Scanner.ThorZIP) run
   // longer. Artifact names are validated (no VQL injection); labels are sanitized to a safe charset.
   // Results arrive asynchronously — collect with huntResultsByArtifact() after a delay.
+  // What the analyst must know about where a launched hunt goes (#3387): an OS left out for labels,
+  // and a stored condition that differs from the request. A failed read-back adds nothing.
+  private async huntTargetNotes(huntId: string, plan: tgt.HuntTargetPlan): Promise<string[]> {
+    const notes = plan.osLeftOut ? [tgt.osLeftOutNote(plan.osLeftOut)] : [];
+    if (!plan.include.length && !plan.exclude.length) return notes;
+    const rows = await this.runRaw(tgt.huntConditionVql(huntId)).catch(() => []);
+    const problem = tgt.huntConditionProblem(rows, plan);
+    return problem ? [...notes, problem] : notes;
+  }
+
   async launchArtifactHunt(
     artifacts: string[],
     description: string,
@@ -1040,12 +1054,8 @@ export class VelociraptorClient {
       `artifacts=[${names.map((n) => `'${n}'`).join(", ")}]`,
       `expires=now() + ${expires}`,
     ];
-    const inc = sanitizeLabels(target.includeLabels);
-    const exc = sanitizeLabels(target.excludeLabels);
-    if (inc.length) clauses.push(`include_labels=[${inc.map((l) => `'${l}'`).join(", ")}]`);
-    if (exc.length) clauses.push(`exclude_labels=[${exc.map((l) => `'${l}'`).join(", ")}]`);
-    const os = normalizeOs(target.os);
-    if (os) clauses.push(`os='${os}'`);
+    const targeting = tgt.huntTargetClauses(target); // labels win over the OS (#3387)
+    clauses.push(...targeting.clauses);
     const timeout = Number(opts.timeoutSeconds);
     if (Number.isFinite(timeout) && timeout > 0) clauses.push(`timeout=${Math.floor(timeout)}`); // collection timeout (s)
     const spec = buildHuntSpec(names, opts.params, opts.paramCheck); // per-artifact parameters (e.g. Hayabusa RuleLevel/RuleStatus)
@@ -1055,8 +1065,10 @@ export class VelociraptorClient {
     const hunt = (rows[0] as { Hunt?: Record<string, unknown> })?.Hunt ?? {};
     const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");
     if (!HUNT_RE.test(huntId)) throw new Error(noLaunchIdMessage("bundle hunt", "START_HUNT", reason));
+    const targetNotes = await this.huntTargetNotes(huntId, targeting);
     return {
       huntId,
+      targetNotes,
       artifacts: names,
       state: String(hunt.state ?? hunt.State ?? "RUNNING"),
       guiUrl: this.huntGuiUrl(huntId),

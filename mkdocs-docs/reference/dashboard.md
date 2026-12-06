@@ -1118,7 +1118,11 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   OS for a bundle with no OS, minimum severity, time scope, and the **include labels** / **exclude labels** pickers)
   opens under the bundle. Opening it re-reads the case's client list from Velociraptor, so the label
   pickers offer the labels the fleet carries now; a note beside them says when the labels were read,
-  or that they may be out of date when the refresh failed (the last list stays usable). The job card above the list shows the running hunt, with **Collect now**
+  or that they may be out of date when the refresh failed (the last list stays usable). Velociraptor
+  cannot combine labels with an OS in one hunt, so a run with any label targets the labels and does
+  not name the bundle's OS: a labelled host on another OS gets the hunt too, and artifacts with their
+  own OS check skip it. The launch note and the job card say so, and warn when Velociraptor stored a
+  different target than the one you chose. The job card above the list shows the running hunt, with **Collect now**
   to pull early and **Cancel** to stop it. Cancel asks what to do in Velociraptor: nothing (stop
   tracking it here only; the hunt keeps running there), stop the hunt (its results stay on the
   server), or delete the hunt and its results from the server (needs the server-admin permission).
