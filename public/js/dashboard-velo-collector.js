@@ -5,7 +5,7 @@
 //
 // THE AUTO PASSWORD IS SHOWN ONCE. The build request's reply is the only place it appears; it is
 // written into a read-only field with a Copy button and never stored by the page. A reload shows
-// "Kept in this case for import" instead — the import of the returned zip reads it server-side.
+// that it is saved in the case instead — the import of the returned zip reads it server-side.
 
 const VELO_COLLECTOR_POLL_MS = 3000;
 const veloCollectorPolls = new Map(); // buildId → timer
@@ -196,12 +196,22 @@ function veloCollectorCopiedText(ok) {
   return "Copied. Your clipboard history (Win+V) and its cloud sync can keep it — clear it there (Win+V → Clear all) when done.";
 }
 
+// What the card says about the collection password, by mode (#3384 follow-up). Only a random password is
+// saved in the case, and both imports (Import button, drop folder) try it on their own.
+const VELO_PW_SAVED_NOTE =
+  "Saved in this case: DFIR Companion uses it automatically when you import the collection zip. Copy it only if you will open the zip outside DFIR Companion.";
+const VELO_PW_SAVED_LATER = "Password saved in this case: DFIR Companion uses it automatically when you import the collection zip.";
+const VELO_PW_OWN_NOTE = "Your own password is not saved: keep it yourself, you'll be asked for it when you import the collection zip.";
+
 function veloCollectorBuildHtml(buildId, hasPassword, encryption) {
+  const dim = (text) => `<div data-safe-style="font-size:12px;color:var(--text-dim)">${text}</div>`;
   const pwRow = hasPassword
-    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:var(--font-code)" /> <button class="velo-col-copy">Copy</button> <span data-safe-style="color:var(--text-dim)">Kept in this case for import.</span> <span class="velo-col-copied" data-safe-style="color:var(--warning,#d97706)"></span></div>`
+    ? `<div data-safe-style="font-size:12px;margin-top:4px">Password (shown once): <input type="text" readonly class="velo-col-secret" data-safe-style="padding:3px;width:220px;font-family:var(--font-code)" /> <button class="velo-col-copy">Copy</button> <span class="velo-col-copied" data-safe-style="color:var(--warning,#d97706)"></span></div>${dim(VELO_PW_SAVED_NOTE)}`
     : encryption === "auto"
-      ? `<div data-safe-style="font-size:12px;color:var(--text-dim)">Kept in this case for import.</div>`
-      : "";
+      ? dim(VELO_PW_SAVED_LATER)
+      : encryption === "analyst"
+        ? dim(VELO_PW_OWN_NOTE)
+        : "";
   return `<div class="velo-col-status" data-build="${escAttr(buildId)}" data-safe-style="font-size:12px">Building on the Velociraptor server…</div>
     ${pwRow}
     <div data-safe-style="display:flex;gap:6px;margin-top:4px">

@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Bundle hunts honour labels** — a run with include or exclude labels targets those labels; Velociraptor dropped the labels whenever the hunt also named the bundle's OS, so the hunt reached every client of that OS. The run now leaves the OS out and says so, and warns when the stored target differs from the request (closes #3387)
+- **Collector password wording** — the card says a random password is saved in the case and used automatically on import (Import button or drop folder), and that an own password is not saved and will be asked for at import
 - **Collector build history shows when** — earlier builds on a bundle card say when they were built, and a failed build older than a ready one is no longer listed, so an old failure no longer reads as the new build's (closes #3384)
 - **Velociraptor artifact list on large servers** — the companion reads only the fields it uses, so a server with many artifacts no longer exceeds the 4 MB gRPC limit (closes #3381)
 - **Create collector says when the server is down** — the form reports "The Velociraptor server could not be reached (…)" with no Build button instead of doing nothing, and Build fails at once (closes #3376)
