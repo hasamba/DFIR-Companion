@@ -87,30 +87,46 @@ export function parseArtifactSources(raw: unknown): string[] {
 // carry every parameter default and every source's VQL body: 7.5 MB on a stock 0.77.3 server, which
 // is over the velociraptor CLI's default 4 MB gRPC receive limit, so every catalog consumer failed.
 // This projection was about 0.85 MB on the same server. The artifact `type` is still normalized in
-// TypeScript (casing varies by version). `sources.name` is a list of names (an unnamed source reads
-// ""), and the len() guard keeps a source-less artifact at [] rather than null.
+// TypeScript (casing varies by version).
+//
+// Sources are sent as three columns so the normalizer can tell a CONFIRMED list from missing or
+// malformed metadata (#1635): the column's Go type ("[]..." for a list, "types.Null" when absent), its
+// length, and `sources.name` (one entry per source; an unnamed source reads "").
 export const ARTIFACT_CATALOG_VQL =
   "SELECT name, description, type, " +
   "{ SELECT name, type FROM foreach(row=parameters) } AS parameters, " +
   "{ SELECT name, url, hash FROM foreach(row=tools) } AS tools, " +
-  "if(condition=len(list=sources) > 0, then=sources.name, else=[]) AS source_names " +
+  "typeof(a=sources) AS source_type, len(list=sources) AS source_count, sources.name AS source_names " +
   "FROM artifact_definitions() ORDER BY name";
 
 // VQL collapses a one-row subquery to the bare row (a dict), so one parameter or one tool arrives
 // as an object, not a one-element list.
 const asList = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? [v] : v);
 
+// The projected source columns as the full `sources` column. When the columns do not prove the list
+// complete (not a list, or names that do not account for every source one string each), the usable
+// names are kept and a trailing null marks the list incomplete, which catalogSources reads as
+// sourcesUnknown exactly as it reads a malformed full row. A column that is not a list stays null.
+function projectedSources(type: unknown, count: unknown, names: unknown): unknown {
+  if (typeof type !== "string" || !type.startsWith("[]")) return null;
+  if (count === 0) return [];
+  const list = Array.isArray(names) ? names : [];
+  const usable = list.filter((n): n is string => typeof n === "string").map((name) => ({ name }));
+  const complete = usable.length === list.length && list.length === count;
+  return complete ? usable : [...usable, null];
+}
+
 /**
  * A row of ARTIFACT_CATALOG_VQL in the shape the full definition has, so the parsers read both
- * alike. A row with no `source_names` (a full-shape row) is returned unchanged.
+ * alike. A row without `source_type` (a full-shape row) is returned unchanged.
  */
 export function normalizeCatalogRow(row: Record<string, unknown>): Record<string, unknown> {
-  if (!("source_names" in row)) return row;
-  const { source_names: names, ...rest } = row;
+  if (!("source_type" in row)) return row;
+  const { source_type: type, source_count: count, source_names: names, ...rest } = row;
   return {
     ...rest,
     parameters: asList(rest.parameters),
     tools: asList(rest.tools),
-    sources: Array.isArray(names) ? names.map((name) => ({ name })) : names,
+    sources: projectedSources(type, count, names),
   };
 }

@@ -24,6 +24,8 @@ describe("the artifact catalog query (#3381)", () => {
     expect(ARTIFACT_CATALOG_VQL).toMatch(/SELECT name, type FROM foreach\(row=parameters\)/);
     expect(ARTIFACT_CATALOG_VQL).toMatch(/SELECT name, url, hash FROM foreach\(row=tools\)/);
     expect(ARTIFACT_CATALOG_VQL).toContain("sources.name");
+    expect(ARTIFACT_CATALOG_VQL).toContain("typeof(a=sources)");
+    expect(ARTIFACT_CATALOG_VQL).toContain("len(list=sources)");
     expect(ARTIFACT_CATALOG_VQL).not.toMatch(/,\s*parameters,|,\s*sources\s+FROM/);
   });
 
@@ -32,6 +34,8 @@ describe("the artifact catalog query (#3381)", () => {
       name: "Windows.Sys.Upgrade",
       parameters: { name: "SleepDuration", type: "int" },
       tools: { name: "WindowsMSI", url: "", hash: "" },
+      source_type: "[]*ordereddict.Dict",
+      source_count: 1,
       source_names: [""],
     });
     expect(r.parameters).toEqual([{ name: "SleepDuration", type: "int" }]);
@@ -80,6 +84,8 @@ describe("the artifact catalog query (#3381)", () => {
           { name: "HugeRules", type: "hidden" },
         ],
         tools: { name: "Kape", url: "https://example.invalid/k.zip", hash: "ab" },
+        source_type: "[]*ordereddict.Dict",
+        source_count: 2,
         source_names: ["All_Matches_Metadata", "Uploads"],
       },
       {
@@ -88,6 +94,8 @@ describe("the artifact catalog query (#3381)", () => {
         type: "CLIENT",
         parameters: { name: "SleepDuration", type: "int" },
         tools: { name: "WindowsMSI", url: "", hash: null },
+        source_type: "[]*ordereddict.Dict",
+        source_count: 1,
         source_names: [""],
       },
       {
@@ -96,7 +104,9 @@ describe("the artifact catalog query (#3381)", () => {
         type: "CLIENT",
         parameters: [],
         tools: [],
-        source_names: [],
+        source_type: "[]*ordereddict.Dict",
+        source_count: 0,
+        source_names: null, // what the server really sends for an empty list
       },
     ];
     const read = (rows: unknown[]) => {
@@ -125,5 +135,45 @@ describe("the receive-limit hint survives a long log (#3381 review)", () => {
     const out = translateVelociraptorError(shortened, full);
     expect(out).toContain("received message larger than max");
     expect(out).toContain("max_grpc_recv_size: 67108864");
+  });
+});
+
+describe("projected sources never claim a complete list they cannot prove (#3381 review)", () => {
+  const base = { name: "Custom.Named", description: "", type: "CLIENT", parameters: [], tools: [] };
+  const sourcesOf = async (cols: Record<string, unknown>) => {
+    const runner: VqlRunner = async () => ({ rows: [{ ...base, ...cols }], raw: "" });
+    const [a] = await new VelociraptorClient(cfg, runner).listClientArtifacts();
+    return { sources: a.sources, sourcesUnknown: a.sourcesUnknown };
+  };
+  const LIST = "[]*ordereddict.Dict";
+
+  it("a missing sources column is unknown, not an empty list", async () => {
+    expect(await sourcesOf({ source_type: "types.Null", source_count: 0, source_names: null })).toEqual({
+      sources: undefined,
+      sourcesUnknown: true,
+    });
+  });
+  it("a null name beside a valid named source is unknown", async () => {
+    expect(await sourcesOf({ source_type: LIST, source_count: 2, source_names: ["Results", null] })).toEqual({
+      sources: ["Results"],
+      sourcesUnknown: true,
+    });
+  });
+  it("fewer names than sources is unknown", async () => {
+    expect(await sourcesOf({ source_type: LIST, source_count: 2, source_names: ["Results"] })).toEqual({
+      sources: ["Results"],
+      sourcesUnknown: true,
+    });
+  });
+  it("a genuine unnamed source is complete with no named sources", async () => {
+    expect(await sourcesOf({ source_type: LIST, source_count: 1, source_names: [""] })).toEqual({
+      sources: undefined,
+      sourcesUnknown: undefined,
+    });
+  });
+  it("named sources are complete", async () => {
+    expect(
+      await sourcesOf({ source_type: LIST, source_count: 2, source_names: ["Upload", "Results"] }),
+    ).toEqual({ sources: ["Upload", "Results"], sourcesUnknown: undefined });
   });
 });
