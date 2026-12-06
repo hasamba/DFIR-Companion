@@ -58,7 +58,8 @@ const MAX_PASSWORD = 256;
 
 function analystPassword(raw: unknown): string {
   const pw = typeof raw === "string" ? raw : "";
-  if (!pw) throw new CollectorRequestError(400, "This bundle asks the analyst for a password: enter one");
+  if (!pw)
+    throw new CollectorRequestError(400, "My own password was chosen for this collector: enter the password");
   if (pw.length > MAX_PASSWORD)
     throw new CollectorRequestError(400, `The password is too long (max ${MAX_PASSWORD} characters)`);
   return pw;
