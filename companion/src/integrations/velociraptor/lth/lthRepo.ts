@@ -20,6 +20,9 @@ const HEADERS = { Accept: "application/vnd.github+json", "User-Agent": "dfir-com
 const SHA = /^[0-9a-f]{40}$/;
 const ARTIFACT_PATH = /^artifacts\/([^/]+)\/([^/]+)\.ya?ml$/;
 const NOTEBOOK_PATH = /^notebooks\/(\d\d-[^/]+)\.md$/;
+// What still looks like artifact or notebook content when it is not where the two paths above expect it.
+const ARTIFACT_LIKE = /^artifacts\/.*\.ya?ml$/i;
+const NOTEBOOK_LIKE = /^notebooks\/(.*\/)?\d\d-[^/]+\.md$/i;
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // the largest notebook is ~350 KB
 const MAX_FILES = 400;
 const FETCH_TIMEOUT_MS = 30_000;
@@ -44,6 +47,8 @@ export interface LthSnapshot {
   commit: string;
   artifacts: LthArtifactFile[];
   notebooks: LthNotebookFile[];
+  /** Artifact or notebook files the repo keeps outside the expected layout; listed, not read. */
+  skipped: string[];
 }
 
 export interface TreeEntry {
@@ -51,15 +56,26 @@ export interface TreeEntry {
   sha: string;
 }
 
-/** The artifact and notebook files a recursive tree listing names, in path order. */
+/**
+ * The artifact and notebook files a recursive tree listing names, in path order. Artifact YAML or a
+ * numbered notebook anywhere else under artifacts/ or notebooks/ is named in `skipped`, so a partial
+ * layout change upstream is reported instead of silently left out.
+ */
 export function lthFilesFromTree(tree: readonly TreeEntry[]): {
   artifacts: TreeEntry[];
   notebooks: TreeEntry[];
+  skipped: string[];
 } {
   const byPath = (a: TreeEntry, b: TreeEntry) => a.path.localeCompare(b.path);
+  const misplaced = (p: string) =>
+    (ARTIFACT_LIKE.test(p) && !ARTIFACT_PATH.test(p)) || (NOTEBOOK_LIKE.test(p) && !NOTEBOOK_PATH.test(p));
   return {
     artifacts: tree.filter((e) => ARTIFACT_PATH.test(e.path)).sort(byPath),
     notebooks: tree.filter((e) => NOTEBOOK_PATH.test(e.path)).sort(byPath),
+    skipped: tree
+      .map((e) => e.path)
+      .filter(misplaced)
+      .sort((a, b) => a.localeCompare(b)),
   };
 }
 
@@ -72,7 +88,8 @@ export function artifactNameOf(yaml: string): string | undefined {
 /**
  * Each folder's main artifact: the one every other artifact in the folder is a sub-artifact of
  * (`LTH.AuthSSH` over `LTH.AuthSSH.SSHLogin`). A folder without exactly one such name is left out,
- * so a layout change upstream is reported instead of guessed at.
+ * so a layout change upstream is reported instead of guessed at. Files outside the expected paths
+ * are reported too: see `lthFilesFromTree`.
  */
 export function mainArtifacts(files: readonly Pick<LthArtifactFile, "folder" | "name">[]): {
   mains: string[];
@@ -162,8 +179,12 @@ async function inBatches<T, R>(items: readonly T[], fn: (t: T) => Promise<R>): P
 export async function fetchLthSnapshot(fetchFn: typeof fetch = fetch): Promise<LthSnapshot> {
   const commit = await latestCommit(fetchFn);
   const listed = lthFilesFromTree(await treeAt(fetchFn, commit));
-  if (!listed.artifacts.length)
-    throw new Error(`${LTH_REPO} has no artifacts/ files at ${commit.slice(0, 7)}`);
+  if (!listed.artifacts.length) {
+    const elsewhere = listed.skipped.length ? ` (${listed.skipped.length} file(s) elsewhere)` : "";
+    throw new Error(
+      `${LTH_REPO} has no artifacts/ files in the expected layout at ${commit.slice(0, 7)}${elsewhere}`,
+    );
+  }
   if (listed.artifacts.length + listed.notebooks.length > MAX_FILES)
     throw new Error(`${LTH_REPO} lists more than ${MAX_FILES} artifact and notebook files`);
   const artifacts = await inBatches(listed.artifacts, async (e) => {
@@ -180,5 +201,5 @@ export async function fetchLthSnapshot(fetchFn: typeof fetch = fetch): Promise<L
     file: NOTEBOOK_PATH.exec(e.path)![1],
     md: await fileAt(fetchFn, commit, e),
   }));
-  return { commit, artifacts, notebooks };
+  return { commit, artifacts, notebooks, skipped: listed.skipped };
 }

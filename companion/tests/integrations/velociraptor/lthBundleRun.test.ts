@@ -58,6 +58,15 @@ describe("fetchLthSnapshot", () => {
     expect(gh.urls.some((u) => u.endsWith("README.md"))).toBe(false);
   });
 
+  it("lists a file outside the expected layout without downloading it", async () => {
+    const nested = "artifacts/03-auth-ssh/extra/LTH.AuthSSH.Nested.yaml";
+    const gh = fakeGithub({ ...REPO, [nested]: def("LTH.AuthSSH.Nested") });
+    const snap = await fetchLthSnapshot(gh.fetchFn);
+    expect(snap.skipped).toEqual([nested]);
+    expect(snap.artifacts.map((a) => a.name)).not.toContain("LTH.AuthSSH.Nested");
+    expect(gh.urls.some((u) => u.includes("LTH.AuthSSH.Nested"))).toBe(false);
+  });
+
   it("refuses a file that does not match the hash GitHub lists for it", async () => {
     const files = { ...REPO, "artifacts/03-auth-ssh/LTH.AuthSSH.yaml": def("LTH.AuthSSH") + "# t\n" };
     const gh = fakeGithub(files, { tamper: "artifacts/03-auth-ssh/LTH.AuthSSH.yaml" });
@@ -111,12 +120,53 @@ describe("prepareLthRun", () => {
     );
     expect(got.artifacts).toEqual(["LTH.AuthSSH"]);
   });
+
+  it("notes the files it did not import because they sit outside the expected layout", async () => {
+    const nested = "artifacts/03-auth-ssh/extra/LTH.AuthSSH.Deep.yaml";
+    const gh = fakeGithub({ ...REPO, [nested]: def("LTH.AuthSSH.Deep") });
+    const got = await prepareLthRun(
+      fakeVelo(() => ({})),
+      { artifacts: ["LTH.AuthSSH"], customized: false },
+      gh.fetchFn,
+    );
+    const layout = got.notes.filter((n) => /not in the expected layout/.test(n));
+    expect(layout).toHaveLength(1);
+    expect(layout[0]).toMatch(/^1 file\(s\) not in the expected layout/);
+    expect(layout[0]).toContain(nested);
+  });
+
+  it("names at most 10 such files in the note", async () => {
+    const extra = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`artifacts/LTH.Loose${i + 10}.yaml`, def(`LTH.Loose${i + 10}`)]),
+    );
+    const gh = fakeGithub({ ...REPO, ...extra });
+    const got = await prepareLthRun(
+      fakeVelo(() => ({})),
+      { artifacts: ["LTH.AuthSSH"], customized: false },
+      gh.fetchFn,
+    );
+    const layout = got.notes.find((n) => /not in the expected layout/.test(n)) ?? "";
+    expect(layout).toMatch(/^12 file\(s\)/);
+    expect(layout.match(/artifacts\/LTH\.Loose\d+\.yaml/g)).toHaveLength(10);
+    expect(layout).toMatch(/, …$/);
+  });
+
+  it("adds no layout note for a repo in the expected layout", async () => {
+    const gh = fakeGithub({ ...REPO, "artifacts/16-z/LTH.Plain.yaml": def("LTH.Plain") });
+    const got = await prepareLthRun(
+      fakeVelo(() => ({})),
+      { artifacts: ["LTH.AuthSSH"], customized: false },
+      gh.fetchFn,
+    );
+    expect(got.notes.some((n) => /not in the expected layout/.test(n))).toBe(false);
+  });
 });
 
 describe("buildLthNotebooks", () => {
   const snapshot = {
     commit: "d".repeat(40),
     artifacts: [],
+    skipped: [],
     notebooks: [
       { path: "notebooks/01-a.md", file: "01-a", md: NOTEBOOK },
       { path: "notebooks/02-b.md", file: "02-b", md: "# LTH - 02 - Broken\n\n## Cell 1 (vql)\n\nno fence\n" },
