@@ -42,7 +42,7 @@ import { buildAssetGraph, type AssetGraph } from "../analysis/assetGraph.js";
 import { buildEvidenceGraph, buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
 import { sharedHostLinksSection } from "./sharedHostLinksSection.js";
 import { buildAttackPhases, DEFAULT_GAP_SECONDS } from "../analysis/burstDetect.js";
-import { detectBeacons, beaconEnvOptions, BEACON_CAVEAT } from "../analysis/beaconDetect.js";
+import { caseBeacons, BEACON_CAVEAT, BEACON_REASON_TEXT } from "../analysis/beaconDetect.js";
 import { buildGeoMap } from "../analysis/geoMap.js";
 import { mentionedLabel } from "../analysis/iocMentioned.js";
 import { iocTableSection } from "./iocTableSection.js";
@@ -851,20 +851,21 @@ function investigation(
 function beaconCandidates(state: InvestigationState, lines: string[]): void {
   lines.push("### 4.9 Beacon candidates", "");
   lines.push(`_${BEACON_CAVEAT}_`, "");
-  const beacons = detectBeacons(state.forensicTimeline, beaconEnvOptions());
+  const beacons = caseBeacons(state.forensicTimeline, state.iocs);
   if (beacons.length === 0) {
     lines.push("_No periodic outbound channels detected in the network events._", "");
     return;
   }
   lines.push(
-    "| Severity | Source | Destination | Interval | Jitter | Events | When |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Severity | Source | Process | Destination | Hosts | Interval | Jitter | Events | When |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   );
   for (const b of beacons) {
     const dest = b.destPort !== undefined ? `${b.destIp}:${b.destPort}` : b.destIp;
     const when = b.firstSeen !== b.lastSeen ? `${b.firstSeen} → ${b.lastSeen}` : b.firstSeen;
     lines.push(
-      `| ${b.severity}${b.external ? " (external)" : ""} | ${cellMd(b.source)} | ${cellMd(dest)} | ` +
+      `| ${b.severity} (${BEACON_REASON_TEXT[b.severityReason]}) | ${cellMd(b.source)} | ` +
+        `${b.processName ? cellMd(b.processName) : "_not recorded_"} | ${cellMd(dest)} | ${b.hostCount} | ` +
         `~${b.intervalSeconds}s | ±${b.jitterSeconds}s (${b.jitterPct}%) | ${b.eventCount} | ${cellMd(when)} |`,
     );
   }

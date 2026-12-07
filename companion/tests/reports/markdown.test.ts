@@ -737,6 +737,39 @@ describe("renderMarkdownReport", () => {
     expect(md).not.toContain("_No periodic outbound channels detected");
   });
 
+  it("§4.9 shows the process, the host count and why a candidate is High (#3391)", () => {
+    const st = emptyState("c1");
+    const start = Date.parse("2026-05-28T00:00:00.000Z");
+    for (let i = 0; i < 6; i++) {
+      st.forensicTimeline.push({
+        id: `n${i}`,
+        timestamp: new Date(start + i * 60_000).toISOString(),
+        description: "",
+        severity: "Low",
+        mitreTechniques: [],
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+        asset: "WIN-01",
+        dstIp: "10.1.2.3",
+        port: 445,
+        processName: "C:\\x\\evil|svc.exe",
+        action: "network_send",
+      });
+    }
+    st.iocs.push({
+      id: "i1",
+      type: "ip",
+      value: "10.1.2.3",
+      firstSeen: "2026-05-28T00:00:00.000Z",
+      enrichments: [{ source: "TestIntel", verdict: "suspicious", fetchedAt: "2026-05-28T00:00:00.000Z" }],
+    });
+    const md = renderMarkdownReport(st);
+    expect(md).toContain("| Severity | Source | Process | Destination | Hosts |");
+    expect(md).toContain("| High (bad reputation) | WIN-01 |");
+    expect(md).toContain("evil\\|svc.exe");
+    expect(md).toContain("| 10.1.2.3:445 | 1 |");
+  });
+
   it("renders the narrative timeline section from state when populated, placeholder when empty", () => {
     const empty = emptyState("c1");
     const mdEmpty = renderMarkdownReport(empty);

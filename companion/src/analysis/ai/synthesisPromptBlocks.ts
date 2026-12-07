@@ -1,5 +1,5 @@
 import { renderCollectionInventory, type CollectionInventory } from "../collectionInventory.js";
-import { detectBeacons, beaconEnvOptions } from "../beaconDetect.js";
+import { caseBeacons } from "../beaconDetect.js";
 import { buildAttackPhases } from "../burstDetect.js";
 import {
   COLLECT_WINDOW_RULE,
@@ -157,7 +157,7 @@ export async function buildSynthesisBlocks(
       { ...state, forensicTimeline: scopedEvents },
       { maxEdges: DEFAULT_MAX_GRAPH_EDGES },
     ),
-    beaconBlock: buildBeaconDigest(detectBeacons(scopedEvents, beaconEnvOptions()), undefined, aliasIndex),
+    beaconBlock: buildBeaconDigest(caseBeacons(scopedEvents, state.iocs), undefined, aliasIndex),
     // The report's host-activity spikes, over the SCOPED forensic timeline, as leads (hostSpikeLeads.ts).
     hostSpikeBlock: buildHostSpikeBlock(scopedEvents),
     // A hunt case (#2670) has no incident to phase: the digest would push the model toward a kill chain.

@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit the Attack Path and key-question answers** — the analyst can write the Attack Path, the narrative and each key-question answer; edits are marked and logged, synthesis keeps them and shows a newer AI version to compare and accept, reports use the analyst's text (closes #3215)
 
 ### Changed
+- **Beacon candidates name the process; High needs rarity or bad reputation** — each candidate shows its owning process and how many hosts contact the destination; High now means a bad threat-intel verdict or a public destination only 1–2 hosts contact, not every public address (closes #3391)
 
 - **One relative-time rule** — every dashboard "how long ago" rounds down the same way, an unreadable or future timestamp reads "unknown" instead of "just now", and Cockpit warns when the synthesis time cannot be read (closes #3393)
 - **Collection bundles** — Best Practice drops Windows.EventLogs.CondensedAccountUsage and swaps Windows.Sysinternals.Autoruns for Windows.Sysinternals.Autoruns.Filtered; Linux Triage adds Linux.Sysinternals.Autoruns

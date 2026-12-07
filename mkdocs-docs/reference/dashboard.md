@@ -635,6 +635,19 @@ Configure thresholds via `DFIR_ANOMALY_BUCKET_MINUTES` (default 15), `DFIR_ANOMA
 
 Outbound network connections that are *too regular to be human* — suggesting automated beaconing (C2 keepalives, malware checking in). Ranked by periodicity. A hunting lead, not a verdict.
 
+Each row is one channel: a host calling one destination address and port. When the network rows record which process made the connection, each process gets its own row. A full path and a bare name for the same program count as one. Rows that record no process are grouped on their own and show **not recorded**. A channel split across several processes can fall below the minimum event count and drop out of the list.
+
+**Process** names the program. **Hosts** counts how many hosts contact that destination, on any port.
+
+A row is **High** when:
+
+- the destination is a case IOC that threat intel marked malicious or suspicious (**bad reputation**), or
+- the destination is a public address that only 1 or 2 hosts contact (**public, rare**).
+
+A public destination that more hosts contact (**public, common**) is **Medium**, as is any internal destination. High rows are listed first. The report (section 4.9) and the AI synthesis show the same process, host count and reason.
+
+The host count only sees network rows in the forensic timeline. Most rows graded Info never get there, so a destination that many hosts contact can still look rare. It also counts host names as recorded: one machine that appears under its short name and its full name counts twice.
+
 ---
 
 ## MITRE ATT&CK
