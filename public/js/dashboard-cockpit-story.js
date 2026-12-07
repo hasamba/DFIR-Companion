@@ -129,10 +129,10 @@
     // see it — the server's out-of-date marker can.
     if (story.conclusionsOutOfDate)
       return { text: "stale — conclusions out of date", stale: true };
-    return {
-      text: `synthesis ${cockpitAge(story.synthesizedAt)}`,
-      stale: false,
-    };
+    // #3393: a time that cannot be read cannot vouch for freshness — warn instead of the normal badge.
+    const age = cockpitAge(story.synthesizedAt);
+    if (age === "unknown") return { text: "synthesis time unknown", stale: true };
+    return { text: `synthesis ${age}`, stale: false };
   }
 
   function storyStageWhen(stage, withDay) {

@@ -351,6 +351,16 @@ describe("cockpit story — freshness and text", () => {
     );
   });
 
+  // #3393: an unreadable synthesis time cannot vouch for freshness, so it gets the warning style
+  // rather than the normal badge beside "synthesis unknown".
+  it("flags a synthesis whose time cannot be read instead of showing it as fresh", async () => {
+    const h = harness();
+    await h.render(snapshot({ story: story({ synthesizedAt: "not-a-time", staleEventCount: 0 }) }));
+    expect(h.body.innerHTML).toContain(
+      '<span class="now-story-fresh now-story-stale">synthesis time unknown</span>',
+    );
+  });
+
   it("replaces the text with the no-synthesis hint when nothing has run yet", async () => {
     const h = harness();
     await h.render(snapshot({ story: story({ synthesizedAt: null, conclusion: "", attackerPath: "" }) }));
