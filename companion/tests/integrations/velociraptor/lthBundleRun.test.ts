@@ -81,6 +81,53 @@ describe("fetchLthSnapshot", () => {
   });
 });
 
+describe("fetchLthSnapshot blob cache", () => {
+  // Each test builds its own text, so no other test's run can have cached (or pruned) these blobs.
+  const X = "artifacts/20-cache/LTH.Cache.X.yaml";
+  const Y = "artifacts/20-cache/LTH.Cache.Y.yaml";
+  const trees = () => {
+    const t = Math.random().toString(36).slice(2);
+    const y = `name: LTH.Cache.Y\n# same ${t}\n`;
+    return {
+      a: { [X]: `name: LTH.Cache.X\n# v1 ${t}\n`, [Y]: y },
+      b: { [X]: `name: LTH.Cache.X\n# v2 ${t}\n`, [Y]: y },
+    };
+  };
+  const downloads = (urls: string[], path: string) =>
+    urls.filter((u) => u.includes("raw.githubusercontent.com") && u.endsWith(path)).length;
+
+  it("downloads an old blob again once a newer file list has dropped it", async () => {
+    const { a, b } = trees();
+    await fetchLthSnapshot(fakeGithub(a).fetchFn);
+    await fetchLthSnapshot(fakeGithub(b).fetchFn);
+    const again = fakeGithub(a);
+    await fetchLthSnapshot(again.fetchFn);
+    expect(downloads(again.urls, X)).toBe(1);
+  });
+
+  it("downloads a file that did not change only once across runs", async () => {
+    const { a, b } = trees();
+    const first = fakeGithub(a);
+    const second = fakeGithub(b);
+    await fetchLthSnapshot(first.fetchFn);
+    await fetchLthSnapshot(second.fetchFn);
+    expect(downloads(first.urls, Y) + downloads(second.urls, Y)).toBe(1);
+    expect(downloads(second.urls, X)).toBe(1);
+  });
+
+  it("prunes before downloading, so a run that fails partway still drops blobs it no longer lists", async () => {
+    const { a, b } = trees();
+    await fetchLthSnapshot(fakeGithub(a).fetchFn);
+    await expect(fetchLthSnapshot(fakeGithub({ [X]: b[X] }, { tamper: X }).fetchFn)).rejects.toThrow(
+      /does not match the hash/,
+    );
+    const again = fakeGithub(a);
+    await fetchLthSnapshot(again.fetchFn);
+    expect(downloads(again.urls, X)).toBe(1);
+    expect(downloads(again.urls, Y)).toBe(1);
+  });
+});
+
 function fakeVelo(notebookRow: (program: string) => unknown) {
   const programs: string[] = [];
   return {

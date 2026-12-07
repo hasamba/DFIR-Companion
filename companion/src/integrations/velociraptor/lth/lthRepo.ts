@@ -148,6 +148,8 @@ async function treeAt(fetchFn: typeof fetch, commit: string): Promise<TreeEntry[
 }
 
 // Downloaded text by blob SHA: a blob is immutable, so a repeat run downloads only what changed.
+// Each run prunes it to the blobs its file list names (see pruneBlobCache), so it holds at most
+// the newest listed tree plus what that run downloads, never every revision ever fetched.
 const blobCache = new Map<string, string>();
 
 async function fileAt(fetchFn: typeof fetch, commit: string, entry: TreeEntry): Promise<string> {
@@ -166,6 +168,11 @@ async function fileAt(fetchFn: typeof fetch, commit: string, entry: TreeEntry): 
   const text = bytes.toString("utf8");
   blobCache.set(entry.sha, text);
   return text;
+}
+
+function pruneBlobCache(keep: readonly TreeEntry[]): void {
+  const wanted = new Set(keep.map((e) => e.sha));
+  for (const sha of blobCache.keys()) if (!wanted.has(sha)) blobCache.delete(sha);
 }
 
 async function inBatches<T, R>(items: readonly T[], fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -187,6 +194,8 @@ export async function fetchLthSnapshot(fetchFn: typeof fetch = fetch): Promise<L
   }
   if (listed.artifacts.length + listed.notebooks.length > MAX_FILES)
     throw new Error(`${LTH_REPO} lists more than ${MAX_FILES} artifact and notebook files`);
+  // Before any download, so a run that fails partway still drops blobs upstream no longer lists.
+  pruneBlobCache([...listed.artifacts, ...listed.notebooks]);
   const artifacts = await inBatches(listed.artifacts, async (e) => {
     const yaml = await fileAt(fetchFn, commit, e);
     const name = artifactNameOf(yaml);
