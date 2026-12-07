@@ -4,9 +4,8 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 // public/js/dashboard-time.js — every relative-time and duration formatter the dashboard had (#415).
 //
-// None of this code had ever been reachable from a test. Writing these is what turned "six similar
-// functions" into the table below: they disagree on every edge, and three of the disagreements are
-// only visible when you call them side by side with the same argument.
+// None of this code had ever been reachable from a test until #415 pinned the six age formatters,
+// side by side, disagreeing. #3393 made them agree; the table below is that one rule.
 
 const {
   lgAgo,
@@ -32,73 +31,64 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-// THE POINT OF PUTTING THESE IN ONE FILE. Six functions, one job, six answers. Nothing is asserted
-// here about which is right — they are moved verbatim, because changing what six panels render is
-// a product decision and not a refactor's. This table is what makes the decision possible later,
-// and what stops any of them changing by accident in the meantime.
-describe("the six relative-time formatters disagree, on purpose recorded", () => {
+// ONE RULE FOR ALL SIX (#3393). They were moved verbatim in #415 and disagreed on rounding, units,
+// a 48-hour fallback and bad input — three rendered "just now" for a timestamp they could not read,
+// which made missing data look like fresh evidence. Now every one goes through ageAgo: round DOWN
+// (a time never looks more recent than it is), "unknown" for an unreadable or future timestamp, and
+// only a genuinely ABSENT value keeps the panel's own wording.
+describe("the six relative-time formatters agree (#3393)", () => {
   const FNS = { lgAgo, veloClientsAge, veloMonAge, relTime, activityTimeAgo, cockpitAge };
+  const ALL = Object.values(FNS);
 
   it.each([
-    ["lgAgo", "just now", "just now", "a few seconds ago", "2 min ago", "3 h ago"],
-    ["veloClientsAge", "never refreshed", "just now", "just now", "1m ago", "3h ago"],
-    ["veloMonAge", "never", "just now", "30s ago", "1m ago", "3h ago"],
-    ["relTime", "never", "unknown", "30s ago", "2m ago", "3h ago"],
-    ["activityTimeAgo", "—", "—", "just now", "1m ago", "3h ago"],
-    ["cockpitAge", "", "", "just now", "1m ago", "3h ago"],
-  ])("%s: null=%j unparseable=%j 30s=%j 90s=%j 3h=%j", (name, onNull, onJunk, s30, s90, h3) => {
+    [30_000, "30s ago"],
+    [59_999, "59s ago"],
+    [60_000, "1m ago"],
+    [90_000, "1m ago"],
+    [59 * 60_000 + 59_000, "59m ago"],
+    [3_600_000, "1h ago"],
+    [3 * 3_600_000, "3h ago"],
+    [24 * 3_600_000 - 1, "23h ago"],
+    [24 * 3_600_000, "1d ago"],
+    [49 * 3_600_000, "2d ago"],
+  ])("renders %i ms ago as %j in every panel", (ms, text) => {
+    for (const fn of ALL) expect(fn(ago(ms))).toBe(text);
+  });
+
+  it("reads an unparseable or non-string timestamp as unknown, never as just now", () => {
+    for (const fn of ALL) {
+      expect(fn("nonsense")).toBe("unknown");
+      expect(fn(12345 as unknown as string)).toBe("unknown");
+    }
+  });
+
+  it("reads a future timestamp as unknown, beyond a few seconds of clock skew", () => {
+    for (const fn of ALL) {
+      expect(fn(new Date(NOW + 10_000).toISOString())).toBe("unknown");
+      expect(fn(new Date(NOW + 10 * 60_000).toISOString())).toBe("unknown");
+      expect(fn(new Date(NOW + 4_000).toISOString())).toBe("0s ago");
+      expect(fn(new Date(NOW).toISOString())).toBe("0s ago");
+    }
+  });
+
+  // A genuinely ABSENT value keeps each panel's own wording. activityTimeAgo keeps "—" (#458): both
+  // its call sites render into a muted table column with the raw timestamp in a tooltip, where
+  // "never" would claim the activity did not happen. cockpitAge keeps "" because its callers hide
+  // the age when it is empty.
+  it.each([
+    ["lgAgo", "unknown"],
+    ["veloClientsAge", "never refreshed"],
+    ["veloMonAge", "never"],
+    ["relTime", "never"],
+    ["activityTimeAgo", "—"],
+    ["cockpitAge", ""],
+  ])("%s renders an absent value as %j", (name, label) => {
     const fn = FNS[name as keyof typeof FNS];
-    expect(fn(null)).toBe(onNull);
-    expect(fn("nonsense")).toBe(onJunk);
-    expect(fn(ago(30_000))).toBe(s30);
-    expect(fn(ago(90_000))).toBe(s90);
-    expect(fn(ago(3 * 3_600_000))).toBe(h3);
+    for (const missing of [null, undefined, ""]) expect(fn(missing)).toBe(label);
   });
 
-  // THE BUG #415 PINNED HERE, FIXED BY #458 — this test and the table row above are the two places
-  // that pinned it. `new Date(null)` is the epoch, not Invalid Date, so activityTimeAgo was the one
-  // of the six that reported a missing timestamp as 57 years ago — a literal "20513d ago" in the
-  // activity feed — while its five siblings all guarded with `!iso` or Number.isFinite first. Only
-  // null ever hit it: `new Date(undefined)` IS Invalid Date, so undefined already returned "—".
-  //
-  // IT RETURNS "—", NOT A SIBLING'S PLACEHOLDER. Both call sites render this into a muted, nowrap
-  // table column with the row's raw timestamp already in a `title` tooltip: the Activity Log (#238)
-  // and the Chain of Custody event table (#231). "never"/"never refreshed" would claim the logged
-  // activity did not happen when it is only its timestamp that is missing, "just now" would invent
-  // one, and "" would leave a blank cell that reads as a broken render rather than as absent data.
-  // "—" is what this function already returned for an unparseable string, and what the custody
-  // table beside it already renders for an unknown verification state.
-  //
-  // The sibling sweep is kept and now covers all six: it is what catches a seventh formatter added
-  // without a guard, which is how this one got here.
-  it("renders a placeholder for a missing timestamp, like its five siblings", () => {
-    for (const missing of [null, undefined, ""]) {
-      expect(activityTimeAgo(missing)).toBe("—");
-    }
-    for (const fn of [lgAgo, veloClientsAge, veloMonAge, relTime, activityTimeAgo, cockpitAge]) {
-      expect(fn(null)).not.toMatch(/d ago$/);
-    }
-  });
-
-  // Two round and four floor, which is why 90 seconds is "1m ago" in four panels and "2m ago" in
-  // the other two.
-  it("splits 4-2 between flooring and rounding at 90 seconds", () => {
-    expect([lgAgo(ago(90_000)), relTime(ago(90_000))]).toEqual(["2 min ago", "2m ago"]);
-    for (const fn of [veloClientsAge, veloMonAge, activityTimeAgo, cockpitAge]) {
-      expect(fn(ago(90_000))).toBe("1m ago");
-    }
-  });
-
-  it("cockpitAge alone falls back to an absolute timestamp past 48h", () => {
-    expect(cockpitAge(ago(49 * 3_600_000))).toBe(new Date(NOW - 49 * 3_600_000).toLocaleString());
-    expect(relTime(ago(49 * 3_600_000))).toBe("2d ago");
-  });
-
-  it("clamps a future timestamp rather than counting down", () => {
-    const future = new Date(NOW + 60_000).toISOString();
-    expect(relTime(future)).toBe("0s ago");
-    expect(lgAgo(future)).toBe("a few seconds ago");
-    expect(veloMonAge(future)).toBe("just now");
+  it("never renders a missing timestamp as decades ago (#458)", () => {
+    for (const fn of ALL) expect(fn(null)).not.toMatch(/d ago$/);
   });
 });
 

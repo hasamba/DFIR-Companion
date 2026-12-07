@@ -5,16 +5,14 @@
 // them while the page is still parsing, so the declarations have to be real globals that exist
 // before <script nonce> at line 6538 runs.
 //
-// SIX OF THESE DO THE SAME JOB AND DISAGREE. lgAgo, veloClientsAge, veloMonAge, relTime,
-// activityTimeAgo and cockpitAge all turn a timestamp into a relative string, and all six differ:
-// on an unparseable input they return "just now" / "never refreshed" / "never" / "unknown" / "—"
-// / "" respectively; three floor and three round; one falls back to a locale string past 48h.
-// They were 700 to 12,000 lines apart, so nothing made that visible.
-//
-// THEY ARE MOVED VERBATIM ANYWAY. Unifying them would change what six panels render, which is a
-// product decision and not this issue's. Putting them side by side is the prerequisite for making
-// it once, deliberately -- and the tests below pin what each one does today so that change cannot
-// happen by accident.
+// ONE RULE FOR EVERY "HOW LONG AGO" (#3393). lgAgo, veloClientsAge, veloMonAge, relTime,
+// activityTimeAgo and cockpitAge were moved here verbatim in #415 and disagreed: on rounding, on
+// units, on a 48-hour fallback, and on bad input — three rendered "just now" for a timestamp they
+// could not read, which made missing data look like fresh evidence. All six now call ageAgo:
+//   - round DOWN, so a time never looks more recent than it is ("1m ago" at 90 s);
+//   - an unreadable timestamp, or one more than AGE_FUTURE_TOLERANCE_MS in the future, is "unknown";
+//   - only a genuinely ABSENT value (null / undefined / "") keeps the panel's own wording.
+// The six names stay because dashboard.html and the other helper modules call them by bare name.
 
 // The case timeline is UTC, so the <input type="datetime-local"> pickers (scope, manual event)
 // are treated as UTC wall-clock, NOT the browser's local zone: show the UTC components, and parse
@@ -32,49 +30,46 @@ function utcInputToIso(v) {
   return isNaN(d) ? null : d.toISOString();
 }
 
+// The ONE relative-time rule (#3393). `value` is an ISO-8601 string from the server. A few seconds
+// ahead is browser/server clock skew on a value generated a moment ago, not future data.
+const AGE_FUTURE_TOLERANCE_MS = 5_000;
+
+function ageAgo(value, absent = "unknown", now = Date.now()) {
+  if (value === null || value === undefined || value === "") return absent;
+  if (typeof value !== "string") return "unknown";
+  const t = Date.parse(value);
+  if (!Number.isFinite(t)) return "unknown";
+  const diff = now - t;
+  if (diff < -AGE_FUTURE_TOLERANCE_MS) return "unknown";
+  const s = Math.floor(Math.max(0, diff) / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
 // Age formatter for the "generated X ago" header.
 function lgAgo(iso) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "just now";   // unparseable timestamp — never "NaN h ago"
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (s < 60) return "a few seconds ago";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  return `${Math.round(s / 3600)} h ago`;
+  return ageAgo(iso);
 }
 
 // Client inventory (#70): the persisted host ↔ client_id map a single-endpoint collection resolves
 // against. Refreshed at startup + lazily on a collect miss; this shows its size + a manual refresh.
 function veloClientsAge(updatedAt) {
-  if (!updatedAt) return "never refreshed";
-  const ms = Date.now() - new Date(updatedAt).getTime();
-  if (!isFinite(ms) || ms < 0) return "just now";
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "just now"; if (m < 60) return m + "m ago";
-  const h = Math.floor(m / 60); if (h < 24) return h + "h ago";
-  return Math.floor(h / 24) + "d ago";
+  return ageAgo(updatedAt, "never refreshed");
 }
 
 function veloMonAge(iso) {
-  if (!iso) return "never";
-  const ms = Date.now() - new Date(iso).getTime();
-  if (!isFinite(ms) || ms < 0) return "just now";
-  const s = Math.floor(ms / 1000); if (s < 60) return s + "s ago";
-  const m = Math.floor(s / 60); if (m < 60) return m + "m ago";
-  const h = Math.floor(m / 60); if (h < 24) return h + "h ago";
-  return Math.floor(h / 24) + "d ago";
+  return ageAgo(iso, "never");
 }
 
 // --- Synthesis freshness + what-changed diff ----------------------------------
 // Shows when synthesis last actually ran and how the findings changed since the prior run, so
 // the analyst can see the effect of a re-synthesis instead of findings silently shuffling.
 function relTime(iso) {
-  if (!iso) return "never";
-  const t = Date.parse(iso); if (isNaN(t)) return "unknown";
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (s < 60) return s + "s ago";
-  const m = Math.round(s / 60); if (m < 60) return m + "m ago";
-  const h = Math.round(m / 60); if (h < 24) return h + "h ago";
-  return Math.round(h / 24) + "d ago";
+  return ageAgo(iso, "never");
 }
 
 function fmtTime(iso) {
@@ -96,32 +91,15 @@ function mcpJobDuration(ms) {
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+// A missing timestamp is "—" (#458): both callers render into a muted table column with the raw
+// timestamp in a tooltip, where "never" would claim the logged activity did not happen.
 function activityTimeAgo(iso) {
-  // The Number.isNaN below does NOT cover a missing timestamp, which is why this looks redundant
-  // and is not (#458): `new Date(null)` is the epoch rather than Invalid Date, so a null
-  // collectedAt used to arrive here as a valid instant and render "20513d ago" — 57 years.
-  // `new Date(undefined)` IS Invalid Date, so only null ever reached that path.
-  if (!iso) return "—";
-  const ms = Date.now() - new Date(iso).getTime();
-  if (Number.isNaN(ms)) return "—";
-  const mins = Math.floor(ms / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  return ageAgo(iso, "—");
 }
 
+// "" when absent: the cockpit callers hide the age when it is empty.
 function cockpitAge(value) {
-  if (!value) return "";
-  const t = Date.parse(value);
-  if (!Number.isFinite(t)) return "";
-  const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return new Date(t).toLocaleString();
+  return ageAgo(value, "");
 }
 
 // Host Clock Skew panel (#228) — per-host offsets, the alignment toggle and manual overrides.
@@ -139,6 +117,7 @@ function skewOffsetLabel(ms) {
 // defines is listed: a helper that stays private here but is still called by name from
 // dashboard.html is a ReferenceError, which is the mistake #414 shipped and then fixed.
 window.DfirTime = {
+  ageAgo,
   isoToUtcInput,
   utcInputToIso,
   lgAgo,
