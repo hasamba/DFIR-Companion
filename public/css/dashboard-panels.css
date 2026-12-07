@@ -1,6 +1,6 @@
 /* Compromised-assets + Evidence-Chain graphs render via cytoscape (see .login-graph); only their
    side-panel text styling remains here. */
-.ev-sub { font-size: 12px; color: var(--text-muted); font-weight: normal; margin-left: 8px; }
+.ev-sub { font-size: 12px; color: var(--text-muted); font-weight: normal; margin-left: 8px; text-transform: none; letter-spacing: normal; }
 .ev-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
 .ev-leg-line { display: inline-block; width: 18px; height: 0; vertical-align: middle; }
 .ev-leg-high { border-top: 2px solid var(--sev-high); }
