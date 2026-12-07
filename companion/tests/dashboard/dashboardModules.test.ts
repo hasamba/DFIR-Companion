@@ -283,10 +283,11 @@ describe("every moved function still resolves at its call sites", () => {
   // fingerprintLines, the "Athar (via Shodan)" match lines under an IOC badge (#3168); 149 with
   // atharEventsLine, what that verdict did to the linked events (#3169); 151 with
   // isServableEvidenceName and evidenceFileRef, which show a source the evidence route cannot serve
-  // as text rather than a link (#3365).
+  // as text rather than a link (#3365); 152 with ageAgo, the one relative-time rule the six age
+  // formatters now share (#3393).
   // The number is a vacuity guard, not a budget.
-  it("moved 151 functions, so the check below is not vacuous", () => {
-    expect(MOVED.length).toBe(151);
+  it("moved 152 functions, so the check below is not vacuous", () => {
+    expect(MOVED.length).toBe(152);
   });
 
   it("provides every one of them as a global once the tagged scripts have run", async () => {

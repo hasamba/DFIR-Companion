@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One relative-time rule** — every dashboard "how long ago" rounds down the same way, an unreadable or future timestamp reads "unknown" instead of "just now", and Cockpit warns when the synthesis time cannot be read (closes #3393)
 - **Collection bundles** — Best Practice drops Windows.EventLogs.CondensedAccountUsage and swaps Windows.Sysinternals.Autoruns for Windows.Sysinternals.Autoruns.Filtered; Linux Triage adds Linux.Sysinternals.Autoruns
 
 ### Fixed
