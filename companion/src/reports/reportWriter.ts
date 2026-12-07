@@ -29,7 +29,7 @@ import { evidenceGraphRead, type EvidenceGraphRead } from "../analysis/sharedHos
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
 import type { HostDuplicateDismissalStore } from "../analysis/hostDuplicateDismissals.js";
 import { buildAttackPhases, DEFAULT_GAP_SECONDS, type AttackPhase } from "../analysis/burstDetect.js";
-import { detectBeacons, beaconEnvOptions, type BeaconCandidate } from "../analysis/beaconDetect.js";
+import { caseBeacons, type BeaconCandidate } from "../analysis/beaconDetect.js";
 import type { TimelineGap } from "../analysis/gapDetect.js";
 import { detectGapsWithWaves, gapOptionsFor } from "../analysis/activityWaves.js";
 import { buildSwimlaneData, type SwimlaneData, type SwimlaneGroupBy } from "../analysis/swimlane.js";
@@ -399,7 +399,7 @@ export class ReportWriter {
   // report. Thresholds from DFIR_BEACON_MIN_COUNT / DFIR_BEACON_MAX_JITTER_PCT. No AI call.
   async beaconCandidates(caseId: string, signal?: AbortSignal): Promise<BeaconCandidate[]> {
     const state = await this.loadFilteredState(caseId, false, signal);
-    return detectBeacons(state.forensicTimeline, beaconEnvOptions());
+    return caseBeacons(state.forensicTimeline, state.iocs);
   }
 
   // Timeline gaps (#83): complete (every source dark: tampering), partial (one tool blind) or

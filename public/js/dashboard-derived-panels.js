@@ -30,7 +30,15 @@
   // ── Beacon Candidates (#82) ───────────────────────────────────────────────────────────
   // Periodic outbound channels (source → dest:port) whose inter-arrival jitter is low enough to
   // look like a C2 callback. Derived server-side (GET /cases/:id/beacon-candidates) from the
-  // network events; a hunting lead, NOT a verdict. Worst-first (external + most regular on top).
+  // network events; a hunting lead, NOT a verdict. Worst-first (High, then external, then most
+  // regular). #3391: each row names its owning process and the number of hosts that contact the
+  // destination, and says why it is High (bad reputation, or public and rare) or Medium.
+  const BEACON_REASON = {
+    "bad-reputation": "bad reputation",
+    "public-rare": "public, rare",
+    "public-common": "public, common",
+    internal: "internal",
+  };
   let beaconsData = [];
   let beaconsTimer = null;
   function loadBeacons(caseId) {
@@ -54,12 +62,18 @@
       const dest = (b.destPort !== undefined && b.destPort !== null) ? `${esc(b.destIp)}:${esc(b.destPort)}` : esc(b.destIp);
       const when = (b.firstSeen !== b.lastSeen) ? `${esc(b.firstSeen)} → ${esc(b.lastSeen)}` : esc(b.firstSeen || "(undated)");
       const sevColor = KC_SEV_COLOR[b.severity] || "var(--border-color)";
+      const reason = BEACON_REASON[b.severityReason];
+      const proc = b.processName ? esc(b.processName) : "<span data-safe-style='color:var(--text-muted)'>not recorded</span>";
+      const hosts = Number.isFinite(b.hostCount) ? esc(b.hostCount) : "—";
       return `<tr>` +
-        `<td><span class="sev-${esc(b.severity)}" data-safe-style="color:${sevColor};font-weight:bold">${esc(b.severity)}</span>${b.external ? " <span data-safe-style='color:var(--text-muted);font-size:10px'>ext</span>" : ""}</td>` +
+        `<td><span class="sev-${esc(b.severity)}" data-safe-style="color:${sevColor};font-weight:bold">${esc(b.severity)}</span>${b.external ? " <span data-safe-style='color:var(--text-muted);font-size:10px'>ext</span>" : ""}` +
+        `${reason ? `<div data-safe-style="color:var(--text-muted);font-size:10px">${esc(reason)}</div>` : ""}</td>` +
         `<td>${esc(b.source)}</td>` +
+        `<td>${proc}</td>` +
         `<td><code>${dest}</code></td>` +
-        `<td title="mean inter-arrival interval">~${esc(b.intervalSeconds)}s</td>` +
-        `<td title="interval jitter (stddev as % of mean) — lower is more beacon-like">±${esc(b.jitterSeconds)}s (${esc(b.jitterPct)}%)</td>` +
+        `<td title="distinct hosts in the forensic timeline that contact this destination on any port">${hosts}</td>` +
+        `<td title="median interval between connections">~${esc(b.intervalSeconds)}s</td>` +
+        `<td title="interval jitter (median absolute deviation as % of the median interval) — lower is more beacon-like">±${esc(b.jitterSeconds)}s (${esc(b.jitterPct)}%)</td>` +
         `<td>${esc(b.eventCount)}</td>` +
         `<td data-safe-style="color:var(--text-muted);font-size:11px">${when}</td>` +
         `</tr>`;
@@ -67,7 +81,7 @@
     el.innerHTML =
       `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-bottom:6px">Periodic traffic is a hunting lead, not a verdict — legitimate software also polls on a timer. Confirm the destination reputation and the owning process.</div>` +
       `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="Beacon candidates"><table class="vql-result"><thead><tr>` +
-      `<th>Severity</th><th>Source</th><th>Destination</th><th>Interval</th><th>Jitter</th><th>Events</th><th>When</th>` +
+      `<th>Severity</th><th>Source</th><th>Process</th><th>Destination</th><th>Hosts</th><th>Interval</th><th>Jitter</th><th>Events</th><th>When</th>` +
       `</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 

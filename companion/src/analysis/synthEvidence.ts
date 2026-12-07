@@ -10,7 +10,7 @@
 
 import type { ForensicEvent } from "./stateTypes.js";
 import type { BeaconCandidate } from "./beaconDetect.js";
-import { BEACON_CAVEAT } from "./beaconDetect.js";
+import { BEACON_CAVEAT, BEACON_REASON_PROMPT_TEXT } from "./beaconDetect.js";
 import type { AttackPhase } from "./burstDetect.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { labIntelTag } from "./labIntel.js";
@@ -137,12 +137,16 @@ export function buildBeaconDigest(
   if (!list.length) return "";
   const lines = list.map((b) => {
     const port = b.destPort ? `:${b.destPort}` : "";
-    const scope = b.external ? "external" : "internal";
+    // The owning process (#3391) is adversary-chosen text: clip() collapses whitespace and caps it.
+    // Its basename is what identifies the program; a long path would be cut before the file name.
+    const proc = b.processName ? ` [${clip(baseName(b.processName) || b.processName)}]` : "";
+    const hosts = `${b.hostCount} host${b.hostCount === 1 ? "" : "s"} contact this destination`;
+    const grade = `${b.severity}: ${BEACON_REASON_PROMPT_TEXT[b.severityReason]}`;
     const cites = b.eventIds.slice(0, 3).join(", ");
     // The source host through the same index as the timeline's host tags (#3140 review), so a lead
     // and the rows it cites name one machine once — masked, one token, not two.
     const source = aliasIndex ? resolveHost(aliasIndex, b.source) : b.source;
-    return `- ${source} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${scope})${cites ? ` [${cites}]` : ""}`;
+    return `- ${source}${proc} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${hosts}, ${grade})${cites ? ` [${cites}]` : ""}`;
   });
   return (
     `PERIODIC BEACON CANDIDATES (statistical regularity — a hunting LEAD to verify, NOT confirmed C2; ` +

@@ -124,7 +124,10 @@ function beacon(p: Partial<BeaconCandidate>): BeaconCandidate {
     firstSeen: "",
     lastSeen: "",
     severity: p.severity ?? "High",
+    severityReason: p.severityReason ?? "public-rare",
     external: p.external ?? true,
+    hostCount: p.hostCount ?? 1,
+    ...(p.processName !== undefined ? { processName: p.processName } : {}),
     eventIds: p.eventIds ?? ["e1", "e2"],
   };
 }
@@ -136,6 +139,28 @@ describe("buildBeaconDigest", () => {
     expect(out).toContain("WS04 → 203.0.113.7:443 every ~62s");
     expect(out).toMatch(/LEAD to verify/i);
     expect(out).toMatch(/not a verdict|not confirmed C2/i);
+  });
+
+  it("names the owning process by its file name, the host count and the grade reason (#3391)", () => {
+    const out = buildBeaconDigest([
+      beacon({
+        destPort: 443,
+        processName: "C:\\Users\\x\\AppData\\Roaming\\upd\nate.exe",
+        hostCount: 3,
+        severity: "Medium",
+        severityReason: "public-common",
+      }),
+    ]);
+    expect(out).toContain("WS04 [upd ate.exe] → 203.0.113.7:443 every ~62s");
+    expect(out).toContain("3 hosts contact this destination, Medium: public, contacted by many hosts");
+    expect(out).not.toContain("AppData");
+  });
+
+  it("omits the process part when none was recorded, and says 1 host (#3391)", () => {
+    const out = buildBeaconDigest([beacon({ destPort: 443, severityReason: "bad-reputation" })]);
+    expect(out).toContain("WS04 → 203.0.113.7:443");
+    expect(out).toContain("1 host contact this destination, High: bad threat-intel reputation");
+    expect(out).not.toMatch(/WS04 \[/);
   });
 
   it("returns '' when there are no beacons", () => {

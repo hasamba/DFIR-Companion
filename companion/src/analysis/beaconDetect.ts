@@ -1,5 +1,6 @@
-import type { ForensicEvent, Severity } from "./stateTypes.js";
-import { isInternalIp } from "./anonymize.js";
+import type { ForensicEvent, IOC, Severity } from "./stateTypes.js";
+import { isInternalIp, isInternalIpv6 } from "./anonymize.js";
+import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
 
 // Beacon / C2 pattern detection (issue #82).
 //
@@ -7,7 +8,8 @@ import { isInternalIp } from "./anonymize.js";
 // (± a little jitter). The raw forensic timeline shows each connection as its own row, so the
 // regularity that screams "beacon" is invisible to the eye when hundreds of network events are
 // interleaved. This groups outbound connection events by (source host, destination IP, destination
-// port) and flags any tuple whose inter-arrival intervals are TOO REGULAR to be human traffic.
+// port, owning process) and flags any tuple whose inter-arrival intervals are TOO REGULAR to be
+// human traffic.
 //
 // Pure, deterministic, NO AI call and NO network — a statistics pass over events the network
 // importers (Suricata/Zeek `networkImport`, SIEM/Velociraptor netstat) already produced with
@@ -17,6 +19,13 @@ import { isInternalIp } from "./anonymize.js";
 // CRUCIAL FRAMING: low jitter is a *candidate*, not a verdict. Legitimate software also polls on a
 // timer (NTP, software-update checks, telemetry, monitoring agents). The output is a hunting lead —
 // the analyst confirms against the destination's reputation and the process that owns the socket.
+//
+// GRADING (#3391): "public" alone is not enough for High — every host polls a CDN or an update
+// service. High needs a malicious/suspicious threat-intel verdict on the destination, OR a public
+// destination that at most BEACON_RARE_MAX_HOSTS distinct sources contact. The host count is over
+// the INPUT timeline (the forensic timeline — never the super-timeline, CLAUDE.md §7), all ports,
+// every outbound row whether or not that host itself beacons. It counts recorded source strings
+// (asset, else srcIp, else "(unknown)"), so one machine named two ways counts twice.
 
 export interface BeaconCandidate {
   id: string; // stable per-timeline id: "beacon-1", "beacon-2", …
@@ -29,10 +38,32 @@ export interface BeaconCandidate {
   jitterPct: number; // MAD / median × 100, rounded — the regularity score (lower = more beacon-like)
   firstSeen: string; // earliest event timestamp in the tuple
   lastSeen: string; // latest event timestamp in the tuple
-  severity: Severity; // High when the destination is a public IP (likely external C2), else Medium
-  external: boolean; // destination is a public (non-RFC1918/loopback/CGNAT) IP
+  severity: Severity; // High for a bad-reputation or a public-and-rare destination, else Medium (#3391)
+  severityReason: BeaconSeverityReason; // why it got that grade
+  external: boolean; // destination is not an internal IPv4/IPv6 address or a masked internal token
+  hostCount: number; // distinct recorded sources contacting destIp (any port) in the input timeline
+  processName?: string; // the earliest row's recorded process; absent = not recorded
   eventIds: string[]; // backing forensic-event ids, chronological — for linking from the panel/report
 }
+
+export type BeaconSeverityReason = "bad-reputation" | "public-rare" | "public-common" | "internal";
+
+// A destination contacted by this many distinct sources or fewer is "rare" (#3391 product decision).
+export const BEACON_RARE_MAX_HOSTS = 2;
+
+// Short wording for the panel and the report, and the AI digest's longer form.
+export const BEACON_REASON_TEXT: Readonly<Record<BeaconSeverityReason, string>> = {
+  "bad-reputation": "bad reputation",
+  "public-rare": "public, rare",
+  "public-common": "public, common",
+  internal: "internal",
+};
+export const BEACON_REASON_PROMPT_TEXT: Readonly<Record<BeaconSeverityReason, string>> = {
+  "bad-reputation": "bad threat-intel reputation",
+  "public-rare": "public and rare",
+  "public-common": "public, contacted by many hosts",
+  internal: "internal",
+};
 
 export interface BeaconOptions {
   // Minimum number of connection events to a tuple before it's eligible. Default 5 (≥4 intervals).
@@ -40,6 +71,9 @@ export interface BeaconOptions {
   // Maximum interval jitter (median absolute deviation as a % of the median interval) for a tuple
   // to count as a beacon. Default 20%.
   maxJitterPct?: number;
+  // Destination IPs (canonical form, as badReputationIps() builds them) carrying a malicious/suspicious verdict — see
+  // badReputationIps(). Absent = no reputation input.
+  badReputationIps?: ReadonlySet<string>;
 }
 
 export const DEFAULT_BEACON_MIN_COUNT = 5;
@@ -53,6 +87,9 @@ export const BEACON_CAVEAT =
 interface Conn {
   source: string;
   destIp: string;
+  destKey: string; // canonical destination (see ipKey) — the grouping, host-count and reputation key
+  processKey: string; // executable basename, lower-cased; "" = not recorded
+  processName?: string; // the recorded process, trimmed
   destPort?: number;
   ms: number; // event time in epoch ms
   ts: string; // original timestamp string
@@ -70,9 +107,13 @@ function toConn(e: ForensicEvent): Conn | null {
   const ms = Date.parse(e.timestamp);
   if (Number.isNaN(ms)) return null;
   const source = (e.asset ?? e.srcIp ?? "").trim() || "(unknown)";
+  const processName = (e.processName ?? "").trim();
   return {
     source,
     destIp,
+    destKey: ipKey(destIp),
+    processKey: processBasename(processName),
+    ...(processName ? { processName } : {}),
     destPort: typeof e.port === "number" && Number.isFinite(e.port) ? e.port : undefined,
     ms,
     ts: e.timestamp,
@@ -80,11 +121,61 @@ function toConn(e: ForensicEvent): Conn | null {
   };
 }
 
-// The grouping key: one beacon is one (source host → destination IP : port) channel. Port is part of
-// the key when known, so two services on the same host↔dest pair don't blur together; events without
-// a port group under the host↔dest pair alone.
+// "C:\\Windows\\svchost.exe" and "svchost.exe" are one program for grouping: the text after the last
+// slash or backslash, lower-cased. Two different paths with the same file name merge — by design.
+function processBasename(name: string): string {
+  return name
+    .slice(Math.max(name.lastIndexOf("\\"), name.lastIndexOf("/")) + 1)
+    .trim()
+    .toLowerCase();
+}
+
+// The grouping key: one beacon is one (source host → destination IP : port, process) channel. Port is
+// part of the key when known, so two services on the same host↔dest pair don't blur together; events
+// without a port group under the host↔dest pair alone. Rows with no recorded process form their own
+// candidate and are never merged into a named one (#3391).
 function tupleKey(c: Conn): string {
-  return `${c.source}\u0000${c.destIp}\u0000${c.destPort ?? ""}`;
+  return `${c.source}\u0000${c.destKey}\u0000${c.destPort ?? ""}\u0000${c.processKey}`;
+}
+
+// One identity per address, however it was written: an IPv4-mapped/compatible IPv6 address
+// (::ffff:198.51.100.1, or its hex form) is its IPv4, and any other IPv6 address is its eight full
+// groups — so Sysmon's mapped spelling, a bare IOC, and compressed vs expanded IPv6 all match. A
+// non-IP destination is just trimmed and lower-cased. The raw spelling is kept for display.
+function ipKey(raw: string): string {
+  const v = raw.trim().toLowerCase();
+  if (!v.includes(":")) return v;
+  const v4 = embeddedIpv4(v);
+  if (v4) return v4;
+  const groups = expandIpv6Groups(v);
+  return groups ? groups.map((g) => g.toString(16)).join(":") : v;
+}
+
+// Internal = a private IPv4/IPv6 address, or the redacted export's masked internal token (ANON_IP_n),
+// so a masked internal destination is not graded as public.
+function isInternalDest(ip: string): boolean {
+  return isInternalIp(ip) || isInternalIpv6(ip) || /^ANON_IP_\d+$/.test(ip);
+}
+
+function grade(external: boolean, hostCount: number, bad: boolean): [Severity, BeaconSeverityReason] {
+  if (bad) return ["High", "bad-reputation"];
+  if (!external) return ["Medium", "internal"];
+  return hostCount <= BEACON_RARE_MAX_HOSTS ? ["High", "public-rare"] : ["Medium", "public-common"];
+}
+
+const SEVERITY_RANK: Readonly<Partial<Record<Severity, number>>> = { High: 0, Medium: 1 };
+
+// Destination IPs whose case IOC carries a malicious or suspicious enrichment verdict (#3391).
+export function badReputationIps(iocs: readonly IOC[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const ioc of iocs ?? []) {
+    if (ioc.type !== "ip") continue;
+    if (!(ioc.enrichments ?? []).some((en) => en.verdict === "malicious" || en.verdict === "suspicious"))
+      continue;
+    const key = ipKey(String(ioc.value ?? ""));
+    if (key) out.add(key);
+  }
+  return out;
 }
 
 // Median of a non-empty list (copies + sorts; even length averages the two middle values).
@@ -110,11 +201,18 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
   const minCount = Math.max(3, Math.floor(opts.minCount ?? DEFAULT_BEACON_MIN_COUNT)); // ≥3 ⇒ ≥2 intervals
   const maxJitterPct = Math.max(0, opts.maxJitterPct ?? DEFAULT_BEACON_MAX_JITTER_PCT);
 
-  // Bucket connection events by tuple.
+  const bad = opts.badReputationIps ?? new Set<string>();
+
+  // Bucket connection events by tuple, and count distinct sources per destination over EVERY
+  // outbound row (before the count/jitter filters), whatever the port.
   const groups = new Map<string, Conn[]>();
+  const sourcesByDest = new Map<string, Set<string>>();
   for (const e of events) {
     const c = toConn(e);
     if (!c) continue;
+    const seen = sourcesByDest.get(c.destKey);
+    if (seen) seen.add(c.source);
+    else sourcesByDest.set(c.destKey, new Set([c.source]));
     const key = tupleKey(c);
     const bucket = groups.get(key);
     if (bucket) bucket.push(c);
@@ -141,7 +239,9 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
     if (jitterPct > maxJitterPct) continue; // too irregular — human traffic, not a beacon
 
     const first = conns[0];
-    const external = !isInternalIp(first.destIp);
+    const external = !isInternalDest(first.destIp);
+    const hostCount = sourcesByDest.get(first.destKey)?.size ?? 1;
+    const [severity, severityReason] = grade(external, hostCount, bad.has(first.destKey));
     candidates.push({
       id: "", // assigned after sort, so ids are stable worst-first
       source: first.source,
@@ -153,20 +253,27 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
       jitterPct: Math.round(jitterPct),
       firstSeen: conns[0].ts,
       lastSeen: conns[conns.length - 1].ts,
-      severity: external ? "High" : "Medium",
+      severity,
+      severityReason,
       external,
+      hostCount,
+      ...(first.processName ? { processName: first.processName } : {}),
       eventIds: conns.map((c) => c.id),
     });
   }
 
-  // Worst-first: external (likely C2) above internal, then the most regular (lowest jitter), then the
-  // most frequent (highest count), then by destination for a deterministic order.
+  // Worst-first: High above Medium, then external (likely C2) above internal, then the most regular
+  // (lowest jitter), then the most frequent (highest count), then by destination, then by process
+  // (a recorded process before "not recorded") for a deterministic order.
   candidates.sort(
     (a, b) =>
+      (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9) ||
       Number(b.external) - Number(a.external) ||
       a.jitterPct - b.jitterPct ||
       b.eventCount - a.eventCount ||
-      a.destIp.localeCompare(b.destIp),
+      a.destIp.localeCompare(b.destIp) ||
+      Number(a.processName === undefined) - Number(b.processName === undefined) ||
+      (a.processName ?? "").localeCompare(b.processName ?? ""),
   );
   candidates.forEach((c, i) => {
     c.id = `beacon-${i + 1}`;
@@ -186,9 +293,18 @@ function envNumber(raw: string | undefined, fallback: number): number {
 //   DFIR_BEACON_MIN_COUNT     (default 5)  — minimum connection events to a tuple to consider it
 //   DFIR_BEACON_MAX_JITTER_PCT (default 20) — max interval jitter (median absolute deviation as a
 //                                             % of the median interval) to call it a beacon
-export function beaconEnvOptions(): Required<BeaconOptions> {
+export function beaconEnvOptions(): Required<Pick<BeaconOptions, "minCount" | "maxJitterPct">> {
   return {
     minCount: envNumber(process.env.DFIR_BEACON_MIN_COUNT, DEFAULT_BEACON_MIN_COUNT),
     maxJitterPct: envNumber(process.env.DFIR_BEACON_MAX_JITTER_PCT, DEFAULT_BEACON_MAX_JITTER_PCT),
   };
+}
+
+// The case-level call every surface uses (panel route, report §4.9, AI synthesis): env thresholds
+// plus the case IOCs' reputation verdicts, over whatever timeline the caller already scoped.
+export function caseBeacons(
+  events: readonly ForensicEvent[],
+  iocs: readonly IOC[] | undefined,
+): BeaconCandidate[] {
+  return detectBeacons(events, { ...beaconEnvOptions(), badReputationIps: badReputationIps(iocs) });
 }
