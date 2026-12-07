@@ -211,7 +211,7 @@ list of known compromised hosts and users.
 - **IOCs, MITRE coverage, attacker-path narrative** - cross-source corroboration badges + kill chain
 - **Inline IOC quick-actions** - click any detected value (IP/hash/domain/**SID**/URL/path) in an event row or an IOC value for a one-click tray: copy, mark benign, mark confirmed-malicious, suggest hunt - each outcome recorded to the investigation log
 - **Attack phases** - timeline grouped into activity bursts by time gap, labeled by dominant tactic (deterministic, no AI)
-- **Beacon/C2 candidates** - outbound channels with regular inter-arrival intervals (a hunting lead, not proof)
+- **Beacon/C2 candidates** - outbound channels with regular inter-arrival intervals (a hunting lead, not proof); each names its owning process and how many hosts contact the destination, and High needs a bad threat-intel verdict or a public destination only 1-2 hosts contact
 - **Timeline anomalies** - per-asset event-rate spikes, two baselines: **peer** (an asset far busier than other assets in the same bucket) and **self** (an asset bursting above its own typical rate - catches a normally-quiet host that bursts, which broad telemetry can't mask); ranked Critical/High/Medium, linked to timeline events (deterministic, no AI)
 - **Log gap analysis** - suspicious silent periods in the timeline, flagged by density + working-hours rules
 - **Gap hypotheses & shadow artifacts** - AI-proposed attacker actions during silent windows + Velociraptor collections to reconstruct missing time
@@ -241,7 +241,7 @@ list of known compromised hosts and users.
 - **Import screenshots** - multi-select PNG/JPEG/WebP; single **Import** button auto-detects artifact format (CSV/JSON/log)
 - **"Which host did this file come from?"** - a log export that names no collector asks for its host; old names fold in as former names
 - **Evidence drop folder** - files copied into a case's `drop/` folder import in the background, move to `_processed/` or `_failed/`, and log to `drop-log.txt`; an `asset=<HOST>` subfolder names the host; a Velociraptor hunt export imports one copy per artifact, and oversized results wait in `_held/` for Import anyway / Skip
-- **External tool runner** (Settings → Tools) - run your own Hayabusa, Chainsaw, Velociraptor CLI, Suricata, Snort, YARA or custom tools on raw evidence and import their output; raw `.evtx` kept byte-for-byte, parser version and exit code in custody, fail-closed, off by default
+- **External tool runner** (Settings → Tools) - run your own Hayabusa, Chainsaw, Velociraptor CLI, Suricata, Snort, YARA or custom tools on raw evidence and import their output; raw `.evtx` kept byte-for-byte, parser version and exit code in custody, fail-closed, off by default; after a rules update, one click re-scans the files a tool scanned before and imports only the new matches
 - **MCP through Claude Code** (Settings → Tools) - send case evidence to the MCP servers you configured in Claude Code (SIFT, REMnux, windows-triage); needs Claude Code on the host. A server with a command runner means command execution there - read [Using your MCP servers](#using-your-mcp-servers) first
 - **Import undo/redo** - roll back/forward to exact pre-import state (no re-synthesis); multi-level per-case stack
 - **Large-case imports** - each import merges, settles and undoes only the rows it changed, and an import memory guard refuses an import that would exhaust the server before it starts (`DFIR_IMPORT_MEMORY_GUARD`)
@@ -272,6 +272,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 | **YARA** | `yara -s -m` CLI scan output (rule matches + strings/meta) | Info→Medium per match; bump on rule `score`/`threat_level` meta |
 | **Web/proxy access log** | Apache/Nginx/Squid **combined** log format (web server or forward-proxy access log); request URL, **HTTP Referer, and User-Agent** captured (secrets in URL/Referer + scanner/bot/injection UAs survive as events + IOCs) | Info by default; access-denied (401/403/407) → Low; git smart-HTTP clone/push → T1213; SigmaHQ web server and proxy rules |
 | **Cisco ASA firewall syslog** | `%ASA-#-######:` Built/Teardown/Deny messages | Info by default (telemetry); explicit **Deny** → Low |
+| **FortiGate / PAN-OS (GlobalProtect)** | Firewall and VPN logs: VPN log-ins become logon events (Login Graph, GeoIP, brute-force-then-success), traffic rows network events | Device severity on threat/IPS rows; telemetry Info |
 | **Syslog (plain)** | RFC 5424 (`<PRI>1 …`) + RFC 3164 (`Mmm dd …`) Linux/Unix host logs | Info by default (telemetry); auth-failure or crit/alert/emerg PRI → Low |
 | **Security Onion** | SOC Alerts/Hunt events (ECS); pushed by the extension or a SOC API export | `event.severity_label` (Suricata/SO label) |
 | **SO-CRATES** | Suricata alerts + YARA file matches (`/api/events`) and Sigma detections (`/api/sigma-alerts`); pushed by the extension or a raw export | Suricata priority / Sigma level / YARA match |
@@ -335,7 +336,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 ### AI analysis
 - **Guided AI setup** - the Setup wizard's first step picks provider → model (cheap/strong suggestions) → key → optional base URL, then runs a live connectivity test before you leave
 - **Two-phase** - cheap per-window vision (extraction) + strong text-only synthesis (findings/IOCs/MITRE/attacker path)
-- **Providers** - OpenAI, OpenRouter, Ollama, LiteLLM, Gemini, Anthropic, Azure OpenAI, AWS Bedrock, Claude Code CLI, Codex CLI; optional two-tier (cheap extract + strong synth) with context budgeting
+- **Providers** - OpenAI, OpenRouter, Ollama, LiteLLM, Gemini, Anthropic, Azure OpenAI, AWS Bedrock, Google Vertex AI (server's Google credentials), Claude Code CLI, Codex CLI; optional two-tier (cheap extract + strong synth) with context budgeting
 - **Per-provider keys** - one API key and base URL per provider; every model uses its provider's values, so switching a model to another provider needs nothing new. Per-model keys become optional overrides
 - **Safety-stop fallback** - synthesis, deep pass, the referee, Explain event and view summaries stopped by a model's safety filter (any API provider or Codex) are retried, then run once on a fallback model you pick, naming the model that answered; opt-in `DFIR_AI_CAPTURE_SAFETY_STOPS` saves the refused prompt for replay
 - **EDR/SIEM consoles as evidence** - detections extracted; analyst navigation filtered (real detections never dropped)
@@ -372,11 +373,14 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 ### Correlation & deduplication
 - **Cross-source correlation** - the same artifact seen by different tools collapses into one corroborated event (shared hash / same path in a time window / exact duplicate), tagged with the real tool names. Idempotent - re-importing never doubles the timeline.
 - **Cross-tool command-line correlation** - merges same process-creation events reported by different tools that share a command line, parent process, and host
+- **Overlapping log exports count once** - firewall, syslog and Zeek `conn` imports skip records the case already holds and say how many, so overlapping exports never double log-in counts or byte totals
 - **Corroboration filter (lens)** - per-section control (Timeline / IOCs / Findings) that shows only items seen by 2+ or 3+ tools; a lens, not a gate
 - **Per-source noise/trust scores** - weights sources by reliability for correlation wording and confidence capping; overridable per case
 
 ### Investigation workflow
-- **Host scope & clearance ledger** - evidence-derived per-host status, analyst clearance behind an eligibility checklist that names the missing evidence class, append-only attributed decisions, flag-don't-revert staleness, and a ranked list of hosts named in the evidence but never collected
+- **Host scope & clearance ledger** - evidence-derived per-host status, analyst clearance behind an eligibility checklist that names the missing evidence class, append-only attributed decisions, flag-don't-revert staleness, and a ranked list of hosts named in the evidence but never collected; a timeline toggle hides out-of-scope hosts without deleting anything
+- **Duplicate Hosts bulk decisions** - dismiss every pending pair as different hosts, or merge every unambiguous pair as the same host, in one click; the rest are left to decide one by one
+- **Containment per host and account** - record isolated, reimaged and verified-clean hosts and disabled, reset or revoked accounts with proof and attribution; new High+ activity after "verified clean" is flagged as a recurrence
 - **Reproducible analysis-run ledger** - imports, tagging, enrichment, synthesis and reports leave immutable hash-chained manifests pinning their evidence; runs can be inspected, replayed and compared
 - **Controlled report review & immutable release** - draft → peer review → approval, evidence and integrity release gates, identity-bound sign-off, explicit supersession, version diffs, and frozen executive/technical/legal/IOC packs
 - **Optional authenticated team mode** - OIDC or an audited local account, per-case roles, service identities and analyst attribution; loopback single-user stays the default ([setup guide](mkdocs-docs/reference/team-authentication.md))
@@ -390,8 +394,10 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **On-demand hypothesis falsification review** - a "Review" button runs a focused for/against pass over open hypotheses without re-running full synthesis
 - **Distinguishing evidence** - every observation says whether it separates a hypothesis from its alternatives or fits them all; a frozen judgment whose footing changes is flagged for review
 - **Attack outcome on two axes** - each finding records execution (observed / not) and control (blocked / remediated / failed / allowed / none) separately, analyst-set and synthesis-proof; a blocked attack is neither dismissed nor left open at High
+- **Faster finding triage** - set status or assignee on every selected finding at once, pick assignees from names already on the case, and triage from the keyboard
+- **Edit the Attack Path and key-question answers** - write your own Attack Path, narrative and answers; edits are marked and logged, synthesis keeps them and offers a newer AI version to compare, and reports use your text
 - **Finding tasks** - each Critical/High finding becomes an imperative, evidence-named playbook task with numbered steps and a Done-when line
-- **Handoff Brief** - a shift-change panel: findings by owner, open questions and hypotheses, next steps, unchecked IOCs, the last import, the outgoing analyst's note; copy as Markdown, opt-in report section
+- **Handoff Brief** - a shift-change panel: findings by owner, open questions and hypotheses, next steps, unchecked IOCs, the last import, the outgoing analyst's note; copy as Markdown, opt-in report section. **Publish handoff** freezes the brief so both shifts see it as it was, with one shared "since handoff" list of what changed
 - **Declared-scope analyses** - Phishing campaign scope, Served exposure, Kerberoast chain and Sensitive access: declare what matters and read what the rows establish, stage by stage
 - **Post-remediation recurrence checks** - declare a remediation boundary; **Verify** returns facts with coverage stated, never a negative verdict; the residual-risk status is the analyst's, recorded against an immutable receipt
 - **Attribution gap leads** - beside each attribution assertion, the techniques that ATT&CK group is documented to use that this case has not shown, as hunt leads
@@ -399,12 +405,13 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Structured, deployable collection directives** - "collect X" recommendations carry a machine-actionable target; one-click deploy on a known host, with auto-detected import satisfaction
 - **Evidence Gaps panel** - uncovered kill-chain phases render as structured items with a deployable collection directive, in a dashboard panel and report §4.6.3
 - **Collection plan** - incident-type evidence checklist as a dashboard panel; items self-check off as matching evidence lands
+- **Evidence requests with a UTC window** - a collect request names the period it covers; a partial import leaves the rest open and named ("16:00-18:00 UTC still missing"), and **Copy request** gives plain text for a third party
 - **Attacker session / story reconstruction** - the timeline re-threaded into per-host session chapters, with AI summaries and a report section
 - **Clock-skew detection & timeline alignment** - flags host clock drift beyond 60s; an "Align timelines" toggle corrects it everywhere
 - **Playbook Match panel** - did the case's techniques occur in the order a published playbook describes (Conti, LockBit, BlackCat, Akira, Scattered Spider, Black Basta, BlackSuit, Play, Egg-Cellent Resume, Nitrogen); missing steps feed Evidence Gaps. Matches the playbook, **not** the actor
 - **Zero-yield import warnings** - flags a large AI-triaged file that produced zero events, on the import banner and Evidence Gaps panel
-- **Second look** - an analyst-pressed pass resolves open questions against the super-timeline, previews what it would promote, then re-runs the conclusions
-- **Immediate false-positive cascade** - marking a finding/IOC/event FP synchronously re-evaluates dependent questions, next-steps, and hypotheses
+- **Second look** - an analyst-pressed pass resolves open questions against the super-timeline, previews what it would promote, then re-runs the conclusions; each lead can be tracked as a Playbook collection task
+- **Immediate false-positive cascade** - marking a finding/IOC/event FP synchronously re-evaluates dependent questions, next-steps, and hypotheses; a preview shows which questions reopen and which next steps and hypotheses change before the mark is saved
 - **Rabbit-hole detection** - findings disconnected from the main evidence graph are demoted and badged "possible rabbit hole"
 - **Per-case prevalence baseline + FP-pattern propagation** - rarity-biased event selection, plus one-click bulk-dismiss for events matching an already-dismissed FP pattern
 - **Learn from dismissed findings** - repeated FP patterns lower (not zero) confidence on similar new activity
@@ -433,11 +440,13 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Sigma → VQL hunts** - paste a Sigma rule, compile it deterministically (one fixed template per logsource category, every unsupported line refused by name), launch it as a recorded fleet hunt; `process_creation` rules also hunt Sysmon / 4688 history
 - **Query Translator** - plain English → runnable queries (NL: "PowerShell downloading then executing") across all enabled platforms; one-click-deploy VQL hunts
 - **Internal Hunt Workbench** - typed field queries with Boolean logic, ranges, regex, grouping, saved hunts and entity pivots over the forensic or super-timeline; each saved hunt lists its past runs; raw hits stay out of AI until promoted
-- **Velociraptor triage bundles** - browse artifacts, save bundles (built-ins include **Hayabusa Full**), run them as hunts, and auto-collect + import the results
+- **Velociraptor triage bundles** - browse artifacts, save bundles (built-ins include **Hayabusa Full** and an **LTH Linux** threat-hunting bundle), run them as hunts, and auto-collect + import the results
+- **Offline collector from a bundle** - **Create collector** has the Velociraptor server build an offline collector for the bundle's OS and CPU type, with a once-shown password and a verified, hash-recorded download
+- **Clean up temporary Velociraptor artifacts** - preview and remove the query artifacts this install's finished hunts left on the server, on demand or daily
 - **AI Agent Forensics** - check chosen endpoints for tampered AI coding agents (poisoned instruction files, rogue MCP servers, hooks) with the ai-dfir-toolkit YARA/Sigma rules through Velociraptor; run status cards, findings filters, matched text kept away from the AI, and a report section
 - **AI-suggested fleet hunts** - AI proposes proactive fleet-sweep hunts grounded in the causal evidence graph (spawn chains, file lineage, lateral movement), so hunts target the relationship, not just the leaf indicator
 - **AI-suggested playbook hunts** - AI proposes hunts per endpoint-related task (single-endpoint collection or fleet hunt)
-- **Hunting feedback loop** - records each deployed hunt's outcome (new evidence + counts) per case; suggestions skip an already-run query and pivot on what hit, with a *Hunting Profile* of hunted/hit/missed
+- **Hunting feedback loop** - records each deployed hunt's outcome (new evidence + counts) per case; suggestions skip an already-run query and pivot on what hit, with a *Hunting Profile* of hunted/hit/missed; Found something / Found nothing / Could not run buttons record hunts you ran yourself
 - **Webhook push ingest** (opt-in, token) - external tools push alerts via `POST /cases/:id/push` (SIEM webhook, Velociraptor monitor, scripts)
 - **Velociraptor live monitoring** (opt-in) - stream CLIENT_EVENT artifacts (e.g., ProcessCreation) as events fire; auto-collect on interval; one-click auto-monitor for all enabled artifacts
 - **Import an external hunt/flow** - paste a Velociraptor hunt id, flow or GUI URL (or an Uploaded Files URL for THOR/Hayabusa reports); the host is resolved automatically, and an artifact not read in full is named, never reported as "no rows"
@@ -459,6 +468,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Sources** - VirusTotal, Hunting.ch (MalwareBazaar/ThreatFox/URLhaus/YARAify), CrowdStrike Falcon TI, AbuseIPDB, MISP, YETI, OpenCTI, RockyRaccoon (process prevalence + anomalous parent/child), CIRCL hashlookup (keyless known-file / known-good hash lookup - cuts false positives)
 - **Lookalike / typosquat domain detection** - offline provider flags domains impersonating common brands (T1566/T1583.001); on by default
 - **IP infrastructure** - Reverse DNS (PTR hostnames), WHOIS over RDAP (netblock/ASN/abuse-contact), GeoIP (country/city/ASN/org), Shodan host (hosted domains/ports/services/CVEs); the "where from / who owns it / what's hosted" context layer - Reverse DNS/WHOIS/GeoIP are keyless, Shodan reuses `DFIR_SHODAN_KEY`
+- **Athar fingerprints from Shodan data** - the Shodan lookup tests the bundled Athar rules (C2 panels, offensive consoles, malware panels, phishing kits) against each service Shodan saw, without contacting the host; a suspicious verdict raises the IP's linked events
 - **Local vs external** - MISP/YETI/OpenCTI on-box; third-party SaaS opt-in per case; enabling source re-checks all existing IOCs
 - **Dated, sourced verdicts** - each hit carries the provider's dates, origin and creator; expired and revoked assertions are kept and marked, and **Intel Retirement Review** lists findings whose intel went stale
 - **Reachability gate** - health-probe self-hosted instances; auto-resume when online
@@ -482,6 +492,9 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Asset ↔ IoC graph, Evidence Chain, and Login graph** - share one interactive Cytoscape view (5 layouts, live filter, fullscreen, PNG export), each with its own node glyphs/edge styling (host/account/service toggles, process lineage, risk-colored logons); a **LOLBIN chains** toggle narrows the Evidence Chain to living-off-the-land processes with their parents and children
 - **Timeline Swimlane** - severity/tactic × time; click details, Shift-select for bulk action, PNG export
 - **Reports** - Markdown + HTML + PDF (one-click) + Word (.docx) + CSVs (findings/IOCs/timeline) + JSON state
+- **Finding origin in reports** - each finding says whether it is rule-based, AI synthesis or Watson (analyst-approved or Auto mode), and the disclaimer says when AI was used
+- **Data leaving the network** - a panel and report section that add up byte counts per host, process and external destination, open the events behind every number, and say "volume unknown" where no byte telemetry exists
+- **Evidence trail in event details** - Windows logons and M365/Azure events show the source file hash with a custody check, the record locator and the original source records
 - **Pre-export evidence-safety check** - every human-readable export is checked against the case's own indicators and evidence text; a live indicator or unescaped evidence still ships, with a banner in the document and a dashboard warning
 - **Related Cases** - a panel listing other investigations that share an indicator with this one, ranked so a flagged hash outweighs a private address; off unless `DFIR_CROSS_CASE=on`
 - **ATT&CK Navigator layer** - techniques colored by severity; upload to [Navigator](https://mitre-attack.github.io/attack-navigator/)

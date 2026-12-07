@@ -314,6 +314,11 @@ Lists all 13 enrichment providers. Each shows:
 !!! info
     Nothing is sent externally until you enable a provider for the specific case you're working on.
 
+- **Athar rules folder (`DFIR_ATHAR_RULES_DIR`)** — a folder of your own Athar rules for the Shodan
+  service fingerprints. It replaces the bundled rules when it holds at least one valid rule; leave it
+  blank to use the bundled rules. Read-only here — edit `.env` and restart. See
+  [IOC Enrichment → Service fingerprints from Shodan data](ioc-enrichment.md#service-fingerprints-from-shodan-data-athar-rules).
+
 ---
 
 ### CrowdStrike Next-Gen SIEM search
