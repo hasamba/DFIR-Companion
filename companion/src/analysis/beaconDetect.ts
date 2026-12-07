@@ -1,5 +1,6 @@
 import type { ForensicEvent, IOC, Severity } from "./stateTypes.js";
 import { isInternalIp, isInternalIpv6 } from "./anonymize.js";
+import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
 
 // Beacon / C2 pattern detection (issue #82).
 //
@@ -70,7 +71,7 @@ export interface BeaconOptions {
   // Maximum interval jitter (median absolute deviation as a % of the median interval) for a tuple
   // to count as a beacon. Default 20%.
   maxJitterPct?: number;
-  // Destination IPs (trimmed, lower-cased) carrying a malicious/suspicious verdict — see
+  // Destination IPs (canonical form, as badReputationIps() builds them) carrying a malicious/suspicious verdict — see
   // badReputationIps(). Absent = no reputation input.
   badReputationIps?: ReadonlySet<string>;
 }
@@ -86,7 +87,7 @@ export const BEACON_CAVEAT =
 interface Conn {
   source: string;
   destIp: string;
-  destKey: string; // destIp trimmed + lower-cased — the host-count and reputation key
+  destKey: string; // canonical destination (see ipKey) — the grouping, host-count and reputation key
   processKey: string; // executable basename, lower-cased; "" = not recorded
   processName?: string; // the recorded process, trimmed
   destPort?: number;
@@ -110,7 +111,7 @@ function toConn(e: ForensicEvent): Conn | null {
   return {
     source,
     destIp,
-    destKey: destIp.toLowerCase(),
+    destKey: ipKey(destIp),
     processKey: processBasename(processName),
     ...(processName ? { processName } : {}),
     destPort: typeof e.port === "number" && Number.isFinite(e.port) ? e.port : undefined,
@@ -134,7 +135,20 @@ function processBasename(name: string): string {
 // without a port group under the host↔dest pair alone. Rows with no recorded process form their own
 // candidate and are never merged into a named one (#3391).
 function tupleKey(c: Conn): string {
-  return `${c.source}\u0000${c.destIp}\u0000${c.destPort ?? ""}\u0000${c.processKey}`;
+  return `${c.source}\u0000${c.destKey}\u0000${c.destPort ?? ""}\u0000${c.processKey}`;
+}
+
+// One identity per address, however it was written: an IPv4-mapped/compatible IPv6 address
+// (::ffff:198.51.100.1, or its hex form) is its IPv4, and any other IPv6 address is its eight full
+// groups — so Sysmon's mapped spelling, a bare IOC, and compressed vs expanded IPv6 all match. A
+// non-IP destination is just trimmed and lower-cased. The raw spelling is kept for display.
+function ipKey(raw: string): string {
+  const v = raw.trim().toLowerCase();
+  if (!v.includes(":")) return v;
+  const v4 = embeddedIpv4(v);
+  if (v4) return v4;
+  const groups = expandIpv6Groups(v);
+  return groups ? groups.map((g) => g.toString(16)).join(":") : v;
 }
 
 // Internal = a private IPv4/IPv6 address, or the redacted export's masked internal token (ANON_IP_n),
@@ -158,9 +172,7 @@ export function badReputationIps(iocs: readonly IOC[] | undefined): Set<string> 
     if (ioc.type !== "ip") continue;
     if (!(ioc.enrichments ?? []).some((en) => en.verdict === "malicious" || en.verdict === "suspicious"))
       continue;
-    const key = String(ioc.value ?? "")
-      .trim()
-      .toLowerCase();
+    const key = ipKey(String(ioc.value ?? ""));
     if (key) out.add(key);
   }
   return out;

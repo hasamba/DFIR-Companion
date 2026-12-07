@@ -189,6 +189,25 @@ describe("beacon severity rule (#3391)", () => {
     for (const b of out) expect(b).toMatchObject({ hostCount: 3, severityReason: "bad-reputation" });
   });
 
+  it("treats IPv4-mapped and differently-written IPv6 spellings as one destination", () => {
+    const events = [
+      ...chan("a", { host: "WS01", dst: "::ffff:198.51.100.20", port: 443, intervalS: 60, count: 6 }),
+      ...chan("b", { host: "WS02", dst: "198.51.100.20", port: 443, intervalS: 60, count: 6 }),
+      ...chan("c", { host: "WS03", dst: "::FFFF:C633:6414", port: 443, intervalS: 60, count: 2 }),
+      ...chan("d", { host: "WS04", dst: "2001:db8:0:0:0:0:0:9", port: 443, intervalS: 60, count: 6 }),
+      ...chan("e", { host: "WS05", dst: "2001:DB8::9", port: 443, intervalS: 60, count: 6 }),
+    ];
+    const out = detectBeacons(events, {
+      badReputationIps: badReputationIps([ipIoc("198.51.100.20", ["malicious"])]),
+    });
+    const v4 = out.filter((b) => b.hostCount === 3);
+    expect(v4).toHaveLength(2);
+    for (const b of v4) expect(b.severityReason).toBe("bad-reputation");
+    expect(v4.map((b) => b.destIp).sort()).toEqual(["198.51.100.20", "::ffff:198.51.100.20"]); // raw spelling shown
+    const v6 = out.filter((b) => b.destIp.toLowerCase().startsWith("2001"));
+    for (const b of v6) expect(b).toMatchObject({ hostCount: 2, severityReason: "public-rare" });
+  });
+
   it("sorts High before Medium even when the Medium channel is more regular", () => {
     const events = [
       ...chan("a", { host: "WS01", dst: CDN, port: 443, intervalS: 300, count: 9 }),
