@@ -398,7 +398,7 @@
     const findingHeaderRow = capped.length
       ? `<div class="finding-header-row">` +
         `<span data-safe-style="grid-column:1/3;display:flex;align-items:center;gap:6px">` +
-        `<input type="checkbox" class="finding-cb" id="findingSelectAll" ${findingAllSel ? "checked" : ""} title="Select / deselect all visible findings" /> Select all` +
+        `<input type="checkbox" class="finding-cb" id="findingSelectAll" ${findingAllSel ? "checked" : ""} title="Select / deselect all visible findings" /><label for="findingSelectAll" class="visually-hidden">Select all</label>` +
         `</span>` +
         `<span>Severity</span><span>ID</span><span>Finding</span><span>Confidence</span><span></span>` +
         `</div>`
