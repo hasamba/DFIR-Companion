@@ -48,6 +48,44 @@ describe("lthFilesFromTree", () => {
     expect(got.artifacts.map((e) => e.path)).toEqual(["artifacts/03-auth-ssh/LTH.AuthSSH.yaml"]);
     expect(got.notebooks.map((e) => e.path)).toEqual(["notebooks/03-authentication-ssh-dashboard.md"]);
   });
+
+  it("names artifact YAML and numbered notebooks outside the expected layout, but not READMEs or sources", () => {
+    const sha = "0".repeat(40);
+    const got = lthFilesFromTree(
+      [
+        "artifacts/README.md",
+        "artifacts/LTH.Top.yaml",
+        "artifacts/03-auth-ssh/LTH.AuthSSH.yaml",
+        "artifacts/03-auth-ssh/deeper/LTH.X.yaml",
+        "artifacts/03-auth-ssh/diagram.png",
+        "notebooks/03-authentication-ssh-dashboard.md",
+        "notebooks/README.md",
+        "notebooks/images/03.png",
+        "notebooks/sources/03-authentication-ssh-dashboard.json",
+      ].map((path) => ({ path, sha })),
+    );
+    expect(got.skipped).toEqual(["artifacts/03-auth-ssh/deeper/LTH.X.yaml", "artifacts/LTH.Top.yaml"]);
+  });
+
+  it("names a numbered notebook kept in a sub-folder", () => {
+    const sha = "0".repeat(40);
+    const got = lthFilesFromTree(
+      ["notebooks/01-a.md", "notebooks/dashboards/15-x.md"].map((path) => ({ path, sha })),
+    );
+    expect(got.notebooks.map((e) => e.path)).toEqual(["notebooks/01-a.md"]);
+    expect(got.skipped).toEqual(["notebooks/dashboards/15-x.md"]);
+  });
+
+  it("names nothing for a tree in the expected layout", () => {
+    const sha = "0".repeat(40);
+    const got = lthFilesFromTree(
+      ["artifacts/03-auth-ssh/LTH.AuthSSH.yaml", "notebooks/01-a.md", "README.md"].map((path) => ({
+        path,
+        sha,
+      })),
+    );
+    expect(got.skipped).toEqual([]);
+  });
 });
 
 describe("artifactNameOf", () => {

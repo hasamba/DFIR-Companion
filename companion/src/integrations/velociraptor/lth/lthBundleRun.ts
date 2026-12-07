@@ -9,6 +9,7 @@ import { lthNotebookProgram, parseLthNotebook } from "./lthNotebook.js";
 import { syncLthArtifacts, type LthSyncClient, type LthSyncResult } from "./lthSync.js";
 
 const NOTEBOOK_TIMEOUT_MS = 300_000; // a notebook's VQL cells run as they are written
+const MAX_SKIPPED_NAMED = 10; // keeps the layout note to one readable log line
 
 export interface LthPrepared {
   snapshot: LthSnapshot;
@@ -40,8 +41,20 @@ export async function prepareLthRun(
     ...(sync.updated.length ? [`updated (server copy replaced): ${sync.updated.join(", ")}`] : []),
     ...sync.failed.map((f) => `refused ${f.name}: ${f.reason}`),
     ...problems,
+    ...skippedNote(snapshot.skipped),
   ];
   return { snapshot, sync, artifacts, notes };
+}
+
+/** One run-log line naming the upstream files left out because they sit outside the expected layout. */
+function skippedNote(skipped: readonly string[]): string[] {
+  if (!skipped.length) return [];
+  const named = skipped.slice(0, MAX_SKIPPED_NAMED).join(", ");
+  const more = skipped.length > MAX_SKIPPED_NAMED ? ", …" : "";
+  return [
+    `${skipped.length} file(s) not in the expected layout (artifacts/<folder>/<file>.yaml, notebooks/NN-<name>.md), ` +
+      `not imported: ${named}${more}`,
+  ];
 }
 
 /** The hunt job's record of the run, with the notebooks still to build. */
