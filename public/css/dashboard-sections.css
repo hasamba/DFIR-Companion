@@ -497,6 +497,7 @@
   #sec-nlquery .nlq-card.na{border-left-color:var(--text-faint);opacity:.85}
   #sec-nlquery .nlq-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-nlquery .nlq-platform{color:var(--text-bright);font-weight:bold}
+  #sec-nlquery .nlq-pf-tag{background:var(--accent-dim,var(--c-6b758522));color:var(--accent,var(--text-bright));border:1px solid var(--c-6b758555);border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
   #sec-nlquery .nlq-na{background:var(--c-6b758522);color:var(--text-muted);border:1px solid var(--c-6b758555);border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
   #sec-nlquery .nlq-expl{color:var(--text-primary);font-size:12px;margin:6px 0}
   #sec-nlquery .nlq-caveat{color:var(--badge-warning-text);font-size:11px;margin:4px 0}

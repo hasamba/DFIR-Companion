@@ -1099,7 +1099,7 @@ export const FEATURES: Feature[] = [
     // Query Translator — one of THREE features that shared a banner (clusters 5, 4 and 1).
     file: "dashboard-query-translator.js",
     initializer: "initQueryTranslator",
-    publish: ["initQueryTranslator", "renderNlqPlatforms", "doTranslateQuery"],
+    publish: ["initQueryTranslator", "renderNlqPlatforms", "doTranslateQuery", "nlqCardHead"],
     private: ["NLQ_PLATFORM_LABELS", "NLQ_PLATFORM_ORDER"],
   },
   {

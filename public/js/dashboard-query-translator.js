@@ -111,6 +111,20 @@
       });
   }
 
+  // The card header. The platform chip comes from the platform KEY, never from the AI's text:
+  // the AI's `label` is a short title for the query, and it used to replace the platform name, so
+  // a card never said whether it held VQL, Sigma or YARA. The title is dropped only when it is
+  // just the platform name again (the server's fallback when the model omits a title).
+  function nlqCardHead(q) {
+    const platformName = NLQ_PLATFORM_LABELS[q.platform] || q.platform;
+    const title = String(q.label || "").trim();
+    const titleHtml =
+      title && title !== platformName
+        ? `<span class="nlq-platform">${esc(title)}</span>`
+        : "";
+    return `<span class="nlq-pf-tag">${esc(platformName)}</span>${titleHtml}`;
+  }
+
   function renderQueryTranslations(result) {
     const box = document.getElementById("nlqResult");
     const queries = (result && result.queries) || [];
@@ -125,7 +139,6 @@
     const caveat = `<div class="nlq-caveat" data-safe-style="margin-bottom:8px">⚠ AI-generated queries — review each against your real schema before running. Deploying the Velociraptor query launches a hunt across ALL enrolled endpoints.</div>`;
     const cards = queries
       .map((q, idx) => {
-        const label = q.label || NLQ_PLATFORM_LABELS[q.platform] || q.platform;
         const na = q.notApplicable || !q.query;
         const naBadge = na ? `<span class="nlq-na">not applicable</span>` : "";
         const expl = q.explanation
@@ -154,7 +167,7 @@
           : "";
         return (
           `<div class="nlq-card${na ? " na" : ""}">` +
-          `<div class="nlq-head"><span class="nlq-platform">${esc(label)}</span>${naBadge}</div>` +
+          `<div class="nlq-head">${nlqCardHead(q)}${naBadge}</div>` +
           expl +
           caveats +
           queryBlock +
@@ -220,4 +233,5 @@
   window.initQueryTranslator = initQueryTranslator;
   window.renderNlqPlatforms = renderNlqPlatforms;
   window.doTranslateQuery = doTranslateQuery;
+  window.nlqCardHead = nlqCardHead;
 })();
