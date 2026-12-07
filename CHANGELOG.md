@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **LTH sync reports misplaced upstream files** — artifact YAML or numbered notebooks the upstream repo keeps outside the expected folders are named in the run log instead of being left out silently while the run reports success (closes #3397)
+- **LTH download cache stays bounded** — each LTH run keeps only the upstream files its current listing names, so old file versions no longer pile up in server memory (closes #3396)
 - **Synthesis focus keeps severe hosts** — a host with hundreds of Medium events no longer pushes a host with Critical/High events out of the AI's signal-concentration hint or the suggested scope window; hosts with Critical/High events take the focus slots first (closes #3389)
 - **Beacon jitter setting honours 0** — `DFIR_BEACON_MAX_JITTER_PCT=0` is now honoured (most intervals identical) instead of silently becoming the default 20, and the settings hint and docs name the median-absolute-deviation statistic the detector uses (closes #3390)
 - **Bundle hunts honour labels** — a run with include or exclude labels targets those labels; Velociraptor dropped the labels whenever the hunt also named the bundle's OS, so the hunt reached every client of that OS. The run now leaves the OS out and says so, and warns when the stored target differs from the request (closes #3387)
