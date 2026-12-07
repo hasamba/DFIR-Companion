@@ -148,8 +148,9 @@ async function treeAt(fetchFn: typeof fetch, commit: string): Promise<TreeEntry[
 }
 
 // Downloaded text by blob SHA: a blob is immutable, so a repeat run downloads only what changed.
-// Each run prunes it to the blobs its file list names (see pruneBlobCache), so it holds at most
-// the newest listed tree plus what that run downloads, never every revision ever fetched.
+// Each run prunes it to the blobs its file list names (see pruneBlobCache), so it never keeps every
+// revision ever fetched. Two overlapping runs on different upstream commits (a hunt and a collector
+// build) can leave the older run's late downloads behind; the next run's prune drops them.
 const blobCache = new Map<string, string>();
 
 async function fileAt(fetchFn: typeof fetch, commit: string, entry: TreeEntry): Promise<string> {
