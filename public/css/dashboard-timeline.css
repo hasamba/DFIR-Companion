@@ -263,7 +263,7 @@
 .lowsig-chip { color: var(--text-faint); border: 1px solid var(--border-color); }
 /* Raw-file (EVTX/PCAP) prompt banner — prominent, at the top of the content. #211 */
 .raw-banner { font-size: 13px; color: var(--text-bright); margin: 0 0 12px; padding: 11px 14px;
-  border: 1px solid #7a5c1a; border-left: 4px solid #e0a72c; border-radius: 8px; background: #241a08; }
+  border: 1px solid var(--warning-border); border-left: 4px solid #e0a72c; border-radius: 8px; background: var(--warning-bg); }
 .raw-banner .rb-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-weight: 600; margin-bottom: 4px; }
 .raw-banner .rb-files { color: var(--text-muted); margin: 3px 0 8px; word-break: break-all; }
 .raw-banner button { padding: 4px 14px; font-size: 12px; margin-right: 6px; }

@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Raw-evidence banner readable in the light theme** — its background now follows the theme instead of a fixed dark brown
+
 ## [0.49.0] - 2026-12-07
 
 ### Added
