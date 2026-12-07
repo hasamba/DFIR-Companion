@@ -1226,7 +1226,8 @@ section, and with no case open it opens the **sweep** view.
    2,000 matches are drawn, with a note); when the server cut the client list at 100,000, this picker
    and Settings → Velociraptor Triage say so and point to a fleet hunt or the Velociraptor GUI.
    Each endpoint shows when Velociraptor last saw it ("seen 3 min ago"). **Online only** keeps the
-   endpoints seen in the last 15 minutes. **Refresh** reads the current client list from Velociraptor
+   endpoints seen in the last 15 minutes. A last-seen time more than a few seconds in the future (a
+   wrong clock or a corrupt value) reads "last seen unknown" and does not count as online. **Refresh** reads the current client list from Velociraptor
    and says when it was fetched; ticked endpoints stay ticked. Inside a case anyone with write access
    can refresh; with no case open, only an administrator.
 2. Leave the three default scopes ticked (agent home folders, project instruction files, MCP server

@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Future last-seen is not online** — a Velociraptor client whose last-seen time is more than a few seconds in the future reads "last seen unknown" and is left out by Online only, instead of "seen just now" (closes #3400)
 - **LTH sync reports misplaced upstream files** — artifact YAML or numbered notebooks the upstream repo keeps outside the expected folders are named in the run log instead of being left out silently while the run reports success (closes #3397)
 - **LTH download cache stays bounded** — each LTH run keeps only the upstream files its current listing names, so old file versions no longer pile up in server memory (closes #3396)
 - **Synthesis focus keeps severe hosts** — a host with hundreds of Medium events no longer pushes a host with Critical/High events out of the AI's signal-concentration hint or the suggested scope window; hosts with Critical/High events take the focus slots first (closes #3389)

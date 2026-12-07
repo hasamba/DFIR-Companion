@@ -64,7 +64,7 @@ describe("AI Agent Forensics panel", () => {
     const picker = js.slice(js.indexOf("async function endpointPicker"), js.indexOf("function scopeBoxes"));
     expect(picker).not.toContain(".slice(0, 2000)");
     expect(picker).toContain(
-      "veloPickerRows(clients, filter.value, undefined, { onlineOnly: online.checked })",
+      "veloPickerRows(clients, filter.value, undefined, { onlineOnly: online.checked, now })",
     );
     expect(picker).toContain("veloPickerNote(view)");
     // A list the server cut at its row limit says so above the picker.
@@ -87,7 +87,7 @@ describe("AI Agent Forensics panel", () => {
     expect(picker).toContain("Online only (seen in the last 15 min)");
     expect(picker).toContain('online.addEventListener("change", draw)');
     // Each row says when the endpoint was last seen; picks survive a refresh (one Set for the panel).
-    expect(picker).toContain("veloSeenAgo(c)");
+    expect(picker).toContain("veloSeenAgo(c, now)");
     expect(picker.match(/new Set\(\)/g)).toHaveLength(1);
     // A failed refresh keeps the list shown and says why, instead of wiping it.
     expect(picker).toContain("Refresh failed: ");
