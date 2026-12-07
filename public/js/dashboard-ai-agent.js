@@ -169,7 +169,9 @@
         return;
       }
       // #2887: the filter searches the WHOLE list and only the drawn rows are capped.
-      const view = veloPickerRows(clients, filter.value, undefined, { onlineOnly: online.checked });
+      // One clock reading for the whole draw, so the filter and each row's label agree (#3400).
+      const now = Date.now();
+      const view = veloPickerRows(clients, filter.value, undefined, { onlineOnly: online.checked, now });
       say(note, veloPickerNote(view));
       if (!view.rows.length && online.checked && !filter.value.trim())
         list.appendChild(el("p", "No endpoint was seen in the last 15 minutes — press Refresh for the current list.", "aa-note"));
@@ -180,7 +182,7 @@
         box.value = c.clientId;
         box.checked = picked.has(c.clientId);
         box.addEventListener("change", () => (box.checked ? picked.add(c.clientId) : picked.delete(c.clientId)));
-        label.append(box, document.createTextNode(` ${veloPickerLabel(c)} `), el("span", veloSeenAgo(c), "aa-seen"));
+        label.append(box, document.createTextNode(` ${veloPickerLabel(c)} `), el("span", veloSeenAgo(c, now), "aa-seen"));
         list.appendChild(label);
       }
     }
