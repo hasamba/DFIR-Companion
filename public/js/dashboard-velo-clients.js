@@ -49,16 +49,26 @@ function veloLastSeenMs(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function veloIsOnline(c, now = Date.now()) {
+// A last-seen time more than this far in the future is a wrong clock or a corrupt value, not a
+// client seen just now — the dashboard's relative-time rule (#3393, #3400).
+const VELO_FUTURE_TOLERANCE_MS = 5_000;
+
+// How long ago a client was seen, in milliseconds; null when unknown or too far in the future.
+function veloSeenAgeMs(c, now) {
   const seen = veloLastSeenMs(c && c.lastSeen);
-  return seen !== null && now - seen <= VELO_ONLINE_MS;
+  if (seen === null || now - seen < -VELO_FUTURE_TOLERANCE_MS) return null;
+  return Math.max(0, now - seen);
 }
 
-// "seen 3 min ago" — the largest whole unit; "last seen unknown" when the inventory has no time.
+function veloIsOnline(c, now = Date.now()) {
+  const ago = veloSeenAgeMs(c, now);
+  return ago !== null && ago <= VELO_ONLINE_MS;
+}
+
+// "seen 3 min ago" — the largest whole unit; "last seen unknown" when the inventory has no usable time.
 function veloSeenAgo(c, now = Date.now()) {
-  const seen = veloLastSeenMs(c && c.lastSeen);
-  if (seen === null) return "last seen unknown";
-  const ago = Math.max(0, now - seen);
+  const ago = veloSeenAgeMs(c, now);
+  if (ago === null) return "last seen unknown";
   if (ago < 60_000) return "seen just now";
   if (ago < 3_600_000) return `seen ${Math.floor(ago / 60_000)} min ago`;
   if (ago < 86_400_000) return `seen ${Math.floor(ago / 3_600_000)} h ago`;

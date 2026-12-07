@@ -121,6 +121,40 @@ describe("veloIsOnline / veloSeenAgo", () => {
   });
 });
 
+// #3400: a last-seen time more than a few seconds in the future is a wrong clock or a corrupt
+// value, not a client seen just now — the dashboard's relative-time rule (#3393).
+describe("a future last-seen time (#3400)", () => {
+  const now = Date.UTC(2026, 10, 26, 12, 0, 0);
+  const at = (msAhead: number) => ({
+    clientId: "C.f",
+    hostname: "ws-f",
+    fqdn: "",
+    lastSeen: String((now + msAhead) * 1000),
+  });
+  it("reads as last seen unknown and not online beyond 5 seconds ahead", () => {
+    expect(vc.veloSeenAgo(at(5_001), now)).toBe("last seen unknown");
+    expect(vc.veloIsOnline(at(5_001), now)).toBe(false);
+    expect(vc.veloSeenAgo(at(10 * 60_000), now)).toBe("last seen unknown");
+    expect(vc.veloIsOnline(at(10 * 60_000), now)).toBe(false);
+  });
+
+  it("still reads as seen just now within 5 seconds of clock skew", () => {
+    expect(vc.veloSeenAgo(at(5_000), now)).toBe("seen just now");
+    expect(vc.veloIsOnline(at(5_000), now)).toBe(true);
+  });
+
+  it("is left out by Online only but still listed with the box off", () => {
+    const clients = [
+      at(10 * 60_000),
+      { clientId: "C.on", hostname: "ws-on", fqdn: "", lastSeen: String((now - 60_000) * 1000) },
+    ];
+    expect(
+      vc.veloPickerRows(clients, "", 2000, { onlineOnly: true, now }).rows.map((c) => c.clientId),
+    ).toEqual(["C.on"]);
+    expect(vc.veloPickerRows(clients, "", 2000, { onlineOnly: false, now }).rows).toHaveLength(2);
+  });
+});
+
 describe("veloPickerRows — online only (#2898)", () => {
   const now = Date.UTC(2026, 10, 26, 12, 0, 0);
   const clients = [
