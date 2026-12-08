@@ -115,7 +115,8 @@ function toConn(e: ForensicEvent): Conn | null {
   if (e.action === "network_receive") return null; // inbound — not a callback
   const ms = Date.parse(e.timestamp);
   if (Number.isNaN(ms)) return null;
-  const recorded = (e.asset ?? e.srcIp ?? "").trim();
+  // First non-blank of asset, then srcIp: a blank asset must not hide a recorded source IP (#3411).
+  const recorded = (e.asset ?? "").trim() || (e.srcIp ?? "").trim();
   const source = recorded || UNKNOWN_SOURCE;
   const processName = (e.processName ?? "").trim();
   return {

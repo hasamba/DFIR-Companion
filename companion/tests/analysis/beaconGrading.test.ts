@@ -243,6 +243,21 @@ describe("beacon grading with an unrecorded source (#3411)", () => {
     expect(b).toMatchObject({ source: "WS01", severity: "Medium", severityReason: "public-unproven" });
   });
 
+  it("falls back to a recorded source IP when the asset is blank, so rarity stays proven", () => {
+    const stray = ev("s0", "2026-05-20T05:00:00Z", {
+      asset: "  ",
+      srcIp: "10.0.0.9",
+      dstIp: RARE,
+      port: 80,
+      action: "network_send",
+    });
+    const [b] = detectBeacons([
+      ...chan("a", { host: "WS01", dst: RARE, port: 443, intervalS: 60, count: 6 }),
+      stray,
+    ]);
+    expect(b).toMatchObject({ source: "WS01", severity: "High", severityReason: "public-rare" });
+  });
+
   it("still grades an unnamed source High when the destination has a bad verdict", () => {
     const [b] = detectBeacons(chan("u", { host: "", dst: RARE, port: 443, intervalS: 60, count: 6 }), {
       badReputationIps: badReputationIps([ipIoc(RARE, ["malicious"])]),
