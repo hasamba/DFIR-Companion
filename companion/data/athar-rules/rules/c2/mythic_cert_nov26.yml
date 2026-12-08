@@ -2,14 +2,15 @@ title: C2 - Mythic certificate organisation
 id: 26e120c5-93dc-458c-87bf-8eac6f25a49c
 status: experimental
 description: |
-  Detects Mythic C2 by its default certificate, with the organisation "Mythic"
-  in both subject and issuer, required together. The original query's other
-  alternatives, a banner hash and the engine label product="Mythic C2", have
-  no taxonomy field and are dropped.
+  Detects Mythic certificates with "Mythic" as both subject and issuer
+  organisation, or a self-signed leaf with subject organisation "Mythic C2"
+  as reported by Censys ARC.
 references:
+  - https://censys.com/blog/mythic-c2/
   - https://github.com/its-a-feature/Mythic
-author: Shared by trusted source
+author: "Shared by trusted source, @Syndikalist"
 date: 2026-11-26
+modified: 2026-12-03
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -23,7 +24,10 @@ detection:
   selection_cert:
     tls.cert.subject.o: 'Mythic'
     tls.cert.issuer.o: 'Mythic'
-  condition: selection_cert
+  selection_self_signed:
+    tls.cert.subject.o: 'Mythic C2'
+    tls.cert.self_signed: true
+  condition: selection_cert or selection_self_signed
 identifies:
   product: Mythic
   family: mythic
@@ -43,5 +47,22 @@ tests:
     response:
       tls.cert.subject.o: ['Mythical Co']
       tls.cert.issuer.o: ['Mythical Co']
+  # Censys ARC reports the alternate organisation on self-signed leaf certificates.
+  - name: Reported self-signed Mythic C2 variant
+    response:
+      tls.cert.subject.o: ['Mythic C2']
+      tls.cert.self_signed: true
+    expect: match
+  - name: Alternate label on a CA-issued certificate
+    response:
+      tls.cert.subject.o: ['Mythic C2']
+      tls.cert.self_signed: false
+    expect: no_match
+  - name: Alternate label with unknown signing status
+    response:
+      tls.cert.subject.o: ['Mythic C2']
+    expect: no_match
 native:
+  # The source hunt on the alternate subject is broader than the alternate selection.
+  censys: 'host.services.cert.parsed.subject.organization = "Mythic C2" or web.cert.parsed.subject.organization = "Mythic C2"'
   modat: 'same_service(service="http" transport="tcp" cert.issuer.org="Mythic" cert.subject.org="Mythic" ) or same_service(banner.sha256=bc7e468313dcdc814784a20b5676188d19c033a1a3d9e3ebe1ff92f006522216 product!="Mythic C2") or product="Mythic C2"'

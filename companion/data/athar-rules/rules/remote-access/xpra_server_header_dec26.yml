@@ -1,0 +1,53 @@
+title: Remote Access - Xpra HTTP and WebSocket Server Headers
+id: 65ed865f-7501-4713-9eee-9968e9d7974f
+status: experimental
+description: |
+  Detects Xpra’s built-in HTTP and WebSocket request handlers through the product
+  token in their Server header. Both handlers append the Python runtime token in the
+  reviewed source.
+references:
+  - https://github.com/Xpra-org/xpra/blob/000a578908a54ff52c5d566689f5279ab73319d0/xpra/net/http/handler.py
+  - https://github.com/Xpra-org/xpra/blob/000a578908a54ff52c5d566689f5279ab73319d0/xpra/net/websockets/handler.py
+  - https://github.com/Xpra-org/xpra
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/xpra.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_server:
+    http.headers.server|startswith:
+      - Xpra-HTTP-Server Python/
+      - Xpra-WebSocket-Server Python/
+  condition: selection_server
+identifies:
+  product: Xpra
+  family: xpra
+  category: remote-access
+confidence: high
+falsepositives:
+  - A reverse proxy or other server can explicitly advertise Xpra’s header.
+tests:
+  # The tokens follow Xpra’s server_version and sys_version constants. The Python release in
+  # the fixtures and the near misses are illustrative.
+  - name: Built-in HTTP handler
+    response:
+      http.headers.server: Xpra-HTTP-Server Python/3.13
+    expect: match
+  - name: WebSocket handler
+    response:
+      http.headers.server: Xpra-WebSocket-Server Python/3.13
+    expect: match
+  - name: Python web server
+    response:
+      http.headers.server: SimpleHTTP/0.6 Python/3.13
+    expect: no_match
+  - name: Lookalike service name
+    response:
+      http.headers.server: Xpra-HTTP-Server-Monitor Python/3.13
+    expect: no_match

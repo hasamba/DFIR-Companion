@@ -128,6 +128,12 @@ section { background: var(--bg-elevated); border-radius: 8px; padding: 12px; }
 /* Click a section's header to collapse/expand it; state persists across reloads. */
 h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
   cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+/* Up to 1200px a header's controls wrap too, not only below 900px: the IOCs header's ~15 controls
+   pushed a 1024px window ~130px wide (#3408). Not at every width: a wrapping row moves a long
+   subtitle under its title instead of beside it, and above 1200px nothing overflows. */
+@media (max-width: 1200px) { h2 { flex-wrap: wrap; } }
+/* The query above reads the window; an open Watson panel takes its width from the page, so wrap then too. */
+body.watson-panel-open h2 { flex-wrap: wrap; }
 h2:hover { color: var(--text-primary); }
 /* Drag-to-reorder sections (grip in each header; order persists in localStorage). */
 .drag-grip { cursor: grab; color: var(--accent); margin-right: 2px; font-size: 13px; user-select: none; }

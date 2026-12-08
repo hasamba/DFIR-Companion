@@ -1,0 +1,51 @@
+title: Remote Access - OpenUEM Console Certificate
+id: 7016d0bb-57f5-4129-97e8-3425ad91bf13
+status: experimental
+description: |
+  Detects the console leaf certificate described in the OpenUEM Linux installation
+  guide. Its subject is OpenUEM Console and its issuer is OpenUEM CA. OpenUEM also
+  issues separate certificates for its agents, NATS and other components.
+references:
+  - https://github.com/open-uem/openuem-docs/blob/6c8f8b5ce1bf63245ce738c8708cc781e1bacf2a/docs/02-Installation/01-Server/03-linux.md
+  - https://github.com/open-uem/openuem-cert-manager/blob/6b136eb42b64f058fc9f581e40b0da936ae169ac/internal/commands/server-cert.go
+  - https://openuem.eu/docs/Advanced%20Topics/certificates/
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/open_uem.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_certificate:
+    tls.cert.subject.cn: OpenUEM Console
+    tls.cert.issuer.cn: OpenUEM CA
+  condition: selection_certificate
+identifies:
+  product: OpenUEM
+  family: openuem
+  category: remote-access
+confidence: high
+falsepositives:
+  - Copying both certificate names onto another service can produce a match.
+tests:
+  # The console and NATS names come from the official certificate-generation examples. The
+  # unrelated issuer is synthetic.
+  - name: Console certificate
+    response:
+      tls.cert.subject.cn: OpenUEM Console
+      tls.cert.issuer.cn: OpenUEM CA
+    expect: match
+  - name: NATS component signed by the same CA
+    response:
+      tls.cert.subject.cn: OpenUEM NATS
+      tls.cert.issuer.cn: OpenUEM CA
+    expect: no_match
+  - name: Unrelated issuer with the same leaf name
+    response:
+      tls.cert.subject.cn: OpenUEM Console
+      tls.cert.issuer.cn: Example Root
+    expect: no_match

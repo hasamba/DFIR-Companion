@@ -1,0 +1,49 @@
+title: C2 - PolarEdge-associated wwie certificate
+id: 86002f44-96ae-4250-a012-9de2221adc63
+status: experimental
+description: |
+  Detects reuse of the exact wwie TLS leaf reported by Sekoia on PolarEdge-
+  associated infrastructure. A match is a historical certificate pivot. Relay
+  activity and compromise require independent evidence.
+references:
+  - https://www.sekoia.com/blog/polaredge-unveiling-an-uncovered-iot-botnet
+  - https://censys.com/blog/a-look-at-polaredge-adjacent-infrastructure/
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.sha256: a56da1901cf6cabf8e94755bc3bcfacb9b5164df8f241e8774b8865afd4656e9
+  condition: selection
+identifies:
+  product: PolarEdge-associated wwie certificate
+  family: polaredge
+  category: c2
+confidence: medium
+falsepositives:
+  - Unrelated services can reuse the same certificate.
+tests:
+  - name: Sekoia infrastructure leaf
+    expect: match
+    response:
+      tls.cert.sha256: a56da1901cf6cabf8e94755bc3bcfacb9b5164df8f241e8774b8865afd4656e9
+  - name: Mbed TLS RSA test leaf
+    expect: no_match
+    response:
+      tls.cert.sha256: 80cbc316aa58f8be722fd26b3026f077e61c82398599f9f719eade4bcd98173e
+  - name: Mbed TLS EC test leaf
+    expect: no_match
+    response:
+      tls.cert.sha256: e234e102cd8de90e258906d253157aeb7699a3c6df0c4e79e05d01801999dcb5
+  - name: Same name with another certificate
+    expect: no_match
+    response:
+      tls.cert.subject.cn: wwie
+      tls.cert.sha256: '0000000000000000000000000000000000000000000000000000000000000000'

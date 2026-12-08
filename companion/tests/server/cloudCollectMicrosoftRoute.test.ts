@@ -57,7 +57,9 @@ describe("Microsoft in the Collect cloud logs panel (#2315)", () => {
     ]);
     expect(ms.notes.join(" ")).toMatch(/mailbox audit, transport rules and message trace/);
     expect(ms.notes.join(" ")).toMatch(/MES/);
-    expect(ms.notes.join(" ")).toMatch(/#2300/);
+    expect(ms.notes.join(" ")).toMatch(/compatibility matrix in the manual/);
+    // Shown to the analyst under the sources: no developer issue number in it (#3408).
+    expect(ms.notes.join(" ")).not.toMatch(/\(#\d+\)/);
   });
 
   it("pre-checks the unified audit log against the tenant's query budget, sending nothing", async () => {

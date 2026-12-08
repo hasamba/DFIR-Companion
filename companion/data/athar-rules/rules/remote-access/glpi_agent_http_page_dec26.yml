@@ -1,0 +1,60 @@
+title: Remote Access - GLPI Agent Embedded HTTP Server
+id: 222ef86d-3fd2-4f48-badf-f6885c43fe49
+status: experimental
+description: |
+  Detects the HTTP daemon served on the machine running GLPI Agent. The agent can
+  report to an independently hosted inventory backend. This rule identifies the local
+  listener only.
+references:
+  - https://github.com/glpi-project/glpi-agent/blob/cb234e4e916a1e556eb263fbecb9bb520ef1965e/share/html/index.tpl
+  - https://github.com/glpi-project/glpi-agent/blob/cb234e4e916a1e556eb263fbecb9bb520ef1965e/lib/GLPI/Agent/HTTP/Server.pm
+  - https://glpi-agent.readthedocs.io/en/1.12/plugins/
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/glpi.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_agent:
+    http.title: GLPI-Agent
+    http.body|contains|all:
+      - 'This is GLPI Agent '
+      - 'The current status is '
+  condition: selection_agent
+identifies:
+  product: GLPI Agent
+  family: glpi-agent
+  category: remote-access
+  vendor: GLPI Project
+confidence: high
+falsepositives:
+  - A static copy of the agent status page could match.
+tests:
+  # The positive response uses the shipped template with illustrative variable values. The
+  # negative responses are synthetic.
+  - name: Rendered agent status
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>GLPI-Agent</title><p>This is GLPI Agent 1.12</p><p>The current status is waiting</p>
+    expect: match
+  - name: Inventory backend with an agent mention
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>GLPI</title><p>This is GLPI Agent status.</p>
+    expect: no_match
+  - name: Agent documentation
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>GLPI-Agent</title><p>This is GLPI Agent documentation.</p>
+    expect: no_match

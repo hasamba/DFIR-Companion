@@ -1,0 +1,75 @@
+title: C2 - Deimos C2 Web Interface
+id: 5bd50e15-ccc9-4354-82dc-c01a778a1a9e
+status: experimental
+description: |
+  Detects the compiled Deimos C2 operator interface at the server root. This covers
+  the web interface independently of the certificate or complete HTTP body hash used by
+  an existing Athar rule.
+references:
+  - https://github.com/DeimosC2/DeimosC2/blob/036ed1ffd2397bca01d24e3b924476f9e94e47fa/resources/frontend/static/index.html
+  - https://github.com/DeimosC2/DeimosC2/blob/036ed1ffd2397bca01d24e3b924476f9e94e47fa/c2/webserver/webserver.go
+  - https://github.com/stamparm/trails/blob/6b8fdc6879abced6e325e3bc56e6abc6b7c68b91/malicious/deimos_c2.txt
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Deimos C2
+    http.body|contains|all:
+      - href="/favicon.png"
+      - /js/unauthorized.
+      - href=/apple-icon.png
+  condition: selection_page
+identifies:
+  product: Deimos C2
+  family: deimos
+  category: c2
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Deimos C2</title></head><body>
+      href="/favicon.png"
+      /js/unauthorized.
+      href=/apple-icon.png
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Deimos C2</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      href="/favicon.png"
+      /js/unauthorized.
+      href=/apple-icon.png
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Deimos C2</title></head><body>
+      href="/favicon.png"
+      /js/unauthorized.
+
+      </body></html>

@@ -1,0 +1,40 @@
+title: AI Infrastructure - ComfyUI Frontend Title
+id: db68c4de-04e1-44a2-89e3-525b6f64e83f
+status: experimental
+description: |
+  Detects ComfyUI, a node-based diffusion interface, by the default title
+  "ComfyUI" of the built frontend its server serves at /.
+references:
+  - https://github.com/Comfy-Org/ComfyUI/blob/4ff9e8438fef74e5953a852e9ce22b738f0c837a/server.py#L396-L402
+  - https://github.com/Comfy-Org/ComfyUI/blob/4ff9e8438fef74e5953a852e9ce22b738f0c837a/requirements.txt#L1
+  - https://github.com/Comfy-Org/ComfyUI_frontend/blob/a4283c8128cd0962a372e288932e73ebd51fcf77/vite.config.mts#L605-L624
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-12-04
+modified: 2026-12-05
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'ComfyUI'
+  condition: selection_title
+identifies:
+  product: ComfyUI
+  family: comfyui
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Another application using the exact title "ComfyUI"
+tests:
+  # Title from the built frontend 1.59.15 pinned by ComfyUI v0.47.0.
+  - name: Default ComfyUI page
+    response:
+      http.title: 'ComfyUI'
+    expect: match
+  # Title observed at https://docs.comfy.org/manager/install.
+  - name: Official ComfyUI-Manager installation guide
+    response:
+      http.title: 'ComfyUI-Manager Installation - ComfyUI'
+    expect: no_match

@@ -1,0 +1,38 @@
+title: C2 - Brute Ratel C4 historical listener certificate
+id: 09f8d548-f4eb-4d42-bee7-4a4414bc1ffd
+status: experimental
+description: |
+  Detects reuse of the TLS leaf certificate that Unit 42 documented on a
+  Brute Ratel C4 listener in 2022. The digest identifies that certificate.
+  Other Brute Ratel deployments can use different certificates.
+references:
+  - https://unit42.paloaltonetworks.com/brute-ratel-c4-tool/
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.sha256: 'd597d6572c5616573170275d0b5d5e3ab0c06d4a9104bbdbe952c4bcb52118c9'
+  condition: selection_cert
+identifies:
+  product: Brute Ratel C4-associated certificate
+  family: brute-ratel-c4
+  category: c2
+confidence: medium
+falsepositives:
+  - Research deployments or other services presenting a copy of the reported certificate.
+tests:
+  # The leaf SHA-256 is from Unit 42's Target Network Infrastructure section.
+  - name: Reported certificate
+    response:
+      tls.cert.sha256: 'd597d6572c5616573170275d0b5d5e3ab0c06d4a9104bbdbe952c4bcb52118c9'
+    expect: match
+  - name: Different certificate with the imitated organisation
+    response:
+      tls.cert.subject.o: Microsoft
+      tls.cert.sha256: 'd597d6572c5616573170275d0b5d5e3ab0c06d4a9104bbdbe952c4bcb52118c8'
+    expect: no_match

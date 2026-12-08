@@ -1,0 +1,68 @@
+title: Agentic Offensive Framework - ARTEX Access Gateway
+id: 23ab8a2b-8e69-4ea1-96df-cf0b09f0f931
+related:
+  - id: 5607d053-741c-4d83-9b38-5b3d48e91f45   # Agentic Offensive Framework - ARTEX (Basic auth)
+    type: similar
+status: experimental
+description: |
+  Detects the ARTEX access gateway, which guards the console, by a 401
+  challenge with the Basic realm "ARTEX Gateway" or by its Server header
+  "artex-authd". The gateway is a separate component from the console, so
+  the family and ARTEX rules don't match it.
+references:
+  - https://scanmalware.com/blog/agentic-hacking-frameworks
+  - https://scanmalware.com/h/328
+author: "@Syndikalist"
+date: 2026-12-06
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_gateway:
+    http.status_code: 401
+    http.headers.www-authenticate|re: '^Basic[[:space:]]+realm="ARTEX Gateway"([[:space:]]*,|[[:space:]]*$)'
+  selection_server:
+    http.headers.server: artex-authd
+  condition: selection_gateway or selection_server
+identifies:
+  product: ARTEX access gateway
+  family: artex
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Other software that uses "ARTEX Gateway" as its Basic auth realm.
+tests:
+  # Header fixtures reconstructed from the published markers.
+  - name: Reported gateway realm
+    expect: match
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: Basic realm="ARTEX Gateway"
+  - name: Gateway realm with charset
+    expect: match
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: Basic realm="ARTEX Gateway", charset="UTF-8"
+  - name: Reported access server
+    expect: match
+    response:
+      http.headers.server: artex-authd
+  - name: Similar realm
+    expect: no_match
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: Basic realm="ARTEX Gateway Training"
+  - name: Similar server
+    expect: no_match
+    response:
+      http.headers.server: artex-authd-proxy
+  - name: Console Basic auth realm
+    expect: no_match
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: 'Basic realm="ARTEX", charset="UTF-8"'

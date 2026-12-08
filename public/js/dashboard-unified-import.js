@@ -101,6 +101,10 @@
         const data = routed.filter((f) => !isImage(f) && !isRawTool(f));
         if (rawTool.length) askRunToolsOnImport(caseId, rawTool);
         if (!data.length && !images.length) {
+          // Raw files only: write a line of THIS batch's, or the previous upload's message stays
+          // under it (#3408). A collection imported in the same batch already wrote a current one.
+          if (rawTool.length && !collections.length)
+            statusEl.textContent = `${rawTool.length} raw file(s): see the raw-evidence banner`;
           e.target.value = "";
           return;
         }

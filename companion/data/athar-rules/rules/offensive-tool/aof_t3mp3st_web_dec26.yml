@@ -1,0 +1,69 @@
+title: Offensive Tool - T3MP3ST web interface
+id: 85a729d0-f289-4a53-a768-171ccad3fbde
+status: experimental
+description: |
+  Detects the T3MP3ST web interface by its exact title and War Room heading
+  on the dashboard served at /ui/ after a root redirect.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/elder-plinius/T3MP3ST/blob/29824d5625ede419ac8cdae418c8f4c72c6270f7/docs/index.html
+  - https://github.com/elder-plinius/T3MP3ST/blob/29824d5625ede419ac8cdae418c8f4c72c6270f7/src/server.ts
+  - https://www.offensive.agency/agent/t3mp3st
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+probes:
+  page:
+    protocol: http
+    request:
+      method: GET
+      path: /ui/
+detection:
+  selection_redirect:
+    http.status_code: 302
+    http.headers.location: /ui/
+  selection_dashboard:
+    probe: page
+    http.title: T3MP3ST - Command & Control Dashboard
+    http.body|contains: id="pageTitle">War Room
+  condition: selection_redirect and selection_dashboard
+identifies:
+  product: T3MP3ST
+  family: t3mp3st
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Redirect and upstream dashboard
+    expect: match
+    response:
+      http.status_code: 302
+      http.headers.location: /ui/
+    probes:
+      page:
+        http.title: T3MP3ST - Command & Control Dashboard
+        http.body: id="pageTitle">War Room
+  - name: Static dashboard without root redirect
+    expect: no_match
+    probes:
+      page:
+        http.title: T3MP3ST - Command & Control Dashboard
+        http.body: id="pageTitle">War Room
+  - name: Other dashboard at the same path
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /ui/
+    probes:
+      page:
+        http.title: Dashboard

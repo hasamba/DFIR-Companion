@@ -1,0 +1,59 @@
+title: Offensive Tool - Chufeng Agent Core web interface
+id: 1d228a69-c115-422e-bf57-f7608b669a84
+status: experimental
+description: |
+  Detects the Chufeng Agent Core sign-in page, including its SecForge
+  branding, by its title and shared favicon on the same HTTP service.
+# Source credit: offensive.agency / ONYPHE (observations, CC BY 4.0).
+references:
+  - https://www.offensive.agency/agent/chufeng-agent-core
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title:
+      - 登录 · 楚锋 Agent Core
+      - 登录 · SecForge Agent Core
+    http.favicon.md5: e950708bd28c548ca2ed251cb9780175
+  condition: selection
+identifies:
+  product: Chufeng Agent Core
+  family: chufeng-agent-core
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, copied interface or training deployment can match.
+tests:
+  - name: Published title and icon 1
+    expect: match
+    response:
+      http.title: 登录 · 楚锋 Agent Core
+      http.favicon.md5: e950708bd28c548ca2ed251cb9780175
+  - name: Published title and icon 2
+    expect: match
+    response:
+      http.title: 登录 · SecForge Agent Core
+      http.favicon.md5: e950708bd28c548ca2ed251cb9780175
+  - name: Title without matching icon
+    expect: no_match
+    response:
+      http.title: 登录 · 楚锋 Agent Core
+  - name: Shared icon on an unrelated title
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.favicon.md5: e950708bd28c548ca2ed251cb9780175
+  - name: Unrelated console
+    expect: no_match
+    response:
+      http.title: Console
+      http.favicon.md5: '00000000000000000000000000000000'

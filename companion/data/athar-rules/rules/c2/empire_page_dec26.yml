@@ -8,7 +8,7 @@ description: |
   listener with a custom page does not match.
 references:
   - https://github.com/BC-SECURITY/Empire
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

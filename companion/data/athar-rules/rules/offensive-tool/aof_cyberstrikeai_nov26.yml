@@ -2,15 +2,15 @@ title: Agentic Offensive Framework - CyberStrikeAI
 id: 2876eb4d-df28-4cf0-ac9a-7b831e1d5139
 status: experimental
 description: |
-  Detects the web console of CyberStrikeAI, an open-source AI-driven
-  penetration testing platform written in Go that orchestrates more than 100
-  offensive tools, by the page title "CyberStrikeAI" set by its frontend. The
-  favicon and the body wordmark are separate rules, so that each signal
-  converts to every engine that can search it.
+  Detects the CyberStrikeAI web console by its exact product title or the
+  Chinese title shipped in the November 2025 frontend.
+# Source credit: @Syndikalist contributed the Chinese console title.
 references:
   - https://github.com/AIPentest/CyberStrikeAI
-author: Gameel Ali (@MalGamy12)
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/templates/index.html#L6-L8
+author: "Gameel Ali (@MalGamy12)"
 date: 2026-11-25
+modified: 2026-12-03
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -21,7 +21,9 @@ target:
   tls: auto
 detection:
   selection_title:
-    http.title: 'CyberStrikeAI'
+    http.title:
+      - 'CyberStrikeAI'
+      - 'CyberStrikeAI - 自主渗透测试平台'
   condition: selection_title
 identifies:
   product: CyberStrikeAI
@@ -37,6 +39,22 @@ tests:
     expect: match
     response:
       http.title: 'CyberStrikeAI'
+  - name: Chinese title from the November 2025 frontend
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>CyberStrikeAI - 自主渗透测试平台</title>
+  - name: Article quoting the Chinese title
+    expect: no_match
+    response:
+      http.title: 'CyberStrikeAI - 自主渗透测试平台 安装指南'
+  - name: Another console showing the HexStrike integration example
+    expect: no_match
+    response:
+      http.title: 'MCP settings'
+      http.body: '<code>"hexstrike-ai"</code>'
   - name: Similarly named project
     expect: no_match
     response:
@@ -47,3 +65,4 @@ tests:
       http.title: 'CyberStrikeAI: an AI attack kit goes open source'
 native:
   fofa: 'title=="CyberStrikeAI"'
+  censys: 'host.services.endpoints.http.html_title = "CyberStrikeAI - 自主渗透测试平台" or web.endpoints.http.html_title = "CyberStrikeAI - 自主渗透测试平台"'

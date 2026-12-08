@@ -437,11 +437,15 @@ function scan(alts: Term[][], ignoreCase: boolean): string | null {
  * twice under `i`. Callers that hard-code a flag when they match — the IOC whitelist and exclude
  * lists both use `new RegExp(pattern, "i")` — must say so here, or the check answers a question
  * about a regex nobody runs.
+ *
+ * `maxLen` defaults to the user-pattern cap. Only a caller whose pattern text is machine-expanded
+ * (the Athar translator turns each `(?i:…)` letter into a four-character class) should raise it;
+ * every structural check still runs at any length.
  */
-export function checkRegexSafety(src: string, flags = ""): RegexSafetyResult {
+export function checkRegexSafety(src: string, flags = "", maxLen = MAX_PATTERN_LEN): RegexSafetyResult {
   const ignoreCase = flags.includes("i");
-  if (src.length > MAX_PATTERN_LEN) {
-    return { ok: false, reason: `pattern is too long (${src.length} chars, max ${MAX_PATTERN_LEN})` };
+  if (src.length > maxLen) {
+    return { ok: false, reason: `pattern is too long (${src.length} chars, max ${maxLen})` };
   }
   try {
     new RegExp(src, flags);

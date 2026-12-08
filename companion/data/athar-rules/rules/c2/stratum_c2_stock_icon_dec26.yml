@@ -1,0 +1,41 @@
+title: C2 - Stratum C2 Favicon
+id: 0046c817-c201-44d1-82d8-15e1674fd556
+status: experimental
+description: |
+  Detects the stock WebP icon declared by the Stratum C2 operator interface. The
+  server serves the bundled webui directory at the origin root.
+references:
+  - https://github.com/LAME-Projects/stratum-c2/blob/d81f07fee7e27500a0de9a525d69cdd9c64da076/webui/assets/icon.webp
+  - https://github.com/LAME-Projects/stratum-c2/blob/d81f07fee7e27500a0de9a525d69cdd9c64da076/webui/index.html
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: 1489327595
+  condition: selection_icon
+identifies:
+  product: Stratum C2
+  family: stratum-c2
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror of this icon or an unrelated MurmurHash3 collision can match.
+tests:
+  # The positive hash was reproduced from the distributed bytes.
+  - name: Published icon bytes
+    expect: match
+    response:
+      http.favicon.mmh3: 1489327595
+  - name: Different stock icon
+    expect: no_match
+    response:
+      http.favicon.mmh3: -1101242862
+  - name: Title without icon
+    expect: no_match
+    response:
+      http.title: Stratum C2

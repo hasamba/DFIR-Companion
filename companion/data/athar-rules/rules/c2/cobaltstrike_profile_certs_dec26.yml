@@ -13,7 +13,7 @@ description: |
 references:
   - https://www.cobaltstrike.com/
   - https://github.com/threatexpress/malleable-c2
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

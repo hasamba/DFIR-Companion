@@ -1,0 +1,70 @@
+title: C2 - PowerHub web interface
+id: 0b784669-b374-4f71-a863-80970011a3fb
+status: experimental
+description: |
+  Detects the PowerHub web interface by its title, bundled JavaScript path and
+  upstream project link. Login challenges can hide the page.
+# Source credit: AdrianVollmer (upstream).
+references:
+- https://github.com/AdrianVollmer/PowerHub/blob/4395f47f97aa28609c4c56ff57cdec2872c459fc/powerhub/templates/html/index.html
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: PowerHub
+    http.body|contains|all:
+    - src="/js/powerhub.js"
+    - https://github.com/AdrianVollmer/PowerHub
+  condition: selection
+identifies:
+  product: PowerHub
+  family: powerhub
+  category: c2
+confidence: medium
+falsepositives:
+- Mirrors and training sites may serve the same interface.
+tests:
+- name: Reduced stock markup
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>PowerHub</title>
+    <script src="/js/powerhub.js"></script>
+    <a href="https://github.com/AdrianVollmer/PowerHub"></a>
+- name: Missing src="/js/powerhub.js"
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>PowerHub</title>
+    <script unrelated></script>
+    <a href="https://github.com/AdrianVollmer/PowerHub"></a>
+- name: Missing https://github.com/AdrianVollmer/PowerHub
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>PowerHub</title>
+    <script src="/js/powerhub.js"></script>
+    <a href="unrelated"></a>
+- name: Different title
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Documentation</title>
+    <script src="/js/powerhub.js"></script>
+    <a href="https://github.com/AdrianVollmer/PowerHub"></a>

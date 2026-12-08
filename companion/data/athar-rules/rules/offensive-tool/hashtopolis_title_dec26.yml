@@ -7,7 +7,7 @@ description: |
   "Hashtopolis".
 references:
   - https://github.com/hashtopolis/server
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

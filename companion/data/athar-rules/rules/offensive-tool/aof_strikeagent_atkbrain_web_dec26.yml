@@ -1,0 +1,49 @@
+title: Offensive Tool - StrikeAgent AtkBrain-Flash web interface
+id: 110ef069-1e86-4a71-a265-0efec6aaab1f
+status: experimental
+description: |
+  Detects a StrikeAgent AtkBrain-Flash web surface by its exact console title
+  or its bundled favicon. The project also serves this icon on its decoy page.
+# Source credit: offensive.agency / ONYPHE (observations, CC BY 4.0).
+references:
+  - https://www.offensive.agency/agent/strikeagent-atkbrain
+  - https://creativecommons.org/licenses/by/4.0/
+  - https://github.com/Yean-Sec/StrikeAgent_AtkBrain-Flash/blob/e1fbb6219d2fdc6333d476f6a758793661148c52/frontend/index.html
+  - https://github.com/Yean-Sec/StrikeAgent_AtkBrain-Flash/blob/e1fbb6219d2fdc6333d476f6a758793661148c52/frontend/public/favicon.svg
+  - https://github.com/Yean-Sec/StrikeAgent_AtkBrain-Flash/blob/e1fbb6219d2fdc6333d476f6a758793661148c52/backend/atkbrain/decoy_web/favicon.svg
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    - http.favicon.md5: e013d6a12f6a25ee1a41e100676ff393
+    - http.title: StrikeAgent_AtkBrain-Flash · 红队 AI 渗透平台
+  condition: selection
+identifies:
+  product: StrikeAgent AtkBrain-Flash
+  family: strikeagent-atkbrain
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, copied interface or training deployment can match.
+tests:
+  - name: Bundled icon on decoy
+    expect: match
+    response:
+      http.favicon.md5: e013d6a12f6a25ee1a41e100676ff393
+  - name: Console title without icon
+    expect: match
+    response:
+      http.title: StrikeAgent_AtkBrain-Flash · 红队 AI 渗透平台
+  - name: Unrelated console
+    expect: no_match
+    response:
+      http.title: Console
+      http.favicon.md5: '00000000000000000000000000000000'

@@ -1,0 +1,74 @@
+title: C2 - Remcos-associated TLS certificate reuse
+id: b441461b-a85b-4a9e-ad96-7946721bb5a1
+status: experimental
+description: |
+  Detects reuse of five TLS leaf certificates reported in the Remcos trail.
+  A match identifies a certificate historically associated with this activity.
+references:
+  - https://x.com/ShanHolo/status/2119000822717555148
+  - https://github.com/stamparm/trails/blob/6b8fdc6879abced6e325e3bc56e6abc6b7c68b91/malware/remcos.txt#L23625-L23636
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_certificate:
+    tls.cert.sha256:
+      - 1058d788a05ed9919faf4e7b1da280a63b1e9c6ad8aec1d73fd02c61165d9fca
+      - 2242f3e797e4d97cbe7b9b2ce37a061b801c0fe95e9d63907fc714ac1ce369d7
+      - 46bbc8166add3c575781a94769fd8cb10c4579661274bdc8ea65411dbe2a0570
+      - 47829087a6a1fb7994d2d9ff2aa575757584faaacdefd97ab7d0ab62170e2af6
+      - 62bad49384a8125feb9711874fe4a37caac7f38b068e796316ec0b54180e0b0d
+  condition: selection_certificate
+identifies:
+  product: Remcos-associated certificate
+  family: remcos
+  category: c2
+confidence: medium
+falsepositives:
+  - Shared hosting or TLS termination presenting a listed certificate for unrelated services.
+  - Subsequent certificate reuse by other operators.
+tests:
+  # Leaf fingerprints are transcribed from the cited trail. Other fields are synthetic.
+  - name: Listed leaf 1 without HTTP evidence
+    expect: match
+    response:
+      tls.cert.sha256: 1058d788a05ed9919faf4e7b1da280a63b1e9c6ad8aec1d73fd02c61165d9fca
+  - name: Listed leaf 2 without HTTP evidence
+    expect: match
+    response:
+      tls.cert.sha256: 2242f3e797e4d97cbe7b9b2ce37a061b801c0fe95e9d63907fc714ac1ce369d7
+  - name: Listed leaf 3 without HTTP evidence
+    expect: match
+    response:
+      tls.cert.sha256: 46bbc8166add3c575781a94769fd8cb10c4579661274bdc8ea65411dbe2a0570
+  - name: Listed leaf 4 without HTTP evidence
+    expect: match
+    response:
+      tls.cert.sha256: 47829087a6a1fb7994d2d9ff2aa575757584faaacdefd97ab7d0ab62170e2af6
+  - name: Listed leaf 5 without HTTP evidence
+    expect: match
+    response:
+      tls.cert.sha256: 62bad49384a8125feb9711874fe4a37caac7f38b068e796316ec0b54180e0b0d
+  - name: Listed certificate with a different HTTP title
+    expect: match
+    response:
+      tls.cert.sha256: 1058d788a05ed9919faf4e7b1da280a63b1e9c6ad8aec1d73fd02c61165d9fca
+      http.title: Home
+  - name: Verification page with unrelated certificate
+    expect: no_match
+    response:
+      tls.cert.sha256: 0058d788a05ed9919faf4e7b1da280a63b1e9c6ad8aec1d73fd02c61165d9fca
+      http.title: One moment, please...
+      http.body: Please wait while your request is being verified...
+  - name: Verification page without certificate evidence
+    expect: no_match
+    response:
+      http.title: One moment, please...
+  - name: One hexadecimal digit differs
+    expect: no_match
+    response:
+      tls.cert.sha256: 0058d788a05ed9919faf4e7b1da280a63b1e9c6ad8aec1d73fd02c61165d9fca

@@ -9,9 +9,9 @@
 # Shodan host record). It never connects to the host. As the DRL requires, every match the Companion
 # shows names the rule's `author` and links the rule at this commit. Athar does not endorse this program.
 #
-# Athar upstream commit: f50788b9d14e63cf46ba4aaf0600501ab5e7b2a0 (2026-12-01)
+# Athar upstream commit: 54b3bb1f15723d81f8bad065019f6bd8e6f3331a (2026-12-06)
 #
-# Counts at that commit: 212 rule files upstream; all 212 shipped here.
+# Counts at that commit: 318 rule files upstream; all 318 shipped here.
 # Two shipped files do not parse as strict YAML and are skipped at load, by design never hand-edited:
 #   rules/c2/sectoprat_http_dec26.yml, rules/offensive-tool/interactsh_body_nov26.yml
 # Rules that declare custom probes need an active request and are left out at load.

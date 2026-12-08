@@ -1,0 +1,58 @@
+title: Offensive Tool - HexStrike AI Tools API
+id: 62acc176-0530-4200-b102-cf4899c6ed64
+status: experimental
+description: |
+  Detects the HexStrike AI Tools API by its /health document: the product
+  message "HexStrike AI Tools API Server is operational" with the inventory
+  fields "total_tools_count" and "category_stats". The tool inventory and
+  its values are not needed for the match.
+references:
+- https://github.com/0x4m4/hexstrike-ai/blob/d689933ff579d839c676c82b231f8e98326c5f04/hexstrike_server.py#L9023-L9136
+author: "@Syndikalist"
+date: 2026-12-02
+tags:
+- attack.resource_development
+- attack.t1588.002
+- category.offensive-tool
+- aof
+target:
+  protocol: http
+  tls: auto
+probes:
+  document:
+    protocol: http
+    request:
+      method: GET
+      path: /health
+detection:
+  selection_document:
+    probe: document
+    http.status_code: 200
+    http.body|contains|all:
+    - HexStrike AI Tools API Server is operational
+    - '"total_tools_count"'
+    - '"category_stats"'
+  condition: selection_document
+identifies:
+  product: HexStrike AI Tools API
+  family: hexstrike-ai
+  category: offensive-tool
+confidence: high
+falsepositives:
+- Other servers publishing a copy of the documented response.
+tests:
+- name: Published document markers
+  expect: match
+  probes:
+    document: &id001
+      http.status_code: 200
+      http.body: '{"message":"HexStrike AI Tools API Server is operational","total_tools_count":0,"category_stats":{}}'
+- name: Generic document
+  expect: no_match
+  probes:
+    document:
+      http.status_code: 200
+      http.body: '{"status":"healthy"}'
+- name: Markers only in the origin root
+  expect: no_match
+  response: *id001

@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Athar rules re-synced** — 92 more fingerprints for C2, offensive-tool, remote-access, AI-infrastructure and phishing hosts in Shodan enrichment; ARTEX brand lines kept (closes #3405)
+
 ### Fixed
 
+- **Dashboard at 1024 px** — no sideways scroll, long hashes wrap in timeline rows and cockpit cards, issue numbers gone from labels, raw-only uploads update the status line, no misleading restart hint in Query Translator errors (closes #3408)
+- **Watson header on screen** — expand and close buttons stay reachable with Velociraptor connected (closes #3410)
 - **Raw-evidence banner readable in the light theme** — its background now follows the theme instead of a fixed dark brown
 
 ## [0.49.0] - 2026-12-07

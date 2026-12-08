@@ -1,0 +1,52 @@
+title: Remote Access - Opale RMM Web Console
+id: 1d084ac0-037f-4829-a74c-7170c62b6b82
+status: experimental
+description: |
+  Detects the self-hosted Opale management console using its HTML title, instance
+  branding icon path and ticket navigation translation key. The frontend source
+  contains these markers before scripts run.
+references:
+  - https://github.com/4rtefakt/opale/blob/2747b000bcf29a2c1a4982ee40378b74617aba4e/front/index.html
+  - https://github.com/4rtefakt/opale/blob/2747b000bcf29a2c1a4982ee40378b74617aba4e/front/branding/README.md
+  - https://github.com/4rtefakt/opale/blob/2747b000bcf29a2c1a4982ee40378b74617aba4e/README.md
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/opale.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Opale
+    http.body|contains|all:
+      - /branding/icon.svg
+      - data-i18n="nav.tickets"
+  condition: selection_page
+identifies:
+  product: Opale
+  family: opale
+  category: remote-access
+confidence: high
+falsepositives:
+  - A copy of this frontend served as a demo can match.
+tests:
+  # Positive fragments come from the frontend HTML. The other branded application is
+  # synthetic.
+  - name: Stock console
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Opale</title><link rel="icon" href="/branding/icon.svg"><span data-i18n="nav.tickets">Tickets</span>
+    expect: match
+  - name: Another branded application named Opale
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Opale</title><link rel="icon" href="/branding/icon.svg"><p>Home</p>
+    expect: no_match

@@ -1,0 +1,93 @@
+title: C2 - RedGuard redirector
+id: 596e583c-f26e-4d89-83df-a3f7c7695b43
+status: experimental
+description: |
+  Detects a possible RedGuard redirector from its HTTP 307 response and
+  stock destination. A changed destination can also match when the same
+  service presents the stock self-signed Aliyun certificate identity.
+references:
+  - https://github.com/wikiZ/RedGuard/blob/588f3faeccb186c046ae7ebe4f03b9870a293c21/config/RedGuard_CobaltStrike.go
+  - https://github.com/wikiZ/RedGuard/blob/588f3faeccb186c046ae7ebe4f03b9870a293c21/core/ProxyHandler.go#L139-L150
+  - https://github.com/wikiZ/RedGuard/blob/588f3faeccb186c046ae7ebe4f03b9870a293c21/lib/CreateSSL.go#L29-L69
+  - https://github.com/wikiZ/RedGuard/blob/588f3faeccb186c046ae7ebe4f03b9870a293c21/RedGuard.log#L304-L311
+  - https://hunt.io/blog/detecting-redguard-c2-redirector
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - attack.t1090
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_redirect:
+    http.status_code: 307
+  selection_destination:
+    http.headers.location:
+      - https://360.net
+      - https://360.net/
+  selection_cert_redirect:
+    http.headers.location|re: '^https?://[^/ ]+'
+    tls.cert.self_signed: true
+    tls.cert.subject.cn: '\*.aliyun.com'
+    tls.cert.subject.o: 'Alibaba (China) Technology Co., Ltd.'
+  condition: selection_redirect and (selection_destination or selection_cert_redirect)
+identifies:
+  product: RedGuard redirector
+  family: redguard
+  category: c2
+confidence: medium
+falsepositives:
+  - An unrelated service can redirect to the same public destination.
+  - A service or honeypot can copy the stock certificate identity and redirect behavior.
+tests:
+  # Reduced fixtures reflect the published configuration and handler behavior.
+  - name: Stock destination on a listener with a changed certificate
+    expect: match
+    response:
+      http.status_code: 307
+      http.headers.location: https://360.net
+      tls.cert.subject.cn: example.org
+  - name: Origin normalized with a trailing slash
+    expect: match
+    response:
+      http.status_code: 307
+      http.headers.location: https://360.net/
+  - name: Custom destination and stock certificate identity
+    expect: match
+    response:
+      http.status_code: 307
+      http.headers.location: https://example.org/
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: '*.aliyun.com'
+      tls.cert.subject.o: 'Alibaba (China) Technology Co., Ltd.'
+  - name: Publicly signed Aliyun certificate on an unrelated redirect
+    expect: no_match
+    response:
+      http.status_code: 307
+      http.headers.location: https://example.org/
+      tls.cert.self_signed: false
+      tls.cert.subject.cn: '*.aliyun.com'
+      tls.cert.subject.o: 'Alibaba (China) Technology Co., Ltd.'
+  - name: Different destination sharing a textual prefix
+    expect: no_match
+    response:
+      http.status_code: 307
+      http.headers.location: https://360.net.example.org/
+  - name: Permanent redirect with the logged upstream response length
+    expect: no_match
+    response:
+      http.status_code: 301
+      http.headers.content-length: '169'
+      http.headers.location: https://360.net
+  - name: Location header on a created resource
+    expect: no_match
+    response:
+      http.status_code: 201
+      http.headers.location: https://360.net
+native:
+  # Original broader Shodan discovery pivot from @Syndikalist.
+  shodan: 'location: https://360.net'

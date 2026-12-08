@@ -1,0 +1,45 @@
+title: Remote Access - MeshCentral Stock Favicon (MurmurHash3)
+id: 586e4707-5bec-4d45-b530-2ac18536ae89
+status: experimental
+description: |
+  Detects the icon linked by the MeshCentral login template. A deployment can keep
+  the shipped icon after replacing the page title or TLS certificate.
+references:
+  - https://github.com/Ylianst/MeshCentral/blob/0befd040264f236be88268323f70b3892cfa6510/views/login.handlebars
+  - https://github.com/Ylianst/MeshCentral/blob/0befd040264f236be88268323f70b3892cfa6510/public/favicon.ico
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/meshcentral.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: -1101242862
+  condition: selection_icon
+identifies:
+  product: MeshCentral
+  family: meshcentral
+  category: remote-access
+confidence: high
+falsepositives:
+  - A product embedding MeshCentral or another site reusing the icon can match.
+tests:
+  # Positive hashes were calculated from the published icon bytes. The different icon is a
+  # reviewed negative control. The title-only case is synthetic.
+  - name: Stock icon at /favicon.ico
+    response:
+      http.favicon.mmh3: -1101242862
+    expect: match
+  - name: Another product’s stock icon
+    response:
+      http.favicon.mmh3: 222844289
+    expect: no_match
+  - name: Matching product name without the icon
+    response:
+      http.title: MeshCentral
+    expect: no_match

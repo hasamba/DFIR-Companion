@@ -1,0 +1,62 @@
+title: Remote Access - TightVNC Xvnc Java Viewer Page
+id: b0e05ee8-683e-456c-ac25-46498aa6b3f3
+status: experimental
+description: |
+  Detects the shipped TightVNC Xvnc web page on its optional HTTP listener. The
+  displayed title is assembled from the session. The embedded applet declaration and
+  branded link travel together in the reviewed Unix template.
+references:
+  - https://github.com/TurboVNC/tightvnc/blob/a235bae328c12fd1c3aed6f3f034a37a6ffbbd22/vnc_unixsrc/classes/index.vnc
+  - https://deb.debian.org/debian/pool/main/t/tightvnc/tightvnc_1.3.10.orig.tar.gz
+  - https://www.tightvnc.com/download/
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/tightvnc.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_viewer:
+    http.body|contains|all:
+      - <APPLET CODE=VncViewer.class ARCHIVE=VncViewer.jar
+      - '>TightVNC site</A>'
+  condition: selection_viewer
+identifies:
+  product: TightVNC
+  family: tightvnc
+  category: remote-access
+confidence: high
+falsepositives:
+  - Third-party servers or forks that keep this viewer template can serve identical HTML.
+tests:
+  # Positive literals come from classes/index.vnc in the 1.3.10 Unix source distribution.
+  # Other cases are synthetic.
+  - name: TightVNC Xvnc viewer template
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <APPLET CODE=VncViewer.class ARCHIVE=VncViewer.jar WIDTH=800 HEIGHT=600></APPLET><A href="http://www.tightvnc.com/">TightVNC site</A>
+    expect: match
+  - name: Generic Java-based VNC page
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <APPLET CODE=VncViewer.class ARCHIVE=VncViewer.jar WIDTH=800 HEIGHT=600></APPLET>
+    expect: no_match
+  - name: An article linking to TightVNC
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <A href="http://www.tightvnc.com/">TightVNC site</A>
+    expect: no_match
+  - name: RFB protocol greeting without a web page
+    response:
+      service.banner: RFB 003.008
+    expect: no_match

@@ -1,0 +1,49 @@
+title: Offensive Tool - ARTEX-CC web interface
+id: ddf104a8-a623-4d7b-8a08-d30f979f66a4
+status: experimental
+description: |
+  Detects the ARTEX-CC web interface by its exact title and pentest dashboard
+  metadata.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/SREsAreHumanToo/ARTEX-CC/blob/5c9d40fcc7c048c298e9be25d302b84ff573d076/web/dist/index.html
+  - https://www.offensive.agency/agent/artex-cc
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: ARTEX-CC
+    http.body|contains: content="ARTEX-CC pentest dashboard"
+  condition: selection
+identifies:
+  product: ARTEX-CC
+  family: artex-cc
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: ARTEX-CC
+      http.body: content="ARTEX-CC pentest dashboard"
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: ARTEX-CC
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.body: content="ARTEX-CC pentest dashboard"

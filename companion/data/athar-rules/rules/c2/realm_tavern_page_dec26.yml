@@ -1,0 +1,47 @@
+title: C2 - Realm Tavern web interface
+id: f33ca1c2-2559-4082-8b45-cd5aecb0c9b6
+status: experimental
+description: |
+  Detects the Realm Tavern teamserver web interface by its exact title and the
+  project description in its HTML metadata.
+references:
+  - https://github.com/spellshift/realm/blob/d9a95e774f48a858a8274812357c3bbb15e19567/tavern/internal/www/build/index.html
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Realm - Red Team Engagement Platform
+    http.body|contains: content="Realm is a cross platform Red Team engagement platform with a focus on automation and reliability."
+  condition: selection_page
+identifies:
+  product: Realm Tavern
+  family: realm
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror serving a copy of the interface.
+tests:
+  - name: Upstream interface markers
+    expect: match
+    response:
+      http.title: Realm - Red Team Engagement Platform
+      http.body: <meta name="description" content="Realm is a cross platform Red Team engagement platform with a focus on
+        automation and reliability.">
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Realm - Red Team Engagement Platform
+  - name: Documentation with a copied marker
+    expect: no_match
+    response:
+      http.title: Realm - Red Team Engagement Platform documentation
+      http.body: <meta name="description" content="Realm is a cross platform Red Team engagement platform with a focus on
+        automation and reliability.">

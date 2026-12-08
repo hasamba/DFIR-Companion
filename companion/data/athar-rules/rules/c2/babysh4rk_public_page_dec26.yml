@@ -1,0 +1,70 @@
+title: C2 - BabySh4rk Web Console
+id: faaa05a4-fd4b-4bb2-819d-9dc065769b8e
+status: experimental
+description: |
+  Detects the BabySh4rk Flask console in the UnkL4b/BabyShark project. The
+  distinctive title, refresh interval and Lux theme appear together on the root page.
+  This identifies the named project only.
+references:
+  - https://github.com/UnkL4b/BabyShark/blob/4fd3e0496282885bfa0552bf2e58182a1caabf82/templates/index.html
+  - https://github.com/UnkL4b/BabyShark/blob/4fd3e0496282885bfa0552bf2e58182a1caabf82/app.py
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: BabySh4rk
+    http.body|contains|all:
+      - http-equiv="refresh" content="10"
+      - /bootswatch/4.3.1/lux/bootstrap.min.css
+  condition: selection_page
+identifies:
+  product: BabySh4rk Web Console
+  family: babysh4rk
+  category: c2
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>BabySh4rk</title></head><body>
+      http-equiv="refresh" content="10"
+      /bootswatch/4.3.1/lux/bootstrap.min.css
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>BabySh4rk</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      http-equiv="refresh" content="10"
+      /bootswatch/4.3.1/lux/bootstrap.min.css
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>BabySh4rk</title></head><body>
+      http-equiv="refresh" content="10"
+
+      </body></html>

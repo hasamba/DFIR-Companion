@@ -1,0 +1,73 @@
+title: Offensive Tool - Muteki web interface
+id: 3c2bbc3d-f7fc-40d0-91b8-46235d1608a7
+status: experimental
+description: |
+  Detects the Muteki command deck or workbench by its exact title and a
+  corresponding favicon on the same HTTP service.
+# Source credit: offensive.agency / ONYPHE (observations, CC BY 4.0).
+references:
+  - https://www.offensive.agency/agent/muteki
+  - https://creativecommons.org/licenses/by/4.0/
+  - https://github.com/FishCodeTech/muteki/blob/79f001472758519434b64c0ee6e52b985cce4a35/apps/frontend/index.html
+  - https://github.com/FishCodeTech/muteki/blob/79f001472758519434b64c0ee6e52b985cce4a35/apps/frontend/public/favicon.svg
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    - http.title: Project Muteki — Command Deck
+      http.favicon.md5: 4baa12ee1d886601a66e470367ef859a
+    - http.title: Muteki — Agent 安全工作台
+      http.favicon.md5:
+        - 2af4fffbfde3f90ada033d31d73db54e
+        - 8ec58079a1c7fc00f16ac288cff292c5
+  condition: selection
+identifies:
+  product: Muteki
+  family: muteki
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, copied interface or training deployment can match.
+tests:
+  - name: Published title and icon 1
+    expect: match
+    response:
+      http.title: Project Muteki — Command Deck
+      http.favicon.md5: 4baa12ee1d886601a66e470367ef859a
+  - name: Published title and icon 2
+    expect: match
+    response:
+      http.title: Muteki — Agent 安全工作台
+      http.favicon.md5: 2af4fffbfde3f90ada033d31d73db54e
+  - name: Published title and icon 3
+    expect: match
+    response:
+      http.title: Muteki — Agent 安全工作台
+      http.favicon.md5: 8ec58079a1c7fc00f16ac288cff292c5
+  - name: Title without matching icon
+    expect: no_match
+    response:
+      http.title: Project Muteki — Command Deck
+  - name: Shared icon on an unrelated title
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.favicon.md5: 4baa12ee1d886601a66e470367ef859a
+  - name: Mismatched variants
+    expect: no_match
+    response:
+      http.title: Project Muteki — Command Deck
+      http.favicon.md5: 2af4fffbfde3f90ada033d31d73db54e
+  - name: Unrelated console
+    expect: no_match
+    response:
+      http.title: Console
+      http.favicon.md5: '00000000000000000000000000000000'

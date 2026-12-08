@@ -252,7 +252,7 @@
         .filter((k) => (sc[k] || 0) > 0)
         .map((k) => `${sc[k]} ${LABELS[k]}`);
       if (parts.length)
-        evidenceMix = `<div class="sm-perf" data-safe-style="margin-top:4px" title="How many events of each selection class the model saw — the evidence mix behind these conclusions (#4)">🧩 saw ${esc(parts.join(" · "))}</div>`;
+        evidenceMix = `<div class="sm-perf" data-safe-style="margin-top:4px" title="How many events of each selection class the model saw — the evidence mix behind these conclusions">🧩 saw ${esc(parts.join(" · "))}</div>`;
     }
     // Coverage audit (#62): how many in-window events the model actually read vs left out, and why.
     // A muted line normally; amber when a chunk was dropped for the size limit, so the analyst can see
@@ -278,7 +278,7 @@
       if (cv.promptTokensEstimate > 0)
         txt += ` · ~${Math.round(cv.promptTokensEstimate / 1000)}k tokens`;
       const warn = cv.omittedBudget > 0;
-      coverage = `<div class="sm-perf" data-safe-style="margin-top:4px${warn ? ";color:var(--sev-medium)" : ""}" title="How much of the in-scope timeline the AI actually read this run (#62). Events omitted for the size limit are still in the case; any Critical/High among them is still covered by the deterministic safety-net backfill.">${txt}</div>`;
+      coverage = `<div class="sm-perf" data-safe-style="margin-top:4px${warn ? ";color:var(--sev-medium)" : ""}" title="How much of the in-scope timeline the AI actually read this run. Events omitted for the size limit are still in the case; any Critical/High among them is still covered by the deterministic safety-net backfill.">${txt}</div>`;
     }
     // Per-model quality telemetry (#74): the synthesis model used this run, how many findings it
     // produced vs how many the deterministic safety net had to backfill (a proxy for missed
@@ -296,7 +296,7 @@
         bits.push(
           `<span data-safe-style="color:var(--badge-danger-text)">${m.parseRetries} parse retr${m.parseRetries === 1 ? "y" : "ies"}</span>`,
         );
-      modelPerf = `<div class="sm-perf" data-safe-style="margin-top:4px" title="The synthesis model this run, and quality signals to compare DFIR_AI_MODEL / DFIR_AI_SYNTH_MODEL choices empirically (#74)">${bits.join(" · ")}</div>`;
+      modelPerf = `<div class="sm-perf" data-safe-style="margin-top:4px" title="The synthesis model this run, and quality signals to compare DFIR_AI_MODEL / DFIR_AI_SYNTH_MODEL choices empirically">${bits.join(" · ")}</div>`;
     }
     // #2603: the synthesis model's safety filter stopped the answer and the fallback model wrote
     // these findings. Amber, because a different model wrote what the analyst is reading. Absent
@@ -309,7 +309,7 @@
     const so = m.secondOpinionPerf;
     if (so && (so.modelA || so.modelB)) {
       const pct = Math.round((so.agreementRate || 0) * 100);
-      modelPerf += `<div class="sm-perf" data-safe-style="margin-top:4px" title="How often the second-opinion model agreed with the primary synthesis model on this case (#74)">🆚 A: <strong>${esc(so.modelA)}</strong> vs B: <strong>${esc(so.modelB)}</strong>: ${so.agreementCount} agreed, ${so.deltaCount} disagreed (${pct}%)${typeof so.referee === "string" && so.referee ? ` · referee: ${esc(so.referee)}` : ""}</div>`;
+      modelPerf += `<div class="sm-perf" data-safe-style="margin-top:4px" title="How often the second-opinion model agreed with the primary synthesis model on this case">🆚 A: <strong>${esc(so.modelA)}</strong> vs B: <strong>${esc(so.modelB)}</strong>: ${so.agreementCount} agreed, ${so.deltaCount} disagreed (${pct}%)${typeof so.referee === "string" && so.referee ? ` · referee: ${esc(so.referee)}` : ""}</div>`;
     }
     el.innerHTML = `<div class="sm-line"><span>🧠 Last synthesized <strong>${esc(relTime(m.lastSynthesizedAt))}</strong></span>${perfSpan}<span>${summary}</span></div>${coverage}${modelPerf}${evidenceMix}${detail}${secondLook}${largeAdvisory}`;
   }

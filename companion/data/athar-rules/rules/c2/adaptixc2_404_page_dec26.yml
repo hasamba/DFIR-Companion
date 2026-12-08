@@ -14,7 +14,7 @@ description: |
 references:
   - https://github.com/Adaptix-Framework/AdaptixC2
   - https://censys.com/blog/adaptixc2-open-source-c2-framework
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

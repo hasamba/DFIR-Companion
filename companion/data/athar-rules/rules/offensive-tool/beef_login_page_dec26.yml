@@ -1,0 +1,82 @@
+title: Offensive Tool - BeEF Login Page
+id: e7cb5302-316f-48ca-b809-61b43e762866
+related:
+  - id: d8b6e7ea-2fb0-42df-8fbb-b0332b9a2493   # Offensive Tool - BeEF Web Server Imitation Page
+    type: similar
+status: experimental
+description: |
+  Detects the admin interface of BeEF, the Browser Exploitation Framework, by
+  its login page at /ui/authentication: the title "BeEF Authentication" and
+  the script web_ui_auth.js. The page is not at /, which shows a fake web
+  server page, so the rule fetches it with its own probe and only works in
+  active scans. A changed admin base path (default "/ui") is not covered.
+references:
+  - https://github.com/beefproject/beef
+  - https://github.com/beefproject/beef/blob/3edbaec9f14e3a951cf7ca971292e494fa6d9991/extensions/admin_ui/controllers/authentication/index.html#L8-L12
+author: Hamed Khavari
+date: 2026-12-01
+modified: 2026-12-03
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  beef_login:
+    protocol: http
+    request:
+      method: GET
+      path: /ui/authentication
+detection:
+  selection_login:
+    probe: beef_login
+    http.title: 'BeEF Authentication'
+    http.body|contains: 'web_ui_auth.js'
+  condition: selection_login
+identifies:
+  product: BeEF
+  family: beef
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by red teams and security trainings (the tool is dual-use)
+tests:
+  # Captured on 2026-12-01 from BeEF built from the beefproject/beef master
+  # branch with its Dockerfile and started on localhost; the body is cut
+  # after the scripts.
+  - name: Login page
+    expect: match
+    response:
+      http.title: 'Apache HTTP Server Test Page powered by CentOS'
+    probes:
+      beef_login:
+        raw: |
+          HTTP/1.1 200 OK
+          content-type: text/html; charset=UTF-8
+          x-frame-options: sameorigin
+          connection: close
+          server: thin
+
+          <!--
+              Copyright (c) 2006-2026 Wade Alcorn - wade@bindshell.net
+              Browser Exploitation Framework (BeEF) - https://beefproject.com
+          -->
+          <html>
+          <head>
+          	<title>BeEF Authentication</title>
+          	<script src="/ui/media/javascript/ext-base.js" type="text/javascript"></script>
+          	<script src="/ui/media/javascript/ext-all.js" type="text/javascript"></script>
+              <script src="/ui/media/javascript-min/web_ui_auth.js" type="text/javascript"></script>
+  # Made-up near misses.
+  - name: Page about BeEF with the same title
+    expect: no_match
+    probes:
+      beef_login:
+        http.title: 'BeEF Authentication'
+        http.body: '<html><head><title>BeEF Authentication</title></head><body>How to log in to BeEF</body></html>'
+  - name: No login page at that path
+    expect: no_match
+    response:
+      http.title: 'Apache HTTP Server Test Page powered by CentOS'

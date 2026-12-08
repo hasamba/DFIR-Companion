@@ -1,0 +1,72 @@
+title: Offensive Tool - ARL Web Certificate
+id: db77ca75-4098-4f32-80ca-0363e3b0d73a
+related:
+  - id: 1377139e-2fb5-4f02-82d5-2a17b01b857b   # Offensive Tool - ARL Web Interface
+    type: similar
+status: experimental
+description: |
+  Detects ARL (Asset Reconnaissance Lighthouse, 资产灯塔系统), an asset
+  reconnaissance platform by Tophant, by the self-signed certificate of its
+  web interface. The Docker image creates it on first start with
+  docker/worker/gen_crt.sh, always with the subject "C=CN, ST=Shanghai,
+  L=Shanghai, O=Example Inc., OU=Web Security, CN=127.0.0.1"; the key and
+  serial differ per install. The official repository was taken down in 2023;
+  the reference is a backup of the last release, v2.6.2.
+references:
+  - https://github.com/Aabyss-Team/ARL/blob/8404734491790214f206d438bd887d7a2c094524/docker/worker/gen_crt.sh#L4-L5
+author: Hamed Khavari
+date: 2026-12-06
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.self_signed: true
+    tls.cert.subject.o: 'Example Inc.'
+    tls.cert.subject.cn: '127.0.0.1'
+    tls.cert.subject.dn|contains|all:
+      - 'OU=Web Security'
+      - 'L=Shanghai'
+      - 'ST=Shanghai'
+      - 'C=CN'
+  condition: selection_cert
+identifies:
+  product: ARL
+  family: arl
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Other servers whose certificate was made with the same openssl command
+  - Authorised use by security teams (the tool is dual-use)
+tests:
+  # Subject and issuer as served on 2026-12-06 by the web container of the
+  # getflag/arl image (sha256:f86d4a71…, a mirror of v2.6.2) on localhost.
+  - name: ARL web certificate
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.o: ['Example Inc.']
+      tls.cert.subject.cn: '127.0.0.1'
+      tls.cert.subject.dn: 'CN=127.0.0.1,OU=Web Security,O=Example Inc.,L=Shanghai,ST=Shanghai,C=CN'
+      tls.cert.issuer.dn: 'CN=127.0.0.1,OU=Web Security,O=Example Inc.,L=Shanghai,ST=Shanghai,C=CN'
+  # Made-up near misses.
+  - name: Same organisation, other place
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.o: ['Example Inc.']
+      tls.cert.subject.cn: '127.0.0.1'
+      tls.cert.subject.dn: 'CN=127.0.0.1,OU=IT,O=Example Inc.,L=Honolulu,ST=Hawaii,C=US'
+  - name: Same subject issued by a CA
+    expect: no_match
+    response:
+      tls.cert.self_signed: false
+      tls.cert.subject.o: ['Example Inc.']
+      tls.cert.subject.cn: '127.0.0.1'
+      tls.cert.subject.dn: 'CN=127.0.0.1,OU=Web Security,O=Example Inc.,L=Shanghai,ST=Shanghai,C=CN'

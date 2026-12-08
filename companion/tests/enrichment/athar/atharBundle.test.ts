@@ -6,8 +6,14 @@ import { bundledAtharDir, loadAtharRules } from "../../../src/enrichment/athar/r
 import { evaluateRule, runExtract } from "../../../src/enrichment/athar/evaluate.js";
 import { shodanServiceFields } from "../../../src/enrichment/athar/shodanFields.js";
 import { fingerprintShodanServices } from "../../../src/enrichment/athar/fingerprint.js";
-import type { AtharRuleSet } from "../../../src/enrichment/athar/types.js";
+import { SHODAN_SUPPLIED } from "../../../src/enrichment/athar/fields.js";
+import type { AtharRule, AtharRuleSet } from "../../../src/enrichment/athar/types.js";
 import { caseToBanner } from "./bundleFixtures.js";
+
+function onlyUnsuppliedFields(rule: AtharRule): boolean {
+  const fields = [...rule.selections.values()].flat(2).map((t) => t.field);
+  return fields.length > 0 && fields.every((f) => !SHODAN_SUPPLIED.has(f) && !f.startsWith("http.headers."));
+}
 
 let set: AtharRuleSet;
 beforeAll(() => {
@@ -55,6 +61,13 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
             continue;
           }
         }
+        // A rule decided only by fields Shodan never publishes (a body SHA-256: Shodan's body can be
+        // cut, so it cannot prove a hash) stays unknown on Shodan data by design (#3168 AC3).
+        if (want && got === "unknown" && onlyUnsuppliedFields(rule)) {
+          const reason = "decidable only by a field Shodan does not supply";
+          skipReasons.set(reason, (skipReasons.get(reason) ?? 0) + 1);
+          continue;
+        }
         if ((got === true) !== want)
           failures.push(
             `${rule.path} :: ${String(c.name)} — expected ${String(c.expect)}, got ${String(got)}`,
@@ -85,8 +98,8 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
       "c2/sectoprat_http_dec26.yml",
       "offensive-tool/interactsh_body_nov26.yml",
     ]);
-    expect(set.activeOnly.length).toBe(7);
-    expect(set.rules.length).toBe(203);
+    expect(set.activeOnly.length).toBe(21);
+    expect(set.rules.length).toBe(295);
   });
 
   it("a rule whose only selection is a body SHA-256 produces no match and no error (AC3)", () => {
@@ -112,7 +125,7 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(artex).toBeDefined();
     expect(artex.author).toBeTruthy();
     expect(artex.ruleUrl).toMatch(
-      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/f50788b9d14e63cf46ba4aaf0600501ab5e7b2a0\/rules\//,
+      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/54b3bb1f15723d81f8bad065019f6bd8e6f3331a\/rules\//,
     );
     expect(artex.licence).toBe("Detection Rule License 1.1");
   });

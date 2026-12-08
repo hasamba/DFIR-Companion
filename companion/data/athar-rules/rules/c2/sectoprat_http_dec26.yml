@@ -9,7 +9,7 @@ description: |
   apart from other HTTP.sys services.
 references:
   - https://attack.mitre.org/software/S1018/
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

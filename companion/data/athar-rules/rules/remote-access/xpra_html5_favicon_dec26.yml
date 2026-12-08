@@ -1,0 +1,53 @@
+title: Remote Access - Xpra Stock Favicon (MurmurHash3)
+id: 021fe754-6f91-442d-986d-40516e039325
+status: experimental
+description: |
+  Detects either first-linked icon from the Xpra HTML5 frontend. The index uses a
+  PNG while the connection form links an ICO first.
+references:
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/index.html
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/connect.html
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/favicon.png
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/favicon.ico
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/xpra.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3:
+      - 1789613599
+      - -1997811728
+  condition: selection_icon
+identifies:
+  product: Xpra
+  family: xpra
+  category: remote-access
+confidence: high
+falsepositives:
+  - A separately hosted Xpra frontend or another website can reuse either icon.
+tests:
+  # Positive hashes were calculated from the published icon bytes. The different icon is a
+  # reviewed negative control. The title-only case is synthetic.
+  - name: Stock icon at /favicon.png
+    response:
+      http.favicon.mmh3: 1789613599
+    expect: match
+  - name: Stock icon at /favicon.ico
+    response:
+      http.favicon.mmh3: -1997811728
+    expect: match
+  - name: Another product’s stock icon
+    response:
+      http.favicon.mmh3: -1101242862
+    expect: no_match
+  - name: Matching product name without the icon
+    response:
+      http.title: Xpra
+    expect: no_match

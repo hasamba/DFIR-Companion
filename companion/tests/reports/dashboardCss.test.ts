@@ -177,6 +177,73 @@ describe("the narrow layout cannot be pushed wider than the viewport (#2457)", (
   });
 });
 
+/** The stylesheet with every @-rule block (media queries and the like) cut out: the base rules. */
+function baseRules(raw: string): string {
+  const sheet = raw.replace(/\/\*[\s\S]*?\*\//g, ""); // an "@" in a comment is not an at-rule
+  let out = "";
+  let i = 0;
+  while (i < sheet.length) {
+    const at = sheet.indexOf("@", i);
+    if (at < 0) break;
+    const open = sheet.indexOf("{", at);
+    const semi = sheet.indexOf(";", at);
+    out += sheet.slice(i, at);
+    if (open < 0 || (semi >= 0 && semi < open)) {
+      i = semi < 0 ? sheet.length : semi + 1; // @import / @charset: no block
+      continue;
+    }
+    let depth = 1;
+    let j = open + 1;
+    for (; j < sheet.length && depth > 0; j++) depth += sheet[j] === "{" ? 1 : sheet[j] === "}" ? -1 : 0;
+    i = j;
+  }
+  return out + sheet.slice(i);
+}
+
+// #3408: between 901 and ~1160px nothing capped the page's track, so at a 1024px window every view
+// showing the IOCs or the timeline scrolled sideways (scrollWidth 1158). Two things set its width:
+// the IOCs header controls, which only wrapped below 900px, and a long hex value in a timeline row
+// with no break opportunity. Headers now wrap up to 1200px (measured clean at 1024-1440), and a
+// timeline row breaks a long value at every width.
+describe("a 1024px window does not scroll sideways (#3408)", () => {
+  const base = baseRules(css);
+
+  it("cuts the media blocks out (guards the guard)", () => {
+    expect(base).not.toMatch(/@media/);
+    expect(base).toMatch(/\bmain\s*\{[^}]*grid-template-columns:\s*1fr 1fr/);
+  });
+
+  it("wraps a section header's controls up to at least a 1200px window", () => {
+    // Not at every width: wrapping drops a long subtitle under its title on a wide screen.
+    const wrapsAt = [...css.matchAll(/@media[^{]*max-width:\s*(\d+)px[^{]*\{([^{}]*\{[^}]*\})*?[^{}]*?\}/g)]
+      .filter((m) => /(?:^|[\s{}])h2\s*\{[^}]*flex-wrap:\s*wrap/.test(m[0]))
+      .map((m) => Number(m[1]));
+    expect(Math.max(0, ...wrapsAt)).toBeGreaterThanOrEqual(1200);
+  });
+
+  it("lets a long value in a timeline row break instead of widening the page", () => {
+    expect(base).toMatch(/\.ev-col-content\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+
+  it("wraps every header's controls while the Watson panel takes width from the page", () => {
+    // The 1200px query reads the window, but an open Watson panel takes ~360px of it, so a 1280px
+    // window leaves the dashboard narrower than a 1024px one without the panel.
+    expect(base).toMatch(/body\.watson-panel-open h2\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it("breaks a long hash in a cockpit card's finding chip, as its headline already does", () => {
+    expect(base).toMatch(/\.now-stage-finding button\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+});
+
+// #3410: with Velociraptor connected the open Watson panel's header holds a chip that does not
+// shrink, and pushed the expand and close buttons ~97px off the panel, where the page cannot scroll.
+describe("the Watson panel header keeps its buttons on screen (#3410)", () => {
+  it("wraps the header row instead of overflowing it", () => {
+    expect(baseRules(css)).toMatch(/\.watson-head\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+});
+
 // fitToolbar() adds .icons-only when the toolbar would wrap, and the compacting rule sets
 // font-size:0 on its buttons. #dashViewMenu lives inside #toolbarMain, so once its entries became
 // real <button>s that rule started blanking every label in the popover.

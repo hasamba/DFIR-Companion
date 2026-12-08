@@ -1,0 +1,75 @@
+title: Offensive Tool - PentAGI Web Interface
+id: 10a77dca-7570-414e-b237-5fe2f8b62466
+status: experimental
+description: |
+  Detects the PentAGI frontend through its English title, icon and manifest URLs, and
+  bundled font. The HTML exposes these literals even when a proxy replaces the TLS
+  certificate or favicon response.
+references:
+  - https://github.com/vxcontrol/pentagi/blob/cffed9485aa1cca70762cd08a57ac62a80406258/frontend/index.html
+  - https://github.com/vxcontrol/pentagi/blob/cffed9485aa1cca70762cd08a57ac62a80406258/backend/pkg/server/router.go
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: PentAGI
+    http.body|contains|all:
+      - /favicon/favicon-96x96.png
+      - /favicon/site.webmanifest
+      - /fonts/inter-regular.woff2
+  condition: selection_page
+identifies:
+  product: PentAGI
+  family: pentagi
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>PentAGI</title></head><body>
+      /favicon/favicon-96x96.png
+      /favicon/site.webmanifest
+      /fonts/inter-regular.woff2
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>PentAGI</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      /favicon/favicon-96x96.png
+      /favicon/site.webmanifest
+      /fonts/inter-regular.woff2
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>PentAGI</title></head><body>
+      /favicon/favicon-96x96.png
+      /favicon/site.webmanifest
+
+      </body></html>

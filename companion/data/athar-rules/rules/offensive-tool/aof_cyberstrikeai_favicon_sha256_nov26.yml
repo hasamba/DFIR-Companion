@@ -7,14 +7,19 @@ related:
     type: similar
 status: experimental
 description: |
-  Detects CyberStrikeAI consoles by the SHA-256 of its favicon, the same icon
-  as the CyberStrikeAI favicon rule, computed from web/static/favicon.ico in
-  the project repository. It is for engines that store that hash instead of
-  MurmurHash3 (Censys, Modat).
+  Detects CyberStrikeAI consoles by the SHA-256 of either complete stock
+  favicon. The November 2025 frontend serves the same 629230-byte image at
+  both icon paths. The Censys observation in native hashes the first 393216
+  bytes of that image.
+# Source credit: @Syndikalist contributed the November 2025 icon and Censys observation.
 references:
   - https://github.com/AIPentest/CyberStrikeAI
-author: Gameel Ali (@MalGamy12)
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/templates/index.html#L7-L8
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/static/logo.png
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/static/favicon.ico
+author: "Gameel Ali (@MalGamy12)"
 date: 2026-11-25
+modified: 2026-12-03
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -25,7 +30,9 @@ target:
   tls: auto
 detection:
   selection_icon:
-    http.favicon.sha256: 483ddc84a99698971d21d4ac6eb6057fbedb575ab12d7cff51434b305665d4b7
+    http.favicon.sha256:
+      - 483ddc84a99698971d21d4ac6eb6057fbedb575ab12d7cff51434b305665d4b7
+      - 6c57ce6b9753d33cbbf5909f649acc69255c3871c389ff659b8bb2ab9f95f9aa
   condition: selection_icon
 identifies:
   product: CyberStrikeAI
@@ -39,7 +46,18 @@ tests:
     expect: match
     response:
       http.favicon.sha256: 483ddc84a99698971d21d4ac6eb6057fbedb575ab12d7cff51434b305665d4b7
+  - name: Complete November 2025 logo
+    expect: match
+    response:
+      http.favicon.sha256: 6c57ce6b9753d33cbbf5909f649acc69255c3871c389ff659b8bb2ab9f95f9aa
+  - name: Censys prefix digest supplied as a complete-file hash
+    expect: no_match
+    response:
+      http.favicon.sha256: 32986f3ff929adc53713e2225700cde503b16d102c6072be234747977837018a
   - name: Other favicon
     expect: no_match
     response:
       http.favicon.sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+native:
+  # @Syndikalist's observed digest, reproduced from the first 384 KiB of the old logo.
+  censys: 'host.services.endpoints.http.favicons.hash_sha256 = "32986f3ff929adc53713e2225700cde503b16d102c6072be234747977837018a" or web.endpoints.http.favicons.hash_sha256 = "32986f3ff929adc53713e2225700cde503b16d102c6072be234747977837018a"'

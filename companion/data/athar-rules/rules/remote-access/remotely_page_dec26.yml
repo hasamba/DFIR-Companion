@@ -1,0 +1,56 @@
+title: Remote Access - Remotely Web Interface
+id: 9b6fb121-db36-45b7-a021-4536658aacf2
+status: experimental
+description: |
+  Detects the self-hosted Remotely web interface by its title and compiled Blazor
+  stylesheet. Both strings appear in the server’s application shell.
+references:
+  - https://github.com/immense/Remotely/blob/ec0d45d8f83ee512e60306ce4ddefed6509bd903/Server/Components/App.razor
+  - https://github.com/immense/Remotely/blob/ec0d45d8f83ee512e60306ce4ddefed6509bd903/Server/Components/Pages/Index.razor
+  - https://github.com/immense/Remotely/blob/ec0d45d8f83ee512e60306ce4ddefed6509bd903/README.md
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/remotely.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Remotely
+    http.body|contains: Remotely_Server.styles.css
+  condition: selection_page
+identifies:
+  product: Remotely
+  family: remotely
+  category: remote-access
+confidence: high
+falsepositives:
+  - A fork that retains the name and compiled stylesheet can match.
+tests:
+  # Positive fragments come from the upstream Blazor application shell. Negative pages are
+  # synthetic.
+  - name: Remotely root shell
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Remotely</title><link href="Remotely_Server.styles.css" rel="stylesheet">
+    expect: match
+  - name: Remote-working site with the same title
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Remotely</title><link href="company.styles.css" rel="stylesheet">
+    expect: no_match
+  - name: Another Blazor application
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Support</title><script src="_framework/blazor.web.js"></script>
+    expect: no_match

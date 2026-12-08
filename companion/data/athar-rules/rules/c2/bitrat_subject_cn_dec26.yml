@@ -1,0 +1,48 @@
+title: C2 - BitRAT TLS subject common name
+id: 4f9e524e-8b21-4325-8757-0255b755a19c
+status: experimental
+description: |
+  Detects TLS leaf certificates with the BitRAT subject common name documented
+  in Trend Micro’s malware certificate study.
+# Source credit: Mohamad Mokbel (Trend Micro).
+references:
+- https://www.trendmicro.com/content/dam/trendmicro/global/en/research/21/i/ssl-tls-technical-brief/ssl-tls-technical-brief.pdf#page=8
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.subject.cn: BitRAT
+  condition: selection
+identifies:
+  product: BitRAT
+  family: bitrat
+  category: c2
+confidence: medium
+falsepositives:
+- Research systems and unrelated certificates can reuse a common name.
+tests:
+- name: Reported subject BitRAT
+  expect: match
+  response:
+    tls.cert.subject.cn:
+    - BitRAT
+- name: Longer unrelated name
+  expect: no_match
+  response:
+    tls.cert.subject.cn:
+    - BitRAT Labs
+- name: Only issuer matches
+  expect: no_match
+  response:
+    tls.cert.issuer.cn:
+    - BitRAT
+    tls.cert.subject.cn:
+    - unrelated.example

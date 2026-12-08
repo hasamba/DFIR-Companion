@@ -1,0 +1,49 @@
+title: Offensive Tool - Jiutouniao web interface
+id: bba3378f-8dbb-42ca-8405-680a95063f2d
+status: experimental
+description: |
+  Detects the Jiutouniao dashboard by its exact page title and the SHA-256 of
+  its bundled favicon.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/shihao101/jiutouniao/blob/c400bd21fae20fd05d073119b9ce54aa1658a708/web-app/index.html
+  - https://www.offensive.agency/agent/jiutouniao
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: 九头鸟（鬼車）· 渗透测试智能体
+    http.favicon.sha256: 4f3b8f4c9a6eec56a9c497266f8fd927356b9e29af38c56d2359ad64c98a63e6
+  condition: selection
+identifies:
+  product: Jiutouniao
+  family: jiutouniao
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: 九头鸟（鬼車）· 渗透测试智能体
+      http.favicon.sha256: 4f3b8f4c9a6eec56a9c497266f8fd927356b9e29af38c56d2359ad64c98a63e6
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: 九头鸟（鬼車）· 渗透测试智能体
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.favicon.sha256: 4f3b8f4c9a6eec56a9c497266f8fd927356b9e29af38c56d2359ad64c98a63e6

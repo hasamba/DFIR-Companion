@@ -1,0 +1,40 @@
+title: AI Infrastructure - Langflow Frontend Title
+id: 2ec45079-5546-4c06-8e56-817f679e9b73
+status: experimental
+description: |
+  Detects Langflow, a visual framework for building multi-agent and RAG
+  applications, by the title "Langflow" of the frontend index its server
+  serves at /.
+references:
+  - https://github.com/langflow-ai/langflow/blob/9988cd26c369ba4522174c670e7a0edaaa9cf393/src/frontend/index.html#L19
+  - https://github.com/langflow-ai/langflow/blob/9988cd26c369ba4522174c670e7a0edaaa9cf393/src/backend/base/langflow/main.py#L1339-L1345
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-12-04
+modified: 2026-12-05
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Langflow'
+  condition: selection_title
+identifies:
+  product: Langflow
+  family: langflow
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Another page titled exactly "Langflow"
+tests:
+  # Title from the v1.13.5 frontend template.
+  - name: Langflow UI
+    response:
+      http.title: 'Langflow'
+    expect: match
+  # Title observed at https://docs.langflow.org/.
+  - name: Official Langflow documentation homepage
+    response:
+      http.title: 'What is Langflow? | Langflow Documentation'
+    expect: no_match

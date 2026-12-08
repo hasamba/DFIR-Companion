@@ -2,15 +2,17 @@ title: Agentic Offensive Framework - Xalgorix
 id: 42c558cf-015b-488a-ba49-c726ee7e029d
 status: experimental
 description: |
-  Detects the web dashboard of Xalgorix, an AI-driven penetration testing
-  tool, by the exact HTML title "Xalgorix — Security Scanner" set in
-  webui/index.html. The dashboard is used to monitor scans and review findings
-  and reports.
+  Detects the Xalgorix dashboard by its exact stock title, or by its theme
+  storage key and bundled logo favicon together on a retitled page.
 references:
+  - https://github.com/xalgorix/xalgorix/blob/6f6f33449d481c303413477c4c471cf5c59293e0/internal/web/static/index.html
+  - https://github.com/xalgorix/xalgorix/blob/6f6f33449d481c303413477c4c471cf5c59293e0/internal/web/static/logo.png
+  - https://blog.gitguardian.com/ai-pentesting-tools-beyond-artex/
   - https://github.com/xalgorix/xalgorix/blob/2ffe90cb33a770e88658ea18498c65a50b8a5928/webui/index.html#L9
   - https://github.com/xalgorix/xalgorix/blob/2ffe90cb33a770e88658ea18498c65a50b8a5928/README.md#L248
 author: Marco Pedrinazzi (@pedrinazziM)
 date: 2026-11-26
+modified: 2026-12-05
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -23,7 +25,10 @@ target:
 detection:
   selection_title:
     http.title: 'Xalgorix — Security Scanner'
-  condition: selection_title
+  selection_theme_icon:
+    http.body|contains: xalgorix.theme
+    http.favicon.mmh3: 248472114
+  condition: selection_title or selection_theme_icon
 identifies:
   product: Xalgorix
   family: xalgorix
@@ -32,6 +37,20 @@ confidence: high
 falsepositives:
   - Authorised deployments by red teams (the tooling is dual-use)
 tests:
+  - name: Renamed dashboard
+    expect: match
+    response:
+      http.title: Console
+      http.body: localStorage.getItem("xalgorix.theme")
+      http.favicon.mmh3: 248472114
+  - name: Documentation mentions theme
+    expect: no_match
+    response:
+      http.body: localStorage.getItem("xalgorix.theme")
+  - name: Copied icon alone
+    expect: no_match
+    response:
+      http.favicon.mmh3: 248472114
   - name: Xalgorix dashboard
     expect: match
     response:

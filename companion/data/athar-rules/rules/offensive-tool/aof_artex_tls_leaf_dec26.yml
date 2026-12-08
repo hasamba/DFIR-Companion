@@ -1,0 +1,45 @@
+title: Offensive Tool - ARTEX Observed TLS Leaf Certificate
+id: efd26c47-13a8-4915-9e6e-31b8a6cdb825
+status: experimental
+description: |
+  Detects HTTPS services that reuse the leaf certificate Hunt.io observed on
+  an ARTEX console, by its SHA-256 fingerprint. Deployments can replace the
+  certificate, so this is a pivot on one reported deployment.
+# Source credit: Hunt.io (research).
+references:
+  - https://hunt.io/blog/artex-south-korea-bank-infrastructure
+author: "@Syndikalist"
+date: 2026-12-04
+modified: 2026-12-06
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_leaf:
+    tls.cert.sha256: 'c7a884afcd7f91408921890d9617bef6bfac3dae992bc25bb9c48c0395a60842'
+  condition: selection_leaf
+identifies:
+  product: ARTEX-associated TLS certificate
+  family: artex
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A service copying the certificate.
+tests:
+  - name: Reported leaf fingerprint
+    expect: match
+    response:
+      tls.cert.sha256: 'c7a884afcd7f91408921890d9617bef6bfac3dae992bc25bb9c48c0395a60842'
+  - name: Issuer organization ARTEX alone
+    expect: no_match
+    response:
+      tls.cert.issuer.o: ARTEX
+  - name: Other leaf fingerprint
+    expect: no_match
+    response:
+      tls.cert.sha256: '0000000000000000000000000000000000000000000000000000000000000000'

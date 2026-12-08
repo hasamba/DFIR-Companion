@@ -5,14 +5,18 @@ related:
     type: similar
 status: experimental
 description: |
-  Detects CyberStrikeAI consoles by the MurmurHash3 of the favicon the project
-  ships in web/static/favicon.ico, -1349384020. It finds consoles whatever
-  their title says. Censys has no MurmurHash3 field; the SHA-256 favicon rule
-  covers it.
+  Detects CyberStrikeAI consoles by the Shodan-style MurmurHash3 of either
+  stock favicon. The November 2025 frontend serves identical image bytes
+  at its logo and shortcut-icon paths.
+# Source credit: @Syndikalist contributed the November 2025 icon.
 references:
   - https://github.com/AIPentest/CyberStrikeAI
-author: Gameel Ali (@MalGamy12)
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/templates/index.html#L7-L8
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/static/logo.png
+  - https://github.com/CyberAstraa/cyberstrikeai/blob/b5a79ec83afb6b111b4e30baa3207176b76e68c9/web/static/favicon.ico
+author: "Gameel Ali (@MalGamy12)"
 date: 2026-11-25
+modified: 2026-12-03
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -23,7 +27,9 @@ target:
   tls: auto
 detection:
   selection_icon:
-    http.favicon.mmh3: -1349384020
+    http.favicon.mmh3:
+      - -1349384020
+      - -1938875522
   condition: selection_icon
 identifies:
   product: CyberStrikeAI
@@ -39,6 +45,10 @@ tests:
     response:
       http.title: 'Dashboard'
       http.favicon.mmh3: -1349384020
+  - name: Complete November 2025 logo
+    expect: match
+    response:
+      http.favicon.mmh3: -1938875522
   - name: Other favicon
     expect: no_match
     response:

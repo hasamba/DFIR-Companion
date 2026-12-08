@@ -29,6 +29,14 @@ describe("checkRegexSafety — catastrophic backtracking", () => {
     expect(r.reason).toMatch(/too long/);
   });
 
+  it("lets a caller raise the length cap without loosening any ReDoS check (#3405)", () => {
+    const long = "a".repeat(600);
+    expect(checkRegexSafety(long).ok).toBe(false);
+    expect(checkRegexSafety(long, "", 1500).ok).toBe(true);
+    expect(checkRegexSafety(long, "", 599).reason).toMatch(/max 599/);
+    expect(checkRegexSafety(`${long}(a+)+$`, "", 1500).ok).toBe(false);
+  });
+
   it("rejects invalid syntax with a reason", () => {
     const r = checkRegexSafety("(unclosed");
     expect(r.ok).toBe(false);

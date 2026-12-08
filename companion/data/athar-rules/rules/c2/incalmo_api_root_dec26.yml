@@ -1,0 +1,57 @@
+title: C2 - Incalmo API root
+id: 60cefd89-9fb7-47f8-9012-abf4380ad5a1
+status: experimental
+description: |
+  Detects the Incalmo C2 API by its successful JSON response to GET / and
+  the product-specific message in that response.
+references:
+  - https://github.com/cylabcyberautonomy/Incalmo/blob/8cd02e0e94889461bd04924c1db5b79cf7dc256c/incalmo/c2server/c2server.py#L172-L179
+  - https://blog.gitguardian.com/ai-pentesting-tools-beyond-artex/
+author: '@Syndikalist'
+date: '2026-12-05'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.status_code: 200
+    http.headers.content-type|startswith: application/json
+    http.body|re: '"message"\s*:\s*"Incalmo C2 Server API"'
+  condition: selection
+identifies:
+  product: Incalmo C2 Server
+  family: incalmo
+  category: c2
+confidence: high
+falsepositives:
+  - A static copy of the interface or response can match.
+tests:
+  - name: Default JSON root
+    expect: match
+    response:
+      http.status_code: 200
+      http.headers.content-type: application/json
+      http.body: '{"message":"Incalmo C2 Server API"}'
+  - name: Formatted JSON
+    expect: match
+    response:
+      http.status_code: 200
+      http.headers.content-type: application/json; charset=utf-8
+      http.body: '{"message": "Incalmo C2 Server API"}'
+  - name: Different service
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.content-type: application/json
+      http.body: '{"message":"Server API"}'
+  - name: HTML documentation with copied JSON
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.content-type: text/html
+      http.body: '{"message":"Incalmo C2 Server API"}'

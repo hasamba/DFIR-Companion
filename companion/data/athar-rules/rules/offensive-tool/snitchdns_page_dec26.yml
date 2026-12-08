@@ -1,0 +1,46 @@
+title: Offensive Tool - SnitchDNS web interface
+id: 1a18c692-76a6-47c1-9582-fe38b53fbeb4
+status: experimental
+description: |
+  Detects the SnitchDNS management interface by its exact title and branded
+  version footer. A match identifies the administration page.
+references:
+  - https://github.com/ctxis/SnitchDNS/blob/66779d89c183796261c713f09693ee7391557419/app/templates/layout/head.html
+  - https://github.com/ctxis/SnitchDNS/blob/66779d89c183796261c713f09693ee7391557419/app/templates/layout/footer.html
+  - https://github.com/ctxis/SnitchDNS/blob/66779d89c183796261c713f09693ee7391557419/app/templates/layout/base.html
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: SnitchDNS
+    http.body|contains: '>SnitchDNS v'
+  condition: selection_page
+identifies:
+  product: SnitchDNS
+  family: snitchdns
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror serving a copy of the interface.
+tests:
+  - name: Upstream interface markers
+    expect: match
+    response:
+      http.title: SnitchDNS
+      http.body: <span>SnitchDNS v1.0</span>
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: SnitchDNS
+  - name: Documentation with a copied marker
+    expect: no_match
+    response:
+      http.title: SnitchDNS documentation
+      http.body: <span>SnitchDNS v1.0</span>

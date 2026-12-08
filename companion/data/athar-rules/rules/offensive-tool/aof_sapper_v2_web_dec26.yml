@@ -1,0 +1,56 @@
+title: Offensive Tool - sapper-v2 web interface
+id: 8b7b1bd6-74b6-4e22-b09c-137ab13b9a6f
+status: experimental
+description: |
+  Detects the sapper-v2 web interface by its exact title and graph viewer
+  help text. The same template is used for exported snapshots.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/N1nEmAn/sapper-v2/blob/7b75e6f1f5d5b4ae0c55878b0dd0994d9b08f1fb/lib/view_template.html
+  - https://github.com/N1nEmAn/sapper-v2/blob/7b75e6f1f5d5b4ae0c55878b0dd0994d9b08f1fb/lib/sapper.py
+  - https://www.offensive.agency/agent/sapper-v2
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: sapper — engagement graph
+    http.body|contains|all:
+      - sapper fact</code>
+      - sapper intent</code>
+  condition: selection
+identifies:
+  product: sapper-v2
+  family: sapper
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: sapper — engagement graph
+      http.body: 'sapper fact</code>
+
+        sapper intent</code>'
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: sapper — engagement graph
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.body: 'sapper fact</code>
+
+        sapper intent</code>'

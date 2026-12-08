@@ -235,7 +235,7 @@ Used in: companion/data/athar-rules/rules/ (#3168)
 
 The rules in the folder above are copied verbatim from Athar-HQ/Athar
 (https://github.com/Athar-HQ/Athar), folder rules/, at upstream commit
-f50788b9d14e63cf46ba4aaf0600501ab5e7b2a0 (2026-12-01). They are licensed under the
+54b3bb1f15723d81f8bad065019f6bd8e6f3331a (2026-12-06). They are licensed under the
 Detection Rule License (DRL) 1.1; the licence text ships beside them as
 companion/data/athar-rules/LICENSE.Detection.Rules.md. As the DRL requires, every match
 the program shows names the rule's author and links the rule at that commit. The rule

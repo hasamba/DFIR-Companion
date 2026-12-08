@@ -1,0 +1,53 @@
+title: AI Infrastructure - Agent Zero web interface
+id: 5a3f3af9-3ca6-409d-bd62-c845d9951c31
+status: experimental
+description: |
+  Detects the Agent Zero console or login page by its exact title and a
+  link to the bundled SVG favicon.
+references:
+  - https://github.com/agent0ai/agent-zero/blob/a6e41ca5330af21371f15fc62798f09f0393eedb/webui/index.html
+  - https://github.com/agent0ai/agent-zero/blob/a6e41ca5330af21371f15fc62798f09f0393eedb/webui/login.html
+  - https://blog.gitguardian.com/ai-pentesting-tools-beyond-artex/
+author: '@Syndikalist'
+date: '2026-12-05'
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title:
+      - Agent Zero
+      - Login - Agent Zero
+    http.body|contains:
+      - href="public/favicon.svg"
+      - href="/public/favicon.svg"
+  condition: selection
+identifies:
+  product: Agent Zero
+  family: agent-zero
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - A static copy of the interface or response can match.
+tests:
+  - name: Console page
+    expect: match
+    response:
+      http.title: Agent Zero
+      http.body: <link rel="icon" type="image/svg+xml" href="public/favicon.svg">
+  - name: Login page
+    expect: match
+    response:
+      http.title: Login - Agent Zero
+      http.body: <link rel="icon" type="image/svg+xml" href="/public/favicon.svg">
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Agent Zero
+  - name: Article with copied favicon link
+    expect: no_match
+    response:
+      http.title: Agent Zero documentation
+      http.body: <link rel="icon" href="/public/favicon.svg">

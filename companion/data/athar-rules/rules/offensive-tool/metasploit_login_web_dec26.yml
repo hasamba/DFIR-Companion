@@ -1,0 +1,74 @@
+title: Offensive Tool - Metasploit web interface
+id: 0a328516-52c0-4976-be3a-634a27b0f455
+status: experimental
+description: |
+  Detects the Metasploit web login by a root redirect with a relative
+  Location header pointing to /login and a product title on that page. The
+  title check requires the optional HTTP probe.
+# Source credit: Hunt.io (published hunt).
+references:
+  - https://hunt.io/blog/hunting-c2-panels-beginners-guide
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  page:
+    protocol: http
+    request:
+      method: GET
+      path: /login
+detection:
+  selection_redirect:
+    http.status_code:
+      - 301
+      - 302
+      - 303
+      - 307
+      - 308
+    http.headers.location: /login
+  selection_login:
+    probe: page
+    http.status_code: 200
+    http.title|contains: Metasploit
+  condition: selection_redirect and selection_login
+identifies:
+  product: Metasploit
+  family: metasploit
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Root redirect and branded login
+    expect: match
+    response:
+      http.status_code: 302
+      http.headers.location: /login
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Metasploit
+  - name: Same redirect, unrelated login
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /login
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Login
+  - name: Branded login without the root redirect
+    expect: no_match
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Metasploit
+native:
+  huntio: html.head.title LIKE '%Metasploit%' AND http.redirected.url LIKE '%/login'

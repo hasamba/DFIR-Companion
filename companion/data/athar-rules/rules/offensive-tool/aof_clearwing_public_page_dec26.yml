@@ -1,0 +1,74 @@
+title: Offensive Tool - Clearwing Web Interface
+id: 768cfb4b-5b03-40d4-9153-672e5f2a0dd1
+status: experimental
+description: |
+  Detects the Clearwing web UI served at the FastAPI root. The status element and
+  operations panel are present in the same passive HTML response.
+references:
+  - https://github.com/Lazarus-ai-OSS/clearwing/blob/08fe47d24d69b2f7352515f22b22d0f81be7ad15/clearwing/ui/web/static/index.html
+  - https://github.com/Lazarus-ai-OSS/clearwing/blob/08fe47d24d69b2f7352515f22b22d0f81be7ad15/clearwing/ui/web/app.py
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Clearwing
+    http.body|contains|all:
+      - <h1>Clearwing</h1>
+      - id="conn-status"
+      - id="ops-panel"
+  condition: selection_page
+identifies:
+  product: Clearwing
+  family: clearwing
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Clearwing</title></head><body>
+      <h1>Clearwing</h1>
+      id="conn-status"
+      id="ops-panel"
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Clearwing</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      <h1>Clearwing</h1>
+      id="conn-status"
+      id="ops-panel"
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Clearwing</title></head><body>
+      <h1>Clearwing</h1>
+      id="conn-status"
+
+      </body></html>

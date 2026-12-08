@@ -1,0 +1,39 @@
+title: C2 - Merlin public testing certificate
+id: e9d2888e-dc2a-4fd5-9bf7-57716eb10a70
+status: experimental
+description: |
+  Detects the publicly distributed Merlin testing certificate by the SHA-256
+  digest that Merlin checks on its TLS listener.
+# Source credit: Merlin project (certificate fingerprint).
+references:
+- https://github.com/Ne0nd0g/merlin/blob/93d6898783014a1ef301466cafe8cc4cc340b969/pkg/servers/http/tls.go#L143-L163
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.sha256: 4af9224c77821bc8a46503cfc2764b94b1fc8aa2521afc627e835f0b3c449f50
+  condition: selection
+identifies:
+  product: Merlin testing certificate
+  family: merlin
+  category: c2
+confidence: medium
+falsepositives:
+- Any service can reuse the public testing certificate.
+tests:
+- name: Published digest
+  expect: match
+  response:
+    tls.cert.sha256: 4af9224c77821bc8a46503cfc2764b94b1fc8aa2521afc627e835f0b3c449f50
+- name: Different leaf
+  expect: no_match
+  response:
+    tls.cert.sha256: 4af9224c77821bc8a46503cfc2764b94b1fc8aa2521afc627e835f0b3c449f51
