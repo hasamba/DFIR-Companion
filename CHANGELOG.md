@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Bundle CPU limit** — each Velociraptor bundle can carry a hunt CPU limit (10–100% dropdown), sent with every run
+
 ### Changed
 
 - **Athar rules re-synced** — 92 more fingerprints for C2, offensive-tool, remote-access, AI-infrastructure and phishing hosts in Shodan enrichment; ARTEX brand lines kept (closes #3405)

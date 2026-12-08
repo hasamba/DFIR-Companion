@@ -447,7 +447,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       if (!bundle) return res.status(404).json({ error: `bundle "${bundleId}" not found` });
       if (!bundle.artifacts.length) return res.status(400).json({ error: "bundle has no artifacts" });
 
-      const { waitMinutes, timeoutSeconds, expirySeconds } = runBundleTimings(bundle, req.body);
+      const { waitMinutes, timeoutSeconds, expirySeconds, cpuLimit } = runBundleTimings(bundle, req.body);
       const os = bundleHuntOs(bundle, req.body?.os); // an OS-set bundle hunts its OS, whatever was sent
       const target: HuntTarget = {
         includeLabels: toStringArray(req.body?.includeLabels),
@@ -497,9 +497,9 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       );
 
       logLine(
-        `[velociraptor] run bundle "${bundle.name}" (${artifactsToRun.length} artifact(s)${unknownArtifacts.length ? `, ${unknownArtifacts.length} skipped` : ""}${unavailableArtifacts.length ? `, ${unavailableArtifacts.length} missing a tool` : ""}${unheldTools.length ? `, ${unheldTools.length} tool(s) not yet on the server` : ""}), collect in ${waitMinutes}m, expires in ${expirySeconds}s${minSeverity ? `, min severity ${minSeverity}` : ""}${timeoutSeconds ? `, timeout ${timeoutSeconds}s` : ""}`,
+        `[velociraptor] run bundle "${bundle.name}" (${artifactsToRun.length} artifact(s)${unknownArtifacts.length ? `, ${unknownArtifacts.length} skipped` : ""}${unavailableArtifacts.length ? `, ${unavailableArtifacts.length} missing a tool` : ""}${unheldTools.length ? `, ${unheldTools.length} tool(s) not yet on the server` : ""}), collect in ${waitMinutes}m, expires in ${expirySeconds}s${minSeverity ? `, min severity ${minSeverity}` : ""}${timeoutSeconds ? `, timeout ${timeoutSeconds}s` : ""}${cpuLimit ? `, CPU limit ${cpuLimit}%` : ""}`,
       );
-      const huntOpts = { timeoutSeconds, params: huntParams, paramCheck: pre, expirySeconds };
+      const huntOpts = { timeoutSeconds, cpuLimit, params: huntParams, paramCheck: pre, expirySeconds };
       const launch = await launchWithUnheldToolHint(unheldTools, () =>
         velo.launchArtifactHunt(artifactsToRun, bundle.name, target, huntOpts),
       );

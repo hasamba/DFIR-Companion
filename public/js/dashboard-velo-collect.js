@@ -125,6 +125,9 @@ function toggleVeloRunForm(id) {
   const timeoutNote = bundle.timeoutSeconds
     ? `${esc(bundle.timeoutSeconds)}s`
     : "600s (Velociraptor default)";
+  const cpuNote = bundle.cpuLimitPercent
+    ? `${esc(bundle.cpuLimitPercent)}%`
+    : "no limit";
   // Expiry defaults to the bundle's own default (1 hour when unset); it's overridable per run.
   const defExpiry = bundle.expirySeconds || 3600;
   // Only labels the cached fleet really carries; js/dashboard-velo-labels.js says why it is a picker.
@@ -165,7 +168,7 @@ function toggleVeloRunForm(id) {
         <span class="velo-lbl-note" data-safe-style="font-size:11px;color:var(--text-dim)"></span>
         <span class="velo-run-msg" data-safe-style="font-size:12px;color:var(--text-muted)"></span>
       </div>
-      <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">Runs across all enrolled clients unless you set a label/OS filter. Collection timeout: <strong>${timeoutNote}</strong> — set it on the bundle (Settings → Velociraptor → <em>Edit</em>) for slow artifacts like THOR. Results (+ any uploaded JSON report) are auto-collected after the wait, then imported + synthesized — or click <em>Collect now</em> on the job card.</div>
+      <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">Runs across all enrolled clients unless you set a label/OS filter. Collection timeout: <strong>${timeoutNote}</strong>, CPU limit: <strong>${cpuNote}</strong> — set them on the bundle (Settings → Velociraptor → <em>Edit</em>) for slow artifacts like THOR. Results (+ any uploaded JSON report) are auto-collected after the wait, then imported + synthesized — or click <em>Collect now</em> on the job card.</div>
       <div class="velo-ts-preview" data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px"></div>`;
   form.style.display = "block";
   veloWireLabelPickers(form);

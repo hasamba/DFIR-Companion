@@ -183,6 +183,8 @@
       undefined;
     const timeoutSeconds =
       Number(document.getElementById("veloBundleTimeout").value) || undefined;
+    const cpuLimitPercent =
+      Number(document.getElementById("veloBundleCpuLimit").value) || undefined;
     const expirySeconds =
       Number(document.getElementById("veloBundleExpiry").value) || undefined;
     const msg = document.getElementById("veloBuilderMsg");
@@ -232,6 +234,7 @@
       defaultWaitMinutes,
       timeoutSeconds,
       expirySeconds,
+      cpuLimitPercent,
       params,
       filters,
       os, // sending it is the analyst confirming it (#3336)
@@ -269,6 +272,21 @@
         btn.disabled = false;
       });
   }
+  // The CPU limit dropdown offers 10–100% in steps of 10. A bundle saved with another value (via the
+  // API) gets its own option, so editing it never silently changes the limit.
+  function veloSetCpuLimit(pct) {
+    const sel = document.getElementById("veloBundleCpuLimit");
+    const v = pct ? String(pct) : "";
+    sel.querySelectorAll("option[data-off-grid]").forEach((o) => o.remove()); // last bundle's extra
+    if (v && ![...sel.options].some((o) => o.value === v)) {
+      const opt = document.createElement("option");
+      opt.dataset.offGrid = "1";
+      opt.value = v;
+      opt.textContent = `CPU limit: ${v}%`;
+      sel.appendChild(opt);
+    }
+    sel.value = v;
+  }
   // Load a bundle's fields into the builder (shared by Edit + Duplicate).
   function veloApplyToBuilder(b) {
     document.getElementById("veloBundleName").value = b.name || "";
@@ -276,6 +294,7 @@
     document.getElementById("veloBundleDefaultWait").value =
       b.defaultWaitMinutes || "";
     document.getElementById("veloBundleTimeout").value = b.timeoutSeconds || "";
+    veloSetCpuLimit(b.cpuLimitPercent);
     document.getElementById("veloBundleExpiry").value = String(
       b.expirySeconds || 3600,
     ); // default 1 hour
@@ -317,6 +336,7 @@
     document.getElementById("veloBundleDesc").value = "";
     document.getElementById("veloBundleDefaultWait").value = "";
     document.getElementById("veloBundleTimeout").value = "";
+    document.getElementById("veloBundleCpuLimit").value = "";
     document.getElementById("veloBundleExpiry").value = "3600"; // back to the 1-hour default
     document.getElementById("veloBundleParams").value = "";
     document.getElementById("veloBundleFilters").value = "";

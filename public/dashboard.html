@@ -2907,6 +2907,19 @@
               <input id="veloBundleName" placeholder="Bundle name (e.g. Best Practice)" data-safe-style="flex:1;min-width:180px;padding:5px" />
               <input id="veloBundleDefaultWait" type="number" min="1" max="1440" placeholder="default wait (min)" title="Default minutes to wait before collecting (optional)" data-safe-style="width:150px;padding:5px" />
               <input id="veloBundleTimeout" type="number" min="60" max="86400" placeholder="timeout (sec)" title="Per-collection timeout on each endpoint (Velociraptor default 600s). Bump it for slow artifacts like THOR." data-safe-style="width:130px;padding:5px" />
+              <select id="veloBundleCpuLimit" title="CPU Limit Percent for the hunt on each endpoint — the same setting as Velociraptor's Create Hunt. Default: no limit." data-safe-style="width:150px;padding:5px">
+                <option value="">CPU limit: none</option>
+                <option value="10">CPU limit: 10%</option>
+                <option value="20">CPU limit: 20%</option>
+                <option value="30">CPU limit: 30%</option>
+                <option value="40">CPU limit: 40%</option>
+                <option value="50">CPU limit: 50%</option>
+                <option value="60">CPU limit: 60%</option>
+                <option value="70">CPU limit: 70%</option>
+                <option value="80">CPU limit: 80%</option>
+                <option value="90">CPU limit: 90%</option>
+                <option value="100">CPU limit: 100%</option>
+              </select>
               <select id="veloBundleExpiry" title="How long the hunt keeps scheduling on clients that check in later (Velociraptor's own default is a week). Default: 1 hour." data-safe-style="width:150px;padding:5px">
                 <option value="3600">expiry: 1 hour</option>
                 <option value="86400">expiry: 1 day</option>

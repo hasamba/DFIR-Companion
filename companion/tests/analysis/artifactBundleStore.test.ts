@@ -154,6 +154,33 @@ describe("ArtifactBundleStore", () => {
       }
     });
 
+    it("keeps a CPU limit percent in 1..100 and drops anything else (unset = no limit)", async () => {
+      const kept = await store.save({
+        name: "C",
+        description: "",
+        artifacts: ["A.B"],
+        cpuLimitPercent: 50.9,
+      });
+      expect(kept.cpuLimitPercent).toBe(50);
+      expect((await store.get(kept.id))?.cpuLimitPercent).toBe(50);
+      const capped = await store.save({
+        name: "C2",
+        description: "",
+        artifacts: ["A.B"],
+        cpuLimitPercent: 250,
+      });
+      expect(capped.cpuLimitPercent).toBe(100);
+      for (const bad of [0, -5, Number.NaN, "50" as unknown as number]) {
+        const saved = await store.save({
+          name: "C3",
+          description: "",
+          artifacts: ["A.B"],
+          cpuLimitPercent: bad,
+        });
+        expect(saved.cpuLimitPercent).toBeUndefined();
+      }
+    });
+
     it("saving with a built-in id stores an editable override (builtIn stays, customized flagged)", async () => {
       const saved = await store.save({
         id: "best-practice",

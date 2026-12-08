@@ -2,15 +2,17 @@
 
 import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
 import { normalizeHuntExpirySeconds } from "../integrations/velociraptor/velociraptorApi.js";
+import { normalizeCpuLimitPercent } from "../analysis/huntCpuLimit.js";
 
 export interface RunBundleTimings {
   waitMinutes: number;
   timeoutSeconds: number | undefined;
   expirySeconds: number;
+  cpuLimit: number | undefined; // the hunt's CPU Limit Percent (1..100); undefined = no limit
 }
 
 export function runBundleTimings(
-  bundle: Pick<ArtifactBundle, "defaultWaitMinutes" | "timeoutSeconds" | "expirySeconds">,
+  bundle: Pick<ArtifactBundle, "defaultWaitMinutes" | "timeoutSeconds" | "expirySeconds" | "cpuLimitPercent">,
   body: { waitMinutes?: unknown; timeoutSeconds?: unknown; expirySeconds?: unknown } | undefined,
 ): RunBundleTimings {
   // Collect delay: run override > DFIR_VELO_HUNT_WAIT_MIN > bundle default > 10; clamped 1..1440.
@@ -31,5 +33,11 @@ export function runBundleTimings(
   const expirySeconds = normalizeHuntExpirySeconds(
     Number(body?.expirySeconds) > 0 ? body?.expirySeconds : bundle.expirySeconds,
   );
-  return { waitMinutes, timeoutSeconds, expirySeconds };
+  // CPU limit: a bundle property only (set in the editor), like the timeout's saved default.
+  return {
+    waitMinutes,
+    timeoutSeconds,
+    expirySeconds,
+    cpuLimit: normalizeCpuLimitPercent(bundle.cpuLimitPercent),
+  };
 }

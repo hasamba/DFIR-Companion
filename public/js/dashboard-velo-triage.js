@@ -214,6 +214,7 @@
             ? ` · wait ${esc(b.defaultWaitMinutes)}m`
             : "") +
           (b.timeoutSeconds ? ` · timeout ${esc(b.timeoutSeconds)}s` : "") +
+          (b.cpuLimitPercent ? ` · CPU ${esc(b.cpuLimitPercent)}%` : "") +
           ` · expires ${expiryLbl}` +
           (tuned ? ` · ${tuned} tuned` : "");
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
