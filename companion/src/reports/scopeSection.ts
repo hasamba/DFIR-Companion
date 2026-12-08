@@ -47,8 +47,9 @@ export function renderScopeSection(ledger: HostScopeLedger): string {
   if (stale > 0) {
     lines.push(
       "",
-      `**${n(stale)} clearance needs review** — evidence relevant to those hosts changed after the ` +
-        `clearance was recorded.`,
+      // #3419: cleared AND out-of-scope decisions, and for more reasons than new evidence.
+      `**${n(stale)} host decision(s) need review** — the evidence or the case scope they were judged ` +
+        `against changed after they were recorded.`,
     );
   }
 

@@ -104,6 +104,12 @@
   // render() projects with the freshly-updated window AND caches its argument as
   // DfirState.lastState(), so it is handed the RAW state — an already-projected one would cache a
   // scope-narrowed subset, permanently dropping out-of-window events on the next widen/clear.
+  // #3419: a new window can put a cleared host's decision up for review, and the Host Scope panel
+  // paints from a ledger it already holds — so it reads the ledger again (it defers when hidden).
+  function reloadHostScope(caseId) {
+    if (typeof loadHostScope === "function") void loadHostScope(caseId);
+  }
+
   function receiveScopePush(caseId, msg) {
     if (!scopeOnScreen(caseId)) return;
     scopeLoad.caseId = caseId;
@@ -111,6 +117,7 @@
     scopeLoad.seq++; // a read already on its way is older than this push
     DfirScope.receive(msg.start, msg.end);
     redraw();
+    reloadHostScope(caseId);
   }
 
   // applyScope's POST was accepted. Returns false when the analyst has left that case meanwhile (the
@@ -120,6 +127,7 @@
     scopeLoad.caseId = caseId;
     scopeLoad.known = caseId;
     scopeLoad.seq++;
+    reloadHostScope(caseId);
     return true;
   }
 

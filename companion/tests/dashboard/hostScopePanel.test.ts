@@ -57,6 +57,37 @@ describe("host scope panel", () => {
     expect(html).toContain("2026-08-12");
   });
 
+  // #3419: the reason is on the row itself — the gap list loses it the moment the analyst reopens.
+  it("puts the stale reason on the review badge", () => {
+    const html = panel.renderHostScope(
+      ledger({
+        hosts: [
+          host({
+            name: "ws-042",
+            presence: "collected",
+            stale: "the case's <scope> changed",
+            gap: undefined,
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain('class="hs-stale" title="Needs review: the case&#39;s &lt;scope&gt; changed"');
+  });
+
+  // #3419: an out-of-scope host a finding links to is not stale, yet Hide out-of-scope keeps it shown.
+  it("says when a finding keeps an out-of-scope host visible", () => {
+    const linked = host({
+      name: "ws-042",
+      presence: "collected",
+      derivedStatus: "confirmed",
+      effectiveStatus: "out-of-scope",
+      gap: undefined,
+    });
+    expect(panel.renderHostScope(ledger({ hosts: [linked] }))).toContain('class="hs-stale hs-kept"');
+    const quiet = { ...linked, derivedStatus: "unknown" };
+    expect(panel.renderHostScope(ledger({ hosts: [quiet] }))).not.toContain("hs-kept");
+  });
+
   it("ranks a stale clearance above an uncollected host", () => {
     const html = panel.renderHostScope(
       ledger({

@@ -2,13 +2,11 @@ import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { requestAuthentication } from "../auth/types.js";
 import { canonicalHostName } from "../analysis/hostAlias.js";
-import { emptyHostFingerprint, type HostScopeLedger } from "../analysis/hostScope.js";
-import { loadHostScopeView, caseTacticsOf, stateWithoutFalsePositives } from "../analysis/hostScopeLoad.js";
-import type { OutOfScopeView } from "../analysis/hostScopeSpellings.js";
+import { emptyHostFingerprint, EMPTY_HOST_FINGERPRINT } from "../analysis/hostScope.js";
+import { loadHostScopeView, type HostScopeView } from "../analysis/hostScopeLoad.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import type { HostScopeStatus } from "../analysis/hostScopeStore.js";
 import { ScopeStore } from "../analysis/scope.js";
-import type { IrisTactic } from "../analysis/mitreTactics.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
@@ -40,29 +38,11 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   const falsePositiveStore = new FalsePositiveStore(ctx.store);
   const falsePositives = { load: (caseId: string) => falsePositiveStore.peek(caseId) };
 
-  async function context(caseId: string): Promise<{
-    window: { start: string | null; end: string | null };
-    tactics: IrisTactic[];
-  }> {
-    const [state, markers] = await Promise.all([
-      options.stateStore!.load(caseId),
-      falsePositives.load(caseId),
-    ]);
-    // The same false-positive view the ledger judges (#3342), or every fingerprint reads as stale.
-    return {
-      window: await scopeStore.load(caseId),
-      tactics: caseTacticsOf(stateWithoutFalsePositives(state, markers)),
-    };
-  }
-
   // Only the GET passes a signal: the POST reads the ledger to record a decision, and a closed tab
   // must not cut that write short (#2128). The GET also reads the shared case-open state (#2126).
   // The view adds the timeline's Hide out-of-scope spellings (#3344) — response-only, never in the
   // ledger the reports quote.
-  async function view(
-    caseId: string,
-    signal?: AbortSignal,
-  ): Promise<{ ledger: HostScopeLedger } & OutOfScopeView> {
+  async function view(caseId: string, signal?: AbortSignal): Promise<HostScopeView> {
     return loadHostScopeView(
       {
         state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
@@ -126,9 +106,9 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
       // every decision would be flagged stale the moment it is written. A host the case holds no
       // evidence for still gets the deterministic empty-evidence fingerprint, so a legitimate
       // "decommissioned before the incident" call is not born needing review.
-      const before = (await view(caseId)).ledger;
+      const { ledger: before, basisContext } = await view(caseId);
       const row = before.hosts.find((h) => h.name === host);
-      const { window, tactics } = await context(caseId);
+      const { window, caseTactics: tactics } = basisContext;
 
       await options.hostScopeStore!.append(caseId, {
         host,
@@ -144,6 +124,12 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
             ? tactics
             : [],
           evidenceFingerprint: row?.fingerprint ?? emptyHostFingerprint(window, tactics),
+          // #3419: kept apart so staleness can tell this host's evidence from the case's window/tactics.
+          scope: {
+            hostFingerprint: row?.hostFingerprint ?? EMPTY_HOST_FINGERPRINT,
+            caseTactics: tactics,
+            window,
+          },
         },
       });
       const { ledger, ...outOfScope } = await view(caseId);

@@ -11,6 +11,9 @@ import type { HostEvidence, HostEvidenceMap } from "./hostScopeAggregate.js";
 import { evaluateEligibility, type Eligibility } from "./hostScopeEligibility.js";
 import type { HostScopeDecision, HostScopeStatus } from "./hostScopeStore.js";
 import type { ContainmentSummary } from "./containment.js";
+import { hostEvidenceFingerprint, staleReason } from "./hostScopeStaleness.js";
+
+export { hostEvidenceFingerprint } from "./hostScopeStaleness.js";
 
 // The host scope ledger: what is affected, what was never looked at, and what an analyst has
 // asserted. Derived on read from evidence the case already holds — nothing here is persisted except
@@ -40,6 +43,7 @@ export interface HostScopeRow {
   referencedBy: string[];
   gap?: string;
   fingerprint: string; // current evidence fingerprint — a new decision records this as its basis
+  hostFingerprint: string; // #3419: this host's own evidence only — a new decision records it in basis.scope
 }
 
 export interface HostScopeLedger {
@@ -55,6 +59,9 @@ export interface HostScopeLedger {
 
 export interface BuildHostScopeInput {
   evidence: HostEvidenceMap;
+  // #3419: the same hosts' evidence BEFORE false-positive marks — what a decision's host fingerprint is
+  // judged on, so a mark (which removes evidence) never makes a decision stale. Omitted, `evidence`.
+  stableEvidence?: HostEvidenceMap;
   decisions: readonly HostScopeDecision[];
   window: { start: string | null; end: string | null };
   caseTactics: readonly IrisTactic[];
@@ -106,15 +113,14 @@ export function emptyHostFingerprint(
   return evidenceFingerprint(emptyEvidence(), window, caseTactics);
 }
 
+/** #3419: the host fingerprint of a host the case holds no evidence for (see emptyHostFingerprint). */
+export const EMPTY_HOST_FINGERPRINT = hostEvidenceFingerprint(emptyEvidence());
+
 function deriveStatus(evidence: HostEvidence): HostScopeStatus {
   if (evidence.findingIds.size > 0) return "confirmed";
   if (evidence.maxSeverity === "High" || evidence.maxSeverity === "Critical") return "suspected";
   return "unknown";
 }
-
-// The statuses an analyst ASSERTS over the evidence. Both are signed, carry a required reason, and
-// are the only ones staleness can apply to — `unknown` is a retraction, not a claim.
-const ASSERTING_STATUSES: readonly HostScopeStatus[] = ["cleared", "out-of-scope"];
 
 // A decision to `unknown` is REOPEN — "return this host to automatic" — not an assertion that the
 // host is unremarkable. Honouring it literally would let one click hide a Critical finding behind a
@@ -189,20 +195,18 @@ export function buildHostScopeLedger(input: BuildHostScopeInput): HostScopeLedge
     const referencedBy = [...ev.referencedBy].sort();
     const fingerprint = evidenceFingerprint(ev, window, caseTactics);
 
-    // Staleness applies ONLY to a decision that asserts something over the evidence. A reopen
-    // (`unknown`) retracts the assertion and hands the host back to derivation, so there is nothing
-    // left to go stale — flagging it anyway put "clearance needs review" at the top of the gap list
-    // for a clearance that no longer exists, which is a worse lie than the one staleness prevents.
-    let stale: string | undefined;
-    if (decision && ASSERTING_STATUSES.includes(decision.to)) {
-      if (!decision.basis.evidenceFingerprint) {
-        stale = "the decision recorded no evidence basis";
-      } else if (decision.basis.evidenceFingerprint !== fingerprint) {
-        stale = "evidence for this host changed since the decision was recorded";
-      } else if (decision.to === "cleared" && derivedStatus === "confirmed") {
-        stale = "a finding now references this host";
-      }
-    }
+    // #3419: judged on this host's evidence BEFORE false-positive marks (a mark removes evidence, which
+    // can only support the decision). The legacy combined hash keeps the view it was recorded from.
+    const hostFingerprint = hostEvidenceFingerprint(input.stableEvidence?.get(name) ?? ev);
+    // Staleness applies ONLY to a decision that asserts something over the evidence (see staleReason).
+    const stale = staleReason({
+      decision,
+      derivedStatus,
+      legacyFingerprint: fingerprint,
+      hostFingerprint,
+      window,
+      caseTactics,
+    });
 
     const row: HostScopeRow = {
       name,
@@ -218,6 +222,7 @@ export function buildHostScopeLedger(input: BuildHostScopeInput): HostScopeLedge
       eventCount: ev.eventCount,
       referencedBy,
       fingerprint,
+      hostFingerprint,
     };
     const gap = gapOf({ presence, derivedStatus, eligibility, referencedBy });
     if (gap) row.gap = gap;
