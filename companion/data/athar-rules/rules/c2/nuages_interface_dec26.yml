@@ -1,0 +1,57 @@
+title: C2 - Nuages Dashboard web interface
+id: 8a43eb3f-72e5-4763-9467-42c296834385
+status: experimental
+description: |
+  Detects the bundled Nuages operator dashboard by its title and JavaScript
+  asset. Rebuilt bundles can have a different filename.
+# Source credit: p3nt4 (upstream).
+references:
+- https://github.com/p3nt4/Nuages/blob/70f7d96ed2e61f9dc4c23a6bc081b366d59866b7/Clients/Nuages_Dashboard/dist/index.html
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: Nuages Dashboard
+    http.body|contains|all:
+    - /assets/index-b4X2jVg0.js
+  condition: selection
+identifies:
+  product: Nuages Dashboard
+  family: nuages
+  category: c2
+confidence: medium
+falsepositives:
+- Mirrors and training sites may serve the same interface.
+tests:
+- name: Reduced stock markup
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Nuages Dashboard</title>
+    <a href="/assets/index-b4X2jVg0.js"></a>
+- name: Missing /assets/index-b4X2jVg0.js
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Nuages Dashboard</title>
+    <a href="unrelated"></a>
+- name: Different title
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Documentation</title>
+    <a href="/assets/index-b4X2jVg0.js"></a>

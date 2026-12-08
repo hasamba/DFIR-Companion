@@ -7,7 +7,7 @@ description: |
   the Metasploit self-signed CA, which the same interface usually serves.
 references:
   - https://docs.rapid7.com/metasploit/
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

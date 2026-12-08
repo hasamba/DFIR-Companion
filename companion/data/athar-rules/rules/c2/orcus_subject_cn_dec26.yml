@@ -1,0 +1,55 @@
+title: C2 - Orcus RAT TLS subject common name
+id: fbffc37c-6768-4fef-8fdd-f7173cb924f7
+status: experimental
+description: |
+  Detects TLS leaf certificates with either of the two Orcus RAT subject
+  common names documented in Trend Micro’s malware certificate study.
+# Source credit: Mohamad Mokbel (Trend Micro).
+references:
+- https://www.trendmicro.com/content/dam/trendmicro/global/en/research/21/i/ssl-tls-technical-brief/ssl-tls-technical-brief.pdf#page=8
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.subject.cn:
+    - Orcus Server
+    - OrcusServerCertificate
+  condition: selection
+identifies:
+  product: Orcus RAT
+  family: orcus
+  category: c2
+confidence: medium
+falsepositives:
+- Research systems and unrelated certificates can reuse a common name.
+tests:
+- name: Reported subject Orcus Server
+  expect: match
+  response:
+    tls.cert.subject.cn:
+    - Orcus Server
+- name: Reported subject OrcusServerCertificate
+  expect: match
+  response:
+    tls.cert.subject.cn:
+    - OrcusServerCertificate
+- name: Longer unrelated name
+  expect: no_match
+  response:
+    tls.cert.subject.cn:
+    - Orcus Server Labs
+- name: Only issuer matches
+  expect: no_match
+  response:
+    tls.cert.issuer.cn:
+    - Orcus Server
+    tls.cert.subject.cn:
+    - unrelated.example

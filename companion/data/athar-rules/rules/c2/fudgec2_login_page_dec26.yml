@@ -1,0 +1,53 @@
+title: C2 - FudgeC2 web interface
+id: b6538b75-c9c2-4fb5-a90e-664ec4d0d28b
+status: experimental
+description: |
+  Detects the FudgeC2 login page by its title, product heading and branded
+  login image.
+references:
+  - https://github.com/Ziconius/FudgeC2/blob/29de6e44bb108985dab54c6a6cfe7c943253ec05/FudgeC2/ServerApp/templates/HeaderTemplate.html
+  - https://github.com/Ziconius/FudgeC2/blob/29de6e44bb108985dab54c6a6cfe7c943253ec05/FudgeC2/ServerApp/templates/auth/LoginPage.html
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: FudgeC2
+    http.body|contains|all:
+      - <h2>FudgeC2</h2>
+      - /images/fudge.png
+  condition: selection_page
+identifies:
+  product: FudgeC2
+  family: fudgec2
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror serving a copy of the interface.
+tests:
+  - name: Upstream interface markers
+    expect: match
+    response:
+      http.title: FudgeC2
+      http.body: <img src="/static/images/fudge.png"><h2>FudgeC2</h2>
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: FudgeC2
+  - name: Documentation with a copied marker
+    expect: no_match
+    response:
+      http.title: FudgeC2 documentation
+      http.body: <img src="/static/images/fudge.png"><h2>FudgeC2</h2>
+  - name: Title and product heading on a different page
+    expect: no_match
+    response:
+      http.title: FudgeC2
+      http.body: <h2>FudgeC2</h2>

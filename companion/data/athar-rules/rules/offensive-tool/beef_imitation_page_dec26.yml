@@ -1,0 +1,79 @@
+title: Offensive Tool - BeEF Web Server Imitation Page
+id: d8b6e7ea-2fb0-42df-8fbb-b0332b9a2493
+related:
+  - id: e7cb5302-316f-48ca-b809-61b43e762866   # Offensive Tool - BeEF Login Page
+    type: similar
+status: experimental
+description: |
+  Detects the hook server of BeEF, the Browser Exploitation Framework, by the
+  fake default page it serves at / to look like an ordinary web server. With
+  the default setting (web_server_imitation, type "apache") it answers with
+  the CentOS Apache 2.2.3 test page, and with type "iis" with an IIS "Under
+  Construction" page. Both copies load their images from BeEF's admin UI,
+  "<base_path>/media/images/icons/" ("/ui/media/images/icons/" by default),
+  where the real pages use "/icons/" or none. The rule needs the title and
+  that image path together. The nginx imitation and a server with the
+  imitation turned off are not covered.
+references:
+  - https://github.com/beefproject/beef
+  - https://github.com/beefproject/beef/blob/3edbaec9f14e3a951cf7ca971292e494fa6d9991/core/main/router/router.rb#L102-L272
+author: Hamed Khavari
+date: 2026-12-01
+modified: 2026-12-03
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.initial_access
+  - attack.t1189
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_apache:
+    http.title: 'Apache HTTP Server Test Page powered by CentOS'
+    http.body|contains: '/media/images/icons/apache_pb.gif'
+  selection_iis:
+    http.title: 'Under Construction'
+    http.body|contains: '/media/images/icons/pagerror.gif'
+  condition: selection_apache or selection_iis
+identifies:
+  product: BeEF
+  family: beef
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by red teams and security trainings (the tool is dual-use)
+tests:
+  # Captured on 2026-12-01 from BeEF built from the beefproject/beef master
+  # branch with its Dockerfile and started on localhost. The headers are as
+  # received except Content-Length, which is left out; the body is cut after
+  # the image links.
+  - name: Apache imitation page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      server: Apache/2.2.3 (CentOS)
+      content-type: text/html; charset=UTF-8
+      x-xss-protection: 1; mode=block
+      x-content-type-options: nosniff
+      x-frame-options: SAMEORIGIN
+      connection: keep-alive
+
+      <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><head><title>Apache HTTP Server Test Page powered by CentOS</title><meta http-equiv="Content-Type" content="text/html; charset=UTF-8" /></head><body><h1>Apache 2 Test Page<br><font size="-1"><strong>powered by</font> CentOS</strong></h1><p><a href="http://httpd.apache.org/"><img src="/ui/media/images/icons/apache_pb.gif" alt="[ Powered by Apache ]"/></a> <a href="http://www.centos.org/"><img src="/ui/media/images/icons/powered_by_rh.png" alt="[ Powered by CentOS Linux ]" width="88" height="31" /></a></p>
+  # Made-up samples; the IIS one follows router.rb.
+  - name: IIS imitation page
+    expect: match
+    response:
+      http.title: 'Under Construction'
+      http.body: '<html><head><title ID=titletext>Under Construction</title></head><body><img ID=pagerrorImg src="/ui/media/images/icons/pagerror.gif" width=36 height=48></body></html>'
+  - name: Real CentOS Apache test page
+    expect: no_match
+    response:
+      http.title: 'Apache HTTP Server Test Page powered by CentOS'
+      http.body: '<p><a href="http://httpd.apache.org/"><img src="/icons/apache_pb.gif" alt="[ Powered by Apache ]"/></a></p>'
+  - name: Other page that loads the same image path
+    expect: no_match
+    response:
+      http.title: 'Gallery'
+      http.body: '<img src="/ui/media/images/icons/apache_pb.gif">'

@@ -1,0 +1,42 @@
+title: Offensive Tool - NeuroSploit Favicon
+id: 5d9fa480-4da9-47d9-b8c6-a33ad0cad7be
+status: experimental
+description: |
+  Detects the stock SVG linked as the favicon by the NeuroSploit console. A site can
+  copy or replace this public asset.
+references:
+  - https://github.com/JoasASantos/NeuroSploit/blob/983b00a1dca082b1646770c87397e396d5e1a130/web/public/logo.svg
+  - https://github.com/JoasASantos/NeuroSploit/blob/983b00a1dca082b1646770c87397e396d5e1a130/web/public/index.html
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: -1162147578
+  condition: selection_icon
+identifies:
+  product: NeuroSploit
+  family: neurosploit
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror of this icon or an unrelated MurmurHash3 collision can match.
+tests:
+  # The positive hash was reproduced from the distributed bytes.
+  - name: Published icon bytes
+    expect: match
+    response:
+      http.favicon.mmh3: -1162147578
+  - name: Different stock icon
+    expect: no_match
+    response:
+      http.favicon.mmh3: -1101242862
+  - name: Title without icon
+    expect: no_match
+    response:
+      http.title: NeuroSploit

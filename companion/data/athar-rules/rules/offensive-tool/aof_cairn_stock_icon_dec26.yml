@@ -1,0 +1,42 @@
+title: Offensive Tool - Cairn Favicon
+id: 2958b056-7f88-4980-bbd5-d866e2703758
+status: experimental
+description: |
+  Detects the stock SVG favicon linked by the Cairn console. The hash uses the
+  response bytes including whitespace.
+references:
+  - https://github.com/oritera/Cairn/blob/8e7e0ea67552383851dfcabfba0c4e9c8d007878/cairn/src/cairn/server/static/favicon.svg
+  - https://github.com/oritera/Cairn/blob/8e7e0ea67552383851dfcabfba0c4e9c8d007878/cairn/src/cairn/server/static/index.html
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: 762324858
+  condition: selection_icon
+identifies:
+  product: Cairn
+  family: cairn
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror of this icon or an unrelated MurmurHash3 collision can match.
+tests:
+  # The positive hash was reproduced from the distributed bytes.
+  - name: Published icon bytes
+    expect: match
+    response:
+      http.favicon.mmh3: 762324858
+  - name: Different stock icon
+    expect: no_match
+    response:
+      http.favicon.mmh3: -1101242862
+  - name: Title without icon
+    expect: no_match
+    response:
+      http.title: Cairn

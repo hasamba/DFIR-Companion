@@ -1,0 +1,46 @@
+title: Remote Access - Remotely Stock Favicon (MurmurHash3)
+id: 5a6a5ffd-f036-4a19-b079-15ab624981cb
+status: experimental
+description: |
+  Detects the favicon shipped in the Remotely server’s web root. The application
+  shell does not supply an icon link, so a baseline collector can use its /favicon.ico
+  fallback.
+references:
+  - https://github.com/immense/Remotely/blob/ec0d45d8f83ee512e60306ce4ddefed6509bd903/Server/wwwroot/favicon.ico
+  - https://github.com/immense/Remotely/blob/ec0d45d8f83ee512e60306ce4ddefed6509bd903/Server/Components/App.razor
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/remotely.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: -1024877052
+  condition: selection_icon
+identifies:
+  product: Remotely
+  family: remotely
+  category: remote-access
+confidence: high
+falsepositives:
+  - A site using the Remotely web asset can match.
+tests:
+  # Positive hashes were calculated from the published icon bytes. The different icon is a
+  # reviewed negative control. The title-only case is synthetic.
+  - name: Stock icon at /favicon.ico
+    response:
+      http.favicon.mmh3: -1024877052
+    expect: match
+  - name: Another product’s stock icon
+    response:
+      http.favicon.mmh3: -1101242862
+    expect: no_match
+  - name: Matching product name without the icon
+    response:
+      http.title: Remotely
+    expect: no_match

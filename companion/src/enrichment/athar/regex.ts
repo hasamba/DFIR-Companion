@@ -11,6 +11,28 @@ import { checkRegexSafety } from "../../analysis/regexSafety.js";
 export type TranslateResult = { ok: true; regex: RegExp } | { ok: false; reason: string };
 
 const MAX_RE_LENGTH = 1000;
+// The translation is longer than the source: each letter in a scoped (?i:…) group becomes a
+// four-character class such as [aA]. The shared ReDoS check caps user-typed patterns at 512, which
+// the upstream ARTEX brand pattern passes once expanded (#3405). The source stays capped at
+// MAX_RE_LENGTH above; this bounds only the expansion of it, and every structural check still runs.
+const MAX_TRANSLATED_LENGTH = 4 * MAX_RE_LENGTH;
+// RE2's ASCII POSIX classes (only valid inside a bracket expression), as JS class members under `u`.
+const POSIX_CLASSES: Readonly<Record<string, string>> = {
+  alnum: "0-9A-Za-z",
+  alpha: "A-Za-z",
+  ascii: "\\x00-\\x7F",
+  blank: "\\t ",
+  cntrl: "\\x00-\\x1F\\x7F",
+  digit: "0-9",
+  graph: "!-~",
+  lower: "a-z",
+  print: " -~",
+  punct: "!-\\/:-@\\[-\\x60\\{-~",
+  space: "\\t\\n\\v\\f\\r ",
+  upper: "A-Z",
+  word: "0-9A-Za-z_",
+  xdigit: "0-9A-Fa-f",
+};
 // Characters JS's `u` mode accepts after a backslash outside a class (the syntax characters).
 const SYNTAX = new Set([..."^$\\.*+?()[]{}|/"]);
 
@@ -94,6 +116,26 @@ function rewrite(src: string): Scan {
   return { out };
 }
 
+/**
+ * One `[:name:]` member at `start` inside a bracket expression, as JS class members. `end` is the
+ * index of its closing `]`. Negated (`[:^name:]`) and unknown names are refused, and so are
+ * `upper`/`lower` inside a scoped (?i:…) group, where RE2 would fold them to both cases.
+ */
+function posixClass(
+  src: string,
+  start: number,
+  ci: boolean,
+): { members: string; end: number; error?: undefined } | { error: string } {
+  const m = /^\[:(\^?)([a-z]+):\]/.exec(src.slice(start, start + 12));
+  if (!m) return { error: "malformed POSIX class" };
+  const members = POSIX_CLASSES[m[2]];
+  if (m[1] || !Object.hasOwn(POSIX_CLASSES, m[2]) || members === undefined)
+    return { error: `POSIX class [:${m[1]}${m[2]}:] is not supported` };
+  if (ci && (m[2] === "upper" || m[2] === "lower"))
+    return { error: "a case POSIX class inside a case-insensitive group is not supported" };
+  return { members, end: start + m[0].length - 1 };
+}
+
 function readClass(src: string, start: number, ci: boolean): { text: string; next: number; error?: string } {
   let i = start + 1;
   let text = "[";
@@ -114,7 +156,13 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
       else text += classChar(n);
       continue;
     }
-    if (c === "[" && src[i + 1] === ":") return { text, next: i, error: "POSIX classes are not supported" };
+    if (c === "[" && src[i + 1] === ":") {
+      const posix = posixClass(src, i, ci);
+      if (posix.error !== undefined) return { text, next: i, error: posix.error };
+      text += posix.members;
+      i = posix.end;
+      continue;
+    }
     if (c === "-" && ci && text.length > 1 && src[i + 1] !== "]")
       return { text, next: i, error: "a range inside a case-insensitive group is not supported" };
     // A plain `-` stays a range operator; every other character is a literal.
@@ -136,7 +184,7 @@ export function translateRe2(pattern: string): TranslateResult {
   }
   const scanned = rewrite(body);
   if (scanned.error) return { ok: false, reason: scanned.error };
-  const safety = checkRegexSafety(scanned.out, `${flags}u`);
+  const safety = checkRegexSafety(scanned.out, `${flags}u`, MAX_TRANSLATED_LENGTH);
   if (!safety.ok) return { ok: false, reason: safety.reason ?? "unsafe regular expression" };
   try {
     return { ok: true, regex: new RegExp(scanned.out, `${flags}u`) };

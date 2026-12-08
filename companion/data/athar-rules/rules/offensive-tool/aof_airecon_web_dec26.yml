@@ -1,0 +1,62 @@
+title: Offensive Tool - AIRecon web interface
+id: 713e712b-b442-4807-9a28-1419d0a86c50
+status: experimental
+description: |
+  Detects the AIRecon proxy by the product title and description in its
+  OpenAPI document. The document requires the optional HTTP probe.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/pikpikcu/airecon/blob/e5bb22b5089f21c73472461795abfe6b1f3f9b8f/airecon/proxy/server.py
+  - https://www.offensive.agency/agent/airecon
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+probes:
+  page:
+    protocol: http
+    request:
+      method: GET
+      path: /openapi.json
+detection:
+  selection:
+    probe: page
+    http.status_code: 200
+    http.body|contains|all:
+      - '"openapi"'
+      - '"AIRecon Proxy"'
+      - '"LLM + Docker Sandbox Bridge"'
+  condition: selection
+identifies:
+  product: AIRecon
+  family: airecon
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream API metadata
+    expect: match
+    probes:
+      page:
+        http.status_code: 200
+        http.body: '{"openapi": "3.1.0", "info": {"title": "AIRecon Proxy", "description": "LLM + Docker Sandbox Bridge"}}'
+  - name: Generic OpenAPI title
+    expect: no_match
+    probes:
+      page:
+        http.status_code: 200
+        http.body: '{"openapi":"3.1.0","info":{"title":"FastAPI"}}'
+  - name: Markers on a different path
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.body: '{"openapi": "3.1.0", "info": {"title": "AIRecon Proxy", "description": "LLM + Docker Sandbox Bridge"}}'

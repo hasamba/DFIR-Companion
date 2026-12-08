@@ -10,7 +10,7 @@ description: |
   those by their HTTP responses.
 references:
   - https://github.com/jpillora/chisel
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

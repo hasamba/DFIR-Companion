@@ -1,0 +1,49 @@
+title: Offensive Tool - WormXGPT web interface
+id: 0f41f09e-5203-41ef-8ad4-7c076e03ab28
+status: experimental
+description: |
+  Detects the WormXGPT web interface by its exact title and multi-provider
+  terminal metadata.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/gaur-avvv/wormxgpt/blob/d4abdb4c782d3489d5b107b072c01217d53e9396/index.html
+  - https://www.offensive.agency/agent/wormxgpt
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: WormGPT Red Terminal
+    http.body|contains: WormGPT - Advanced Multi-Provider AI Terminal
+  condition: selection
+identifies:
+  product: WormXGPT
+  family: wormxgpt
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: WormGPT Red Terminal
+      http.body: WormGPT - Advanced Multi-Provider AI Terminal
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: WormGPT Red Terminal
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.body: WormGPT - Advanced Multi-Provider AI Terminal

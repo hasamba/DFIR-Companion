@@ -1,0 +1,75 @@
+title: C2 - Mythic web interface
+id: 8e604fca-1a94-4a7b-b8e5-47c642db298f
+status: experimental
+description: |
+  Detects the Mythic web login by a root redirect with a relative Location
+  header pointing to /new/login and a product title on that page. The title
+  check requires the optional HTTP probe.
+# Source credit: Hunt.io (published hunt).
+references:
+  - https://hunt.io/blog/hunting-c2-panels-beginners-guide
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+probes:
+  page:
+    protocol: http
+    request:
+      method: GET
+      path: /new/login
+detection:
+  selection_redirect:
+    http.status_code:
+      - 301
+      - 302
+      - 303
+      - 307
+      - 308
+    http.headers.location: /new/login
+  selection_login:
+    probe: page
+    http.status_code: 200
+    http.title|contains: Mythic
+  condition: selection_redirect and selection_login
+identifies:
+  product: Mythic
+  family: mythic
+  category: c2
+confidence: high
+falsepositives:
+  - A copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Root redirect and branded login
+    expect: match
+    response:
+      http.status_code: 302
+      http.headers.location: /new/login
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Mythic
+  - name: Same redirect, unrelated login
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /new/login
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Login
+  - name: Branded login without the root redirect
+    expect: no_match
+    probes:
+      page:
+        http.status_code: 200
+        http.title: Mythic
+native:
+  huntio: html.head.title LIKE '%Mythic%' AND http.redirected.url LIKE '%/new/login'

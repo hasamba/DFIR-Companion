@@ -1,0 +1,48 @@
+title: C2 - L3MON Manager panel title
+id: fc55ad37-4c8b-4e22-90d8-0f8d335c2b3d
+status: experimental
+description: |
+  Detects the L3MON Android RAT management panel by the title in its shared
+  HTML head. This covers indexed login pages and root-mounted copies.
+  Stock installations redirect an unauthenticated root request to /login.
+references:
+  - https://github.com/efxtv/L3MON/blob/7fff3f144fa2b908c2da9a83742c6b977cd88c12/assets/views/partials/head.ejs
+  - https://github.com/efxtv/L3MON/blob/7fff3f144fa2b908c2da9a83742c6b977cd88c12/assets/views/login.ejs
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'L3MON Manager'
+  condition: selection_title
+identifies:
+  product: L3MON Manager
+  family: l3mon
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror or training page reusing the panel title.
+tests:
+  # Reduced fixture using the title from the shared EJS head.
+  - name: Panel template
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+
+      <title>L3MON Manager</title>
+    expect: match
+  - name: Documentation about the panel
+    response:
+      http.title: L3MON Manager documentation
+    expect: no_match
+  - name: Login redirect only
+    response:
+      http.status_code: 302
+      http.headers.location: /login
+    expect: no_match
+native:
+  censys: 'web.endpoints.http.html_title: "L3MON Manager"'

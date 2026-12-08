@@ -9,7 +9,7 @@ description: |
   evilginx_cert_nov26 matches the older "Evilginx API" organisation.
 references:
   - https://github.com/kgretzky/evilginx2
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

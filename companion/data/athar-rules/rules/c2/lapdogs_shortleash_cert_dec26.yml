@@ -1,0 +1,74 @@
+title: C2 - LapDogs ShortLeash TLS certificate
+id: 8f66d40f-b62b-4090-8947-fbfbe968e929
+status: experimental
+description: |
+  Detects the self-signed TLS identity SecurityScorecard STRIKE observed on
+  ShortLeash services in the LapDogs ORB network. The subject attributes can
+  appear in either published order, and each node can generate a different key
+  and serial number.
+references:
+  - https://securityscorecard.com/wp-content/uploads/2025/06/LapDogs-STRIKE-Report-June-2025.pdf#page=25
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.self_signed: true
+    tls.cert.subject.cn: ROOT
+    tls.cert.subject.o: LAPD
+    tls.cert.subject.dn|re|all:
+      - (^|, *)OU=Police department( *,|$)
+      - (^|, *)L=LA( *,|$)
+      - (^|, *)ST=California( *,|$)
+      - (^|, *)C=US( *,|$)
+  condition: selection
+identifies:
+  product: ShortLeash TLS service
+  family: shortleash
+  category: c2
+confidence: high
+falsepositives:
+  - A honeypot or research system can reproduce the certificate identity.
+tests:
+  - name: First published subject layout
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: ROOT
+      tls.cert.subject.o: LAPD
+      tls.cert.subject.dn: CN=ROOT, O=LAPD, ST=California, C=US, L=LA, OU=Police department
+  - name: Reordered subject
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: ROOT
+      tls.cert.subject.o: LAPD
+      tls.cert.subject.dn: CN=ROOT,O=LAPD,ST=California,C=US,OU=Police department,L=LA
+  - name: Certificate signed by another authority
+    expect: no_match
+    response:
+      tls.cert.self_signed: false
+      tls.cert.subject.cn: ROOT
+      tls.cert.subject.o: LAPD
+      tls.cert.subject.dn: CN=ROOT, O=LAPD, ST=California, C=US, L=LA, OU=Police department
+  - name: Different locality with the same prefix
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: ROOT
+      tls.cert.subject.o: LAPD
+      tls.cert.subject.dn: CN=ROOT, O=LAPD, ST=California, C=US, L=LAX, OU=Police department
+  - name: Different organizational unit
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: ROOT
+      tls.cert.subject.o: LAPD
+      tls.cert.subject.dn: CN=ROOT, O=LAPD, ST=California, C=US, L=LA, OU=Public records

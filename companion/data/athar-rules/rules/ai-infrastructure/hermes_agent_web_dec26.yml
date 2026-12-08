@@ -1,0 +1,47 @@
+title: AI Infrastructure - Hermes Agent web interface
+id: 364183c0-da72-4e0c-9602-516dcc1c06a3
+status: experimental
+description: |
+  Detects the Hermes Agent dashboard by its exact page title and the SHA-256
+  of its bundled favicon.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/NousResearch/hermes-agent/blob/13bed071c448c7b2d63a89cc1db1eae2005aaf35/web/index.html
+  - https://github.com/NousResearch/hermes-agent/blob/13bed071c448c7b2d63a89cc1db1eae2005aaf35/web/public/favicon.ico
+  - https://www.offensive.agency/agent/hermes-agent
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: Hermes Agent - Dashboard
+    http.favicon.sha256: a5765ffc24a7f1f149ffe0732e2a67e78d3fb578f563271de7ad19aa188fda7a
+  condition: selection
+identifies:
+  product: Hermes Agent
+  family: hermes-agent
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: Hermes Agent - Dashboard
+      http.favicon.sha256: a5765ffc24a7f1f149ffe0732e2a67e78d3fb578f563271de7ad19aa188fda7a
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Hermes Agent - Dashboard
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.favicon.sha256: a5765ffc24a7f1f149ffe0732e2a67e78d3fb578f563271de7ad19aa188fda7a

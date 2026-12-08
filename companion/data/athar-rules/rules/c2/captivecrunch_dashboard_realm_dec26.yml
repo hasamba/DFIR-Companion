@@ -1,0 +1,57 @@
+title: C2 - CaptiveCrunch Blue Team Dashboard authentication realm
+id: 8e80c19c-9221-4d5f-ba82-bb54f83822e0
+status: experimental
+description: |
+  Detects the HTTP Basic realm "Blue Team Dashboard" observed by @Syndikalist
+  on a service Microsoft associated with CaptiveCrunch. TLP-Unclear also
+  reported the realm alongside the page text "Blue Team Training Kit".
+  The realm is a hunting lead. An actor attribution needs separate evidence.
+references:
+  - https://x.com/Syndikalist/status/2083899751381033208
+  - https://www.tlp-unclear.com/posts/midnight-blizzards-captivecrunch-infrastructure/
+  - https://www.microsoft.com/en-us/security/blog/2026/07/31/captivecrunch-midnight-blizzard-targets-travelers-worldwide-for-malware-delivery-and-credential-theft/
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_realm:
+    http.headers.www-authenticate|startswith: 'Basic realm="Blue Team Dashboard"'
+  condition: selection_realm
+identifies:
+  product: CaptiveCrunch-associated Blue Team Dashboard realm
+  category: c2
+confidence: medium
+falsepositives:
+  - Training dashboards, emulations or other HTTP services using the same realm.
+tests:
+  # The first fixture contains the status, challenge and title visible in the original FOFA screenshot.
+  - name: Published dashboard challenge
+    response:
+      http.status_code: 401
+      http.headers.www-authenticate: 'Basic realm="Blue Team Dashboard"'
+      http.title: Authentication Required
+    expect: match
+  - name: Same realm with an additional auth parameter
+    response:
+      http.headers.www-authenticate: 'Basic realm="Blue Team Dashboard", charset="UTF-8"'
+    expect: match
+  - name: Similar training realm
+    response:
+      http.headers.www-authenticate: 'Basic realm="Blue Team Dashboard Training"'
+    expect: no_match
+  - name: Phrase in the page with a different challenge
+    response:
+      http.headers.www-authenticate: 'Basic realm="Restricted"'
+      http.body: Blue Team Dashboard
+    expect: no_match
+  - name: Realm under a different authentication scheme
+    response:
+      http.headers.www-authenticate: 'Digest realm="Blue Team Dashboard"'
+    expect: no_match
+native:
+  # Header-scoped FOFA rendering of the published hunt.
+  fofa: 'header="Www-Authenticate: Basic realm=\"Blue Team Dashboard\""'

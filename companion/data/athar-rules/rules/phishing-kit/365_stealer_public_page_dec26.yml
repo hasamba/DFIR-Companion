@@ -1,0 +1,71 @@
+title: Phishing Kit - 365-Stealer Web Interface
+id: 621abaa6-9aea-42d4-a76b-0196da1566f3
+status: experimental
+description: |
+  Detects the shipped 365-Stealer advertising-training landing template. Its branded
+  title, unusual image attribute and favicon MIME literal appear together. It can also
+  be used in authorized simulations.
+references:
+  - https://github.com/AlteredSecurity/365-Stealer/blob/a328ac815661f0362667d3cbae544a06b037d42a/templates/index.html
+  - https://github.com/AlteredSecurity/365-Stealer/blob/a328ac815661f0362667d3cbae544a06b037d42a/365-Stealer.py#L1970-L1983
+  - https://github.com/stamparm/trails/blob/6b8fdc6879abced6e325e3bc56e6abc6b7c68b91/malicious/365stealer_phishtool.txt
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Microsoft Advertising courses - Training - Microsoft Advertising
+    http.body|contains|all:
+      - <img href="/static/assets/img/logo.PNG">
+      - type="image/icon type"
+  condition: selection_page
+identifies:
+  product: 365-Stealer
+  family: 365-stealer
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Microsoft Advertising courses - Training - Microsoft Advertising</title></head><body>
+      <img href="/static/assets/img/logo.PNG">
+      type="image/icon type"
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Microsoft Advertising courses - Training - Microsoft Advertising</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      <img href="/static/assets/img/logo.PNG">
+      type="image/icon type"
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Microsoft Advertising courses - Training - Microsoft Advertising</title></head><body>
+      <img href="/static/assets/img/logo.PNG">
+
+      </body></html>

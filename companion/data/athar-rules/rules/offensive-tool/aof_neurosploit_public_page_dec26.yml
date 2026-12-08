@@ -1,0 +1,75 @@
+title: Offensive Tool - NeuroSploit Web Interface
+id: 502aaba1-fbeb-451c-93bd-0423949f3dae
+status: experimental
+description: |
+  Detects the separately served NeuroSploit web console. The Node service maps its
+  root to this document. The title, local terminal stylesheet and product subtitle
+  appear on the same page.
+references:
+  - https://github.com/JoasASantos/NeuroSploit/blob/983b00a1dca082b1646770c87397e396d5e1a130/web/public/index.html
+  - https://github.com/JoasASantos/NeuroSploit/blob/983b00a1dca082b1646770c87397e396d5e1a130/web/server.js
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: NeuroSploit
+    http.body|contains|all:
+      - href="logo.svg"
+      - /vendor/xterm.css
+      - class="brand-sub">Autonomous offensive security
+  condition: selection_page
+identifies:
+  product: NeuroSploit
+  family: neurosploit
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>NeuroSploit</title></head><body>
+      href="logo.svg"
+      /vendor/xterm.css
+      class="brand-sub">Autonomous offensive security
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>NeuroSploit</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      href="logo.svg"
+      /vendor/xterm.css
+      class="brand-sub">Autonomous offensive security
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>NeuroSploit</title></head><body>
+      href="logo.svg"
+      /vendor/xterm.css
+
+      </body></html>

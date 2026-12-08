@@ -1,0 +1,156 @@
+title: Remote Access - ShellHub Community Edition
+id: 0c6b8d8b-5b50-41df-a06c-ffb85cbfbe6a
+status: experimental
+description: |
+  Detects the operator-hosted ShellHub Community edition using the explicit edition
+  and four keys in the console’s generated runtime configuration. Binding every
+  condition to that document also prevents a search converter from returning a shared
+  product title as an edition match.
+references:
+  - https://github.com/shellhub-io/shellhub/blob/56793cc7a481d2ab9b4728534a3aacfb06224910/ui/apps/console/index.html
+  - https://github.com/shellhub-io/shellhub/blob/56793cc7a481d2ab9b4728534a3aacfb06224910/ui/scripts/gen-config.sh
+  - https://github.com/shellhub-io/shellhub/blob/56793cc7a481d2ab9b4728534a3aacfb06224910/ui/apps/console/src/env.ts
+  - https://docs.shellhub.io/about/editions
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/shellhub.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+probes:
+  config:
+    protocol: http
+    request:
+      method: GET
+      path: /config.json
+detection:
+  selection_edition:
+    probe: config
+    http.status_code: 200
+    http.body|re: ^\s*\{[^{}]*"edition"\s*:\s*"community"\s*[,}]
+    http.body|contains|all:
+      - '"webEndpoints"'
+      - '"onboardingUrl"'
+      - '"chatwootWebsiteToken"'
+      - '"mapStyle"'
+  condition: selection_edition
+identifies:
+  product: ShellHub Community
+  family: shellhub
+  category: remote-access
+  vendor: ShellHub
+confidence: high
+falsepositives:
+  - A mirror of the console with a copied Community config can present the same evidence.
+tests:
+  # The three edition configurations were generated offline by the pinned ShellHub script
+  # with unpopulated optional settings. The title is from the console template. Other cases
+  # are synthetic.
+  - name: Community configuration
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>ShellHub</title>
+    expect: match
+    probes:
+      config:
+        raw: |
+          HTTP/1.1 200 OK
+          Content-Type: application/json
+
+          {
+            "version": "",
+            "edition": "community",
+            "onboardingUrl": "",
+            "webEndpoints": false,
+            "stripePublishableKey": "",
+            "chatwootWebsiteToken": "",
+            "chatwootBaseUrl": "",
+            "mapStyle": "outline"
+          }
+  - name: Cloud configuration
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>ShellHub</title>
+    expect: no_match
+    probes:
+      config:
+        raw: |
+          HTTP/1.1 200 OK
+          Content-Type: application/json
+
+          {
+            "version": "",
+            "edition": "cloud",
+            "onboardingUrl": "",
+            "webEndpoints": false,
+            "stripePublishableKey": "",
+            "chatwootWebsiteToken": "",
+            "chatwootBaseUrl": "",
+            "mapStyle": "outline"
+          }
+  - name: Enterprise configuration
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>ShellHub</title>
+    expect: no_match
+    probes:
+      config:
+        raw: |
+          HTTP/1.1 200 OK
+          Content-Type: application/json
+
+          {
+            "version": "",
+            "edition": "enterprise",
+            "onboardingUrl": "",
+            "webEndpoints": false,
+            "stripePublishableKey": "",
+            "chatwootWebsiteToken": "",
+            "chatwootBaseUrl": "",
+            "mapStyle": "outline"
+          }
+  - name: Console title with no configuration response
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>ShellHub</title>
+    expect: no_match
+  - name: Other Community software with web endpoints
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Example Portal</title>
+    expect: no_match
+    probes:
+      config:
+        raw: |-
+          HTTP/1.1 200 OK
+          Content-Type: application/json
+
+          {"edition":"community","webEndpoints":false}
+  - name: Community mentioned only in nested defaults
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>ShellHub</title>
+    expect: no_match
+    probes:
+      config:
+        raw: |-
+          HTTP/1.1 200 OK
+          Content-Type: application/json
+
+          {"edition":"cloud","defaults":{"edition":"community"},"webEndpoints":false,"onboardingUrl":"","chatwootWebsiteToken":"","mapStyle":"outline"}

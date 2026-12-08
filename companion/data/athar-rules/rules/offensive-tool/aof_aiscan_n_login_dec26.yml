@@ -1,0 +1,57 @@
+title: Offensive Tool - AiScan-N web login
+id: 022b8f81-b229-4a17-ad37-4da83d67eb4e
+status: experimental
+description: |
+  Detects the default AiScan-N web login by its exact page title and
+  password input placeholder on the same indexed page. SecNN documents
+  the page at /login. Root-only scans can miss it, and custom branding
+  can change the title.
+# Source credit: offensive.agency / ONYPHE (title observation, CC BY 4.0).
+references:
+  - https://github.com/SecNN/AiScan-N/releases/tag/AiScan-N3.0.7%E5%96%9C%E8%BF%8E%E4%B8%AD%E7%A7%8B%EF%BC%8C%E6%AC%A2%E5%BA%A6%E5%9B%BD%E5%BA%86
+  - https://github.com/SecNN/AiScan-N/blob/d06c0c9d93abeab300ed286bbc2899d1d17af9db/images/README/image-20260804113835470.png
+  - https://www.offensive.agency/agent/aiscan-n
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: 2026-12-04
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: '登录 · AiScan-N Web'
+    http.body|contains: 'placeholder="请输入 Web 访问密码"'
+  condition: selection_page
+identifies:
+  product: AiScan-N
+  vendor: SecNN
+  family: aiscan-n
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A static copy of the login page can match.
+tests:
+  # Release 3.0.7 login template rendered with its default brand. The
+  # Linux release asset SHA-256 is 2dbb2909f903e822def462701eab816a7ae98a3bc8d542ebbbcc05fbb5cc87d6.
+  - name: Release login page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>登录 · AiScan-N Web</title>
+      <input id="password" name="password" type="password" required autofocus autocomplete="current-password" placeholder="请输入 Web 访问密码">
+  - name: Only the title matches
+    expect: no_match
+    response:
+      http.title: '登录 · AiScan-N Web'
+  - name: Password field on a differently branded login page
+    expect: no_match
+    response:
+      http.title: '登录 · Web Console'
+      http.body: '<input placeholder="请输入 Web 访问密码">'

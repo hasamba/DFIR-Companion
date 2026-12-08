@@ -1,0 +1,54 @@
+title: C2 - Octopus stock listener page
+id: 31b44f85-38ec-4509-aa80-62e8f719502f
+status: experimental
+description: |
+  Detects the stock Octopus root response by its exact HTTP body SHA-256.
+  Hunt.io documented the page in its infrastructure study and the upstream
+  route defines the response bytes.
+# Source credit: Hunt.io (infrastructure research), mhaskar (Octopus).
+references:
+- https://hunt.io/blog/how-we-identify-malicious-infrastructure
+- https://github.com/mhaskar/Octopus/blob/fb22197ffa4867870cfaedd3171eb08708f9ffed/core/weblistener.py#L189-L193
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.body.sha256: 26f76fcfac4b29f4508615d74244793cef02d7f3027e410fe192d96c05c52d1d
+  condition: selection
+identifies:
+  product: Octopus stock listener page
+  family: octopus
+  category: c2
+confidence: medium
+falsepositives:
+- Copied landing pages or honeypots can serve identical bytes.
+tests:
+- name: Unmodified upstream response
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Under development</title><center><h1>Under development server</h1></center>
+- name: Same title on another page
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Under development</title><h1>Coming soon</h1>
+- name: Teaching article quotes the original HTML
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+    <title>Research</title><title>Under development</title><center><h1>Under development server</h1></center>

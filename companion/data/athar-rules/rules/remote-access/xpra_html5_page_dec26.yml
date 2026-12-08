@@ -1,0 +1,58 @@
+title: Remote Access - Xpra HTML5 Client Pages
+id: 122ce2f8-62cc-4fd6-9a3b-44f895bea004
+status: experimental
+description: |
+  Detects the HTML5 client bundled with Xpra. Its index and connection form have
+  different titles and both include the same JavaScript utility. This identifies the
+  web frontend, which can run separately from the desktop backend.
+references:
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/index.html
+  - https://github.com/Xpra-org/xpra-html5/blob/8a94119d9c773746360555efb646722df37946f9/html5/connect.html
+  - https://github.com/Xpra-org/xpra
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/xpra.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_client:
+    http.title:
+      - xpra websockets client
+      - Xpra HTML5 Client
+    http.body|contains: js/Utilities.js
+  condition: selection_client
+identifies:
+  product: Xpra
+  family: xpra
+  category: remote-access
+confidence: high
+falsepositives:
+  - A separately hosted Xpra frontend can match without a local desktop backend.
+tests:
+  # Positive fragments come from both shipped HTML5 pages. The help page is synthetic.
+  - name: HTML5 index
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>xpra websockets client</title><script src="js/Utilities.js"></script>
+    expect: match
+  - name: Connection form
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Xpra HTML5 Client</title><script src="js/Utilities.js"></script>
+    expect: match
+  - name: Help page using the client title
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Xpra HTML5 Client</title><p>Client documentation</p>
+    expect: no_match

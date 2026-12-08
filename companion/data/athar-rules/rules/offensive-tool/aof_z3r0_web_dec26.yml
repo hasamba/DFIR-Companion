@@ -1,0 +1,50 @@
+title: Offensive Tool - Z3r0 web interface
+id: 3b1e4119-1b20-4896-9639-9974f0da9a7e
+status: experimental
+description: |
+  Detects the Z3r0 dashboard by its exact page title and the SHA-256 of its
+  bundled favicon.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/yv1ing/Z3r0/blob/659be6359c821db0953eab0da8a7c5168c48f421/web/app/index.html
+  - https://github.com/yv1ing/Z3r0/blob/659be6359c821db0953eab0da8a7c5168c48f421/web/src/assets/z3r0-logo.png
+  - https://www.offensive.agency/agent/z3r0
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: Z3r0 Console
+    http.favicon.sha256: fc180ee59dfaa9dac71ff66b2c33b77c0493b4c52442afd25f5806ef7e3ed0fd
+  condition: selection
+identifies:
+  product: Z3r0
+  family: z3r0
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: Z3r0 Console
+      http.favicon.sha256: fc180ee59dfaa9dac71ff66b2c33b77c0493b4c52442afd25f5806ef7e3ed0fd
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Z3r0 Console
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.favicon.sha256: fc180ee59dfaa9dac71ff66b2c33b77c0493b4c52442afd25f5806ef7e3ed0fd

@@ -1,0 +1,48 @@
+title: Remote Access - Bitvise SSH Server Identification String
+id: a517390e-10aa-44b1-beca-d42bbf821075
+status: experimental
+description: |
+  Detects Bitvise SSH Server on a Windows host using the product identifier in the
+  SSH greeting. Bitvise also distributes an SSH client and the FlowSsh library.
+references:
+  - https://bitvise.com/ssh-server-usage-faq
+  - https://bitvise.com/specifications
+  - https://github.com/openssl/openssl/issues/20054
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/bitvise_ssh_server.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: ssh
+  tls: none
+detection:
+  selection_banner:
+    service.banner|startswith: SSH-2.0-
+    service.banner|contains: ' FlowSsh: Bitvise SSH Server (WinSSHD)'
+  condition: selection_banner
+identifies:
+  product: Bitvise SSH Server
+  family: bitvise-ssh-server
+  category: remote-access
+  vendor: Bitvise
+confidence: high
+falsepositives:
+  - A different SSH implementation can advertise this software identifier.
+tests:
+  # The positive greeting reconstructs the SSH prefix from the published client log and
+  # omits the trailing license text. Negative samples are synthetic.
+  - name: Server software identifier from a client log
+    response:
+      service.banner: 'SSH-2.0-8.48 FlowSsh: Bitvise SSH Server (WinSSHD) 8.48'
+    expect: match
+  - name: FlowSsh library without the server product
+    response:
+      service.banner: 'SSH-2.0-9.0 FlowSsh: Example SFTP Gateway'
+    expect: no_match
+  - name: Web page quoting the identifier
+    response:
+      service.banner: "HTTP/1.1 200 OK\r\n\r\n FlowSsh: Bitvise SSH Server (WinSSHD)"
+    expect: no_match

@@ -1,0 +1,59 @@
+title: Web Server - Tor Project exit notice page
+id: 6e4640b9-faa7-4888-ad0a-44f889e44381
+status: experimental
+description: |
+  Detects the Tor Project exit notice template by its browser title, heading
+  and Tor Project link. The page is an operator notice. Current exit status is
+  established separately from Tor exit records.
+references:
+  - https://community.torproject.org/relay/setup/exit/
+  - https://github.com/torproject/tor/blob/7678809b3f7f648496e006ee0649daffeba5d369/contrib/operator-tools/tor-exit-notice.html
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - category.web-server
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: This is a Tor Exit Router
+    http.body|contains|all:
+      - <h1>This is a Tor Exit Router</h1>
+      - href="https://www.torproject.org/">Tor Anonymity Network</a>
+  condition: selection
+identifies:
+  product: Tor Project exit notice page
+  vendor: Tor Project
+  family: tor-exit-notice
+  category: web-server
+confidence: high
+falsepositives:
+  - A mirror or retired relay can continue serving a copy.
+tests:
+  - name: Reduced upstream notice
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+
+      <title>This is a Tor Exit Router</title>
+      <h1>This is a Tor Exit Router</h1>
+      <a href="https://www.torproject.org/">Tor Anonymity Network</a>
+  - name: Notice title alone
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+
+      <title>This is a Tor Exit Router</title>
+      Welcome
+  - name: Article quoting the notice
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+
+      <title>Tor documentation</title>
+      <h1>This is a Tor Exit Router</h1>
+      <a href="https://www.torproject.org/">Tor Anonymity Network</a>

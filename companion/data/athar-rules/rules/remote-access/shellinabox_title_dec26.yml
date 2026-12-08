@@ -9,7 +9,7 @@ description: |
   terminal asks for a login unless it was started with a fixed command.
 references:
   - https://github.com/shellinabox/shellinabox
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.command_and_control

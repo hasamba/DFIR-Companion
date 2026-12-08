@@ -1,0 +1,40 @@
+title: AI Infrastructure - Open WebUI Frontend Title
+id: d0bdda00-c452-4c1c-b1e8-1c008e70c11c
+status: experimental
+description: |
+  Detects Open WebUI, a self-hosted web interface for LLMs that is often used
+  as a frontend for Ollama, by the title "Open WebUI" of its static HTML
+  shell.
+references:
+  - https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/src/app.html#L160
+  - https://github.com/open-webui/open-webui/blob/926f826eaef6179c092a936eede6c7363e425975/src/routes/%2Blayout.js
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-12-04
+modified: 2026-12-05
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Open WebUI'
+  condition: selection_title
+identifies:
+  product: Open WebUI
+  family: open-webui
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - Another application using the exact title "Open WebUI"
+tests:
+  # Title from the v0.13.5 static HTML template.
+  - name: Default Open WebUI page
+    response:
+      http.title: 'Open WebUI'
+    expect: match
+  # Title observed at https://docs.openwebui.com/.
+  - name: Official Open WebUI documentation homepage
+    response:
+      http.title: 'Home / Open WebUI'
+    expect: no_match

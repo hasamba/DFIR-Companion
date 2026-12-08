@@ -1,0 +1,45 @@
+title: Remote Access - Nezha Stock Favicon (MurmurHash3)
+id: eb81cf85-2fdc-42e4-ae81-54f2f7f6d086
+status: experimental
+description: |
+  Detects the PNG linked as the first rel=icon by the official Nezha user dashboard
+  v2.7.0. Its filename is apple-touch-icon.png.
+references:
+  - https://github.com/hamster1963/nezha-dash-v2/releases/tag/v2.7.0
+  - https://github.com/nezhahq/nezha/blob/abd6e3010c4d7d02b991728fd99cc0f62b578352/service/singleton/frontend-templates.yaml
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/nezha.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: -1914242756
+  condition: selection_icon
+identifies:
+  product: Nezha
+  family: nezha
+  category: remote-access
+confidence: high
+falsepositives:
+  - Other pages that use the Nezha dashboard artwork can match.
+tests:
+  # Positive hashes were calculated from the published icon bytes. The different icon is a
+  # reviewed negative control. The title-only case is synthetic.
+  - name: Stock icon at /apple-touch-icon.png
+    response:
+      http.favicon.mmh3: -1914242756
+    expect: match
+  - name: Another product’s stock icon
+    response:
+      http.favicon.mmh3: -1101242862
+    expect: no_match
+  - name: Matching product name without the icon
+    response:
+      http.title: Nezha
+    expect: no_match

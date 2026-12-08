@@ -1,0 +1,52 @@
+title: Remote Access - Borealis Internal-Only Engine Certificate
+id: 80f6f62b-9548-4811-ba73-ee8522373af6
+status: experimental
+description: |
+  Detects the Borealis engine’s Internal-Only TLS profile. The installer generates
+  a local CA with a fixed common name and signs a leaf carrying the Borealis
+  organisation and the operator’s chosen hostname.
+references:
+  - https://github.com/bunny-lab-io/Borealis/blob/19288159199132f29d276e4dbbbfa694807987ff/Engine.sh
+  - https://github.com/bunny-lab-io/Borealis/blob/19288159199132f29d276e4dbbbfa694807987ff/Data/Engine/Containers/traefik-edge/entrypoint.sh
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/borealis.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_certificate:
+    tls.cert.issuer.cn: Borealis Local Engine CA
+    tls.cert.subject.o: Borealis
+  condition: selection_certificate
+identifies:
+  product: Borealis
+  family: borealis
+  category: remote-access
+  vendor: Bunny Lab
+confidence: high
+falsepositives:
+  - A reused Borealis CA that issues another service a leaf with the same organisation can match.
+tests:
+  # Names follow the installer’s CA and leaf templates. The hostname and near misses are
+  # synthetic.
+  - name: Internal-Only profile
+    response:
+      tls.cert.issuer.cn: Borealis Local Engine CA
+      tls.cert.subject.o: Borealis
+      tls.cert.subject.cn: rmm.example.invalid
+    expect: match
+  - name: Unrelated CA with the same leaf organisation
+    response:
+      tls.cert.issuer.cn: Example Root
+      tls.cert.subject.o: Borealis
+    expect: no_match
+  - name: Issuer name reused for a different organisation
+    response:
+      tls.cert.issuer.cn: Borealis Local Engine CA
+      tls.cert.subject.o: Example IT
+    expect: no_match

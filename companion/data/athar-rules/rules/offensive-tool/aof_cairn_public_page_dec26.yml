@@ -1,0 +1,71 @@
+title: Offensive Tool - Cairn English Console
+id: 937271ed-4180-442b-b5b5-fae9ef6128f4
+status: experimental
+description: |
+  Detects the English-titled Cairn release through its static icon URL and bundled
+  graph layout library. Its pinned FastAPI handler serves the document at the origin
+  root.
+references:
+  - https://github.com/oritera/Cairn/blob/8e7e0ea67552383851dfcabfba0c4e9c8d007878/cairn/src/cairn/server/static/index.html
+  - https://github.com/oritera/Cairn/blob/8e7e0ea67552383851dfcabfba0c4e9c8d007878/cairn/src/cairn/server/app.py
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Cairn
+    http.body|contains|all:
+      - /static/favicon.svg
+      - /static/vendor/cytoscape-klay.js
+  condition: selection_page
+identifies:
+  product: Cairn
+  family: cairn
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Cairn</title></head><body>
+      /static/favicon.svg
+      /static/vendor/cytoscape-klay.js
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Cairn</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      /static/favicon.svg
+      /static/vendor/cytoscape-klay.js
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Cairn</title></head><body>
+      /static/favicon.svg
+
+      </body></html>

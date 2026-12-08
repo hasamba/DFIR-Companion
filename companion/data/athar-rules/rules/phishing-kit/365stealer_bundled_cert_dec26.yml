@@ -1,0 +1,48 @@
+title: Phishing Kit - 365-Stealer Bundled TLS Certificate
+id: 67488bd1-4a2c-474b-81bd-e6d5150f5346
+status: experimental
+description: |
+  Detects the leaf certificate distributed with the 365-Stealer server.
+  A replacement certificate or TLS termination upstream changes the fingerprint.
+references:
+  - https://github.com/AlteredSecurity/365-Stealer/blob/a328ac815661f0362667d3cbae544a06b037d42a/server.cert
+  - https://github.com/AlteredSecurity/365-Stealer/blob/a328ac815661f0362667d3cbae544a06b037d42a/365-Stealer.py#L1946-L1958
+  - https://github.com/stamparm/maltrail/blob/a769c8ee20c4fc5038fc2478218db42c9ca53673/README.md#trails
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - category.phishing-kit
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_cert:
+    tls.cert.sha256: c9a702d3d7516756ce17aecf32f41e3141261a9395c4f22185a26d91f49cb16d
+  condition: selection_cert
+identifies:
+  product: 365-Stealer
+  family: 365-stealer
+  category: phishing-kit
+confidence: high
+falsepositives:
+  - Services or authorized simulations reusing the published certificate.
+tests:
+  # OpenSSL and Python independently hashed the DER encoding of the public certificate.
+  - name: Published leaf DER
+    expect: match
+    response:
+      tls.cert.sha256: c9a702d3d7516756ce17aecf32f41e3141261a9395c4f22185a26d91f49cb16d
+      tls.cert.subject.cn: httpslocalhost
+  - name: Same name on a different leaf
+    expect: no_match
+    response:
+      tls.cert.subject.cn: httpslocalhost
+      tls.cert.sha256: abababababababababababababababababababababababababababababababab
+  - name: Fingerprint of PEM text
+    expect: no_match
+    response:
+      tls.cert.sha256: 301b21866136c730697f86a1a250918224fdae124da1326984c625fdf2a0f01e
+  - name: No TLS fingerprint
+    expect: no_match
+    response:
+      http.title: Login Page

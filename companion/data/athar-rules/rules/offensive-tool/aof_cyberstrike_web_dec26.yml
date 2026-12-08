@@ -1,0 +1,55 @@
+title: Offensive Tool - CyberStrike web interface
+id: e071e3de-b440-497f-8500-2b47e37e8dec
+status: experimental
+description: |
+  Detects the CyberStrike web interface by its exact title and versioned
+  favicon link and product description.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/CyberStrikeus/cyberstrike/blob/e3a2b379f1136f3b17ff18e8dc7d1fc53a80938f/packages/app/index.html
+  - https://www.offensive.agency/agent/cyberstrike
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: CyberStrike
+    http.body|contains|all:
+      - href="/favicon-v3.svg"
+      - content="Autonomous offensive security agent
+  condition: selection
+identifies:
+  product: CyberStrike
+  family: cyberstrike
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: CyberStrike
+      http.body: 'href="/favicon-v3.svg"
+
+        content="Autonomous offensive security agent'
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: CyberStrike
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.body: 'href="/favicon-v3.svg"
+
+        content="Autonomous offensive security agent'

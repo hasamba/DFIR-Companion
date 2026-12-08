@@ -1,0 +1,60 @@
+title: C2 - HardHatC2 web interface
+id: cf5b2806-2b7f-4dd0-84a7-ef62199f3fea
+status: experimental
+description: |
+  Detects the HardHatC2 web client by its project-specific stylesheet and
+  Blazor server script in the same response.
+# Source credit: DragoQCC (upstream).
+references:
+- https://github.com/DragoQCC/HardHatC2/blob/74a86e6680309c7e192826a7ceff6642501e81a7/HardHatC2Client/Pages/_Layout.cshtml
+author: "@Syndikalist"
+date: '2026-12-03'
+tags:
+- attack.resource_development
+- attack.t1588.002
+- attack.command_and_control
+- category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.body|contains|all:
+    - href="HardHatC2Client.styles.css"
+    - src="_framework/blazor.server.js"
+  condition: selection
+identifies:
+  product: HardHatC2
+  family: hardhatc2
+  category: c2
+confidence: medium
+falsepositives:
+- Mirrors and training sites may serve the same interface.
+tests:
+- name: Reduced stock markup
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+
+    <a href="HardHatC2Client.styles.css"></a>
+    <script src="_framework/blazor.server.js"></script>
+- name: Missing href="HardHatC2Client.styles.css"
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+
+    <a unrelated></a>
+    <script src="_framework/blazor.server.js"></script>
+- name: Missing src="_framework/blazor.server.js"
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+
+
+    <a href="HardHatC2Client.styles.css"></a>
+    <script unrelated></script>

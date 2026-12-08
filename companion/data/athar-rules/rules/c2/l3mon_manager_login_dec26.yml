@@ -1,0 +1,57 @@
+title: C2 - L3MON Manager login page
+id: 7783e943-f9c8-410c-a68c-ecbdfeea2d2d
+related:
+  - id: fc55ad37-4c8b-4e22-90d8-0f8d335c2b3d
+    type: similar
+status: experimental
+description: |
+  Detects the stock L3MON Android RAT panel by its root redirect and the
+  title of the public login page. The opt-in request reads the login form.
+references:
+  - https://github.com/efxtv/L3MON/blob/7fff3f144fa2b908c2da9a83742c6b977cd88c12/includes/expressRoutes.js#L19-L43
+  - https://github.com/efxtv/L3MON/blob/7fff3f144fa2b908c2da9a83742c6b977cd88c12/assets/views/login.ejs
+  - https://github.com/efxtv/L3MON/blob/7fff3f144fa2b908c2da9a83742c6b977cd88c12/assets/views/partials/head.ejs
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /login
+detection:
+  selection_root:
+    http.status_code: 302
+    http.headers.location: /login
+  selection_login:
+    probe: login
+    http.title: L3MON Manager
+    http.status_code: 200
+  condition: selection_root and selection_login
+identifies:
+  product: L3MON Manager
+  family: l3mon
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror reproducing both the login flow and the panel title.
+tests:
+  # Fields reconstructed from the Express routes and the EJS template.
+  - name: Stock redirect and login template
+    response: {http.status_code: 302, http.headers.location: /login}
+    probes:
+      login: {http.status_code: 200, http.title: L3MON Manager}
+    expect: match
+  - name: Unrelated application with the same redirect
+    response: {http.status_code: 302, http.headers.location: /login}
+    probes:
+      login: {http.status_code: 200, http.title: Sign in}
+    expect: no_match
+  - name: Indexed redirect with no login document
+    response: {http.status_code: 302, http.headers.location: /login}
+    expect: no_match

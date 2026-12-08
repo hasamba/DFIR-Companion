@@ -1,0 +1,46 @@
+title: Remote Access - OpenUEM Stock Favicon (MurmurHash3)
+id: 30ca834b-8b86-4e10-a822-39a86fc2691f
+status: experimental
+description: |
+  Detects the favicon served by the OpenUEM console router. It provides an HTTP
+  signal on installations that use a custom TLS certificate.
+references:
+  - https://github.com/open-uem/openuem-console/blob/6a35b5d5d1f008e5aa70dd660bc215efc31f3abd/internal/controllers/router/router.go
+  - https://github.com/open-uem/openuem-console/blob/6a35b5d5d1f008e5aa70dd660bc215efc31f3abd/assets/favicon.ico
+  - https://github.com/open-uem/openuem-docs/blob/6c8f8b5ce1bf63245ce738c8708cc781e1bacf2a/docs/02-Installation/01-Server/03-linux.md
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/open_uem.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: -675676905
+  condition: selection_icon
+identifies:
+  product: OpenUEM
+  family: openuem
+  category: remote-access
+confidence: high
+falsepositives:
+  - A site reusing the OpenUEM artwork can match.
+tests:
+  # Positive hashes were calculated from the published icon bytes. The different icon is a
+  # reviewed negative control. The title-only case is synthetic.
+  - name: Stock icon at /favicon.ico
+    response:
+      http.favicon.mmh3: -675676905
+    expect: match
+  - name: Another product’s stock icon
+    response:
+      http.favicon.mmh3: -1101242862
+    expect: no_match
+  - name: Matching product name without the icon
+    response:
+      http.title: OpenUEM
+    expect: no_match

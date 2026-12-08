@@ -1,0 +1,46 @@
+title: C2 - Starkiller web interface
+id: afc0f562-7f90-477f-82e7-be603f947612
+status: experimental
+description: |
+  Detects the Starkiller operator interface for Empire by its exact title and
+  bundled favicon. The icon hash covers the referenced build.
+references:
+  - https://github.com/BC-SECURITY/Starkiller/blob/4dc49db741770b6a639161407733f9c1e52cc785/dist/index.html
+  - https://github.com/BC-SECURITY/Starkiller/blob/4dc49db741770b6a639161407733f9c1e52cc785/dist/favicon.ico
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Starkiller
+    http.favicon.sha256: 9d84d8404b844a7b67fd75fc283f3882bd967df589f5b9808160897b0982a549
+  condition: selection_page
+identifies:
+  product: Starkiller
+  family: empire
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror serving a copy of the interface.
+tests:
+  - name: Upstream interface markers
+    expect: match
+    response:
+      http.title: Starkiller
+      http.favicon.sha256: 9d84d8404b844a7b67fd75fc283f3882bd967df589f5b9808160897b0982a549
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Starkiller
+  - name: Documentation with a copied marker
+    expect: no_match
+    response:
+      http.title: Starkiller documentation
+      http.favicon.sha256: 9d84d8404b844a7b67fd75fc283f3882bd967df589f5b9808160897b0982a549

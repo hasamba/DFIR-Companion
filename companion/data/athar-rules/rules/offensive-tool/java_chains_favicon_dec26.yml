@@ -1,0 +1,61 @@
+title: Offensive Tool - Java Chains Favicon
+id: 93a693ff-4ebc-468e-811e-a83c44c6961b
+related:
+  - id: 2b477e28-d38a-4ed5-beb6-d3ac071e4097   # Offensive Tool - Java Chains Web Interface
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of Java Chains (vulhub/java-chains), a Java
+  payload generation platform, by the hashes of its icon /favicon.svg, which
+  the start page links with rel="icon". The icon is a custom drawing of four
+  linked squares, not a framework default. The rule finds interfaces whose
+  title was changed. Any one hash is enough, so each search engine can use the
+  hash it indexes.
+references:
+  - https://github.com/vulhub/java-chains
+author: Hamed Khavari
+date: 2026-12-06
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    - http.favicon.mmh3: -1950505096
+    - http.favicon.sha256: 'ad47f602b8e7c8dd6d30cb8df1796725345098e577ee40c87dac85d96d66627b'
+    - http.favicon.md5: '0fc04a07c6726817b661c64d7fbf770e'
+  condition: selection_icon
+identifies:
+  product: Java Chains
+  family: java-chains
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by security teams and researchers (the tool is dual-use)
+  - Sites about the project that reuse its icon
+tests:
+  # Hashes computed from /favicon.svg served by Java Chains 2.0.2
+  # (javachains/javachains image sha256:2d2abfda…) started on localhost on
+  # 2026-12-01. The test responses are made up.
+  - name: Interface with a changed title (MurmurHash3)
+    expect: match
+    response:
+      http.title: 'Admin'
+      http.favicon.mmh3: -1950505096
+  - name: Interface with a changed title (SHA-256)
+    expect: match
+    response:
+      http.title: 'Admin'
+      http.favicon.sha256: 'ad47f602b8e7c8dd6d30cb8df1796725345098e577ee40c87dac85d96d66627b'
+  - name: Same title, other icon
+    expect: no_match
+    response:
+      http.title: 'Java Chains'
+      http.favicon.mmh3: 1950505096
+  - name: No icon
+    expect: no_match
+    response:
+      http.title: 'Java Chains'

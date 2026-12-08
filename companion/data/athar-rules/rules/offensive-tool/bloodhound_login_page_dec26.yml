@@ -1,0 +1,99 @@
+title: Offensive Tool - BloodHound CE Login Page
+id: 19073ae0-c74c-4647-a0b6-ca3a8814571a
+related:
+  - id: 4762a14f-f9a0-4ff5-93c1-d5ef427d085f   # Offensive Tool - BloodHound CE Root Redirect
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of BloodHound Community Edition, SpecterOps'
+  Active Directory attack path tool, by its login page at /ui/login: the
+  title "BloodHound" and the meta description "Six Degrees of Domain Admin",
+  the project's slogan (cmd/ui/index.html). / only redirects to /ui, so the
+  rule fetches the page with its own probe and only works in active scans.
+references:
+  - https://github.com/SpecterOps/BloodHound
+  - https://github.com/SpecterOps/BloodHound/blob/53390eb902a0a2040c9aa2fceab5197d0217d388/cmd/ui/index.html#L26-L27
+author: Hamed Khavari
+date: 2026-12-05
+modified: 2026-12-05
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.discovery
+  - attack.t1087.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  bloodhound_login:
+    protocol: http
+    request:
+      method: GET
+      path: /ui/login
+detection:
+  selection_login:
+    probe: bloodhound_login
+    http.title: 'BloodHound'
+    http.body|contains: 'Six Degrees of Domain Admin'
+  condition: selection_login
+identifies:
+  product: BloodHound CE
+  family: bloodhound
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Defenders and auditors who run BloodHound on their own Active Directory
+  - Authorised use by red teams (the tool is dual-use)
+tests:
+  # Captured on 2026-12-05 from BloodHound CE started with the official
+  # Docker Compose file on localhost; Content-Length is left out and the
+  # license comment at the top of the body is shortened.
+  - name: Login page
+    expect: match
+    response:
+      http.status_code: 301
+      http.headers.location: '/ui'
+    probes:
+      bloodhound_login:
+        raw: |
+          HTTP/1.1 200 OK
+          Content-Type: text/html; charset=utf-8
+          Requestid: 793cb382-45b4-41fd-b458-a8e3ba903626
+          X-Content-Type-Options: nosniff
+          X-Frame-Options: SAMEORIGIN
+          Date: Sat, 05 Dec 2026 03:03:38 GMT
+
+          <!--
+          Copyright 2023 Specter Ops, Inc.
+          SPDX-License-Identifier: Apache-2.0
+          -->
+          <!DOCTYPE html>
+          <html lang="en">
+              <head>
+                  <meta charset="UTF-8" />
+                  <link rel="icon" media="(prefers-color-scheme: light)" href="/ui/favicon-light.ico" />
+                  <link rel="icon" media="(prefers-color-scheme: dark)" href="/ui/favicon-dark.ico" />
+                  <meta name="viewport" content="minimum-scale=1, initial-scale=1, width=device-width, shrink-to-fit=no" />
+                  <meta name="theme-color" content="#000000" />
+                  <meta name="description" content="Six Degrees of Domain Admin" />
+                  <title>BloodHound</title>
+                <script type="module" crossorigin src="/ui/assets/index-nWnxL8h_.js"></script>
+                <link rel="stylesheet" crossorigin href="/ui/assets/index-BYvfrZ82.css">
+              </head>
+              <body>
+                  <div id="root"></div>
+              </body>
+          </html>
+  # Made-up near misses.
+  - name: Article about BloodHound
+    expect: no_match
+    probes:
+      bloodhound_login:
+        http.title: 'BloodHound'
+        http.body: '<html><head><title>BloodHound</title></head><body>Notes on the legacy BloodHound app</body></html>'
+  - name: No page at that path
+    expect: no_match
+    response:
+      http.status_code: 301
+      http.headers.location: '/ui'

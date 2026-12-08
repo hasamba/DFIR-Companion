@@ -1,0 +1,62 @@
+title: Remote Access - UltraVNC Embedded WebViewer
+id: 5c8e1cd5-c364-4d62-b3f4-ba64bc2f6458
+status: experimental
+description: |
+  Detects the HTML5 WebViewer bundled with UltraVNC. The Windows server maps the
+  embedded HTML resource to the root of its optional HTTP listener. The event name
+  distinguishes its viewer from a generic noVNC frontend.
+references:
+  - https://github.com/ultravnc/UltraVNC/blob/80c52d39017d41e3326ba824c9e3da86f2a43945/winvnc/winvnc/res/webviewer_index.html
+  - https://github.com/ultravnc/UltraVNC/blob/80c52d39017d41e3326ba824c9e3da86f2a43945/winvnc/winvnc/vnchttpconnect.cpp
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/ultravnc.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_viewer:
+    http.title: UltraVNC WebViewer
+    http.body|contains|all:
+      - ./core/rfb.js
+      - ultraVncMonitorInfo
+  condition: selection_viewer
+identifies:
+  product: UltraVNC
+  family: ultravnc
+  category: remote-access
+confidence: high
+falsepositives:
+  - A separately served copy of the UltraVNC frontend can match.
+tests:
+  # The positive sample uses literals from the embedded viewer. Lookalikes and the generic
+  # RFB greeting are negative controls.
+  - name: Embedded WebViewer
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>UltraVNC WebViewer</title><script>import RFB from './core/rfb.js'; rfb.addEventListener('ultraVncMonitorInfo', onMonitorInfo);</script>
+    expect: match
+  - name: Different noVNC frontend
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>noVNC</title><script>import RFB from './core/rfb.js';</script>
+    expect: no_match
+  - name: Title copied onto a generic viewer
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>UltraVNC WebViewer</title><script src="./core/rfb.js"></script>
+    expect: no_match
+  - name: RFB protocol greeting without a web page
+    response:
+      service.banner: RFB 003.008
+    expect: no_match

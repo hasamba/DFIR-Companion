@@ -1,0 +1,74 @@
+title: Offensive Tool - Rogue JNDI LDAP Reference
+id: 48a8b2dd-1fd0-463e-896f-ac7e8aec9848
+status: experimental
+description: |
+  Detects the LDAP server of Rogue JNDI (veracode-research/rogue-jndi), a
+  malicious LDAP and HTTP server for JNDI injection attacks such as
+  Log4Shell. The rule sends an anonymous search for the root DSE. Rogue JNDI
+  answers every search with a Java naming reference whose factory is its
+  payload class "xExportObject" (src/main/java/artsploit/controllers/
+  RemoteReference.java), here after the root DSE entry. No ordinary LDAP
+  server returns a javaNamingReference for the root DSE. The server does not
+  speak first, so the rule needs its own probe and only works in active
+  scans. Its HTTP server answers every path with an empty 200 from the JDK's
+  built-in server and is not distinctive.
+references:
+  - https://github.com/veracode-research/rogue-jndi
+  - https://github.com/veracode-research/rogue-jndi/blob/1aa5a5dfc09bfcd7dd50c617a6cd79167d5248d6/src/main/java/artsploit/controllers/RemoteReference.java#L33-L36
+author: Hamed Khavari
+date: 2026-12-05
+modified: 2026-12-05
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.initial_access
+  - attack.t1190
+  - category.offensive-tool
+target:
+  protocol: tcp
+  tls: none
+probes:
+  ldap_root_dse_search:
+    protocol: tcp
+    # LDAP searchRequest, message ID 1: base "", scope base, filter
+    # (objectClass=*), no attributes requested.
+    send: '\x30\x25\x02\x01\x01\x63\x20\x04\x00\x0a\x01\x00\x0a\x01\x00\x02\x01\x00\x02\x01\x00\x01\x01\x00\x87\x0b\x6f\x62\x6a\x65\x63\x74\x63\x6c\x61\x73\x73\x30\x00'
+    read: { max_bytes: 4096, timeout_ms: 3000 }
+detection:
+  selection_reference:
+    probe: ldap_root_dse_search
+    service.banner|contains|all:
+      - 'javaNamingReference'
+      - 'xExportObject'
+  condition: selection_reference
+identifies:
+  product: Rogue JNDI
+  family: rogue-jndi
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by red teams and in security trainings (the tool is dual-use)
+tests:
+  # Captured on 2026-12-05 from Rogue JNDI 1.1, built from the
+  # veracode-research/rogue-jndi master branch and started on localhost with
+  # "-n 127.0.0.1"; the answer to the probe, as received.
+  - name: Root DSE entry followed by the payload reference
+    expect: match
+    probes:
+      ldap_root_dse_search:
+        service.banner: !!binary MCwCAQFkJwQAMCMwIQQLb2JqZWN0Q2xhc3MxEgQDdG9wBAtkcy1yb290LWRzZTCBmAIBAWSBkgQAMIGNMCQEC29iamVjdENsYXNzMRUEE2phdmFOYW1pbmdSZWZlcmVuY2UwGwQNamF2YUNsYXNzTmFtZTEKBAh4VW5rbm93bjAeBAtqYXZhRmFjdG9yeTEPBA14RXhwb3J0T2JqZWN0MCgEDGphdmFDb2RlQmFzZTEYBBZodHRwOi8vMTI3LjAuMC4xOjgwMDAvMAwCAQFlBwoBAAQABAA=
+  # Near misses built from the capture.
+  - name: Ordinary in-memory LDAP server, root DSE only
+    expect: no_match
+    probes:
+      ldap_root_dse_search:
+        service.banner: !!binary MCwCAQFkJwQAMCMwIQQLb2JqZWN0Q2xhc3MxEgQDdG9wBAtkcy1yb290LWRzZTAMAgEBZQcKAQAEAAQA
+  - name: Other JNDI server with a different payload class
+    expect: no_match
+    probes:
+      ldap_root_dse_search:
+        service.banner: !!binary MCwCAQFkJwQAMCMwIQQLb2JqZWN0Q2xhc3MxEgQDdG9wBAtkcy1yb290LWRzZTCBmAIBAWSBkgQAMIGNMCQEC29iamVjdENsYXNzMRUEE2phdmFOYW1pbmdSZWZlcmVuY2UwGwQNamF2YUNsYXNzTmFtZTEKBAh4VW5rbm93bjAeBAtqYXZhRmFjdG9yeTEPBA1FeHBsb2l0T2JqZWN0MCgEDGphdmFDb2RlQmFzZTEYBBZodHRwOi8vMTI3LjAuMC4xOjgwMDAvMAwCAQFlBwoBAAQABAA=
+  - name: No answer to the probe
+    expect: no_match
+    response:
+      service.protocol: tcp

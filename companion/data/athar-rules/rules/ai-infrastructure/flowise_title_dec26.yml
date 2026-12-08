@@ -1,0 +1,38 @@
+title: AI Infrastructure - Flowise Console Title
+id: 1f240fd4-7504-48e0-b917-533ab958680e
+status: experimental
+description: |
+  Detects Flowise, a drag-and-drop UI for building LLM flows, by the console
+  title "Flowise - Build AI Agents, Visually".
+references:
+  - https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/ui/index.html
+author: Marco Pedrinazzi (@pedrinazziM)
+date: 2026-12-04
+modified: 2026-12-05
+tags:
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Flowise - Build AI Agents, Visually'
+  condition: selection_title
+identifies:
+  product: Flowise
+  family: flowise
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - The official Flowise marketing homepage uses the same title.
+tests:
+  # Title from the published flowise-ui 3.1.4 build.
+  - name: Flowise console landing page
+    response:
+      http.title: 'Flowise - Build AI Agents, Visually'
+    expect: match
+  # Synthetic title with only the product name.
+  - name: Product name only
+    response:
+      http.title: 'Flowise'
+    expect: no_match

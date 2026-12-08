@@ -1,0 +1,66 @@
+title: Remote Access - Go Mini RMM Login Document
+id: 849397e0-9008-4413-a4ae-cc91c64d7cba
+status: experimental
+description: |
+  Detects the Turkish login form shipped with Go Mini RMM. A configured server
+  redirects an unauthenticated request for the root to /login. The redirect alone is
+  common to many services.
+references:
+  - https://github.com/cevrimxe/go-mini-rmm/blob/9b24b1749b5dac0a14bee4ce026181cec0843a08/web/templates/login.html
+  - https://github.com/cevrimxe/go-mini-rmm/blob/9b24b1749b5dac0a14bee4ce026181cec0843a08/internal/server/api/auth.go
+  - https://github.com/cevrimxe/go-mini-rmm/blob/9b24b1749b5dac0a14bee4ce026181cec0843a08/internal/server/api/router.go
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/go_mini_rmm.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /login
+detection:
+  selection_login:
+    probe: login
+    http.title: Login - Mini RMM
+    http.body|contains: Devam etmek için giriş yapın
+  condition: selection_login
+identifies:
+  product: Go Mini RMM
+  family: go-mini-rmm
+  category: remote-access
+confidence: high
+falsepositives:
+  - A translation or copy of the form using the same product title could match.
+tests:
+  # Positive literals come from the server’s login template. Negative responses are
+  # synthetic.
+  - name: Shipped sign-in form
+    expect: match
+    probes:
+      login:
+        raw: |-
+          HTTP/1.1 200 OK
+          Content-Type: text/html; charset=utf-8
+
+          <title>Login - Mini RMM</title><p>Devam etmek için giriş yapın</p>
+  - name: Another Turkish sign-in form
+    expect: no_match
+    probes:
+      login:
+        raw: |-
+          HTTP/1.1 200 OK
+          Content-Type: text/html; charset=utf-8
+
+          <title>Oturum aç</title><p>Devam etmek için giriş yapın</p>
+  - name: Generic root redirect
+    response:
+      http.status_code: 302
+      http.headers.location: /login
+    expect: no_match

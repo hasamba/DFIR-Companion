@@ -11,12 +11,15 @@ description: |
   пентеста" or Japanese "自律型ペネトレーションテストコンソール". Matching the suffix instead of
   the brand is what finds the rebrands. The rule also reads the brand, the
   part of the title before the separator.
+  The Censys-reported ARTEX v2 workbench title also matches exactly.
 references:
+  - https://censys.com/blog/artex-agentic-asbestos/
+  - https://hunt.io/blog/artex-south-korea-bank-infrastructure
   - https://x.com/MalGamy12/status/2115089738403037207
   - https://x.com/SansLimit3/status/2118049610996564345
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-24
-modified: 2026-11-28
+modified: 2026-12-05
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -28,13 +31,18 @@ target:
   ports: [8787, 8790, 8443, 443, 80]   # most consoles listen on 8787 (Modat, 2026-11-25)
 detection:
   selection_title:
-    http.title|contains:
-      - '自主渗透测试控制台'
-      - '자율 침투 테스트 콘솔'
-      - 'Autonomous Penetration Testing Console'
-      - 'Console de teste de penetração autônomo'
-      - 'Консоль автономного пентеста'
-      - '自律型ペネトレーションテストコンソール'
+    - http.title|contains:
+        - '自主渗透测试控制台'
+        - '자율 침투 테스트 콘솔'
+        - 'Autonomous Penetration Testing Console'
+        - 'Console de teste de penetração autônomo'
+        - 'Консоль автономного пентеста'
+        - '自律型ペネトレーションテストコンソール'
+    - http.title:
+        - 'ARTEX v2 · Agent Security Workbench'
+        - 'ARTEX - Autonomous security assessment console'
+        - 'ARTEX - 自律型ペネトレーションテスト管理画面'
+        - 'ARTEX - Bảng điều khiển kiểm thử xâm nhập tự động'
   condition: selection_title
 identifies:
   family: artex
@@ -42,12 +50,45 @@ identifies:
 extract:
   brand:
     field: http.title
-    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
+    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:Agent Security Workbench$|Autonomous security assessment console|自律型ペネトレーションテスト管理画面|Bảng điều khiển kiểm thử xâm nhập tự động|自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
 confidence: high
 falsepositives:
   - Authorised deployments by red teams (the tooling is dual-use)
   - Unrelated products whose title uses the same descriptive phrase
 tests:
+  - name: Censys ARTEX v2 title
+    expect: match
+    response:
+      http.title: ARTEX v2 · Agent Security Workbench
+    extracted:
+      brand: ARTEX v2
+  - name: Different product workbench
+    expect: no_match
+    response:
+      http.title: Example · Agent Security Workbench
+  - name: Hunt.io English console title
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX - Autonomous security assessment console'
+  - name: Hunt.io Japanese console title
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX - 自律型ペネトレーションテスト管理画面'
+  - name: Hunt.io Vietnamese console title
+    expect: match
+    extracted: { brand: ARTEX }
+    response:
+      http.title: 'ARTEX - Bảng điều khiển kiểm thử xâm nhập tự động'
+  - name: Unbranded security assessment console
+    expect: no_match
+    response:
+      http.title: Autonomous security assessment console
+  - name: Article about a reported ARTEX title
+    expect: no_match
+    response:
+      http.title: 'ARTEX - Autonomous security assessment console review'
   # Captured landing page of an ARTEX console, body shortened.
   - name: ARTEX landing page as received
     expect: match

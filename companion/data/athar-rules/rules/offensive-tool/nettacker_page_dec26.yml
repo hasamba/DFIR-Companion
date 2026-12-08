@@ -1,0 +1,44 @@
+title: Offensive Tool - OWASP Nettacker web interface
+id: 06d9c58d-a046-4f26-ad0b-7753e7c2d8cd
+status: experimental
+description: |
+  Detects the OWASP Nettacker scanner web interface by its exact title and the
+  author metadata in its index page.
+references:
+  - https://github.com/OWASP/Nettacker/blob/19ae6570515cc379c69b7c5bfd24de16a9ed4ba6/nettacker/web/static/index.html
+author: '@Syndikalist'
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OWASP Nettacker
+    http.body|contains: content="Ali Razmjoo - OWASP"
+  condition: selection_page
+identifies:
+  product: OWASP Nettacker
+  family: nettacker
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror serving a copy of the interface.
+tests:
+  - name: Upstream interface markers
+    expect: match
+    response:
+      http.title: OWASP Nettacker
+      http.body: <meta name="author" content="Ali Razmjoo - OWASP">
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: OWASP Nettacker
+  - name: Documentation with a copied marker
+    expect: no_match
+    response:
+      http.title: OWASP Nettacker documentation
+      http.body: <meta name="author" content="Ali Razmjoo - OWASP">

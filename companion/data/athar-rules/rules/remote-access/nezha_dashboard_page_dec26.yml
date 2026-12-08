@@ -1,0 +1,50 @@
+title: Remote Access - Nezha Official Dashboard Theme
+id: c51de877-b21e-4a2b-9d65-41197a1da1c8
+status: experimental
+description: |
+  Detects the official user-facing Nezha dashboard theme. The packaged v2.7.0 page
+  supplies the bilingual title and a separate mobile app name in its original HTML.
+  Other themes can have different branding.
+references:
+  - https://github.com/hamster1963/nezha-dash-v2/releases/tag/v2.7.0
+  - https://github.com/nezhahq/nezha/blob/abd6e3010c4d7d02b991728fd99cc0f62b578352/service/singleton/frontend-templates.yaml
+  - https://github.com/nezhahq/nezha/blob/abd6e3010c4d7d02b991728fd99cc0f62b578352/README.md
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/nezha.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_theme:
+    http.title: 哪吒监控 Nezha Monitoring
+    http.body|contains: name="apple-mobile-web-app-title" content="Nezha Monitoring"
+  condition: selection_theme
+identifies:
+  product: Nezha
+  family: nezha
+  category: remote-access
+confidence: high
+falsepositives:
+  - A mirror of this Nezha theme can match.
+tests:
+  # Positive fragments come from the official user frontend dist.zip v2.7.0 selected by the
+  # dashboard. The documentation page is synthetic.
+  - name: Official bilingual dashboard
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>哪吒监控 Nezha Monitoring</title><meta name="apple-mobile-web-app-title" content="Nezha Monitoring">
+    expect: match
+  - name: Documentation with the same title
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>哪吒监控 Nezha Monitoring</title><meta name="apple-mobile-web-app-title" content="Docs">
+    expect: no_match

@@ -9,7 +9,7 @@ description: |
   with its own certificate does not match.
 references:
   - https://github.com/cassanof/pantegana
-author: "@syndikalist"
+author: "@Syndikalist"
 date: 2026-12-01
 tags:
   - attack.resource_development

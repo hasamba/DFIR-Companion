@@ -1,0 +1,77 @@
+title: C2 - Mythic default HTTP profile response headers
+id: 8786073d-c3ee-4c0a-9d9c-eab2f7963c97
+status: experimental
+description: |
+  Detects the stock Mythic HTTP C2 profile by its five response headers,
+  including the NetDNA-cache server banner and JavaScript media type.
+  A proxy that removes the Connection header can prevent a match.
+references:
+  - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/config.json
+  - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/webserver/initialize.go#L182-L187
+  - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/webserver/initialize.go#L236-L264
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_profile:
+    http.headers.cache-control: "max-age=0, no-cache"
+    http.headers.connection: "keep-alive"
+    http.headers.content-type: "application/javascript; charset=utf-8"
+    http.headers.pragma: "no-cache"
+    http.headers.server: "NetDNA-cache/2.2"
+  condition: selection_profile
+identifies:
+  product: Mythic HTTP C2 profile
+  family: mythic
+  category: c2
+confidence: medium
+falsepositives:
+  - A cache or service configured with the same five header values can match.
+tests:
+  # Source-derived HTTP fixtures use the upstream ServerHeaders mapping.
+  - name: Stock HTTP profile
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Cache-Control: max-age=0, no-cache
+      Connection: keep-alive
+      Content-Type: application/javascript; charset=utf-8
+      Pragma: no-cache
+      Server: NetDNA-cache/2.2
+
+      /* fixture */
+  - name: NetDNA banner alone
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Server: NetDNA-cache/2.2
+
+      /* fixture */
+  - name: Other JavaScript response
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Cache-Control: max-age=0, no-cache
+      Connection: keep-alive
+      Content-Type: application/javascript; charset=utf-8
+      Pragma: no-cache
+      Server: nginx
+
+      /* fixture */
+  - name: Missing Connection header
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Cache-Control: max-age=0, no-cache
+      Content-Type: application/javascript; charset=utf-8
+      Pragma: no-cache
+      Server: NetDNA-cache/2.2
+
+      /* fixture */

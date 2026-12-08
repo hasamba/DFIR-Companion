@@ -1,0 +1,70 @@
+title: Offensive Tool - VulnClaw Web Interface
+id: 66164a7d-b785-4304-ba50-37cfac674590
+status: experimental
+description: |
+  Detects the VulnClaw HTTP fallback page served when the built frontend is absent. A
+  fully built frontend serves different HTML.
+references:
+  - https://github.com/Netw0rkNoob/VulnClaw/blob/0b34878f84b089b21fcf85ecd445315f14df0672/vulnclaw/web/static/index.html
+  - https://github.com/Netw0rkNoob/VulnClaw/blob/0b34878f84b089b21fcf85ecd445315f14df0672/vulnclaw/web/app.py
+author: "@Syndikalist"
+date: '2026-12-02'
+tags:
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: VulnClaw Web — Build frontend
+    http.body|contains|all:
+      - vulnclaw/web/static/index.html
+      - frontend/dist/index.html
+  condition: selection_page
+identifies:
+  product: VulnClaw
+  family: vulnclaw
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A separate host serving a copy of the bundled interface can give the same response.
+tests:
+  # Reduced fixtures use published page literals. The full source template was tested separately.
+  - name: Template markers on the branded page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>VulnClaw Web — Build frontend</title></head><body>
+      vulnclaw/web/static/index.html
+      frontend/dist/index.html
+      </body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>VulnClaw Web — Build frontend</title>
+  - name: Matching markup under a different title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Documentation</title></head><body>
+      vulnclaw/web/static/index.html
+      frontend/dist/index.html
+      </body></html>
+  - name: Missing one required marker
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>VulnClaw Web — Build frontend</title></head><body>
+      vulnclaw/web/static/index.html
+
+      </body></html>

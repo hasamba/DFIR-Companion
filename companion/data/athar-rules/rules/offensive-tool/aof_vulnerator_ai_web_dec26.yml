@@ -1,0 +1,49 @@
+title: Offensive Tool - Vulnerator AI web interface
+id: f810909b-86a4-4586-b35a-d5f368850183
+status: experimental
+description: |
+  Detects the Vulnerator AI web interface by its exact title and branded
+  accessibility label.
+# Source credit: offensive.agency / ONYPHE (catalog lead, CC BY 4.0).
+references:
+  - https://github.com/irraz/vulnerator-ai/blob/c904ded6b47eb6a65467339604f5dcdcf7f0311c/docker/web/static/index.html
+  - https://www.offensive.agency/agent/vulnerator-ai
+  - https://creativecommons.org/licenses/by/4.0/
+author: "@Syndikalist"
+date: '2026-12-04'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: Vulnerator Console
+    http.body|contains: aria-label="Vulnerator-AI"
+  condition: selection
+identifies:
+  product: Vulnerator AI
+  family: vulnerator-ai
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the interface can match.
+tests:
+  # Fixtures use published page markers or source assets. HTTP field combinations are reconstructed.
+  - name: Upstream page and corroborating marker
+    expect: match
+    response:
+      http.title: Vulnerator Console
+      http.body: aria-label="Vulnerator-AI"
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: Vulnerator Console
+  - name: Unrelated title with copied marker
+    expect: no_match
+    response:
+      http.title: Documentation
+      http.body: aria-label="Vulnerator-AI"

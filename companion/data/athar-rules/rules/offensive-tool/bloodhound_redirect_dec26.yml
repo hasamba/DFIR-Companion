@@ -1,0 +1,80 @@
+title: Offensive Tool - BloodHound CE Root Redirect
+id: 4762a14f-f9a0-4ff5-93c1-d5ef427d085f
+related:
+  - id: 19073ae0-c74c-4647-a0b6-ca3a8814571a   # Offensive Tool - BloodHound CE Login Page
+    type: similar
+status: experimental
+description: |
+  Detects BloodHound Community Edition, SpecterOps' Active Directory attack
+  path tool, by the response of its API server at /: a 301 to /ui, a
+  "Requestid" header with a UUID, and the server's Content-Security-Policy.
+  BloodHound builds that policy from a template with one placeholder per
+  directive (cmd/api/src/bootstrap/server.go); left empty, as by default, the
+  placeholders leave two spaces, as in "script-src 'self'  'unsafe-inline'".
+  The page behind the redirect is not part of this rule. A server configured
+  with extra policy sources is not covered.
+references:
+  - https://github.com/SpecterOps/BloodHound
+  - https://github.com/SpecterOps/BloodHound/blob/53390eb902a0a2040c9aa2fceab5197d0217d388/cmd/api/src/bootstrap/server.go#L40
+author: Hamed Khavari
+date: 2026-12-05
+modified: 2026-12-05
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.discovery
+  - attack.t1087.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_redirect:
+    http.status_code: 301
+    http.headers.location: '/ui'
+    http.headers.requestid|re: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    http.headers.content-security-policy|contains: "script-src 'self'  'unsafe-inline'; style-src 'self'  'unsafe-inline'; img-src 'self'  data: blob:"
+  condition: selection_redirect
+identifies:
+  product: BloodHound CE
+  family: bloodhound
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Defenders and auditors who run BloodHound on their own Active Directory
+  - Authorised use by red teams (the tool is dual-use)
+tests:
+  # Captured on 2026-12-05 from BloodHound CE started with the official
+  # Docker Compose file on localhost; Content-Length is left out.
+  - name: Root redirect
+    expect: match
+    raw: |
+      HTTP/1.1 301 Moved Permanently
+      Content-Security-Policy: default-src 'self'; script-src 'self'  'unsafe-inline'; style-src 'self'  'unsafe-inline'; img-src 'self'  data: blob:; connect-src 'self' ; frame-src 'self' ; font-src 'self'  data:;
+      Content-Type: text/html; charset=utf-8
+      Location: /ui
+      Permissions-Policy: fullscreen=*, unsized-media=*, unoptimized-images=*, geolocation=(), camera=(), microphone=(), payment=()
+      Referrer-Policy: strict-origin-when-cross-origin
+      Requestid: 330d3485-863a-406a-9b36-7cf629b97bdc
+      Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+      X-Content-Type-Options: nosniff
+      X-Frame-Options: SAMEORIGIN
+      Date: Sat, 05 Dec 2026 03:03:38 GMT
+
+      <a href="/ui">Moved Permanently</a>.
+  # Made-up near misses.
+  - name: Other app redirecting to /ui
+    expect: no_match
+    raw: |
+      HTTP/1.1 301 Moved Permanently
+      Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'
+      Location: /ui
+      X-Request-Id: 330d3485-863a-406a-9b36-7cf629b97bdc
+
+      <a href="/ui">Moved Permanently</a>.
+  - name: Same headers without the redirect
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.headers.requestid: '330d3485-863a-406a-9b36-7cf629b97bdc'
+      http.headers.content-security-policy: "default-src 'self'; script-src 'self'  'unsafe-inline'; style-src 'self'  'unsafe-inline'; img-src 'self'  data: blob:; connect-src 'self' ;"

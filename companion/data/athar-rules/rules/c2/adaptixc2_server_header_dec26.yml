@@ -1,0 +1,51 @@
+title: C2 - AdaptixC2 teamserver header
+id: ebea8631-b237-4b58-b35c-b5e075cd4901
+status: experimental
+description: |
+  Detects the default AdaptixC2 teamserver Server header. The server profile
+  sets this header independently of its error page and version header.
+references:
+  - https://censys.com/blog/adaptixc2-open-source-c2-framework
+  - https://github.com/Adaptix-Framework/AdaptixC2/blob/e99535c9ef4642190f7ea125c2983d1611f1a3f3/AdaptixServer/profile.yaml
+author: "@Syndikalist"
+date: 2026-12-03
+tags:
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_header:
+    http.headers.server: 'AdaptixC2'
+  condition: selection_header
+identifies:
+  product: AdaptixC2
+  family: adaptixc2
+  category: c2
+confidence: high
+falsepositives:
+  - Other servers deliberately returning the branded header.
+tests:
+  # Reduced fixtures based on the profile and Censys ARC's published response.
+  - name: Stock Server header
+    response:
+      http.headers.server: AdaptixC2
+    expect: match
+  - name: Branded header with a different page
+    raw: |-
+      HTTP/1.1 404 Not Found
+      Server: AdaptixC2
+
+      <title>Maintenance</title>
+    expect: match
+  - name: Brand mentioned in a page behind nginx
+    response:
+      http.headers.server: nginx
+      http.body: 'Server: AdaptixC2'
+    expect: no_match
+  - name: Different server name sharing the prefix
+    response:
+      http.headers.server: AdaptixC2-proxy
+    expect: no_match
+native:
+  censys: 'host.services.endpoints.http.headers: (key: "Server" and value = "AdaptixC2") or web.endpoints.http.headers: (key: "Server" and value = "AdaptixC2")'

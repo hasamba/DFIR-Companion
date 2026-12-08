@@ -1,0 +1,67 @@
+title: Offensive Tool - ARL Web Interface
+id: 1377139e-2fb5-4f02-82d5-2a17b01b857b
+related:
+  - id: db77ca75-4098-4f32-80ca-0363e3b0d73a   # Offensive Tool - ARL Web Certificate
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of ARL (Asset Reconnaissance Lighthouse), an
+  asset reconnaissance platform by Tophant, by its title "资产灯塔系统" and
+  the start of its meta description, "旨在快速侦察与目标关联的互联网资产"
+  ("aims to quickly reconnoitre the internet assets linked to a target").
+  nginx serves this page for every path. The official repository was taken
+  down in 2023; the reference is a backup of the last release, v2.6.2.
+references:
+  - https://github.com/Aabyss-Team/ARL/blob/8404734491790214f206d438bd887d7a2c094524/docker/frontend/index.html
+author: Hamed Khavari
+date: 2026-12-06
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: '资产灯塔系统'
+    http.body|contains: '旨在快速侦察与目标关联的互联网资产'
+  condition: selection_page
+identifies:
+  product: ARL
+  family: arl
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by security teams (the tool is dual-use)
+tests:
+  # Captured on 2026-12-06 from the web container of the getflag/arl image
+  # (sha256:f86d4a71…, a mirror of v2.6.2) on localhost. Received over
+  # HTTP/2; the status line is rewritten as HTTP/1.1 for the raw format.
+  - name: Start page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      server: nginx
+      date: Sun, 06 Dec 2026 12:01:39 GMT
+      content-type: text/html
+      content-length: 2305
+      last-modified: Thu, 18 Apr 2024 11:38:36 GMT
+      etag: "6621063c-901"
+      strict-transport-security: max-age=63072000
+      accept-ranges: bytes
+
+      <!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta http-equiv=X-UA-Compatible content="IE=edge"><meta name=referrer content=never><meta name=viewport content="width=device-width,initial-scale=1"><meta name=description content="旨在快速侦察与目标关联的互联网资产，构建基础资产信息库。 协助甲方安全团队或者渗透测试人员有效侦察和检索资产，发现存在的薄弱点和攻击面。"><title>资产灯塔系统</title><link href=/css/npm.ant-design-vue~ac50015d.5698995a.css rel=stylesheet><link href=/css/npm.ant-design-vue~5f8813c1.680b71d4.css rel=stylesheet><link href=/css/npm.ant-design-vue~4acf2f4a.ab870312.css rel=stylesheet><link href=/css/npm.ant-design-vue~9a6beb85.3a1e913e.css rel=stylesheet><link href=/css/npm.ant-design-vue~731d2fff.1b7a0c24.css rel=stylesheet><link href=/css/npm.ant-design-vue~301ae65c.698f9410.css rel=stylesheet><link href=/css/app~d0ae3f07.4bf36d09.css rel=stylesheet></head><body><noscript><strong>We're sorry but 资产灯塔系统 doesn't work properly without JavaScript enabled. Please enable it to continue.</strong></noscript><div id=app></div><script src=/js/runtime.be27a04b.js></script><script src=/js/npm.core-js~987e6011.b6479e3d.js></script><script src=/js/npm.ant-design-vue~ac50015d.7c330d84.js></script><script src=/js/npm.ant-design-vue~5f8813c1.d2140e0d.js></script><script src=/js/npm.ant-design-vue~4acf2f4a.d775f7f3.js></script><script src=/js/npm.ant-design-vue~9a6beb85.01c84af1.js></script><script src=/js/npm.ant-design-vue~731d2fff.3c247f2e.js></script><script src=/js/npm.ant-design-vue~301ae65c.74d1b758.js></script><script src=/js/npm.ant-design-vue~1a7f21e9.8e943d65.js></script><script src=/js/npm.ant-design-vue~f99c446b.e6b72f64.js></script><script src=/js/npm.ant-design-vue~33d5c1c7.34a1fc3f.js></script><script src=/js/npm.ant-design-vue~85ffde94.a113f60f.js></script><script src=/js/npm.lodash~2930ad93.97832723.js></script><script src=/js/npm.moment~0a56fd24.02de3ecf.js></script><script src=/js/npm.vue~daa565d3.f8374a41.js></script><script src=/js/vendors~app~253ae210.6ccf677e.js></script><script src=/js/vendors~app~d939e436.211f1ac1.js></script><script src=/js/vendors~app~678f84af.2f5e7f43.js></script><script src=/js/app~d0ae3f07.210036a0.js></script></body></html>
+  # Made-up near misses.
+  - name: Article titled with the product name
+    expect: no_match
+    response:
+      http.title: '资产灯塔系统'
+      http.body: '<html><head><title>资产灯塔系统</title></head><body>ARL 部署笔记</body></html>'
+  - name: Fork with another title
+    expect: no_match
+    response:
+      http.title: 'ARL'
+      http.body: '<meta name=description content="旨在快速侦察与目标关联的互联网资产">'

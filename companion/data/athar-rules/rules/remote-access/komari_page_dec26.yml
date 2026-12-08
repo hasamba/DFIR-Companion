@@ -1,0 +1,58 @@
+title: Remote Access - Komari Monitoring Dashboard
+id: df7e5f3f-5246-4d1d-90a9-f0f2970ee4e6
+status: experimental
+description: |
+  Detects the default Komari frontend by its mobile web app name and PWA icon path.
+  The server can replace the HTML title with the operator’s site name while preserving
+  both markers.
+references:
+  - https://github.com/komari-monitor/komari-web/releases/tag/1.6.2
+  - https://github.com/komari-monitor/komari-web/blob/d98b5d91c59f6d646ee319ebf97dbb257ef9ae6a/index.html
+  - https://github.com/komari-monitor/komari/blob/d47a0516fc73c0e30355ab7ac2836363cd2a2a38/web/public/public.go
+  - https://github.com/magicsword-io/LOLRMM/blob/0c2d56639673a232ff9d2548e16c6d045d3a1217/yaml/komari.yaml
+author: "@Syndikalist"
+date: '2026-12-01'
+tags:
+  - attack.command_and_control
+  - attack.t1219
+  - category.remote-access
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_theme:
+    http.body|contains|all:
+      - name="apple-mobile-web-app-title" content="Komari Monitor"
+      - /assets/pwa-icon.webp
+  condition: selection_theme
+identifies:
+  product: Komari
+  family: komari
+  category: remote-access
+confidence: high
+falsepositives:
+  - Static mirrors and dashboards that reuse the complete Komari theme can match.
+tests:
+  # Positive fragments come from komari-web 1.6.2. The custom title illustrates the
+  # backend’s documented replacement. Negative responses are synthetic.
+  - name: Stock theme with a customer-chosen title
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Fleet status</title><meta name="apple-mobile-web-app-title" content="Komari Monitor"><link rel="icon" href="/assets/pwa-icon.webp">
+    expect: match
+  - name: Status site with a similar PWA icon path
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Fleet status</title><meta name="apple-mobile-web-app-title" content="Fleet status"><link rel="icon" href="/assets/pwa-icon.webp">
+    expect: no_match
+  - name: Article titled Komari Monitor
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Komari Monitor</title>Setting up a server monitor.
+    expect: no_match
