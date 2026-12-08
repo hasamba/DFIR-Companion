@@ -311,13 +311,17 @@ export function overlayFindingLinks(
   index: HostAliasIndex,
   acc: HostEvidenceMap,
 ): HostEvidenceMap {
+  // Hosts this pass added: every later row of theirs is counted too (#3419). Only rows of a host the
+  // super-timeline already covered skip the count — those it counted itself.
+  const forensicOnly = new Set<string>();
   for (const event of events) {
     if (!event.asset) continue;
     const host = resolveHost(index, event.asset);
     if (!host) continue;
 
     const existing = acc.get(host);
-    if (!existing) {
+    if (!existing || forensicOnly.has(host)) {
+      if (!existing) forensicOnly.add(host);
       accumulate([event], index, acc);
       continue;
     }

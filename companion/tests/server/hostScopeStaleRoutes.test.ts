@@ -112,6 +112,19 @@ describe("out-of-scope decisions stay hideable (#3419)", () => {
     expect((await view()).row.stale).toBeUndefined();
   });
 
+  it("goes stale when a forensic-only host gets a second manual event", async () => {
+    await stateStore.save({ ...emptyState("c1"), forensicTimeline: [event("m1", "WS-042")] });
+    await decide("out-of-scope");
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [event("m1", "WS-042"), event("m2", "WS-042", { timestamp: "2026-05-04T10:00:00Z" })],
+    });
+    expect(await view()).toMatchObject({
+      stale: "evidence for this host changed since the decision was recorded",
+      hidden: false,
+    });
+  });
+
   it("still goes stale when new evidence for the host arrives", async () => {
     await seed([event("e1", "WS-042")]);
     await decide("out-of-scope");

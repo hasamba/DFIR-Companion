@@ -85,9 +85,13 @@
         if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("not a time window");
         if (!current()) return;
         const was = DfirScope.get(), changed = was.start !== (s.start || null) || was.end !== (s.end || null);
+        // #3419: a re-read (a reconnect) that finds the window moved also refreshes Host Scope; the
+        // first read of a case is the case open, which loads that ledger itself.
+        const reread = scopeLoad.known === caseId;
         scopeLoad.known = caseId;
         DfirScope.receive(s.start, s.end);
         if (changed) redraw();
+        if (changed && reread) reloadHostScope(caseId);
       })
       .catch(() => {
         if (current() && scopeLoad.known !== caseId) showScopeUnreadable(caseId);

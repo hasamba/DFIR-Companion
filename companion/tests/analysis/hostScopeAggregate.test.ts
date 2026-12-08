@@ -151,6 +151,20 @@ describe("overlayFindingLinks", () => {
     expect(acc.get("ws-777")!.collected).toBe(true);
     expect([...acc.get("ws-777")!.findingIds]).toEqual(["f2"]);
   });
+
+  // #3419: every row of a forensic-only host counts — its decision fingerprint must see a new one.
+  it("counts every event of a host that exists only in the forensic timeline", () => {
+    const acc = overlayFindingLinks(
+      [
+        ev({ id: "9", asset: "ws-777", timestamp: "2026-05-02T10:00:00Z" }),
+        ev({ id: "10", asset: "ws-777", timestamp: "2026-05-04T10:00:00Z" }),
+      ],
+      index,
+      new Map(),
+    );
+    expect(acc.get("ws-777")!.eventCount).toBe(2);
+    expect(acc.get("ws-777")!.lastSeen).toBe("2026-05-04T10:00:00Z");
+  });
 });
 
 describe("aggregateHostEvidence", () => {
