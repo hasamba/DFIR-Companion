@@ -53,11 +53,13 @@ beforeEach(() => {
 });
 
 describe("renderVeloRunList", () => {
-  it("is disabled, and says why, with no case connected", () => {
+  // A disabled button only explains itself on hover, so pressing it with no case looked like nothing
+  // happened. The buttons stay live and a press says why, on the card (veloCardAction).
+  it("keeps Run and Create collector pressable with no case connected", () => {
     collect.renderVeloRunList(BUNDLES);
-    expect(runList.innerHTML).toContain("Connect to a case first");
-    expect(runList.innerHTML).not.toContain("velo-run-btn");
-    expect(runList.innerHTML).not.toContain("velo-col-btn"); // Create collector is blocked the same way (#3336)
+    expect(runList.innerHTML).toContain("velo-run-btn");
+    expect(runList.innerHTML).toContain("velo-col-btn");
+    expect(runList.innerHTML).toContain('class="velo-card-msg"');
   });
 
   it("is live once a case is connected", () => {
@@ -68,14 +70,69 @@ describe("renderVeloRunList", () => {
     expect(runList.innerHTML).toContain("velo-collector-form");
     expect(runList.innerHTML).not.toContain("Connect to a case first");
   });
+});
 
-  it("still names the unconfigured server when there is one", () => {
-    collect.veloEnabled = false;
-    collect.activeCaseId = "c1";
-    collect.renderVeloRunList(BUNDLES);
-    expect(runList.innerHTML).toContain("Velociraptor API not configured");
+describe("veloCardAction", () => {
+  function withMsg() {
+    const msg = { dataset: { id: "best-practice" }, textContent: "" };
+    const orig = document.querySelectorAll;
+    document.querySelectorAll = () => [msg];
+    return { msg, restore: () => (document.querySelectorAll = orig) };
+  }
+
+  it("warns on the card and opens nothing with no case connected", () => {
+    const { msg, restore } = withMsg();
+    const opened: string[] = [];
+    expect(collect.veloCardAction("best-practice", (id) => opened.push(id))).toBe(false);
+    restore();
+    expect(opened).toEqual([]);
+    expect(msg.textContent).toContain("Connect to a case first");
   });
 
+  it("names the unconfigured server the same way", () => {
+    const { msg, restore } = withMsg();
+    collect.veloEnabled = false;
+    collect.activeCaseId = "c1";
+    expect(collect.veloCardAction("best-practice", () => {})).toBe(false);
+    restore();
+    expect(msg.textContent).toContain("Velociraptor API not configured");
+  });
+
+  it("opens the form and clears an old warning once a case is connected", () => {
+    const { msg, restore } = withMsg();
+    msg.textContent = "⚠ old";
+    collect.activeCaseId = "c1";
+    const opened: string[] = [];
+    expect(collect.veloCardAction("best-practice", (id) => opened.push(id))).toBe(true);
+    restore();
+    expect(opened).toEqual(["best-practice"]);
+    expect(msg.textContent).toBe("");
+  });
+});
+
+describe("run-form CPU limit", () => {
+  it("offers no limit and 10–100% in steps of 10, starting at the bundle's value", () => {
+    const html = collect.veloCpuOptionsHtml(30);
+    expect(html.match(/<option/g)).toHaveLength(11);
+    expect(html).toContain('<option value="30" selected>CPU limit: 30%</option>');
+    expect(collect.veloCpuOptionsHtml()).toContain('<option value="0" selected>CPU limit: none</option>');
+  });
+
+  it("keeps an off-grid bundle value as an extra choice", () => {
+    expect(collect.veloCpuOptionsHtml(25)).toContain('<option value="25" selected>CPU limit: 25%</option>');
+  });
+
+  it("sends the form's choice (0 = no limit), or nothing when the form has no CPU control", () => {
+    const form = (value: string | null) => ({
+      querySelector: () => (value === null ? null : { value }),
+    });
+    expect(collect.veloRunCpuLimit(form("40"))).toBe(40);
+    expect(collect.veloRunCpuLimit(form("0"))).toBe(0);
+    expect(collect.veloRunCpuLimit(form(null))).toBeUndefined();
+  });
+});
+
+describe("renderVeloRunList — what each card shows", () => {
   it("names every bundle and where to edit it, never the editing controls themselves", () => {
     collect.activeCaseId = "c1";
     collect.renderVeloRunList(BUNDLES);

@@ -79,7 +79,7 @@ function veloLabelPickerHtml(kind, labels, opts) {
       `data-safe-style="font-size:11px;color:var(--text-dim);padding:4px">${verb}: ` +
       (o.refreshed
         ? "no client carries a label"
-        : "no labels cached — use ↻ Refresh client list on Settings → Velociraptor") +
+        : "no labels cached — press ↻ Refresh labels") +
       `</span>`
     );
   const ticked = new Set(picked);
@@ -97,6 +97,24 @@ function veloLabelPickerHtml(kind, labels, opts) {
     `<div data-safe-style="position:absolute;z-index:5;max-height:220px;overflow:auto;padding:6px 8px;background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:4px">` +
     `${boxes}</div></details>`
   );
+}
+
+// Both pickers. With no label to offer either of them, ONE note stands for both — two copies of the same
+// advice side by side read as noise. `st` carries each picker's picked/open state across a redraw.
+/* exported veloLabelPickersHtml */
+function veloLabelPickersHtml(labels, st, refreshed) {
+  const s = st || {};
+  const inc = { ...(s.inc || {}), refreshed };
+  const exc = { ...(s.exc || {}), refreshed };
+  const none = (o) => !veloFleetLabels([{ labels: (labels || []).concat(o.picked || []) }]).length;
+  if (none(inc) && none(exc))
+    return (
+      `<span class="velo-lbl velo-lbl-none" title="The label pickers are filled from the client inventory." ` +
+      `data-safe-style="font-size:11px;color:var(--text-dim);padding:4px">include / exclude labels: ` +
+      (refreshed ? "no client carries a label" : "no labels cached — press ↻ Refresh labels") +
+      `</span>`
+    );
+  return veloLabelPickerHtml("inc", labels, inc) + veloLabelPickerHtml("exc", labels, exc);
 }
 
 // The note beside the pickers saying how fresh their labels are (#2970). A refresh that failed leaves

@@ -422,6 +422,8 @@
       bundleId,
       waitMinutes,
       expirySeconds,
+      // the run form's CPU limit (js/dashboard-velo-collect.js): starts at the bundle's, changeable per run
+      cpuLimitPercent: typeof veloRunCpuLimit === "function" ? veloRunCpuLimit(form) : undefined,
       os,
       minSeverity,
       includeLabels,

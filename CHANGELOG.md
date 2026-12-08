@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Bundle CPU limit** — each Velociraptor bundle can carry a hunt CPU limit (10–100% dropdown), sent with every run
+- **Bundle CPU limit** — each Velociraptor bundle carries a hunt CPU limit (10–100%), changeable per run on Fleet Collection
+- **Refresh labels button** — the bundle run form re-reads the client list on demand; one "no labels" note instead of two
 
 ### Changed
 
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Run with no case** — Run and Create collector on Fleet Collection say "Connect to a case first" instead of doing nothing
 - **Beacon grading with unrecorded sources** — a public destination reached by rows with no source host reads Medium "source not recorded", not High "rare" (closes #3411)
 - **Installed mobile app offline** — opens offline instead of a blank page; the sanitizer script is kept with the offline shell (closes #3414)
 - **Relative-time parity** — a test keeps the mobile and dashboard "how long ago" rules in step (closes #3412)
