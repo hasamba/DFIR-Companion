@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Beacon grading with unrecorded sources** — a public destination reached by rows with no source host reads Medium "source not recorded", not High "rare" (closes #3411)
+- **Installed mobile app offline** — opens offline instead of a blank page; the sanitizer script is kept with the offline shell (closes #3414)
+- **Relative-time parity** — a test keeps the mobile and dashboard "how long ago" rules in step (closes #3412)
 - **Dashboard at 1024 px** — no sideways scroll, long hashes wrap in timeline rows and cockpit cards, issue numbers gone from labels, raw-only uploads update the status line, no misleading restart hint in Query Translator errors (closes #3408)
 - **Watson header on screen** — expand and close buttons stay reachable with Velociraptor connected (closes #3410)
 - **Raw-evidence banner readable in the light theme** — its background now follows the theme instead of a fixed dark brown
