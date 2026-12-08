@@ -230,6 +230,14 @@ describe("a 1024px window does not scroll sideways (#3408)", () => {
   });
 });
 
+// #3410: with Velociraptor connected the open Watson panel's header holds a chip that does not
+// shrink, and pushed the expand and close buttons ~97px off the panel, where the page cannot scroll.
+describe("the Watson panel header keeps its buttons on screen (#3410)", () => {
+  it("wraps the header row instead of overflowing it", () => {
+    expect(baseRules(css)).toMatch(/\.watson-head\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+});
+
 // fitToolbar() adds .icons-only when the toolbar would wrap, and the compacting rule sets
 // font-size:0 on its buttons. #dashViewMenu lives inside #toolbarMain, so once its entries became
 // real <button>s that rule started blanking every label in the popover.
