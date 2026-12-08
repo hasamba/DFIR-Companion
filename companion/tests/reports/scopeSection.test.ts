@@ -15,6 +15,7 @@ function row(over: Partial<HostScopeRow> = {}): HostScopeRow {
     eventCount: 0,
     referencedBy: [],
     fingerprint: "",
+    hostFingerprint: "",
     ...over,
   };
 }
