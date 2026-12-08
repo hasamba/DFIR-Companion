@@ -642,11 +642,11 @@ Each row is one channel: a host calling one destination address and port. When t
 A row is **High** when:
 
 - the destination is a case IOC that threat intel marked malicious or suspicious (**bad reputation**), or
-- the destination is a public address that only 1 or 2 hosts contact (**public, rare**).
+- the destination is a public address that only 1 or 2 hosts contact (**public, rare**), and every network row to that address names its source host.
 
-A public destination that more hosts contact (**public, common**) is **Medium**, as is any internal destination. High rows are listed first. The report (section 4.9) and the AI synthesis show the same process, host count and reason.
+A public destination that more hosts contact (**public, common**) is **Medium**, as is any internal destination. A public destination that at least one row reaches with no recorded source host is also **Medium** (**public, source not recorded**), unless threat intel marked it malicious or suspicious. High rows are listed first. The report (section 4.9) and the AI synthesis show the same process, host count and reason.
 
-The host count only sees network rows in the forensic timeline. Most rows graded Info never get there, so a destination that many hosts contact can still look rare. It also counts host names as recorded: one machine that appears under its short name and its full name counts twice.
+The host count only sees network rows in the forensic timeline. Most rows graded Info never get there, so a destination that many hosts contact can still look rare. It also counts host names as recorded: one machine that appears under its short name and its full name counts twice. Rows with no host name and no source address all count as one host, **(unknown)**, which can be many machines. This is why such a destination is never graded rare. Those rows also form one channel, so the interval shown can be shorter than each machine's own interval.
 
 ---
 

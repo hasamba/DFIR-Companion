@@ -33,10 +33,12 @@
   // network events; a hunting lead, NOT a verdict. Worst-first (High, then external, then most
   // regular). #3391: each row names its owning process and the number of hosts that contact the
   // destination, and says why it is High (bad reputation, or public and rare) or Medium.
+  // #3411: a row with no recorded source host makes rarity unproven ("public, source not recorded").
   const BEACON_REASON = {
     "bad-reputation": "bad reputation",
     "public-rare": "public, rare",
     "public-common": "public, common",
+    "public-unproven": "public, source not recorded",
     internal: "internal",
   };
   let beaconsData = [];
