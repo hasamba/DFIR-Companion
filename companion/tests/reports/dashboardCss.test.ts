@@ -225,6 +225,12 @@ describe("a 1024px window does not scroll sideways (#3408)", () => {
     expect(base).toMatch(/\.ev-col-content\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 
+  it("wraps every header's controls while the Watson panel takes width from the page", () => {
+    // The 1200px query reads the window, but an open Watson panel takes ~360px of it, so a 1280px
+    // window leaves the dashboard narrower than a 1024px one without the panel.
+    expect(base).toMatch(/body\.watson-panel-open h2\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
   it("breaks a long hash in a cockpit card's finding chip, as its headline already does", () => {
     expect(base).toMatch(/\.now-stage-finding button\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
