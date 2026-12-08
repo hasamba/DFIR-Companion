@@ -274,7 +274,7 @@
     const r = iocMetaOwned(iocRiskSlot, iocRisk)[iocId];
     if (!r || !(r.score in RISK_RANK)) return "";
     const tip = (r.factors || []).join(" · ") || r.score;
-    return ` <span class="ioc-risk-badge ioc-risk-${esc(r.score)}" title="Composite risk (#63): ${escAttr(tip)}">${esc(r.score)}</span>`;
+    return ` <span class="ioc-risk-badge ioc-risk-${esc(r.score)}" title="Composite risk: ${escAttr(tip)}">${esc(r.score)}</span>`;
   }
 
   // IOC provenance CHAIN (#247): { iocId: { extraction, extractionTruncated, enrichment, findings } },

@@ -189,3 +189,38 @@ describe("a held AI call reads as a hold on screen (#1782)", () => {
     expect(all.deepPassResult.innerHTML).not.toContain("Deep pass failed");
   });
 });
+
+// #3408: every non-hold error ended "— restart the companion server if this 404s", even a 409 such
+// as "AI is off for this case". The route answers in JSON, so a missing route never reaches that
+// branch (its HTML 404 fails r.json() first): the hint was never right there.
+describe("an AI error that is not a hold shows the server's sentence and no restart hint (#3408)", () => {
+  it("query translator: a non-Presidio 409 reads as the server wrote it", async () => {
+    const { all, globals } = heldPage(
+      { nlqInput: el("find lateral movement"), nlqResult: el(), nlqBtn: el() },
+      {
+        fetch: () =>
+          Promise.resolve({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ error: "AI is off for this case" }),
+          }),
+      },
+    );
+    globals.document.querySelectorAll = () => [{ value: "splunk" }];
+    const api = loadDashboardModule<{ doTranslateQuery: () => void }>(
+      "dashboard-query-translator.js",
+      ["dashboard-escape.js", "dashboard-presidio.js"],
+      globals,
+    );
+    api.doTranslateQuery();
+    await settle();
+    expect(all.nlqResult.innerHTML).toContain("error: AI is off for this case");
+    expect(all.nlqResult.innerHTML).not.toMatch(/restart/i);
+  });
+
+  it("technique hunt and translator: neither error line carries the restart hint", () => {
+    for (const file of ["dashboard-adversary-hints.js", "dashboard-query-translator.js"]) {
+      expect(readJs(file)).not.toContain("restart the companion server if this 404s");
+    }
+  });
+});

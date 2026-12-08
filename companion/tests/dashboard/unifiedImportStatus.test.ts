@@ -159,6 +159,29 @@ describe("import status line names each failed file and its reason (#1786)", () 
 
 // #2466 — an empty or blank file read "empty.csv: text is required", the server's internal wording.
 // The file is still sent (its custody receipt is written first, #2111); only the sentence changes.
+// #3408: a batch of raw-tool files only (.bin, .evtx, .pcap…) returned before writing the status
+// line, so it kept the PREVIOUS file's message ("empty.csv: the file is empty") under the new upload.
+describe("a raw-tool-only batch writes its own status line (#3408)", () => {
+  it("replaces the previous file's message and points at the raw-evidence banner", async () => {
+    const asked: string[][] = [];
+    const h = harness({
+      fetch: vi.fn(async () => reply(400, { error: "text is required" })),
+      fetchRawToolExts: async () => new Set(["bin"]),
+      askRunToolsOnImport: (_c: string, files: FakeFile[]) => asked.push(files.map((f) => f.name)),
+    });
+    await h.pick([csv("empty.csv")]);
+    await settle();
+    const before = h.status.textContent;
+    expect(before).toContain("empty.csv");
+    await h.pick([{ name: "memory.bin", type: "application/octet-stream", size: 10 }]);
+    await settle();
+    expect(asked).toEqual([["memory.bin"]]);
+    expect(h.status.textContent).not.toContain("empty.csv");
+    // The banner either offers a tool or says none is configured, so the line only points at it.
+    expect(h.status.textContent).toMatch(/^1 raw file\(s\): see the raw-evidence banner$/);
+  });
+});
+
 describe("an empty file says it is empty (#2466)", () => {
   it("replaces the server's 'text is required' with a plain sentence", async () => {
     const fetch = vi.fn(async () => reply(400, { error: "text is required" }));

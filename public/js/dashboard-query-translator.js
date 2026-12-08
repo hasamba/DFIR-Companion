@@ -97,7 +97,7 @@
           return;
         }
         if (!ok || j.error) {
-          box.innerHTML = `<div class="nlq-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "translation failed")} — restart the companion server if this 404s</div>`;
+          box.innerHTML = `<div class="nlq-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "translation failed")}</div>`;
           return;
         }
         renderQueryTranslations(j);

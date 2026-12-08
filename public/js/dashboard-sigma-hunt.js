@@ -622,7 +622,7 @@
       `<div class="hunt-card sigma-compile-card">` +
       `<div class="hunt-card-head"><span>Sigma rule → Velociraptor hunt</span><div>` +
       `<button class="sigma-compile-go" id="sigmaCompileBtn" title="Compile this Sigma rule to VQL — deterministic, no AI">Compile</button>` +
-      `<button class="sigma-compile-go" id="sigmaDryRunBtn" title="Count the events in this case the rule would match — both timelines, no AI, writes nothing (#2211)">Dry-run on this case</button></div></div>` +
+      `<button class="sigma-compile-go" id="sigmaDryRunBtn" title="Count the events in this case the rule would match — both timelines, no AI, writes nothing">Dry-run on this case</button></div></div>` +
       `<textarea class="hunt-vql-edit" id="sigmaYamlIn" spellcheck="false" placeholder="Paste a Sigma rule (YAML). Supported logsource categories: process_creation, network_connection, file_event, registry_*">${esc(prefill || "")}</textarea>` +
       `<div class="hunt-run-res" id="sigmaDryRunRes"></div><div class="hunt-run-res" id="sigmaCompileRes"></div></div>`
     );

@@ -56,7 +56,7 @@ export const MICROSOFT_SOURCES: readonly CollectSourceInfo[] = [
 export const MICROSOFT_NOTES: readonly string[] = [
   "Not collected live: mailbox audit, transport rules and message trace. Graph has no stable API " +
     "for them; collect them with Microsoft Extractor Suite (MES) and import the export — the " +
-    "cloud tool compatibility matrix in the manual (#2300) says which file covers what.",
+    "cloud tool compatibility matrix in the manual says which file covers what.",
   "Search-UnifiedAuditLog is never used (it retires on 2027-10-15): the unified audit log comes " +
     "from Graph audit log queries, which can take 10 minutes or more each before the first page.",
 ];

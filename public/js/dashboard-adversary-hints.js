@@ -242,7 +242,7 @@
         if (!ok || j.error) {
           if (msg) msg.textContent = "";
           if (panel)
-            panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "could not generate a hunt")} — restart the companion server if this 404s</div>`;
+            panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "could not generate a hunt")}</div>`;
           return;
         }
         renderVeloHuntSuggest(j.suggestions || []);

@@ -62,7 +62,9 @@
 .ev-geo:hover { color: var(--accent); }
 .ev-geo svg { width: 12px; height: 12px; }
 .ev-col-time { flex-shrink: 0; width: 192px; font-size: 11px; font-family: var(--font-code); align-self: center; color: var(--text-muted); }
-.ev-col-content { flex: 1; min-width: 0; padding-top: 1px; }
+/* overflow-wrap: a 40-char hex value has no break point, and it widened the page past a 1024px
+   window (#3408). It only breaks a word that would otherwise overflow, so wide layouts are as before. */
+.ev-col-content { flex: 1; min-width: 0; padding-top: 1px; overflow-wrap: anywhere; }
 /* Narrow screens: the 178px + 192px leading columns left the message column 0px wide, so a long
    value spilled past the page edge. Keep the message readable and scroll the timeline itself. #2457 */
 @media (max-width: 900px) {
