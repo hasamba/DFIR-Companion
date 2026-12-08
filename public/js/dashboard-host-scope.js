@@ -205,7 +205,7 @@
       : `<span class="hs-none">—</span>`;
     return (
       `<tr data-host="${escAttr(host.name)}">` +
-      `<td class="hs-c-host"><code>${esc(host.name)}</code>${host.stale ? ' <span class="hs-stale">review</span>' : ""}</td>` +
+      `<td class="hs-c-host"><code>${esc(host.name)}</code>${hostFlag(host)}</td>` +
       `<td class="hs-c-status"><span class="hs-badge hs-s-${escAttr(host.effectiveStatus)}">` +
       `${esc(STATUS_LABEL[host.effectiveStatus] || host.effectiveStatus)}</span></td>` +
       `<td class="hs-c-presence">${esc(PRESENCE_LABEL[host.presence] || host.presence)}</td>` +
@@ -264,6 +264,20 @@
       el.addEventListener("click", onPanelClick);
       el.dataset.hsBound = "1";
     }
+  }
+
+  // #3419: why this host needs a look, on the row itself — the gap list's copy of the reason goes the
+  // moment the analyst presses Reopen. An out-of-scope host a finding links to is not stale, but the
+  // timeline's Hide out-of-scope keeps its events shown, so it says that instead.
+  function hostFlag(host) {
+    if (host.stale) {
+      return ` <span class="hs-stale" title="${escAttr("Needs review: " + host.stale)}">review</span>`;
+    }
+    if (host.effectiveStatus === "out-of-scope" && host.derivedStatus === "confirmed") {
+      const why = "A finding links to this host, so Hide out-of-scope keeps its events shown in the forensic timeline.";
+      return ` <span class="hs-stale hs-kept" title="${escAttr(why)}">kept visible</span>`;
+    }
+    return "";
   }
 
   // #3230: js/dashboard-containment.js paints the containment block from the same ledger response.

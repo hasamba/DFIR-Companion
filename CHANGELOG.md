@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Out-of-scope hosts stay hidden** — a scope-window change or an unrelated finding no longer flags out-of-scope host decisions for review; the review badge shows why (closes #3419)
 - **Run with no case** — Run and Create collector on Fleet Collection say "Connect to a case first" instead of doing nothing
 - **Beacon grading with unrecorded sources** — a public destination reached by rows with no source host reads Medium "source not recorded", not High "rare" (closes #3411)
 - **Installed mobile app offline** — opens offline instead of a blank page; the sanitizer script is kept with the offline shell (closes #3414)

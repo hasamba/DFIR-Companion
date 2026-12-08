@@ -15,6 +15,7 @@ function row(over: Partial<HostScopeRow> = {}): HostScopeRow {
     eventCount: 0,
     referencedBy: [],
     fingerprint: "",
+    hostFingerprint: "",
     ...over,
   };
 }
@@ -55,6 +56,7 @@ describe("renderScopeSection", () => {
 
   it("counts stale clearances separately", () => {
     const md = renderScopeSection(ledger({ hosts: [row({ stale: "evidence changed" })] }));
-    expect(md).toContain("1 clearance needs review");
+    expect(md).toContain("1 host decision(s) need review");
+    expect(md).toContain("the evidence or the case scope they were judged against changed");
   });
 });

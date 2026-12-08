@@ -85,9 +85,13 @@
         if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("not a time window");
         if (!current()) return;
         const was = DfirScope.get(), changed = was.start !== (s.start || null) || was.end !== (s.end || null);
+        // #3419: a re-read (a reconnect) that finds the window moved also refreshes Host Scope; the
+        // first read of a case is the case open, which loads that ledger itself.
+        const reread = scopeLoad.known === caseId;
         scopeLoad.known = caseId;
         DfirScope.receive(s.start, s.end);
         if (changed) redraw();
+        if (changed && reread) reloadHostScope(caseId);
       })
       .catch(() => {
         if (current() && scopeLoad.known !== caseId) showScopeUnreadable(caseId);
@@ -104,6 +108,12 @@
   // render() projects with the freshly-updated window AND caches its argument as
   // DfirState.lastState(), so it is handed the RAW state — an already-projected one would cache a
   // scope-narrowed subset, permanently dropping out-of-window events on the next widen/clear.
+  // #3419: a new window can put a cleared host's decision up for review, and the Host Scope panel
+  // paints from a ledger it already holds — so it reads the ledger again (it defers when hidden).
+  function reloadHostScope(caseId) {
+    if (typeof loadHostScope === "function") void loadHostScope(caseId);
+  }
+
   function receiveScopePush(caseId, msg) {
     if (!scopeOnScreen(caseId)) return;
     scopeLoad.caseId = caseId;
@@ -111,6 +121,7 @@
     scopeLoad.seq++; // a read already on its way is older than this push
     DfirScope.receive(msg.start, msg.end);
     redraw();
+    reloadHostScope(caseId);
   }
 
   // applyScope's POST was accepted. Returns false when the analyst has left that case meanwhile (the
@@ -120,6 +131,7 @@
     scopeLoad.caseId = caseId;
     scopeLoad.known = caseId;
     scopeLoad.seq++;
+    reloadHostScope(caseId);
     return true;
   }
 

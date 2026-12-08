@@ -249,6 +249,15 @@ export async function loadHostScopeLedger(
 }
 
 /**
+ * What one ledger load judged against (#3419). The decision route records it as the new decision's
+ * basis, so the basis never mixes the evidence of one read with the window or tactics of another.
+ */
+export interface HostScopeView extends OutOfScopeView {
+  ledger: HostScopeLedger;
+  basisContext: { window: { start: string | null; end: string | null }; caseTactics: IrisTactic[] };
+}
+
+/**
  * The ledger plus what the forensic timeline's Hide out-of-scope toggle reads (#3344), both from ONE
  * alias index, so the toggle hides exactly the spellings the ledger folded into each host. The route
  * sends the view; reports call loadHostScopeLedger above and never see the extra fields.
@@ -257,7 +266,7 @@ export async function loadHostScopeView(
   sources: HostScopeSources,
   caseId: string,
   opts: { signal?: AbortSignal } = {},
-): Promise<{ ledger: HostScopeLedger } & OutOfScopeView> {
+): Promise<HostScopeView> {
   const raw = await sources.state.load(caseId, { signal: opts.signal });
   const markers = sources.falsePositives ? await sources.falsePositives.load(caseId) : [];
   const state = stateWithoutFalsePositives(raw, markers);
@@ -279,16 +288,28 @@ export async function loadHostScopeView(
   // forensic copy keeps synthesis's, filtered per row in the fold, #3363). Without this overlay a
   // host with a Critical finding against it still derives as `unknown` — see overlayFindingLinks.
   overlayFindingLinks(state.forensicTimeline, index, evidence);
+  // #3419: the same evidence with no false-positive mark applied — what a decision's host fingerprint
+  // is judged on. The marks only touch severity, finding links and the forensic overlay, so a second
+  // fold of the cached scan plus an overlay of the raw forensic rows is all it costs.
+  const stableEvidence = markers.length
+    ? overlayFindingLinks(
+        raw.forensicTimeline,
+        index,
+        await loadHostEvidence(sources.superTimeline, caseId, index),
+      )
+    : evidence;
   // An unmarked event's link to a finding the analyst marked false positive no longer confirms the
   // host (#3364). Only the marked findings' ids are dropped, as scopeProject does for techniques.
   const live = new Set(state.findings.map((f) => f.id));
   const removed = new Set(raw.findings.map((f) => f.id).filter((id) => !live.has(id)));
 
+  const caseTactics = caseTacticsOf(state);
   const ledger = buildHostScopeLedger({
     evidence: withoutFindingLinks(evidence, removed),
+    stableEvidence,
     decisions: await sources.decisions.load(caseId),
     window,
-    caseTactics: caseTacticsOf(state),
+    caseTactics,
     clients: inventory.clients,
     fleetSnapshotAt: inventory.updatedAt,
     // The same list and the same dismissals the pre-synthesis gate reads, so the banner never shows
@@ -301,5 +322,5 @@ export async function loadHostScopeView(
     ),
     aliasIndex: index,
   });
-  return { ledger, ...outOfScopeView(ledger, index) };
+  return { ledger, ...outOfScopeView(ledger, index), basisContext: { window, caseTactics } };
 }

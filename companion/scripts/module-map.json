@@ -695,6 +695,7 @@
     "hostScopeLoad.ts": "analysis/workflow",
     "hostScopeSpellings.ts": "analysis/workflow",
     "hostScopeStore.ts": "analysis/workflow",
+    "hostScopeStaleness.ts": "analysis/workflow",
     "containment.ts": "analysis/workflow",
     "containmentLoad.ts": "analysis/workflow",
     "containmentStore.ts": "analysis/workflow",

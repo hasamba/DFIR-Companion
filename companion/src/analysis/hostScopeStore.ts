@@ -22,6 +22,16 @@ const basisSchema = z.object({
   windowCovered: z.boolean(),
   tacticsCovered: z.array(z.string()),
   evidenceFingerprint: z.string(),
+  // #3419: what the decision was judged against, kept apart so staleness can tell which input moved.
+  // One optional object: a decision has all of it or none (recorded before #3419, or rewritten by an
+  // older build, which drops unknown fields) and then falls back to `evidenceFingerprint`.
+  scope: z
+    .object({
+      hostFingerprint: z.string(),
+      caseTactics: z.array(z.string()),
+      window: z.object({ start: z.string().nullable(), end: z.string().nullable() }),
+    })
+    .optional(),
 });
 
 const decisionSchema = z.object({
