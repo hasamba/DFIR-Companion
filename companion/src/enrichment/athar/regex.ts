@@ -161,6 +161,11 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
       if (posix.error !== undefined) return { text, next: i, error: posix.error };
       text += posix.members;
       i = posix.end;
+      // RE2 reads a `-` right after a named class as a literal; copied bare it would start a JS range.
+      if (src[i + 1] === "-") {
+        text += "\\-";
+        i++;
+      }
       continue;
     }
     if (c === "-" && ci && text.length > 1 && src[i + 1] !== "]")

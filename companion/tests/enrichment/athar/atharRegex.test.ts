@@ -68,6 +68,14 @@ describe("RE2 → JavaScript regex translation (#3168)", () => {
     expect(compile("(?i)^[[:upper:]]+$").test("abc")).toBe(true);
   });
 
+  it("keeps a hyphen after a POSIX class literal, as RE2 does, not a range (#3405)", () => {
+    const re = compile("^[[:word:]-z]+$");
+    expect(re.test("a-b")).toBe(true);
+    expect(re.test("`")).toBe(false);
+    expect(compile("^[[:digit:]-]+$").test("1-2")).toBe(true);
+    expect(compile("(?i)^[[:alpha:]-]+$").test("A-b")).toBe(true);
+  });
+
   it("refuses the POSIX forms it cannot translate faithfully (#3405)", () => {
     expect(translateRe2("[[:^space:]]").ok).toBe(false);
     expect(translateRe2("[[:foo:]]").ok).toBe(false);
