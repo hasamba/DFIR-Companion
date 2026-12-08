@@ -42,12 +42,15 @@ function isCacheableShell(res) {
 
 // Network-first (so a fresh copy is served when online, in step with the freshly served HTML),
 // falling back to the cached copy under `key` when offline. Only a cacheable response is stored.
-function networkFirst(req, key) {
-  return fetch(req)
+// The write is handed to waitUntil: respondWith settles with the response first, and the browser
+// may stop the worker before an unguarded write lands, leaving the old copy for the next offline launch.
+function networkFirst(event, key) {
+  return fetch(event.request)
     .then((res) => {
       if (isCacheableShell(res)) {
         const copy = res.clone();
-        caches.open(SHELL_CACHE).then((cache) => cache.put(key, copy)).catch(() => {});
+        const write = caches.open(SHELL_CACHE).then((cache) => cache.put(key, copy)).catch(() => {});
+        if (typeof event.waitUntil === "function") event.waitUntil(write);
       }
       return res;
     })
@@ -70,9 +73,9 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   if (isSafeDomRequest(req)) {
-    event.respondWith(networkFirst(req, SAFE_DOM_URL));
+    event.respondWith(networkFirst(event, SAFE_DOM_URL));
     return;
   }
   if (req.mode !== "navigate") return;
-  event.respondWith(networkFirst(req, SHELL_URL));
+  event.respondWith(networkFirst(event, SHELL_URL));
 });
