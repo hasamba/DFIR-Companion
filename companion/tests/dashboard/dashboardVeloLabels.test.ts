@@ -78,7 +78,23 @@ describe("veloLabelPickerHtml", () => {
   it("says how to fill an empty picker instead of rendering an empty dropdown", () => {
     const html = lbl.veloLabelPickerHtml("inc", []);
     expect(html).not.toContain('type="checkbox"');
-    expect(html).toContain("Refresh client list");
+    expect(html).toContain("Refresh labels");
+  });
+
+  // Include and exclude used to repeat the same advice side by side; with nothing to offer either,
+  // one note stands for both.
+  it("shows one note, not two, when neither picker has a label to offer", () => {
+    const html = lbl.veloLabelPickersHtml([]);
+    expect(html.match(/no labels cached/g)).toHaveLength(1);
+    expect(html).toContain("include / exclude labels");
+    expect(lbl.veloLabelPickersHtml([], undefined, true)).toContain("no client carries a label");
+  });
+
+  it("shows both pickers once there are labels, keeping what was picked", () => {
+    const html = lbl.veloLabelPickersHtml(["lab-a"], { exc: { picked: ["lab-a"] } });
+    expect(html).toContain("velo-lbl-inc");
+    expect(html).toContain("velo-lbl-exc");
+    expect(html).toContain("exclude labels: lab-a");
   });
 });
 

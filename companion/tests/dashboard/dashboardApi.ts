@@ -573,6 +573,11 @@ export interface VeloLabelsApi {
     labels: string[],
     opts?: { picked?: string[]; open?: boolean; refreshed?: boolean },
   ): string;
+  veloLabelPickersHtml(
+    labels: string[],
+    st?: { inc?: { picked?: string[]; open?: boolean }; exc?: { picked?: string[]; open?: boolean } },
+    refreshed?: boolean,
+  ): string;
   veloLabelFreshnessText(state: {
     pending?: boolean;
     ok?: boolean;
@@ -719,6 +724,9 @@ export interface VeloCollectApi {
   renderVeloRunList(bundles: { id: string; name: string; artifacts: string[] }[]): void;
   veloPrefillTimeScope(form: unknown, scope: { start?: string | null; end?: string | null } | null): boolean;
   veloRefreshRunFormLabels(form: unknown): Promise<void>;
+  veloCardAction(id: string, open: (id: string) => void): boolean;
+  veloCpuOptionsHtml(selected?: number): string;
+  veloRunCpuLimit(form: { querySelector: (sel: string) => { value: string } | null }): number | undefined;
   veloCollectWindowAttrs(c: { windowStart?: string; windowEnd?: string } | null): string;
   veloCollectWindowPrefill(start: string, end: string): string;
   veloParseCollectWindow(text: string | null): {

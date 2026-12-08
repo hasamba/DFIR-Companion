@@ -8,6 +8,7 @@ import { BUILT_IN_BUNDLES } from "./builtInBundles.js";
 import { inferBundleOs, isBundleOs, type BundleOs } from "./bundleOs.js";
 import type { BundleUpstreamId } from "./bundleUpstream.js";
 import { sanitizeCollectorSettings, type BundleCollectorSettings } from "./bundleCollectorSettings.js";
+import { normalizeCpuLimitPercent } from "./huntCpuLimit.js";
 
 // The shipped bundles live in builtInBundles.ts; re-exported here, their long-standing import path.
 export { BUILT_IN_BUNDLES } from "./builtInBundles.js";
@@ -26,6 +27,9 @@ export interface ArtifactBundle {
   defaultWaitMinutes?: number; // optional per-bundle default collect delay
   timeoutSeconds?: number; // optional per-collection timeout override (Velociraptor default 600s) — some artifacts run longer
   expirySeconds?: number; // optional per-bundle hunt expiry (relative, seconds); unset → the one-hour default
+  // Hunt CPU limit, percent (1..100) — the GUI's "CPU Limit Percent" on Create Hunt. Unset → no limit.
+  // Distinct from collector.cpuLimit, which only applies to an offline collector build.
+  cpuLimitPercent?: number;
   // Per-artifact parameter overrides passed to the hunt's `spec`, so a heavy artifact emits less at the
   // source (e.g. {"Windows.Hayabusa.Rules": {"RuleLevel": "Critical, High, and Medium"}} narrows Hayabusa).
   // Only the params you set are sent; everything else uses the artifact's own defaults.
@@ -259,6 +263,7 @@ export class ArtifactBundleStore {
         typeof input.expirySeconds === "number" && input.expirySeconds > 0
           ? Math.floor(input.expirySeconds)
           : undefined,
+      cpuLimitPercent: normalizeCpuLimitPercent(input.cpuLimitPercent),
       params: sanitizeBundleParams(input.params),
       filters: sanitizeBundleFilters(input.filters),
       timeScopeParamNames: sanitizeTimeScopeParamNames(input.timeScopeParamNames),

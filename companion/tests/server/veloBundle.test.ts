@@ -183,6 +183,7 @@ describe("Velociraptor triage bundles — routes", () => {
         superTimelineOnly: true,
         timeoutSeconds: 6000,
         expirySeconds: 86400,
+        cpuLimitPercent: 30,
         params: { "Windows.NTFS.MFT": { DateAfter: "2026-01-01T00:00:00Z" } },
         filters: { "Windows.NTFS.MFT": "NOT OSPath =~ 'pagefile'" },
       });
@@ -193,6 +194,7 @@ describe("Velociraptor triage bundles — routes", () => {
     );
     expect(got.superTimelineOnly).toBe(true);
     expect(got.timeoutSeconds).toBe(6000);
+    expect(got.cpuLimitPercent).toBe(30);
     expect(got.expirySeconds).toBe(86400);
     expect(got.params).toEqual({ "Windows.NTFS.MFT": { DateAfter: "2026-01-01T00:00:00Z" } });
     expect(got.filters).toEqual({ "Windows.NTFS.MFT": "NOT OSPath =~ 'pagefile'" });
@@ -340,6 +342,30 @@ describe("Velociraptor triage bundles — routes", () => {
     const hunt = seen.find((p) => p.includes("hunt(") && p.includes("artifacts=["))!;
     expect(hunt).toContain("os='windows'");
     expect(hunt).not.toContain("os='linux'");
+  });
+
+  it("run-bundle sends the bundle's CPU limit percent with the hunt", async () => {
+    const seen: string[] = [];
+    const spy: VqlRunner = async (statements, opts) => {
+      seen.push(statements[0]);
+      return runner(statements, opts);
+    };
+    const made = await makeApp(spy);
+    const bundles = (await request(made.app).get("/bundles")).body as Array<Record<string, unknown>>;
+    const bp = bundles.find((b) => b.id === "best-practice")!;
+    expect(
+      (
+        await request(made.app)
+          .post("/bundles")
+          .send({ ...bp, cpuLimitPercent: 25 })
+      ).status,
+    ).toBe(201);
+    const run = await request(made.app)
+      .post("/cases/c1/velociraptor/run-bundle")
+      .send({ bundleId: "best-practice", waitMinutes: 30 });
+    expect(run.status).toBe(202);
+    const hunt = seen.find((p) => p.includes("hunt(") && p.includes("artifacts=["))!;
+    expect(hunt).toContain("cpu_limit=25");
   });
 
   it("run-bundle leaves out an override's other-OS artifacts and their params, and says so", async () => {

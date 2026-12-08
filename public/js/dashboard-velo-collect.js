@@ -25,17 +25,14 @@ function renderVeloRunList(bundles) {
     veloWireOpenLibrary(el);
     return;
   }
-  const runBlocked = veloRunBlockedReason(veloEnabled, veloCaseId());
   el.innerHTML =
     bundles
       .map((b) => {
-        const runBtn = runBlocked
-          ? `<button disabled title="${escAttr(runBlocked)}">▶ Run</button>`
-          : `<button class="velo-run-btn" data-id="${escAttr(b.id)}" title="Run this bundle as a hunt on the configured Velociraptor server, into the connected case">▶ Run</button>`;
+        // Never disabled: a disabled button explains itself only on hover, so a press with no case
+        // connected looked like nothing happened. A press says why instead (veloCardAction).
+        const runBtn = `<button class="velo-run-btn" data-id="${escAttr(b.id)}" title="Run this bundle as a hunt on the configured Velociraptor server, into the connected case">▶ Run</button>`;
         // #3336: an offline collector for an endpoint the server cannot reach (js/dashboard-velo-collector.js).
-        const colBtn = runBlocked
-          ? `<button disabled title="${escAttr(runBlocked)}">Create collector</button>`
-          : `<button class="velo-col-btn" data-id="${escAttr(b.id)}" title="Build an offline Velociraptor collector from this bundle, for an endpoint the server cannot reach">Create collector</button>`;
+        const colBtn = `<button class="velo-col-btn" data-id="${escAttr(b.id)}" title="Build an offline Velociraptor collector from this bundle, for an endpoint the server cannot reach">Create collector</button>`;
         const badge = b.builtIn
           ? ` <span data-safe-style='color:var(--accent);font-size:11px'>built-in${b.customized ? " · edited" : ""}</span>`
           : "";
@@ -44,7 +41,7 @@ function renderVeloRunList(bundles) {
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <div><strong>${esc(b.name)}</strong>${badge}${osLabel}</div>
-          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap">${runBtn}${colBtn}</div>
+          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="velo-card-msg" role="alert" data-id="${escAttr(b.id)}" data-safe-style="font-size:12px;color:var(--tag-orange-text)"></span>${runBtn}${colBtn}</div>
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}
         <details class="velo-artifacts" data-safe-style="margin-top:4px">
@@ -58,12 +55,51 @@ function renderVeloRunList(bundles) {
       .join("") +
     `<div data-safe-style="font-size:11px;color:var(--text-dim)">Build or edit bundles under <a href="#" class="velo-open-library" data-safe-style="color:var(--accent)">Settings → Velociraptor</a> — bundles are shared across cases; a run goes into this case.</div>`;
   el.querySelectorAll(".velo-run-btn").forEach(
-    (btn) => (btn.onclick = () => toggleVeloRunForm(btn.dataset.id)),
+    (btn) =>
+      (btn.onclick = () => veloCardAction(btn.dataset.id, toggleVeloRunForm)),
   );
   el.querySelectorAll(".velo-col-btn").forEach(
-    (btn) => (btn.onclick = () => toggleVeloCollectorForm(btn.dataset.id)),
+    (btn) =>
+      (btn.onclick = () =>
+        veloCardAction(btn.dataset.id, toggleVeloCollectorForm)),
   );
   veloWireOpenLibrary(el);
+}
+
+// A card's Run / Create collector press: open the form, or — with no case connected or no server
+// configured — say why on the card, where the analyst is looking. Returns whether it opened.
+/* exported veloCardAction */
+function veloCardAction(id, open) {
+  const reason = veloRunBlockedReason(veloEnabled, veloCaseId());
+  const msg = [...document.querySelectorAll(".velo-card-msg")].find(
+    (m) => m.dataset.id === id,
+  );
+  if (msg) msg.textContent = reason ? `⚠ ${reason}` : "";
+  if (reason) return false;
+  open(id);
+  return true;
+}
+
+// The run form's CPU limit choices: no limit, then 10–100% in steps of 10, starting at the bundle's own
+// value. A bundle saved with an off-grid value (through the API) keeps it as an extra choice.
+/* exported veloCpuOptionsHtml */
+function veloCpuOptionsHtml(selected) {
+  const cur = Number(selected) > 0 ? Number(selected) : 0;
+  const steps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  const values = steps.includes(cur) ? steps : [...steps, cur].sort((a, b) => a - b);
+  return values
+    .map(
+      (v) =>
+        `<option value="${v}"${v === cur ? " selected" : ""}>CPU limit: ${v ? `${v}%` : "none"}</option>`,
+    )
+    .join("");
+}
+
+// The CPU limit this run sends: the form's choice (0 = no limit), or undefined to leave the bundle's.
+/* exported veloRunCpuLimit */
+function veloRunCpuLimit(form) {
+  const sel = form.querySelector(".velo-cpu");
+  return sel ? Number(sel.value) || 0 : undefined;
 }
 
 function veloWireOpenLibrary(el) {
@@ -143,6 +179,7 @@ function toggleVeloRunForm(id) {
       <div data-safe-style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label data-safe-style="font-size:12px;color:var(--text-muted)">Wait <input type="number" class="velo-wait" min="1" max="1440" value="${esc(defWait)}" data-safe-style="width:64px;padding:4px" /> min</label>
         <select class="velo-expiry" title="How long the hunt keeps scheduling on clients that check in later (Velociraptor's own default is a week)">${expiryOpts}</select>
+        <select class="velo-cpu" title="CPU Limit Percent for this hunt on each endpoint, as on Velociraptor's Create Hunt. Starts at the bundle's own setting.">${veloCpuOptionsHtml(bundle.cpuLimitPercent)}</select>
         ${veloRunOsControl(bundle)}
         <select class="velo-minsev" title="Only import events at or above this severity (keeps volume down). Telemetry with no severity is always kept."><option value="">all severities</option><option value="info">info+</option><option value="low">low+</option><option value="medium">medium+</option><option value="high">high+</option><option value="critical">critical only</option></select>
         <select class="velo-timescope" title="Collect only data from this window. Applied AT THE SOURCE via each artifact's own date parameters — not filtered after collection.">
@@ -160,9 +197,10 @@ function toggleVeloRunForm(id) {
           <input type="datetime-local" class="velo-ts-end" title="Collect until (UTC) — leave empty to keep collecting forward" data-safe-style="padding:4px" />
           <span data-safe-style="font-size:10px;color:var(--text-muted)">UTC</span>
         </span>
-        <span class="velo-lbl-wrap" data-safe-style="display:contents">${veloLabelPickerHtml("inc", fleetLabels)}${veloLabelPickerHtml("exc", fleetLabels)}</span>
-        <button class="velo-run-go">Run hunt</button>
+        <span class="velo-lbl-wrap" data-safe-style="display:contents">${veloLabelPickersHtml(fleetLabels)}</span>
+        <button class="velo-lbl-refresh" title="Read the client list from Velociraptor again and redraw the label pickers">↻ Refresh labels</button>
         <span class="velo-lbl-note" data-safe-style="font-size:11px;color:var(--text-dim)"></span>
+        <button class="velo-run-go">Run hunt</button>
         <span class="velo-run-msg" data-safe-style="font-size:12px;color:var(--text-muted)"></span>
       </div>
       <div data-safe-style="font-size:11px;color:var(--text-dim);margin-top:4px">Runs across all enrolled clients unless you set a label/OS filter. Collection timeout: <strong>${timeoutNote}</strong> — set it on the bundle (Settings → Velociraptor → <em>Edit</em>) for slow artifacts like THOR. Results (+ any uploaded JSON report) are auto-collected after the wait, then imported + synthesized — or click <em>Collect now</em> on the job card.</div>
@@ -170,6 +208,8 @@ function toggleVeloRunForm(id) {
   form.style.display = "block";
   veloWireLabelPickers(form);
   form.querySelector(".velo-run-go").onclick = () => veloRunBundle(id, form);
+  form.querySelector(".velo-lbl-refresh").onclick = () =>
+    veloRefreshRunFormLabels(form);
   const ts = form.querySelector(".velo-timescope");
   const custom = form.querySelector(".velo-ts-custom");
   ts.onchange = () => {
@@ -223,10 +263,7 @@ function veloRefreshRunFormLabels(form) {
       const st = veloLabelPickerState(form);
       const labels = veloFleetLabels(j.clients || []);
       const wrap = form.querySelector(".velo-lbl-wrap");
-      if (wrap)
-        wrap.innerHTML =
-          veloLabelPickerHtml("inc", labels, { ...st.inc, refreshed: true }) +
-          veloLabelPickerHtml("exc", labels, { ...st.exc, refreshed: true });
+      if (wrap) wrap.innerHTML = veloLabelPickersHtml(labels, st, true);
       veloWireLabelPickers(form);
       say({ ok: true, updatedAt: j.updatedAt, truncated: j.truncated });
     })

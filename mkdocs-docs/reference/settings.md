@@ -624,7 +624,10 @@ The shared bundle library — global, like every other Settings tab.
 - Reconnect button and **↻ Refresh client list**
 - Browse server artifacts
 - Triage bundle management (built-ins, custom, edit in place, Reset to default)
-- Per-bundle defaults (wait, timeout, expiry, per-artifact parameters and exclude filters)
+- Per-bundle defaults (wait, timeout, expiry, CPU limit, per-artifact parameters and exclude filters).
+  **CPU limit** is Velociraptor's *CPU Limit Percent* on Create Hunt, picked from 10% to 100% in steps of 10; leave it at *none* for
+  no limit. The run form on Fleet Collection starts at this value and you can change it for one run. Velociraptor's *Urgent* option can't be set from the companion, because the server's
+  hunt command has no way to accept it.
 
 Running a bundle, importing a hunt from the Velociraptor GUI and live monitoring act on the
 connected case, so they live on the dashboard's

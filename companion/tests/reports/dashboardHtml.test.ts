@@ -810,9 +810,8 @@ describe("dashboard.html", () => {
       "the run form's choices come from the cached fleet",
     ).toBe(true);
     expect(
-      /\$\{veloLabelPickerHtml\("inc", fleetLabels\)\}[\s\S]{0,120}\$\{veloLabelPickerHtml\("exc", fleetLabels\)\}/.test(
-        html,
-      ),
+      /\$\{veloLabelPickersHtml\(fleetLabels\)\}/.test(html) &&
+        /veloLabelPickerHtml\("inc", labels, inc\) \+ veloLabelPickerHtml\("exc", labels, exc\)/.test(html),
       "both filters render as pickers over that set",
     ).toBe(true);
     expect(

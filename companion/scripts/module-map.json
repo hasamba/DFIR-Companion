@@ -230,6 +230,7 @@
     "builtInBundles.ts": "analysis/ingest",
     "bundleCollectorSettings.ts": "analysis/ingest",
     "bundleOs.ts": "analysis/ingest",
+    "huntCpuLimit.ts": "analysis/ingest",
     "collectorBuildStore.ts": "analysis/ingest",
     "assetHost.ts": "shared",
     "atharRaise.ts": "analysis/findings",

@@ -24,6 +24,7 @@ import {
   normalizeClientRow,
   type VeloClientRecord,
 } from "./clientInventory.js";
+import { normalizeCpuLimitPercent } from "../../analysis/huntCpuLimit.js";
 import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
@@ -1038,6 +1039,7 @@ export class VelociraptorClient {
     target: HuntTarget = {},
     opts: {
       timeoutSeconds?: number;
+      cpuLimit?: number; // the hunt's CPU Limit Percent (1..100); unset = no limit
       params?: Record<string, Record<string, string>>;
       paramCheck?: HuntSpecCheck; // the bundle pre-flight: what it left out, and each artifact's parameters
       expirySeconds?: number;
@@ -1058,6 +1060,8 @@ export class VelociraptorClient {
     clauses.push(...targeting.clauses);
     const timeout = Number(opts.timeoutSeconds);
     if (Number.isFinite(timeout) && timeout > 0) clauses.push(`timeout=${Math.floor(timeout)}`); // collection timeout (s)
+    const cpu = normalizeCpuLimitPercent(opts.cpuLimit); // a number only — never raw input in VQL
+    if (cpu !== undefined) clauses.push(`cpu_limit=${cpu}`);
     const spec = buildHuntSpec(names, opts.params, opts.paramCheck); // per-artifact parameters (e.g. Hayabusa RuleLevel/RuleStatus)
     if (spec) clauses.push(spec);
     const program = `SELECT hunt(${clauses.join(", ")}) AS Hunt FROM scope()`;

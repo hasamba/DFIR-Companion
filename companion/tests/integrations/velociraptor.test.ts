@@ -1340,6 +1340,21 @@ describe("VelociraptorClient.launchArtifactHunt", () => {
     expect(program).not.toContain("timeout=");
   });
 
+  it("adds a cpu_limit clause when cpuLimit is set, omits it otherwise", async () => {
+    let program = "";
+    const runner: VqlRunner = async (statements) => {
+      program = statements[0];
+      return { rows: [{ Hunt: { HuntId: "H.B6", state: "RUNNING" } }], raw: "" };
+    };
+    const c = new VelociraptorClient(cfg, runner);
+    await c.launchArtifactHunt(["Windows.System.Pslist"], "x", {}, { cpuLimit: 40 });
+    expect(program).toContain("cpu_limit=40");
+    await c.launchArtifactHunt(["Windows.System.Pslist"], "x", {}, { cpuLimit: 0 });
+    expect(program).not.toContain("cpu_limit=");
+    await c.launchArtifactHunt(["Windows.System.Pslist"], "x", {}, { cpuLimit: 400 });
+    expect(program).toContain("cpu_limit=100");
+  });
+
   it("passes per-artifact parameters as a hunt spec (only for artifacts in the hunt)", async () => {
     let program = "";
     const runner: VqlRunner = async (statements) => {
