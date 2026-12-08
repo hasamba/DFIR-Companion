@@ -156,6 +156,11 @@ describe("buildBeaconDigest", () => {
     expect(out).not.toContain("AppData");
   });
 
+  it("says rarity is unproven when the source host was not recorded (#3411)", () => {
+    const out = buildBeaconDigest([beacon({ severity: "Medium", severityReason: "public-unproven" })]);
+    expect(out).toContain("Medium: public, source host not recorded so rarity is unproven");
+  });
+
   it("omits the process part when none was recorded, and says 1 host (#3391)", () => {
     const out = buildBeaconDigest([beacon({ destPort: 443, severityReason: "bad-reputation" })]);
     expect(out).toContain("WS04 → 203.0.113.7:443");

@@ -76,6 +76,152 @@ describe("public/sw.js — the offline shell (#2260)", () => {
   });
 });
 
+// The shell hides its body until /js/safe-dom.js runs, and its inline renderer needs the Trusted
+// Types policies that script creates, so offline the worker must serve that one script too (#3414).
+describe("public/sw.js — safe-dom.js travels with the offline shell (#3414)", () => {
+  const ORIGIN = "https://companion.example";
+  const SAFE_DOM = "/js/safe-dom.js";
+  const CACHED = { cached: true };
+
+  function worker(
+    fetchImpl: () => Promise<unknown>,
+    keys: string[] = [],
+    gate: Promise<void> = Promise.resolve(),
+  ) {
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const log = {
+      addAll: [] as string[][],
+      puts: [] as string[],
+      matched: [] as string[],
+      deleted: [] as string[],
+    };
+    const cache = {
+      put: async (url: string) => {
+        await gate;
+        log.puts.push(url);
+      },
+      add: async (url: string) => void log.addAll.push([url]),
+      addAll: async (urls: string[]) => void log.addAll.push([...urls]),
+    };
+    const sandbox = {
+      self: {
+        addEventListener: (type: string, fn: (e: unknown) => void) => (listeners[type] = fn),
+        skipWaiting: () => undefined,
+        clients: { claim: () => undefined },
+        location: { origin: ORIGIN, href: `${ORIGIN}/sw.js` },
+      },
+      caches: {
+        open: async () => cache,
+        keys: async () => keys,
+        match: async (url: string) => (log.matched.push(url), CACHED),
+        delete: async (k: string) => (log.deleted.push(k), true),
+      },
+      fetch: fetchImpl,
+      Response: { error: () => null },
+      URL,
+      Promise,
+    };
+    runInNewContext(read("../../../public/sw.js"), sandbox);
+    return { listeners, log };
+  }
+
+  async function dispatch(
+    listeners: Record<string, (e: unknown) => void>,
+    request: { method: string; mode: string; url: string },
+  ): Promise<{ responded: boolean; value: unknown }> {
+    let p: Promise<unknown> | undefined;
+    listeners.fetch({ request, respondWith: (x: Promise<unknown>) => (p = x) });
+    const value = p ? await p : undefined;
+    await new Promise((r) => setTimeout(r, 0));
+    return { responded: p !== undefined, value };
+  }
+
+  const script = (url: string) => ({ method: "GET", mode: "no-cors", url });
+
+  it("precaches both the shell and safe-dom.js at install", async () => {
+    const { listeners, log } = worker(async () => response());
+    let done: Promise<unknown> = Promise.resolve();
+    listeners.install({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+    expect(log.addAll.flat().sort()).toEqual([SAFE_DOM, "/mobile"].sort());
+  });
+
+  it("serves safe-dom.js from the network when online and stores a copy", async () => {
+    const res = response();
+    const { listeners, log } = worker(async () => res);
+    const out = await dispatch(listeners, script(`${ORIGIN}${SAFE_DOM}`));
+    expect(out.responded).toBe(true);
+    expect(out.value).toBe(res);
+    expect(log.puts).toEqual([SAFE_DOM]);
+  });
+
+  it("never stores a redirected, error or opaque safe-dom.js response", async () => {
+    for (const over of [{ redirected: true }, { ok: false, status: 500 }, { type: "opaque" }]) {
+      const { listeners, log } = worker(async () => response(over));
+      const out = await dispatch(listeners, script(`${ORIGIN}${SAFE_DOM}`));
+      expect(out.responded).toBe(true);
+      expect(log.puts).toEqual([]);
+    }
+  });
+
+  it("keeps the worker alive until the refreshed copy is stored", async () => {
+    // respondWith settles with the network response; without waitUntil the browser may stop the
+    // worker before the pending cache write lands, leaving an old sanitizer for the next offline launch.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const { listeners, log } = worker(async () => response(), [], gate);
+    const kept: Promise<unknown>[] = [];
+    let p: Promise<unknown> | undefined;
+    listeners.fetch({
+      request: script(`${ORIGIN}${SAFE_DOM}`),
+      respondWith: (x: Promise<unknown>) => (p = x),
+      waitUntil: (x: Promise<unknown>) => void kept.push(x),
+    });
+    await p;
+    expect(kept).toHaveLength(1);
+    expect(log.puts).toEqual([]);
+    release();
+    await kept[0];
+    expect(log.puts).toEqual([SAFE_DOM]);
+  });
+
+  it("answers safe-dom.js from the cache when the network is down", async () => {
+    const { listeners, log } = worker(async () => {
+      throw new TypeError("offline");
+    });
+    const out = await dispatch(listeners, script(`${ORIGIN}${SAFE_DOM}`));
+    expect(out.value).toBe(CACHED);
+    expect(log.matched).toEqual([SAFE_DOM]);
+  });
+
+  it("leaves every other request untouched, so evidence and API data are never cached", async () => {
+    const { listeners, log } = worker(async () => response());
+    for (const url of [
+      `${ORIGIN}/cases/abc/state`,
+      `${ORIGIN}/js/other.js`,
+      `${ORIGIN}${SAFE_DOM}x`,
+      `https://elsewhere.example${SAFE_DOM}`,
+    ]) {
+      expect((await dispatch(listeners, script(url))).responded).toBe(false);
+    }
+    expect(
+      (await dispatch(listeners, { method: "POST", mode: "cors", url: `${ORIGIN}${SAFE_DOM}` })).responded,
+    ).toBe(false);
+    expect(log.puts).toEqual([]);
+  });
+
+  it("drops the old v1 shell cache on activate", async () => {
+    const { listeners, log } = worker(
+      async () => response(),
+      ["dfir-mobile-shell-v1", "dfir-mobile-shell-v2"],
+    );
+    let done: Promise<unknown> = Promise.resolve();
+    listeners.activate({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+    expect(log.deleted).toEqual(["dfir-mobile-shell-v1"]);
+  });
+});
+
 describe("public/mobile.html — getJson on an expired session (#2260)", () => {
   function loadGetJson(res: FakeResponse) {
     const html = read("../../../public/mobile.html");

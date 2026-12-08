@@ -190,6 +190,7 @@
     // The dashboard's relative-time rule (#3393, #3401): round down so a time never looks more recent
     // than it is, and "" (no relative time) for an unreadable value or one more than a few seconds
     // in the future. Callers fall back to the absolute time on "".
+    // Kept in step with ageAgo() in js/dashboard-time.js by tests/dashboard/relTimeParity.test.ts (#3412).
     const MOBILE_FUTURE_TOLERANCE_MS = 5000;
     function relTime(iso) {
       if (typeof iso !== "string" || !iso) return "";

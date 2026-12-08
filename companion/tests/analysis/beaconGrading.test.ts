@@ -219,6 +219,58 @@ describe("beacon severity rule (#3391)", () => {
   });
 });
 
+// #3411: a row with no recorded source host (no asset, no srcIp) lands in one "(unknown)" bucket, so
+// it cannot prove how many machines contacted the destination. Rarity is then unproven → Medium.
+describe("beacon grading with an unrecorded source (#3411)", () => {
+  it("grades several unnamed hosts polling one public destination Medium, not High", () => {
+    const events = [
+      ...chan("a", { host: "", dst: CDN, port: 443, intervalS: 60, count: 8 }),
+      ...chan("b", { host: "", dst: CDN, port: 443, intervalS: 60, count: 8, start: "2026-05-20T00:00:20Z" }),
+      ...chan("c", { host: "", dst: CDN, port: 443, intervalS: 60, count: 8, start: "2026-05-20T00:00:40Z" }),
+    ];
+    const out = detectBeacons(events);
+    expect(out.length).toBeGreaterThan(0);
+    for (const b of out)
+      expect(b).toMatchObject({ source: "(unknown)", severity: "Medium", severityReason: "public-unproven" });
+  });
+
+  it("grades a named host Medium when any row to the same destination has no recorded source", () => {
+    const events = [
+      ...chan("a", { host: "WS01", dst: RARE, port: 443, intervalS: 60, count: 6 }),
+      ...chan("u", { host: "", dst: RARE, port: 80, intervalS: 999, count: 1 }),
+    ];
+    const [b] = detectBeacons(events);
+    expect(b).toMatchObject({ source: "WS01", severity: "Medium", severityReason: "public-unproven" });
+  });
+
+  it("falls back to a recorded source IP when the asset is blank, so rarity stays proven", () => {
+    const stray = ev("s0", "2026-05-20T05:00:00Z", {
+      asset: "  ",
+      srcIp: "10.0.0.9",
+      dstIp: RARE,
+      port: 80,
+      action: "network_send",
+    });
+    const [b] = detectBeacons([
+      ...chan("a", { host: "WS01", dst: RARE, port: 443, intervalS: 60, count: 6 }),
+      stray,
+    ]);
+    expect(b).toMatchObject({ source: "WS01", severity: "High", severityReason: "public-rare" });
+  });
+
+  it("still grades an unnamed source High when the destination has a bad verdict", () => {
+    const [b] = detectBeacons(chan("u", { host: "", dst: RARE, port: 443, intervalS: 60, count: 6 }), {
+      badReputationIps: badReputationIps([ipIoc(RARE, ["malicious"])]),
+    });
+    expect(b).toMatchObject({ severity: "High", severityReason: "bad-reputation" });
+  });
+
+  it("keeps an unnamed source to an internal destination Medium internal", () => {
+    const [b] = detectBeacons(chan("u", { host: "", dst: "10.0.0.5", port: 445, intervalS: 60, count: 6 }));
+    expect(b).toMatchObject({ severity: "Medium", severityReason: "internal" });
+  });
+});
+
 describe("beacon split by owning process (#3391)", () => {
   it("groups by executable basename and keeps the earliest row's recorded name", () => {
     const events = [

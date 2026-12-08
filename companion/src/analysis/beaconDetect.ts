@@ -25,7 +25,9 @@ import { embeddedIpv4, expandIpv6Groups } from "./iocValue.js";
 // destination that at most BEACON_RARE_MAX_HOSTS distinct sources contact. The host count is over
 // the INPUT timeline (the forensic timeline — never the super-timeline, CLAUDE.md §7), all ports,
 // every outbound row whether or not that host itself beacons. It counts recorded source strings
-// (asset, else srcIp, else "(unknown)"), so one machine named two ways counts twice.
+// (asset, else srcIp, else "(unknown)"), so one machine named two ways counts twice. Rows with no
+// recorded source make rarity unproven (#3411): "(unknown)" may be any number of machines, so such a
+// public destination grades Medium ("public-unproven") unless its reputation is bad.
 
 export interface BeaconCandidate {
   id: string; // stable per-timeline id: "beacon-1", "beacon-2", …
@@ -46,7 +48,8 @@ export interface BeaconCandidate {
   eventIds: string[]; // backing forensic-event ids, chronological — for linking from the panel/report
 }
 
-export type BeaconSeverityReason = "bad-reputation" | "public-rare" | "public-common" | "internal";
+export type BeaconSeverityReason =
+  "bad-reputation" | "public-rare" | "public-common" | "public-unproven" | "internal";
 
 // A destination contacted by this many distinct sources or fewer is "rare" (#3391 product decision).
 export const BEACON_RARE_MAX_HOSTS = 2;
@@ -56,12 +59,14 @@ export const BEACON_REASON_TEXT: Readonly<Record<BeaconSeverityReason, string>> 
   "bad-reputation": "bad reputation",
   "public-rare": "public, rare",
   "public-common": "public, common",
+  "public-unproven": "public, source not recorded",
   internal: "internal",
 };
 export const BEACON_REASON_PROMPT_TEXT: Readonly<Record<BeaconSeverityReason, string>> = {
   "bad-reputation": "bad threat-intel reputation",
   "public-rare": "public and rare",
   "public-common": "public, contacted by many hosts",
+  "public-unproven": "public, source host not recorded so rarity is unproven",
   internal: "internal",
 };
 
@@ -83,9 +88,13 @@ export const DEFAULT_BEACON_MAX_JITTER_PCT = 20;
 export const BEACON_CAVEAT =
   "Periodic traffic is a hunting lead, not a verdict — legitimate software also polls on a timer (updates, NTP, telemetry). Confirm the destination reputation and the owning process.";
 
+// The source label for a row that recorded neither asset nor srcIp.
+const UNKNOWN_SOURCE = "(unknown)";
+
 // One outbound connection event reduced to what beacon grouping needs.
 interface Conn {
   source: string;
+  sourceRecorded: boolean; // false = no asset and no srcIp, so source is the "(unknown)" bucket
   destIp: string;
   destKey: string; // canonical destination (see ipKey) — the grouping, host-count and reputation key
   processKey: string; // executable basename, lower-cased; "" = not recorded
@@ -106,10 +115,13 @@ function toConn(e: ForensicEvent): Conn | null {
   if (e.action === "network_receive") return null; // inbound — not a callback
   const ms = Date.parse(e.timestamp);
   if (Number.isNaN(ms)) return null;
-  const source = (e.asset ?? e.srcIp ?? "").trim() || "(unknown)";
+  // First non-blank of asset, then srcIp: a blank asset must not hide a recorded source IP (#3411).
+  const recorded = (e.asset ?? "").trim() || (e.srcIp ?? "").trim();
+  const source = recorded || UNKNOWN_SOURCE;
   const processName = (e.processName ?? "").trim();
   return {
     source,
+    sourceRecorded: recorded !== "",
     destIp,
     destKey: ipKey(destIp),
     processKey: processBasename(processName),
@@ -157,9 +169,15 @@ function isInternalDest(ip: string): boolean {
   return isInternalIp(ip) || isInternalIpv6(ip) || /^ANON_IP_\d+$/.test(ip);
 }
 
-function grade(external: boolean, hostCount: number, bad: boolean): [Severity, BeaconSeverityReason] {
+function grade(
+  external: boolean,
+  hostCount: number,
+  bad: boolean,
+  unnamedSource: boolean,
+): [Severity, BeaconSeverityReason] {
   if (bad) return ["High", "bad-reputation"];
   if (!external) return ["Medium", "internal"];
+  if (unnamedSource) return ["Medium", "public-unproven"]; // #3411: the host count cannot prove rarity
   return hostCount <= BEACON_RARE_MAX_HOSTS ? ["High", "public-rare"] : ["Medium", "public-common"];
 }
 
@@ -207,12 +225,14 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
   // outbound row (before the count/jitter filters), whatever the port.
   const groups = new Map<string, Conn[]>();
   const sourcesByDest = new Map<string, Set<string>>();
+  const unnamedDests = new Set<string>(); // destinations at least one row with no recorded source contacted
   for (const e of events) {
     const c = toConn(e);
     if (!c) continue;
     const seen = sourcesByDest.get(c.destKey);
     if (seen) seen.add(c.source);
     else sourcesByDest.set(c.destKey, new Set([c.source]));
+    if (!c.sourceRecorded) unnamedDests.add(c.destKey);
     const key = tupleKey(c);
     const bucket = groups.get(key);
     if (bucket) bucket.push(c);
@@ -241,7 +261,12 @@ export function detectBeacons(events: readonly ForensicEvent[], opts: BeaconOpti
     const first = conns[0];
     const external = !isInternalDest(first.destIp);
     const hostCount = sourcesByDest.get(first.destKey)?.size ?? 1;
-    const [severity, severityReason] = grade(external, hostCount, bad.has(first.destKey));
+    const [severity, severityReason] = grade(
+      external,
+      hostCount,
+      bad.has(first.destKey),
+      unnamedDests.has(first.destKey),
+    );
     candidates.push({
       id: "", // assigned after sort, so ids are stable worst-first
       source: first.source,

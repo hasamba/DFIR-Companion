@@ -59,6 +59,13 @@ describe("Beacon Candidates panel (#3391)", () => {
     expect(html).toContain("public, common");
   });
 
+  it("says 'public, source not recorded' for an unproven-rarity row (#3411)", async () => {
+    const html = await render([
+      row({ source: "(unknown)", severity: "Medium", severityReason: "public-unproven" }),
+    ]);
+    expect(html).toContain("public, source not recorded");
+  });
+
   it("escapes an attacker-chosen process name", async () => {
     const html = await render([row({ processName: HOSTILE })]);
     expect(html).not.toContain("<script>");

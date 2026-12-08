@@ -32,6 +32,7 @@ function utcInputToIso(v) {
 
 // The ONE relative-time rule (#3393). `value` is an ISO-8601 string from the server. A few seconds
 // ahead is browser/server clock skew on a value generated a moment ago, not future data.
+// Kept in step with relTime() in mobile.html by tests/dashboard/relTimeParity.test.ts (#3412).
 const AGE_FUTURE_TOLERANCE_MS = 5_000;
 
 function ageAgo(value, absent = "unknown", now = Date.now()) {
