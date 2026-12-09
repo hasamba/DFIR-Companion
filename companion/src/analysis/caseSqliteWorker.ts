@@ -375,6 +375,7 @@ function queryEntityPage(db, kind, query) {
   }
   // #928/#1914 search prefilter: caseSqliteWorkerSearch.ts, planned by analysis/searchFoldPrefilter.ts.
   addSearchPrefilter(db, query, where, params);
+  addIocLinkedFilter(query, where, params); // #3460: caseSqliteWorkerTextIoc.ts
   const huntFiltered = addHuntFieldFilters(query, where, params); // #3470
   const totalClause = where.join(" AND ");
   let total = -1;
@@ -383,7 +384,8 @@ function queryEntityPage(db, kind, query) {
       (query && typeof query.source === "string" && query.source) ||
       (query && typeof query.severity === "string" && query.severity) ||
       (query && typeof query.entityId === "string" && query.entityId) ||
-      validFrom || validTo || (query && query.searchPrefilter) || huntFiltered
+      validFrom || validTo || (query && query.searchPrefilter) || huntFiltered ||
+      (query && query.linkedOrdinals)
     );
     const hasAnyFilter = hasIndex || hasEntityOnlyFilters ||
       !!(query && typeof query.host === "string" && query.host);
@@ -758,6 +760,8 @@ async function dispatch(message) {
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
+    case "iocLinkedIds": return iocLinkedIds(message.dbPath, message.values, message.kind); // #3460
+    case "iocLinkedPage": return iocLinkedPage(message.dbPath, message.kind, message.query || {});
     case "ensureEventHuntFields": return ensureEventHuntFields(message.dbPath); // #3470
     case "eventHuntFieldsState": return eventHuntFieldsState(message.dbPath);
     case "integrity": return integrity(message.dbPath);

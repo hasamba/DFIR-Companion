@@ -17,3 +17,44 @@ export async function prepareHuntFieldIndex(dbPath: string): Promise<void> {
   const state = await caseSqliteWorker.request<{ current: boolean }>({ op: "eventHuntFieldsState", dbPath });
   if (!state.current) await caseSqliteWorker.request<boolean>({ op: "ensureEventHuntFields", dbPath });
 }
+
+/** #3460: what one hunt reads once — see caseSqliteWorkerTextIoc.ts iocLinkedIds. */
+export interface IocLinkLookup {
+  /** Value -> ids of the events case IOCs with exactly that value (or alias) were extracted from. */
+  ids: Record<string, readonly string[]>;
+  /** Value -> ordinals of those events in the asked timeline, ascending. */
+  ordinals: Record<string, readonly number[]>;
+}
+
+export function readIocLinks(
+  dbPath: string,
+  kind: "forensicTimeline" | "superTimeline",
+  values: readonly string[],
+): Promise<IocLinkLookup> {
+  return caseSqliteWorker.request<IocLinkLookup>({ op: "iocLinkedIds", dbPath, kind, values: [...values] });
+}
+
+export interface IocLinkedPageQuery {
+  linkedOrdinals: readonly number[];
+  limit: number;
+  huntHost?: string;
+  huntSource?: string;
+  severity?: string;
+  entityId?: string;
+  from?: string;
+  to?: string;
+}
+
+/** One page of IOC-linked rows by ordinal, with the hunt's indexed filters applied. Read-only. */
+export function readIocLinkedPage<T>(
+  dbPath: string,
+  kind: "forensicTimeline" | "superTimeline",
+  query: IocLinkedPageQuery,
+): Promise<{ entities: T[]; ordinals: number[]; nextCursor: number | null }> {
+  return caseSqliteWorker.requestBuildingIndex({
+    op: "iocLinkedPage",
+    dbPath,
+    kind,
+    query: { ...query, linkedOrdinals: [...query.linkedOrdinals] },
+  });
+}

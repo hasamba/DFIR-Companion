@@ -40,6 +40,13 @@ export function entityIndexName(query: {
   return query.technique ? "technique" : undefined;
 }
 
+/** #3460: the event ids case IOCs with exactly the bound value (or alias) were extracted from. */
+export const IOC_LINKED_IDS_SQL =
+  "SELECT j.value FROM entity_values v JOIN entities i ON i.row_id=v.row_id, " +
+  "json_each(i.payload, '$.extractedFrom') j " +
+  "WHERE v.name='ioc' AND v.kind='iocs' AND v.value=? " +
+  "AND json_type(i.payload, '$.extractedFrom')='array' AND j.type='text'";
+
 export const TEXT_IOC_WORKER_SOURCE = String.raw`
 const EVENT_IOC_TEXT_VERSION = ${EVENT_IOC_TEXT_VERSION};
 const EVENT_IOC_TEXT_KINDS = ["forensicTimeline", "superTimeline"];
@@ -178,6 +185,67 @@ function eventIocTextState(dbPath) {
 
 function wantsIocText(kind, query) {
   return !!(query && query.indexName === ${JSON.stringify(IOC_WITH_TEXT)} && EVENT_IOC_TEXT_KINDS.includes(kind));
+}
+
+// #3460: the events a case IOC records it was extracted from (its importer-set extractedFrom ids),
+// for an IOC whose value or analyst-merged alias is exactly the queried value. Read from the IOC
+// payload, so nothing has to be backfilled and an unbounded link list is never copied into the
+// value index. The IOC is found through the 'ioc' value index, the events through entities_id_idx —
+// the same plain entity_id equality the #1452 provenance resolver uses. A Hunt resolves this ONCE
+// (iocLinkedIds) and then pages the linked rows by ordinal (iocLinkedPage), so a noisy IP linked to
+// many events costs one expansion per hunt, not one per page.
+const IOC_LINKED_IDS_SQL = ${JSON.stringify(IOC_LINKED_IDS_SQL)};
+
+// The READ op: per queried value, the linked event ids, and (for a timeline kind) the ordinals of
+// the rows of that kind those ids name, ascending.
+function iocLinkedIds(dbPath, values, kind) {
+  const out = { ids: {}, ordinals: {} };
+  if (!existsSync(dbPath) || !Array.isArray(values)) return out;
+  const db = openDatabase(dbPath);
+  try {
+    const select = db.prepare(IOC_LINKED_IDS_SQL);
+    const ordinals = EVENT_IOC_TEXT_KINDS.includes(kind)
+      ? db.prepare(
+          "SELECT ordinal FROM entities INDEXED BY entities_id_idx WHERE kind=? AND entity_id IN (" +
+          IOC_LINKED_IDS_SQL + ") ORDER BY ordinal"
+        )
+      : null;
+    for (const value of new Set(values.filter((v) => typeof v === "string" && v))) {
+      out.ids[value] = [...new Set(select.all(value).map((row) => row.value))];
+      if (ordinals) out.ordinals[value] = ordinals.all(kind, value).map((row) => Number(row.ordinal));
+    }
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+// queryEntityPage hook: keep only the named ordinals (looked up through UNIQUE(kind, ordinal)).
+function addIocLinkedFilter(query, where, params) {
+  if (!(query && Array.isArray(query.linkedOrdinals))) return;
+  where.push("entities.ordinal IN (SELECT value FROM json_each(?))");
+  params.push(JSON.stringify(query.linkedOrdinals.filter((n) => Number.isFinite(n))));
+}
+
+// The READ op: one page of linked rows by ordinal, with the hunt's host/time/... filters applied.
+function iocLinkedPage(dbPath, kind, query) {
+  const ordinals = Array.isArray(query.linkedOrdinals) ? query.linkedOrdinals : [];
+  if (!existsSync(dbPath) || !ordinals.length || !EVENT_IOC_TEXT_KINDS.includes(kind)) {
+    return { entities: [], ordinals: [], nextCursor: null, total: -1 };
+  }
+  const db = openDatabase(dbPath);
+  try {
+    const buildOps = staleQueryIndexes(db, kind, query); // #3470: host.name / event.source entries
+    if (buildOps.length) return { needsIndex: true, buildOps };
+    // The linked ordinals drive the page; host.name / event.source are per-row checks (#3470).
+    const page = Object.assign({}, query, {
+      indexName: undefined, indexValue: undefined, includeTotal: false,
+      huntHost: undefined, huntSource: undefined, huntExists: huntFieldFiltersOf(kind, query),
+    });
+    return queryEntityPage(db, kind, page);
+  } finally {
+    db.close();
+  }
 }
 
 // An ioc= page over both index names: each half is already in ordinal order and capped at the page

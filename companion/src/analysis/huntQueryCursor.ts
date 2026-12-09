@@ -23,7 +23,7 @@ function stableParameters(parameters: HuntParameters): string {
 
 // #3470: bump when the index pushdown can return a different candidate set for the same query, so a
 // cursor issued before the change is refused instead of resuming at a shifted offset.
-const HUNT_PUSHDOWN_VERSION = 2;
+const HUNT_PUSHDOWN_VERSION = 3; // 3: #3460 ioc= adds the rows case IOCs were extracted from
 
 export function huntCursorFingerprint(
   parsed: ParsedHuntQuery,
