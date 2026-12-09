@@ -82,6 +82,27 @@
   // no load ever finished as the newest and the mask never came off. A push (or a reveal) while
   // this case's load is out now waits for it, and `rerun` runs one follow-up when it is done. Every
   // load still answers newest-only, which the loaders that drop a superseded answer rely on.
+  //
+  // NOT for a loader that retires its own in-flight request BEFORE it asks skip() (it bumps its own
+  // sequence number or redraws first): there the request we would wait for has already been told
+  // not to paint, so its answer would lift the mask over nothing — over the previous case's drawing.
+  // Those keep the old behaviour, a fresh tracked load per call. panelDefer.test.ts reads every
+  // deferred loader and fails when one does work before its skip() call and is missing here.
+  const RETIRES_BEFORE_SKIP = new Set([
+    "campaignScope",
+    "servedExposure",
+    "kerberoastChain",
+    "tlsGraph",
+    "sensitiveAccess",
+    "dataLeaving",
+    "hostScope",
+    "collectionGenerationDiff",
+    "phases",
+  ]);
+  // A tracked load out longer than this no longer holds the panel's next load back, so a request
+  // that never answers cannot keep the panel waiting for good.
+  const WAIT_FOR_LOAD_MS = 90000;
+  const now = () => (typeof Date !== "undefined" ? Date.now() : 0);
   const active = new Map(); // key -> its tracked record still out
   const rerun = new Set(); // keys that asked to load again while their tracked load was out
   // #2937: actionLive's generation. It moves when a different case opens or a load is cancelled —
@@ -141,8 +162,14 @@
   }
   // #3463: this case's tracked load of the panel is still out, and nothing has retired it.
   function inFlight(key, caseId) {
+    if (RETIRES_BEFORE_SKIP.has(key)) return false;
     const rec = active.get(key);
-    return !!rec && rec.caseId === caseId && loadGen.get(key) === rec.gen;
+    return (
+      !!rec &&
+      rec.caseId === caseId &&
+      loadGen.get(key) === rec.gen &&
+      now() - rec.startedAt < WAIT_FOR_LOAD_MS
+    );
   }
   function isMasked(id) {
     const el = sectionEl(id);
@@ -315,7 +342,7 @@
   function newRecord(key, caseId) {
     const gen = (loadGen.get(key) || 0) + 1;
     loadGen.set(key, gen);
-    const rec = { key, sec: PANELS[key][0], gen, caseId, left: 0, failed: false, sealed: false };
+    const rec = { key, sec: PANELS[key][0], gen, caseId, left: 0, failed: false, sealed: false, startedAt: now() };
     active.set(key, rec);
     return rec;
   }
@@ -461,5 +488,6 @@
     actionLive,
     stoppedText: STOPPED,
     panels: () => JSON.parse(JSON.stringify(PANELS)),
+    retiresBeforeSkip: () => [...RETIRES_BEFORE_SKIP],
   };
 })();

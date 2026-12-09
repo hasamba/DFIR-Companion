@@ -3,7 +3,7 @@
 // it once, with the latest data; a case switch never lets a deferred load paint into another case,
 // and a revealed panel never shows the previous case's content while its own load is on the way.
 import { readFileSync, readdirSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 import { runPanelLoaders } from "../../../public/js/case-load-progress.js";
 
@@ -21,6 +21,7 @@ interface DeferApi {
     flushRevealed(): void;
     reset(caseId?: string | null): void;
     panels(): Record<string, [string, string]>;
+    retiresBeforeSkip(): string[];
     actionLive(caseId: string): () => boolean;
   };
   loadHostRanking(caseId: string): void;
@@ -128,6 +129,7 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
   // Two synthetic loaders that use the real guard: one panel with two independent requests, and a
   // second panel that shares its section (as attack mitigations and D3FEND share sec-d3fend).
   const paints: string[] = [];
+  let phasesSeq = 0;
   // The sandbox itself, once loaded: the tracked reveal load patches ITS fetch, as the browser's.
   let sb: Record<string, unknown> = {};
   const globals: Record<string, unknown> = {
@@ -139,6 +141,20 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
     setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
     clearTimeout: (t: unknown) => globalThis.clearTimeout(t as number),
     DfirCaseLoadProgress,
+    // A loader that retires its own older request BEFORE asking skip(), as loadPhases does: an
+    // answer that is no longer the newest call's is dropped without painting.
+    loadPhases(caseId: string) {
+      const seq = ++phasesSeq;
+      const self = sb as unknown as DeferApi;
+      if (self.DfirPanelDefer.skip("phases", caseId)) return;
+      const f = sb.fetch as (u: string) => Promise<{ json(): Promise<unknown> }>;
+      f(`/cases/${caseId}/phases`)
+        .then((r) => r.json())
+        .then(() => {
+          if (seq === phasesSeq) paints.push(`phases:${caseId}`);
+        })
+        .catch(() => {});
+    },
     loadCloudCoverage(caseId: string) {
       const self = sb as unknown as DeferApi;
       if (self.DfirPanelDefer.skip("cloudCoverage", caseId)) return;
@@ -804,6 +820,71 @@ describe("live pushes while a masked panel's load is out do not keep it masked (
     await flushAll();
     expect(p.urls().filter((u) => u.includes("CASE-B"))).toHaveLength(1);
     expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/);
+  });
+
+  it("a load that never answers stops holding the panel back after a while", async () => {
+    const p = await maskedLoadOutForB();
+    p.api.loadHostRanking("CASE-B");
+    await flushAll();
+    expect(p.urls()).toHaveLength(2);
+    const later = Date.now() + 120_000; // requests[1] is hung
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      p.api.loadHostRanking("CASE-B");
+      await flushAll();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-B/host-ranking"]);
+    p.requests[2].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a loader that retires its own older request before skip() is not waited on", async () => {
+    const p = page();
+    const a = p.api as unknown as { loadPhases(c: string): void };
+    a.loadPhases("CASE-A");
+    p.requests[0].answer();
+    await flushAll();
+    p.switchCase("CASE-B");
+    p.hide("sec-phases");
+    a.loadPhases("CASE-B");
+    p.show("sec-phases"); // requests[1]
+    a.loadPhases("CASE-B"); // a push: the loader has already retired requests[1]
+    await flushAll();
+    expect(p.urls().slice(1)).toEqual(["/cases/CASE-B/phases", "/cases/CASE-B/phases"]);
+    p.requests[1].answer(); // dropped by the loader: nothing of B is drawn yet
+    await flushAll();
+    expect(p.paints).toEqual(["phases:CASE-A"]);
+    expect(p.section("sec-phases").dataset.panelStale).toMatch(/Loading/);
+    p.requests[2].answer();
+    await flushAll();
+    expect(p.paints).toEqual(["phases:CASE-A", "phases:CASE-B"]);
+    expect(p.section("sec-phases").dataset.panelStale).toBeUndefined();
+  });
+
+  it("every deferred loader that does work before its skip() call is listed as not waited on", () => {
+    const d = page().d;
+    const panels = d.panels();
+    const listed = new Set(d.retiresBeforeSkip());
+    const files = readdirSync(JS).filter((f) => f.endsWith(".js"));
+    const doesWork = new Set<string>();
+    for (const [key, [, loader]] of Object.entries(panels)) {
+      const file = files.find((f) => read(f).includes(`DfirPanelDefer.skip("${key}"`));
+      expect(file, `${key}: no loader calls skip("${key}")`).toBeTruthy();
+      const src = read(file as string);
+      const start = src.search(new RegExp(`function ${loader}\\(`));
+      const end = src.indexOf(`DfirPanelDefer.skip("${key}"`, start);
+      expect(start, `${key}: ${loader} not found`).toBeGreaterThanOrEqual(0);
+      // Code only, comments out: what runs before the loader asks whether to load.
+      const before = src
+        .slice(start, end)
+        .replace(/\/\/.*$/gm, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+      if (/\+\+|--[A-Za-z_]|\brender[A-Z]\w*\(|innerHTML|\.clear\(\)/.test(before)) doesWork.add(key);
+    }
+    expect([...doesWork].sort()).toEqual([...listed].sort());
   });
 
   it("a shared section: a failed refresh after this case painted does not hold the mask", async () => {
