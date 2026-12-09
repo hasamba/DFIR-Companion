@@ -1436,6 +1436,13 @@ export const FEATURES: Feature[] = [
     private: ["SERVER_SETS_URL"],
   },
   {
+    // The Client Baseline confirm-list table (#3427): filters, grouping, paging, tick count.
+    // No `initializer`: loadClientBaseline mounts it once the list has loaded.
+    file: "dashboard-client-baseline-table.js",
+    publish: ["mountClientBaselineTable"],
+    private: ["PAGE", "NO_PATH_LABEL", "EVIDENCE", "COLUMNS"],
+  },
+  {
     // The Client Baseline panel (#2670): client link, confirm-list exports, marks, download policy.
     // No `initializer`: the case loader in dashboard-case-connect.js runs loadClientBaseline per case.
     file: "dashboard-client-baseline.js",

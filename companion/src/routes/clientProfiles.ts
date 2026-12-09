@@ -40,7 +40,8 @@ import { isInstanceAdministrator } from "./instanceAdmin.js";
  * The public demo (no login) refuses every one of them, GET included.
  */
 const MAX_MARKS_PER_CALL = 5000;
-const MAX_CSV_BYTES = 5 * 1024 * 1024;
+// #3427: the export carries each row's item_identity, so a full 20 000-row list can pass 5 MiB.
+const MAX_CSV_BYTES = 32 * 1024 * 1024;
 const sourceSchema = z.string().trim().min(1, "source is required (e.g. 'client email 2026-11-20')").max(200);
 
 const actor = (): string => currentIdentity()?.displayName || "analyst";

@@ -50,11 +50,15 @@ describe("client baseline after a cancelled load (#2915)", () => {
     const doc = new FakeDocument();
     const { caseId, clientBaselinePanel } = doc.add("div", "caseId", "clientBaselinePanel");
     caseId.value = "CASE-A";
-    const api = loadDashboardModule<BaselineApi>("dashboard-client-baseline.js", [], {
-      document: doc,
-      fetch: p.globals.fetch,
-      DfirPanelDefer: p.globals.DfirPanelDefer,
-    });
+    const api = loadDashboardModule<BaselineApi>(
+      "dashboard-client-baseline.js",
+      ["dashboard-client-baseline-table.js"],
+      {
+        document: doc,
+        fetch: p.globals.fetch,
+        DfirPanelDefer: p.globals.DfirPanelDefer,
+      },
+    );
     void api.loadClientBaseline("CASE-A");
     p.requests[0].answer({ hunt: null });
     await drainAll();
@@ -64,7 +68,8 @@ describe("client baseline after a cancelled load (#2915)", () => {
     p.cancel();
     expect(clientBaselinePanel.children).toHaveLength(0);
     caseId.value = "CASE-A";
-    p.requests[1].answer({ hunt: null });
+    // Request 1 is the first render's client read (#3427: sent beside the status read); 2 is the second status.
+    p.requests[2].answer({ hunt: null });
     await drainAll();
     expect(clientBaselinePanel.children).toHaveLength(0);
   });

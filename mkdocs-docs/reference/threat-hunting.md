@@ -118,8 +118,10 @@ it is still pending.
 1. Press **Export confirm list (CSV)** or **(Markdown)** and send it to the client.
 2. When the client answers, tick items and press **Mark Approved**, **Mark Not allowed** or
    **Reset to Unknown**, or import the client's filled CSV (fill the `verdict` column with
-   `approved`, `not allowed` or `unknown`). You are asked for the source of the answer, for example
-   "client email 2026-11-20".
+   `approved`, `not allowed` or `unknown`; leave the last column, `item_identity`, as it is — it
+   tells the import which files a row stands for). You are asked for the source of the answer, for
+   example "client email 2026-11-20". Each file is one row: evidence families and numbered Remote
+   Desktop session temp folders are folded together, and `.lnk` shortcuts are left off.
 3. Record blocked download categories (torrent, file-sharing, cloud-storage, paste-sites,
    remote-access) and blocked or approved download sites. Blocking `example.com` also blocks
    `dl.example.com`, never `notexample.com`.

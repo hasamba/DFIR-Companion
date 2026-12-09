@@ -36,12 +36,12 @@ function harness(
   const asked: string[] = [];
   const net = routedFetch({
     [`GET /cases/${CASE}/hunt/status`]: { body: { hunt: { id: CASE } } },
-    [`GET /cases/${CASE}/hunt/client`]: {
+    [`GET /cases/${CASE}/hunt/client?lite=1`]: {
       body: { client: opts.linked ?? null, currentVersion: 1, pinnedVersion: null, pending: 0 },
     },
     "GET /client-profiles": { body: ACTIVE },
     "GET /client-profiles?includeArchived=1": { body: WITH_ARCHIVED },
-    [`GET /cases/${CASE}/hunt/candidates`]: { body: { candidates: [] } },
+    [`GET /cases/${CASE}/hunt/candidates`]: { body: { rows: [], total: 0 } },
     "GET /client-profiles/client-c-3": { status: 200, body: { baseline: {} } },
     "GET /server-sets": {
       body: {
@@ -54,16 +54,20 @@ function harness(
     },
     ...opts.extra,
   });
-  const api = loadDashboardModule<PanelApi>("dashboard-client-baseline.js", ["dashboard-client-admin.js"], {
-    document: doc,
-    fetch: net.fetch,
-    prompt: () => null,
-    confirm: (m: string) => {
-      asked.push(m);
-      return opts.confirm ?? true;
+  const api = loadDashboardModule<PanelApi>(
+    "dashboard-client-baseline.js",
+    ["dashboard-client-admin.js", "dashboard-client-baseline-table.js"],
+    {
+      document: doc,
+      fetch: net.fetch,
+      prompt: () => null,
+      confirm: (m: string) => {
+        asked.push(m);
+        return opts.confirm ?? true;
+      },
+      dfirAuthState: opts.auth,
     },
-    dfirAuthState: opts.auth,
-  });
+  );
   const panel = () => doc.getElementById("clientBaselinePanel") as FakeEl;
   const render = async () => {
     await api.loadClientBaseline(CASE);

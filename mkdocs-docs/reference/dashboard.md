@@ -1085,6 +1085,19 @@ not confirmed yet, rarest first (a program on 1 of 40 PCs comes before one on al
 from the hunt results, not from the case IOCs. "0 item(s) waiting" means nothing in this case has
 produced items yet.
 
+Each file is listed **once**: a file seen both as run and as an autorun is one row, and a file
+unpacked into numbered Remote Desktop session temp folders (`…\Temp\1\…`, `…\Temp\24\…`) is one
+row with every host. Shortcuts (`.lnk`) are left off, because an approval matches the file that runs,
+not the shortcut to it. One mark on a row saves an answer for every file it stands for.
+
+**Narrow a long list** with the boxes above the table: **extension**, **evidence** (ran, present on
+disk, autorun, downloaded, installed) and a **search** on program and path. Tick **Group by program**
+to fold copies of one tool whose names differ only by version or a "(2)" under one heading; ticking
+the heading ticks all of them. **Select all shown** ticks the rows on screen, and the count next to it
+says how many are ticked (and how many of those the filter hides). The table draws 500 rows at a time;
+**Show 500 more** reaches the rest. The **Mark** and **Import the client's filled CSV…** buttons are
+ready while the list is still loading.
+
 1. Press **Export confirm list (CSV)** or **(Markdown)** and send it to the client.
 2. When they answer, tick items and press **Mark Approved**, **Mark Not allowed** or **Reset to
    Unknown**, or import their filled CSV.

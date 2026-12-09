@@ -9,6 +9,9 @@ import { recordObservations, EMPTY_INVENTORY } from "../../src/analysis/huntInve
 import { huntFieldsOf } from "../../src/analysis/huntArtifactFields.js";
 import { EMPTY_BASELINE, markInputSchema } from "../../src/analysis/clientProfile.js";
 import { prefetchRow } from "../helpers/huntFakes.js";
+import { confirmRows } from "../../src/analysis/huntConfirmRows.js";
+
+const rowsOf = (list: Parameters<typeof confirmRows>[0]) => confirmRows(list);
 
 function inventory() {
   const rows = [
@@ -52,16 +55,16 @@ describe("the client's confirm list (#2670)", () => {
   });
 
   it("guards every CSV cell against formula injection", () => {
-    const csv = confirmListCsv(confirmCandidates(inventory(), EMPTY_BASELINE, new Set(), "t"));
+    const csv = confirmListCsv(rowsOf(confirmCandidates(inventory(), EMPTY_BASELINE, new Set(), "t")));
     expect(csv).toContain(`"'=cmd.exe"`);
     expect(csv.split("\r\n")[0]).toBe(
-      "family,program,path_pattern,host_count,hosts,evidence,publisher_unverified,sha256,sha1,signer_verified,first_seen,verdict,note",
+      "family,program,extension,path_pattern,host_count,hosts,evidence,publisher_unverified,sha256,sha1,signer_verified,first_seen,verdict,note,item_identity",
     );
   });
 
   it("escapes the Markdown table", () => {
     const md = confirmListMarkdown(
-      confirmCandidates(inventory(), EMPTY_BASELINE, new Set(), "t"),
+      rowsOf(confirmCandidates(inventory(), EMPTY_BASELINE, new Set(), "t")),
       "Client|A",
     );
     expect(md).toContain("# Please confirm — Client\\|A");
@@ -125,4 +128,88 @@ describe("the client's confirm list (#2670)", () => {
   it("refuses a CSV without the key columns", () => {
     expect(parseClientCsv("a,b\n1,2").skipped[0].reason).toMatch(/header must name/);
   });
+
+  it("round-trips a folded row: the client's one answer saves one mark per item, each with its own identity (#3427)", () => {
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    const base = {
+      program: "tool.exe",
+      label: "tool.exe",
+      hostCount: 1,
+      countedHostKeys: ["s/C.WS-1"],
+      hosts: ["WS-1"],
+      publishers: [],
+      sha1: [],
+      signers: [],
+      firstSeen: "t",
+      reason: "r",
+    };
+    const rows = confirmRows([
+      {
+        ...base,
+        key: "k1",
+        family: "program",
+        pathPattern: "\\users\\*\\appdata\\local\\temp\\2\\x",
+        evidence: ["execution"],
+        sha256: [a],
+      },
+      {
+        ...base,
+        key: "k2",
+        family: "autorun",
+        pathPattern: "\\users\\*\\appdata\\local\\temp\\x",
+        evidence: ["autorun"],
+        sha256: [b],
+        approvableSigner: "Vendor | Inc",
+      },
+    ]);
+    expect(rows).toHaveLength(1);
+    const exported = confirmListCsv(rows).trim().split("\r\n");
+    const head = exported[0].split(",");
+    const cells = parseCsvLine(exported[1]);
+    cells[head.indexOf("verdict")] = "Approved";
+    const r = parseClientCsv(
+      [exported[0], cells.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")].join("\r\n"),
+    );
+    expect(r.skipped).toEqual([]);
+    expect(r.marks).toEqual([
+      expect.objectContaining({
+        family: "program",
+        pathPattern: "\\users\\*\\appdata\\local\\temp\\2\\x",
+        sha256: [a],
+      }),
+      expect.objectContaining({
+        family: "autorun",
+        pathPattern: "\\users\\*\\appdata\\local\\temp\\x",
+        sha256: [b],
+        signer: "Vendor | Inc",
+      }),
+    ]);
+    expect(r.marks[0]).not.toHaveProperty("signer");
+  });
+
+  it("a row whose item_identity was cleared or changed is refused with its line; a file without the column imports from its cells (#3427)", () => {
+    const csv = [
+      "family,program,path_pattern,verdict,item_identity",
+      `"autorun program","tool.exe","\\tools","Not allowed",""`,
+      `"program","x.exe","\\tools","Not allowed","garbage"`,
+    ].join("\r\n");
+    const r = parseClientCsv(csv);
+    expect(r.marks).toEqual([]);
+    expect(r.skipped.map((x) => x.line)).toEqual([2, 3]);
+    expect(r.skipped[0].reason).toMatch(/item_identity cell is empty or changed/);
+    const legacy = parseClientCsv(
+      ["family,program,path_pattern,verdict", `"autorun program","tool.exe","\\\\tools","Not allowed"`].join(
+        "\r\n",
+      ),
+    );
+    expect(legacy.marks.map((m) => [m.family, m.program])).toEqual([["autorun", "tool.exe"]]);
+  });
 });
+
+function parseCsvLine(line: string): string[] {
+  return line
+    .slice(1, -1)
+    .split('","')
+    .map((c) => c.replace(/""/g, '"'));
+}

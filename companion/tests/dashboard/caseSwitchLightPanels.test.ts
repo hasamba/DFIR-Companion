@@ -490,10 +490,14 @@ describe("client baseline: an older render never appends into a newer one (#2904
     const doc = new FakeDocument();
     const { caseId, clientBaselinePanel } = doc.add("div", "caseId", "clientBaselinePanel");
     caseId.value = "CASE-A";
-    const api = loadDashboardModule<BaselineApi>("dashboard-client-baseline.js", [], {
-      document: doc,
-      fetch: p.globals.fetch,
-    });
+    const api = loadDashboardModule<BaselineApi>(
+      "dashboard-client-baseline.js",
+      ["dashboard-client-baseline-table.js"],
+      {
+        document: doc,
+        fetch: p.globals.fetch,
+      },
+    );
     return { p, api, caseId, panel: clientBaselinePanel };
   }
   async function answerUpTo(p: Page, caseId: string, from: number) {

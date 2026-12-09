@@ -31,14 +31,16 @@ function harness(
   doc.add("div", "clientBaselinePanel");
   const net = routedFetch({
     [`GET /cases/${CASE}/hunt/status`]: { body: { hunt: { id: CASE } } },
-    [`GET /cases/${CASE}/hunt/client`]: {
+    [`GET /cases/${CASE}/hunt/client?lite=1`]: {
       body: { client: { id: PID, name: "Client A" }, currentVersion: 3, pinnedVersion: null, pending: 1 },
     },
     "GET /client-profiles": { body: [{ id: PID, name: "Client A" }] },
     [`GET /cases/${CASE}/hunt/candidates`]: {
       body: {
-        candidates: [
+        total: 2,
+        rows: [
           {
+            key: "program|tool.exe|",
             program: "tool.exe",
             pathPattern: "",
             hostCount: 1,
@@ -49,6 +51,7 @@ function harness(
             family: "program",
           },
           {
+            key: "program|updater.exe|\\program files\\vendor",
             program: "updater.exe",
             pathPattern: "\\program files\\vendor",
             hostCount: 2,
@@ -70,11 +73,15 @@ function harness(
     [`POST /client-profiles/${PID}/marks`]: { body: { version: 5 } },
     ...extra,
   });
-  const api = loadDashboardModule<PanelApi>("dashboard-client-baseline.js", ["dashboard-client-admin.js"], {
-    document: doc,
-    fetch: net.fetch,
-    prompt: () => "client email 2026-11-20",
-  });
+  const api = loadDashboardModule<PanelApi>(
+    "dashboard-client-baseline.js",
+    ["dashboard-client-admin.js", "dashboard-client-baseline-table.js"],
+    {
+      document: doc,
+      fetch: net.fetch,
+      prompt: () => "client email 2026-11-20",
+    },
+  );
   const panel = () => doc.getElementById("clientBaselinePanel") as FakeEl;
   const render = async () => {
     await api.loadClientBaseline(CASE);
