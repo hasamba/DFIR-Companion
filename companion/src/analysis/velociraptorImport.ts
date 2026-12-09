@@ -1410,6 +1410,7 @@ interface VrParseCtx extends AiAgentHostsCtx {
   fallbackBasis: "collector" | "analyst";
   iocSink: Map<string, SiemIoc>;
   iocRank: Map<string, number>; // best row severity per IOC key — what the cap keeps first (#3432)
+  iocRankPending: { keys: string[]; m: MappedEvent }[]; // ranked once lineage has resolved (settleIocRanks)
   hostTally: Map<string, number>;
   renames: HostRenameLedger; // one Info marker per (host, former name) seen this import (#1417)
   aliases: HostRenameMap; // the file's own rename evidence, learned before any row is mapped (#1489)
@@ -1589,12 +1590,21 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
       if (fp) m.aggKey = withMessageFingerprint(m.aggKey, fp);
       if (m.origin !== "collector") {
         mergeRowIocs(ctx.iocSink, rowSink, m.aggKey); // collector rows name its own tooling (#1555)
-        noteIocRank(ctx.iocRank, rowSink.keys(), m.severity);
+        if (rowSink.size) ctx.iocRankPending.push({ keys: [...rowSink.keys()], m });
       }
       out.push(m);
     }
   }
   return { events: out, detections };
+}
+
+// Rank the IOCs merged since the last call by their event's grade AFTER lineage resolution (#3432):
+// a row later found to be the collector's own activity is demoted to Info with the collector origin,
+// and must not lift its IOCs above genuine evidence at the cap. Run right after lineage.resolve().
+function settleIocRanks(ctx: VrParseCtx): void {
+  for (const { keys, m } of ctx.iocRankPending)
+    if (m.origin !== "collector") noteIocRank(ctx.iocRank, keys, m.severity);
+  ctx.iocRankPending = [];
 }
 
 // Aggregate the accumulated mapped events (collapse repeats, apply the severity floor + event cap),
@@ -1609,6 +1619,7 @@ function finalizeVrParse(
 ): VelociraptorParseResult {
   const maxIocs = opts.maxIocs ?? 5000;
   ctx.lineage.resolve(); // the whole file has been read: attribute the spawn's children (#1500)
+  settleIocRanks(ctx);
   ctx.dbg.flush();
   // Sample-host demotion happens per row in mapRowToEvents (hostIdentity.ts); the rename markers join here.
   const { events, groups } = aggregateEvents([...markSharedSourceMtime(mapped), ...ctx.renames.events()], {
@@ -1655,6 +1666,7 @@ function newVrCtx(opts: VelociraptorImportOptions): VrParseCtx {
     fallbackBasis: opts.hostFallbackBasis ?? "collector",
     iocSink: new Map<string, SiemIoc>(),
     iocRank: new Map<string, number>(),
+    iocRankPending: [],
     hostTally: new Map<string, number>(),
     renames: new HostRenameLedger(),
     aliases: HostRenameMap.from(opts.knownRenames, opts.collectorHostnames, opts.hostFallback), // the case's ledger, and the flow's client is a collector (#1495)
@@ -1742,5 +1754,5 @@ export async function parseVelociraptorJsonProgress(
 
 // The per-row mapping the bulk driver reuses (ingest/velociraptorBulk.ts, #1439) — every row mapped
 // byte-for-byte as the two drivers above do. Not a parse API.
-export const vrBulkInternals = { mapRowToEvents, newVrCtx, markSharedSourceMtime };
+export const vrBulkInternals = { mapRowToEvents, newVrCtx, markSharedSourceMtime, settleIocRanks };
 export type { VrParseCtx };

@@ -422,6 +422,7 @@ async function mapBatch(
     detections += r.detections;
   }
   vrCtx.lineage.resolve(); // every spawn was primed before the first batch, so per-batch resolution is complete (#1500)
+  vrBulkInternals.settleIocRanks(vrCtx); // after lineage, so a claimed collector row ranks nothing (#3432)
   const vr = opts.velociraptor ?? {};
   // Copies of one source file, noted per batch (#1558). A group split across two batches is counted
   // in each batch apart; a batch holds thousands of rows, so a DetectRaptor hit list sits in one.
@@ -599,6 +600,7 @@ export async function runVelociraptorBulk(
         for (const row of rows)
           if (isCollectorEvidenceRow(row))
             vrCtx.lineage.prime(row, vrBulkInternals.mapRowToEvents(row, scratch).events);
+        scratch.iocRankPending = []; // the scratch pass ranks nothing; do not hold its events (#3432)
         if (++seen % sink.batchRows === 0) {
           abortIfCancelled(opts.signal); // a file's evidence pass is a full read: Cancel stops it (#2705)
           await yieldToLoop();

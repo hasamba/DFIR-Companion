@@ -4,7 +4,9 @@ import { noteIocRank, rankedIocs, trimRankedIocSink, type SiemIoc } from "../../
 import {
   parseVelociraptorJson,
   parseVelociraptorJsonProgress,
+  vrBulkInternals,
 } from "../../src/analysis/velociraptorImport.js";
+import type { MappedEvent } from "../../src/analysis/siemImport.js";
 import { runVelociraptorBulk, type BulkImportSink } from "../../src/analysis/ingest/velociraptorBulk.js";
 
 // #3432 — the Velociraptor import kept the FIRST 5000 IOCs in file order, so Info rows read early
@@ -131,5 +133,29 @@ describe("Velociraptor import keeps a late Critical alert's IOCs past the cap (#
     const dll = iocs.find((i) => i.type === "file" && i.value === DLL);
     expect(dll?.extractedFrom?.length).toBe(1);
     expect(iocs.some((i) => i.type === "hash" && i.value === SHA)).toBe(true);
+  });
+});
+
+describe("IOC rank is settled after collector lineage (#3432 review)", () => {
+  const ev = (severity: MappedEvent["severity"], origin?: "collector"): MappedEvent => ({
+    timestamp: "",
+    description: "x",
+    severity,
+    mitre: [],
+    aggKey: `k-${severity}-${origin ?? ""}`,
+    ...(origin ? { origin } : {}),
+  });
+
+  it("a row later claimed as the collector's own activity ranks none of its IOCs", () => {
+    const ctx = vrBulkInternals.newVrCtx({});
+    const claimed = ev("High");
+    ctx.iocRankPending.push({ keys: ["file:tool"], m: claimed }, { keys: ["file:real"], m: ev("Medium") });
+    // What lineage resolution does to a claimed row: Info, collector origin, on the same object.
+    claimed.severity = "Info";
+    claimed.origin = "collector";
+    vrBulkInternals.settleIocRanks(ctx);
+    expect(ctx.iocRank.has("file:tool")).toBe(false);
+    expect(ctx.iocRank.get("file:real")).toBe(2);
+    expect(ctx.iocRankPending).toHaveLength(0);
   });
 });
