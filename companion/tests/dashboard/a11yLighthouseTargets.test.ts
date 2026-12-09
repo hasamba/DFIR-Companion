@@ -166,6 +166,18 @@ describe("IOC actions and sort arrows meet the 24px target by spacing (#2492)", 
     expect(rules(".ioc-actions-cell > *").join(";")).toMatch(/min-width:\s*24px/);
   });
 
+  it("the IOC actions column fits every control on one line", () => {
+    // 7 icon slots x 24px + the label select's max width. Narrower and every row wraps onto two lines.
+    const cols = rules(".ioc-row")
+      .join(";")
+      .match(/grid-template-columns:[^;]*?(\d+)px\s*(;|$)/);
+    const selMax = rules(".ioc-attr-sel")
+      .join(";")
+      .match(/max-width:\s*(\d+)px/);
+    expect(cols && selMax).toBeTruthy();
+    expect(Number(cols![1])).toBeGreaterThanOrEqual(7 * 24 + Number(selMax![1]));
+  });
+
   it("sort arrows sit side by side in 24px slots", () => {
     expect(rules(".tl-sortarrows").join(";")).toMatch(/flex-direction:\s*row/);
     expect(rules(".tl-sortarrows .tl-arrow").join(";")).toMatch(/min-width:\s*24px/);
