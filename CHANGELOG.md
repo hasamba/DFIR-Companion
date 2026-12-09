@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Hunt Workbench ioc= finds text indicators** — IPs, hashes and domains named only in an event's description or message match `ioc=` in both timelines, index-backed; older cases index them on the first such hunt (closes #3456)
+- **Super-timeline on a big case** — draws an answer even while a newer identical request is on its way, and the list says it is loading instead of showing "—" (closes #3453)
 - **Now panel: out-of-scope hosts labelled** — a host marked out of scope is labelled on the Story so far cards and span strip, AI on or off (closes #3447)
 - **Settings save keeps .env lines apart** — the file now ends in a line break, so a line added later can no longer merge into the last saved setting
 - **Server, storage & logs heading** — disk-space, log, bind and undo settings no longer appear under "Evidence drop folder"
