@@ -6,7 +6,7 @@ import { downgradeGenericSysmonRegistry } from "../genericSysmonRegistry.js";
 import { createToolStoreCollector } from "../toolStoreFolder.js";
 import type { MappedEvent, SiemEvent } from "../siemImport.js";
 import { aggregateEvents } from "../eventAggregate.js";
-import type { SiemIoc } from "../iocSink.js";
+import { trimRankedIocSink, type SiemIoc } from "../iocSink.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { toUtcIso } from "../timeUtc.js";
 import { deltaSchema } from "../responseSchema.js";
@@ -315,16 +315,6 @@ function toForensicEvent(
   };
 }
 
-// Keep the first `max` entries (Map insertion order) — the same rows `finalizeVrParse`'s
-// `.slice(0, maxIocs)` keeps — so the sink cannot grow with the row count.
-function trimIocSink(sink: Map<string, SiemIoc>, max: number): void {
-  if (sink.size <= max) return;
-  let i = 0;
-  for (const key of sink.keys()) {
-    if (i++ >= max) sink.delete(key);
-  }
-}
-
 // Resolve, for every IOC in the sink, the aggKeys THIS batch minted ids for. Batch-local lookup, so
 // the id map never outlives the batch; only the resolved (aggKey → id) pairs are kept, at most
 // MAX_EXTRACTED_FROM per IOC.
@@ -557,7 +547,7 @@ export async function runVelociraptorBulk(
     }
     resolveBatchIocLinks(vrCtx.iocSink, batchIdByAggKey, resolvedLinks);
     compactIocLinks(vrCtx.iocSink, resolvedLinks);
-    trimIocSink(vrCtx.iocSink, maxIocs);
+    trimRankedIocSink(vrCtx.iocSink, vrCtx.iocRank, maxIocs); // the most severe rows' IOCs stay (#3432)
     const from = totals.rows + 1;
     totals.rows += out.rowsIn;
     totals.events += events.length;

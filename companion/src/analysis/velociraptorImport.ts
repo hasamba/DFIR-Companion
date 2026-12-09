@@ -30,6 +30,7 @@ import { cappedMessage } from "./truncatedRemainder.js";
 import { csvToRows } from "./veloCsvRows.js";
 import { VrDebugTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
 import { scrapeEvidence } from "./veloTextIocs.js";
+import { noteIocRank, rankedIocs } from "./iocSink.js";
 import {
   extractRecords,
   mapWindows,
@@ -1408,6 +1409,7 @@ interface VrParseCtx extends AiAgentHostsCtx {
   fallbackHost: string;
   fallbackBasis: "collector" | "analyst";
   iocSink: Map<string, SiemIoc>;
+  iocRank: Map<string, number>; // best row severity per IOC key — what the cap keeps first (#3432)
   hostTally: Map<string, number>;
   renames: HostRenameLedger; // one Info marker per (host, former name) seen this import (#1417)
   aliases: HostRenameMap; // the file's own rename evidence, learned before any row is mapped (#1489)
@@ -1430,8 +1432,13 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
   ctx.renames.note(rh, pickTime(row));
   ctx.dbg.host(row, rh);
 
-  const ai = mapAiAgentRow(row, artifact, host, ctx.iocSink, ctx.aiHosts); // own schema; never the shared mappers or tail
-  if (ai) return ai;
+  const aiSink = new Map<string, SiemIoc>();
+  const ai = mapAiAgentRow(row, artifact, host, aiSink, ctx.aiHosts); // own schema; never the shared mappers or tail
+  if (ai) {
+    mergeRowIocs(ctx.iocSink, aiSink); // unlinked, as before; ranked so the cap keeps a Critical hit's IOCs (#3432)
+    for (const m of ai.events) noteIocRank(ctx.iocRank, aiSink.keys(), m.severity);
+    return ai;
+  }
   const rowSink = new Map<string, SiemIoc>();
   let detections = 0;
   const out: MappedEvent[] = [];
@@ -1580,7 +1587,10 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
       // fingerprint into the agg key so they don't collapse on title alone — while truly identical
       // repeats (differing only in volatile ids) still merge. See msgFingerprint.
       if (fp) m.aggKey = withMessageFingerprint(m.aggKey, fp);
-      if (m.origin !== "collector") mergeRowIocs(ctx.iocSink, rowSink, m.aggKey); // collector rows name its own tooling (#1555)
+      if (m.origin !== "collector") {
+        mergeRowIocs(ctx.iocSink, rowSink, m.aggKey); // collector rows name its own tooling (#1555)
+        noteIocRank(ctx.iocRank, rowSink.keys(), m.severity);
+      }
       out.push(m);
     }
   }
@@ -1610,7 +1620,7 @@ function finalizeVrParse(
   const hostname = [...ctx.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {
     events,
-    iocs: [...ctx.iocSink.values()].slice(0, maxIocs),
+    iocs: rankedIocs(ctx.iocSink, ctx.iocRank, maxIocs), // the most severe rows' IOCs first (#3432)
     total,
     kept: events.length,
     dropped: Math.max(0, total - represented),
@@ -1644,6 +1654,7 @@ function newVrCtx(opts: VelociraptorImportOptions): VrParseCtx {
     fallbackHost: (opts.hostFallback ?? "").trim(),
     fallbackBasis: opts.hostFallbackBasis ?? "collector",
     iocSink: new Map<string, SiemIoc>(),
+    iocRank: new Map<string, number>(),
     hostTally: new Map<string, number>(),
     renames: new HostRenameLedger(),
     aliases: HostRenameMap.from(opts.knownRenames, opts.collectorHostnames, opts.hostFallback), // the case's ledger, and the flow's client is a collector (#1495)
