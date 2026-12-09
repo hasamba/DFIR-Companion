@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   applyDomains,
   applyMarks,
+  MarkCapError,
   archiveProfile,
   domainsInputSchema,
   editProfile,
@@ -93,7 +94,22 @@ function guarded(fn: (req: Request, res: Response) => Promise<unknown>) {
     try {
       await fn(req, res);
     } catch (err) {
-      if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
+      if (res.headersSent) return;
+      // #3430: a save past the mark cap is refused whole, nothing written; say how many were not saved.
+      if (err instanceof MarkCapError) {
+        const { skipped, notRead } = res.locals as { skipped?: unknown; notRead?: number };
+        res.status(409).json({
+          error: err.message,
+          unsaved: err.unsaved,
+          total: err.total,
+          cap: err.cap,
+          over: err.over,
+          ...(skipped ? { skipped } : {}),
+          ...(notRead ? { notRead } : {}),
+        });
+        return;
+      }
+      res.status(500).json({ error: (err as Error).message });
     }
   };
 }
@@ -225,8 +241,13 @@ export function registerClientProfileRoutes(app: Express, ctx: RouteContext): vo
         .object({ csv: z.string().min(1).max(MAX_CSV_BYTES), source: sourceSchema })
         .safeParse(req.body ?? {});
       if (!body.success) return res.status(400).json({ error: firstIssue(body.error) });
-      const { marks, skipped } = parseClientCsv(body.data.csv);
-      if (!marks.length) return res.status(400).json({ error: "no row carried a verdict", skipped });
+      const { marks, skipped, notRead } = parseClientCsv(body.data.csv);
+      res.locals.skipped = skipped; // shown with a refusal too (#3430)
+      res.locals.notRead = notRead;
+      if (!marks.length)
+        return res
+          .status(400)
+          .json({ error: "no row carried a verdict", skipped, ...(notRead ? { notRead } : {}) });
       const meta = {
         by: actor(),
         at: new Date().toISOString(),
@@ -235,7 +256,9 @@ export function registerClientProfileRoutes(app: Express, ctx: RouteContext): vo
       };
       const next = await store()?.update(req.params.pid, (p) => applyMarks(p, marks, meta));
       return next
-        ? res.status(200).json({ profile: next, imported: marks.length, skipped })
+        ? res
+            .status(200)
+            .json({ profile: next, imported: marks.length, skipped, ...(notRead ? { notRead } : {}) })
         : res.status(404).json({ error: "client profile not found" });
     }),
   );

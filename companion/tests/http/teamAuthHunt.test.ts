@@ -16,6 +16,7 @@ import { ClientProfileStore } from "../../src/analysis/clientProfileStore.js";
 import { HuntClientLinkStore } from "../../src/analysis/huntClientLink.js";
 import { HuntInventoryStore } from "../../src/analysis/huntInventoryStore.js";
 import { createApp } from "../../src/server.js";
+import { MAX_MARKS, applyMarks, markInputSchema } from "../../src/analysis/clientProfile.js";
 import { EMPTY_INVENTORY, recordObservations } from "../../src/analysis/huntInventory.js";
 import { huntFieldsOf } from "../../src/analysis/huntArtifactFields.js";
 import { prefetchRow } from "../helpers/huntFakes.js";
@@ -34,6 +35,7 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
   let admin: Session;
   let links: HuntClientLinkStore;
   let incidentTypes: IncidentTypeStore;
+  let profiles: ClientProfileStore;
   let inventories: HuntInventoryStore;
   let clientId: string;
 
@@ -85,7 +87,7 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
       stateStore: new StateStore(cases),
       veloHuntStore: new VeloHuntStore(cases),
       incidentTypeStore: incidentTypes,
-      clientProfileStore: new ClientProfileStore(join(root, "client-profiles")),
+      clientProfileStore: (profiles = new ClientProfileStore(join(root, "client-profiles"))),
       huntClientLinkStore: links,
       huntInventoryStore: (inventories = new HuntInventoryStore(cases)),
     });
@@ -190,6 +192,25 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
     const csv = await admin.agent.get("/cases/c1/hunt/confirm-list.csv");
     expect(csv.text.split("\r\n").filter(Boolean)).toHaveLength(2);
     expect(csv.text).not.toContain("report.lnk");
+  });
+
+  it("an import past the client's answer cap is refused whole with 409 and nothing is written (#3430)", async () => {
+    const meta = { by: "admin", at: "2026-12-09T00:00:00Z", source: "seed" };
+    const seed = Array.from({ length: MAX_MARKS - 10 }, (_, i) =>
+      markInputSchema.parse({ verdict: "not-allowed", family: "program", program: `p${i}.exe` }),
+    );
+    await profiles.update(clientId, (p) => applyMarks(p, seed, meta));
+    const before = await profiles.get(clientId);
+    const rows = Array.from({ length: 30 }, (_, i) => `program,new${i}.exe,\\tools,Not allowed`);
+    const r = await post(admin, `/client-profiles/${clientId}/marks/import`, {
+      csv: ["family,program,path_pattern,verdict", ...rows, "program,bad.exe,\\tools,maybe"].join("\n"),
+      source: "client email 2026-12-09",
+    });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ unsaved: 30, total: MAX_MARKS + 20, cap: MAX_MARKS, over: 20 });
+    expect(r.body.error).toMatch(/^Nothing was saved: these 30 answer\(s\)/);
+    expect(r.body.skipped).toEqual([{ line: 32, reason: 'unknown verdict "maybe"' }]);
+    expect(await profiles.get(clientId)).toEqual(before);
   });
 
   it("case administrator: may link the case to a client", async () => {

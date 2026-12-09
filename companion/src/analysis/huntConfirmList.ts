@@ -212,6 +212,8 @@ const listCell = (r: readonly string[], i: number): string[] =>
 export interface ClientCsvResult {
   marks: MarkInput[];
   skipped: { line: number; reason: string }[];
+  /** Answered rows past the read limit, never imported (#3430). */
+  notRead?: number;
 }
 
 /** An Approved row with no path is refused with the plain reason (#2747); any other bad row stays "invalid row". */
@@ -278,6 +280,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     out.skipped.push({ line: 1, reason: "header must name family, program and verdict" });
     return out;
   }
+  const past = rows.slice(maxRows).filter((r) => unguard(r[at.verdict] ?? "")).length;
   rows.slice(0, maxRows).forEach((r, i) => {
     const raw = unguard(r[at.verdict] ?? "").toLowerCase();
     if (!raw) return;
@@ -293,5 +296,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
       else out.skipped.push({ line: i + 2, reason: rowRefusal(parsed.error) });
     }
   });
+  // #3430: answered rows past the read limit were dropped without a word; count them for the analyst.
+  if (past) out.notRead = past;
   return out;
 }
