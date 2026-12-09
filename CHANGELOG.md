@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Attack Path out-of-scope labels** — hosts marked out of scope are labelled in the hop line, steps and Hosts view, with a button to hide their Hosts rows (closes #3436)
 - **Bundle CPU limit** — each Velociraptor bundle carries a hunt CPU limit (10–100%), changeable per run on Fleet Collection
 - **Refresh labels button** — the bundle run form re-reads the client list on demand; one "no labels" note instead of two
+- **Hunt Workbench time limit setting** — `DFIR_HUNT_QUERY_TIMEOUT_MS` (default 5000, max 60000) and a timeout message that shows how to narrow the query (closes #3457)
 
 ### Changed
 

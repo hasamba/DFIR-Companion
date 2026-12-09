@@ -1774,6 +1774,10 @@
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_FORENSIC_MIN_SEVERITY">Forensic-timeline min severity<span class="sfield-hint">DFIR_FORENSIC_MIN_SEVERITY — floor for an imported event to enter the forensic timeline (default Low); lower-severity events still land in the super-timeline. Per-case override: GET/PUT /cases/:id/forensic-gate</span></label><input id="env-DFIR_FORENSIC_MIN_SEVERITY" placeholder="Low" /></div>
         </div>
+        <div class="settings-group-head">Hunt Workbench</div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_HUNT_QUERY_TIMEOUT_MS">Query time limit (ms)<span class="sfield-hint">DFIR_HUNT_QUERY_TIMEOUT_MS — how long one Hunt Workbench query may run before it stops with a hint to narrow it (default 5000; whole milliseconds 1000–60000, larger values capped at 60000; restart to apply)</span></label><input id="env-DFIR_HUNT_QUERY_TIMEOUT_MS" placeholder="5000" /></div>
+        </div>
         <div class="settings-group-head">ATT&amp;CK / Adversary hints</div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_ATTACK_VERSION">ATT&amp;CK Navigator version<span class="sfield-hint">DFIR_ATTACK_VERSION — version stamped in exported Navigator layers (default tracks current release)</span></label><input id="env-DFIR_ATTACK_VERSION" placeholder="19" /></div>

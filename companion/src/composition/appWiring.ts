@@ -64,6 +64,7 @@ import { spawnToolRunner } from "../integrations/tools/toolRunner.js";
 import { parseAllowedOrigins, parseAllowedHosts, parseAllowedHostSuffixes } from "../http/originGuard.js";
 import { resolveHuntPlatforms } from "../analysis/huntPlatforms.js";
 import { numEnv } from "./env.js";
+import { HUNT_QUERY_TIMEOUT_ENV, resolveHuntQueryTimeoutMs } from "../analysis/huntQueryTimeout.js";
 import { cloudTransportFromEnv } from "./cloudTransportEnv.js";
 import { createCheckClientFactory } from "../integrations/cloudCheck/checkClients.js";
 import { runCloudAccountCheck } from "../integrations/cloudCheck/runCloudCheck.js";
@@ -380,6 +381,7 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     jobManager,
     autoSynthesize,
     autoSynthesizeDebounceMs,
+    huntQueryTimeoutMs: resolveHuntQueryTimeoutMs(process.env[HUNT_QUERY_TIMEOUT_ENV]),
     // `detail` may be a raw err.message with an absolute path in it — redacted once here for every
     // caller, the WebSocket twin of the HTTP-side errorPathRedactor (#1029).
     // The handler (composition/aiStatusHandler.ts) also logs throttled "[import] … done/total"
