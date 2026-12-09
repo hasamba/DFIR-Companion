@@ -37,7 +37,7 @@ import {
   type VeloTarget,
 } from "./veloServers.js";
 import { errorStatusOf, externalImportFields, importArtifactsUnderJob } from "./veloExternalImportJob.js";
-import { uploadOutcomeFields } from "./veloUploadFields.js";
+import { flowSource, importExternalUploads, sizeHoldHooks } from "./veloExternalHolds.js";
 import { NOTEBOOK_URL_ERROR } from "./veloPriorImport.js";
 import { flowReimportGate, huntReimportGate } from "./veloReimport.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
@@ -606,35 +606,8 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
     try {
       if (ref.kind === "hunt") {
         if (ref.isUploadsUrl) {
-          const uploads = await client.huntUploads(ref.huntId);
-          if (!uploads.length) {
-            return res.status(200).json({
-              kind: "hunt",
-              huntId: ref.huntId,
-              addedEvents: 0,
-              addedIocs: 0,
-              uploadsOnly: true,
-              note: "no uploaded report files found for this hunt yet (or none matched a supported format)",
-            });
-          }
-          const out = await ctx.ingestVeloUploads(caseId, uploads, {
-            minSeverity,
-            label: `velo-hunt-uploads_${ref.huntId}`,
-          });
-          options.onVeloHunt?.(caseId);
-          return res.status(200).json({
-            kind: "hunt",
-            huntId: ref.huntId,
-            uploadsOnly: true,
-            ...uploadOutcomeFields(out),
-            addedEvents: out.addedEvents,
-            addedIocs: out.addedIocs,
-            ...(out.imported.length === 0
-              ? {
-                  note: "found uploaded file(s) but none could be imported — unsupported format, or an AI-dependent format (CSV/log) while AI is off for this case",
-                }
-              : {}),
-          });
+          const read = () => client.huntUploads(ref.huntId);
+          return res.status(200).json(await importExternalUploads({ ctx, caseId, ref, minSeverity, read }));
         }
         const g = await huntReimportGate(gate, client, ref);
         if ("answer" in g) return res.status(g.answer.status).json(g.answer.body);
@@ -659,7 +632,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
               minSeverity,
               veloUrl: client.huntGuiUrlFor(ref.huntId),
             }),
-          g.hooks,
+          await sizeHoldHooks(ctx.store, caseId, { kind: "hunt", huntId: ref.huntId }, superOnly, g.hooks),
         );
         if (out.imported.length) options.onVeloHunt?.(caseId);
         return res.status(200).json({
@@ -673,37 +646,8 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         });
       }
       if (ref.isUploadsUrl) {
-        const uploads = await client.flowUploads(ref.clientId, ref.flowId);
-        if (!uploads.length) {
-          return res.status(200).json({
-            kind: "flow",
-            clientId: ref.clientId,
-            flowId: ref.flowId,
-            addedEvents: 0,
-            addedIocs: 0,
-            uploadsOnly: true,
-            note: "no uploaded report files found for this flow yet (or none matched a supported format)",
-          });
-        }
-        const out = await ctx.ingestVeloUploads(caseId, uploads, {
-          minSeverity,
-          label: `velo-flow-uploads_${ref.flowId}`,
-        });
-        options.onVeloHunt?.(caseId);
-        return res.status(200).json({
-          kind: "flow",
-          clientId: ref.clientId,
-          flowId: ref.flowId,
-          uploadsOnly: true,
-          ...uploadOutcomeFields(out),
-          addedEvents: out.addedEvents,
-          addedIocs: out.addedIocs,
-          ...(out.imported.length === 0
-            ? {
-                note: "found uploaded file(s) but none could be imported — unsupported format, or an AI-dependent format (CSV/log) while AI is off for this case",
-              }
-            : {}),
-        });
+        const read = () => client.flowUploads(ref.clientId, ref.flowId);
+        return res.status(200).json(await importExternalUploads({ ctx, caseId, ref, minSeverity, read }));
       }
       const fg = await flowReimportGate(gate, client, ref);
       if ("answer" in fg) return res.status(fg.answer.status).json(fg.answer.body);
@@ -726,7 +670,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
             hostFallback: info.hostname,
             veloUrl: client.flowGuiUrlFor(ref.clientId, ref.flowId),
           }),
-        fg.hooks,
+        await sizeHoldHooks(ctx.store, caseId, flowSource(ref, info.hostname), superOnly, fg.hooks),
       );
       if (flowOut.imported.length) options.onVeloHunt?.(caseId);
       return res.status(200).json({

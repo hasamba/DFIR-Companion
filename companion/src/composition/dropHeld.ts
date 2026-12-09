@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, open, realpath, rename, rm } from "node:fs/promises";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, join } from "node:path";
 import { decideHeldFile, listHeld, moveWithinDrop } from "../analysis/dropHeldFiles.js";
 import { DROP_HELD, type DropFileStat } from "../analysis/dropScan.js";
 import { appendDropLog, formatDropLogLines, type DropLogEntry } from "../analysis/dropLog.js";
@@ -11,8 +9,6 @@ import {
 } from "../analysis/huntArtifactLimits.js";
 import type { HuntPlan } from "../analysis/veloHuntLayout.js";
 import { isApproved, type HeldMeta, type HuntHeldStore } from "../analysis/huntHeldStore.js";
-import { withCaseWrite } from "../storage/caseIncarnation.js";
-import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import { readHeadNoFollow } from "../storage/noFollowRead.js";
 import { severalPcs } from "./dropResultClients.js";
 import { logLine } from "../logging/serverLogger.js";
@@ -42,33 +38,8 @@ export async function holdDropFile(
   return heldRel;
 }
 
-/**
- * Write a held file's text atomically (temp + rename, replacing an earlier version of the same file).
- * The temp name is unique per save, so a leftover from a crash never blocks the next one (#2764).
- */
-export async function writeHeldText(dropDir: string, heldRel: string, text: string): Promise<void> {
-  if (!isSafeDropRelpath(heldRel) || !heldRel.startsWith(`${DROP_HELD}/`))
-    throw new Error("unsafe held path");
-  await withCaseWrite(dropDir, async () => {
-    const target = join(dropDir, ...heldRel.split("/"));
-    await mkdir(dirname(target), { recursive: true });
-    const [realDrop, realParent] = await Promise.all([realpath(dropDir), realpath(dirname(target))]);
-    if (!realParent.startsWith(realDrop + sep)) throw new Error("refused to write outside drop/ (security)");
-    const tmp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
-    try {
-      const h = await open(tmp, "wx");
-      try {
-        await h.writeFile(text, "utf8");
-      } finally {
-        await h.close();
-      }
-      await rename(tmp, target);
-    } catch (e) {
-      await rm(tmp, { force: true });
-      throw e;
-    }
-  });
-}
+// writeHeldText moved to analysis/dropHeldFiles.ts so the import-external route can hold too.
+export { writeHeldText } from "../analysis/dropHeldFiles.js";
 
 export interface SweepHoldDeps {
   store: HuntHeldStore;
