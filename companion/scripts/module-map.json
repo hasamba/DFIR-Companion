@@ -234,6 +234,7 @@
     "collectorBuildStore.ts": "analysis/ingest",
     "assetHost.ts": "shared",
     "atharRaise.ts": "analysis/findings",
+    "accountNoise.ts": "analysis/detect",
     "assetGraph.ts": "analysis/detect",
     "assetOverrides.ts": "analysis/detect",
     "attack.ts": "analysis/intel",
