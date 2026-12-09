@@ -4,7 +4,7 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { EntityPage, EntityQuery } from "./stateStore.js";
 import type { ForensicEvent } from "./stateTypes.js";
-import { caseSqliteWorker, entityIndexName } from "./caseSqliteWorker.js";
+import { caseSqliteWorker, entityFieldFilters, entityIndexName } from "./caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import { SuperScanMemo } from "./superTimelineMemo.js";
 import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } from "./superWindowPage.js";
@@ -578,8 +578,7 @@ export class SuperTimelineStore {
         limit: query.limit ?? DEFAULT_SUPER_QUERY_LIMIT,
         from: query.from,
         to: query.to,
-        host: query.host,
-        source: query.source,
+        ...entityFieldFilters(query), // host, source and the #3470 Hunt fields
         severity: query.severity,
         entityId: query.entityId,
         indexName: entityIndexName(query),
@@ -597,9 +596,9 @@ export class SuperTimelineStore {
         ? "technique"
         : query.entityId
           ? "entity"
-          : query.host
+          : query.host || query.huntHost
             ? "host"
-            : query.source
+            : query.source || query.huntSource
               ? "source"
               : query.severity
                 ? "severity"

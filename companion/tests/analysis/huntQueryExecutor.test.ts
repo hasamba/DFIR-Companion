@@ -35,10 +35,10 @@ function sourceFor(events: readonly ForensicEvent[]): {
         calls.push(request);
         const start = request.cursor ?? 0;
         const selected = events.filter((item) => {
-          if (request.plan.host && item.asset !== request.plan.host) return false;
-          if (request.plan.source) {
-            const source = item.artifactName ?? item.sources?.[0];
-            if (source !== request.plan.source) return false;
+          if (request.plan.huntHost && item.asset !== request.plan.huntHost) return false;
+          if (request.plan.huntSource) {
+            const sources = [item.artifactName, ...(item.sources ?? [])];
+            if (!sources.includes(request.plan.huntSource)) return false;
           }
           if (request.plan.severity && item.severity !== request.plan.severity) return false;
           if (request.plan.entityId && item.id !== request.plan.entityId) return false;
@@ -73,7 +73,7 @@ describe("hunt query executor", () => {
     });
 
     expect(first.events.map((item) => item.id)).toEqual(["e1"]);
-    expect(calls[0].plan).toMatchObject({ host: "DC01", severity: "High" });
+    expect(calls[0].plan).toMatchObject({ huntHost: "DC01", severity: "High" });
     expect(calls[0].limit).toBeLessThanOrEqual(500);
     expect(first.explanation).toContain("host index");
   });

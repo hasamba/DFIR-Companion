@@ -7,6 +7,8 @@ import { SUPER_QUERY_WORKER_SOURCE } from "./caseSqliteWorkerSuperQuery.js";
 import { TERMS_WORKER_SOURCE } from "./caseSqliteWorkerTerms.js";
 import { TEXT_IOC_WORKER_SOURCE } from "./caseSqliteWorkerTextIoc.js";
 export { entityIndexName } from "./caseSqliteWorkerTextIoc.js";
+import { HUNT_FIELDS_WORKER_SOURCE } from "./caseSqliteWorkerHuntFields.js";
+export { entityFieldFilters } from "./caseSqliteWorkerHuntFields.js";
 import { SAVE_STATE_WORKER_SOURCE } from "./caseSqliteWorkerSaveState.js";
 import { ROWS_WORKER_SOURCE } from "./caseSqliteWorkerRows.js";
 import { MERGE_WORKER_SOURCE } from "./caseSqliteWorkerMerge.js";
@@ -58,6 +60,7 @@ function openDatabase(path) {
   db.exec(${JSON.stringify(CASE_SQLITE_SCHEMA_SQL)} + "PRAGMA user_version=" + SCHEMA_VERSION + ";");
   stampEventTermsOnNewDatabase(db); // #1452: a new file never backfills the term index
   stampEventIocTextOnNewDatabase(db); // #3456: nor the text half of the ioc index
+  stampEventHuntFieldsOnNewDatabase(db); // #3470: nor the Hunt host/source entries
   return db;
 }
 
@@ -128,6 +131,7 @@ function indexValues(kind, entity) {
     }
     // #3456: indicators named only in the text (caseSqliteWorkerTextIoc.ts)
     for (const value of eventTextIocValues(entity, structured)) add("iocText", value);
+    for (const [name, value] of eventHuntFieldValues(entity)) add(name, value); // #3470
   }
   for (const technique of (entity && entity.mitreTechniques) || []) add("technique", technique);
   return out;
@@ -321,8 +325,10 @@ function queryEntities(dbPath, kind, query) {
   if (!existsSync(dbPath)) return { entities: [], nextCursor: null, total: 0 };
   const db = openDatabase(dbPath);
   try {
+    const buildOps = staleQueryIndexes(db, kind, query); // #3456/#3470: the writer builds them first
+    if (buildOps.length) return { needsIndex: true, buildOps };
+    query = planHuntFieldQuery(kind, query); // #3470: caseSqliteWorkerHuntFields.ts
     if (!wantsIocText(kind, query)) return queryEntityPage(db, kind, query);
-    if (!eventIocTextIsCurrent(db)) return { needsIndex: true }; // #3456: the writer builds it first
     const structured = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "ioc" }));
     const text = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "iocText" }));
     return mergeIocTextPages(structured, text, query);
@@ -369,6 +375,7 @@ function queryEntityPage(db, kind, query) {
   }
   // #928/#1914 search prefilter: caseSqliteWorkerSearch.ts, planned by analysis/searchFoldPrefilter.ts.
   addSearchPrefilter(db, query, where, params);
+  const huntFiltered = addHuntFieldFilters(query, where, params); // #3470
   const totalClause = where.join(" AND ");
   let total = -1;
   if (!(query && query.includeTotal === false)) {
@@ -376,7 +383,7 @@ function queryEntityPage(db, kind, query) {
       (query && typeof query.source === "string" && query.source) ||
       (query && typeof query.severity === "string" && query.severity) ||
       (query && typeof query.entityId === "string" && query.entityId) ||
-      validFrom || validTo || (query && query.searchPrefilter)
+      validFrom || validTo || (query && query.searchPrefilter) || huntFiltered
     );
     const hasAnyFilter = hasIndex || hasEntityOnlyFilters ||
       !!(query && typeof query.host === "string" && query.host);
@@ -598,6 +605,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SUPER_QUERY_WORKER_SOURCE +
   TERMS_WORKER_SOURCE +
   TEXT_IOC_WORKER_SOURCE +
+  HUNT_FIELDS_WORKER_SOURCE +
   SAVE_STATE_WORKER_SOURCE +
   ROWS_WORKER_SOURCE +
   MERGE_WORKER_SOURCE +
@@ -750,6 +758,8 @@ async function dispatch(message) {
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
+    case "ensureEventHuntFields": return ensureEventHuntFields(message.dbPath); // #3470
+    case "eventHuntFieldsState": return eventHuntFieldsState(message.dbPath);
     case "integrity": return integrity(message.dbPath);
     case "backupDatabase": return backupDatabase(message.dbPath, message.targetPath);
     case "restoreDatabase": return restoreDatabase(message.sourcePath, message.targetPath, message.tags);

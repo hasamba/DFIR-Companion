@@ -1,6 +1,6 @@
 import type { HuntEventPage, HuntEventSource, HuntSourceRequest } from "./huntQueryExecutor.js";
 import type { StateStore } from "./stateStore.js";
-import { prepareIocTextIndex } from "./iocTextIndexRequest.js";
+import { prepareHuntFieldIndex, prepareIocTextIndex } from "./iocTextIndexRequest.js";
 import type { SuperTimelineStore } from "./superTimelineStore.js";
 
 export class SqliteHuntEventSource implements HuntEventSource {
@@ -9,10 +9,13 @@ export class SqliteHuntEventSource implements HuntEventSource {
     private readonly superTimelineStore?: SuperTimelineStore,
   ) {}
 
-  // #3456: an `ioc=` hunt on a case indexed before text indicators were indexed builds them first.
-  // Both datasets live in the one case database, so the forensic store's path names it.
+  // #3456: an `ioc=` hunt on a case indexed before text indicators were indexed builds them first;
+  // #3470: a host.name= / event.source= hunt likewise builds its host/source entries. Both datasets
+  // live in the one case database, so the forensic store's path names it.
   async prepare(request: Pick<HuntSourceRequest, "caseId" | "dataset" | "plan">): Promise<void> {
-    if (request.plan.iocIncludesText) await prepareIocTextIndex(this.stateStore.databasePath(request.caseId));
+    const dbPath = this.stateStore.databasePath(request.caseId);
+    if (request.plan.iocIncludesText) await prepareIocTextIndex(dbPath);
+    if (request.plan.huntHost || request.plan.huntSource) await prepareHuntFieldIndex(dbPath);
   }
 
   async readPage(request: HuntSourceRequest): Promise<HuntEventPage> {

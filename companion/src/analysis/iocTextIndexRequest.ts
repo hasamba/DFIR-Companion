@@ -11,3 +11,9 @@ export async function prepareIocTextIndex(dbPath: string): Promise<void> {
   const state = await caseSqliteWorker.request<{ current: boolean }>({ op: "eventIocTextState", dbPath });
   if (!state.current) await caseSqliteWorker.request<boolean>({ op: "ensureEventIocText", dbPath });
 }
+
+/** #3470: the same one-time build for the Hunt host/source entries (caseSqliteWorkerHuntFields.ts). */
+export async function prepareHuntFieldIndex(dbPath: string): Promise<void> {
+  const state = await caseSqliteWorker.request<{ current: boolean }>({ op: "eventHuntFieldsState", dbPath });
+  if (!state.current) await caseSqliteWorker.request<boolean>({ op: "ensureEventHuntFields", dbPath });
+}
