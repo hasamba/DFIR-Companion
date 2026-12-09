@@ -1,5 +1,6 @@
 import type { ForensicEvent } from "./stateTypes.js";
 import type { HuntFieldCatalogueEntry, HuntFieldType } from "./huntQueryTypes.js";
+import { textIndicatorValues } from "./textIndicatorValues.js";
 
 type FieldValue = string | number | boolean | null | undefined | string[];
 
@@ -58,6 +59,12 @@ function entityField(
     `${prefix}.${leaf}`,
     `${leaf} of the canonical ${prefix} entity`,
   );
+}
+
+// A key the case index reads off the stored row that ForensicEvent does not declare (srcDomain /
+// dstDomain): the reader must return what the index stores, or the executor drops the row (#3456).
+function storedField(event: ForensicEvent, key: string): unknown {
+  return (event as unknown as Record<string, unknown>)[key];
 }
 
 const definitions: HuntFieldDefinition[] = [
@@ -315,22 +322,31 @@ const definitions: HuntFieldDefinition[] = [
     {
       name: "ioc",
       type: "keyword",
-      description: "Any indexed indicator value carried by the event",
+      description:
+        "Any indexed indicator value carried by the event, including IPs, hashes and domains named in its description or message",
       indexed: true,
     },
-    (event) =>
-      [
-        event.srcIp,
-        event.dstIp,
-        event.sha256,
-        event.md5,
-        event.path,
-        canonicalPath(event, "network.source.address"),
-        canonicalPath(event, "network.destination.address"),
-        canonicalPath(event, "file.sha256"),
-        canonicalPath(event, "file.md5"),
-        canonicalPath(event, "file.path"),
-      ].filter((value): value is string => typeof value === "string" && value.length > 0),
+    (event) => [
+      ...new Set(
+        [
+          event.srcIp,
+          event.dstIp,
+          storedField(event, "srcDomain"),
+          storedField(event, "dstDomain"),
+          event.sha256,
+          event.md5,
+          event.path,
+          canonicalPath(event, "network.source.address"),
+          canonicalPath(event, "network.destination.address"),
+          canonicalPath(event, "file.sha256"),
+          canonicalPath(event, "file.md5"),
+          canonicalPath(event, "file.path"),
+          // #3456: the same values the case index stores for the text (caseSqliteWorkerTextIoc.ts)
+          ...textIndicatorValues(event.description),
+          ...textIndicatorValues(event.message ?? ""),
+        ].filter((value): value is string => typeof value === "string" && value.length > 0),
+      ),
+    ],
   ),
 ];
 
