@@ -882,6 +882,7 @@ export const FEATURES: Feature[] = [
       "outOfScopeLiveChange",
       "isOutOfScopeHostKnown", // #3436: Attack Path marks, whatever the timeline toggle says
       "paintAttackPathOos",
+      "paintNowStoryOos", // #3447: the Now panel's story labels
       "toggleAttackPathOosHidden",
     ],
     private: ["spellings", "owner", "hide", "marksCase", "apRowsHidden"],

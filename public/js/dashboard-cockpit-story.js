@@ -85,9 +85,11 @@
   }
 
   // "(+N)" is the overflow past the server's cap, so the strip stays one line.
-  function storyShapeList(items, total, joiner) {
+  // `open` tags each item: hosts carry class "now-host" so js/dashboard-oos-filter.js can label one
+  // that is out of scope (#3447).
+  function storyShapeList(items, total, joiner, open = "<b>") {
     const more = total > items.length ? ` (+${total - items.length})` : "";
-    return items.map((item) => `<b>${esc(item)}</b>`).join(joiner) + more;
+    return items.map((item) => `${open}${esc(item)}</b>`).join(joiner) + more;
   }
 
   // Span → dwell, then the hosts in first-touch order and the accounts. Each item is omitted
@@ -106,7 +108,7 @@
     ];
     if (hosts.length)
       items.push(
-        `hosts ${storyShapeList(hosts, shape.hostsTotal || 0, " → ")}`,
+        `hosts ${storyShapeList(hosts, shape.hostsTotal || 0, " → ", '<b class="now-host">')}`,
       );
     if (accounts.length)
       items.push(
@@ -135,9 +137,10 @@
     return { text: `synthesis ${age}`, stale: false };
   }
 
-  function storyStageWhen(stage, withDay) {
-    const when = storyStageTime(storyStageMs(stage), withDay);
-    return stage.host ? `${when} · ${stage.host}` : when;
+  // HTML: the host sits in its own span so an out-of-scope one can be labelled (#3447).
+  function storyStageWhenHtml(stage, withDay) {
+    const when = esc(storyStageTime(storyStageMs(stage), withDay));
+    return stage.host ? `${when} · <span class="now-host">${esc(stage.host)}</span>` : when;
   }
 
   // The stage's top finding, or the "no finding yet" row so every card keeps the same height.
@@ -166,7 +169,7 @@
       `<div class="now-stage-card${sev}"><div class="now-stage-card-head">` +
       `<button ${open} class="now-stage-name">${esc(stage.tactic)}</button>` +
       `<button ${open} class="now-stage-count">${esc(String(stage.eventCount || 0))} ev ›</button></div>` +
-      `<div class="now-stage-when">${esc(storyStageWhen(stage, withDay))}</div>` +
+      `<div class="now-stage-when">${storyStageWhenHtml(stage, withDay)}</div>` +
       `${headline}${storyFindingHtml(stage.finding)}</div>`
     );
   }

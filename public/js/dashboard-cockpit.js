@@ -155,6 +155,8 @@
     // the cockpit must still paint rather than print "undefined".
     const story = cockpitStoryHtml(snapshot.story) || "";
     body.innerHTML = `${story}${cockpitContainmentHtml(snapshot.containment)}${workspaces}<div class="now-grid">${cockpitHandoffHtml(snapshot.sinceHandoff)}${groups}${parked}</div>`;
+    // #3447: label out-of-scope hosts in the story (js/dashboard-oos-filter.js; absent → no labels).
+    if (typeof paintNowStoryOos === "function") paintNowStoryOos();
   }
 
   // #3230: analyst-recorded containment counts, "of N tracked" — never of every host. Absent → nothing.
