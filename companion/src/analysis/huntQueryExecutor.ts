@@ -25,8 +25,9 @@ import type {
 import type { ForensicEvent } from "./stateTypes.js";
 
 export interface HuntIndexedPlan {
-  host?: string;
-  source?: string;
+  /** #3470: host.name / event.source seed the evaluator-exact value entries, not the single columns. */
+  huntHost?: string;
+  huntSource?: string;
   severity?: string;
   entityId?: string;
   from?: string;
@@ -364,8 +365,8 @@ function assignPlanPredicate(
 ): void {
   const value = resolveValue(predicate.value, parameters);
   if (predicate.operator === "=" && typeof value === "string") {
-    if (predicate.field === "host.name") plan.host = value;
-    else if (predicate.field === "event.source") plan.source = value;
+    if (predicate.field === "host.name") plan.huntHost = value || undefined;
+    else if (predicate.field === "event.source") plan.huntSource = value || undefined;
     // The evaluator compares severity by rank, case-insensitively; storage holds the canonical
     // spelling, so seed the index with it or `severity = "high"` silently matches nothing (#3457).
     else if (predicate.field === "severity") plan.severity = canonicalSeverity(value);
@@ -434,8 +435,8 @@ export function buildHuntIndexedPlan(
 
 export function explainHuntIndexedPlan(plan: HuntIndexedPlan): string {
   const indexes: string[] = [];
-  if (plan.host) indexes.push("host index");
-  if (plan.source) indexes.push("source index");
+  if (plan.huntHost) indexes.push("host index");
+  if (plan.huntSource) indexes.push("source index");
   if (plan.severity) indexes.push("severity index");
   if (plan.entityId) indexes.push("event-id index");
   if (plan.ioc) indexes.push("IOC index");

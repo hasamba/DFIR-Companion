@@ -5,7 +5,8 @@ import { wholeCaseLoads, type WholeCaseLoadOptions } from "./wholeCaseLoadLimit.
 import type { CaseStore } from "../storage/caseStore.js";
 import { isStringTooLongError } from "../storage/boundedRead.js";
 import { readOnlyStateOverlay } from "../storage/readOnlyScope.js";
-import { caseSqliteWorker, entityIndexName } from "./caseSqliteWorker.js";
+import { caseSqliteWorker, entityFieldFilters, entityIndexName } from "./caseSqliteWorker.js";
+import type { HuntFieldFilters } from "./caseSqliteWorkerHuntFields.js";
 import { requestIocCandidates } from "./iocCandidatesRequest.js";
 import { type ForensicEvent, type InvestigationState, emptyState } from "./stateTypes.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
@@ -46,7 +47,7 @@ export interface StateStoreDeps {
   operationalMetrics?: OperationalMetricsStore;
 }
 
-export interface EntityQuery {
+export interface EntityQuery extends HuntFieldFilters {
   cursor?: number;
   limit?: number;
   from?: string;
@@ -162,8 +163,8 @@ function queryIndex(query: EntityQuery): QueryIndex {
   if (query.ioc) return "ioc";
   if (query.technique) return "technique";
   if (query.entityId) return "entity";
-  if (query.host) return "host";
-  if (query.source) return "source";
+  if (query.host || query.huntHost) return "host";
+  if (query.source || query.huntSource) return "source";
   if (query.severity) return "severity";
   if (query.from || query.to) return "timestamp";
   return "ordinal";
@@ -384,8 +385,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         limit: query.limit ?? DEFAULT_QUERY_LIMIT,
         from: query.from,
         to: query.to,
-        host: query.host,
-        source: query.source,
+        ...entityFieldFilters(query), // host, source and the #3470 Hunt fields
         severity: query.severity,
         entityId: query.entityId,
         indexName: entityIndexName(query),
