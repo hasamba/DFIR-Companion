@@ -29,11 +29,17 @@ const DECIDABLE: readonly HostScopeStatus[] = [
 ];
 const NEEDS_REASON: readonly HostScopeStatus[] = ["cleared", "out-of-scope"];
 
-export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
+/**
+ * The ledger plus the Hide out-of-scope spellings, as this route serves them. The cockpit's story
+ * reads the same view to leave out-of-scope hosts out (#3469), so the two never disagree on a host.
+ * Assumes the host-scope, state and super-timeline stores are configured (see `configured` below).
+ */
+export function hostScopeViewLoader(
+  ctx: RouteContext,
+): (caseId: string, signal?: AbortSignal) => Promise<HostScopeView> {
   const { options } = ctx;
   // ScopeStore is not an AppOptions field — ReportWriterImpl constructs its own the same way.
   const scopeStore = new ScopeStore(ctx.store);
-  const containment = containmentSources(ctx);
   // A read, never the legacy marker migration's write (see handoffLoad.ts).
   const falsePositiveStore = new FalsePositiveStore(ctx.store);
   const falsePositives = { load: (caseId: string) => falsePositiveStore.peek(caseId) };
@@ -42,7 +48,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   // must not cut that write short (#2128). The GET also reads the shared case-open state (#2126).
   // The view adds the timeline's Hide out-of-scope spellings (#3344) — response-only, never in the
   // ledger the reports quote.
-  async function view(caseId: string, signal?: AbortSignal): Promise<HostScopeView> {
+  return async function view(caseId: string, signal?: AbortSignal): Promise<HostScopeView> {
     return loadHostScopeView(
       {
         state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
@@ -57,7 +63,13 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
       caseId,
       { signal },
     );
-  }
+  };
+}
+
+export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
+  const { options } = ctx;
+  const containment = containmentSources(ctx);
+  const view = hostScopeViewLoader(ctx);
 
   function configured(res: Response): boolean {
     if (!options.hostScopeStore || !options.stateStore || !options.superTimelineStore) {

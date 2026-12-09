@@ -5,7 +5,7 @@ import {
   storyHostName,
   type CockpitStoryShape,
 } from "./cockpitStoryShape.js";
-import type { HostAliasIndex } from "./hostAlias.js";
+import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import {
   SEVERITY_RANK,
@@ -94,6 +94,8 @@ export interface CockpitStory {
   // #1599: the case changed since the conclusion was written without adding rows (a dismissed
   // finding, a new scope window…) — staleEventCount cannot see that, the synth-meta marker can.
   conclusionsOutOfDate: boolean;
+  // #3469: what the story left out because its host is out of scope. Absent when nothing was.
+  outOfScopeLeftOut?: { events: number; hosts: number };
 }
 
 function capText(text: string, max: number): string {
@@ -267,15 +269,42 @@ function staleEventCount(events: readonly ForensicEvent[], synthesizedAt: string
   }).length;
 }
 
+// #3469: a host the analyst ruled out of scope is not part of the story. `outOfScope` is the server's
+// canonical spellings — the same set the timeline's Hide out-of-scope reads, so a stale or
+// finding-linked host is never in it. The story's own events are split; the timeline is untouched.
+function splitOutOfScope(
+  staged: readonly StagedEvent[],
+  outOfScope: ReadonlySet<string> | undefined,
+  aliasIndex: HostAliasIndex | undefined,
+): { kept: StagedEvent[]; leftOut?: { events: number; hosts: number } } {
+  if (!outOfScope || outOfScope.size === 0) return { kept: [...staged] };
+  const kept: StagedEvent[] = [];
+  const hosts = new Set<string>();
+  let events = 0;
+  for (const item of staged) {
+    const name = canonicalHostName(item.event.asset ?? "");
+    if (name && outOfScope.has(name)) {
+      events++;
+      hosts.add(aliasIndex ? resolveHost(aliasIndex, name) : name);
+    } else kept.push(item);
+  }
+  return events ? { kept, leftOut: { events, hosts: hosts.size } } : { kept };
+}
+
 // `aliasIndex` (#2066) folds host spellings an analyst merged (or the fleet linked) into one host
 // on the shape line and the stage cards. Absent, hosts fold by case only, as before.
 export function deriveCockpitStory(
   state: InvestigationState,
   synthMeta?: StorySynthesisMeta,
   aliasIndex?: HostAliasIndex,
+  outOfScope?: ReadonlySet<string>,
 ): CockpitStory {
   const synthesizedAt = synthMeta?.lastSynthesizedAt?.trim() || null;
-  const staged = stagedEvents(state.forensicTimeline);
+  const { kept: staged, leftOut } = splitOutOfScope(
+    stagedEvents(state.forensicTimeline),
+    outOfScope,
+    aliasIndex,
+  );
   const stages = storyStages(staged, state.findings, aliasIndex);
   return {
     stages,
@@ -290,5 +319,6 @@ export function deriveCockpitStory(
     staleEventCount: staleEventCount(state.forensicTimeline, synthesizedAt),
     // No finished synthesis means no conclusions, so there is nothing to be stale.
     conclusionsOutOfDate: Boolean(synthMeta?.outOfDate) && synthesizedAt !== null,
+    ...(leftOut ? { outOfScopeLeftOut: leftOut } : {}),
   };
 }

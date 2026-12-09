@@ -238,6 +238,22 @@
     return `<div class="now-story-text">${conclusion}${path}</div>`;
   }
 
+  // #3469: the story leaves out hosts ruled out of scope (the Host Scope panel's list) and says so,
+  // so a quiet stage reads as "left out", not "no evidence". Empty when nothing was left out.
+  function storyLeftOutText(story) {
+    const left = story && story.outOfScopeLeftOut;
+    const events = Number(left && left.events) || 0;
+    const hosts = Number(left && left.hosts) || 0;
+    if (!events) return "";
+    return `${events} event${events === 1 ? "" : "s"} from ${hosts} out-of-scope host${hosts === 1 ? "" : "s"} left out`;
+  }
+  function storyLeftOutHtml(story) {
+    const text = storyLeftOutText(story);
+    return text
+      ? `<div class="now-story-oos" title="Hosts marked out of scope in Host Scope &amp; Clearance are not part of the story. A host a finding links to, or whose decision is stale, stays in.">${esc(text)}</div>`
+      : "";
+  }
+
   // Empty string on an old server whose snapshot has no `story`, so the rest of the cockpit still
   // paints. A story without `shape`/`missingStages` (a server older than #1493) paints without
   // the strip and without placeholders.
@@ -253,7 +269,7 @@
       `<span class="${freshClass}">${esc(fresh.text)}</span>` +
       `<button data-act="cockpitStoryCopy" class="now-story-copy">⧉ Copy as brief</button>` +
       `<span class="now-story-copy-msg"></span></div>` +
-      `${storyShapeHtml(story, withDay)}${storyCardsHtml(story, withDay)}${storyTextHtml(story)}</div>`
+      `${storyShapeHtml(story, withDay)}${storyLeftOutHtml(story)}${storyCardsHtml(story, withDay)}${storyTextHtml(story)}</div>`
     );
   }
 
@@ -323,7 +339,7 @@
   }
 
   function storyBriefText(caseId, story) {
-    const top = [briefHeader(caseId, story), briefSpan(story.shape)];
+    const top = [briefHeader(caseId, story), briefSpan(story.shape), storyLeftOutText(story)];
     const prose = [];
     if (story.conclusion) prose.push(`Conclusion: ${story.conclusion}`);
     if (story.attackerPath) prose.push(`Attacker path: ${story.attackerPath}`);
