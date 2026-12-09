@@ -82,3 +82,19 @@ describe("story card time follows the headline (#3455)", () => {
     expect(copied).not.toContain("09:00 UTC · WKS-02");
   });
 });
+
+describe("story says what it left out of scope (#3469)", () => {
+  it("shows the left-out line on the panel and in the brief", async () => {
+    const a = api();
+    const s = { ...story(null), outOfScopeLeftOut: { events: 312, hosts: 1 } };
+    expect(a.cockpitStoryHtml(s)).toContain('<div class="now-story-oos" title="Hosts marked out of scope');
+    expect(a.cockpitStoryHtml(s)).toContain(">312 events from 1 out-of-scope host left out</div>");
+    a.lastCockpit = { caseId: "c1", story: s };
+    await a.cockpitStoryCopy(null);
+    expect(copied).toContain("312 events from 1 out-of-scope host left out");
+  });
+
+  it("shows nothing when nothing was left out, or from an older server", () => {
+    expect(api().cockpitStoryHtml(story(null))).not.toContain("now-story-oos");
+  });
+});

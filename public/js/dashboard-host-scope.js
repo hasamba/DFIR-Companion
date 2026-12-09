@@ -441,6 +441,10 @@
       throw err;
     }
     const settledAt = hostScopeLoadSeq;
+    // #3469: the Now story is built without out-of-scope hosts, so a recorded decision changes it.
+    // A quiet refresh (the cockpit keeps its view meanwhile), for the open case only.
+    if (typeof loadCockpit === "function" && typeof activeCaseId !== "undefined" && activeCaseId === caseId)
+      void loadCockpit(caseId);
     if (!settleDecision(caseId, flight, true)) return { applied: false, settledAt };
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;

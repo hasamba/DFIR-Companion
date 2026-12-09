@@ -725,3 +725,54 @@ describe("deriveCockpitStory — scale", () => {
     expect(story.stages.map((stage) => stage.eventCount)).toEqual([40_000]);
   });
 });
+
+// #3469: hosts ruled out of scope (the same server spellings the timeline's hide uses) are left out
+// of the story, and the story says how much it left out.
+describe("deriveCockpitStory — out-of-scope hosts left out (#3469)", () => {
+  const timeline = [
+    event("oos-worst", {
+      mitreTechniques: ["T1087"],
+      timestamp: "2026-07-30T09:40:00.000Z",
+      asset: "WKS-OOS-01.Example",
+      severity: "High",
+      description: "domain audit tool run",
+    }),
+    event("oos-only", {
+      mitreTechniques: ["T1003"],
+      timestamp: "2026-07-30T09:50:00.000Z",
+      asset: "wks-oos-01.example.",
+      severity: "High",
+    }),
+    event("in-scope", {
+      mitreTechniques: ["T1087"],
+      timestamp: "2026-07-30T09:00:00.000Z",
+      asset: "WKS-01",
+      severity: "Low",
+      description: "whoami /all",
+    }),
+  ];
+
+  it("builds the cards, hosts and span without the out-of-scope host's events", () => {
+    const story = deriveCockpitStory(
+      state({ forensicTimeline: timeline }),
+      undefined,
+      undefined,
+      new Set(["wks-oos-01.example"]),
+    );
+    expect(story.stages.map((s) => s.tactic)).toEqual(["Discovery"]);
+    expect(story.stages[0].host).toBe("WKS-01");
+    expect(story.stages[0].headline?.eventId).toBe("in-scope");
+    expect(story.missingStages).toContain("Credential Access");
+    expect(story.shape.hosts).toEqual(["WKS-01"]);
+    expect(story.shape.lastAt).toBe("2026-07-30T09:00:00.000Z");
+    expect(story.outOfScopeLeftOut).toEqual({ events: 2, hosts: 1 });
+  });
+
+  it("leaves everything in, and reports nothing, without spellings", () => {
+    const story = deriveCockpitStory(state({ forensicTimeline: timeline }));
+    expect(story.stages.find((s) => s.tactic === "Discovery")?.host).toBe("WKS-OOS-01.Example");
+    expect(story.outOfScopeLeftOut).toBeUndefined();
+    const none = deriveCockpitStory(state({ forensicTimeline: timeline }), undefined, undefined, new Set());
+    expect(none.outOfScopeLeftOut).toBeUndefined();
+  });
+});
