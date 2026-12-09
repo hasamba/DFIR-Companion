@@ -219,3 +219,17 @@ describe("deriveStoryShape — immutability", () => {
     expect(events.map((item) => item.id)).toEqual(["b", "a"]);
   });
 });
+
+describe("deriveStoryShape — device IDs and script text are not accounts (#3459)", () => {
+  it("lists only the real account and counts only it", () => {
+    const shape = deriveStoryShape([
+      event("usb1", { description: "Device: USBSTOR\\Disk&Ven_ExampleCo&Prod_Portable_2000&Rev_1000" }),
+      event("usb2", { description: "Device: USBSTOR\\DiskExampleCo_Portable_3000_1000 first connected" }),
+      event("ps", { description: 'Script block: ForEach-Object { "Domain\\$_" }' }),
+      event("logon", { description: "Logon (EID 4624) - CORP\\jdoe" }),
+    ]);
+
+    expect(shape.accounts).toEqual(["CORP\\jdoe"]);
+    expect(shape.accountsTotal).toBe(1);
+  });
+});

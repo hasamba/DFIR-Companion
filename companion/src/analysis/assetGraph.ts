@@ -9,6 +9,7 @@ import {
 import { SubstringIndex } from "./substringIndex.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { isMentionedIoc } from "./iocMentioned.js";
+import { isAccountNoise } from "./accountNoise.js";
 
 // Derives the asset ↔ IoC graph from the investigation state. An "asset" is a victim
 // entity an event happened on: a HOST (from each event's `asset` field — populated by THOR,
@@ -200,7 +201,7 @@ function insidePathSegment(text: string, at: number): boolean {
 
 export function extractAccounts(text: string): string[] {
   const out = new Set<string>();
-  netbiosAccounts(text, NETBIOS_ACCT, true, out);
+  netbiosAccounts(text, NETBIOS_ACCT, true, out, isAccountNoise);
   let m: RegExpExecArray | null;
   UPN_ACCT.lastIndex = 0;
   while ((m = UPN_ACCT.exec(text))) out.add(m[1]);
@@ -213,12 +214,25 @@ export function extractAccounts(text: string): string[] {
  * profile path read a different qualifier, and a user half over 20 characters a shorter one).
  */
 export function learnableAccounts(text: string): string[] {
-  const out = new Set(extractAccounts(text));
+  const out = new Set<string>();
+  netbiosAccounts(text, NETBIOS_ACCT, true, out);
+  UPN_ACCT.lastIndex = 0;
+  for (let m = UPN_ACCT.exec(text); m; m = UPN_ACCT.exec(text)) out.add(m[1]);
   netbiosAccounts(text, LEGACY_NETBIOS_ACCT, false, out);
   return [...out];
 }
 
-function netbiosAccounts(text: string, re: RegExp, readBack: boolean, out: Set<string>): void {
+// `isNoise` (extractAccounts only, #3459) drops device IDs and script variables; learnableAccounts
+// passes none, so the anonymizer keeps learning from every reading it learned from before.
+type NoiseCheck = (text: string, at: number, end: number, qualifier: string, user: string) => boolean;
+
+function netbiosAccounts(
+  text: string,
+  re: RegExp,
+  readBack: boolean,
+  out: Set<string>,
+  isNoise?: NoiseCheck,
+): void {
   re.lastIndex = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const back = readBack
@@ -229,6 +243,7 @@ function netbiosAccounts(text: string, re: RegExp, readBack: boolean, out: Set<s
     if (PATH_DOMAINS.test(qualifier)) continue; // skip path segments masquerading as DOMAIN\user
     if (FILE_EXT_USER.test(m[2])) continue; // skip Folder\file.ext (e.g. Zip\7z.exe) — a file, not a user
     if (insidePathSegment(text, at)) continue; // skip "Shell Folders\Common" — a spaced path segment, not a user
+    if (isNoise?.(text, at, m.index + m[0].length, qualifier, m[2])) continue; // USBSTOR\Disk…, "Domain\$_"
     out.add(`${qualifier}\\${m[2]}`);
   }
 }
