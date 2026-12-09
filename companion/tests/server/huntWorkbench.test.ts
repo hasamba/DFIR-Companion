@@ -163,8 +163,21 @@ describe("hunt workbench routes", () => {
       .send({ query: 'description contains "x"', dataset: "forensic" });
     expect(response.status).toBe(429);
     expect(response.body.error.code).toBe("resource_limit");
-    expect(response.body.error.message).toContain("host.name");
+    expect(response.body.error.message).toContain("timestamp");
     expect(response.body.error.message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
+  });
+
+  it("an indexed severity condition matches regardless of case, like the evaluator (#3457)", async () => {
+    for (const query of ['severity = "high"', 'severity = "HIGH"', 'severity = "High"']) {
+      const response = await request(app)
+        .post("/cases/c1/hunt-query/execute")
+        .send({ query, dataset: "forensic" });
+      expect(response.status, query).toBe(200);
+      expect(
+        response.body.events.map((item: ForensicEvent) => item.id),
+        query,
+      ).toEqual(["f-event"]);
+    }
   });
 
   it("rejects unvalidated request bodies and invalid datasets", async () => {

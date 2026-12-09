@@ -120,6 +120,11 @@ const SEVERITY_RANK = new Map([
   ["critical", 4],
 ]);
 
+function canonicalSeverity(value: string): string {
+  const lower = value.toLowerCase();
+  return SEVERITY_RANK.has(lower) ? lower.charAt(0).toUpperCase() + lower.slice(1) : value;
+}
+
 export class HuntQueryExecutionError extends Error {
   readonly name: string = "HuntQueryExecutionError";
 
@@ -357,7 +362,9 @@ function assignPlanPredicate(
   if (predicate.operator === "=" && typeof value === "string") {
     if (predicate.field === "host.name") plan.host = value;
     else if (predicate.field === "event.source") plan.source = value;
-    else if (predicate.field === "severity") plan.severity = value;
+    // The evaluator compares severity by rank, case-insensitively; storage holds the canonical
+    // spelling, so seed the index with it or `severity = "high"` silently matches nothing (#3457).
+    else if (predicate.field === "severity") plan.severity = canonicalSeverity(value);
     else if (predicate.field === "id") plan.entityId = value;
     else if (predicate.field === "mitre.technique") plan.technique = value;
     else if (

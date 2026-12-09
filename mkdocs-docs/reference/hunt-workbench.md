@@ -194,14 +194,16 @@ The time limit is checked between storage pages, so a query can run slightly pas
 `DFIR_HUNT_QUERY_TIMEOUT_MS` (Settings → Hunt Workbench → Query time limit): whole milliseconds from
 1000 to 60000, larger values are capped at 60000, and anything else uses the 5000 default. Restart
 the companion to apply it. When a query runs out of time or scanned rows, the message tells you how
-to narrow it: add an indexed condition joined with `AND` — `host.name =`, `event.source =`,
-`severity =`, `mitre.technique =`, or a `timestamp` range. Put an `OR` search in parentheses first,
-and put the condition before any `|` stage:
+to narrow it: add an indexed condition joined with `AND` — a `timestamp` range, `severity =`, or
+`mitre.technique =`. Put an `OR` search in parentheses first, and put the condition before any `|`
+stage:
 
 ```text
-(description contains "198.51.100.23" OR message contains "198.51.100.23") AND host.name = "WS-01"
-``` Regex patterns are limited to 256 characters and deliberately reject constructs with
-poor worst-case behavior.
+(description contains "198.51.100.23" OR message contains "198.51.100.23") AND timestamp >= "2026-07-31T00:00:00Z"
+```
+
+Regex patterns are limited to 256 characters and deliberately reject constructs with poor
+worst-case behavior.
 
 ## Saved hunts and result actions
 

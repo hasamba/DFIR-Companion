@@ -28,11 +28,16 @@ export function resolveHuntQueryTimeoutMs(raw: string | undefined): number {
   return Math.min(value, MAX_HUNT_QUERY_TIMEOUT_MS);
 }
 
-/** How to make a too-broad query cheap: the indexed fields the planner pushes into storage. */
+/**
+ * How to make a too-broad query cheap: the indexed conditions whose storage pushdown matches the
+ * evaluator exactly. host.name and event.source are indexed too, but their pushdown can miss rows
+ * the evaluator would match (a canonical-only host, a secondary source), so they are not suggested
+ * until that is fixed (see the follow-up issue filed from #3457).
+ */
 export const HUNT_QUERY_NARROWING_HINT =
-  "Narrow the query with an indexed condition joined by AND: host.name=, event.source=, severity=, " +
-  "mitre.technique= or a timestamp range. Put an OR search in parentheses first and the condition " +
-  'before any | stage, e.g. (description contains "x" OR message contains "x") AND host.name="HOST-01".';
+  "Narrow the query with an indexed condition joined by AND: a timestamp range, severity= or " +
+  "mitre.technique=. Put an OR search in parentheses first and the condition before any | stage, " +
+  'e.g. (description contains "x" OR message contains "x") AND timestamp >= "2026-01-01T00:00:00Z".';
 
 export const HUNT_QUERY_TIMEOUT_HINT =
   `${HUNT_QUERY_NARROWING_HINT} Or raise the Hunt Workbench time limit in Settings ` +

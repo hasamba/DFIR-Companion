@@ -336,7 +336,7 @@ describe("hunt query executor", () => {
       const message = (error as Error).message;
       expect(message).toContain("5000 ms");
       expect(message).toContain("AND");
-      for (const field of ["host.name", "event.source", "severity", "mitre.technique", "timestamp"]) {
+      for (const field of ["severity", "mitre.technique", "timestamp"]) {
         expect(message).toContain(field);
       }
       expect(message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
@@ -362,7 +362,7 @@ describe("hunt query executor", () => {
         limits: { maxScannedRows: 5 },
       }).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(HuntQueryLimitError);
-      expect((error as Error).message).toContain("host.name");
+      expect((error as Error).message).toContain("timestamp");
       expect((error as Error).message).not.toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
     }
   });
