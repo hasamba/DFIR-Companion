@@ -155,6 +155,70 @@ describe("deriveAiState — failures", () => {
     expect(state.state).toBe("idle");
   });
 
+  // The analyst restarting their own server is not an AI failure. An import (no AI at all) that was
+  // mid-flight at shutdown painted a red "AI: error — server restarted…" pill on a case whose AI
+  // never ran. The interrupted job stays in the jobs list with its Resume button; the pill says so
+  // without the red.
+  it("does not call a job a server restart interrupted an AI error", () => {
+    const state = deriveAiState({
+      ...base,
+      enabled: false,
+      jobs: [
+        job({
+          kind: "import",
+          label: "evtx import",
+          status: "interrupted",
+          endedAt: "2026-08-16T11:00:00.000Z",
+          error: "server restarted before this job reached a terminal state",
+          failure: {
+            code: "server_restart",
+            message: "server restarted before this job reached a terminal state",
+            retryable: true,
+            at: "2026-08-16T11:00:00.000Z",
+          },
+        }),
+      ],
+    });
+    expect(state.state).toBe("idle");
+    expect(state.detail).toBe("evtx import was stopped by a server restart — run it again");
+  });
+
+  // The jobs list offers Resume only on a resumable job, so the pill promises it only then.
+  it("points at Resume only when the interrupted job can resume", () => {
+    const state = deriveAiState({
+      ...base,
+      jobs: [
+        job({
+          kind: "deep-pass",
+          label: "deep pass",
+          status: "interrupted",
+          resumable: true,
+          endedAt: "2026-08-16T11:00:00.000Z",
+          failure: { code: "server_restart", message: "restart", retryable: true, at: "x" },
+        }),
+      ],
+    });
+    expect(state).toMatchObject({
+      state: "idle",
+      detail: "deep pass was stopped by a server restart — resume it from the jobs list",
+    });
+  });
+
+  it("still reports a real failure as an error", () => {
+    const state = deriveAiState({
+      ...base,
+      jobs: [
+        job({
+          status: "failed",
+          endedAt: "2026-08-16T11:00:00.000Z",
+          error: "model returned 500",
+          failure: { code: "job_failed", message: "model returned 500", retryable: false, at: "x" },
+        }),
+      ],
+    });
+    expect(state.state).toBe("error");
+  });
+
   it("still prefers a pending gate over an old failure", () => {
     const state = deriveAiState({
       ...base,

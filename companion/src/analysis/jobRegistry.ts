@@ -422,11 +422,14 @@ export function isHeldJob(job: Pick<Job, "status" | "failure"> | undefined): boo
   return job?.status === "cancelled" && job.failure?.code === HELD_FOR_ANALYST;
 }
 
+/** The failure code a job carries when a server restart, not a fault, ended it. */
+export const SERVER_RESTART = "server_restart";
+
 export function interruptJob(table: JobTable, id: string, now: string): JobTable {
   return terminate(table, id, "interrupted", now, {
     error: "server restarted before this job reached a terminal state",
     failure: {
-      code: "server_restart",
+      code: SERVER_RESTART,
       message: "server restarted before this job reached a terminal state",
       retryable: true,
       at: now,
