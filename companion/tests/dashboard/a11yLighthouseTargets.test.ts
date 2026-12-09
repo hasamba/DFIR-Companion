@@ -167,7 +167,8 @@ describe("IOC actions and sort arrows meet the 24px target by spacing (#2492)", 
   });
 
   it("the IOC actions column fits every control on one line", () => {
-    // 7 icon slots x 24px + the label select's max width. Narrower and every row wraps onto two lines.
+    // 7 icon buttons render 24-27px each (measured in Chromium) + the label select's max width.
+    // Budget 28px a button. Narrower and every row wraps onto two lines.
     const cols = rules(".ioc-row")
       .join(";")
       .match(/grid-template-columns:[^;]*?(\d+)px\s*(;|$)/);
@@ -175,7 +176,13 @@ describe("IOC actions and sort arrows meet the 24px target by spacing (#2492)", 
       .join(";")
       .match(/max-width:\s*(\d+)px/);
     expect(cols && selMax).toBeTruthy();
-    expect(Number(cols![1])).toBeGreaterThanOrEqual(7 * 24 + Number(selMax![1]));
+    expect(Number(cols![1])).toBeGreaterThanOrEqual(7 * 28 + Number(selMax![1]));
+  });
+
+  it("the IOC action buttons drop their global 4px margin inside the actions cell", () => {
+    // Five buttons carry margin-left: 4px globally; 20px of it wrapped the row at 280px.
+    // Two classes so it beats .fp-btn, which is declared later in the same file.
+    expect(rules(".ioc-row .ioc-actions-cell > *").join(";")).toMatch(/margin-left:\s*0\b/);
   });
 
   it("sort arrows sit side by side in 24px slots", () => {
