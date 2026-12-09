@@ -135,6 +135,8 @@ export interface CockpitInput {
   hostDuplicates?: readonly NearDuplicate[];
   // Analyst host merges + fleet links (#2066): the story folds merged spellings into one host.
   hostAliasIndex?: HostAliasIndex;
+  // #3469: hosts ruled out of scope (canonical spellings), left out of the story. Absent → none.
+  outOfScopeSpellings?: readonly string[];
   investigator?: string;
   now?: string;
   sinceHandoff?: CockpitHandoffBaseline | null; // #3239
@@ -745,7 +747,12 @@ export function deriveCockpit(input: CockpitInput): CockpitSnapshot {
     sections,
     parked: prioritize(parked),
     readiness: { ready: readinessReady, blockers: sections.blockers },
-    story: deriveCockpitStory(input.state, input.synthMeta, input.hostAliasIndex),
+    story: deriveCockpitStory(
+      input.state,
+      input.synthMeta,
+      input.hostAliasIndex,
+      input.outOfScopeSpellings ? new Set(input.outOfScopeSpellings) : undefined,
+    ),
     sinceHandoff: input.sinceHandoff ?? null,
   };
 }

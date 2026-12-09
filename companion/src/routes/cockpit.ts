@@ -20,6 +20,7 @@ import { cockpitSinceHandoff } from "./handoffLoad.js";
 import type { ContainmentCounts } from "../analysis/containment.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
 import { containmentSources } from "./containment.js";
+import { hostScopeViewLoader } from "./hostScope.js";
 
 const CARD_ACTIONS = new Set<CockpitAction>(["pin", "unpin", "dismiss", "restore", "defer", "assign"]);
 
@@ -47,6 +48,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
   const handoffCheckpoints = new HandoffCheckpointStore(store); // #3239 shared baseline
   const falsePositives = new FalsePositiveStore(store); // #3342; peek only — a read never migrates
   const containmentSrc = containmentSources(ctx);
+  const hostScopeView = hostScopeViewLoader(ctx);
 
   async function resolveInvestigator(caseId: string, requested: unknown): Promise<string> {
     const explicit = typeof requested === "string" ? requested.trim() : "";
@@ -157,6 +159,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       aliasIndex,
       steps,
       markers,
+      outOfScopeSpellings,
     ] = await Promise.all([
       options.hypothesisStore?.load(caseId) ?? Promise.resolve([]),
       options.findingWorkflowStore?.load(caseId) ?? Promise.resolve([]),
@@ -168,6 +171,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       hostAliasIndex(caseId),
       importSteps(caseId),
       falsePositives.peek(caseId),
+      outOfScopeFor(caseId, signal),
     ]);
     const sinceHandoff = await cockpitSinceHandoff(ctx, caseId, state, workflows, importMeta ?? null, () =>
       handoffCheckpoints.latest(caseId),
@@ -189,9 +193,23 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       decisions,
       hostDuplicates,
       ...(aliasIndex ? { hostAliasIndex: aliasIndex } : {}),
+      ...(outOfScopeSpellings ? { outOfScopeSpellings } : {}),
       investigator,
     });
     return containment ? { ...snapshot, containment } : snapshot;
+  }
+
+  /**
+   * #3469: the hosts the story leaves out — the Scope panel's own view, so both agree. Fail-quiet
+   * like the loaders here: without it the story keeps every host, as it did before.
+   */
+  async function outOfScopeFor(caseId: string, signal?: AbortSignal): Promise<string[] | undefined> {
+    if (!options.hostScopeStore || !options.superTimelineStore || !options.stateStore) return undefined;
+    try {
+      return (await hostScopeView(caseId, signal)).outOfScopeSpellings;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

@@ -716,6 +716,7 @@
   .ap-lanes tr.ap-oos td{opacity:.55}
   .ap[data-ap-oos-hidden="1"] .ap-lanes tr.ap-oos{display:none}
   .ap-oos-btn{margin:0 0 12px 8px;font-size:12px;vertical-align:top}
+  .now-story-oos{font-size:12px;color:var(--text-muted);margin:2px 0 8px}
   .now-host.now-oos{color:var(--text-muted);text-decoration:line-through dashed}
   .now-host.now-oos::after{content:"out of scope";margin-left:5px;font-size:10px;font-weight:normal;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);display:inline-block;text-decoration:none}
   .ap-oos-btn.active{border-color:var(--accent,currentColor)}
