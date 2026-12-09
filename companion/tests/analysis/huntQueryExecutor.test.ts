@@ -307,6 +307,66 @@ describe("hunt query executor", () => {
     ).rejects.toMatchObject({ resource: "groups" });
   });
 
+  it("names the time budget and tells the analyst how to narrow a query that ran out of time (#3457)", async () => {
+    // A controlled clock: every storage page read costs 3 s of wall time.
+    let clock = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const events = Array.from({ length: 6 }, (_, index) => event(`e${index}`));
+      const slowSource = (): HuntEventSource => {
+        const { source } = sourceFor(events);
+        return {
+          readPage: async (request) => {
+            clock += 3_000;
+            return source.readPage(request);
+          },
+        };
+      };
+      const run = (maxDurationMs?: number) =>
+        executeHuntQuery({
+          caseId: "c1",
+          dataset: "super",
+          parsed: parseHuntQuery('description contains "nothing-matches"'),
+          source: slowSource(),
+          limits: { scanPageSize: 2, ...(maxDurationMs === undefined ? {} : { maxDurationMs }) },
+        });
+
+      const error = await run().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(HuntQueryLimitError);
+      const message = (error as Error).message;
+      expect(message).toContain("5000 ms");
+      expect(message).toContain("AND");
+      for (const field of ["host.name", "event.source", "severity", "mitre.technique", "timestamp"]) {
+        expect(message).toContain(field);
+      }
+      expect(message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
+      expect(error).toMatchObject({ code: "resource_limit", resource: "execution time" });
+
+      // The same workload finishes once the budget is raised.
+      const result = await run(20_000);
+      expect(result.matched).toBe(0);
+      expect(result.scanned).toBe(6);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("a scanned-row limit also explains how to narrow, without suggesting a longer time limit (#3457)", async () => {
+    const { source } = sourceFor(Array.from({ length: 20 }, (_, index) => event(`e${index}`)));
+    for (const query of ["description exists", "description exists | group by host.name | count"]) {
+      const error = await executeHuntQuery({
+        caseId: "c1",
+        dataset: "forensic",
+        parsed: parseHuntQuery(query),
+        source,
+        limits: { maxScannedRows: 5 },
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(HuntQueryLimitError);
+      expect((error as Error).message).toContain("host.name");
+      expect((error as Error).message).not.toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
+    }
+  });
+
   it("performance: scans 20,000 events in bounded pages within five seconds", async () => {
     const { source, calls } = sourceFor(Array.from({ length: 20_000 }, (_, index) => event(`e${index}`)));
     const started = performance.now();

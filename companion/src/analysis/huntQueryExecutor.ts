@@ -8,6 +8,11 @@ import {
   type HuntCursorState,
 } from "./huntQueryCursor.js";
 import { readHuntField, resolveHuntField } from "./huntQueryFields.js";
+import {
+  DEFAULT_HUNT_QUERY_TIMEOUT_MS,
+  HUNT_QUERY_NARROWING_HINT,
+  HUNT_QUERY_TIMEOUT_HINT,
+} from "./huntQueryTimeout.js";
 import type {
   HuntDataset,
   HuntExpression,
@@ -99,7 +104,7 @@ interface EvaluationContext {
 
 const DEFAULT_LIMITS: HuntExecutionLimits = {
   maxScannedRows: 100_000,
-  maxDurationMs: 5_000,
+  maxDurationMs: DEFAULT_HUNT_QUERY_TIMEOUT_MS,
   maxGroups: 5_000,
   maxMaterializedRows: 10_000,
   maxRegexEvaluations: 50_000,
@@ -132,8 +137,11 @@ export class HuntQueryLimitError extends HuntQueryExecutionError {
   constructor(
     readonly resource: string,
     limit: number,
+    hint?: string,
+    unit?: string,
   ) {
-    super("resource_limit", `Query exceeded the ${resource} limit (${limit})`);
+    const bound = unit ? `${limit} ${unit}` : String(limit);
+    super("resource_limit", `Query exceeded the ${resource} limit (${bound})${hint ? `. ${hint}` : ""}`);
   }
 }
 
@@ -439,7 +447,7 @@ function stageLimit(pipeline: readonly HuntPipelineStage[], fallback: number): n
 function checkRuntime(startedAt: number, limits: HuntExecutionLimits, signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new HuntQueryCancelledError();
   if (Date.now() - startedAt > limits.maxDurationMs) {
-    throw new HuntQueryLimitError("execution time (ms)", limits.maxDurationMs);
+    throw new HuntQueryLimitError("execution time", limits.maxDurationMs, HUNT_QUERY_TIMEOUT_HINT, "ms");
   }
 }
 
@@ -470,7 +478,11 @@ async function executeAnalytical(
     for (const event of page.events) {
       scanned++;
       if (scanned > options.limits.maxScannedRows) {
-        throw new HuntQueryLimitError("scanned rows", options.limits.maxScannedRows);
+        throw new HuntQueryLimitError(
+          "scanned rows",
+          options.limits.maxScannedRows,
+          HUNT_QUERY_NARROWING_HINT,
+        );
       }
       if (!evaluate(options.parsed.filter, event, options.parameters, options.evaluation)) {
         continue;
@@ -570,7 +582,11 @@ async function executeRaw(
     for (let index = skip; index < page.events.length; index++) {
       scanned++;
       if (scanned > options.limits.maxScannedRows) {
-        throw new HuntQueryLimitError("scanned rows", options.limits.maxScannedRows);
+        throw new HuntQueryLimitError(
+          "scanned rows",
+          options.limits.maxScannedRows,
+          HUNT_QUERY_NARROWING_HINT,
+        );
       }
       const event = page.events[index];
       if (evaluate(options.parsed.filter, event, options.parameters, options.evaluation)) {

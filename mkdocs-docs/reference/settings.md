@@ -648,6 +648,14 @@ collection can still use them; see [Velociraptor → Temporary artifacts](integr
 | `DFIR_VELO_TEMP_ARTIFACT_AUTO_CLEANUP` | 0 (off) | `1` also removes them from every server set once a day, starting 15 minutes after the server starts. Restart to apply. |
 | `DFIR_VELO_TEMP_ARTIFACT_RETENTION_DAYS` | 7 | Each one is kept at least this many days after its last launch and after its hunt expires (1–365). Used by the button and the daily cleanup. |
 
+### Hunt Workbench
+
+Read once at startup, so restart the companion after changing it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `DFIR_HUNT_QUERY_TIMEOUT_MS` | 5000 | How long one [Hunt Workbench](hunt-workbench.md#errors-and-resource-limits) query may run before it stops with a hint to narrow it. Whole milliseconds, 1000–60000; larger values are capped at 60000, anything else uses the default. |
+
 ### Threat hunting
 
 These apply to [threat-hunt cases](threat-hunting.md#threat-hunt-mode-proactive-hunts) and are read
