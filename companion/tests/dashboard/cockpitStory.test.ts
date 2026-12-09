@@ -254,8 +254,8 @@ describe("cockpit story — stage cards", () => {
     const h = harness();
     await h.render(snapshot({ story: story() }));
     const html = h.body.innerHTML;
-    expect(html).toContain('<div class="now-stage-when">03:12 · WS-01</div>');
-    expect(html).toContain('<div class="now-stage-when">09:40 · DC-01</div>');
+    expect(html).toContain('<div class="now-stage-when">03:12 · <span class="now-host">WS-01</span></div>');
+    expect(html).toContain('<div class="now-stage-when">09:40 · <span class="now-host">DC-01</span></div>');
     expect(html).toContain('class="now-stage-count">4 ev ›</button>');
     expect(html).toContain('class="now-stage-count">12 ev ›</button>');
     // A stage with no host names no host rather than "null".
@@ -268,8 +268,8 @@ describe("cockpit story — stage cards", () => {
     const s = story();
     s.stages[2] = stage({ ...s.stages[2], firstSeenAt: "2026-06-11T00:05:00Z" });
     await h.render(snapshot({ story: s }));
-    expect(h.body.innerHTML).toContain("06-10 03:12 · WS-01");
-    expect(h.body.innerHTML).toContain("06-11 00:05 · DC-01");
+    expect(h.body.innerHTML).toContain('06-10 03:12 · <span class="now-host">WS-01</span>');
+    expect(h.body.innerHTML).toContain('06-11 00:05 · <span class="now-host">DC-01</span>');
   });
 
   it("carries the tactic on both the name and the count so either click can find the stage", async () => {
@@ -457,7 +457,7 @@ describe("cockpit story — shape strip (#1493)", () => {
     const strip =
       '<div class="now-story-shape">' +
       '<span class="now-shape-item"><b>03:12</b> → <b>09:40</b> · dwell <b>6h 28m</b></span>' +
-      '<span class="now-shape-item">hosts <b>WS-01</b> → <b>DC-01</b></span>' +
+      '<span class="now-shape-item">hosts <b class="now-host">WS-01</b> → <b class="now-host">DC-01</b></span>' +
       '<span class="now-shape-item">accounts <b>CORP\\jsmith</b></span></div>';
     expect(html).toContain(strip);
     const head = html.indexOf('class="now-story-head"');
@@ -475,7 +475,9 @@ describe("cockpit story — shape strip (#1493)", () => {
         }),
       }),
     );
-    expect(h.body.innerHTML).toContain("hosts <b>WS-01</b> → <b>DC-01</b> (+3)</span>");
+    expect(h.body.innerHTML).toContain(
+      'hosts <b class="now-host">WS-01</b> → <b class="now-host">DC-01</b> (+3)</span>',
+    );
     expect(h.body.innerHTML).toContain("accounts <b>a</b>, <b>b</b></span>");
   });
 
@@ -505,7 +507,9 @@ describe("cockpit story — shape strip (#1493)", () => {
     );
     const html = h.body.innerHTML;
     expect(html).toContain("<b>06-10 03:12</b> → <b>06-11 05:40</b> · dwell <b>1d 2h</b>");
-    expect(html).toContain('<div class="now-stage-when">06-10 03:12 · WS-01</div>');
+    expect(html).toContain(
+      '<div class="now-stage-when">06-10 03:12 · <span class="now-host">WS-01</span></div>',
+    );
   });
 
   it("omits the hosts item, the accounts item and the dwell when each is empty", async () => {
@@ -545,7 +549,7 @@ describe("cockpit story — shape strip (#1493)", () => {
     const hostile = `<img src=x onerror=alert(1)>`;
     await h.render(snapshot({ story: story({ shape: shape({ hosts: [hostile], accounts: [hostile] }) }) }));
     expect(h.body.innerHTML).not.toContain("<img");
-    expect(h.body.innerHTML).toContain("hosts <b>&lt;img src=x onerror=alert(1)&gt;</b>");
+    expect(h.body.innerHTML).toContain('hosts <b class="now-host">&lt;img src=x onerror=alert(1)&gt;</b>');
   });
 });
 
