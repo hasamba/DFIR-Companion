@@ -205,6 +205,24 @@
     }
     if (marksNeedFetch()) void fetchOwn(marksCase);
   }
+  // The Now panel's "Story so far" (#3447): each stage card's host and each host in the span strip
+  // (class "now-host", drawn by js/dashboard-cockpit-story.js). Label only, like the Attack Path.
+  const NOW_OOS_TITLE =
+    "Marked out of scope in Host Scope & Clearance. Shown because the story's evidence names this host.";
+  function paintNowStoryOos() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    const body = document.getElementById("cockpitBody");
+    const hosts = body && typeof body.querySelectorAll === "function" ? [...body.querySelectorAll(".now-host")] : [];
+    if (!hosts.length) return;
+    marksCase = activeCase();
+    for (const el of hosts) {
+      const marked = isOutOfScopeHostKnown(String(el.textContent || "").trim());
+      el.classList.toggle("now-oos", marked);
+      if (marked) el.setAttribute("title", NOW_OOS_TITLE);
+      else el.removeAttribute("title");
+    }
+    if (marksNeedFetch()) void fetchOwn(marksCase);
+  }
   function toggleAttackPathOosHidden() {
     apRowsHidden = !readApRowsHidden();
     try {
@@ -236,6 +254,7 @@
     if (caseId === activeCase()) {
       repaint();
       paintAttackPathOos();
+      paintNowStoryOos();
     }
   }
 
@@ -301,6 +320,7 @@
     if (status === "loaded" || status === "loading" || status === "failed") status = "stale";
     paintButton();
     paintAttackPathOos(); // its marks drop with the spellings, until the refresh below lands
+    paintNowStoryOos();
     const wanted = () => hideChosen() || marksCase === caseId;
     if (!wanted() || typeof setTimeout !== "function") return;
     if (refreshTimer !== null && typeof clearTimeout === "function") clearTimeout(refreshTimer);
@@ -350,5 +370,6 @@
   window.outOfScopeLiveChange = outOfScopeLiveChange;
   window.isOutOfScopeHostKnown = isOutOfScopeHostKnown;
   window.paintAttackPathOos = paintAttackPathOos;
+  window.paintNowStoryOos = paintNowStoryOos;
   window.toggleAttackPathOosHidden = toggleAttackPathOosHidden;
 })();
