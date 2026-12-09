@@ -1,6 +1,6 @@
-// Client Baseline confirm-list table (#3427): the rows waiting for the client, one row per file
-// (the server folds evidence families and Remote Desktop session temp folders; .lnk shortcuts are left
-// off). Filters (extension, evidence, text), "Group by program", "Select all shown", a live tick
+// Client Baseline confirm-list table (#3427): the rows waiting for the client, one row per program
+// name (#3435: the server folds every folder and evidence family of a program; .lnk shortcuts are left
+// off). The Path cell shows the first folder and, when there are more, every folder in a list. Filters (extension, evidence, text), "Group by program", "Select all shown", a live tick
 // count, and paging ("Show 500 more") so every row stays reachable without drawing thousands at once.
 //
 // Ticks are kept by row key, so a filter change never loses them; the count says how many ticked rows
@@ -53,7 +53,26 @@
     if (f.ext && (r.extension || "") !== f.ext) return false;
     if (f.evidence && !list(r.evidence).includes(f.evidence)) return false;
     if (!f.text) return true;
-    return `${r.program} ${r.pathPattern || ""}`.toLowerCase().includes(f.text);
+    return [r.program, ...foldersOf(r), ...list(r.parts).map((p) => p && p.pathPattern)].some(
+      (v) => typeof v === "string" && v.toLowerCase().includes(f.text),
+    );
+  }
+
+  /** The row's folders: `paths` (#3435), or its one shown path from an older server. */
+  const foldersOf = (r) => (list(r.paths).length ? list(r.paths) : r.pathPattern ? [r.pathPattern] : []);
+
+  /** First folder, "(+N more folders)", and every folder in a <details> list a keyboard can open. */
+  function pathCell(r) {
+    const folders = foldersOf(r);
+    if (folders.length <= 1) return el("td", folders[0] || NO_PATH_LABEL);
+    const td = el("td");
+    const more = el("details");
+    more.appendChild(el("summary", `${folders[0]} (+${folders.length - 1} more folders)`));
+    const ul = el("ul");
+    for (const f of folders) ul.appendChild(el("li", f));
+    more.appendChild(ul);
+    td.appendChild(more);
+    return td;
   }
 
   /** The filtered rows as sections: one untitled section, or one per program group, in list order. */
@@ -74,7 +93,8 @@
     td.appendChild(tickBox(picked.has(r.key), (on) => onPick([r], on)));
     tr.appendChild(td);
     const hosts = `${r.hostCount}: ${list(r.hosts).join(", ")}`;
-    for (const v of [r.program, r.extension || "", r.pathPattern || NO_PATH_LABEL, hosts, list(r.evidence).join(", "), list(r.publishers).join(" | "), reasonsOf(r).join("; ")])
+    tr.append(el("td", r.program), el("td", r.extension || ""), pathCell(r));
+    for (const v of [hosts, list(r.evidence).join(", "), list(r.publishers).join(" | "), reasonsOf(r).join("; ")])
       tr.appendChild(el("td", v));
     return tr;
   }
@@ -85,7 +105,7 @@
     td.appendChild(tickBox(shownRows.length > 0 && shownRows.every((r) => picked.has(r.key)), (on) => onPick(shownRows, on)));
     tr.appendChild(td);
     const hostTotal = s.rows.reduce((n, r) => n + (r.hostCount || 0), 0);
-    const title = el("td", `${s.title} — ${s.rows.length} file(s), ${hostTotal} host sighting(s)`);
+    const title = el("td", `${s.title} — ${s.rows.length} program(s), ${hostTotal} host sighting(s)`);
     title.colSpan = COLUMNS.length - 1;
     tr.appendChild(title);
     return tr;
@@ -130,7 +150,7 @@
     function countText(filtered) {
       const visible = new Set(filtered.map((r) => r.key));
       const hidden = [...picked].filter((k) => !visible.has(k)).length;
-      return `${picked.size} file(s) ticked${hidden ? ` (${hidden} hidden by the filter)` : ""}`;
+      return `${picked.size} program(s) ticked${hidden ? ` (${hidden} hidden by the filter)` : ""}`;
     }
 
     function draw() {

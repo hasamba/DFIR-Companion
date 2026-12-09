@@ -207,6 +207,131 @@ describe("the client's confirm list (#2670)", () => {
   });
 });
 
+describe("one row per program name in the exports (#3435)", () => {
+  const base = {
+    label: "setup.exe",
+    hostCount: 1,
+    countedHostKeys: ["s/C.WS-1"],
+    hosts: ["WS-1"],
+    publishers: [],
+    sha256: [],
+    sha1: [],
+    signers: [],
+    evidence: ["execution"],
+    firstSeen: "t",
+    reason: "r",
+    family: "program" as const,
+  };
+  const copy = (i: number, pathPattern = `\\vendor\\temp{${String(i).padStart(4, "0")}}`) => ({
+    ...base,
+    key: `k${i}`,
+    program: "setup.exe",
+    pathPattern,
+  });
+  const answer = (csv: string, verdict: string) => {
+    const lines = csv.trim().split("\r\n");
+    const head = lines[0].split(",");
+    const body = lines.slice(1).map((l) => {
+      const cells = parseCsvLine(l);
+      cells[head.indexOf("verdict")] = verdict;
+      return cells.map((c) => `"${c.replace(/"/g, '""')}"`).join(",");
+    });
+    return [lines[0], ...body].join("\r\n");
+  };
+
+  it("the CSV lists every folder of the row and the Markdown too; a row with none says so", () => {
+    const rows = confirmRows([copy(1, "\\a"), copy(2, "\\b"), { ...copy(3, ""), program: "noted.exe" }]);
+    const csv = confirmListCsv(rows).trim().split("\r\n");
+    const head = csv[0].split(",");
+    const setup = parseCsvLine(csv.find((l) => l.includes('"setup.exe"'))!);
+    expect(setup[head.indexOf("path_pattern")]).toBe("\\a ; \\b");
+    const md = confirmListMarkdown(rows, "Client A");
+    expect(md).toContain("\\\\a; \\\\b");
+    expect(md).toContain("(no known path)");
+    expect(md).not.toContain("(any)");
+  });
+
+  it("an item_identity cut short after a whole part is refused, never imported in part", () => {
+    const csv = confirmListCsv(confirmRows([copy(1), copy(2), copy(3)]));
+    const filled = answer(csv, "Not allowed");
+    const lines = filled.split("\r\n");
+    const head = lines[0].split(",");
+    const cells = parseCsvLine(lines[1]);
+    const at = head.indexOf("item_identity");
+    cells[at] = cells[at].split(" ; ").slice(0, -1).join(" ; ");
+    const cut = [lines[0], cells.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")].join("\r\n");
+    const r = parseClientCsv(cut);
+    expect(r.marks).toEqual([]);
+    expect(r.skipped.map((x) => x.line)).toEqual([2]);
+    expect(parseClientCsv(filled).marks).toHaveLength(3);
+  });
+
+  it("splits a program whose identity would not fit one spreadsheet cell over several rows, each importable", () => {
+    const many = Array.from({ length: 600 }, (_, i) => copy(i, `\\vendor\\${"deep\\".repeat(6)}temp{${i}}`));
+    const csv = confirmListCsv(confirmRows(many));
+    const lines = csv.trim().split("\r\n");
+    expect(lines.length).toBeGreaterThan(2);
+    const head = lines[0].split(",");
+    for (const l of lines.slice(1)) {
+      const cells = parseCsvLine(l);
+      expect(cells[head.indexOf("item_identity")].length).toBeLessThanOrEqual(30_000);
+      expect(cells[head.indexOf("program")]).toBe("setup.exe");
+    }
+    const r = parseClientCsv(answer(csv, "Not allowed"));
+    expect(r.skipped).toEqual([]);
+    expect(r.marks).toHaveLength(600);
+  });
+
+  it("a row with no item_identity column whose path cell lists several folders is skipped with its reason", () => {
+    const r = parseClientCsv(
+      ["family,program,path_pattern,verdict", `"program","setup.exe","\\a ; \\b","Not allowed"`].join("\r\n"),
+    );
+    expect(r.marks).toEqual([]);
+    expect(r.skipped[0]).toMatchObject({ line: 2 });
+    expect(r.skipped[0].reason).toMatch(/several folders/);
+  });
+
+  it("a legacy file's single folder that contains a spaced semicolon still imports", () => {
+    const r = parseClientCsv(
+      [
+        "family,program,path_pattern,verdict",
+        `"program","setup.exe","\\tools\\build ; staging","Not allowed"`,
+      ].join("\r\n"),
+    );
+    expect(r.skipped).toEqual([]);
+    expect(r.marks.map((m) => m.pathPattern)).toEqual(["\\tools\\build ; staging"]);
+  });
+
+  it("a split program's rows carry only their own items' hashes", () => {
+    const many = Array.from({ length: 600 }, (_, i) => ({
+      ...copy(i, `\\vendor\\${"deep\\".repeat(6)}temp{${i}}`),
+      sha256: [i.toString(16).padStart(64, "0")],
+    }));
+    const lines = confirmListCsv(confirmRows(many)).trim().split("\r\n");
+    const head = lines[0].split(",");
+    const counts = lines.slice(1).map((l) => parseCsvLine(l)[head.indexOf("sha256")].split(" ").length);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(600);
+  });
+
+  it("an identity cell from an earlier export (no part count) still imports", () => {
+    const rows = confirmRows([copy(1, "\\a")]);
+    const lines = confirmListCsv(rows).trim().split("\r\n");
+    const head = lines[0].split(",");
+    const cells = parseCsvLine(lines[1]);
+    const at = head.indexOf("item_identity");
+    cells[at] = cells[at]
+      .split(" ; ")
+      .filter((p) => !p.startsWith("parts="))
+      .join(" ; ");
+    cells[head.indexOf("verdict")] = "Not allowed";
+    const r = parseClientCsv(
+      [lines[0], cells.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")].join("\r\n"),
+    );
+    expect(r.skipped).toEqual([]);
+    expect(r.marks).toHaveLength(1);
+  });
+});
+
 function parseCsvLine(line: string): string[] {
   return line
     .slice(1, -1)

@@ -19,6 +19,7 @@ interface Row {
   extension: string;
   group: string;
   pathPattern: string;
+  paths?: string[];
   evidence: string[];
   hostCount: number;
   hosts: string[];
@@ -189,7 +190,7 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     ext.value = ".dll";
     ext.fire("change");
     expect(programs(p)).toEqual(["b.dll"]);
-    expect(p.textContent).toContain("1 file(s) ticked (1 hidden by the filter)");
+    expect(p.textContent).toContain("1 program(s) ticked (1 hidden by the filter)");
     ext.value = "";
     ext.fire("change");
     const ev = h.doc.getElementById("cbFilterEvidence") as FakeEl;
@@ -221,11 +222,11 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     group.fire("change");
     const headings = tableRows(p).filter((r) => r.classList.contains("cb-group"));
     expect(headings.map((r) => r.querySelectorAll("td")[1].textContent)).toEqual([
-      "scanner — 2 file(s), 2 host sighting(s)",
-      "other — 1 file(s), 1 host sighting(s)",
+      "scanner — 2 program(s), 2 host sighting(s)",
+      "other — 1 program(s), 1 host sighting(s)",
     ]);
     tick(headings[0]);
-    expect(p.textContent).toContain("2 file(s) ticked");
+    expect(p.textContent).toContain("2 program(s) ticked");
     byText(p, "button", "Mark Not allowed")!.click();
     await flush();
     const post = h.net.calls.find((c) => c.method === "POST");
@@ -243,15 +244,63 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     expect(programs(p)).toHaveLength(500);
     expect(p.textContent).toContain("Showing 500 of 501");
     byText(p, "button", "Select all shown")!.click();
-    expect(p.textContent).toContain("500 file(s) ticked");
+    expect(p.textContent).toContain("500 program(s) ticked");
     byText(p, "button", "Show 500 more")!.click();
     expect(programs(p)).toHaveLength(501);
-    expect(p.textContent).toContain("500 file(s) ticked");
+    expect(p.textContent).toContain("500 program(s) ticked");
   });
 
   it("writes nothing through innerHTML", async () => {
     const h = harness({ body: { rows: [row("<img src=x>.exe")], total: 1 } });
     await h.render();
     expect(h.doc.htmlWrites()).toEqual([]);
+  });
+
+  it("one row per program shows its first folder, how many more, and every folder in a list; search finds any of them (#3435)", async () => {
+    const folders = ["\\a\\one", "\\b\\two", "\\c\\three"];
+    const rows = [
+      row("setup.exe", {
+        pathPattern: folders[0],
+        paths: folders,
+        parts: [
+          { family: "program", program: "setup.exe", pathPattern: folders[0], sha256: [], sha1: [] },
+          { family: "program", program: "setup.exe", pathPattern: folders[1], sha256: [], sha1: [] },
+          {
+            family: "program",
+            program: "setup.exe",
+            pathPattern: "\\c\\temp\\7\\three",
+            sha256: [],
+            sha1: [],
+          },
+        ],
+      }),
+      row("other.exe"),
+    ];
+    const h = harness({ body: { rows, total: 2 } });
+    await h.render();
+    const p = h.panel();
+    const cell = tableRows(p)[0].querySelectorAll("td")[3];
+    expect(cell.textContent).toContain("\\a\\one (+2 more folders)");
+    const listed = (cell.querySelector("details") as FakeEl)
+      .querySelectorAll("li")
+      .map((li) => li.textContent);
+    expect(listed).toEqual(folders);
+    const text = h.doc.getElementById("cbFilterText") as FakeEl;
+    text.value = "b\\two";
+    text.fire("input");
+    expect(programs(p)).toEqual(["setup.exe"]);
+    text.value = "temp\\7";
+    text.fire("input");
+    expect(programs(p)).toEqual(["setup.exe"]);
+  });
+
+  it("a row with one folder shows it plainly and a row with none says it cannot be approved (#3435)", async () => {
+    const rows = [row("one.exe", { paths: ["\\tools"] }), row("none.exe", { pathPattern: "", paths: [] })];
+    const h = harness({ body: { rows, total: 2 } });
+    await h.render();
+    const cells = tableRows(h.panel()).map((r) => r.querySelectorAll("td")[3]);
+    expect(cells[0].textContent).toBe("\\tools");
+    expect(cells[0].querySelector("details")).toBeFalsy();
+    expect(cells[1].textContent).toBe("(no path — cannot be approved)");
   });
 });
