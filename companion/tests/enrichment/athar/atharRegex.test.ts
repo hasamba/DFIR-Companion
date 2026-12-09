@@ -76,6 +76,27 @@ describe("RE2 → JavaScript regex translation (#3168)", () => {
     expect(compile("(?i)^[[:alpha:]-]+$").test("A-b")).toBe(true);
   });
 
+  it("reads the character after a range dash as the range end, never as a POSIX class (#3421)", () => {
+    // RE2 reads `[0-[` as the range 0x30-0x5B and the first `]` closes the class, so the pattern
+    // ends in a bare `]`. The translator refuses that rather than narrowing it to `[0-0-9A-Fa-f]`.
+    expect(translateRe2("^[0-[:xdigit:]]$").ok).toBe(false);
+    const re = compile("^[!-[:]+$");
+    expect(re.test("!:[")).toBe(true);
+    expect(re.test("5")).toBe(true);
+    expect(re.test("a")).toBe(false);
+    // RE2 rejects the out-of-order range `a-[` too.
+    expect(translateRe2("[a-[:alpha:]]").ok).toBe(false);
+    // After a completed range the `-` is a lone item, so `[:digit:]` stays a class.
+    const after = compile("^[a-c-[:digit:]]+$");
+    expect(after.test("5")).toBe(true);
+    expect(after.test("-")).toBe(true);
+    expect(after.test("b")).toBe(true);
+    expect(after.test("x")).toBe(false);
+    const posixFirst = compile("^[[:digit:]-x]+$");
+    expect(posixFirst.test("1-x")).toBe(true);
+    expect(posixFirst.test("a")).toBe(false);
+  });
+
   it("refuses the POSIX forms it cannot translate faithfully (#3405)", () => {
     expect(translateRe2("[[:^space:]]").ok).toBe(false);
     expect(translateRe2("[[:foo:]]").ok).toBe(false);

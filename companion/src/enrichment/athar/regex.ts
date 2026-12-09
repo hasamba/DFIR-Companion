@@ -144,19 +144,30 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
     i++;
   }
   let first = true;
+  // RE2 reads `lo-hi` as one item: after a `-` that follows a lone character, the next character is
+  // the range end, read as one character — a `[` there is a literal, never the start of `[:name:]`.
+  let loneChar = false;
+  let rangeHi = false;
   for (; i < src.length; i++) {
     const c = src[i];
     if (c === "]" && !first) return { text: text + "]", next: i + 1 };
     first = false;
+    const isHi: boolean = rangeHi;
+    const prevLone: boolean = loneChar;
+    rangeHi = false;
+    loneChar = false;
     if (c === "\\") {
       const n = src[i + 1];
       if (n === undefined) break;
       i++;
       if (/[A-Za-z0-9]/.test(n)) text += `\\${n}`;
-      else text += classChar(n);
+      else {
+        text += classChar(n);
+        loneChar = !isHi;
+      }
       continue;
     }
-    if (c === "[" && src[i + 1] === ":") {
+    if (c === "[" && src[i + 1] === ":" && !isHi) {
       const posix = posixClass(src, i, ci);
       if (posix.error !== undefined) return { text, next: i, error: posix.error };
       text += posix.members;
@@ -171,8 +182,14 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
     if (c === "-" && ci && text.length > 1 && src[i + 1] !== "]")
       return { text, next: i, error: "a range inside a case-insensitive group is not supported" };
     // A plain `-` stays a range operator; every other character is a literal.
-    if (c === "-") text += c;
-    else text += ci && cased(c) ? bothCases(c) : classChar(c);
+    if (c === "-") {
+      text += c;
+      rangeHi = !isHi && prevLone && src[i + 1] !== "]";
+      loneChar = !isHi && !rangeHi;
+    } else {
+      text += ci && cased(c) ? bothCases(c) : classChar(c);
+      loneChar = !isHi;
+    }
   }
   return { text, next: i, error: "unterminated character class" };
 }
