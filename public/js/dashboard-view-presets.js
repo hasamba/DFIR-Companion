@@ -15,9 +15,10 @@
   // per-case in this browser. "Custom" = no preset (your own layout, no view filter).
   // (DASHBOARD_VIEWS is up top with the render-state globals; the active view is in DfirState.)
   const RT_FRIENDLY = {
-    standard: "Standard report",
+    standard: "Standard",
     "executive-brief": "Executive Brief",
     "technical-detailed": "Technical Detailed",
+    "threat-hunt-summary": "Threat Hunt Summary",
   };
   function viewStorageKey() {
     const c = (document.getElementById("caseId").value || "").trim();
@@ -61,11 +62,11 @@
     return typeof n === "number" && n > 0 ? n : 0;
   }
 
-  // Friendly label for the active view's matching report template (built-in names; custom ids show raw).
+  // Friendly name of the active view's matching report template ("" for a custom template id).
   function dashViewReportLabel() {
     const view = DfirState.activeView();
     if (!view || !view.reportTemplateId) return "";
-    return RT_FRIENDLY[view.reportTemplateId] || "matching report";
+    return RT_FRIENDLY[view.reportTemplateId] || "";
   }
   function updateDashViewButton() {
     const btn = document.getElementById("dashViewBtn");
@@ -162,11 +163,18 @@
       );
     }
     rows.push(`<div class="dv-sep" role="separator"></div>`);
-    const repLabel = dashViewReportLabel();
-    if (repLabel)
+    // Say where the template comes from (this view) and that clicking it also changes the case's
+    // saved report template — the old "Generate Standard report" read as an unrelated item.
+    if (view && view.reportTemplateId) {
+      const tplName = dashViewReportLabel();
+      const tplText = tplName ? `${tplName} template` : "its paired template";
+      const tip =
+        `Generates the Markdown + HTML report with ${tplText} and sets it as this case's ` +
+        "report template. For PDF or Word, use the Export menu.";
       rows.push(
-        `<button type="button" role="menuitem" class="dv-item dv-item-action" data-action="report">↳ Generate ${esc(repLabel)}</button>`,
+        `<button type="button" role="menuitem" class="dv-item dv-item-action" data-action="report" title="${escAttr(tip)}">↳ Report for this view${tplName ? ` <small>(${esc(tplName)} template)</small>` : ""}</button>`,
       );
+    }
     rows.push(
       `<button type="button" role="menuitem" class="dv-item dv-item-action" data-action="edit">✎ Edit views…</button>`,
     );
