@@ -4,7 +4,7 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { EntityPage, EntityQuery } from "./stateStore.js";
 import type { ForensicEvent } from "./stateTypes.js";
-import { caseSqliteWorker } from "./caseSqliteWorker.js";
+import { caseSqliteWorker, entityIndexName } from "./caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import { SuperScanMemo } from "./superTimelineMemo.js";
 import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } from "./superWindowPage.js";
@@ -565,8 +565,7 @@ export class SuperTimelineStore {
   async queryIndexed(caseId: string, query: EntityQuery = {}): Promise<EntityPage<ForensicEvent>> {
     const startedAt = performance.now();
     await this.ensureMigrated(caseId);
-    const indexName = query.ioc ? "ioc" : query.technique ? "technique" : undefined;
-    const page = await caseSqliteWorker.request<{
+    const page = await caseSqliteWorker.requestBuildingIndex<{
       entities: ForensicEvent[];
       nextCursor: number | null;
       total: number;
@@ -583,7 +582,7 @@ export class SuperTimelineStore {
         source: query.source,
         severity: query.severity,
         entityId: query.entityId,
-        indexName,
+        indexName: entityIndexName(query),
         indexValue: query.ioc ?? query.technique,
         includeTotal: query.includeTotal,
       },

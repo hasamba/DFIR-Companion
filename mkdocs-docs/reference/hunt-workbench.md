@@ -162,7 +162,7 @@ accepted, but explanations and saved plans use the canonical name.
 | `related.finding_id` | keyword | no | Finding IDs linked to the event |
 | `evidence.screenshot` | string | no | Source screenshot paths |
 | `count` | number | no | Collapsed occurrence count; defaults to 1 |
-| `ioc` | keyword | yes | Any event IP, hash, or path represented in the IOC index |
+| `ioc` | keyword | yes | Any event IP, hash, domain, or path in the IOC index, including IPs, hashes and domains named in the event's description or message |
 
 Canonical fields may be absent on an older or less-structured record. Use `field exists` when a
 missing value matters. Legacy event rows are upgraded on read where a deterministic mapping is

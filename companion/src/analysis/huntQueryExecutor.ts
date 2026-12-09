@@ -32,6 +32,8 @@ export interface HuntIndexedPlan {
   from?: string;
   to?: string;
   ioc?: string;
+  /** #3456: set for `ioc=` only — also match indicators named in the description/message. */
+  iocIncludesText?: boolean;
   technique?: string;
 }
 
@@ -50,6 +52,8 @@ export interface HuntEventPage {
 
 export interface HuntEventSource {
   readPage(request: HuntSourceRequest): Promise<HuntEventPage>;
+  /** One-time index preparation the plan needs, awaited before the scan clock starts (#3456). */
+  prepare?(request: Pick<HuntSourceRequest, "caseId" | "dataset" | "plan">): Promise<void>;
 }
 
 export interface HuntExecutionLimits {
@@ -371,6 +375,8 @@ function assignPlanPredicate(
       ["ioc", "source.ip", "destination.ip", "file.path", "file.sha256", "file.md5"].includes(predicate.field)
     ) {
       plan.ioc = value;
+      if (predicate.field === "ioc") plan.iocIncludesText = true;
+      else delete plan.iocIncludesText; // a later structured predicate keeps its tight candidates
     }
   }
   if (predicate.field !== "timestamp") return;
@@ -675,6 +681,9 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
     Math.max(1, Math.min(MAX_RESULT_LIMIT, requestedLimit)),
   );
   const plan = buildHuntIndexedPlan(input.parsed, parameters, anchorTime);
+  // A case indexed before #3456 builds the text half of its ioc index once; that is not scan time.
+  await input.source.prepare?.({ caseId: input.caseId, dataset: input.dataset, plan });
+  const scanStartedAt = Date.now();
   const state: ExecutionState = {
     caseId: input.caseId,
     dataset: input.dataset,
@@ -684,7 +693,7 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
     plan,
     limits,
     outputLimit,
-    startedAt,
+    startedAt: scanStartedAt,
     signal: input.signal,
     evaluation: {
       regexEvaluations: 0,

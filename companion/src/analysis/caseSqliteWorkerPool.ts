@@ -45,6 +45,7 @@ const READ_OPS = new Set([
   "superOriginCounts", // #2217: the Sigma coverage card's per-origin row counts
   "superMigrateNeeded", // #2129: asked before migrateSuper, so a settled case's reads stay reads
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
+  "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
   // #1874: the targeted row reads (caseSqliteWorkerRows.ts)
   "forensicOutline",
   "entityRows",
@@ -58,6 +59,12 @@ const READ_OPS = new Set([
 ]);
 // Ops that replace the database file underneath any open connection.
 const EXCLUSIVE_OPS = new Set(["restoreDatabase"]);
+
+function isNeedsIndex(value: unknown): value is { needsIndex: true } {
+  return (
+    typeof value === "object" && value !== null && (value as { needsIndex?: unknown }).needsIndex === true
+  );
+}
 const NEEDS_INIT = "DFIR_SQLITE_NEEDS_INIT";
 
 type WorkerRole = "read" | "write";
@@ -203,6 +210,20 @@ export class CaseSqliteWorkerPool {
     const key = pathKey(message);
     if (key) this.writeSeqs.set(key, (this.writeSeqs.get(key) ?? 0) + 1);
     else this.pathlessWrites++;
+  }
+
+  /**
+   * #3456: a read that answers `{ needsIndex: true }` when a lazily built index is missing or stale
+   * (queryEntities for a Hunt `ioc=`). Only then is the writer asked to build it — never on every
+   * read, so a current case keeps its write sequence (#2131) — and the read runs once more.
+   */
+  async requestBuildingIndex<T>(message: WorkerMessage, buildOp = "ensureEventIocText"): Promise<T> {
+    const first = await this.request<T | { needsIndex: true }>(message);
+    if (!isNeedsIndex(first)) return first;
+    await this.request<boolean>({ op: buildOp, dbPath: message.dbPath });
+    const retried = await this.request<T | { needsIndex: true }>(message);
+    if (isNeedsIndex(retried)) throw new Error("The case index could not be built; try again.");
+    return retried;
   }
 
   request<T>(message: WorkerMessage): Promise<T> {

@@ -180,8 +180,8 @@ export function isNonIndicatorAddress(address: string): boolean {
 // Lives here rather than in one scraper because BOTH free-text scrapers need it: veloTextIocs.ts
 // had it and siemImport.ts's textIocs did not, which is how `1.0.0.0` reached the case IOC list
 // from a hundred compiled-module script blocks.
-const VERSION_PREFIX_RE = /version\s*['"=:\s]*$/;
-const VERSION_LOOKBEHIND = 14;
+export const VERSION_PREFIX_RE = /version\s*['"=:\s]*$/;
+export const VERSION_LOOKBEHIND = 14;
 
 /** Is the dotted quad at `index` in `text` the tail of a version string rather than an address? */
 export function looksLikeVersionString(text: string, index: number): boolean {
