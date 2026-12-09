@@ -19,7 +19,7 @@
 // position and O(n^2) overall: 10 KB took 138 ms, 50 KB took 4.3 s. Capped, each failed attempt
 // gives up after 127 labels, so the whole scan is O(127n) — 400 KB now costs 380 ms, and the cost
 // grows with the input instead of squaring it. No real domain is lost: >127 labels is not resolvable.
-const TEXT_DOMAIN_RE = /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,127}[a-z]{2,}\b/gi;
+export const TEXT_DOMAIN_RE = /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,127}[a-z]{2,}\b/gi;
 // Internal-only zones — an AD/mDNS hostname is an asset, not an indicator; don't flood the IOC list.
 export const TEXT_DOMAIN_SKIP_RE = /\.(?:local|localdomain|internal|lan|home|corp|arpa)$/i;
 // A "domain" ending in a common file extension is really a filename (evil.exe, payload.bin, report.json)
@@ -43,7 +43,7 @@ export const TEXT_FILE_EXT_RE =
 // gTLD/ccTLD, so this loses almost nothing while cutting out code/config noise. 2-letter last labels
 // are accepted unconditionally (nearly the entire ccTLD space is exactly 2 letters — enumerating all
 // ISO-3166 codes buys nothing over just accepting the shape).
-const KNOWN_TLDS = new Set([
+export const KNOWN_TLDS: ReadonlySet<string> = new Set([
   "com",
   "net",
   "org",
@@ -125,8 +125,18 @@ function isWindowsPathComponent(text: string, start: number): boolean {
 // so acct.blob.core.windows.net and system.example.com are untouched. The cost is the rare domain
 // that is literally "system.io" or "windows.net" — the same trade the two-letter extensions make,
 // and the same way round, because a false IOC an analyst must dismiss by hand costs more.
-const NS_ROOTS = new Set(["system", "microsoft", "windows", "java", "javax", "mscorlib", "newtonsoft"]);
-const NS_CHILDREN = new Set(["net", "io", "ui"]);
+export const NS_ROOTS: ReadonlySet<string> = new Set([
+  "system",
+  "microsoft",
+  "windows",
+  "java",
+  "javax",
+  "mscorlib",
+  "newtonsoft",
+]);
+export const NS_CHILDREN: ReadonlySet<string> = new Set(["net", "io", "ui"]);
+// `.iv` / `.po` are not ccTLDs; on an endpoint they are code properties (aes.iv). See extractDomains.
+export const TEXT_CODE_PROPERTY_SUFFIX_RE = /\.(?:iv|po)$/i;
 function isCodeNamespace(labels: string[]): boolean {
   return labels.length === 2 && NS_ROOTS.has(labels[0]) && NS_CHILDREN.has(labels[1]);
 }
@@ -157,7 +167,7 @@ export function extractDomains(text: string): string[] {
     // / `$decoy.Id` / `[System.…Id]` property access; reject only the 2-label or namespace-rooted
     // shape so a real multi-label Indonesian domain (name.co.id) still comes through. Same trade the
     // file-extension guard above already makes for `.md` / `.db`.
-    if (/\.(?:iv|po)$/i.test(d)) continue;
+    if (TEXT_CODE_PROPERTY_SUFFIX_RE.test(d)) continue;
     const labels = d.split(".");
     if (d.endsWith(".id") && (labels.length === 2 || NS_ROOTS.has(labels[0]))) continue;
     out.add(d);
