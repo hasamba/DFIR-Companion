@@ -794,6 +794,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     fingerprintDropFile: stuckFiles.fingerprint,
     scanCaseDrops,
     startDropWatcher,
-    ...(ingestMap ? { offlineCollections: offlineCollectionsPort } : {}),
+    ...(ingestMap ? { offlineCollections: offlineCollectionsPort(watchEnabled) } : {}),
   };
 }

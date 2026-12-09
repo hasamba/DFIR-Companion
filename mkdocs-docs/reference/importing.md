@@ -3641,7 +3641,10 @@ sentence that says so.
 A Velociraptor hunt export can carry the same rows up to four times: each client folder's
 `results/<Artifact>.json`, its `.csv` twin, the hunt-wide `results/All <Artifact>.json` (all clients
 combined) and its `.csv` twin. The drop folder recognises a hunt export, whether you drop the `.zip`
-or the unzipped folder, and imports **one copy of each artifact**:
+or the unzipped folder, and imports **one copy of each artifact**. A hunt export `.zip` picked with
+the **Import** button is copied into the case drop folder and imported from there the same way; the
+status line says so. When the drop folder is turned off (`DFIR_DROP_ENABLED=off`), the Import button
+says that instead of importing it (#3424). The import order is:
 
 1. the hunt-wide `All <Artifact>.json`, when the export has one;
 2. otherwise the per-client `.json` files;

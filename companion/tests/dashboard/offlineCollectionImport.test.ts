@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 import { encryptedCollection, plainCollection } from "../helpers/offlineCollectionZip.js";
+import { buildZip, huntTree } from "../helpers/huntExportFixture.js";
 
 interface Api {
   isOfflineCollectionZip(f: File): Promise<boolean>;
@@ -26,6 +27,12 @@ describe("isOfflineCollectionZip", () => {
       false,
     );
     expect(await api.isOfflineCollectionZip(file("c.json", plainCollection()))).toBe(false);
+  });
+
+  it("#3424: claims a Velociraptor hunt export, so it never reaches the tool banner", async () => {
+    expect(await api.isOfflineCollectionZip(file("h.zip", await buildZip(huntTree("huntWide", "H.X"))))).toBe(
+      true,
+    );
   });
 });
 
@@ -77,6 +84,20 @@ describe("importOfflineCollectionFile", () => {
     });
     expect(await api.importOfflineCollectionFile("c1", file("m.zip", Buffer.from("x")), "")).toBe(
       "not-collection",
+    );
+  });
+
+  it("#3424: a hunt export queued in the drop folder returns the server's note, not 'imported'", async () => {
+    const note = "Velociraptor hunt export: queued in the case drop folder";
+    const api = loadDashboardModule<Api>("dashboard-offline-collection.js", [], {
+      fetch: async () => ({
+        status: 202,
+        ok: true,
+        json: async () => ({ accepted: true, kind: "velociraptor-hunt-export", note }),
+      }),
+    });
+    expect(await api.importOfflineCollectionFile("c1", file("h.zip", Buffer.from("x")), "")).toBe(
+      `h.zip: ${note}`,
     );
   });
 });

@@ -146,6 +146,7 @@ async function importSpooled(
       originalName: opts.filename,
       minSeverity: parseMinSeverity(opts.body.minSeverity),
       via: "uploaded",
+      receiptedSha256: spooled.sha256, // a hunt export copied into drop/ checks it (#3424)
       // The copy must hash what was receipted: the spool is ours, but it sits in a shared folder.
       save: async (storedName) => {
         try {

@@ -12,6 +12,7 @@ import type { OfflineCollectionsPort, RouteContext } from "../routes/context.js"
 import type { ImportFromHandleInput } from "../routes/importFromHandle.js";
 import { EXPORT_STAGING_DIRNAME } from "../storage/exportStaging.js";
 import { unlockParkedCollection } from "./dropOfflineCollection.js";
+import { tryQueueHuntExport } from "./huntZipUpload.js";
 
 /**
  * A Velociraptor offline collection zip sent to the dashboard's upload (#3336) — checked in
@@ -171,8 +172,14 @@ async function importStored(
   }
 }
 
-/** What the routes reach through RouteContext.offlineCollections (routes may not import composition). */
-export const offlineCollectionsPort: OfflineCollectionsPort = {
-  upload: tryImportOfflineCollection,
+/**
+ * What the routes reach through RouteContext.offlineCollections (routes may not import composition).
+ * `dropWatching`: the drop poller's own on/off state, read once at startup like the poller (#3424).
+ */
+export const offlineCollectionsPort = (dropWatching: boolean): OfflineCollectionsPort => ({
+  // A hunt export is not a collection; it goes to the drop folder instead of the tool banner (#3424).
+  upload: async (ctx, req, res, input) =>
+    (await tryImportOfflineCollection(ctx, req, res, input)) ||
+    (await tryQueueHuntExport(ctx, res, input, dropWatching)),
   unlock: (ctx, a) => unlockParkedCollection(rowDeps(ctx), a),
-};
+});

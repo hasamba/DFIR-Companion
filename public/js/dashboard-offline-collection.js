@@ -4,14 +4,14 @@
 //    collection_context.json / client_info.json, or an encrypted data.zip) is uploaded to
 //    /import-upload instead of going to the "run a tool" banner. The server answers 422 when it needs
 //    the analyst: `needsPassword` (asked here, sent once in the X-Collection-Password header, never
-//    stored) or `needsHost` (the same host prompt as a bare Windows log export). A zip the server says
-//    is not a collection goes back to the tool banner.
+//    stored) or `needsHost` (the same host prompt as a bare Windows log export). A hunt export is
+//    queued in the case drop folder (#3424). A zip the server says is neither goes back to the tool banner.
 // 2. Drop folder: an encrypted collection no build password opened waits in drop/_encrypted/; the
 //    #dropEncrypted banner lists it with a password box.
 (function () {
   "use strict";
   const TAIL_BYTES = 4 * 1024 * 1024;
-  const MARKERS = ["collection_context.json", "client_info.json", "data.zip"];
+  const MARKERS = ["collection_context.json", "client_info.json", "data.zip", "hunt_info.json"]; // + hunt exports (#3424)
 
   // A cheap look at the end of the file (the zip's central directory) — the server decides for real.
   async function isOfflineCollectionZip(file) {
@@ -80,6 +80,8 @@
         { method: "POST", headers, body: file },
       );
       const j = await r.json().catch(() => ({}));
+      // A hunt export is queued in the drop folder, not run as a job: say so (#3424).
+      if (r.status === 202 && j.kind === "velociraptor-hunt-export") return `${file.name}: ${j.note}`;
       if (r.status === 202) return "imported";
       if (r.status === 422 && j.needsPassword) {
         password = (await askCollectionPassword(file.name, j.error || "enter its password")) || "";
