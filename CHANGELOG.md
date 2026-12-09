@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hunt export via Import** — a Velociraptor hunt export zip imported with the Import button goes to the drop folder instead of a SO-CRATES prompt (closes #3424)
 - **Athar dash before a character class** — a rule with a range dash right before a named class is now read the way the rule engine reads it, or refused, never silently narrowed (closes #3421)
 - **Per-run CPU limit below 1** — over the API, any per-run CPU limit below 1 (negatives included) means no limit instead of the bundle's saved limit (closes #3422)
 - **Out-of-scope hosts stay hidden** — a scope-window change or an unrelated finding no longer flags out-of-scope host decisions for review; the review badge shows why (closes #3419)

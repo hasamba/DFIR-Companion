@@ -50,6 +50,8 @@ export interface ImportFromHandleInput {
   /** How the bytes arrived, for the status line: "from path" or "uploaded". */
   via: string;
   save: (storedName: string) => Promise<{ bytes: number } | null>;
+  /** The SHA-256 on the custody receipt, when one was written: a copy made elsewhere must match it. */
+  receiptedSha256?: string;
 }
 
 export async function importFromHandle(
