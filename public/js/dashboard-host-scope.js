@@ -309,10 +309,9 @@
     if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
       DfirPanelDefer.onReset(onHostScopeReset); // idempotent
   }
-  // js/dashboard-panel-defer.js is tagged after this file, so register once every script has run —
-  // a load stopped before this panel's first turn must still reach the listener.
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function")
-    document.addEventListener("DOMContentLoaded", listenForReset);
+  // Registered from the loader (as dashboard-comments.js does): a module-scope listener would touch
+  // the DOM before the markup exists. Known gap: a page's FIRST case load stopped before this panel's
+  // turn keeps "Loading scope…" until the next case open.
 
   async function loadHostScope(caseId) {
     if (!caseId) return;
