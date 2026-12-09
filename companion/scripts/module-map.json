@@ -744,6 +744,7 @@
     "huntQueryFields.ts": "analysis/hunt",
     "huntQueryParser.ts": "analysis/hunt",
     "huntQuerySource.ts": "analysis/hunt",
+    "huntQueryTimeout.ts": "analysis/hunt",
     "huntQueryTypes.ts": "analysis/hunt",
     "huntRunDiff.ts": "analysis/hunt",
     "huntRunSnapshotStore.ts": "analysis/hunt",

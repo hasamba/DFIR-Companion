@@ -41,7 +41,11 @@ interface Call {
 }
 
 function harness() {
-  const button = () => ({ textContent: "", classList: { toggle: () => {} } });
+  const button = () => {
+    const cls = new Set<string>();
+    const toggle = (c: string, on?: boolean) => void ((on ?? !cls.has(c)) ? cls.add(c) : cls.delete(c));
+    return { textContent: "", classList: { toggle, contains: (c: string) => cls.has(c) } };
+  };
   const elements: Record<string, unknown> = {
     caseId: { value: "A" },
     superTimelineMsg: { textContent: "", style: { color: "" } },
@@ -89,11 +93,16 @@ describe("super-timeline across a case switch (#2401)", () => {
 
   it("opens the next case on its first page with no filters carried over", async () => {
     const h = harness();
+    const starredActive = () =>
+      (h.elements.stStarredOnly as { classList: { contains: (c: string) => boolean } }).classList.contains(
+        "active",
+      );
     h.api.loadSuperTimeline("A");
     h.answer(h.reads()[0], page());
     await settle();
     h.api.toggleSuperTaggedOnly();
     h.api.toggleSuperStarredOnly();
+    expect(starredActive()).toBe(true);
     h.api.setSuperLabelFilter("x");
     h.api.superPage(3); // page 4 of A (a filter toggle resets to page 1, so page last)
     expect(params(h.reads()[h.reads().length - 1].url).get("offset")).toBe("300");
@@ -107,7 +116,8 @@ describe("super-timeline across a case switch (#2401)", () => {
     expect(q.get("starred")).toBeNull();
     expect(q.get("labels")).toBeNull();
     expect((h.elements.stTaggedOnly as { textContent: string }).textContent).toBe("☐ Tagged only");
-    expect((h.elements.stStarredOnly as { textContent: string }).textContent).toBe("☆ Starred only");
+    expect((h.elements.stStarredOnly as { textContent: string }).textContent).toBe("Starred only");
+    expect(starredActive()).toBe(false); // the ☆/★ icon follows the active class (CSS ::before)
   });
 
   it("keeps page and filters while the analyst stays in the same case", async () => {

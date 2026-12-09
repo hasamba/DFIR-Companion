@@ -16,58 +16,62 @@
   // The server composes this from the case's existing findings, hypotheses, contradictions,
   // collection directives, jobs and change metadata. Rendering stays deliberately dumb: no
   // client-side scoring that could disagree between investigators.
+  // The fourth field is the box's width, chosen so every row of the 12-column grid fills edge to
+  // edge: "wide" is half a row, "" a third, "row" the whole row on wide screens (half below 1100px,
+  // where every box is half). leads+changes | hypotheses+steps+contradictions | gaps+activity |
+  // blockers. Change one width and re-add the row it sits in, or the right edge goes ragged again.
   const COCKPIT_GROUPS = [
     [
       "leads",
       "Active leads",
       "No active leads yet — import or assess evidence to establish one.",
-      true,
+      "wide",
     ],
     [
       "changes",
       "Since your last review",
       "Nothing new since your last review.",
-      true,
+      "wide",
     ],
     [
       "hypotheses",
       "Open hypotheses",
       "No open hypotheses need attention.",
-      false,
+      "",
     ],
     [
       "steps",
       "Next recommended step",
       "No recommended step yet — synthesis writes the playbook after each import.",
-      false,
+      "",
     ],
     [
       "contradictions",
       "Contradictions & uncertainty",
       "No material contradictions are currently recorded.",
-      false,
+      "",
     ],
     [
       "gaps",
       "Evidence gaps & next collections",
       "No outstanding collection gap is recorded.",
-      true,
+      "wide",
     ],
     [
       "activity",
       "Running / failed work",
       "No imports or analyses are running or failed.",
-      false,
+      "wide",
     ],
     [
       "blockers",
       "Report-readiness blockers",
       "The case is ready for report preparation.",
-      true,
+      "row",
     ],
   ];
 
-  function cockpitGroupHtml(key, label, empty, wide) {
+  function cockpitGroupHtml(key, label, empty, width) {
     const cards =
       (lastCockpit && lastCockpit.sections && lastCockpit.sections[key]) || [];
     const ready =
@@ -80,7 +84,7 @@
       : ready
         ? `<div class="now-ready">✓ ${esc(empty)}</div>`
         : `<div class="now-empty">${esc(empty)}</div>`;
-    return `<div class="now-group${wide ? " now-wide" : ""}"><div class="now-group-head">${esc(label)}<span class="now-group-count">${cards.length}</span></div>${body}</div>`;
+    return `<div class="now-group${width ? ` now-${width}` : ""}"><div class="now-group-head">${esc(label)}<span class="now-group-count">${cards.length}</span></div>${body}</div>`;
   }
 
   // #3239: the latest published handoff as a SHARED baseline — the same list for every analyst,
@@ -108,7 +112,7 @@
       .join("");
     const more = h.count > (h.items || []).length ? `<div class="now-empty">… and ${esc(String(h.count - h.items.length))} more on the Handoff Brief.</div>` : "";
     const body = items || `<div class="now-empty">Nothing changed since this handoff.</div>`;
-    return `<div class="now-group now-wide"><div class="now-group-head">Since the last handoff — ${esc(h.publishedBy || "analyst")}, ${esc(cockpitAge(h.publishedAt))}<span class="now-group-count">${esc(String(h.count || 0))}</span></div>${body}${more}<div class="now-workspaces"><button data-act="cockpitWorkspace" data-panel="sec-handoff" data-checkpoint="${escAttr(h.id || "")}">Open this handoff</button></div></div>`;
+    return `<div class="now-group now-full"><div class="now-group-head">Since the last handoff — ${esc(h.publishedBy || "analyst")}, ${esc(cockpitAge(h.publishedAt))}<span class="now-group-count">${esc(String(h.count || 0))}</span></div>${body}${more}<div class="now-workspaces"><button data-act="cockpitWorkspace" data-panel="sec-handoff" data-checkpoint="${escAttr(h.id || "")}">Open this handoff</button></div></div>`;
   }
 
   function renderCockpit(snapshot) {
@@ -142,7 +146,7 @@
       "",
     );
     const parked = (snapshot.parked || []).length
-      ? `<div class="now-group now-wide now-parked"><div class="now-group-head">Dismissed / deferred<span class="now-group-count">${snapshot.parked.length}</span></div>${snapshot.parked.map((card) => cockpitCardHtml(card, true)).join("")}</div>`
+      ? `<div class="now-group now-full now-parked"><div class="now-group-head">Dismissed / deferred<span class="now-group-count">${snapshot.parked.length}</span></div>${snapshot.parked.map((card) => cockpitCardHtml(card, true)).join("")}</div>`
       : "";
     const workspaces =
       `<div class="now-workspaces"><span>Focused workspaces:</span>` +

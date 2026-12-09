@@ -188,8 +188,25 @@ Errors identify the line and column and use stable codes:
 Default server limits are 100,000 scanned rows, 5 seconds, 50,000 regex evaluations, 5,000 groups,
 10,000 materialized rows for a raw global sort, and 250 rows per storage page. A single response is
 limited to 1,000 rows. These limits make an expensive query fail visibly instead of degrading the
-case server. Regex patterns are limited to 256 characters and deliberately reject constructs with
-poor worst-case behavior.
+case server.
+
+The time limit is checked between storage pages, so a query can run slightly past it. Change it with
+`DFIR_HUNT_QUERY_TIMEOUT_MS` (Settings → Hunt Workbench → Query time limit): whole milliseconds from
+1000 to 60000, larger values are capped at 60000, and anything else uses the 5000 default. Restart
+the companion to apply it. When a query runs out of time or scanned rows, the message tells you how
+to narrow it: add an indexed condition joined with `AND` — a `timestamp` range, `severity =`, or
+`mitre.technique =`. Put an `OR` search in parentheses first, and put the condition before any `|`
+stage:
+
+```text
+(description contains "198.51.100.23" OR message contains "198.51.100.23") AND timestamp >= "2026-07-31T00:00:00Z"
+```
+
+To find an IP, hash or domain anywhere in an event, `ioc = "198.51.100.23"` is index-backed and
+replaces the `contains` search entirely.
+
+Regex patterns are limited to 256 characters and deliberately reject constructs with poor
+worst-case behavior.
 
 ## Saved hunts and result actions
 

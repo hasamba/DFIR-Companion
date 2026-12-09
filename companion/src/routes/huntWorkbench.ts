@@ -14,6 +14,7 @@ import {
 } from "../analysis/huntQueryExecutor.js";
 import { explainHuntQuery, HuntQuerySyntaxError, parseHuntQuery } from "../analysis/huntQueryParser.js";
 import { SqliteHuntEventSource } from "../analysis/huntQuerySource.js";
+import { DEFAULT_HUNT_QUERY_TIMEOUT_MS } from "../analysis/huntQueryTimeout.js";
 import { SavedHuntStore, type SavedHuntExecutionStatus } from "../analysis/savedHuntStore.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
@@ -183,6 +184,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
         limit: body.data.limit,
         signal: controller.signal,
         executionId,
+        limits: { maxDurationMs: options.huntQueryTimeoutMs ?? DEFAULT_HUNT_QUERY_TIMEOUT_MS },
       });
       if (body.data.savedHuntId) {
         await savedHunts.recordExecution(req.params.id, body.data.savedHuntId, {

@@ -325,7 +325,7 @@
     _hostMenuSig = "";
     const sfBtn = document.getElementById("evStarFilterBtn");
     if (sfBtn) {
-      sfBtn.textContent = "☆ Starred";
+      sfBtn.textContent = "Starred";
       sfBtn.classList.remove("active");
     }
     showFlaggedIocsOnly = false;

@@ -461,6 +461,9 @@ export interface AppOptions {
   // windows are analyzed, so the live dashboard shows findings/attacker path.
   autoSynthesize?: boolean;
   autoSynthesizeDebounceMs?: number;
+  // Hunt Workbench query time budget in ms (DFIR_HUNT_QUERY_TIMEOUT_MS, read once at startup, #3457).
+  // Unset → the executor default (5000).
+  huntQueryTimeoutMs?: number;
   // Threat-intel enrichment providers (VirusTotal, MalwareBazaar, AbuseIPDB…).
   enrichmentProviders?: EnrichmentProvider[];
   // Rebuild the provider set from current config — used by POST /settings/reload and by the

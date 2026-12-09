@@ -77,6 +77,34 @@
   const owner = new Map(); // key -> the case whose tracked load of this panel last succeeded
   const loadGen = new Map(); // key -> generation; a newer tracked load or a reset moves it on
   let tracking = null; // the key whose tracked load is running right now (its guard must pass)
+  // #3463: a masked panel's tracked load still out, per key. A live push used to start another
+  // tracked load at once, retiring this one; on a large case every push came before the answer, so
+  // no load ever finished as the newest and the mask never came off. A push (or a reveal) while
+  // this case's load is out now waits for it, and `rerun` runs one follow-up when it is done. Every
+  // load still answers newest-only, which the loaders that drop a superseded answer rely on.
+  //
+  // NOT for a loader that retires its own in-flight request BEFORE it asks skip() (it bumps its own
+  // sequence number or redraws first): there the request we would wait for has already been told
+  // not to paint, so its answer would lift the mask over nothing — over the previous case's drawing.
+  // Those keep the old behaviour, a fresh tracked load per call. panelDefer.test.ts reads every
+  // deferred loader and fails when one does work before its skip() call and is missing here.
+  const RETIRES_BEFORE_SKIP = new Set([
+    "campaignScope",
+    "servedExposure",
+    "kerberoastChain",
+    "tlsGraph",
+    "sensitiveAccess",
+    "dataLeaving",
+    "hostScope",
+    "collectionGenerationDiff",
+    "phases",
+  ]);
+  // A tracked load out longer than this no longer holds the panel's next load back, so a request
+  // that never answers cannot keep the panel waiting for good.
+  const WAIT_FOR_LOAD_MS = 90000;
+  const now = () => (typeof Date !== "undefined" ? Date.now() : 0);
+  const active = new Map(); // key -> its tracked record still out
+  const rerun = new Set(); // keys that asked to load again while their tracked load was out
   // #2937: actionLive's generation. It moves when a different case opens or a load is cancelled —
   // the owner of the page changed — and never when the case already open is opened again.
   let openGen = 0;
@@ -98,13 +126,50 @@
       return true;
     }
   }
+  // #3463: the mask's text is a real element right after the section's header, not a pseudo-element
+  // at a fixed height, so a header that wraps onto two lines pushes it down instead of being
+  // covered. The data-panel-stale attribute stays the one source of truth: the element only
+  // repeats it.
+  const MSG_CLASS = "panel-stale-msg";
+  const childrenOf = (el) => (el && el.children ? Array.from(el.children) : []);
+  const msgOf = (el) =>
+    childrenOf(el).find((c) => c && c.classList && c.classList.contains(MSG_CLASS)) || null;
+  function showMsg(el, text) {
+    let msg = msgOf(el);
+    if (!msg) {
+      const head = childrenOf(el).find((c) => c && c.tagName === "H2");
+      if (!head || typeof head.insertAdjacentElement !== "function") return;
+      if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+      msg = document.createElement("div");
+      msg.className = MSG_CLASS;
+      msg.setAttribute("role", "status");
+      head.insertAdjacentElement("afterend", msg);
+    }
+    msg.textContent = text;
+  }
   function setMask(id, text) {
     const el = sectionEl(id);
-    if (el && el.dataset) el.dataset.panelStale = text;
+    if (!el || !el.dataset) return;
+    el.dataset.panelStale = text;
+    showMsg(el, text);
   }
   function clearMask(id) {
     const el = sectionEl(id);
-    if (el && el.dataset) delete el.dataset.panelStale;
+    if (!el || !el.dataset) return;
+    delete el.dataset.panelStale;
+    const msg = msgOf(el);
+    if (msg && typeof msg.remove === "function") msg.remove();
+  }
+  // #3463: this case's tracked load of the panel is still out, and nothing has retired it.
+  function inFlight(key, caseId) {
+    if (RETIRES_BEFORE_SKIP.has(key)) return false;
+    const rec = active.get(key);
+    return (
+      !!rec &&
+      rec.caseId === caseId &&
+      loadGen.get(key) === rec.gen &&
+      now() - rec.startedAt < WAIT_FOR_LOAD_MS
+    );
   }
   function isMasked(id) {
     const el = sectionEl(id);
@@ -136,10 +201,14 @@
       defer(key, sec, id);
       return true;
     }
-    // Shown but masked: only a tracked load may lift the mask, so this call becomes one.
+    // Shown but masked: only a tracked load may lift the mask, so this call becomes one — or, while
+    // this case's tracked load is still out, a follow-up once it is done (#3463).
     if (isMasked(sec)) {
-      pending.add(key);
-      queueFlush();
+      if (inFlight(key, id)) rerun.add(key);
+      else {
+        pending.add(key);
+        queueFlush();
+      }
       return true;
     }
     pending.delete(key); // this load supersedes a queued reveal
@@ -199,11 +268,21 @@
   function finish(rec) {
     const done = () => {
       if (loadGen.get(rec.key) !== rec.gen) return; // a newer load or a case switch took over
+      if (active.get(rec.key) === rec) active.delete(rec.key);
+      // #3463: a failed refresh after this case's load already painted leaves that drawing in place
+      // (the loaders keep their content on an error), so the panel is still settled for this case.
+      const painted = rec.failed && owner.get(rec.key) === rec.caseId;
       if (!rec.failed) owner.set(rec.key, rec.caseId);
-      else owner.delete(rec.key);
-      if (!isMasked(rec.sec)) return;
-      if (rec.failed) setMask(rec.sec, FAILED);
-      else if (sectionSettled(rec.sec, rec.caseId)) clearMask(rec.sec);
+      else if (!painted) owner.delete(rec.key);
+      if (isMasked(rec.sec)) {
+        if (rec.failed && !painted) setMask(rec.sec, FAILED);
+        else if (sectionSettled(rec.sec, rec.caseId)) clearMask(rec.sec);
+      }
+      // A push (or reveal) that waited for this load: fetch the latest data once, for this case.
+      if (rerun.delete(rec.key) && caseOnScreen() === rec.caseId) {
+        pending.add(rec.key);
+        queueFlush();
+      }
     };
     // A macrotask, so the loader's own render (microtasks after its body read) has run first.
     if (typeof setTimeout === "function") setTimeout(done, 0);
@@ -263,7 +342,9 @@
   function newRecord(key, caseId) {
     const gen = (loadGen.get(key) || 0) + 1;
     loadGen.set(key, gen);
-    return { key, sec: PANELS[key][0], gen, caseId, left: 0, failed: false, sealed: false };
+    const rec = { key, sec: PANELS[key][0], gen, caseId, left: 0, failed: false, sealed: false, startedAt: now() };
+    active.set(key, rec);
+    return rec;
   }
   // The loader's synchronous body has run: every request it will make is counted. One with none
   // settles at once, so a loader with nothing to ask for this case never stays masked.
@@ -335,6 +416,10 @@
     const records = [];
     for (const key of due) {
       pending.delete(key);
+      if (inFlight(key, caseId)) {
+        rerun.add(key); // #3463: a reveal while this case's load is out waits for it
+        continue;
+      }
       const loader = globalThis[PANELS[key][1]];
       if (typeof loader !== "function") continue;
       const rec = newRecord(key, caseId);
@@ -357,6 +442,8 @@
   // loads on reveal). A failure line is left as it is.
   function reset(caseId) {
     pending.clear();
+    active.clear();
+    rerun.clear();
     tracking = null;
     for (const [key, gen] of loadGen) loadGen.set(key, gen + 1);
     const opening = !!String(caseId || "").trim();
@@ -401,5 +488,6 @@
     actionLive,
     stoppedText: STOPPED,
     panels: () => JSON.parse(JSON.stringify(PANELS)),
+    retiresBeforeSkip: () => [...RETIRES_BEFORE_SKIP],
   };
 })();

@@ -149,6 +149,37 @@ describe("hunt workbench routes", () => {
     expect(raw.body.dataset).toBe("super");
   });
 
+  it("runs with the configured time limit and returns the narrowing hint when it runs out (#3457)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-hunt-timeout-"));
+    const cases = new CaseStore(root);
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const store = new StateStore(cases);
+    await store.save(emptyState("c1"));
+    // A negative budget is never reachable through the setting; it only proves the configured
+    // value reaches the executor (any elapsed time exceeds it).
+    const limited = createApp(cases, { stateStore: store, huntQueryTimeoutMs: -1 });
+    const response = await request(limited)
+      .post("/cases/c1/hunt-query/execute")
+      .send({ query: 'description contains "x"', dataset: "forensic" });
+    expect(response.status).toBe(429);
+    expect(response.body.error.code).toBe("resource_limit");
+    expect(response.body.error.message).toContain("timestamp");
+    expect(response.body.error.message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
+  });
+
+  it("an indexed severity condition matches regardless of case, like the evaluator (#3457)", async () => {
+    for (const query of ['severity = "high"', 'severity = "HIGH"', 'severity = "High"']) {
+      const response = await request(app)
+        .post("/cases/c1/hunt-query/execute")
+        .send({ query, dataset: "forensic" });
+      expect(response.status, query).toBe(200);
+      expect(
+        response.body.events.map((item: ForensicEvent) => item.id),
+        query,
+      ).toEqual(["f-event"]);
+    }
+  });
+
   it("rejects unvalidated request bodies and invalid datasets", async () => {
     expect(
       (await request(app).post("/cases/c1/hunt-query/execute").send({ query: 42, dataset: "forensic" }))
