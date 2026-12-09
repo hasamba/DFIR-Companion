@@ -85,6 +85,12 @@ export interface ArtifactDone {
 export interface ArtifactHooks {
   onStart?(artifact: string): Promise<void>;
   onDone?(artifact: string, done: ArtifactDone): Promise<void>;
+  /**
+   * The size hold (veloExternalHolds.ts): why the artifact's rows are left out (held over a size
+   * limit, or skipped by the analyst), or undefined to import them. A held artifact is settled as
+   * read, so a re-import does not read it again: its file waits in drop/_held/.
+   */
+  hold?(artifact: string, rows: readonly unknown[]): Promise<string | undefined>;
 }
 
 export interface ArtifactIngestResult {
@@ -119,6 +125,8 @@ export interface ExternalImportOutcome {
   failed: SkippedArtifact[];
   truncated: TruncatedArtifact[];
   unread: UnreadArtifact[];
+  /** Read but not imported: over a size limit, waiting in drop/_held/ (or skipped by the analyst). */
+  held: SkippedArtifact[];
 }
 
 /**
@@ -166,6 +174,7 @@ export async function importArtifactsUnderJob(
   const failed: SkippedArtifact[] = [];
   const truncated: TruncatedArtifact[] = [];
   const unread: UnreadArtifact[] = [];
+  const held: SkippedArtifact[] = [];
   let addedEvents = 0;
   let addedIocs = 0;
   let counts: ImportCounts | undefined;
@@ -213,6 +222,14 @@ export async function importArtifactsUnderJob(
         ? { status: "partial", rows: rows.length, gaps }
         : { status: "complete", rows: rows.length };
       if (!rows.length) {
+        await hooks.onDone?.(artifact, done);
+        continue;
+      }
+      const heldWhy = await hooks.hold?.(artifact, rows);
+      if (heldWhy) {
+        rows = [];
+        held.push({ name: artifact, error: heldWhy, notImported: "held" });
+        deps.logLine(`[velociraptor] ${what}: artifact ${artifact} ${heldWhy}`);
         await hooks.onDone?.(artifact, done);
         continue;
       }
@@ -292,7 +309,7 @@ export async function importArtifactsUnderJob(
     });
     throw err;
   }
-  return { imported, addedEvents, addedIocs, failed, truncated, unread };
+  return { imported, addedEvents, addedIocs, failed, truncated, unread, held };
 }
 
 /** The import's one activity entry (#3366). Never rejects: an audit line never fails an import. */
@@ -323,6 +340,7 @@ export interface ExternalImportFields {
   failedArtifacts?: SkippedArtifact[];
   truncatedArtifacts?: TruncatedArtifact[];
   unreadArtifacts?: UnreadArtifact[];
+  heldArtifacts?: SkippedArtifact[];
   note?: string;
 }
 
@@ -340,8 +358,12 @@ export function externalImportFields(
   if (out.failed.length) fields.failedArtifacts = out.failed;
   if (out.truncated.length) fields.truncatedArtifacts = out.truncated;
   if (out.unread.length) fields.unreadArtifacts = out.unread;
+  if (out.held.length) fields.heldArtifacts = out.held;
   if (out.imported.length) return fields;
   const gaps = [
+    out.held.length
+      ? `${out.held.length} artifact(s) over the hunt artifact size limit wait in the held files list`
+      : "",
     out.unread.length ? `${out.unread.length} artifact(s) not read in full (source list unknown)` : "",
     out.failed.length ? `${out.failed.length} artifact(s) failed to read` : "",
   ].filter(Boolean);

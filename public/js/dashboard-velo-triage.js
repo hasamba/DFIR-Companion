@@ -561,8 +561,10 @@
             ((j.skipped || []).length ? `, skipped ${j.skipped.length}` : "");
           msg.innerHTML =
             `${where} (uploaded files) — ${files}, ${counts}` +
-            (j.note ? ` (${esc(j.note)})` : "");
+            (j.note ? ` (${esc(j.note)})` : "") +
+            veloReadGapsHtml({ held: j.heldUploads }, "");
           loadVeloHuntJobs(caseId);
+          if (j.heldUploads && window.loadDropStatus) window.loadDropStatus(caseId); // the held files list
           return;
         }
         const dest = j.superTimelineOnly ? " → super-timeline" : "";
@@ -573,7 +575,7 @@
           : `+${j.addedEvents || 0} events, +${j.addedIocs || 0} IOCs`;
         // Reads that were not complete (#1645), worded like a collect's hunt card.
         const gaps = veloReadGapsHtml(
-          { unread: j.unreadArtifacts, truncated: j.truncatedArtifacts, failed: j.failedArtifacts },
+          { unread: j.unreadArtifacts, truncated: j.truncatedArtifacts, failed: j.failedArtifacts, held: j.heldArtifacts },
           "Import again once the server answers.",
         );
         const skipped = (j.upToDate || []).length ? `, ${esc(j.upToDate.length)} up to date (not re-read)` : "";
@@ -582,6 +584,7 @@
           (j.note ? ` (${esc(j.note)})` : "") +
           gaps;
         loadVeloHuntJobs(caseId);
+        if (j.heldArtifacts && window.loadDropStatus) window.loadDropStatus(caseId); // the held files list
       })
       .catch((e) => live() && (msg.textContent = "error: " + e.message + " — restart the companion server if this 404s"))
       .finally(() => live() && (go.disabled = false));

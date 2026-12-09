@@ -685,6 +685,7 @@ export interface VeloCoverageApi {
       unread?: { name: string; rows: number }[];
       truncated?: { name: string; kept: number; total: number; earliest?: string; latest?: string }[];
       failed?: { name: string; error: string }[];
+      held?: { name: string; error: string; notImported?: string }[];
     },
     again: string,
   ): string;

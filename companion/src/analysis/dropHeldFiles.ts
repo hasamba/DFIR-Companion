@@ -1,5 +1,6 @@
-import { lstat, mkdir, open, readdir, realpath, rename, unlink, utimes } from "node:fs/promises";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, open, readdir, realpath, rename, rm, unlink, utimes } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { DROP_HELD, DROP_SKIPPED } from "./dropScan.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
@@ -169,4 +170,32 @@ function decisionError(err: unknown): string {
   if (code === "ENOENT") return "already decided: the file is no longer held";
   if (code === "EEXIST") return "already being decided by another request";
   return (err as Error).message;
+}
+
+/**
+ * Write a held file's text atomically (temp + rename, replacing an earlier version of the same file).
+ * The temp name is unique per save, so a leftover from a crash never blocks the next one (#2764).
+ */
+export async function writeHeldText(dropDir: string, heldRel: string, text: string): Promise<void> {
+  if (!isSafeDropRelpath(heldRel) || !heldRel.startsWith(`${DROP_HELD}/`))
+    throw new Error("unsafe held path");
+  await withCaseWrite(dropDir, async () => {
+    const target = join(dropDir, ...heldRel.split("/"));
+    await mkdir(dirname(target), { recursive: true });
+    const [realDrop, realParent] = await Promise.all([realpath(dropDir), realpath(dirname(target))]);
+    if (!realParent.startsWith(realDrop + sep)) throw new Error("refused to write outside drop/ (security)");
+    const tmp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
+    try {
+      const h = await open(tmp, "wx");
+      try {
+        await h.writeFile(text, "utf8");
+      } finally {
+        await h.close();
+      }
+      await rename(tmp, target);
+    } catch (e) {
+      await rm(tmp, { force: true });
+      throw e;
+    }
+  });
 }
