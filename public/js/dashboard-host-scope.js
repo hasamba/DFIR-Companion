@@ -24,6 +24,13 @@
   // by the out-of-scope answer before it). While another decision for the case is out, a response is
   // not applied; once the last settles, a skipped one means the board reconciles with a fresh load.
   const decisionsInFlight = new Map();
+  // #3443: the case whose ledger is painted, and the hosts saving a decision pressed in the panel,
+  // keyed "case\nhost" → { settledAt }. A saving host shows "Saving…" until the board reflects its
+  // decision: its own applied answer, or a ledger load that started after it settled (seq > settledAt).
+  // Until then a press on it neither prompts nor records the decision a second time.
+  let ledgerCase = null;
+  const savingHosts = new Map();
+  const savingKey = (caseId, host) => `${caseId}\n${host}`;
 
   const STATUS_LABEL = {
     unknown: "Not assessed",
@@ -170,6 +177,8 @@
   // empty one, so the prompt is cancelled-safe: no reason, no request.
   function actionsFor(host) {
     const name = escAttr(host.name);
+    if (ledgerCase && savingHosts.has(savingKey(ledgerCase, host.name)))
+      return `<div class="hs-actions"><button type="button" class="hs-act" disabled aria-busy="true">Saving…</button></div>`;
     const buttons = [];
     if (host.effectiveStatus !== "cleared")
       buttons.push(
@@ -320,6 +329,7 @@
         const e = await r.json().catch(() => ({}));
         if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
         hostScopeLedger = null;
+        ledgerCase = null;
         paintContainmentOf(caseId, null);
         feedOutOfScope(caseId, null);
         // 501 means the store is not configured — the default "No scope data." empty state is the
@@ -340,6 +350,8 @@
       const ledger = await r.json();
       if (seq !== hostScopeLoadSeq) return; // a stale success must not overwrite the newer case
       hostScopeLedger = ledger;
+      ledgerCase = caseId;
+      releaseSaving(caseId, (entry) => entry.settledAt !== null && seq > entry.settledAt);
       paintHostScope();
       paintContainmentOf(caseId, ledger.containment); // #3230: the summary rides on the ledger
       feedOutOfScope(caseId, ledger);
@@ -349,6 +361,7 @@
       // cannot leave the previous case's clearance decisions on screen.
       if (seq !== hostScopeLoadSeq) return; // superseded by a newer load — ignore entirely
       hostScopeLedger = null;
+      ledgerCase = null;
       paintContainmentOf(caseId, null);
       feedOutOfScope(caseId, null);
       const el = document.getElementById("hostScopeBody");
@@ -359,6 +372,19 @@
   }
 
   async function decideHostScope(caseId, host, to, reason) {
+    await decide(caseId, host, to, reason);
+    return true;
+  }
+
+  /** Free the saving hosts of `caseId` that `done` accepts (#3443). */
+  function releaseSaving(caseId, done) {
+    for (const [key, entry] of savingHosts) if (key.startsWith(`${caseId}\n`) && done(entry)) savingHosts.delete(key);
+  }
+
+  // The decision itself. Resolves { applied, settledAt }: whether this answer was painted, and the
+  // load generation when it settled (a load started after that reflects it). A refusal throws with
+  // `definite`; a lost answer (network, unreadable body) throws without it: it may have been recorded.
+  async function decide(caseId, host, to, reason) {
     // Capture the generation token: if a newer ledger load starts while this decision is in
     // flight (a case switch, or a reload), the response's ledger belongs to the superseded state
     // and must not overwrite the newer one — the same rule loadHostScope enforces. The decision
@@ -383,16 +409,22 @@
         // decision that never landed must be SAID — the caller surfaces this, no caller consumed
         // the boolean, and a silent false left the analyst believing their clearance was recorded.
         const e = await r.json().catch(() => ({}));
-        throw new Error(e.error || "HTTP " + r.status);
+        // Only a 4xx is a refusal that guarantees nothing was appended; a 5xx can come after the
+        // append (the response's own read failed), so its outcome is unknown (#3443).
+        throw Object.assign(new Error(e.error || "HTTP " + r.status), { definite: r.status >= 400 && r.status < 500 });
       }
       ledger = await r.json();
     } catch (err) {
       settleDecision(caseId, flight, false);
       throw err;
     }
-    if (!settleDecision(caseId, flight, true)) return true;
+    const settledAt = hostScopeLoadSeq;
+    if (!settleDecision(caseId, flight, true)) return { applied: false, settledAt };
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;
+      ledgerCase = caseId;
+      // Every decision of the case has settled and none was skipped: this board reflects them all.
+      releaseSaving(caseId, (entry) => entry.settledAt !== null || entry === savingHosts.get(savingKey(caseId, host)));
       paintHostScope();
       feedOutOfScope(caseId, ledger);
       // #3344: offered only on the accepted response; the filter checks the host is hideable.
@@ -405,7 +437,7 @@
       // supersession stays dropped — reloading the old case would clobber the new one.
       void loadHostScope(caseId);
     }
-    return true;
+    return { applied: seq === hostScopeLoadSeq, settledAt };
   }
 
   // Counts one decision as settled. True when its response may be applied: no other decision for the
@@ -455,8 +487,12 @@
     const to = button.getAttribute("data-hs-action");
     if (!host || !to) return;
 
-    const caseId = (document.getElementById("caseId") || {}).value;
-    if (!caseId || !caseId.trim()) return;
+    // #3443: act on the case whose board is painted, and only while it is still the case on screen.
+    const onScreen = String((document.getElementById("caseId") || {}).value || "").trim();
+    const caseId = ledgerCase;
+    if (!caseId || onScreen !== caseId) return;
+    const key = savingKey(caseId, host);
+    if (savingHosts.has(key)) return; // already saving: no second prompt, no second decision
 
     let reason = "";
     if (to === "cleared" || to === "out-of-scope") {
@@ -474,9 +510,38 @@
     // `void deleteHunt().catch(reportActionError)`): a rejected fetch or a server rejection means
     // the decision never reached the ledger, and the panel is not repainted, so the UI cannot
     // pretend it succeeded.
-    void decideHostScope(caseId.trim(), host, to, reason).catch((err) => {
-      alert("Could not record decision for " + host + ": " + err.message);
-    });
+    const entry = { settledAt: null };
+    savingHosts.set(key, entry);
+    paintHostScope();
+    decide(caseId, host, to, reason).then(
+      (out) => {
+        if (savingHosts.get(key) !== entry) return;
+        if (out.applied) savingHosts.delete(key);
+        else entry.settledAt = out.settledAt; // freed by the next load that reflects it
+        repaintIfShowing(caseId);
+      },
+      (err) => {
+        if (savingHosts.get(key) !== entry) return;
+        if (err && err.definite) {
+          savingHosts.delete(key);
+          repaintIfShowing(caseId);
+          alert("Could not record decision for " + host + ": " + err.message);
+          return;
+        }
+        // No answer: the server may have appended it. Reload, and keep the host saving until then.
+        entry.settledAt = hostScopeLoadSeq;
+        if (hostScopeLoadCase === caseId) void loadHostScope(caseId);
+        alert(
+          "The decision for " + host + " may have been recorded (" + ((err && err.message) || "no answer") +
+            "). The board is reloading — check it before pressing again.",
+        );
+      },
+    );
+  }
+
+  /** Repaint only while `caseId`'s board is the one shown, so a late answer never covers a newer load. */
+  function repaintIfShowing(caseId) {
+    if (hostScopeLedger && ledgerCase === caseId && hostScopeLoadCase === caseId) paintHostScope();
   }
 
   globalThis.renderHostScope = renderHostScope;
