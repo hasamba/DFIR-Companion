@@ -39,6 +39,14 @@
     return Number.isFinite(t) ? t : null;
   }
 
+  // #3455: a card's time line (and its brief entry) describes its headline event. First-seen only
+  // when there is no headline or an older server sent one without a time; an undated headline
+  // stays unknown rather than borrowing another event's time.
+  function storyCardMs(stage) {
+    const headline = stage && stage.headline;
+    if (headline && typeof headline.timestamp === "string") return storyMs(headline.timestamp);
+    return storyStageMs(stage);
+  }
   function storyStageMs(stage) {
     return storyMs(stage && stage.firstSeenAt);
   }
@@ -59,6 +67,7 @@
     const days = new Set(
       [
         ...(story.stages || []).map(storyStageMs),
+        ...(story.stages || []).map(storyCardMs),
         storyMs(shape.firstAt),
         storyMs(shape.lastAt),
       ]
@@ -139,7 +148,7 @@
 
   // HTML: the host sits in its own span so an out-of-scope one can be labelled (#3447).
   function storyStageWhenHtml(stage, withDay) {
-    const when = esc(storyStageTime(storyStageMs(stage), withDay));
+    const when = esc(storyStageTime(storyCardMs(stage), withDay));
     return stage.host ? `${when} · <span class="now-host">${esc(stage.host)}</span>` : when;
   }
 
@@ -291,7 +300,8 @@
 
   function briefStage(stage, n) {
     const count = stage.eventCount || 0;
-    const head = [`${briefTime(stage.firstSeenAt)} UTC`];
+    const ms = storyCardMs(stage);
+    const head = [`${ms === null ? "?" : new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`];
     if (stage.host) head.push(stage.host);
     head.push(`${count} event${count === 1 ? "" : "s"}`);
     const lines = [`${n}. ${stage.tactic} — ${head.join(" · ")}`];
