@@ -76,6 +76,37 @@ describe("RE2 → JavaScript regex translation (#3168)", () => {
     expect(compile("(?i)^[[:alpha:]-]+$").test("A-b")).toBe(true);
   });
 
+  it("reads the character after a range dash as the range end, never as a POSIX class (#3421)", () => {
+    // RE2 reads `[0-[` as the range 0x30-0x5B and the first `]` closes the class, so the pattern
+    // ends in a bare `]`. The translator refuses that rather than narrowing it to `[0-0-9A-Fa-f]`.
+    expect(translateRe2("^[0-[:xdigit:]]$").ok).toBe(false);
+    const re = compile("^[!-[:]+$");
+    expect(re.test("!:[")).toBe(true);
+    expect(re.test("5")).toBe(true);
+    expect(re.test("a")).toBe(false);
+    // RE2 rejects the out-of-order range `a-[` too.
+    expect(translateRe2("[a-[:alpha:]]").ok).toBe(false);
+    // After a completed range the `-` is a lone item, so `[:digit:]` stays a class.
+    const after = compile("^[a-c-[:digit:]]+$");
+    expect(after.test("5")).toBe(true);
+    expect(after.test("-")).toBe(true);
+    expect(after.test("b")).toBe(true);
+    expect(after.test("x")).toBe(false);
+    // A whole escape is one range endpoint: `\x61-\x63` is a completed range, so the next `-` is lone.
+    const hexRange = compile("^[\\x61-\\x63-[:digit:]]+$");
+    expect(hexRange.test("5")).toBe(true);
+    expect(hexRange.test("-")).toBe(true);
+    expect(hexRange.test("b")).toBe(true);
+    expect(hexRange.test("x")).toBe(false);
+    // `\n` is one character, so RE2 reads `\n-[` as a range and the pattern ends in a bare `]`.
+    expect(translateRe2("^[\\n-[:digit:]]$").ok).toBe(false);
+    // A dash after a Perl class is refused today (safe), never copied into a JS range.
+    expect(translateRe2("^[\\d-[:alpha:]]+$").ok).toBe(false);
+    const posixFirst = compile("^[[:digit:]-x]+$");
+    expect(posixFirst.test("1-x")).toBe(true);
+    expect(posixFirst.test("a")).toBe(false);
+  });
+
   it("refuses the POSIX forms it cannot translate faithfully (#3405)", () => {
     expect(translateRe2("[[:^space:]]").ok).toBe(false);
     expect(translateRe2("[[:foo:]]").ok).toBe(false);

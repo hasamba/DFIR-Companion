@@ -35,9 +35,10 @@ export function runBundleTimings(
   const expirySeconds = normalizeHuntExpirySeconds(
     Number(body?.expirySeconds) > 0 ? body?.expirySeconds : bundle.expirySeconds,
   );
-  // CPU limit percent: run override > bundle default > no limit. A run sends 0 to clear the bundle's limit.
+  // CPU limit percent: run override > bundle default > no limit. Any finite number is the run's choice:
+  // below 1 (the form sends 0) clears the bundle's limit. Non-numbers keep the bundle's.
   const reqCpu = body?.cpuLimitPercent;
-  const runSetCpu = typeof reqCpu === "number" && Number.isFinite(reqCpu) && reqCpu >= 0;
+  const runSetCpu = typeof reqCpu === "number" && Number.isFinite(reqCpu);
   const cpuLimit = normalizeCpuLimitPercent(runSetCpu ? reqCpu : bundle.cpuLimitPercent);
   return { waitMinutes, timeoutSeconds, expirySeconds, cpuLimit };
 }
