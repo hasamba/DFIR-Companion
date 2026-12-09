@@ -186,6 +186,16 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("asks again after leaving the case while its read was in flight", async () => {
+    const { api, calls } = load({ fetchBody: ledger(["hostsrv.example"]) });
+    api.paintAttackPathOos(); // c1's own read starts
+    api.activeCaseId = "c2"; // the analyst leaves before it answers
+    await new Promise((r) => setTimeout(r, 0));
+    api.activeCaseId = "c1";
+    api.paintAttackPathOos();
+    expect(calls).toEqual(["/cases/c1/host-scope", "/cases/c1/host-scope"]);
+  });
+
   it("the panel button hides only the marked Hosts rows, and the choice survives a repaint", () => {
     const { api, p, store } = load();
     api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
@@ -226,5 +236,26 @@ describe("apNamedHost prefers the full name when two hosts share a short name (#
   it("an ambiguous short name names neither; an unambiguous one still matches", () => {
     expect(ap.apNamedHost(step("PsExec to srv."), hosts)).toBe("");
     expect(ap.apNamedHost(step("PsExec to DC01."), hosts)).toBe("DC01");
+  });
+});
+
+describe("a host name never matches inside a longer one (#3436 review)", () => {
+  const ap = loadDashboardModule<AttackPathApi>("dashboard-attack-path.js", [
+    "dashboard-escape.js",
+    "dashboard-text.js",
+    "dashboard-fragments.js",
+  ]);
+  it("a move to srv.a.example is placed there, not on a.example", () => {
+    const hosts = ["srv.a.example", "a.example"];
+    expect(
+      ap.apNamedHost({ title: "Lateral Movement", desc: "PsExec to srv.a.example.", group: "move" }, hosts),
+    ).toBe("srv.a.example");
+    const ev = (id: string, ts: string, asset: string) => ({ id, timestamp: ts, asset, severity: "High" });
+    const html = ap.attackPathHtml(
+      "1. **Execution (T1059)** — May 16 08:00: Script ran on a.example.\n2. **Lateral Movement (T1021)** — May 16 08:22: PsExec to srv.a.example.",
+      [ev("e1", "2026-05-16T08:00:00Z", "a.example"), ev("e2", "2026-05-16T08:22:00Z", "srv.a.example")],
+      "steps",
+    );
+    expect(html).toContain('<span class="ap-host">→ srv.a.example</span>');
   });
 });

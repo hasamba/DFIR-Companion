@@ -274,11 +274,18 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((body) => {
         if (current()) apply(caseId, body);
+        else settledOffCase();
       })
       .catch((err) => {
         console.warn(`[DFIR] out-of-scope hosts failed to load: ${err && err.message}`);
         if (current()) apply(caseId, null);
+        else settledOffCase();
       });
+    // The analyst left the case before the answer came (#3436 review): drop the "loading" mark the
+    // newest read left behind, so returning to the case asks again instead of waiting forever.
+    function settledOffCase() {
+      if (mine === gen && owner === caseId && status === "loading") status = "none";
+    }
   }
 
   // The Scope panel is hidden, so it did not load the ledger (#2854). Fetch it here only when the

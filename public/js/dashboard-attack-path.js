@@ -225,7 +225,8 @@ function apStepDate(step, ctx) {
 // DC01); any other step keeps the first. A host matches by its full name, or by its short name only
 // when no other case host shares it (#3436) — with srv.a.example and srv.b.example in the case,
 // "srv.b.example" must place the step on srv.b, and a bare "srv" names neither. At one position the
-// longer (full-name) match wins.
+// longer (full-name) match wins. A name never starts after a dot, so a.example is not found inside
+// srv.a.example.
 function apNamedHost(step, hosts) {
   const text = `${step.title} ${step.desc}`;
   const shortOf = (h) => h.split(".")[0].toLowerCase();
@@ -233,7 +234,7 @@ function apNamedHost(step, hosts) {
   for (const h of hosts) {
     const names = hosts.filter((o) => shortOf(o) === shortOf(h)).length === 1 ? [h, h.split(".")[0]] : [h];
     for (const name of names) {
-      const re = new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "gi");
+      const re = new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "gi");
       let m;
       while ((m = re.exec(text))) {
         const at = m.index;
@@ -259,7 +260,7 @@ function apNamedHosts(step, hosts) {
     const names = hosts.filter((o) => shortOf(o) === shortOf(h)).length === 1 ? [h, h.split(".")[0]] : [h];
     let at = Infinity;
     for (const name of names) {
-      const m = new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "i").exec(text);
+      const m = new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "i").exec(text);
       if (m && m.index < at) at = m.index;
     }
     if (at < Infinity) found.push({ h, at });
