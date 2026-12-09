@@ -51,9 +51,10 @@
   .now-story-text button{padding:1px 6px;font-size:10px;text-transform:none;letter-spacing:0;font-weight:400;background:var(--badge-bg-neutral);border-color:var(--border-color);color:var(--text-muted)}
   .now-story-text button:hover{color:var(--text-bright);border-color:var(--accent)}
   .now-story .now-empty{padding:6px 0}
-  .now-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px;align-items:start}
+  .now-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px;align-items:stretch}
   .now-group{grid-column:span 4;min-width:0;border:1px solid var(--border-subtle);border-radius:9px;background:color-mix(in oklab,var(--bg-primary) 35%,var(--bg-secondary));overflow:hidden}
   .now-group.now-wide{grid-column:span 6}
+  .now-group.now-row,.now-group.now-full{grid-column:1 / -1}
   .now-group-head{display:flex;align-items:center;gap:7px;padding:8px 10px;border-bottom:1px solid var(--border-subtle);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
   .now-group-count{margin-left:auto;padding:0 6px;border-radius:999px;background:var(--badge-bg-neutral);font-variant-numeric:tabular-nums}
   .now-empty{padding:12px;color:var(--text-muted);font-size:12px}
@@ -73,8 +74,8 @@
   .now-evidence{color:var(--accent-hover)!important}
   .now-ready{padding:8px 10px;color:var(--badge-success-text);font-size:12px}
   .now-parked{margin-top:10px}
-  @media(max-width:1100px){.now-group,.now-group.now-wide{grid-column:span 6}}
-  @media(max-width:700px){.now-group,.now-group.now-wide{grid-column:1 / -1}#sec-now h2{flex-wrap:wrap}#sec-now h2 #cockpitReviewBtn{margin-left:0}}
+  @media(max-width:1100px){.now-group,.now-group.now-wide,.now-group.now-row{grid-column:span 6}}
+  @media(max-width:700px){.now-group,.now-group.now-wide,.now-group.now-row{grid-column:1 / -1}#sec-now h2{flex-wrap:wrap}#sec-now h2 #cockpitReviewBtn{margin-left:0}}
 
 
   #sec-collection-plan .cp-row{display:flex;align-items:baseline;gap:10px;padding:6px 8px;border-bottom:1px solid var(--border-subtle)}
