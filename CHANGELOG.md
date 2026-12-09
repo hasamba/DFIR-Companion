@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Settings save keeps .env lines apart** — the file now ends in a line break, so a line added later can no longer merge into the last saved setting
+- **Server, storage & logs heading** — disk-space, log, bind and undo settings no longer appear under "Evidence drop folder"
 - **Client Baseline confirm list: one row per program name** — every folder of a program on one row, NUL-padded `.lnk` names left off (closes #3435)
 - **Client answer cap** — a save or CSV import past 20 000 client answers is refused with how many were not saved, instead of silently dropping the newest; CSV rows past the read limit are reported (closes #3430)
 - **Hunt export via Import** — a Velociraptor hunt export zip imported with the Import button goes to the drop folder instead of a SO-CRATES prompt (closes #3424)

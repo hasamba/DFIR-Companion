@@ -572,13 +572,20 @@ function applyEnvUpdates(
       return line;
     });
 
-  for (const [key, val] of Object.entries(updates)) {
-    if (!updatedKeys.has(key) && val !== "") {
-      newLines.push(`${key}=${encodeEnvValue(val) ?? ""}`);
-    }
-  }
+  const appended = Object.entries(updates)
+    .filter(([key, val]) => !updatedKeys.has(key) && val !== "")
+    .map(([key, val]) => `${key}=${encodeEnvValue(val) ?? ""}`);
 
-  return newLines.join("\n");
+  // End on exactly one line break. Without it, a line appended to the file later (a script,
+  // `echo KEY=value >> .env`) joins the last saved setting and breaks both keys.
+  const body = [...trimTrailingBlankLines(newLines), ...appended].join("\n");
+  return body === "" ? "" : `${body}\n`;
+}
+
+function trimTrailingBlankLines(lines: readonly string[]): readonly string[] {
+  let end = lines.length;
+  while (end > 0 && lines[end - 1].trim() === "") end--;
+  return lines.slice(0, end);
 }
 
 /**
