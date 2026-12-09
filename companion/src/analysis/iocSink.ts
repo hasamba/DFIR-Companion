@@ -2,7 +2,7 @@
 // under the file-size ledger, #1266): dedup by type+value, the per-row -> per-file merge that keeps
 // every producing row's aggKey, and the final aggKey -> case-event-id resolution into extractedFrom.
 import { isNonIndicatorVendorIp } from "./ipHygiene.js";
-import type { IocProvenance } from "./stateTypes.js";
+import { SEVERITY_RANK, type IocProvenance, type Severity } from "./stateTypes.js";
 
 export interface SiemIoc {
   type: "ip" | "domain" | "hash" | "file" | "process" | "url" | "sid" | "other";
@@ -99,4 +99,42 @@ export function resolveExtractedFrom(
     ];
     return ids.length ? { ...c, extractedFrom: ids } : c;
   });
+}
+
+// ── Severity-ranked cap (#3432) ─────────────────────────────────────────────────────────────────
+// An import keeps at most maxIocs IOCs. Kept in first-seen order alone, a big Velociraptor collection
+// filled the cap with Info rows read early (file listings, process lists) and a Critical THOR alert
+// later in the file lost its file path and hashes. `rank` holds, per IOC key, the best severity of a
+// row that produced it (SEVERITY_RANK: Critical 0 … Info 4); a key with no rank counts as Info.
+const UNRANKED = SEVERITY_RANK.Info;
+
+export function noteIocRank(rank: Map<string, number>, keys: Iterable<string>, severity: Severity): void {
+  const r = SEVERITY_RANK[severity];
+  for (const k of keys) if (r < (rank.get(k) ?? UNRANKED + 1)) rank.set(k, r);
+}
+
+// The keys that survive a cap of `max`: best rank first, position in the sink inside a rank.
+function survivors(sink: Map<string, SiemIoc>, rank: Map<string, number>, max: number): Set<string> {
+  const buckets: string[][] = Array.from({ length: UNRANKED + 1 }, () => []);
+  for (const key of sink.keys()) buckets[rank.get(key) ?? UNRANKED].push(key);
+  return new Set(buckets.flat().slice(0, Math.max(0, max)));
+}
+
+/** The capped IOC list. Under the cap it is the sink as is; on overflow the most severe survive,
+ * returned in the sink's own order so ids change as little as possible. */
+export function rankedIocs(sink: Map<string, SiemIoc>, rank: Map<string, number>, max: number): SiemIoc[] {
+  if (sink.size <= max) return [...sink.values()];
+  const keep = survivors(sink, rank, max);
+  return [...sink].filter(([k]) => keep.has(k)).map(([, v]) => v);
+}
+
+/** The same cap applied in place, for a sink that lives across batches: losers leave both maps. */
+export function trimRankedIocSink(sink: Map<string, SiemIoc>, rank: Map<string, number>, max: number): void {
+  if (sink.size <= max) return;
+  const keep = survivors(sink, rank, max);
+  for (const key of [...sink.keys()]) {
+    if (keep.has(key)) continue;
+    sink.delete(key);
+    rank.delete(key);
+  }
 }

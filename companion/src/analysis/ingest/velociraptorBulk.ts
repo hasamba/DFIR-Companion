@@ -6,7 +6,7 @@ import { downgradeGenericSysmonRegistry } from "../genericSysmonRegistry.js";
 import { createToolStoreCollector } from "../toolStoreFolder.js";
 import type { MappedEvent, SiemEvent } from "../siemImport.js";
 import { aggregateEvents } from "../eventAggregate.js";
-import type { SiemIoc } from "../iocSink.js";
+import { trimRankedIocSink, type SiemIoc } from "../iocSink.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { toUtcIso } from "../timeUtc.js";
 import { deltaSchema } from "../responseSchema.js";
@@ -315,16 +315,6 @@ function toForensicEvent(
   };
 }
 
-// Keep the first `max` entries (Map insertion order) — the same rows `finalizeVrParse`'s
-// `.slice(0, maxIocs)` keeps — so the sink cannot grow with the row count.
-function trimIocSink(sink: Map<string, SiemIoc>, max: number): void {
-  if (sink.size <= max) return;
-  let i = 0;
-  for (const key of sink.keys()) {
-    if (i++ >= max) sink.delete(key);
-  }
-}
-
 // Resolve, for every IOC in the sink, the aggKeys THIS batch minted ids for. Batch-local lookup, so
 // the id map never outlives the batch; only the resolved (aggKey → id) pairs are kept, at most
 // MAX_EXTRACTED_FROM per IOC.
@@ -432,6 +422,7 @@ async function mapBatch(
     detections += r.detections;
   }
   vrCtx.lineage.resolve(); // every spawn was primed before the first batch, so per-batch resolution is complete (#1500)
+  vrBulkInternals.settleIocRanks(vrCtx); // after lineage, so a claimed collector row ranks nothing (#3432)
   const vr = opts.velociraptor ?? {};
   // Copies of one source file, noted per batch (#1558). A group split across two batches is counted
   // in each batch apart; a batch holds thousands of rows, so a DetectRaptor hit list sits in one.
@@ -557,7 +548,7 @@ export async function runVelociraptorBulk(
     }
     resolveBatchIocLinks(vrCtx.iocSink, batchIdByAggKey, resolvedLinks);
     compactIocLinks(vrCtx.iocSink, resolvedLinks);
-    trimIocSink(vrCtx.iocSink, maxIocs);
+    trimRankedIocSink(vrCtx.iocSink, vrCtx.iocRank, maxIocs); // the most severe rows' IOCs stay (#3432)
     const from = totals.rows + 1;
     totals.rows += out.rowsIn;
     totals.events += events.length;
@@ -609,6 +600,7 @@ export async function runVelociraptorBulk(
         for (const row of rows)
           if (isCollectorEvidenceRow(row))
             vrCtx.lineage.prime(row, vrBulkInternals.mapRowToEvents(row, scratch).events);
+        scratch.iocRankPending = []; // the scratch pass ranks nothing; do not hold its events (#3432)
         if (++seen % sink.batchRows === 0) {
           abortIfCancelled(opts.signal); // a file's evidence pass is a full read: Cancel stops it (#2705)
           await yieldToLoop();
