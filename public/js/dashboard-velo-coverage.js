@@ -291,6 +291,14 @@ function veloReadGapsHtml(gaps, again) {
         failed.map((f) => `${esc(f.name)}: ${esc(f.error)}`).join("<br>"),
       "#ff9f43",
     );
+  const held = list(gaps && gaps.held);
+  if (held.length)
+    html += box(
+      "&#9888; HELD, NOT IMPORTED &mdash; " +
+        held.map((f) => `${esc(f.name)}: ${esc(f.error)}`).join("<br>") +
+        "<br>Import anyway or Skip each one in the held files list.",
+      "#ffd93b",
+    );
   return html;
 }
 

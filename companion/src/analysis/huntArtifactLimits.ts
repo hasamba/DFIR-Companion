@@ -153,3 +153,28 @@ export function artifactRowHold(
     };
   return undefined;
 }
+
+/**
+ * Data that comes from ONE PC: a single collection's (flow's) rows, or one uploaded report file.
+ * Measured whole against `hostMb`. A flow's rows carry no ClientId, so `artifactRowHold` would
+ * measure them against the several-PCs limit instead.
+ */
+export function onePcHold(
+  artifact: string,
+  bytes: number,
+  host: string,
+  limits: HuntArtifactLimits,
+): HeldArtifactRows | undefined {
+  if (!(limits.hostMb > 0 && bytes > limits.hostMb * MB)) return undefined;
+  return {
+    ...{ artifact, bytes, hosts: host ? [host] : [], hostBytes: bytes, overBytes: bytes },
+    ...{ reason: "host", limitMb: limits.hostMb },
+  };
+}
+
+/** The UTF-8 JSON bytes of `rows`, the size `artifactRowHold` measures. */
+export function rowBytes(rows: readonly unknown[]): number {
+  let bytes = 0;
+  for (const row of rows) bytes += Buffer.byteLength(JSON.stringify(row) ?? "", "utf8");
+  return bytes;
+}

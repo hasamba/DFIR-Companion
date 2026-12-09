@@ -619,6 +619,20 @@ describe("veloReadGapsHtml", () => {
     expect(card).toContain(ext.replace("Import again once the server answers.", "Collect again."));
   });
 
+  it("names an artifact held over the size limit, escaped, and where to decide on it", () => {
+    const html = cov.veloReadGapsHtml(
+      {
+        held: [{ name: "<b>Big</b>", error: "held over the hunt artifact size limit", notImported: "held" }],
+      },
+      "",
+    );
+    expect(html).toContain("HELD, NOT IMPORTED");
+    expect(html).toContain("&lt;b&gt;Big&lt;/b&gt;");
+    expect(html).not.toContain("<b>Big</b>");
+    expect(html).toContain("held files list");
+    expect(cov.veloReadGapsHtml({ held: [] }, "")).toBe("");
+  });
+
   it("names a read cut short and a read that failed, escaped", () => {
     const html = cov.veloReadGapsHtml(
       {
