@@ -278,6 +278,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     out.skipped.push({ line: 1, reason: "header must name family, program and verdict" });
     return out;
   }
+  const past = rows.slice(maxRows).filter((r) => unguard(r[at.verdict] ?? "")).length;
   rows.slice(0, maxRows).forEach((r, i) => {
     const raw = unguard(r[at.verdict] ?? "").toLowerCase();
     if (!raw) return;
@@ -293,5 +294,11 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
       else out.skipped.push({ line: i + 2, reason: rowRefusal(parsed.error) });
     }
   });
+  // #3430: rows past the read limit were dropped without a word; say so instead.
+  if (past)
+    out.skipped.push({
+      line: maxRows + 2,
+      reason: `only the first ${maxRows} rows of a CSV are read; ${past} answered row(s) from here on were not imported`,
+    });
   return out;
 }

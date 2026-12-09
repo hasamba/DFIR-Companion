@@ -330,6 +330,29 @@ describe("Client Baseline panel layout (#2736)", () => {
     });
   });
 
+  it("clears the file picker after an import, so a retry with the same file is read again (#3430)", async () => {
+    const h = harness(undefined, {
+      [`POST /client-profiles/${PID}/marks/import`]: {
+        status: 409,
+        body: {
+          error: "Nothing was saved: these 30 answer(s) would give the client 20020 answers",
+          skipped: [],
+        },
+      },
+    });
+    await h.render();
+    const p = h.panel();
+    const file = p.querySelectorAll("input").find((i) => i.type === "file") as FakeEl & { files: unknown };
+    file.files = [{ text: async () => "family,program,path_pattern,verdict\n" }];
+    file.value = "C:\\fakepath\\answers.csv";
+    file.fire("change");
+    await flush();
+    expect(file.value).toBe("");
+    expect(p.textContent).toContain(
+      "Import failed: Nothing was saved: these 30 answer(s) would give the client 20020 answers.",
+    );
+  });
+
   it("writes nothing through innerHTML", async () => {
     const h = harness();
     await h.render();

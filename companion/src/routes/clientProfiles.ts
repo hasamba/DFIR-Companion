@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   applyDomains,
   applyMarks,
+  MarkCapError,
   archiveProfile,
   domainsInputSchema,
   editProfile,
@@ -93,7 +94,20 @@ function guarded(fn: (req: Request, res: Response) => Promise<unknown>) {
     try {
       await fn(req, res);
     } catch (err) {
-      if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
+      if (res.headersSent) return;
+      // #3430: a save past the mark cap is refused whole, nothing written; say how many were not saved.
+      if (err instanceof MarkCapError) {
+        const skipped = (res.locals as { skipped?: unknown }).skipped;
+        res.status(409).json({
+          error: err.message,
+          unsaved: err.unsaved,
+          total: err.total,
+          cap: err.cap,
+          ...(skipped ? { skipped } : {}),
+        });
+        return;
+      }
+      res.status(500).json({ error: (err as Error).message });
     }
   };
 }
@@ -226,6 +240,7 @@ export function registerClientProfileRoutes(app: Express, ctx: RouteContext): vo
         .safeParse(req.body ?? {});
       if (!body.success) return res.status(400).json({ error: firstIssue(body.error) });
       const { marks, skipped } = parseClientCsv(body.data.csv);
+      res.locals.skipped = skipped; // shown with a refusal too (#3430)
       if (!marks.length) return res.status(400).json({ error: "no row carried a verdict", skipped });
       const meta = {
         by: actor(),

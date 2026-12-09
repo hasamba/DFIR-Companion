@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Client answer cap** — a save or CSV import past 20 000 client answers is refused with how many were not saved, instead of silently dropping the newest; CSV rows past the read limit are reported (closes #3430)
 - **Hunt export via Import** — a Velociraptor hunt export zip imported with the Import button goes to the drop folder instead of a SO-CRATES prompt (closes #3424)
 - **Size holds for Velociraptor imports by id or link** — a pasted hunt id, flow id or Uploaded Files link, and a bundle hunt's uploaded reports, now hold results over the hunt artifact size limits for Import anyway / Skip
 - **Athar dash before a character class** — a rule with a range dash right before a named class is now read the way the rule engine reads it, or refused, never silently narrowed (closes #3421)

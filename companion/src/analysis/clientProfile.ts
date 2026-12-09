@@ -86,6 +86,27 @@ export const MAX_VERSIONS_KEPT = 100;
 export const MAX_AUDIT_KEPT = 2000;
 export const MAX_MARKS = 20_000;
 
+/**
+ * A save that would push a client past MAX_MARKS answers (#3430). Thrown before anything is written, so
+ * the whole save is refused; before #3430 the newest marks were cut off and the save still "succeeded".
+ * The message is shown to the analyst as is (no trailing period: the panel adds one on import).
+ */
+export class MarkCapError extends Error {
+  constructor(
+    readonly unsaved: number,
+    readonly total: number,
+    readonly cap: number = MAX_MARKS,
+  ) {
+    super(
+      `Nothing was saved: these ${unsaved} answer(s) would give the client ${total} answers, and a client keeps at most ${cap} (${total - cap} too many). Save fewer, or remove saved answers that no longer apply first — a CSV row marked Unknown removes a saved answer`,
+    );
+    this.name = "MarkCapError";
+  }
+  get over(): number {
+    return this.total - this.cap;
+  }
+}
+
 export const EMPTY_BASELINE: Baseline = {
   marks: [],
   blockedDomains: [],
@@ -220,6 +241,7 @@ export function applyMarks(
   meta: { by: string; at: string; source: string; note?: string },
 ): ClientProfile {
   const byIdentity = new Map(p.baseline.marks.map((m) => [markIdentity(m), m]));
+  const before = byIdentity.size;
   const counts = { approved: 0, "not-allowed": 0, unknown: 0 };
   for (const input of marks) {
     const key = markIdentity(input);
@@ -244,7 +266,11 @@ export function applyMarks(
       ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
     });
   }
-  const next = [...byIdentity.values()].slice(0, MAX_MARKS);
+  // Refuse growth past the cap (#3430); a save that does not grow the count (a replacement, a reset)
+  // still lands, so a full — or an already oversized — profile can be brought back down.
+  if (byIdentity.size > MAX_MARKS && byIdentity.size > before)
+    throw new MarkCapError(marks.length, byIdentity.size);
+  const next = [...byIdentity.values()];
   const detail = `${counts.approved} approved, ${counts["not-allowed"]} not allowed, ${counts.unknown} reset to unknown — source: ${meta.source}`;
   return withVersion(p, { ...p.baseline, marks: next }, meta.by, meta.at, meta.note ?? "", "marks", detail);
 }

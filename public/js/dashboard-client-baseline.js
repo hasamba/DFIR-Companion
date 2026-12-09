@@ -224,8 +224,10 @@
       const f = file.files && file.files[0];
       if (!f) return;
       const source = askSource();
+      const csv = source ? await f.text() : "";
+      file.value = ""; // #3430: picking the same file again (a retry) must fire "change" again
       if (!source) return;
-      const r = await send("POST", profileUrl(pid, "marks/import"), { csv: await f.text(), source });
+      const r = await send("POST", profileUrl(pid, "marks/import"), { csv, source });
       // Name why rows were skipped (e.g. an Approved row with no path, #2747), on success and on a refusal alike.
       const said = r.ok ? `Imported ${r.body.imported} answer(s); ${r.body.skipped.length} row(s) skipped.` : `Import failed: ${failText(r)}.`;
       const text = `${said}${skippedText(r.body.skipped)}`;
