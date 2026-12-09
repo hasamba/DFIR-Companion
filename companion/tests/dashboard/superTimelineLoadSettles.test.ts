@@ -121,4 +121,19 @@ describe("Super-timeline load on a slow, busy case (#3450)", () => {
     await drain();
     expect(h.shown()).toBe("");
   });
+
+  it("does not draw an answer from an earlier visit after the analyst comes back to the case", async () => {
+    const h = harness();
+    h.api.loadSuperTimeline(); // visit 1 of INC-1
+    h.elements.caseId.value = "INC-2";
+    h.api.loadSuperTimeline();
+    h.elements.caseId.value = "INC-1";
+    h.api.loadSuperTimeline(); // visit 2 of INC-1, same filters
+    h.pending[0].resolve(page(5));
+    await drain();
+    expect(h.shown()).toBe("");
+    h.pending[2].resolve(page(7));
+    await drain();
+    expect(h.shown()).toBe("1–0 of 7");
+  });
 });

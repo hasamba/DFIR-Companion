@@ -113,6 +113,7 @@
     // The question this request asks, kept so the answer can be checked against the question the
     // analyst is asking by the time it lands. See the re-query below.
     const askedFor = superQueryString();
+    const askedVisit = superCaseGen; // #3450: an answer from an earlier visit to this case is never drawn
     if (msg) {
       msg.style.color = "var(--text-muted)";
       msg.textContent = "Loading super-timeline…";
@@ -129,7 +130,8 @@
         // drew nothing at all. Draw this one when it answers the question still being asked (same
         // case, same filters) and nothing newer is drawn yet; the newest request keeps the status line.
         if (requestToken !== superLoadRequestToken) {
-          const sameQuestion = superQueryString() === askedFor && superFilterCase === caseId && superCaseId() === caseId;
+          const sameQuestion =
+            superQueryString() === askedFor && superCaseGen === askedVisit && superFilterCase === caseId && superCaseId() === caseId;
           if (sameQuestion && requestToken > superPaintedToken) {
             superPaintedToken = requestToken;
             renderSuperTimeline(data, caseId);
