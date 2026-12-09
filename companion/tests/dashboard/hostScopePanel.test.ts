@@ -699,3 +699,153 @@ describe("the Scope panel's placeholder", () => {
     expect(body.innerHTML).toBe("<h3>Hosts</h3>");
   });
 });
+
+// #3443: on a big case a decision takes a while. The pressed host shows "Saving…" until the board
+// reflects the decision, and a second press meanwhile neither prompts nor records it again.
+describe("pressing a host-scope action while it saves (#3443)", () => {
+  interface ClickApi {
+    loadHostScope(caseId: string): Promise<void>;
+  }
+  function clickHarness() {
+    const { pending, fetch } = deferredFetch();
+    let listener: ((evt: unknown) => void) | null = null;
+    const body = {
+      innerHTML: "",
+      dataset: {} as Record<string, string>,
+      addEventListener: (_t: string, fn: (evt: unknown) => void) => (listener = fn),
+    };
+    const caseEl = { value: "case-a" };
+    const prompts: string[] = [];
+    const alerts: string[] = [];
+    let answer: string | null = "decommissioned";
+    const p = loadDashboardModule<ClickApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
+      fetch,
+      document: {
+        getElementById: (id: string) => (id === "hostScopeBody" ? body : id === "caseId" ? caseEl : null),
+      },
+      prompt: (msg: string) => (prompts.push(msg), answer),
+      alert: (msg: string) => alerts.push(msg),
+    });
+    const press = (host: string, to: string) => {
+      const button = {
+        getAttribute: (a: string) => (a === "data-hs-host" ? host : a === "data-hs-action" ? to : null),
+      };
+      listener!({ target: { closest: (sel: string) => (sel === "[data-hs-action]" ? button : null) } });
+    };
+    const posts = () => pending.filter((x) => x.url.includes("/host-scope/"));
+    const setAnswer = (a: string | null) => (answer = a);
+    return { p, body, pending, caseEl, prompts, alerts, press, posts, setAnswer };
+  }
+  const twoHosts = (to?: string) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      ledger({
+        hosts: [
+          host({
+            name: "host-a",
+            ...(to ? { effectiveStatus: to, decision: { to, analyst: "x", reason: "r" } } : {}),
+          }),
+          host({ name: "host-b" }),
+        ],
+      }),
+  });
+  const rowOf = (html: string, name: string) =>
+    html.split("<tr").find((r) => r.startsWith(` data-host="${name}"`)) ?? "";
+
+  async function loaded() {
+    const h = clickHarness();
+    void h.p.loadHostScope("case-a");
+    h.pending[0].resolve(twoHosts());
+    await drain();
+    return h;
+  }
+
+  it("shows Saving… on the pressed host only, and a second press neither prompts nor posts", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    expect(h.prompts).toHaveLength(1);
+    expect(h.posts()).toHaveLength(1);
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain("Saving…");
+    expect(rowOf(h.body.innerHTML, "host-a")).not.toContain('data-hs-action="out-of-scope"');
+    expect(rowOf(h.body.innerHTML, "host-b")).toContain('data-hs-action="out-of-scope"');
+    h.press("host-a", "out-of-scope");
+    expect(h.prompts).toHaveLength(1);
+    expect(h.posts()).toHaveLength(1);
+    h.posts()[0].resolve(twoHosts("out-of-scope"));
+    await drain();
+    expect(h.body.innerHTML).not.toContain("Saving…");
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain('data-hs-action="unknown"');
+  });
+
+  it("a cancelled or blank reason leaves nothing saving", async () => {
+    const h = await loaded();
+    h.setAnswer(null);
+    h.press("host-a", "out-of-scope");
+    h.setAnswer("  ");
+    h.press("host-a", "cleared");
+    expect(h.posts()).toHaveLength(0);
+    expect(h.body.innerHTML).not.toContain("Saving…");
+  });
+
+  it("a refused decision says so and frees the buttons", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    h.posts()[0].resolve({ ok: false, status: 400, json: async () => ({ error: "nope" }) });
+    await drain();
+    expect(h.alerts.join()).toMatch(/Could not record decision for host-a: nope/);
+    expect(h.body.innerHTML).not.toContain("Saving…");
+  });
+
+  it("a server error after the save is treated as unknown: the board reloads and the host stays Saving…", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    h.posts()[0].resolve({ ok: false, status: 500, json: async () => ({ error: "read failed" }) });
+    await drain();
+    expect(h.alerts.join()).toMatch(/may have been recorded/);
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain("Saving…");
+    expect(h.pending.filter((x) => x.url.endsWith("/host-scope"))).toHaveLength(2);
+  });
+
+  it("an unknown outcome (no answer) reloads the board and stays Saving… until the reload paints", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    h.posts()[0].reject(new Error("network down"));
+    await drain();
+    expect(h.alerts.join()).toMatch(/may have been recorded/);
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain("Saving…");
+    h.press("host-a", "out-of-scope");
+    expect(h.posts()).toHaveLength(1);
+    const reload = h.pending.filter((x) => x.url.endsWith("/host-scope"));
+    expect(reload).toHaveLength(2);
+    reload[1].resolve(twoHosts("out-of-scope"));
+    await drain();
+    expect(h.body.innerHTML).not.toContain("Saving…");
+  });
+
+  it("while another decision is out, the first host stays Saving… until the reconciling load paints", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    h.press("host-b", "out-of-scope");
+    h.posts()[0].resolve(twoHosts("out-of-scope"));
+    await drain();
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain("Saving…");
+    h.press("host-a", "out-of-scope");
+    expect(h.posts()).toHaveLength(2);
+    h.posts()[1].resolve(twoHosts("out-of-scope"));
+    await drain();
+    const reload = h.pending.filter((x) => x.url.endsWith("/host-scope"));
+    expect(reload).toHaveLength(2);
+    reload[1].resolve(twoHosts("out-of-scope"));
+    await drain();
+    expect(h.body.innerHTML).not.toContain("Saving…");
+  });
+
+  it("a press is ignored when the board on screen belongs to another case", async () => {
+    const h = await loaded();
+    h.caseEl.value = "case-b";
+    h.press("host-a", "out-of-scope");
+    expect(h.prompts).toHaveLength(0);
+    expect(h.posts()).toHaveLength(0);
+  });
+});
