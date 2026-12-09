@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Athar dash before a character class** — a rule with a range dash right before a named class is now read the way the rule engine reads it, or refused, never silently narrowed (closes #3421)
+- **Per-run CPU limit below 1** — over the API, any per-run CPU limit below 1 (negatives included) means no limit instead of the bundle's saved limit (closes #3422)
 - **Out-of-scope hosts stay hidden** — a scope-window change or an unrelated finding no longer flags out-of-scope host decisions for review; the review badge shows why (closes #3419)
 - **Run with no case** — Run and Create collector on Fleet Collection say "Connect to a case first" instead of doing nothing
 - **Beacon grading with unrecorded sources** — a public destination reached by rows with no source host reads Medium "source not recorded", not High "rare" (closes #3411)
