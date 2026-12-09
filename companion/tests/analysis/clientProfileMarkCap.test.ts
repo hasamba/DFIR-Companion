@@ -82,11 +82,7 @@ describe("CSV rows past the read limit (#3430)", () => {
     const rows = Array.from({ length: 5 }, (_, i) => `program,t${i}.exe,\\tools,Not allowed`);
     const r = parseClientCsv([head, ...rows].join("\n"), 3);
     expect(r.marks).toHaveLength(3);
-    expect(r.skipped).toEqual([
-      {
-        line: 5,
-        reason: "only the first 3 rows of a CSV are read; 2 answered row(s) from here on were not imported",
-      },
-    ]);
+    expect(r.skipped).toEqual([]);
+    expect(r.notRead).toBe(2);
   });
 });

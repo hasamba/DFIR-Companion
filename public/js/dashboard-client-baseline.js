@@ -230,7 +230,9 @@
       const r = await send("POST", profileUrl(pid, "marks/import"), { csv, source });
       // Name why rows were skipped (e.g. an Approved row with no path, #2747), on success and on a refusal alike.
       const said = r.ok ? `Imported ${r.body.imported} answer(s); ${r.body.skipped.length} row(s) skipped.` : `Import failed: ${failText(r)}.`;
-      const text = `${said}${skippedText(r.body.skipped)}`;
+      // #3430: answered rows past the read limit are named on their own, never hidden in the skipped preview.
+      const notRead = r.body.notRead ? ` ${r.body.notRead} answered row(s) past the CSV read limit were not imported — split the file.` : "";
+      const text = `${said}${notRead}${skippedText(r.body.skipped)}`;
       status.textContent = text;
       if (r.ok) loadClientBaseline(caseId, text);
     });

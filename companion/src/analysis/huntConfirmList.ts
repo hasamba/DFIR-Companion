@@ -212,6 +212,8 @@ const listCell = (r: readonly string[], i: number): string[] =>
 export interface ClientCsvResult {
   marks: MarkInput[];
   skipped: { line: number; reason: string }[];
+  /** Answered rows past the read limit, never imported (#3430). */
+  notRead?: number;
 }
 
 /** An Approved row with no path is refused with the plain reason (#2747); any other bad row stays "invalid row". */
@@ -294,11 +296,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
       else out.skipped.push({ line: i + 2, reason: rowRefusal(parsed.error) });
     }
   });
-  // #3430: rows past the read limit were dropped without a word; say so instead.
-  if (past)
-    out.skipped.push({
-      line: maxRows + 2,
-      reason: `only the first ${maxRows} rows of a CSV are read; ${past} answered row(s) from here on were not imported`,
-    });
+  // #3430: answered rows past the read limit were dropped without a word; count them for the analyst.
+  if (past) out.notRead = past;
   return out;
 }

@@ -207,7 +207,7 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
       source: "client email 2026-12-09",
     });
     expect(r.status).toBe(409);
-    expect(r.body).toMatchObject({ unsaved: 30, total: MAX_MARKS + 20, cap: MAX_MARKS });
+    expect(r.body).toMatchObject({ unsaved: 30, total: MAX_MARKS + 20, cap: MAX_MARKS, over: 20 });
     expect(r.body.error).toMatch(/^Nothing was saved: these 30 answer\(s\)/);
     expect(r.body.skipped).toEqual([{ line: 32, reason: 'unknown verdict "maybe"' }]);
     expect(await profiles.get(clientId)).toEqual(before);

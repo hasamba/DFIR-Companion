@@ -353,6 +353,22 @@ describe("Client Baseline panel layout (#2736)", () => {
     );
   });
 
+  it("always names answered rows past the CSV read limit, even behind a full skipped preview (#3430)", async () => {
+    const skipped = Array.from({ length: 6 }, (_, k) => ({ line: k + 2, reason: "invalid row" }));
+    const h = harness(undefined, {
+      [`POST /client-profiles/${PID}/marks/import`]: { body: { imported: 3, skipped, notRead: 40 } },
+    });
+    await h.render();
+    const p = h.panel();
+    const file = p.querySelectorAll("input").find((i) => i.type === "file") as FakeEl & { files: unknown };
+    file.files = [{ text: async () => "family,program,path_pattern,verdict\n" }];
+    file.fire("change");
+    await flush();
+    expect(p.textContent).toContain(
+      "Imported 3 answer(s); 6 row(s) skipped. 40 answered row(s) past the CSV read limit were not imported — split the file.",
+    );
+  });
+
   it("writes nothing through innerHTML", async () => {
     const h = harness();
     await h.render();
