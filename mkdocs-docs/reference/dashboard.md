@@ -197,6 +197,8 @@ server-side, and travels with the investigation snapshot export. Capped at a sma
 
 A narrative paragraph written by the AI describing the full attacker journey — from initial access through the kill chain to last known activity. Plain English.
 
+A host you marked out of scope in **Host Scope & Clearance** keeps its place in the path, greyed with an **out of scope** label, in the hop line, on a lateral-movement step and in the Hosts view. The label does not need the timeline's "Hide out-of-scope" toggle. A host whose decision is stale, or that a finding links to, is not labelled. **Hide out-of-scope hosts** beside the tabs hides those hosts' rows in the Hosts view; the steps and the hop line keep them.
+
 **✏ Edit** lets you write or correct the Attack Path yourself. See [Your edits and synthesis](#your-edits-and-synthesis).
 
 ---

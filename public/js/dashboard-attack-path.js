@@ -147,6 +147,7 @@ function attackPathHtml(text, events, view) {
   return (
     `<div class="ap" data-ap-view="${shown}">` +
     apTabsHtml(shown) +
+    apOosButtonHtml() +
     `<div class="ap-steps">${apHopsHtml(placed)}${apStepsHtml(placed)}</div>` +
     `<div class="ap-hosts">${apLanesHtml(placed)}</div></div>`
   );
@@ -221,18 +222,29 @@ function apStepDate(step, ctx) {
   return year ? `${year}-${md}` : null;
 }
 
-// A case host the step's text names, by its short name. A move keeps the LAST one it names
-// ("from WKSTN to DC01" went to DC01); any other step keeps the first.
+// A case host the step's text names. A move keeps the LAST one it names ("from WKSTN to DC01" went to
+// DC01); any other step keeps the first. A host matches by its full name, or by its short name only
+// when no other case host shares it (#3436) — with srv.a.example and srv.b.example in the case,
+// "srv.b.example" must place the step on srv.b, and a bare "srv" names neither. At one position the
+// longer (full-name) match wins. A name never starts after a dot, so a.example is not found inside
+// srv.a.example.
 function apNamedHost(step, hosts) {
   const text = `${step.title} ${step.desc}`;
+  const shortOf = (h) => h.split(".")[0].toLowerCase();
   let best = null;
   for (const h of hosts) {
-    const short = h.split(".")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?<![\\w-])${short}(?![\\w-])`, "gi");
-    let m;
-    while ((m = re.exec(text))) {
-      const later = step.group === "move" ? m.index > best?.at : m.index < (best ? best.at : Infinity);
-      if (!best || later) best = { host: h, at: m.index };
+    const names = hosts.filter((o) => shortOf(o) === shortOf(h)).length === 1 ? [h, h.split(".")[0]] : [h];
+    for (const name of names) {
+      const re = new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "gi");
+      let m;
+      while ((m = re.exec(text))) {
+        const at = m.index;
+        const len = m[0].length;
+        const better = !best
+          || (step.group === "move" ? at > best.at : at < best.at)
+          || (at === best.at && len > best.len);
+        if (better) best = { host: h, at, len };
+      }
     }
   }
   return best ? best.host : "";
@@ -249,7 +261,7 @@ function apNamedHosts(step, hosts) {
     const names = hosts.filter((o) => shortOf(o) === shortOf(h)).length === 1 ? [h, h.split(".")[0]] : [h];
     let at = Infinity;
     for (const name of names) {
-      const m = new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "i").exec(text);
+      const m = new RegExp(`(?<![\\w.-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "i").exec(text);
       if (m && m.index < at) at = m.index;
     }
     if (at < Infinity) found.push({ h, at });
@@ -261,6 +273,16 @@ function apTabsHtml(shown) {
   const tab = (view, label) =>
     `<button type="button" class="ap-tab" role="tab" data-act="attackPathView" data-view="${view}" aria-selected="${shown === view}">${label}</button>`;
   return `<div class="ap-tabs" role="tablist" aria-label="Attack Path layout">${tab("steps", "Steps")}${tab("hosts", "Hosts")}</div>`;
+}
+
+// The "Hide out-of-scope hosts" toggle (#3436), beside the tab list rather than in it. Drawn hidden:
+// js/dashboard-oos-filter.js shows it once a Hosts row is marked out of scope, and owns its state.
+function apOosButtonHtml() {
+  return (
+    `<button type="button" class="ap-oos-btn" data-act="attackPathOosHide" aria-pressed="false" hidden ` +
+    `title="Hide the Hosts-view rows of hosts marked out of scope. The steps and the hop line keep them.">` +
+    `Hide out-of-scope hosts</button>`
+  );
 }
 
 // "203.0.113.47 ⇄ WKSTN-JSMITH → DC01 → FS01": the C2 addresses, then each host in the order the
@@ -397,6 +419,7 @@ window.DfirAttackPath = {
   apRangeEventAt,
   apNamedHosts,
   apTabsHtml,
+  apOosButtonHtml,
   apHopsHtml,
   apStepsHtml,
   apNumHtml,

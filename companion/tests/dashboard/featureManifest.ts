@@ -867,7 +867,8 @@ export const FEATURES: Feature[] = [
   },
   {
     // Hide out-of-scope (#3344): the forensic timeline toggle for hosts marked out of scope. Fed by
-    // dashboard-host-scope.js; no initializer, its button dispatches by data-act.
+    // dashboard-host-scope.js; no initializer, its button dispatches by data-act. Also marks those
+    // hosts in the Attack Path and owns its "Hide out-of-scope hosts" choice (#3436).
     file: "dashboard-oos-filter.js",
     publish: [
       "setOutOfScopeHosts",
@@ -879,8 +880,11 @@ export const FEATURES: Feature[] = [
       "toggleOutOfScopeHidden",
       "offerHideOutOfScope",
       "outOfScopeLiveChange",
+      "isOutOfScopeHostKnown", // #3436: Attack Path marks, whatever the timeline toggle says
+      "paintAttackPathOos",
+      "toggleAttackPathOosHidden",
     ],
-    private: ["spellings", "owner", "hide"],
+    private: ["spellings", "owner", "hide", "marksCase", "apRowsHidden"],
   },
   {
     // Its one control passes saveCaseTemplate as a value.

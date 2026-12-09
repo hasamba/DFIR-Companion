@@ -214,6 +214,9 @@
         /* per-browser convenience only */
       }
     },
+    attackPathOosHide: () => {
+      if (typeof toggleAttackPathOosHidden === "function") toggleAttackPathOosHidden(); // #3436
+    },
     playbookJumpToGaps: (el) => {
       if (typeof revealSection === "function") return revealSection("sec-evidence-gaps");
       const g = document.getElementById("sec-evidence-gaps");
