@@ -363,7 +363,7 @@ is saved and how a resume repairs a collection.
 
 ## Collection Plan
 
-Shown only for a case with an [incident type](cases.md#incident-types). Lists the evidence that type calls for, in collection order, and marks each one:
+Off by default — turn it on in **Settings → section visibility**. Once on, it is shown only for a case with an [incident type](cases.md#incident-types). Lists the evidence that type calls for, in collection order, and marks each one:
 
 | Mark | Meaning |
 |---|---|

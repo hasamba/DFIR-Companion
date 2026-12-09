@@ -213,6 +213,16 @@ describe("sec-collection-plan registration (#347)", () => {
       expect(view.sections, `${id} is missing sec-collection-plan`).toContain("sec-collection-plan");
     }
   });
+
+  // Off by default, not removed: the panel, its data gate and its Settings checkbox all stay, and
+  // an explicit tick still wins. Views leave data-gated sections alone, so Triage and Hunt Prep
+  // listing it does not switch it back on.
+  it("is hidden by default until the analyst turns it on", () => {
+    const markup = readFileSync(new URL("../../../public/dashboard.html", import.meta.url), "utf8");
+    const def = markup.match(/\{ id: "sec-collection-plan",[^}]*\}/);
+    expect(def?.[0]).toContain("defaultHidden: true");
+    expect(markup).toMatch(/<section id="sec-collection-plan" data-gate-open=""/);
+  });
 });
 
 describe("sec-now registration (#375)", () => {
