@@ -15,9 +15,10 @@ const DEVICE_ENUMERATORS = new Set([
   "USBPRINT",
 ]);
 // Enumerators whose name a real domain could also carry (ROOT\alice, STORAGE\svc_backup): only a
-// device-shaped user half or a device-ID separator right after it marks a device.
+// hardware ID (VID_1234, ROOT_HUB, case-sensitive) or a device-ID separator (&, #) right after the
+// user half marks a device, so STORAGE\DiskAdmin and ROOT\dev_ops stay accounts.
 const AMBIGUOUS_ENUMERATORS = new Set(["USB", "HID", "PCI", "ACPI", "ROOT", "STORAGE", "DISPLAY", "UMB"]);
-const DEVICE_USER = /^(VID_|PID_|VEN_|DEV_|ROOT_HUB|Volume|Disk|CdRom)/i;
+const DEVICE_USER = /^(?:(?:VID|PID|VEN|DEV)_[0-9A-F]{4}|ROOT_HUB)/;
 const DEVICE_ID_SEPARATOR = /^[&#]/;
 const HAS_WORD_CHAR = /[\p{L}\p{N}]/u;
 
@@ -28,10 +29,11 @@ function isDeviceId(qualifier: string, user: string, after: string): boolean {
   return DEVICE_USER.test(user) || DEVICE_ID_SEPARATOR.test(after);
 }
 
-// PowerShell interpolation: "$Domain\$User" (the qualifier is itself a variable), or a user half
-// with no letter or digit at all, such as "$_". A literal CORP\$build and CORP\WS01$ stay accounts.
+// PowerShell interpolation: "$Domain\$User" (the qualifier is itself a variable), a user half that
+// is a variable ("CORP\$User", "Domain\$_"), or one with no letter or digit at all. Windows accounts
+// do not start with "$"; a machine account ends with one, so CORP\WS01$ stays an account.
 function isScriptVariable(before: string, user: string): boolean {
-  return before === "$" || !HAS_WORD_CHAR.test(user);
+  return before === "$" || user.startsWith("$") || !HAS_WORD_CHAR.test(user);
 }
 
 /**

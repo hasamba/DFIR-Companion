@@ -29,6 +29,8 @@ describe("extractAccounts — device instance IDs are not accounts (#3459)", () 
     expect(extractAccounts("logon by ROOT\\alice")).toEqual(["ROOT\\alice"]);
     expect(extractAccounts("logon by STORAGE\\svc_backup")).toEqual(["STORAGE\\svc_backup"]);
     expect(extractAccounts("logon by USB\\jdoe")).toEqual(["USB\\jdoe"]);
+    expect(extractAccounts("Logon (EID 4624) - STORAGE\\DiskAdmin")).toEqual(["STORAGE\\DiskAdmin"]);
+    expect(extractAccounts("Logon (EID 4624) - ROOT\\dev_ops")).toEqual(["ROOT\\dev_ops"]);
   });
 });
 
@@ -41,9 +43,12 @@ describe("extractAccounts — PowerShell variables are not accounts (#3459)", ()
     expect(extractAccounts('Write-Host "$Domain\\$User logged in"')).toEqual([]);
   });
 
-  it("keeps a machine account, a literal $-name and a Unicode user", () => {
+  it('does not read a named variable out of "CORP\\$User"', () => {
+    expect(extractAccounts('Script block: Write-Host "CORP\\$User"')).toEqual([]);
+  });
+
+  it("keeps a machine account and a Unicode user", () => {
     expect(extractAccounts("logon by CORP\\WS01$")).toEqual(["CORP\\WS01$"]);
-    expect(extractAccounts("logon by CORP\\$build")).toEqual(["CORP\\$build"]);
     expect(extractAccounts("logon by CORP\\用户")).toEqual(["CORP\\用户"]);
   });
 });
