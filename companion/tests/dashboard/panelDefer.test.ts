@@ -26,10 +26,57 @@ interface DeferApi {
   loadHostRanking(caseId: string): void;
 }
 
+interface FakeEl {
+  tagName: string;
+  className: string;
+  textContent: string;
+  attrs: Record<string, string>;
+  classList: { contains(c: string): boolean };
+  setAttribute(k: string, v: string): void;
+  remove(): void;
+  insertAdjacentElement?(where: string, el: FakeEl): void;
+  parent?: FakeSection;
+}
+
 interface FakeSection {
   id: string;
   dataset: Record<string, string>;
   innerHTML: string;
+  children?: FakeEl[];
+}
+
+// A minimal element, enough for the in-flow mask message (#3463).
+function fakeEl(tagName: string): FakeEl {
+  const el: FakeEl = {
+    tagName: tagName.toUpperCase(),
+    className: "",
+    textContent: "",
+    attrs: {},
+    classList: { contains: (c: string) => el.className.split(/\s+/).includes(c) },
+    setAttribute: (k: string, v: string) => {
+      el.attrs[k] = v;
+    },
+    remove: () => {
+      const kids = el.parent?.children;
+      if (kids && kids.includes(el)) kids.splice(kids.indexOf(el), 1);
+    },
+  };
+  return el;
+}
+// Give a fake section a header the way the page draws one: <h2> first, then the panel body.
+function withHeader(sec: FakeSection): FakeEl {
+  const h2 = fakeEl("h2");
+  const body = fakeEl("div");
+  h2.parent = sec;
+  body.parent = sec;
+  h2.insertAdjacentElement = (where: string, el: FakeEl) => {
+    if (where !== "afterend") throw new Error(where);
+    const kids = sec.children as FakeEl[];
+    el.parent = sec;
+    kids.splice(kids.indexOf(h2) + 1, 0, el);
+  };
+  sec.children = [h2, body];
+  return h2;
 }
 
 interface Answer {
@@ -86,6 +133,7 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
   const globals: Record<string, unknown> = {
     document: {
       getElementById: (id: string) => (id.startsWith("sec-") ? section(id) : (els.get(id) ?? section(id))),
+      createElement: (tag: string) => fakeEl(tag),
     },
     fetch,
     setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
@@ -675,6 +723,152 @@ describe("a cancelled case load does not leave masks saying it is loading (#2900
     await flushAll();
     p.switchCase("");
     expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+});
+
+// #3463: on a large case every live push re-ran a masked panel's load before the previous one had
+// answered. Each new tracked load retired the one still out, so no load ever finished as the newest
+// and "Loading this case's data…" stayed over a panel that had already painted. A push while this
+// case's tracked load is out now waits for it, and one follow-up load fetches the latest data.
+describe("live pushes while a masked panel's load is out do not keep it masked (#3463)", () => {
+  const SEC = "sec-hostranking";
+  async function maskedLoadOutForB() {
+    const p = page();
+    p.api.loadHostRanking("CASE-A");
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    p.switchCase("CASE-B");
+    p.hide(SEC);
+    p.api.loadHostRanking("CASE-B");
+    p.show(SEC); // B's tracked load is out: requests[1]
+    return p;
+  }
+
+  it("pushes during the load start no new request; its answer unmasks, then one follow-up loads", async () => {
+    const p = await maskedLoadOutForB();
+    for (let i = 0; i < 3; i++) {
+      p.api.loadHostRanking("CASE-B"); // a debounced reload per push, faster than the server answers
+      await flushAll();
+    }
+    expect(p.urls()).toEqual(["/cases/CASE-A/host-ranking", "/cases/CASE-B/host-ranking"]);
+    p.requests[1].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-B/host-ranking"]); // exactly one follow-up
+    p.requests[2].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.urls()).toHaveLength(3);
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("no push during the load: no follow-up", async () => {
+    const p = await maskedLoadOutForB();
+    p.requests[1].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.urls()).toHaveLength(2);
+  });
+
+  it("hiding and showing the section while the load is out does not restart it", async () => {
+    const p = await maskedLoadOutForB();
+    p.hide(SEC);
+    p.api.loadHostRanking("CASE-B"); // a push while hidden: deferred
+    p.show(SEC);
+    await flushAll();
+    expect(p.urls()).toHaveLength(2);
+    p.requests[1].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-B/host-ranking"]);
+  });
+
+  it("a failed load with a push queued retries once and can still unmask", async () => {
+    const p = await maskedLoadOutForB();
+    p.api.loadHostRanking("CASE-B");
+    p.requests[1].answer({ fail: true });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toMatch(/could not be loaded/);
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-B/host-ranking"]);
+    p.requests[2].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a case switch drops the wait: the next case's load is not held behind the old one", async () => {
+    const p = await maskedLoadOutForB();
+    p.api.loadHostRanking("CASE-B"); // queued behind B's load
+    p.switchCase("CASE-C");
+    p.api.loadHostRanking("CASE-C");
+    await flushAll();
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-C/host-ranking"]);
+    p.requests[1].answer({ body: { ranks: [] } }); // B's late answer: no follow-up for B
+    await flushAll();
+    expect(p.urls().filter((u) => u.includes("CASE-B"))).toHaveLength(1);
+    expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/);
+  });
+
+  it("a shared section: a failed refresh after this case painted does not hold the mask", async () => {
+    const p = page();
+    const a = p.api as unknown as { loadD3fend(c: string): void; loadAttackMitigations(c: string): void };
+    a.loadD3fend("CASE-A");
+    a.loadAttackMitigations("CASE-A");
+    for (const r of p.requests) r.answer();
+    await flushAll();
+    p.switchCase("CASE-B");
+    p.hide("sec-d3fend");
+    a.loadD3fend("CASE-B");
+    a.loadAttackMitigations("CASE-B");
+    p.show("sec-d3fend"); // requests[2] d3fend, requests[3] mitigations
+    p.requests[2].answer(); // D3FEND painted B
+    await flushAll();
+    a.loadD3fend("CASE-B"); // a push: D3FEND refreshes while mitigations is still out
+    await flushAll();
+    p.requests[4].answer({ fail: true }); // the refresh fails; B's countermeasures stay drawn
+    await flushAll();
+    expect(p.section("sec-d3fend").dataset.panelStale).toMatch(/Loading/);
+    p.requests[3].answer(); // mitigations painted B
+    await flushAll();
+    expect(p.section("sec-d3fend").dataset.panelStale).toBeUndefined();
+  });
+});
+
+// #3463: the mask's text was drawn at a fixed height and sat on top of a header that wrapped onto
+// two lines. It is now a real element right under the header, so it moves with it.
+describe("the mask's message sits under the section header (#3463)", () => {
+  const SEC = "sec-hostranking";
+  it("is inserted right after the h2 with the mask's text, updated in place, and removed on unmask", async () => {
+    const p = page();
+    const sec = p.section(SEC);
+    withHeader(sec);
+    p.api.loadHostRanking("CASE-A");
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    p.switchCase("CASE-B");
+    p.hide(SEC);
+    p.api.loadHostRanking("CASE-B");
+    const kids = () => sec.children as FakeEl[];
+    expect(kids()).toHaveLength(3);
+    const msg = kids()[1];
+    expect(msg.className).toBe("panel-stale-msg");
+    expect(msg.textContent).toBe(sec.dataset.panelStale);
+    p.show(SEC);
+    p.requests[1].answer({ fail: true });
+    await flushAll();
+    expect(kids()).toHaveLength(3); // the same element, new text
+    expect(kids()[1].textContent).toMatch(/could not be loaded/);
+    p.api.loadHostRanking("CASE-B");
+    await flushAll();
+    p.requests[2].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(sec.dataset.panelStale).toBeUndefined();
+    expect(kids().map((k) => k.tagName)).toEqual(["H2", "DIV"]);
+  });
+
+  it("the stylesheet hides the panel body but not the message, and keeps no fixed-height overlay", () => {
+    const css = readFileSync(new URL("../../../public/css/dashboard-sections.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /section\[data-panel-stale\] > :not\(h2\):not\(\.panel-stale-msg\)\s*\{\s*visibility: hidden/,
+    );
+    expect(css).not.toMatch(/section\[data-panel-stale\]::after\s*\{[^}]*top: 3\.2em/);
   });
 });
 
