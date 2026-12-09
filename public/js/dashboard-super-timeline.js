@@ -28,9 +28,9 @@
   let superSelectedLabels = new Set(); // INCLUDE model: checked tags to filter to (empty = no tag filter = all)
   // Id maps for the three super-timeline filter dropdowns (origin/host exclude-model, tag include-model).
   const ST_DD = {
-    origin: { wrap: "stOriginWrap", btn: "stOriginBtn", menu: "stOriginMenu", label: "⛏ Origins" },
-    host:   { wrap: "stHostWrap",   btn: "stHostBtn",   menu: "stHostMenu",   label: "🖥 Hosts" },
-    tag:    { wrap: "stTagWrap",    btn: "stTagBtn",    menu: "stTagMenu",     label: "🏷 Tags" },
+    origin: { wrap: "stOriginWrap", btn: "stOriginBtn", menu: "stOriginMenu", label: "Origins" },
+    host:   { wrap: "stHostWrap",   btn: "stHostBtn",   menu: "stHostMenu",   label: "Hosts" },
+    tag:    { wrap: "stTagWrap",    btn: "stTagBtn",    menu: "stTagMenu",     label: "Tags" },
   };
   let superPromote = new Set();   // event ids ticked for promotion — ALSO the general multi-select set
                                   // (bulk star/tag/promote all act on it), keyed by ("event", id) so it
@@ -165,7 +165,7 @@
   function paintSuperToggles() {
     const t = document.getElementById("stTaggedOnly"), s = document.getElementById("stStarredOnly");
     if (t) { t.textContent = superTaggedOnly ? "☑ Tagged only" : "☐ Tagged only"; t.classList.toggle("active", superTaggedOnly); }
-    if (s) { s.textContent = superStarredOnly ? "★ Starred only" : "☆ Starred only"; s.classList.toggle("active", superStarredOnly); }
+    if (s) { s.textContent = "Starred only"; /* ☆/★ icon is CSS ::before, on .active */ s.classList.toggle("active", superStarredOnly); }
     const h = document.getElementById("stHideCollector"); if (h) { h.textContent = superHideCollector ? "☑ Hide collector calls" : "☐ Hide collector calls"; h.classList.toggle("active", superHideCollector); }
   }
 

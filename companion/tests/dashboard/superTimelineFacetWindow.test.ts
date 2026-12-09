@@ -110,8 +110,8 @@ describe("super-timeline Origins and Hosts across a narrow time window (#1911)",
     const widened = params(h.urls[h.urls.length - 1]);
     expect(widened.get("exclude")).toBeNull();
     expect(widened.get("excludeHosts")).toBeNull();
-    expect(h.origin.btn.textContent).toBe("⛏ Origins"); // not "(0/3)"
-    expect(h.host.btn.textContent).toBe("🖥 Hosts");
+    expect(h.origin.btn.textContent).toBe("Origins"); // not "(0/3)"
+    expect(h.host.btn.textContent).toBe("Hosts");
     expect(h.origin.menu.innerHTML.match(/ checked/g)).toHaveLength(3);
 
     // The next filter change must not turn the lost ticks into exclusions.
@@ -150,8 +150,8 @@ describe("super-timeline Origins and Hosts across a narrow time window (#1911)",
     const widened = params(h.urls[h.urls.length - 1]);
     expect(widened.get("exclude")).toBe("b");
     expect(widened.get("excludeHosts")).toBe("H2");
-    expect(h.origin.btn.textContent).toBe("⛏ Origins (2/3)");
-    expect(h.host.btn.textContent).toBe("🖥 Hosts (1/2)");
+    expect(h.origin.btn.textContent).toBe("Origins (2/3)");
+    expect(h.host.btn.textContent).toBe("Hosts (1/2)");
   });
 
   it("does not carry one case's unticked origins into another case", async () => {
@@ -170,7 +170,7 @@ describe("super-timeline Origins and Hosts across a narrow time window (#1911)",
     await settle();
 
     expect(params(h.urls[h.urls.length - 1]).get("exclude")).toBeNull();
-    expect(h.origin.btn.textContent).toBe("⛏ Origins");
+    expect(h.origin.btn.textContent).toBe("Origins");
   });
 
   it("still ticks a brand-new origin by default", async () => {

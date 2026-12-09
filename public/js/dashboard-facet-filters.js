@@ -158,8 +158,8 @@
     const active = hiddenInView > 0;
     btn.classList.toggle("active", active);
     btn.textContent = active
-      ? `⛏ Sources (${shown}/${sources.length})`
-      : "⛏ Sources";
+      ? `Sources (${shown}/${sources.length})`
+      : "Sources";
     const sig = sources.join("");
     if (sig !== _srcMenuSig) {
       const items = sources
@@ -197,7 +197,7 @@
     const shown = origins.length - hiddenInView;
     btn.classList.toggle("active", hiddenInView > 0);
     btn.textContent =
-      hiddenInView > 0 ? `⛏ Origins (${shown}/${origins.length})` : "⛏ Origins";
+      hiddenInView > 0 ? `Origins (${shown}/${origins.length})` : "Origins";
     const sig = origins.join("");
     if (sig !== _originMenuSig) {
       const items = origins
@@ -311,7 +311,7 @@
     const shown = hosts.length - hiddenInView;
     btn.classList.toggle("active", hiddenInView > 0);
     btn.textContent =
-      hiddenInView > 0 ? `🖥 Hosts (${shown}/${hosts.length})` : "🖥 Hosts";
+      hiddenInView > 0 ? `Hosts (${shown}/${hosts.length})` : "Hosts";
     const sig = hosts.join("");
     if (sig !== _hostMenuSig) {
       const items = hosts
