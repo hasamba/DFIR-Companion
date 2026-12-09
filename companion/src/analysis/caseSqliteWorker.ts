@@ -5,6 +5,8 @@ import { SUPER_RELINK_WORKER_SOURCE } from "./caseSqliteWorkerSuperRelink.js";
 import { SUPER_ADOPT_WORKER_SOURCE } from "./caseSqliteWorkerSuperAdopt.js";
 import { SUPER_QUERY_WORKER_SOURCE } from "./caseSqliteWorkerSuperQuery.js";
 import { TERMS_WORKER_SOURCE } from "./caseSqliteWorkerTerms.js";
+import { TEXT_IOC_WORKER_SOURCE } from "./caseSqliteWorkerTextIoc.js";
+export { entityIndexName } from "./caseSqliteWorkerTextIoc.js";
 import { SAVE_STATE_WORKER_SOURCE } from "./caseSqliteWorkerSaveState.js";
 import { ROWS_WORKER_SOURCE } from "./caseSqliteWorkerRows.js";
 import { MERGE_WORKER_SOURCE } from "./caseSqliteWorkerMerge.js";
@@ -55,6 +57,7 @@ function openDatabase(path) {
     "PRAGMA journal_size_limit=" + JOURNAL_SIZE_LIMIT + ";");
   db.exec(${JSON.stringify(CASE_SQLITE_SCHEMA_SQL)} + "PRAGMA user_version=" + SCHEMA_VERSION + ";");
   stampEventTermsOnNewDatabase(db); // #1452: a new file never backfills the term index
+  stampEventIocTextOnNewDatabase(db); // #3456: nor the text half of the ioc index
   return db;
 }
 
@@ -118,9 +121,13 @@ function indexValues(kind, entity) {
     for (const alias of (entity && entity.aliasValues) || []) add("ioc", alias);
   }
   if (kind === "forensicTimeline" || kind === "superTimeline") {
+    const structured = new Set();
     for (const key of ["srcIp", "dstIp", "srcDomain", "dstDomain", "sha256", "md5", "path"]) {
       add("ioc", entity && entity[key]);
+      if (typeof (entity && entity[key]) === "string") structured.add(entity[key]);
     }
+    // #3456: indicators named only in the text (caseSqliteWorkerTextIoc.ts)
+    for (const value of eventTextIocValues(entity, structured)) add("iocText", value);
   }
   for (const technique of (entity && entity.mitreTechniques) || []) add("technique", technique);
   return out;
@@ -314,98 +321,106 @@ function queryEntities(dbPath, kind, query) {
   if (!existsSync(dbPath)) return { entities: [], nextCursor: null, total: 0 };
   const db = openDatabase(dbPath);
   try {
-    const hasIndex = !!(query && typeof query.indexName === "string" &&
-      typeof query.indexValue === "string");
-    const fromClause = hasIndex
-      ? "entity_values indexed_value JOIN entities ON entities.row_id=indexed_value.row_id"
-      : "entities";
-    const where = [];
-    const params = [];
-    if (hasIndex) {
-      where.push("indexed_value.name=?", "indexed_value.value=?", "indexed_value.kind=?");
-      params.push(query.indexName, query.indexValue, kind);
-    } else {
-      where.push("entities.kind=?");
-      params.push(kind);
-    }
-    for (const [field, column] of [
-      ["host", hasIndex ? "indexed_value.host" : "entities.host"],
-      ["source", "entities.source"],
-      ["severity", "entities.severity"],
-      ["entityId", "entities.entity_id"],
-    ]) {
-      if (query && typeof query[field] === "string" && query[field]) {
-        where.push(column + "=?");
-        params.push(query[field]);
-      }
-    }
-    const validFrom = query && typeof query.from === "string" && Number.isFinite(Date.parse(query.from));
-    const validTo = query && typeof query.to === "string" && Number.isFinite(Date.parse(query.to));
-    if (validFrom) {
-      where.push("(entities.timestamp_ms IS NULL OR entities.timestamp_ms>=?)");
-      params.push(Date.parse(query.from));
-    }
-    if (validTo) {
-      where.push("(entities.timestamp_ms IS NULL OR entities.timestamp_ms<=?)");
-      params.push(Date.parse(query.to));
-    }
-    // #928/#1914 search prefilter: caseSqliteWorkerSearch.ts, planned by analysis/searchFoldPrefilter.ts.
-    addSearchPrefilter(db, query, where, params);
-    const totalClause = where.join(" AND ");
-    let total = -1;
-    if (!(query && query.includeTotal === false)) {
-      const hasEntityOnlyFilters = !!(
-        (query && typeof query.source === "string" && query.source) ||
-        (query && typeof query.severity === "string" && query.severity) ||
-        (query && typeof query.entityId === "string" && query.entityId) ||
-        validFrom || validTo || (query && query.searchPrefilter)
-      );
-      const hasAnyFilter = hasIndex || hasEntityOnlyFilters ||
-        !!(query && typeof query.host === "string" && query.host);
-      if (!hasAnyFilter) {
-        const countRow = db.prepare("SELECT count AS n FROM entity_counts WHERE kind=?").get(kind);
-        total = countRow
-          ? Number(countRow.n)
-          : Number(db.prepare("SELECT count(*) AS n FROM entities WHERE kind=?").get(kind).n);
-      } else if (hasIndex && !hasEntityOnlyFilters) {
-        // The covering value index answers indicator/technique + host counts without touching the
-        // multi-gigabyte payload table. Only the returned page joins back to parse complete JSON.
-        total = Number(db.prepare(
-          "SELECT count(*) AS n FROM entity_values indexed_value WHERE " + totalClause
-        ).get(...params).n);
-      } else {
-        total = Number(db.prepare(
-          "SELECT count(*) AS n FROM " + fromClause + " WHERE " + totalClause
-        ).get(...params).n);
-      }
-    }
-    const pageWhere = [...where];
-    const pageParams = [...params];
-    const ordinalColumn = hasIndex ? "indexed_value.ordinal" : "entities.ordinal";
-    if (query && Number.isFinite(query.afterOrdinal)) {
-      pageWhere.push(ordinalColumn + ">?");
-      pageParams.push(Math.floor(query.afterOrdinal));
-    }
-    const pageClause = pageWhere.join(" AND ");
-    const requestedLimit = query && Number.isFinite(query.limit) ? query.limit : 500;
-    const limit = Math.max(0, Math.min(10000, Math.floor(requestedLimit)));
-    const rows = db.prepare(
-      "SELECT entities.ordinal, entities.payload FROM " + fromClause +
-      " WHERE " + pageClause + " ORDER BY " + ordinalColumn + " LIMIT ?"
-    ).all(...pageParams, limit + 1);
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const entities = pageRows.map((row) => JSON.parse(row.payload));
-    return {
-      entities,
-      // Parallel to entities: a post-filtering caller resumes from the row it stopped on (#928).
-      ordinals: pageRows.map((row) => row.ordinal),
-      nextCursor: hasMore && pageRows.length ? pageRows[pageRows.length - 1].ordinal : null,
-      total,
-    };
+    if (!wantsIocText(kind, query)) return queryEntityPage(db, kind, query);
+    if (!eventIocTextIsCurrent(db)) return { needsIndex: true }; // #3456: the writer builds it first
+    const structured = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "ioc" }));
+    const text = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "iocText" }));
+    return mergeIocTextPages(structured, text, query);
   } finally {
     db.close();
   }
+}
+
+function queryEntityPage(db, kind, query) {
+  const hasIndex = !!(query && typeof query.indexName === "string" &&
+    typeof query.indexValue === "string");
+  const fromClause = hasIndex
+    ? "entity_values indexed_value JOIN entities ON entities.row_id=indexed_value.row_id"
+    : "entities";
+  const where = [];
+  const params = [];
+  if (hasIndex) {
+    where.push("indexed_value.name=?", "indexed_value.value=?", "indexed_value.kind=?");
+    params.push(query.indexName, query.indexValue, kind);
+  } else {
+    where.push("entities.kind=?");
+    params.push(kind);
+  }
+  for (const [field, column] of [
+    ["host", hasIndex ? "indexed_value.host" : "entities.host"],
+    ["source", "entities.source"],
+    ["severity", "entities.severity"],
+    ["entityId", "entities.entity_id"],
+  ]) {
+    if (query && typeof query[field] === "string" && query[field]) {
+      where.push(column + "=?");
+      params.push(query[field]);
+    }
+  }
+  const validFrom = query && typeof query.from === "string" && Number.isFinite(Date.parse(query.from));
+  const validTo = query && typeof query.to === "string" && Number.isFinite(Date.parse(query.to));
+  if (validFrom) {
+    where.push("(entities.timestamp_ms IS NULL OR entities.timestamp_ms>=?)");
+    params.push(Date.parse(query.from));
+  }
+  if (validTo) {
+    where.push("(entities.timestamp_ms IS NULL OR entities.timestamp_ms<=?)");
+    params.push(Date.parse(query.to));
+  }
+  // #928/#1914 search prefilter: caseSqliteWorkerSearch.ts, planned by analysis/searchFoldPrefilter.ts.
+  addSearchPrefilter(db, query, where, params);
+  const totalClause = where.join(" AND ");
+  let total = -1;
+  if (!(query && query.includeTotal === false)) {
+    const hasEntityOnlyFilters = !!(
+      (query && typeof query.source === "string" && query.source) ||
+      (query && typeof query.severity === "string" && query.severity) ||
+      (query && typeof query.entityId === "string" && query.entityId) ||
+      validFrom || validTo || (query && query.searchPrefilter)
+    );
+    const hasAnyFilter = hasIndex || hasEntityOnlyFilters ||
+      !!(query && typeof query.host === "string" && query.host);
+    if (!hasAnyFilter) {
+      const countRow = db.prepare("SELECT count AS n FROM entity_counts WHERE kind=?").get(kind);
+      total = countRow
+        ? Number(countRow.n)
+        : Number(db.prepare("SELECT count(*) AS n FROM entities WHERE kind=?").get(kind).n);
+    } else if (hasIndex && !hasEntityOnlyFilters) {
+      // The covering value index answers indicator/technique + host counts without touching the
+      // multi-gigabyte payload table. Only the returned page joins back to parse complete JSON.
+      total = Number(db.prepare(
+        "SELECT count(*) AS n FROM entity_values indexed_value WHERE " + totalClause
+      ).get(...params).n);
+    } else {
+      total = Number(db.prepare(
+        "SELECT count(*) AS n FROM " + fromClause + " WHERE " + totalClause
+      ).get(...params).n);
+    }
+  }
+  const pageWhere = [...where];
+  const pageParams = [...params];
+  const ordinalColumn = hasIndex ? "indexed_value.ordinal" : "entities.ordinal";
+  if (query && Number.isFinite(query.afterOrdinal)) {
+    pageWhere.push(ordinalColumn + ">?");
+    pageParams.push(Math.floor(query.afterOrdinal));
+  }
+  const pageClause = pageWhere.join(" AND ");
+  const requestedLimit = query && Number.isFinite(query.limit) ? query.limit : 500;
+  const limit = Math.max(0, Math.min(10000, Math.floor(requestedLimit)));
+  const rows = db.prepare(
+    "SELECT entities.ordinal, entities.payload FROM " + fromClause +
+    " WHERE " + pageClause + " ORDER BY " + ordinalColumn + " LIMIT ?"
+  ).all(...pageParams, limit + 1);
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const entities = pageRows.map((row) => JSON.parse(row.payload));
+  return {
+    entities,
+    // Parallel to entities: a post-filtering caller resumes from the row it stopped on (#928).
+    ordinals: pageRows.map((row) => row.ordinal),
+    nextCursor: hasMore && pageRows.length ? pageRows[pageRows.length - 1].ordinal : null,
+    total,
+  };
 }
 
 function hasEntityIds(dbPath, kind, ids) {
@@ -582,6 +597,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SUPER_ADOPT_WORKER_SOURCE +
   SUPER_QUERY_WORKER_SOURCE +
   TERMS_WORKER_SOURCE +
+  TEXT_IOC_WORKER_SOURCE +
   SAVE_STATE_WORKER_SOURCE +
   ROWS_WORKER_SOURCE +
   MERGE_WORKER_SOURCE +
@@ -732,6 +748,8 @@ async function dispatch(message) {
     case "superMigrateNeeded": return superMigrateNeeded(message.dbPath, message.tagsPath, message.setAsideMarkers, message.setAsideVersion);
     case "iocCandidates": return iocCandidates(message.dbPath, message.keys, message.ids);
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
+    case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
+    case "eventIocTextState": return eventIocTextState(message.dbPath);
     case "integrity": return integrity(message.dbPath);
     case "backupDatabase": return backupDatabase(message.dbPath, message.targetPath);
     case "restoreDatabase": return restoreDatabase(message.sourcePath, message.targetPath, message.tags);

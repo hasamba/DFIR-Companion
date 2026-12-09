@@ -20,7 +20,8 @@
 // suspicious command lines and LSASS access.
 
 import { worstSeverity as worst, type ForensicEvent, type Severity, type TlpMarking } from "./stateTypes.js";
-import { isNonIndicatorAddress, looksLikeVersionString } from "./ipHygiene.js";
+import { isNonIndicatorAddress } from "./ipHygiene.js";
+import { IPV4_DOTTED_QUAD_RE, textHashValues, textIpv4Values } from "./textIndicatorValues.js";
 import { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc } from "./iocSink.js";
 export { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc };
 import { MONTHS, parseBsdTime } from "./bsdTime.js";
@@ -345,7 +346,7 @@ export const pickHost = (rec: Row): string => hostSource(rec)?.value ?? "";
 
 // ───────────────────────────── IOC / hash helpers ─────────────────────────────
 
-const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/; // octet-validated: a version like 1.457.375.0 is not an IP
+const IPV4 = IPV4_DOTTED_QUAD_RE; // octet-validated: a version like 1.457.375.0 is not an IP (textIndicatorValues.ts)
 const HEX_HASH = /^[a-f0-9]{32}$|^[a-f0-9]{40}$|^[a-f0-9]{64}$/i;
 // A real IPv6 shape check (full + every valid "::"-compressed form), NOT just "contains a colon" —
 // that naive check let ANY colon-bearing string through as a "valid" IPv6 IOC, including free-text
@@ -1258,8 +1259,7 @@ export function genericIocs(pairs: [string, string][], iocSink: Map<string, Siem
 // becoming one match (#755) — see veloTextIocs.ts for why the guard sits on the `(`. The pipe and
 // semicolon stay excluded because a SIEM message is often delimited by them.
 const TEXT_URL_RE = /\bhttps?:\/\/(?:[^\s'"|;>(]|(?<!\])\()+/gi;
-const TEXT_IPV4_RE = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
-const TEXT_HASH_RE = /\b[a-f0-9]{64}\b|\b[a-f0-9]{40}\b|\b[a-f0-9]{32}\b/gi;
+// The IPv4 and hash shapes live in textIndicatorValues.ts: the case index reads them too (#3456).
 // Windows domain/local ACCOUNT SIDs only (S-1-5-21-<3 domain ids>-<RID>). These name a specific
 // principal and are genuinely investigative. Deliberately NOT the well-known service/builtin SIDs
 // (S-1-5-18/19/20 LocalSystem etc., S-1-5-32-* builtin groups) — those ride nearly every Windows
@@ -1278,11 +1278,8 @@ export function textIocs(text: string, sink: Map<string, SiemIoc>, freeText = tr
   for (const m of text.matchAll(TEXT_URL_RE))
     addIoc(sink, "url", trimSentencePunctuation(m[0], text, m.index ?? 0).slice(0, 300), p);
   for (const m of text.match(TEXT_SID_RE) ?? []) addIoc(sink, "sid", m.toUpperCase(), p);
-  for (const m of text.match(TEXT_HASH_RE) ?? []) addIoc(sink, "hash", m.toLowerCase(), p);
-  for (const m of text.matchAll(TEXT_IPV4_RE)) {
-    const ip = looksLikeVersionString(text, m.index ?? 0) ? "" : cleanIp(m[0]); // `ModuleVersion = '1.0.0.0'` is not an address (#1530)
-    if (ip) addIoc(sink, "ip", ip, p);
-  }
+  for (const hash of textHashValues(text)) addIoc(sink, "hash", hash, p);
+  for (const ip of textIpv4Values(text)) addIoc(sink, "ip", ip, p); // version strings skipped (#1530)
   for (const d of extractDomains(text)) addIoc(sink, "domain", d, p);
 }
 

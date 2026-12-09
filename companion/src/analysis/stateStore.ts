@@ -5,7 +5,7 @@ import { wholeCaseLoads, type WholeCaseLoadOptions } from "./wholeCaseLoadLimit.
 import type { CaseStore } from "../storage/caseStore.js";
 import { isStringTooLongError } from "../storage/boundedRead.js";
 import { readOnlyStateOverlay } from "../storage/readOnlyScope.js";
-import { caseSqliteWorker } from "./caseSqliteWorker.js";
+import { caseSqliteWorker, entityIndexName } from "./caseSqliteWorker.js";
 import { requestIocCandidates } from "./iocCandidatesRequest.js";
 import { type ForensicEvent, type InvestigationState, emptyState } from "./stateTypes.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
@@ -55,6 +55,7 @@ export interface EntityQuery {
   source?: string;
   severity?: string;
   ioc?: string;
+  iocIncludesText?: boolean; // #3456: Hunt `ioc=` also matches indicators named in the text
   technique?: string;
   entityId?: string;
   /**
@@ -373,9 +374,8 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
   async queryForensicTimeline(caseId: string, query: EntityQuery = {}): Promise<EntityPage<ForensicEvent>> {
     const startedAt = performance.now();
     await this.ensureMigrated(caseId);
-    const indexName = query.ioc ? "ioc" : query.technique ? "technique" : undefined;
     const indexValue = query.ioc ?? query.technique;
-    const page = await caseSqliteWorker.request<WorkerEntityPage<ForensicEvent>>({
+    const page = await caseSqliteWorker.requestBuildingIndex<WorkerEntityPage<ForensicEvent>>({
       op: "queryEntities",
       dbPath: this.databasePath(caseId),
       kind: "forensicTimeline",
@@ -388,7 +388,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         source: query.source,
         severity: query.severity,
         entityId: query.entityId,
-        indexName,
+        indexName: entityIndexName(query),
         indexValue,
         searchLike: query.searchLike,
         searchPrefilter: query.searchPrefilter,
