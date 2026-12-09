@@ -159,7 +159,9 @@
 .ioc-noise-notice { font-size: 11.5px; color: var(--text-muted); background: var(--bg-secondary);
   border: 1px solid var(--border-color); border-left: 3px solid var(--sev-low);
   border-radius: 5px; padding: 5px 9px; margin-bottom: 6px; }
-.ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 176px; }
+/* Actions column: 7 icon slots x 24px + the label select (max 96px) = 264px, plus slack, so every
+   control sits on one line. 176px wrapped every row once the label select arrived (#2543). */
+.ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 280px; }
 .ioc-header-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 10px 6px; font-size: 10px;
   font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
@@ -186,8 +188,8 @@
 .ioc-attr-attacker { background: var(--danger-bg); color: var(--badge-danger-text); border-color: var(--danger-border); }
 .ioc-attr-sel { font-size: 10px; max-width: 96px; background: none; color: var(--text-muted); border: 1px solid var(--border-color); border-radius: 3px; }
 .ioc-actions-cell { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0; }
-/* 24px target size (#2492): a 24x24 slot per control, glyph centred, no gap. The controls can wrap to
-   a second line (the hunt pivot is added late); two 24px lines fit the row's existing height. */
+/* 24px target size (#2492): a 24x24 slot per control, glyph centred, no gap. The column is sized for
+   one line; wrapping stays only as a fallback (e.g. a long merged-alias chip). */
 .ioc-actions-cell > * { min-width: 24px; min-height: 24px; justify-content: center; text-align: center; }
 .ioc-actions-cell > .hq-pivot { margin-left: 0 !important; }
 .vql-result-wrap { overflow: auto; max-height: 260px; border: 1px solid var(--border-color); border-radius: 5px; }
