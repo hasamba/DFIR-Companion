@@ -47,7 +47,7 @@ import type { NewestOrder } from "../integrations/velociraptor/veloNewestRead.js
 import { createVeloHuntStatusTimers } from "./veloHuntStatusTimers.js";
 import { recordDeployKeepingReports } from "../analysis/huntReportedRunStore.js";
 import * as rec from "./veloHuntRecovery.js";
-import { loadHuntHolds } from "./veloHuntHolds.js";
+import { loadHuntHolds } from "../analysis/veloSourceHolds.js";
 import { createHuntCollectAdmission } from "./veloHuntAdmission.js";
 import { unavailableServerClients } from "./serverSetClients.js";
 import { createTickVelo, huntPassCurrent } from "./veloCaseClient.js";
@@ -380,16 +380,6 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
         await writeFile(file, JSON.stringify({ [name]: rows }), "utf8");
         artifactFiles.push({ name, file, rows: rows.length });
       }
-      skipped.push(...holds.skippedRecords()); // held over a size limit: saved in drop/_held/ (#2755)
-      for (const w of collectWarnings(job.huntId, skipped, cutShort, unread, !!job.timeScope)) logLine(w);
-      let done = completeness(skipped, cutShort, unread); // final: on the job BEFORE the seam grades (#2670)
-      // The artifacts that returned NEITHER rows nor an error — not a failure (they simply had nothing
-      // to report), but worth distinguishing from `skipped` so "N artifacts collected, M had no findings,
-      // K failed to collect" is fully accounted for instead of a bare "+X events" that reads as one artifact.
-      const skippedNames = new Set([...skipped, ...unread].map((s) => s.name)); // unread: silence unproven
-      const producedNames = new Set(artifactFiles.map((a) => a.name));
-      const emptyArtifacts = job.artifacts.filter((a) => !producedNames.has(a) && !skippedNames.has(a));
-
       // 2) Uploaded JSON reports (e.g. THOR/Hayabusa). READ here, IMPORTED further down: every read
       // this collect needs must finish before it takes the import slot, so the slot covers only the
       // writes. Best-effort: a wrong upload VQL for the server version must not break the rows import
@@ -402,6 +392,16 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
           `[velociraptor] hunt uploads read failed (override DFIR_VELOCIRAPTOR_UPLOAD_VQL?): ${(e as Error).message}`,
         );
       }
+      uploads = await holds.uploads(uploads); // an uploaded report over a size limit is held like an artifact
+      skipped.push(...holds.skippedRecords()); // held over a size limit: saved in drop/_held/ (#2755)
+      for (const w of collectWarnings(job.huntId, skipped, cutShort, unread, !!job.timeScope)) logLine(w);
+      let done = completeness(skipped, cutShort, unread); // final: on the job BEFORE the seam grades (#2670)
+      // The artifacts that returned NEITHER rows nor an error — not a failure (they simply had nothing
+      // to report), but worth distinguishing from `skipped` so "N artifacts collected, M had no findings,
+      // K failed to collect" is fully accounted for instead of a bare "+X events" that reads as one artifact.
+      const skippedNames = new Set([...skipped, ...unread].map((s) => s.name)); // unread: silence unproven
+      const producedNames = new Set(artifactFiles.map((a) => a.name));
+      const emptyArtifacts = job.artifacts.filter((a) => !producedNames.has(a) && !skippedNames.has(a));
 
       if (!(await current())) return; // the set changed during the download: nothing lands, nothing re-arms
       // Evidence first (#1874): store every artifact and upload BEFORE the import section, so the

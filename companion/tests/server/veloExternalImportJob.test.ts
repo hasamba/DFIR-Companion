@@ -38,6 +38,7 @@ describe("importArtifactsUnderJob", () => {
       failed: [],
       truncated: [],
       unread: [],
+      held: [],
     });
     expect(seen).toEqual([
       { done: 0, total: 2, detail: "artifact 1/2 · A.One (2 rows)" },
@@ -319,7 +320,10 @@ describe("importArtifactsUnderJob activity entry (#3366)", () => {
 });
 
 describe("externalImportFields (#1645)", () => {
-  const base = { imported: [], addedEvents: 0, addedIocs: 0, failed: [], truncated: [], unread: [] };
+  const base = {
+    ...{ imported: [], addedEvents: 0, addedIocs: 0 },
+    ...{ failed: [], truncated: [], unread: [], held: [] },
+  };
 
   it("says 'no rows' only when every read was complete", () => {
     const f = externalImportFields(base, ["A", "B"], "the hunt returned no rows yet");
@@ -436,5 +440,33 @@ describe("importArtifactsUnderJob hooks (#2700)", () => {
       ),
     ).rejects.toThrow("disk full");
     expect(calls).toEqual(["start A"]);
+  });
+});
+
+describe("importArtifactsUnderJob — the size hold", () => {
+  it("leaves a held artifact out, names it, settles it as read, and never says 'no rows'", async () => {
+    const ingested: string[] = [];
+    const done: string[] = [];
+    const out = await importArtifactsUnderJob(
+      { logLine: () => {} },
+      "c1",
+      "hunt H.1",
+      ["Big", "Small"],
+      async () => ({ rows: [{ a: 1 }] }),
+      async (art) => (ingested.push(art), { addedEvents: 1, addedIocs: 0 }),
+      {
+        hold: async (art) => (art === "Big" ? "held over the hunt artifact size limit" : undefined),
+        onDone: async (art, d) => void done.push(`${art}:${d.status}`),
+      },
+    );
+    expect(ingested).toEqual(["Small"]);
+    expect(out.held).toEqual([
+      { name: "Big", error: "held over the hunt artifact size limit", notImported: "held" },
+    ]);
+    expect(done).toEqual(["Big:complete", "Small:complete"]);
+    const fields = externalImportFields({ ...out, imported: [] }, ["Big"], "the hunt returned no rows yet");
+    expect(fields.heldArtifacts).toHaveLength(1);
+    expect(fields.note).toMatch(/held files list/);
+    expect(fields.note).not.toMatch(/returned no rows/);
   });
 });
