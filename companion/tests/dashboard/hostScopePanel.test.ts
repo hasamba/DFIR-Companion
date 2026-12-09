@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 interface HostScopeApi {
@@ -638,6 +639,64 @@ describe("the toolbar search and exclude terms narrow the panel (#3343)", () => 
     filter.search = "ws-001";
     p.repaintHostScope();
     expect(tableOf(body.innerHTML)).not.toContain("ws-002");
+  });
+});
+
+// The body says "Loading scope…" until the first answer, and "Not loaded" when the case load is
+// stopped before this panel's turn — never a bare "—" that reads as an empty or broken panel.
+describe("the Scope panel's placeholder", () => {
+  const STOPPED = "Not loaded — the case load was stopped. Open a case to load this panel.";
+  function withReset() {
+    let html = `<p class="hs-empty">Loading scope…</p>`;
+    const body = {
+      get innerHTML() {
+        return html;
+      },
+      set innerHTML(v: string) {
+        html = v;
+      },
+      get textContent() {
+        return html.replace(/<[^>]+>/g, "");
+      },
+      dataset: {} as Record<string, string>,
+      addEventListener: () => {},
+    };
+    const resets: Array<(c: string | null) => void> = [];
+    const p = loadDashboardModule<HostScopeLoadApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
+      fetch: () => new Promise(() => {}),
+      document: { getElementById: (id: string) => (id === "hostScopeBody" ? body : null) },
+      DfirPanelDefer: {
+        skip: () => false,
+        stoppedText: STOPPED,
+        onReset: (fn: (c: string | null) => void) => {
+          if (!resets.includes(fn)) resets.push(fn);
+        },
+      },
+    });
+    return { p, body, resets };
+  }
+
+  it("ships as Loading scope… in the page", () => {
+    const html = readFileSync(new URL("../../../public/dashboard.html", import.meta.url), "utf8");
+    expect(html).toContain('<div id="hostScopeBody"><p class="hs-empty">Loading scope…</p></div>');
+  });
+
+  it("says Not loaded when the case load stops before an answer, and Loading again on the next open", () => {
+    const { p, body, resets } = withReset();
+    void p.loadHostScope("c1");
+    expect(resets).toHaveLength(1);
+    resets[0](null);
+    expect(body.textContent).toBe(STOPPED);
+    resets[0]("c2");
+    expect(body.textContent).toBe("Loading scope…");
+  });
+
+  it("never overwrites a painted board on reset", () => {
+    const { p, body, resets } = withReset();
+    void p.loadHostScope("c1");
+    body.innerHTML = "<h3>Hosts</h3>";
+    resets[0](null);
+    expect(body.innerHTML).toBe("<h3>Hosts</h3>");
   });
 });
 

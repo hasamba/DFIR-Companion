@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Watson header on screen** — expand and close buttons stay reachable with Velociraptor connected (closes #3410)
 - **Raw-evidence banner readable in the light theme** — its background now follows the theme instead of a fixed dark brown
 
+- **Scope panel loading text** — Scope & Clearance says "Loading scope…" while it waits its turn, not a bare "—"
 ## [0.49.0] - 2026-12-07
 
 ### Added

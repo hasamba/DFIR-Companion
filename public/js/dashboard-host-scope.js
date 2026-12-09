@@ -301,8 +301,30 @@
     if (typeof setOutOfScopeHosts === "function") setOutOfScopeHosts(caseId, ledger || null);
   }
 
+  // Until the first answer the body reads "Loading scope…" (dashboard.html): the panel sits in the
+  // case-open queue behind slower panels, and a bare "—" there read as empty or broken. A case load
+  // stopped before this panel's turn must not keep claiming to load, so on DfirPanelDefer's reset
+  // the placeholder becomes the shared "Not loaded" line, and back when the next case opens.
+  const LOADING_HTML = `<p class="hs-empty">Loading scope…</p>`;
+  function onHostScopeReset(caseId) {
+    const el = document.getElementById("hostScopeBody");
+    const stopped = typeof DfirPanelDefer !== "undefined" ? DfirPanelDefer.stoppedText : "";
+    if (!el || !stopped) return;
+    const text = String(el.textContent || "").trim();
+    if (caseId === null && text === "Loading scope…") el.innerHTML = `<p class="hs-empty">${esc(stopped)}</p>`;
+    else if (caseId !== null && text === stopped) el.innerHTML = LOADING_HTML;
+  }
+  function listenForReset() {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(onHostScopeReset); // idempotent
+  }
+  // Registered from the loader (as dashboard-comments.js does): a module-scope listener would touch
+  // the DOM before the markup exists. Known gap: a page's FIRST case load stopped before this panel's
+  // turn keeps "Loading scope…" until the next case open.
+
   async function loadHostScope(caseId) {
     if (!caseId) return;
+    listenForReset();
     // A generation token, bumped per load, guards the ledger against out-of-order responses — the
     // same pattern as loadAssetGraph: when the analyst switches cases fast, an older request's
     // late response (success OR failure) must not overwrite or erase the newer case's ledger.
