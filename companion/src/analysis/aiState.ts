@@ -1,6 +1,6 @@
 import type { CustomEntity } from "./anonymize.js";
 import type { NearDuplicate } from "./hostAlias.js";
-import { isTerminal, type Job } from "./jobRegistry.js";
+import { isTerminal, SERVER_RESTART, type Job } from "./jobRegistry.js";
 
 /**
  * What a case's AI is ACTUALLY doing, derived from state the server already holds.
@@ -210,6 +210,18 @@ export function deriveAiState(input: AiStateInput): AiState {
   if (held) return { state: held.gaveUp ? "error" : "idle", detail: held.detail, ...common };
 
   const last = lastEnded(jobs);
+  // A server restart is the analyst's own action, not a failure — and the job it stopped need not
+  // be AI work at all (an import never calls a model). Painting it red as "AI: error" sent analysts
+  // hunting for a broken provider on a case whose AI never ran. Say what happened, without the red;
+  // the jobs list keeps the interrupted row, with a Resume button only for a resumable job.
+  if (last && last.status === "interrupted" && last.failure?.code === SERVER_RESTART) {
+    const next = last.resumable ? "resume it from the jobs list" : "run it again";
+    return {
+      state: "idle",
+      detail: `${last.label ?? last.kind} was stopped by a server restart — ${next}`,
+      ...common,
+    };
+  }
   if (last && BROKEN.includes(last.status)) {
     return {
       state: "error",
