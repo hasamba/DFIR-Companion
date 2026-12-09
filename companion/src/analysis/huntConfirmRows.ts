@@ -4,15 +4,15 @@ import type { ConfirmCandidate } from "./huntConfirmList.js";
  * The client's confirm list as the analyst and the client see it (#3427). PURE, display only.
  *
  * confirmCandidates (huntConfirmList.ts) stays one entry per hunt item; report history still reads it.
- * This projection folds the entries that are the same file to the person answering:
- *   - one file seen under several evidence families (ran / autorun / download …);
- *   - one file in numbered Remote Desktop session temp folders (`…\temp\1\x`, `…\temp\24\x`) and in the
- *     plain temp folder (`…\temp\x`).
- * Shortcuts (.lnk) are left off: approval matches the file that runs, never the shortcut to it.
+ * This projection folds every entry with the same program name (case ignored) into one row (#3435,
+ * the analyst's decision): every folder it was seen in, every evidence family, with or without a path.
+ * One answer from the client covers them all. Shortcuts (.lnk) are left off: approval matches the
+ * file that runs, never the shortcut to it. Names are read without NUL characters (UTF-16 text read
+ * as bytes stores one after every letter), for the shortcut check, the grouping and the display only.
  *
  * Every row keeps each underlying item's EXACT identity as a part (family, program, path pattern,
  * hashes, verified signer). A mark is saved per part, so what a verdict covers, how it matches, and
- * how a later mark replaces or resets it are unchanged. Items with no path are never folded.
+ * how a later mark replaces or resets it are unchanged.
  */
 export interface ConfirmPart {
   family: ConfirmCandidate["family"];
@@ -27,8 +27,10 @@ export interface ConfirmRow {
   /** Stable: the sorted part keys, so it does not depend on which family came first. */
   key: string;
   program: string;
-  /** The path shown: session temp folders collapsed. Never used for matching. */
+  /** The first of `paths`, or "" when no part has a path. Never used for matching. */
   pathPattern: string;
+  /** Every folder the program was seen in: distinct, session temp folders collapsed, sorted. Display only. */
+  paths: string[];
   extension: string;
   /** Program-family name (versions and copy markers stripped), for "Group by program". */
   group: string;
@@ -70,12 +72,18 @@ export function programGroup(program: string): string {
     .trim();
 }
 
-const isShortcut = (c: ConfirmCandidate): boolean => /\.lnk$/i.test(c.program.trim());
+/** The name as shown and grouped: NUL characters dropped, trimmed. The stored identity keeps the exact name. */
+export function cleanProgramName(program: string): string {
+  return program.replace(/\u0000/g, "").trim();
+}
 
-const groupKey = (c: ConfirmCandidate): string =>
-  c.pathPattern
-    ? `${c.program.toLowerCase()}|${collapseSessionTemp(c.pathPattern).toLowerCase()}`
-    : `nopath|${c.key}`;
+const isShortcut = (c: ConfirmCandidate): boolean => /\.lnk$/i.test(cleanProgramName(c.program));
+
+/** One group per program name; an item whose name is empty once cleaned stays on its own. */
+const groupKey = (c: ConfirmCandidate): string => {
+  const name = cleanProgramName(c.program).toLowerCase();
+  return name ? `name|${name}` : `item|${c.key}`;
+};
 
 const unique = <T>(lists: readonly (readonly T[])[]): T[] => [...new Set(lists.flat())];
 
@@ -92,6 +100,10 @@ function partOf(c: ConfirmCandidate): ConfirmPart {
 
 function rowOf(members: readonly ConfirmCandidate[]): ConfirmRow {
   const first = members[0];
+  const program = cleanProgramName(first.program) || first.program;
+  const paths = unique(
+    members.map((m) => (m.pathPattern ? [collapseSessionTemp(m.pathPattern)] : [])),
+  ).sort();
   const hostNames = unique(members.map((m) => m.hosts));
   // The union of the host keys each part counted; a part listed only up to 20 names, so never the names.
   const counted = unique(members.map((m) => m.countedHostKeys ?? []));
@@ -101,10 +113,11 @@ function rowOf(members: readonly ConfirmCandidate[]): ConfirmRow {
       .map((m) => m.key)
       .sort()
       .join("\n"),
-    program: first.program,
-    pathPattern: collapseSessionTemp(first.pathPattern),
-    extension: extensionOf(first.program),
-    group: programGroup(first.program) || first.program.toLowerCase(),
+    program,
+    pathPattern: paths[0] ?? "",
+    paths,
+    extension: extensionOf(program),
+    group: programGroup(program) || program.toLowerCase(),
     families: unique(members.map((m) => [m.family])).sort(),
     hostCount,
     hosts: [...hostNames].sort().slice(0, HOSTS_LISTED),
@@ -122,7 +135,9 @@ export function confirmRows(candidates: readonly ConfirmCandidate[]): ConfirmRow
   for (const c of candidates) {
     if (isShortcut(c)) continue;
     const k = groupKey(c);
-    groups.set(k, [...(groups.get(k) ?? []), c]);
+    const bucket = groups.get(k);
+    if (bucket) bucket.push(c);
+    else groups.set(k, [c]);
   }
   const rows = [...groups.values()].map(rowOf);
   const label = (r: ConfirmRow) => `${r.program} ${r.pathPattern}`;
@@ -132,40 +147,69 @@ export function confirmRows(candidates: readonly ConfirmCandidate[]): ConfirmRow
 /**
  * A row's parts as one CSV cell (`item_identity`), so the client's filled file saves the same per-item
  * marks the panel does. Per part: family|program|path|sha256+…|sha1+…|signer, each field URI-encoded;
- * parts joined by " ; ". The client may ignore it; a file without it imports the old way.
+ * parts joined by " ; ", after a leading `parts=N` count (#3435) so a cell cut short after a whole part
+ * is refused instead of answering for only some of the items. The client may ignore it; a file
+ * without it imports the old way.
  */
 export function encodeIdentity(parts: readonly ConfirmPart[]): string {
-  const f = (v: string) => encodeURIComponent(v);
-  return parts
-    .map((p) =>
-      [p.family, p.program, p.pathPattern, p.sha256.join("+"), p.sha1.join("+"), p.approvableSigner ?? ""]
-        .map(f)
-        .join("|"),
-    )
-    .join(" ; ");
+  return [`parts=${parts.length}`, ...parts.map(encodePart)].join(" ; ");
+}
+
+function encodePart(p: ConfirmPart): string {
+  return [p.family, p.program, p.pathPattern, p.sha256.join("+"), p.sha1.join("+"), p.approvableSigner ?? ""]
+    .map((v) => encodeURIComponent(v))
+    .join("|");
+}
+
+/** A spreadsheet cell holds 32 767 characters; an identity cell stays well under it. */
+export const IDENTITY_CELL_MAX = 30_000;
+
+/**
+ * A row's parts in runs whose identity cell fits IDENTITY_CELL_MAX (#3435): a program seen in hundreds
+ * of folders is exported as several CSV rows, so no spreadsheet can cut its identity short.
+ */
+export function identityChunks(parts: readonly ConfirmPart[]): ConfirmPart[][] {
+  const chunks: ConfirmPart[][] = [];
+  let run: ConfirmPart[] = [];
+  let size = 0;
+  for (const p of parts) {
+    const len = encodePart(p).length + 3; // " ; "
+    if (run.length && size + len > IDENTITY_CELL_MAX - 20) {
+      chunks.push(run);
+      run = [];
+      size = 0;
+    }
+    run.push(p);
+    size += len;
+  }
+  if (run.length) chunks.push(run);
+  return chunks;
 }
 
 /** The parts from an `item_identity` cell; null when the cell is not one this function wrote. */
 export function decodeIdentity(cell: string): ConfirmPart[] | null {
   const list = (v: string) => v.split("+").filter(Boolean);
   try {
-    const parts = cell
+    const segments = cell
       .split(" ; ")
       .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => {
-        const raw = s.split("|");
-        if (raw.length !== 6) throw new Error("bad part");
-        const [family, program, pathPattern, sha256, sha1, signer] = raw.map(decodeURIComponent);
-        return {
-          family: family as ConfirmPart["family"],
-          program,
-          pathPattern,
-          sha256: list(sha256),
-          sha1: list(sha1),
-          ...(signer ? { approvableSigner: signer } : {}),
-        };
-      });
+      .filter(Boolean);
+    const count = /^parts=(\d+)$/.exec(segments[0] ?? "");
+    if (count) segments.shift();
+    if (count && Number(count[1]) !== segments.length) return null;
+    const parts = segments.map((s) => {
+      const raw = s.split("|");
+      if (raw.length !== 6) throw new Error("bad part");
+      const [family, program, pathPattern, sha256, sha1, signer] = raw.map(decodeURIComponent);
+      return {
+        family: family as ConfirmPart["family"],
+        program,
+        pathPattern,
+        sha256: list(sha256),
+        sha1: list(sha1),
+        ...(signer ? { approvableSigner: signer } : {}),
+      };
+    });
     return parts.length ? parts : null;
   } catch {
     return null;

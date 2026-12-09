@@ -22,7 +22,7 @@ import type { RouteContext } from "./context.js";
  *                                             to an archived client (409, #2941), and under the
  *                                             client's lock, so a delete of it cannot slip in between.
  *   GET  /cases/:id/hunt/candidates         — what the client still has to confirm, rarest first: one
- *                                             row per file (confirmRows, #3427), every row, with total.
+ *                                             row per program name (confirmRows, #3427/#3435), every row, with total.
  *   GET  /cases/:id/hunt/confirm-list.csv   — the same list for the client (export right).
  *   GET  /cases/:id/hunt/confirm-list.md
  *

@@ -1087,13 +1087,14 @@ not confirmed yet, rarest first (a program on 1 of 40 PCs comes before one on al
 from the hunt results, not from the case IOCs. "0 item(s) waiting" means nothing in this case has
 produced items yet.
 
-Each file is listed **once**: a file seen both as run and as an autorun is one row, and a file
-unpacked into numbered Remote Desktop session temp folders (`…\Temp\1\…`, `…\Temp\24\…`) is one
-row with every host. Shortcuts (`.lnk`) are left off, because an approval matches the file that runs,
-not the shortcut to it. One mark on a row saves an answer for every file it stands for.
+Each program name is listed **once**: every copy of it — in any folder (installer temp folders,
+network paths, user folders), seen as run, autorun or download — is one row with every host. The
+**Path** column shows the first folder and "(+N more folders)"; open it to see them all. Shortcuts
+(`.lnk`) are left off, because an approval matches the file that runs, not the shortcut to it. One
+mark on a row saves an answer for every copy it stands for, in every folder.
 
 **Narrow a long list** with the boxes above the table: **extension**, **evidence** (ran, present on
-disk, autorun, downloaded, installed) and a **search** on program and path. Tick **Group by program**
+disk, autorun, downloaded, installed) and a **search** on program and every folder. Tick **Group by program**
 to fold copies of one tool whose names differ only by version or a "(2)" under one heading; ticking
 the heading ticks all of them. **Select all shown** ticks the rows on screen, and the count next to it
 says how many are ticked (and how many of those the filter hides). The table draws 500 rows at a time;

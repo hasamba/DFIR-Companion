@@ -126,14 +126,54 @@ describe("confirmRows (#3427)", () => {
     ]);
   });
 
-  it("never folds items with no path, and keeps different programs apart", () => {
+  it("folds every copy of one program name into one row, no-path items included, keeping programs apart (#3435)", () => {
     const rows = confirmRows([
       cand({ family: "installed", program: "7-zip", pathPattern: "" }),
       cand({ family: "program", program: "7-zip", pathPattern: "" }),
+      cand({ program: "Setup.exe", pathPattern: "\\program files\\vendorinstalltemp{1111}", hosts: ["A"] }),
+      cand({ program: "setup.exe", pathPattern: "\\programdata\\package cache\\{2222}", hosts: ["B"] }),
+      cand({ program: "SETUP.EXE", pathPattern: "\\users\\*\\downloads", hosts: ["A"] }),
+      cand({ program: "setup.exe", pathPattern: "", family: "installed", hosts: ["C"] }),
       cand({ program: "other.exe" }),
     ]);
     expect(rows).toHaveLength(3);
-    expect(rows.filter((r) => !r.approvable)).toHaveLength(2);
+    const setup = rows.find((r) => r.program.toLowerCase() === "setup.exe")!;
+    expect(setup.parts).toHaveLength(4);
+    expect(setup.paths).toEqual([
+      "\\program files\\vendorinstalltemp{1111}",
+      "\\programdata\\package cache\\{2222}",
+      "\\users\\*\\downloads",
+    ]);
+    expect(setup.pathPattern).toBe(setup.paths[0]);
+    expect(setup.hosts).toEqual(["A", "B", "C"]);
+    expect(setup.approvable).toBe(true);
+    const zip = rows.find((r) => r.program === "7-zip")!;
+    expect(zip.parts).toHaveLength(2);
+    expect(zip.paths).toEqual([]);
+    expect(zip.approvable).toBe(false);
+  });
+
+  it("leaves off a shortcut whose name has a NUL after every letter, and shows such a program cleaned (#3435)", () => {
+    const padded = (s: string) => [...s].map((ch) => `${ch}\u0000`).join("");
+    const rows = confirmRows([
+      cand({ program: padded("my report.lnk") }),
+      cand({ program: padded("Tool.exe"), pathPattern: "\\a" }),
+      cand({ program: "tool.exe", pathPattern: "\\b" }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].program).not.toContain("\u0000");
+    expect(rows[0].program.toLowerCase()).toBe("tool.exe");
+    expect(rows[0].extension).toBe(".exe");
+    // The stored identity keeps the exact name, so a mark still matches the inventory item.
+    expect(rows[0].parts.map((p) => p.program)).toContain(padded("Tool.exe"));
+  });
+
+  it("never folds two items whose names are empty once cleaned (#3435)", () => {
+    const rows = confirmRows([
+      cand({ program: "\u0000", pathPattern: "\\a" }),
+      cand({ program: " ", pathPattern: "\\b" }),
+    ]);
+    expect(rows).toHaveLength(2);
   });
 
   it("gives a row the same key whichever family comes first", () => {
