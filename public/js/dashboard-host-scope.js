@@ -409,7 +409,9 @@
         // decision that never landed must be SAID — the caller surfaces this, no caller consumed
         // the boolean, and a silent false left the analyst believing their clearance was recorded.
         const e = await r.json().catch(() => ({}));
-        throw Object.assign(new Error(e.error || "HTTP " + r.status), { definite: true });
+        // Only a 4xx is a refusal that guarantees nothing was appended; a 5xx can come after the
+        // append (the response's own read failed), so its outcome is unknown (#3443).
+        throw Object.assign(new Error(e.error || "HTTP " + r.status), { definite: r.status >= 400 && r.status < 500 });
       }
       ledger = await r.json();
     } catch (err) {

@@ -733,6 +733,16 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
     expect(h.body.innerHTML).not.toContain("Saving…");
   });
 
+  it("a server error after the save is treated as unknown: the board reloads and the host stays Saving…", async () => {
+    const h = await loaded();
+    h.press("host-a", "out-of-scope");
+    h.posts()[0].resolve({ ok: false, status: 500, json: async () => ({ error: "read failed" }) });
+    await drain();
+    expect(h.alerts.join()).toMatch(/may have been recorded/);
+    expect(rowOf(h.body.innerHTML, "host-a")).toContain("Saving…");
+    expect(h.pending.filter((x) => x.url.endsWith("/host-scope"))).toHaveLength(2);
+  });
+
   it("an unknown outcome (no answer) reloads the board and stays Saving… until the reload paints", async () => {
     const h = await loaded();
     h.press("host-a", "out-of-scope");
