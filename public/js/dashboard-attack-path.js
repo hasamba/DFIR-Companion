@@ -147,6 +147,7 @@ function attackPathHtml(text, events, view) {
   return (
     `<div class="ap" data-ap-view="${shown}">` +
     apTabsHtml(shown) +
+    apOosButtonHtml() +
     `<div class="ap-steps">${apHopsHtml(placed)}${apStepsHtml(placed)}</div>` +
     `<div class="ap-hosts">${apLanesHtml(placed)}</div></div>`
   );
@@ -272,6 +273,16 @@ function apTabsHtml(shown) {
   const tab = (view, label) =>
     `<button type="button" class="ap-tab" role="tab" data-act="attackPathView" data-view="${view}" aria-selected="${shown === view}">${label}</button>`;
   return `<div class="ap-tabs" role="tablist" aria-label="Attack Path layout">${tab("steps", "Steps")}${tab("hosts", "Hosts")}</div>`;
+}
+
+// The "Hide out-of-scope hosts" toggle (#3436), beside the tab list rather than in it. Drawn hidden:
+// js/dashboard-oos-filter.js shows it once a Hosts row is marked out of scope, and owns its state.
+function apOosButtonHtml() {
+  return (
+    `<button type="button" class="ap-oos-btn" data-act="attackPathOosHide" aria-pressed="false" hidden ` +
+    `title="Hide the Hosts-view rows of hosts marked out of scope. The steps and the hop line keep them.">` +
+    `Hide out-of-scope hosts</button>`
+  );
 }
 
 // "203.0.113.47 ⇄ WKSTN-JSMITH → DC01 → FS01": the C2 addresses, then each host in the order the
@@ -408,6 +419,7 @@ window.DfirAttackPath = {
   apRangeEventAt,
   apNamedHosts,
   apTabsHtml,
+  apOosButtonHtml,
   apHopsHtml,
   apStepsHtml,
   apNumHtml,

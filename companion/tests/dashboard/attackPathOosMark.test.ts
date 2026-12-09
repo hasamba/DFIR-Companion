@@ -27,7 +27,6 @@ class El {
   classes = new Set<string>();
   children: El[] = [];
   parent: El | null = null;
-  after?: (b: El) => void;
   classList = {
     toggle: (c: string, on: boolean) => (on ? this.classes.add(c) : this.classes.delete(c)),
   };
@@ -71,14 +70,23 @@ class El {
 function panel() {
   const tabs = new El(".ap-tabs");
   const box = new El(".ap");
-  tabs.after = (b) => box.add(b);
   const hop1 = new El(".ap-host", "WKS-01");
   const hop2 = new El(".ap-host", "HostSRV.example");
   const target = new El(".ap-host", "→ HostSRV.example");
   const rowA = new El("tr").add(new El("th").add(new El(".ap-host", "WKS-01")));
   const rowB = new El("tr").add(new El("th").add(new El(".ap-host", "HostSRV.example")));
   const rowNone = new El("tr").add(new El("th").add(new El(".ap-nohost", "Host not named")));
-  box.add(tabs, new El(".ap-hops").add(hop1, hop2), target, new El(".ap-lanes").add(rowA, rowB, rowNone));
+  const btn = new El("button"); // drawn hidden by the renderer (apOosButtonHtml)
+  btn.className = "ap-oos-btn";
+  btn.hidden = true;
+  btn.dataset.act = "attackPathOosHide";
+  box.add(
+    tabs,
+    btn,
+    new El(".ap-hops").add(hop1, hop2),
+    target,
+    new El(".ap-lanes").add(rowA, rowB, rowNone),
+  );
   const root = new El("#attackerPath").add(box);
   return { root, box, hop1, hop2, target, rowA, rowB, rowNone };
 }
@@ -99,7 +107,6 @@ function load(o: { store?: Record<string, string>; storageThrows?: boolean; fetc
     activeCaseId: "c1",
     document: {
       getElementById: (id: string) => (id === "attackerPath" ? p.root : null),
-      createElement: (tag: string) => new El(tag),
     },
     localStorage: {
       getItem: (k: string) => {
@@ -148,7 +155,7 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
     api.setOutOfScopeHosts("c1", ledger([]));
     api.paintAttackPathOos();
     expect(p.hop2.classes.has("ap-oos")).toBe(false);
-    expect(button(p.box)).toBeUndefined();
+    expect(button(p.box)!.hidden).toBe(true);
     api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
     api.activeCaseId = "c2";
     api.paintAttackPathOos();
@@ -236,6 +243,25 @@ describe("apNamedHost prefers the full name when two hosts share a short name (#
   it("an ambiguous short name names neither; an unambiguous one still matches", () => {
     expect(ap.apNamedHost(step("PsExec to srv."), hosts)).toBe("");
     expect(ap.apNamedHost(step("PsExec to DC01."), hosts)).toBe("DC01");
+  });
+});
+
+describe("the renderer draws the toggle hidden, beside the tab list (#3436)", () => {
+  const ap = loadDashboardModule<AttackPathApi>("dashboard-attack-path.js", [
+    "dashboard-escape.js",
+    "dashboard-text.js",
+    "dashboard-fragments.js",
+  ]);
+  it("emits one hidden button after the tablist", () => {
+    const html = ap.attackPathHtml(
+      "1. **Execution (T1059)** — May 16 08:00: Script ran.\n2. **Discovery (T1087)** — May 16 08:05: Net commands.",
+      [],
+      "steps",
+    );
+    const tabsEnd = html.indexOf("</div>", html.indexOf('class="ap-tabs"'));
+    const btn = html.indexOf('data-act="attackPathOosHide"');
+    expect(btn).toBeGreaterThan(tabsEnd);
+    expect(html).toMatch(/class="ap-oos-btn"[^>]*hidden/);
   });
 });
 

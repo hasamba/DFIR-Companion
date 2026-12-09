@@ -177,22 +177,6 @@
       .replace(/^\s*→\s*/, "")
       .trim();
   }
-  function apButton(box) {
-    let b = box.querySelector(".ap-oos-btn");
-    if (b || typeof document.createElement !== "function") return b;
-    const tabs = box.querySelector(".ap-tabs");
-    if (!tabs) return null;
-    b = document.createElement("button");
-    b.type = "button";
-    b.className = "ap-oos-btn";
-    b.dataset.act = "attackPathOosHide";
-    b.textContent = "Hide out-of-scope hosts";
-    b.title = "Hide the Hosts-view rows of hosts marked out of scope. The steps and the hop line keep them.";
-    // Beside the tab list, not in it: it is a toggle, not a tab.
-    if (typeof tabs.after === "function") tabs.after(b);
-    else box.appendChild(b);
-    return b;
-  }
   function paintAttackPathOos() {
     if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
     const root = document.getElementById("attackerPath");
@@ -213,7 +197,7 @@
     }
     const hideRows = rows > 0 && readApRowsHidden();
     box.dataset.apOosHidden = hideRows ? "1" : "";
-    const b = rows > 0 ? apButton(box) : box.querySelector(".ap-oos-btn");
+    const b = box.querySelector(".ap-oos-btn"); // drawn hidden by js/dashboard-attack-path.js
     if (b) {
       b.hidden = rows === 0;
       b.setAttribute("aria-pressed", hideRows ? "true" : "false");
