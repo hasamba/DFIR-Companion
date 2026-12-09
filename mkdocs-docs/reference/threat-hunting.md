@@ -120,8 +120,9 @@ it is still pending.
    **Reset to Unknown**, or import the client's filled CSV (fill the `verdict` column with
    `approved`, `not allowed` or `unknown`; leave the last column, `item_identity`, as it is — it
    tells the import which files a row stands for). You are asked for the source of the answer, for
-   example "client email 2026-11-20". Each file is one row: evidence families and numbered Remote
-   Desktop session temp folders are folded together, and `.lnk` shortcuts are left off.
+   example "client email 2026-11-20". Each program name is one row: every folder and evidence family
+   it was seen in is folded together, so one answer covers every copy, and `.lnk` shortcuts are
+   left off. A program in hundreds of folders may take several CSV rows.
 3. Record blocked download categories (torrent, file-sharing, cloud-storage, paste-sites,
    remote-access) and blocked or approved download sites. Blocking `example.com` also blocks
    `dl.example.com`, never `notexample.com`.
