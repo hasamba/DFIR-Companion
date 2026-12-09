@@ -66,15 +66,15 @@ class El {
   }
 }
 
-// Hop line: WKS-01 → hostsrv.example; Hosts view: one row per host plus "Host not named".
+// Hop line: WKS-01 → wks-oos-01.example; Hosts view: one row per host plus "Host not named".
 function panel() {
   const tabs = new El(".ap-tabs");
   const box = new El(".ap");
   const hop1 = new El(".ap-host", "WKS-01");
-  const hop2 = new El(".ap-host", "HostSRV.example");
-  const target = new El(".ap-host", "→ HostSRV.example");
+  const hop2 = new El(".ap-host", "WKS-OOS-01.example");
+  const target = new El(".ap-host", "→ WKS-OOS-01.example");
   const rowA = new El("tr").add(new El("th").add(new El(".ap-host", "WKS-01")));
-  const rowB = new El("tr").add(new El("th").add(new El(".ap-host", "HostSRV.example")));
+  const rowB = new El("tr").add(new El("th").add(new El(".ap-host", "WKS-OOS-01.example")));
   const rowNone = new El("tr").add(new El("th").add(new El(".ap-nohost", "Host not named")));
   const btn = new El("button"); // drawn hidden by the renderer (apOosButtonHtml)
   btn.className = "ap-oos-btn";
@@ -93,7 +93,7 @@ function panel() {
 
 function ledger(spellings: string[]) {
   return {
-    hosts: [{ name: "hostsrv.example", effectiveStatus: "out-of-scope" }],
+    hosts: [{ name: "wks-oos-01.example", effectiveStatus: "out-of-scope" }],
     outOfScopeSpellings: spellings,
     outOfScopeShownForReview: 0,
   };
@@ -133,9 +133,9 @@ const button = (box: El) => box.children.find((c) => c.className === "ap-oos-btn
 describe("Attack Path out-of-scope marks (#3436)", () => {
   it("marks the hop, the move target and the Hosts row with the timeline toggle off, case-insensitive", () => {
     const { api, p } = load();
-    api.setOutOfScopeHosts("c1", ledger(["hostsrv.example", "hostsrv"]));
+    api.setOutOfScopeHosts("c1", ledger(["wks-oos-01.example", "wks-oos-01"]));
     api.paintAttackPathOos();
-    expect(api.isOutOfScopeHostKnown(" HostSRV.example. ")).toBe(true);
+    expect(api.isOutOfScopeHostKnown(" WKS-OOS-01.example. ")).toBe(true);
     for (const el of [p.hop2, p.target]) {
       expect(el.classes.has("ap-oos")).toBe(true);
       expect(el.attrs.title).toMatch(/out of scope in Host Scope/);
@@ -156,7 +156,7 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
     api.paintAttackPathOos();
     expect(p.hop2.classes.has("ap-oos")).toBe(false);
     expect(button(p.box)!.hidden).toBe(true);
-    api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
+    api.setOutOfScopeHosts("c1", ledger(["wks-oos-01.example"]));
     api.activeCaseId = "c2";
     api.paintAttackPathOos();
     expect(p.hop2.classes.has("ap-oos")).toBe(false);
@@ -166,14 +166,14 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
   it("a ledger push repaints the marks, and a live change drops them until the refresh lands", () => {
     const { api, p } = load();
     api.paintAttackPathOos();
-    api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
+    api.setOutOfScopeHosts("c1", ledger(["wks-oos-01.example"]));
     expect(p.hop2.classes.has("ap-oos")).toBe(true);
     api.outOfScopeLiveChange("c1");
     expect(p.hop2.classes.has("ap-oos")).toBe(false);
   });
 
   it("fetches the ledger itself when the Scope panel never reported (hidden panel), once", async () => {
-    const { api, p, calls } = load({ fetchBody: ledger(["hostsrv.example"]) });
+    const { api, p, calls } = load({ fetchBody: ledger(["wks-oos-01.example"]) });
     api.paintAttackPathOos();
     api.paintAttackPathOos(); // still loading: no second read
     expect(calls).toEqual(["/cases/c1/host-scope"]);
@@ -194,7 +194,7 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
   });
 
   it("asks again after leaving the case while its read was in flight", async () => {
-    const { api, calls } = load({ fetchBody: ledger(["hostsrv.example"]) });
+    const { api, calls } = load({ fetchBody: ledger(["wks-oos-01.example"]) });
     api.paintAttackPathOos(); // c1's own read starts
     api.activeCaseId = "c2"; // the analyst leaves before it answers
     await new Promise((r) => setTimeout(r, 0));
@@ -205,7 +205,7 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
 
   it("the panel button hides only the marked Hosts rows, and the choice survives a repaint", () => {
     const { api, p, store } = load();
-    api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
+    api.setOutOfScopeHosts("c1", ledger(["wks-oos-01.example"]));
     api.paintAttackPathOos();
     api.toggleAttackPathOosHidden();
     expect(p.box.dataset.apOosHidden).toBe("1");
@@ -219,7 +219,7 @@ describe("Attack Path out-of-scope marks (#3436)", () => {
 
   it("keeps the choice in memory when storage is blocked", () => {
     const { api, p } = load({ storageThrows: true });
-    api.setOutOfScopeHosts("c1", ledger(["hostsrv.example"]));
+    api.setOutOfScopeHosts("c1", ledger(["wks-oos-01.example"]));
     api.toggleAttackPathOosHidden();
     api.paintAttackPathOos();
     expect(p.box.dataset.apOosHidden).toBe("1");

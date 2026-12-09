@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Scope panel loading text** — Scope & Clearance says "Loading scope…" while it waits its turn, not a bare "—"
+- **Settings save keeps .env lines apart** — the file now ends in a line break, so a line added later can no longer merge into the last saved setting
+- **Server, storage & logs heading** — disk-space, log, bind and undo settings no longer appear under "Evidence drop folder"
 - **Host Scope decisions while saving** — the pressed host shows Saving… until the board reflects it, and a second press no longer records the decision twice (closes #3443)
 - **AI pill after a restart** — a job a server restart stopped (e.g. an import with AI off) no longer shows a red "AI: error"; the pill names the job and says to resume or re-run it
 - **Client Baseline confirm list: one row per program name** — every folder of a program on one row, NUL-padded `.lnk` names left off (closes #3435)

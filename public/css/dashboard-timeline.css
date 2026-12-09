@@ -159,9 +159,10 @@
 .ioc-noise-notice { font-size: 11.5px; color: var(--text-muted); background: var(--bg-secondary);
   border: 1px solid var(--border-color); border-left: 3px solid var(--sev-low);
   border-radius: 5px; padding: 5px 9px; margin-bottom: 6px; }
-/* Actions column: 7 icon slots x 24px + the label select (max 96px) = 264px, plus slack, so every
-   control sits on one line. 176px wrapped every row once the label select arrived (#2543). */
-.ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 280px; }
+/* Actions column: 7 icon buttons (24-28px each, no margin, see below) + the label select (max 96px)
+   is ~270px rendered; 300px leaves slack so every control sits on one line. 176px, then 280px with
+   the buttons' global 4px margins still applied, wrapped every row (#2543). */
+.ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 300px; }
 .ioc-header-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 10px 6px; font-size: 10px;
   font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
@@ -192,6 +193,9 @@
    one line; wrapping stays only as a fallback (e.g. a long merged-alias chip). */
 .ioc-actions-cell > * { min-width: 24px; min-height: 24px; justify-content: center; text-align: center; }
 .ioc-actions-cell > .hq-pivot { margin-left: 0 !important; }
+/* The chips' global margin-left: 4px (comment, tag, hunt, chain, fp) is the gap this cell drops.
+   Two classes so it beats .fp-btn, which is declared later in this file. */
+.ioc-row .ioc-actions-cell > * { margin-left: 0; }
 .vql-result-wrap { overflow: auto; max-height: 260px; border: 1px solid var(--border-color); border-radius: 5px; }
 .vql-result { border-collapse: collapse; font-size: 11px; width: 100%; }
 .vql-result th, .vql-result td { border: 1px solid var(--border-color); padding: 3px 6px; text-align: left; vertical-align: top; white-space: nowrap; }
