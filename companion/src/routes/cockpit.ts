@@ -171,7 +171,8 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       hostAliasIndex(caseId),
       importSteps(caseId),
       falsePositives.peek(caseId),
-      outOfScopeFor(caseId, signal),
+      // Only the GET (the one caller with a signal) shows the story; a card action never reads it.
+      signal ? outOfScopeFor(caseId, signal) : Promise.resolve(undefined),
     ]);
     const sinceHandoff = await cockpitSinceHandoff(ctx, caseId, state, workflows, importMeta ?? null, () =>
       handoffCheckpoints.latest(caseId),
