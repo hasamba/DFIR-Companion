@@ -668,7 +668,9 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
       alert: (msg: string) => alerts.push(msg),
     });
     const press = (host: string, to: string) => {
-      const button = { getAttribute: (a: string) => (a === "data-hs-host" ? host : a === "data-hs-action" ? to : null) };
+      const button = {
+        getAttribute: (a: string) => (a === "data-hs-host" ? host : a === "data-hs-action" ? to : null),
+      };
       listener!({ target: { closest: (sel: string) => (sel === "[data-hs-action]" ? button : null) } });
     };
     const posts = () => pending.filter((x) => x.url.includes("/host-scope/"));
@@ -681,7 +683,10 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
     json: async () =>
       ledger({
         hosts: [
-          host({ name: "host-a", ...(to ? { effectiveStatus: to, decision: { to, analyst: "x", reason: "r" } } : {}) }),
+          host({
+            name: "host-a",
+            ...(to ? { effectiveStatus: to, decision: { to, analyst: "x", reason: "r" } } : {}),
+          }),
           host({ name: "host-b" }),
         ],
       }),
