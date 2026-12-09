@@ -726,6 +726,7 @@
     "clientProfileStore.ts": "analysis/hunt",
     "huntClientLink.ts": "analysis/hunt",
     "huntConfirmList.ts": "analysis/hunt",
+    "huntConfirmRows.ts": "analysis/hunt",
     "downloadCategories.ts": "analysis/hunt",
     "huntMaskNames.ts": "analysis/hunt",
     "huntGradeBaseline.ts": "analysis/hunt",
