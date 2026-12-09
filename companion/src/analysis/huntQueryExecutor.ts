@@ -50,6 +50,8 @@ export interface HuntSourceRequest {
   plan: HuntIndexedPlan;
   cursor: number | null;
   limit: number;
+  /** #3460: ordinals of the rows case IOCs with the `ioc=` value were extracted from, ascending. */
+  iocLinkedOrdinals?: readonly number[];
 }
 
 export interface HuntEventPage {
@@ -61,8 +63,11 @@ export interface HuntEventSource {
   readPage(request: HuntSourceRequest): Promise<HuntEventPage>;
   /** One-time index preparation the plan needs, awaited before the scan clock starts (#3456). */
   prepare?(request: Pick<HuntSourceRequest, "caseId" | "dataset" | "plan">): Promise<void>;
-  /** #3460: value -> ids of the events case IOCs with that value were extracted from (huntIocLinks.ts). */
-  iocLinkedIds?(caseId: string, values: readonly string[]): Promise<Record<string, readonly string[]>>;
+  /** #3460: per value, the events case IOCs with that value were extracted from (huntIocLinks.ts). */
+  iocLinks?(
+    request: Pick<HuntSourceRequest, "caseId" | "dataset">,
+    values: readonly string[],
+  ): Promise<{ ids: Record<string, readonly string[]>; ordinals: Record<string, readonly number[]> }>;
 }
 
 export interface HuntExecutionLimits {
@@ -504,6 +509,7 @@ async function executeAnalytical(
       caseId: options.caseId,
       dataset: options.dataset,
       plan: options.plan,
+      iocLinkedOrdinals: options.iocLinkedOrdinals,
       cursor: sourceCursor,
       limit: options.limits.scanPageSize,
     });
@@ -580,6 +586,7 @@ interface ExecutionState {
   source: HuntEventSource;
   parameters: HuntParameters;
   plan: HuntIndexedPlan;
+  iocLinkedOrdinals?: readonly number[];
   limits: HuntExecutionLimits;
   outputLimit: number;
   startedAt: number;
@@ -608,6 +615,7 @@ async function executeRaw(
       caseId: options.caseId,
       dataset: options.dataset,
       plan: options.plan,
+      iocLinkedOrdinals: options.iocLinkedOrdinals,
       cursor: pageCursor,
       limit: options.limits.scanPageSize,
     });
@@ -703,12 +711,16 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
   const plan = buildHuntIndexedPlan(input.parsed, parameters, anchorTime);
   // A case indexed before #3456 builds the text half of its ioc index once; that is not scan time.
   await input.source.prepare?.({ caseId: input.caseId, dataset: input.dataset, plan });
-  const linkValues = iocEqualityValues(input.parsed.filter, (value) => resolveValue(value, parameters));
-  const iocLinks =
-    linkValues.length && input.source.iocLinkedIds
-      ? toHuntIocLinks(await input.source.iocLinkedIds(input.caseId, linkValues))
-      : NO_IOC_LINKS;
   const scanStartedAt = Date.now();
+  // #3460: resolved once per hunt, inside the scan budget (huntIocLinks.ts).
+  const linkValues = iocEqualityValues(input.parsed.filter, (value) => resolveValue(value, parameters));
+  const links =
+    linkValues.length && input.source.iocLinks
+      ? await input.source.iocLinks({ caseId: input.caseId, dataset: input.dataset }, linkValues)
+      : null;
+  checkRuntime(scanStartedAt, limits, input.signal);
+  const iocLinks = links ? toHuntIocLinks(links.ids) : NO_IOC_LINKS;
+  const iocLinkedOrdinals = plan.iocIncludesText && plan.ioc ? links?.ordinals[plan.ioc] : undefined;
   const state: ExecutionState = {
     caseId: input.caseId,
     dataset: input.dataset,
@@ -716,6 +728,7 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
     source: input.source,
     parameters,
     plan,
+    iocLinkedOrdinals,
     limits,
     outputLimit,
     startedAt: scanStartedAt,

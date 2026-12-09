@@ -325,7 +325,7 @@ function queryEntities(dbPath, kind, query) {
     if (!eventIocTextIsCurrent(db)) return { needsIndex: true }; // #3456: the writer builds it first
     const structured = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "ioc" }));
     const text = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "iocText" }));
-    return mergeIocTextPages([structured, text, queryIocLinkedPage(db, kind, query)], query); // #3460
+    return mergeIocTextPages(structured, text, query);
   } finally {
     db.close();
   }
@@ -336,7 +336,7 @@ function queryEntityPage(db, kind, query) {
     typeof query.indexValue === "string");
   const fromClause = hasIndex
     ? "entity_values indexed_value JOIN entities ON entities.row_id=indexed_value.row_id"
-    : iocLinkedFrom(query); // #3460: "entities", pinned to its id index for an IOC-link page
+    : "entities";
   const where = [];
   const params = [];
   if (hasIndex) {
@@ -377,7 +377,7 @@ function queryEntityPage(db, kind, query) {
       (query && typeof query.source === "string" && query.source) ||
       (query && typeof query.severity === "string" && query.severity) ||
       (query && typeof query.entityId === "string" && query.entityId) ||
-      validFrom || validTo || (query && query.searchPrefilter) || (query && query.linkedIocValue)
+      validFrom || validTo || (query && query.searchPrefilter) || (query && query.linkedOrdinals)
     );
     const hasAnyFilter = hasIndex || hasEntityOnlyFilters ||
       !!(query && typeof query.host === "string" && query.host);
@@ -751,7 +751,8 @@ async function dispatch(message) {
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
-    case "iocLinkedIds": return iocLinkedIds(message.dbPath, message.values); // #3460
+    case "iocLinkedIds": return iocLinkedIds(message.dbPath, message.values, message.kind); // #3460
+    case "iocLinkedPage": return iocLinkedPage(message.dbPath, message.kind, message.query || {});
     case "integrity": return integrity(message.dbPath);
     case "backupDatabase": return backupDatabase(message.dbPath, message.targetPath);
     case "restoreDatabase": return restoreDatabase(message.sourcePath, message.targetPath, message.tags);

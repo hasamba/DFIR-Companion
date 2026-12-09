@@ -1,7 +1,7 @@
 // #3460: a Hunt Workbench `ioc="<value>"` also returns the events a case IOC records it was extracted
 // from (extractedFrom), when the saved event no longer names the value — e.g. a SIEM message whose
 // indicator sits past the 600-character description cut. Real SIEM parse, real stores, real worker.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,17 +167,16 @@ describe("IOC link lookup", () => {
     expect(await hunt("forensic", `ioc="${LINKED_IP}"`)).toEqual(["dup"]);
   });
 
-  it("is index-backed: the candidate page looks rows up by id, never walks the timeline", () => {
+  it("is index-backed: the one-time lookup finds rows by id, never walks the timeline", () => {
     const DatabaseSync = loadDatabaseSync();
     const db = new DatabaseSync(stateStore.databasePath(CASE));
     try {
       const plan = db
         .prepare(
-          "EXPLAIN QUERY PLAN SELECT entities.ordinal, entities.payload FROM entities INDEXED BY entities_id_idx " +
-            `WHERE entities.kind=? AND entities.entity_id IN (${IOC_LINKED_IDS_SQL}) ` +
-            "ORDER BY entities.ordinal LIMIT ?",
+          "EXPLAIN QUERY PLAN SELECT ordinal FROM entities INDEXED BY entities_id_idx " +
+            `WHERE kind=? AND entity_id IN (${IOC_LINKED_IDS_SQL}) ORDER BY ordinal`,
         )
-        .all("superTimeline", LINKED_IP, 251) as { detail: string }[];
+        .all("superTimeline", LINKED_IP) as { detail: string }[];
       const details = plan.map((row) => row.detail).join("\n");
       expect(details).toMatch(/entities_id_idx/);
       expect(details).toMatch(/entity_values_(host_)?lookup_idx/);
@@ -186,4 +185,49 @@ describe("IOC link lookup", () => {
       db.close();
     }
   });
+});
+
+describe("IOC links with many linked events", () => {
+  const HOT_IP = "203.0.113.77";
+  beforeEach(async () => {
+    const many = Array.from({ length: 300 }, (_, i) =>
+      event({ id: `hot${i}`, description: `proxy request ${i}`, asset: i === 299 ? "ws9" : "ws1" }),
+    );
+    const state = await stateStore.load(CASE);
+    await stateStore.save({
+      ...state,
+      forensicTimeline: [...state.forensicTimeline, ...many],
+      iocs: [
+        ...state.iocs,
+        { id: "i7", type: "ip", value: HOT_IP, extractedFrom: many.map((e) => e.id) } as IOC,
+      ],
+    });
+    await superStore.append(CASE, many);
+  });
+
+  it.each(["forensic", "super"] as const)(
+    "resolves the links once per hunt and pages them all (%s)",
+    async (dataset) => {
+      const spy = vi.spyOn(caseSqliteWorker, "request");
+      const result = await executeHuntQuery({
+        caseId: CASE,
+        dataset,
+        parsed: parseHuntQuery(`ioc="${HOT_IP}" | count`),
+        source,
+        limits: { scanPageSize: 25 },
+      });
+      expect(result.rows).toEqual([{ count: 300 }]);
+      const ops = spy.mock.calls.map(([message]) => String(message.op));
+      expect(ops.filter((op) => op === "iocLinkedIds")).toHaveLength(1);
+      expect(ops.filter((op) => op === "iocLinkedPage").length).toBeGreaterThan(1);
+      spy.mockRestore();
+    },
+  );
+
+  it.each(["forensic", "super"] as const)(
+    "moves past linked slices the host filter empties (%s)",
+    async (dataset) => {
+      expect(await hunt(dataset, `ioc="${HOT_IP}" and host.name="ws9"`, 10)).toEqual(["hot299"]);
+    },
+  );
 });

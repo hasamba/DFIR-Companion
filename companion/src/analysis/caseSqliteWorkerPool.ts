@@ -47,6 +47,7 @@ const READ_OPS = new Set([
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
   "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
   "iocLinkedIds", // #3460: the events case IOCs were extracted from, for a Hunt `ioc=` recheck
+  "iocLinkedPage", // #3460: one page of those events, by ordinal
   // #1874: the targeted row reads (caseSqliteWorkerRows.ts)
   "forensicOutline",
   "entityRows",
