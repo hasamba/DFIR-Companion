@@ -136,6 +136,34 @@ function posixClass(
   return { members, end: start + m[0].length - 1 };
 }
 
+/**
+ * Length of the RE2 escape starting at `src[i]` (a backslash), and whether it names one character
+ * (`\n`, `\x61`, `\012`, `\-`) rather than a class (`\d`, `\pL`, `\p{Greek}`). Mirrors Go's
+ * regexp/syntax, so a range `lo-hi` is tracked across a whole escape token.
+ */
+function escapeToken(src: string, i: number): { length: number; single: boolean } {
+  const n = src[i + 1];
+  if (n === "x") {
+    if (src[i + 2] === "{") {
+      const close = src.indexOf("}", i + 3);
+      return { length: close < 0 ? 2 : close - i + 1, single: true };
+    }
+    return { length: 2 + (/^[0-9A-Fa-f]{2}/.test(src.slice(i + 2)) ? 2 : 0), single: true };
+  }
+  if (/[0-7]/.test(n)) {
+    const digits = /^[0-7]{1,3}/.exec(src.slice(i + 1))?.[0] ?? n;
+    return { length: 1 + digits.length, single: true };
+  }
+  if (n === "p" || n === "P") {
+    if (src[i + 2] === "{") {
+      const close = src.indexOf("}", i + 3);
+      return { length: close < 0 ? 2 : close - i + 1, single: false };
+    }
+    return { length: src[i + 2] === undefined ? 2 : 3, single: false };
+  }
+  return { length: 2, single: !/[dDsSwW]/.test(n) };
+}
+
 function readClass(src: string, start: number, ci: boolean): { text: string; next: number; error?: string } {
   let i = start + 1;
   let text = "[";
@@ -159,12 +187,13 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
     if (c === "\\") {
       const n = src[i + 1];
       if (n === undefined) break;
-      i++;
+      const esc = escapeToken(src, i);
       if (/[A-Za-z0-9]/.test(n)) text += `\\${n}`;
-      else {
-        text += classChar(n);
-        loneChar = !isHi;
-      }
+      else text += classChar(n);
+      // The rest of a multi-character escape (`\x61`, `\012`, `\p{Greek}`) is copied as before.
+      for (const t of src.slice(i + 2, i + esc.length)) text += ci && cased(t) ? bothCases(t) : classChar(t);
+      i += esc.length - 1;
+      loneChar = esc.single && !isHi;
       continue;
     }
     if (c === "[" && src[i + 1] === ":" && !isHi) {

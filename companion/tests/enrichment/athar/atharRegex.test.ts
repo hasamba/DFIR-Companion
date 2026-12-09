@@ -92,6 +92,16 @@ describe("RE2 → JavaScript regex translation (#3168)", () => {
     expect(after.test("-")).toBe(true);
     expect(after.test("b")).toBe(true);
     expect(after.test("x")).toBe(false);
+    // A whole escape is one range endpoint: `\x61-\x63` is a completed range, so the next `-` is lone.
+    const hexRange = compile("^[\\x61-\\x63-[:digit:]]+$");
+    expect(hexRange.test("5")).toBe(true);
+    expect(hexRange.test("-")).toBe(true);
+    expect(hexRange.test("b")).toBe(true);
+    expect(hexRange.test("x")).toBe(false);
+    // `\n` is one character, so RE2 reads `\n-[` as a range and the pattern ends in a bare `]`.
+    expect(translateRe2("^[\\n-[:digit:]]$").ok).toBe(false);
+    // A dash after a Perl class is refused today (safe), never copied into a JS range.
+    expect(translateRe2("^[\\d-[:alpha:]]+$").ok).toBe(false);
     const posixFirst = compile("^[[:digit:]-x]+$");
     expect(posixFirst.test("1-x")).toBe(true);
     expect(posixFirst.test("a")).toBe(false);
