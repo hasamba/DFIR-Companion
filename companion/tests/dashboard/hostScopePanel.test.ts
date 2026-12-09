@@ -229,6 +229,30 @@ describe("recording a host-scope decision", () => {
     }));
     await expect(p.decideHostScope("c1", "ws-099", "cleared", "covered")).resolves.toBe(true);
   });
+
+  // #3469: the Now story leaves out-of-scope hosts out, so a recorded decision refreshes it — for the
+  // open case only, and never for a refused decision.
+  it("refreshes the Now panel for the open case when a decision lands, not when it is refused", async () => {
+    const refreshed: string[] = [];
+    const make = (ok: boolean, active: string) =>
+      loadDashboardModule<HostScopeDecisionApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
+        fetch: async () => ({
+          ok,
+          status: ok ? 200 : 400,
+          json: async () => (ok ? ledger() : { error: "no" }),
+        }),
+        document: { getElementById: () => null },
+        activeCaseId: active,
+        loadCockpit: (caseId: string) => refreshed.push(caseId),
+      });
+    await make(true, "c1").decideHostScope("c1", "ws-099", "out-of-scope", "test machine");
+    expect(refreshed).toEqual(["c1"]);
+    await make(true, "c2").decideHostScope("c1", "ws-099", "out-of-scope", "test machine");
+    await make(false, "c1")
+      .decideHostScope("c1", "ws-099", "out-of-scope", "x")
+      .catch(() => {});
+    expect(refreshed).toEqual(["c1"]);
+  });
 });
 
 // The ledger read is raced by case switches, and the per-case resets in dashboard-case-connect.js
