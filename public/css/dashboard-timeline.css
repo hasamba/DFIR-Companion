@@ -108,6 +108,19 @@
 #evTrustedFilterBtn, #evOosFilterBtn { background: transparent; border: 1px solid var(--border-strong); color: var(--text-faint); border-radius: 5px; padding: 1px 8px; font-size: 11px; cursor: pointer; margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 #evTrustedFilterBtn.active, #evOosFilterBtn.active { color: var(--accent); border-color: var(--accent); }
 #evTrustedFilterBtn[hidden], #evOosFilterBtn[hidden] { display: none; }
+/* Forensic Timeline header + super-timeline filter icons: one fixed-size SVG each, painted in currentColor so hover/active
+   recolour them. They were text glyphs (☆ ⛏ 🖥) drawn from different fonts, so each came out a
+   different size. The labels carry no glyph any more; JS rewrites the text only. */
+#evStarFilterBtn::before, #srcFilterBtn::before, #originFilterBtn::before, #hostFilterBtn::before,
+#stStarredOnly::before, #stOriginBtn::before, #stHostBtn::before, #stTagBtn::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px;
+  background-color: currentColor; -webkit-mask: var(--tl-ico) no-repeat center / contain; mask: var(--tl-ico) no-repeat center / contain; }
+#evStarFilterBtn, #stStarredOnly { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'><path d='M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z'/></svg>"); }
+#evStarFilterBtn.active, #stStarredOnly.active { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2' stroke-linejoin='round'><path d='M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z'/></svg>"); }
+#srcFilterBtn { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5'/></svg>"); }
+#originFilterBtn, #stOriginBtn { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z'/><path d='M14 3v5h5'/></svg>"); }
+#hostFilterBtn, #stHostBtn { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='12' rx='1'/><path d='M8 20h8M12 16v4'/></svg>"); }
+#stTagBtn { --tl-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z'/><circle cx='7.5' cy='7.5' r='1.5'/></svg>"); }
 #iocFlaggedBtn { background: transparent; border: 1px solid var(--border-strong); color: var(--text-faint); border-radius: 5px; padding: 1px 8px; font-size: 11px; cursor: pointer; margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 #iocFlaggedBtn.active { color: var(--sev-high); border-color: var(--sev-high); background: var(--warning-bg); }
 #iocSignalBtn { background: transparent; border: 1px solid var(--border-strong); color: var(--text-faint); border-radius: 5px; padding: 1px 8px; font-size: 11px; cursor: pointer; margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
