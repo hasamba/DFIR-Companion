@@ -339,6 +339,7 @@ describe("hunt query executor", () => {
       for (const field of ["severity", "mitre.technique", "timestamp"]) {
         expect(message).toContain(field);
       }
+      expect(message).toContain("ioc =");
       expect(message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
       expect(error).toMatchObject({ code: "resource_limit", resource: "execution time" });
 

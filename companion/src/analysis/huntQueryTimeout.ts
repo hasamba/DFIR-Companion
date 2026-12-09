@@ -37,7 +37,8 @@ export function resolveHuntQueryTimeoutMs(raw: string | undefined): number {
 export const HUNT_QUERY_NARROWING_HINT =
   "Narrow the query with an indexed condition joined by AND: a timestamp range, severity= or " +
   "mitre.technique=. Put an OR search in parentheses first and the condition before any | stage, " +
-  'e.g. (description contains "x" OR message contains "x") AND timestamp >= "2026-01-01T00:00:00Z".';
+  'e.g. (description contains "x" OR message contains "x") AND timestamp >= "2026-01-01T00:00:00Z". ' +
+  'To find an IP, hash or domain anywhere in an event, use ioc = "<value>" instead of contains.';
 
 export const HUNT_QUERY_TIMEOUT_HINT =
   `${HUNT_QUERY_NARROWING_HINT} Or raise the Hunt Workbench time limit in Settings ` +

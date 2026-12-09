@@ -202,6 +202,9 @@ stage:
 (description contains "198.51.100.23" OR message contains "198.51.100.23") AND timestamp >= "2026-07-31T00:00:00Z"
 ```
 
+To find an IP, hash or domain anywhere in an event, `ioc = "198.51.100.23"` is index-backed and
+replaces the `contains` search entirely.
+
 Regex patterns are limited to 256 characters and deliberately reject constructs with poor
 worst-case behavior.
 
