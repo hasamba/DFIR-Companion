@@ -5,10 +5,24 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 interface StoryApi {
   cockpitStoryHtml(story: unknown): string;
+  cockpitStoryCopy(el: null): Promise<void>;
+  lastCockpit: unknown;
 }
 
+let copied = "";
 const api = () =>
-  loadDashboardModule<StoryApi>("dashboard-cockpit-story.js", ["dashboard-escape.js", "dashboard-time.js"]);
+  loadDashboardModule<StoryApi>("dashboard-cockpit-story.js", ["dashboard-escape.js", "dashboard-time.js"], {
+    lastCockpit: null,
+    setTimeout: () => 0,
+    navigator: {
+      clipboard: {
+        writeText: async (t: string) => {
+          copied = t;
+        },
+      },
+    },
+  });
+const when = (html: string) => /<div class="now-stage-when">(.*?)<\/div>/.exec(html)?.[1] ?? "";
 
 function story(headline: unknown) {
   return {
@@ -43,5 +57,28 @@ describe("story card time follows the headline (#3455)", () => {
   it("falls back to first-seen for an older server whose headline has no time", () => {
     const html = api().cockpitStoryHtml(story({ eventId: "worst", description: "pingcastle.exe" }));
     expect(/<div class="now-stage-when">(.*?)<\/div>/.exec(html)?.[1]).toContain("09:00");
+  });
+
+  it("says the time is unknown for an undated headline instead of borrowing first-seen", () => {
+    const html = api().cockpitStoryHtml(
+      story({ eventId: "worst", description: "pingcastle.exe", timestamp: "" }),
+    );
+    expect(when(html)).toContain("—");
+    expect(when(html)).not.toContain("09:00");
+  });
+
+  it("copies the headline event's time with its host in the brief", async () => {
+    const a = api();
+    a.lastCockpit = {
+      caseId: "c1",
+      story: story({
+        eventId: "worst",
+        description: "pingcastle.exe",
+        timestamp: "2026-07-30T09:40:00.000Z",
+      }),
+    };
+    await a.cockpitStoryCopy(null);
+    expect(copied).toContain("2026-07-30 09:40 UTC · WKS-02");
+    expect(copied).not.toContain("09:00 UTC · WKS-02");
   });
 });
