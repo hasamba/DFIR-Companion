@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Client Baseline confirm list** — one row per file (session temp folders and evidence families folded, no `.lnk`), extension/evidence/text filters, Group by program, faster load (closes #3427)
 - **Athar rules re-synced** — 92 more fingerprints for C2, offensive-tool, remote-access, AI-infrastructure and phishing hosts in Shodan enrichment; ARTEX brand lines kept (closes #3405)
 
 ### Fixed

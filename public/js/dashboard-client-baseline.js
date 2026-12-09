@@ -7,6 +7,10 @@
 // (the server answers 403 to anyone else); earlier hunts are listed only when the viewer may open them.
 // Creating, editing, archiving and deleting a client (#2941) are shown to the administrator only.
 //
+// #3427: the confirm list arrives one row per file (rows), drawn by dashboard-client-baseline-table.js;
+// a mark is saved per underlying item (row.parts), so a verdict covers exactly what it did before. The
+// Mark / Import bar shows as soon as the client is known; the list loads after, with a loading line.
+//
 // Every server- or evidence-derived string is written with textContent, never innerHTML.
 (function () {
   "use strict";
@@ -53,7 +57,7 @@
     ["remote-access", "Remote access"],
   ];
   const DOMAIN_HINT = "One domain per line; subdomains are included.";
-  const NO_PATH_LABEL = "(no path — cannot be approved)";
+  const MAX_MARKS_PER_SAVE = 5000; // the server's per-call limit (routes/clientProfiles.ts)
   const SKIPPED_SHOWN = 5;
   /** " Skipped: line 2: <reason>; …" for the first few skipped CSV rows, or "" when none. */
   const skippedText = (skipped) => {
@@ -151,7 +155,9 @@
   function summary(caseId, info) {
     const box = el("div", null, "cb-summary");
     const c = info.client;
-    box.appendChild(el("p", `${optionLabel(c)} · baseline version ${info.currentVersion}${info.pinnedVersion !== null ? ` · this case graded against version ${info.pinnedVersion}` : ""} · ${info.pending} item(s) waiting for the client`));
+    const head = el("p", `${optionLabel(c)} · baseline version ${info.currentVersion}${info.pinnedVersion !== null ? ` · this case graded against version ${info.pinnedVersion}` : ""} · `);
+    head.appendChild(el("span", info.pending === null || info.pending === undefined ? "counting items waiting for the client…" : `${info.pending} item(s) waiting for the client`, "cb-pending"));
+    box.appendChild(head);
     if (info.pinnedVersion !== null && info.currentVersion !== info.pinnedVersion)
       box.appendChild(el("p", "The baseline changed since this case was graded. Use “Re-grade with current baseline” in the Threat Hunt panel to apply it here.", "ev-sub"));
     if (c.defaultServerSetId) box.appendChild(el("p", `Default server set for new hunt cases: ${c.defaultServerSetId}`, "ev-sub"));
@@ -169,38 +175,28 @@
     return box;
   }
 
-  function candidatesTable(list, picked) {
-    const table = el("table", null, "cb-candidates");
-    const head = el("tr");
-    for (const h of ["", "Program", "Path", "Hosts", "Evidence", "Publisher (unverified)", "Why pending"]) head.appendChild(el("th", h));
-    table.appendChild(head);
-    for (const c of list) {
-      const tr = el("tr");
-      const box = el("input");
-      box.type = "checkbox";
-      box.addEventListener("change", () => (box.checked ? picked.add(c) : picked.delete(c)));
-      const td = el("td");
-      td.appendChild(box);
-      tr.appendChild(td);
-      // No path = nothing an approval can match (#2747); the box stays usable, Not allowed still works.
-      for (const v of [c.program, c.pathPattern || NO_PATH_LABEL,`${c.hostCount}: ${c.hosts.join(", ")}`, c.evidence.join(", "), c.publishers.join(" | "), c.reason])
-        tr.appendChild(el("td", v));
-      table.appendChild(tr);
-    }
-    return table;
+  /** The marks one ticked row stands for: one per underlying item, each with its own identity (#2731, #3427). */
+  function partsOf(row) {
+    const parts = Array.isArray(row.parts) && row.parts.length ? row.parts : [row];
+    return parts.map((p) => ({ family: p.family, program: p.program, pathPattern: p.pathPattern || "", sha256: p.sha256 || [], sha1: p.sha1 || [], approvableSigner: p.approvableSigner }));
   }
 
-  function markBar(caseId, pid, picked, status) {
+  /** `selected()` returns the ticked rows; it is empty until the list has loaded. */
+  function markBar(caseId, pid, selected, status) {
     const bar = el("div", null, "cb-marks");
     for (const [verdict, label] of [["approved", "Mark Approved"], ["not-allowed", "Mark Not allowed"], ["unknown", "Reset to Unknown"]]) {
       const b = button(label);
       b.addEventListener("click", async () => {
-        if (!picked.size) return void (status.textContent = "Tick at least one item first.");
+        const rows = selected();
+        if (!rows.length) return void (status.textContent = "Tick at least one item first.");
+        const all = rows.flatMap(partsOf);
         // An approval with no path could never match and the server refuses it (#2747): leave those out and say why.
-        const chosen = verdict === "approved" ? [...picked].filter((c) => c.pathPattern) : [...picked];
-        const left = picked.size - chosen.length;
+        const chosen = verdict === "approved" ? all.filter((c) => c.pathPattern) : all;
+        const left = all.length - chosen.length;
         const why = left ? `${left} item(s) have no file path or hash and cannot be approved; mark them Not allowed or approve their files instead.` : "";
         if (!chosen.length) return void (status.textContent = why);
+        if (chosen.length > MAX_MARKS_PER_SAVE)
+          return void (status.textContent = `${chosen.length} items are ticked; one save takes at most ${MAX_MARKS_PER_SAVE}. Tick fewer, or use the client's CSV.`);
         const source = askSource();
         if (!source) return;
         // The hashes (SHA-256 and the usable Amcache SHA1) and the verified signer go with the mark, or an approval could never match (#2731).
@@ -339,37 +335,58 @@
     }
     const gen = ++baselineRenderGen;
     const live = () => gen === baselineRenderGen && baselineOnScreen(caseId);
-    const st = await call(huntUrl(caseId, "status"));
-    const info = st.ok && st.body.hunt ? await call(huntUrl(caseId, "client")) : null;
+    // #3427: both reads start at once; the lite client read does not count the confirm list (the table load does).
+    const statusRead = call(huntUrl(caseId, "status"));
+    const clientRead = call(huntUrl(caseId, "client?lite=1"));
+    const st = await statusRead;
     if (!live()) return;
     box.replaceChildren();
     if (!st.ok || !st.body.hunt) {
       box.appendChild(el("p", "Client baselines apply to threat-hunt cases only.", "ev-sub"));
       return;
     }
+    const info = await clientRead;
+    if (!live()) return;
     const status = el("p", note, "ev-sub");
-    if (!info || !info.ok) {
-      box.appendChild(el("p", `Client baseline unavailable: ${(info && info.body.error) || "error"}`, "ev-sub"));
+    if (!info.ok) {
+      box.appendChild(el("p", `Client baseline unavailable: ${info.body.error || "error"}`, "ev-sub"));
       return;
     }
     const row = await linkRow(caseId, info.body, status);
     if (!live()) return;
     box.appendChild(row);
-    if (info.body.client) {
-      const pid = info.body.client.id;
-      box.appendChild(summary(caseId, info.body));
-      const cands = await call(huntUrl(caseId, "candidates"));
-      if (!live()) return;
-      const picked = new Set();
-      if (cands.ok && cands.body.candidates.length) {
-        box.appendChild(markBar(caseId, pid, picked, status));
-        box.appendChild(candidatesTable(cands.body.candidates, picked));
-      } else box.appendChild(el("p", "Nothing is waiting for the client's confirmation yet. Items appear here after a hunt imports program, autorun or download evidence (for example the Threat Hunt Starter bundle).", "ev-sub"));
-      const editor = await domainsEditor(pid, status);
-      if (!live()) return;
-      box.appendChild(editor);
+    if (info.body.client) await renderLinked(box, caseId, info.body, status, live);
+    else box.appendChild(status);
+  }
+
+  /** Summary, Mark / Import bar and a loading line at once; then the table, and the download policy beside it. */
+  async function renderLinked(box, caseId, info, status, live) {
+    const pid = info.client.id;
+    const picked = new Set();
+    let byKey = new Map();
+    const summaryBox = summary(caseId, info);
+    const tableBox = el("div", null, "cb-table");
+    tableBox.appendChild(el("p", "Loading items waiting for the client…", "ev-sub cb-loading"));
+    const policyBox = el("div");
+    box.append(summaryBox, markBar(caseId, pid, () => [...picked].map((k) => byKey.get(k)).filter(Boolean), status), tableBox, policyBox, status);
+    domainsEditor(pid, status).then((editor) => live() && policyBox.replaceWith(editor));
+    const cands = await call(huntUrl(caseId, "candidates"));
+    if (!live()) return;
+    const pending = summaryBox.querySelector(".cb-pending");
+    if (!cands.ok) {
+      if (pending) pending.textContent = "items waiting for the client: not loaded";
+      tableBox.replaceChildren(el("p", `Could not load the items waiting for the client: ${cands.body.error || cands.status}`, "ev-sub"));
+      return;
     }
-    box.appendChild(status);
+    const rows = Array.isArray(cands.body.rows) ? cands.body.rows : [];
+    const total = typeof cands.body.total === "number" ? cands.body.total : rows.length;
+    if (pending) pending.textContent = `${total} item(s) waiting for the client`;
+    byKey = new Map(rows.map((r) => [r.key, r]));
+    if (!rows.length) {
+      tableBox.replaceChildren(el("p", "Nothing is waiting for the client's confirmation yet. Items appear here after a hunt imports program, autorun or download evidence (for example the Threat Hunt Starter bundle).", "ev-sub"));
+      return;
+    }
+    window.mountClientBaselineTable(tableBox, rows, picked, () => {});
   }
 
   window.loadClientBaseline = loadClientBaseline;

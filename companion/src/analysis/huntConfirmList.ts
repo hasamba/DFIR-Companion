@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { itemVerdict } from "./huntApprovalMatch.js";
 import { answeringHostCount, itemLabel, type HuntInventory, type InventoryItem } from "./huntInventory.js";
 import { markInputSchema, type Baseline, type MarkInput } from "./clientProfile.js";
+import { decodeIdentity, encodeIdentity, type ConfirmPart, type ConfirmRow } from "./huntConfirmRows.js";
 
 /**
  * The client's "please confirm" list (#2670). From THIS case's inventory: every item the reviewed
@@ -86,6 +87,7 @@ export function csvCell(v: string): string {
 export const CONFIRM_COLUMNS = [
   "family",
   "program",
+  "extension",
   "path_pattern",
   "host_count",
   "hosts",
@@ -97,36 +99,45 @@ export const CONFIRM_COLUMNS = [
   "first_seen",
   "verdict",
   "note",
+  "item_identity",
 ] as const;
 
-export function confirmListCsv(list: readonly ConfirmCandidate[]): string {
+/** One CSV line per confirm row (#3427); `item_identity` carries each underlying item's own identity. */
+export function confirmListCsv(rows: readonly ConfirmRow[]): string {
   const lines = [CONFIRM_COLUMNS.join(",")];
-  for (const c of list)
+  const all = (r: ConfirmRow, pick: (p: ConfirmPart) => readonly string[]) => [
+    ...new Set(r.parts.flatMap(pick)),
+  ];
+  for (const r of rows) {
+    const signers = [...new Set(r.parts.map((p) => p.approvableSigner ?? ""))];
     lines.push(
       [
-        c.family,
-        c.program,
-        c.pathPattern,
-        String(c.hostCount),
-        c.hosts.join(" "),
-        c.evidence.join(" "),
-        c.publishers.join(" | "),
-        c.sha256.join(" "),
-        c.sha1.join(" "),
-        c.approvableSigner ?? "",
-        c.firstSeen,
+        r.families.join(" "),
+        r.program,
+        r.extension,
+        r.pathPattern,
+        String(r.hostCount),
+        r.hosts.join(" "),
+        r.evidence.join(" "),
+        r.publishers.join(" | "),
+        all(r, (p) => p.sha256).join(" "),
+        all(r, (p) => p.sha1).join(" "),
+        signers.length === 1 ? signers[0] : "",
+        r.firstSeen,
         "",
         "",
+        encodeIdentity(r.parts),
       ]
         .map(csvCell)
         .join(","),
     );
+  }
   return `${lines.join("\r\n")}\r\n`;
 }
 
 const mdCell = (v: string): string => v.replace(/[\r\n]+/g, " ").replace(/([\\|`*_[\]<>])/g, "\\$1");
 
-export function confirmListMarkdown(list: readonly ConfirmCandidate[], clientName: string): string {
+export function confirmListMarkdown(list: readonly ConfirmRow[], clientName: string): string {
   const head = [
     `# Please confirm — ${mdCell(clientName)}`,
     "",
@@ -204,11 +215,46 @@ function rowRefusal(err: z.ZodError | undefined): string {
   return noPath ? noPath.message : "invalid row";
 }
 
+/** The marks of one answered row whose `item_identity` names its parts (#3427): one mark per part. */
+function partMarks(parts: readonly ConfirmPart[], verdict: MarkInput["verdict"], note: string) {
+  return parts.map((p) =>
+    markInputSchema.safeParse({
+      verdict,
+      family: p.family,
+      program: p.program,
+      pathPattern: p.pathPattern,
+      sha256: p.sha256,
+      sha1: p.sha1,
+      ...(p.approvableSigner ? { signer: p.approvableSigner } : {}),
+      note,
+    }),
+  );
+}
+
+type Columns = Record<
+  "family" | "program" | "path" | "verdict" | "note" | "sha" | "sha1" | "signer" | "identity",
+  number
+>;
+
+/** The mark a row without a usable `item_identity` carries: the cells as written (first family if several). */
+function cellMark(r: readonly string[], at: Columns, verdict: MarkInput["verdict"] | undefined) {
+  return markInputSchema.safeParse({
+    verdict,
+    family: unguard(r[at.family] ?? "").split(/\s+/)[0] ?? "",
+    program: unguard(r[at.program] ?? ""),
+    pathPattern: at.path >= 0 ? unguard(r[at.path] ?? "") : "",
+    sha256: listCell(r, at.sha),
+    sha1: listCell(r, at.sha1),
+    ...(at.signer >= 0 && unguard(r[at.signer] ?? "") ? { signer: unguard(r[at.signer] ?? "") } : {}),
+    note: at.note >= 0 ? unguard(r[at.note] ?? "") : "",
+  });
+}
+
 /** The client's filled confirm list → marks. Rows with no verdict are skipped (still pending). */
 export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult {
   const [header, ...rows] = parseCsv(text);
   const col = (name: string) => (header ?? []).map((h) => unguard(h).toLowerCase()).indexOf(name);
-  const at = {
+  const at: Columns = {
     family: col("family"),
     program: col("program"),
     path: col("path_pattern"),
@@ -217,6 +263,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     sha: col("sha256"),
     sha1: col("sha1"),
     signer: col("signer_verified"),
+    identity: col("item_identity"),
   };
   const out: ClientCsvResult = { marks: [], skipped: [] };
   if (at.program < 0 || at.verdict < 0 || at.family < 0) {
@@ -227,27 +274,13 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     const raw = unguard(r[at.verdict] ?? "").toLowerCase();
     if (!raw) return;
     const verdict = VERDICTS[raw];
-    const parsed = markInputSchema.safeParse({
-      verdict,
-      family: unguard(r[at.family] ?? ""),
-      program: unguard(r[at.program] ?? ""),
-      pathPattern: at.path >= 0 ? unguard(r[at.path] ?? "") : "",
-      sha256:
-        at.sha >= 0
-          ? unguard(r[at.sha] ?? "")
-              .split(/\s+/)
-              .filter(Boolean)
-          : [],
-      sha1: listCell(r, at.sha1),
-      ...(at.signer >= 0 && unguard(r[at.signer] ?? "") ? { signer: unguard(r[at.signer] ?? "") } : {}),
-      note: at.note >= 0 ? unguard(r[at.note] ?? "") : "",
-    });
-    if (verdict && parsed.success) out.marks.push(parsed.data);
-    else
-      out.skipped.push({
-        line: i + 2,
-        reason: verdict ? rowRefusal(parsed.error) : `unknown verdict "${raw}"`,
-      });
+    if (!verdict) return void out.skipped.push({ line: i + 2, reason: `unknown verdict "${raw}"` });
+    const parts = at.identity >= 0 ? decodeIdentity(unguard(r[at.identity] ?? "")) : null;
+    const note = at.note >= 0 ? unguard(r[at.note] ?? "") : "";
+    for (const parsed of parts ? partMarks(parts, verdict, note) : [cellMark(r, at, verdict)]) {
+      if (parsed.success) out.marks.push(parsed.data);
+      else out.skipped.push({ line: i + 2, reason: rowRefusal(parsed.error) });
+    }
   });
   return out;
 }

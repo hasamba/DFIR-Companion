@@ -4,6 +4,8 @@ import { huntCoverageFromJobs } from "../analysis/huntFraming.js";
 import { loadHuntJobsSafe } from "../analysis/huntFramingLoad.js";
 import { stableHostKey } from "../analysis/huntHostKey.js";
 import { confirmCandidates, confirmListCsv, confirmListMarkdown } from "../analysis/huntConfirmList.js";
+import { confirmRows } from "../analysis/huntConfirmRows.js";
+import { INVENTORY_MAX_ITEMS } from "../analysis/huntInventory.js";
 import { EMPTY_BASELINE, PROFILE_ID_RE, isArchivedProfile } from "../analysis/clientProfile.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { currentIdentity } from "../auth/identityContext.js";
@@ -14,10 +16,13 @@ import type { RouteContext } from "./context.js";
 /**
  * A hunt case's client (#2670):
  *   GET  /cases/:id/hunt/client             — the linked client, baseline versions, earlier hunts.
+ *                                             `?lite=1` skips counting the confirm list (pending: null),
+ *                                             so the panel counts it once, from /candidates (#3427).
  *   POST /cases/:id/hunt/client             — link the case to a client (case ADMINISTRATOR, D3). Not
  *                                             to an archived client (409, #2941), and under the
  *                                             client's lock, so a delete of it cannot slip in between.
- *   GET  /cases/:id/hunt/candidates         — what the client still has to confirm, rarest first.
+ *   GET  /cases/:id/hunt/candidates         — what the client still has to confirm, rarest first: one
+ *                                             row per file (confirmRows, #3427), every row, with total.
  *   GET  /cases/:id/hunt/confirm-list.csv   — the same list for the client (export right).
  *   GET  /cases/:id/hunt/confirm-list.md
  *
@@ -76,9 +81,24 @@ export function registerHuntClientRoutes(app: Express, ctx: RouteContext): void 
     return out.sort((a, b) => b.linkedAt.localeCompare(a.linkedAt));
   }
 
+  /** The link, the profile and the pinned version, without computing the confirm list. */
+  async function linkInfo(caseId: string) {
+    const link = await options.huntClientLinkStore?.load(caseId);
+    const profile = link ? await options.clientProfileStore?.get(link.clientId) : null;
+    const rec = await options.huntInventoryStore?.load(caseId);
+    return { link, profile, pinnedVersion: rec?.baselineVersion };
+  }
+
+  async function rowsFor(caseId: string) {
+    const c = await candidatesFor(caseId);
+    return { ...c, rows: confirmRows(c.list) };
+  }
+
   app.get("/cases/:id/hunt/client", async (req: Request, res: Response) => {
     try {
-      const { link, profile, list, pinnedVersion } = await candidatesFor(req.params.id);
+      const lite = req.query.lite === "1";
+      const { link, profile, pinnedVersion } = await linkInfo(req.params.id);
+      const pending = lite ? null : (await rowsFor(req.params.id)).rows.length;
       return res.status(200).json({
         link,
         client: profile
@@ -91,7 +111,7 @@ export function registerHuntClientRoutes(app: Express, ctx: RouteContext): void 
           : null,
         currentVersion: profile?.version ?? null,
         pinnedVersion: pinnedVersion ?? null,
-        pending: list.length,
+        pending,
         earlierHunts: profile ? await earlierHunts(req, req.params.id, profile.id) : [],
       });
     } catch (err) {
@@ -139,8 +159,8 @@ export function registerHuntClientRoutes(app: Express, ctx: RouteContext): void 
 
   app.get("/cases/:id/hunt/candidates", async (req: Request, res: Response) => {
     try {
-      const { list } = await candidatesFor(req.params.id);
-      return res.status(200).json({ candidates: list.slice(0, 1000), total: list.length });
+      const { rows } = await rowsFor(req.params.id);
+      return res.status(200).json({ rows: rows.slice(0, INVENTORY_MAX_ITEMS), total: rows.length });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }
@@ -148,16 +168,16 @@ export function registerHuntClientRoutes(app: Express, ctx: RouteContext): void 
 
   app.get("/cases/:id/hunt/confirm-list.:fmt(csv|md)", async (req: Request, res: Response) => {
     try {
-      const { list, profile } = await candidatesFor(req.params.id);
+      const { rows, profile } = await rowsFor(req.params.id);
       const name = profile?.name ?? "client";
       if (req.params.fmt === "csv") {
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", `attachment; filename="confirm-list-${req.params.id}.csv"`);
-        return res.status(200).send(confirmListCsv(list));
+        return res.status(200).send(confirmListCsv(rows));
       }
       res.setHeader("Content-Type", "text/markdown; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="confirm-list-${req.params.id}.md"`);
-      return res.status(200).send(confirmListMarkdown(list, name));
+      return res.status(200).send(confirmListMarkdown(rows, name));
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }

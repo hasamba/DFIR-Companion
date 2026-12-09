@@ -16,6 +16,9 @@ import { ClientProfileStore } from "../../src/analysis/clientProfileStore.js";
 import { HuntClientLinkStore } from "../../src/analysis/huntClientLink.js";
 import { HuntInventoryStore } from "../../src/analysis/huntInventoryStore.js";
 import { createApp } from "../../src/server.js";
+import { EMPTY_INVENTORY, recordObservations } from "../../src/analysis/huntInventory.js";
+import { huntFieldsOf } from "../../src/analysis/huntArtifactFields.js";
+import { prefetchRow } from "../helpers/huntFakes.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 const BOOTSTRAP_TOKEN = "test-bootstrap-token-with-enough-entropy";
@@ -31,6 +34,7 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
   let admin: Session;
   let links: HuntClientLinkStore;
   let incidentTypes: IncidentTypeStore;
+  let inventories: HuntInventoryStore;
   let clientId: string;
 
   async function session(agent: ReturnType<typeof request.agent>): Promise<Session> {
@@ -83,7 +87,7 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
       incidentTypeStore: incidentTypes,
       clientProfileStore: new ClientProfileStore(join(root, "client-profiles")),
       huntClientLinkStore: links,
-      huntInventoryStore: new HuntInventoryStore(cases),
+      huntInventoryStore: (inventories = new HuntInventoryStore(cases)),
     });
     const agent = request.agent(app);
     const boot = await agent.post("/auth/bootstrap").send({
@@ -153,6 +157,39 @@ describe("threat-hunt routes under team authentication (#2670)", () => {
     expect((await post(inv, "/cases/c1/hunt/client", { clientId })).status).toBe(403);
     expect((await inv.agent.get("/cases/c1/hunt/status")).status).toBe(200);
     expect((await inv.agent.get("/cases/c1/hunt/confirm-list.csv")).status).toBe(200);
+  });
+
+  it("the confirm list is one row per file: session temp folders folded, shortcuts left off (#3427)", async () => {
+    const temp = "C:\\Users\\bob\\AppData\\Local\\Temp";
+    const events = [
+      prefetchRow("e1", 1, "scanner.exe", `${temp}\\1\\setup dir`),
+      prefetchRow("e2", 2, "scanner.exe", `${temp}\\24\\setup dir`),
+      prefetchRow("e3", 3, "report.lnk", "C:\\Users\\bob\\Desktop"),
+    ];
+    const obs = events.map((e) => ({
+      fields: huntFieldsOf(e)!,
+      host: { key: `s/C.${e.asset}`, basis: "client" as const, hostname: e.asset! },
+      at: e.timestamp,
+    }));
+    await inventories.update("c1", (cur) => ({
+      ...cur,
+      inventory: recordObservations(EMPTY_INVENTORY, obs, "2026-01-01T00:00:00Z"),
+    }));
+    expect((await post(admin, "/cases/c1/hunt/client", { clientId })).status).toBe(200);
+    const rows = await admin.agent.get("/cases/c1/hunt/candidates");
+    expect(rows.status).toBe(200);
+    expect(rows.body.total).toBe(1);
+    expect(rows.body.rows[0]).toMatchObject({
+      program: "scanner.exe",
+      pathPattern: "\\users\\*\\appdata\\local\\temp\\setup dir",
+      hostCount: 2,
+    });
+    expect(rows.body.rows[0].parts).toHaveLength(2);
+    expect((await admin.agent.get("/cases/c1/hunt/client")).body.pending).toBe(1);
+    expect((await admin.agent.get("/cases/c1/hunt/client?lite=1")).body.pending).toBeNull();
+    const csv = await admin.agent.get("/cases/c1/hunt/confirm-list.csv");
+    expect(csv.text.split("\r\n").filter(Boolean)).toHaveLength(2);
+    expect(csv.text).not.toContain("report.lnk");
   });
 
   it("case administrator: may link the case to a client", async () => {
