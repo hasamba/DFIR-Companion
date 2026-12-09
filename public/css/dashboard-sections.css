@@ -710,6 +710,13 @@
   .ap-card.ap-g-move{border-left-color:var(--sev-high)}
   .ap-card.ap-g-harm{border-left-color:var(--sev-critical)}
   .ap-card.ap-assumed{border-style:dashed}
+  /* #3436: a host marked out of scope in Host Scope & Clearance — labelled, never removed from a step */
+  .ap-host.ap-oos{color:var(--text-muted);border-style:dashed}
+  .ap-host.ap-oos::after{content:"out of scope";margin-left:6px;font-family:var(--font-ui,inherit);font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+  .ap-lanes tr.ap-oos td{opacity:.55}
+  .ap[data-ap-oos-hidden="1"] .ap-lanes tr.ap-oos{display:none}
+  .ap-oos-btn{margin:0 0 12px 8px;font-size:12px;vertical-align:top}
+  .ap-oos-btn.active{border-color:var(--accent,currentColor)}
   .ap-ct{flex:none;white-space:nowrap;font-family:var(--font-code);font-size:11px;color:var(--text-muted)}
   .ap-tac{flex:none;white-space:nowrap;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
   .ap-txt{min-width:0;color:var(--text-bright)}

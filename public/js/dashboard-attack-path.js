@@ -221,18 +221,28 @@ function apStepDate(step, ctx) {
   return year ? `${year}-${md}` : null;
 }
 
-// A case host the step's text names, by its short name. A move keeps the LAST one it names
-// ("from WKSTN to DC01" went to DC01); any other step keeps the first.
+// A case host the step's text names. A move keeps the LAST one it names ("from WKSTN to DC01" went to
+// DC01); any other step keeps the first. A host matches by its full name, or by its short name only
+// when no other case host shares it (#3436) — with srv.a.example and srv.b.example in the case,
+// "srv.b.example" must place the step on srv.b, and a bare "srv" names neither. At one position the
+// longer (full-name) match wins.
 function apNamedHost(step, hosts) {
   const text = `${step.title} ${step.desc}`;
+  const shortOf = (h) => h.split(".")[0].toLowerCase();
   let best = null;
   for (const h of hosts) {
-    const short = h.split(".")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?<![\\w-])${short}(?![\\w-])`, "gi");
-    let m;
-    while ((m = re.exec(text))) {
-      const later = step.group === "move" ? m.index > best?.at : m.index < (best ? best.at : Infinity);
-      if (!best || later) best = { host: h, at: m.index };
+    const names = hosts.filter((o) => shortOf(o) === shortOf(h)).length === 1 ? [h, h.split(".")[0]] : [h];
+    for (const name of names) {
+      const re = new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-]*\\w)`, "gi");
+      let m;
+      while ((m = re.exec(text))) {
+        const at = m.index;
+        const len = m[0].length;
+        const better = !best
+          || (step.group === "move" ? at > best.at : at < best.at)
+          || (at === best.at && len > best.len);
+        if (better) best = { host: h, at, len };
+      }
     }
   }
   return best ? best.host : "";

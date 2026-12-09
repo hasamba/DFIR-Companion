@@ -392,6 +392,7 @@ export interface AttackStep {
 export interface AttackPathApi {
   attackSteps(text: string): AttackStep[];
   attackPathHtml(text: unknown, events: unknown, view: string): string;
+  apNamedHost(step: { title: string; desc: string; group: string }, hosts: string[]): string;
 }
 
 /** A cell as js/dashboard-state.js publishes it. */

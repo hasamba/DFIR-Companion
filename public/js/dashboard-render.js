@@ -75,6 +75,8 @@
     document.getElementById("attackerPath").innerHTML = state.attackerPath
       ? attackPathHtml(state.attackerPath, state.forensicTimeline, attackPathStoredView())
       : emptyStateHtml("No attack path yet — run Synthesize.");
+    // Hosts marked out of scope get a label (#3436, js/dashboard-oos-filter.js). Guarded: its own file.
+    if (typeof paintAttackPathOos === "function") paintAttackPathOos();
     // data-raw keeps "—" as the editor's "nothing written yet" value; only the view shows the
     // empty-state sentence (narrativeViewHtml), so the sentence can never be edited or saved (#1765).
     const narrative = state.narrativeTimeline || "—";

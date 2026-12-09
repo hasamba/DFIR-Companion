@@ -25,6 +25,8 @@
   let hide = false;
   let hideCase = null; // the case `hide` was read for
   let refreshTimer = null; // the one coalesced refresh after live evidence changes
+  let marksCase = null; // the case whose Attack Path asked for marks (#3436)
+  let apRowsHidden = null; // the Attack Path "Hide out-of-scope hosts" choice; null until read
   const LIVE_REFRESH_MS = 1500;
 
   function activeCase() {
@@ -76,6 +78,21 @@
     if (!rowsHidden()) return false;
     const name = canonical(asset);
     return !!name && spellings.has(name);
+  }
+  // Marked out of scope, whatever the timeline toggle says (#3436). Same spellings as the filter, so a
+  // stale or finding-linked out-of-scope host is never marked; unknown or another case's data marks nothing.
+  function isOutOfScopeHostKnown(name) {
+    if (!loadedForActive()) return false;
+    const n = canonical(name);
+    return !!n && spellings.has(n);
+  }
+  // A ledger read is wanted for marks only (#3436): wanted by the active case's Attack Path, with no
+  // answer for this case yet. Loading, loaded, stale (the live-change timer refreshes) and failed
+  // (no retry loop from a repaint) never start another.
+  function marksNeedFetch() {
+    const c = activeCase();
+    if (!c || marksCase !== c) return false;
+    return owner !== c || status === "none" || status === "deferred";
   }
   function countIn(list) {
     let n = 0;
@@ -138,6 +155,82 @@
       renderTimelineEvents(DfirState.lastFt() || []);
   }
 
+  // ── Attack Path marks (#3436) ──────────────────────────────────────────────────────────────────
+  // The Attack Path (js/dashboard-attack-path.js, a pure renderer) draws host names as .ap-host
+  // spans: the hop line, a move step's "→ host" target and each Hosts-view row header. They are
+  // marked here, after each render and after each ledger change, so the renderer stays stateless.
+  // Marking never hides a step: only the Hosts-view rows can be hidden, by the panel's own button.
+  const AP_OOS_TITLE =
+    "Marked out of scope in Host Scope & Clearance. Shown because the attack path names this host.";
+  function readApRowsHidden() {
+    if (apRowsHidden === null) {
+      try {
+        apRowsHidden = localStorage.getItem("dfir.attackPathOosHidden") === "1";
+      } catch {
+        apRowsHidden = false;
+      }
+    }
+    return apRowsHidden;
+  }
+  function apHostName(el) {
+    return String(el.textContent || "")
+      .replace(/^\s*→\s*/, "")
+      .trim();
+  }
+  function apButton(box) {
+    let b = box.querySelector(".ap-oos-btn");
+    if (b || typeof document.createElement !== "function") return b;
+    const tabs = box.querySelector(".ap-tabs");
+    if (!tabs) return null;
+    b = document.createElement("button");
+    b.type = "button";
+    b.className = "ap-oos-btn";
+    b.dataset.act = "attackPathOosHide";
+    b.textContent = "Hide out-of-scope hosts";
+    b.title = "Hide the Hosts-view rows of hosts marked out of scope. The steps and the hop line keep them.";
+    // Beside the tab list, not in it: it is a toggle, not a tab.
+    if (typeof tabs.after === "function") tabs.after(b);
+    else box.appendChild(b);
+    return b;
+  }
+  function paintAttackPathOos() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    const root = document.getElementById("attackerPath");
+    const box = root && typeof root.querySelector === "function" ? root.querySelector(".ap") : null;
+    if (!box) return;
+    marksCase = activeCase();
+    let rows = 0;
+    for (const el of box.querySelectorAll(".ap-host")) {
+      const marked = isOutOfScopeHostKnown(apHostName(el));
+      el.classList.toggle("ap-oos", marked);
+      if (marked) el.setAttribute("title", AP_OOS_TITLE);
+      else el.removeAttribute("title");
+      const row = typeof el.closest === "function" ? el.closest(".ap-lanes tr") : null;
+      if (row) {
+        row.classList.toggle("ap-oos", marked);
+        if (marked) rows++;
+      }
+    }
+    const hideRows = rows > 0 && readApRowsHidden();
+    box.dataset.apOosHidden = hideRows ? "1" : "";
+    const b = rows > 0 ? apButton(box) : box.querySelector(".ap-oos-btn");
+    if (b) {
+      b.hidden = rows === 0;
+      b.setAttribute("aria-pressed", hideRows ? "true" : "false");
+      if (b.classList) b.classList.toggle("active", hideRows);
+    }
+    if (marksNeedFetch()) void fetchOwn(marksCase);
+  }
+  function toggleAttackPathOosHidden() {
+    apRowsHidden = !readApRowsHidden();
+    try {
+      localStorage.setItem("dfir.attackPathOosHidden", apRowsHidden ? "1" : "0");
+    } catch {
+      // Blocked storage: the choice still holds for this page load (kept in memory above).
+    }
+    paintAttackPathOos();
+  }
+
   function apply(caseId, body) {
     owner = caseId;
     if (!body || typeof body !== "object") {
@@ -156,7 +249,10 @@
       shownForReview = review;
       hiddenHosts = Math.max(0, outOfScope - review);
     }
-    if (caseId === activeCase()) repaint();
+    if (caseId === activeCase()) {
+      repaint();
+      paintAttackPathOos();
+    }
   }
 
   // From js/dashboard-host-scope.js: an accepted ledger (load or decision), or null on its failed
@@ -213,11 +309,13 @@
     spellings = new Set();
     if (status === "loaded" || status === "loading" || status === "failed") status = "stale";
     paintButton();
-    if (!hideChosen() || typeof setTimeout !== "function") return;
+    paintAttackPathOos(); // its marks drop with the spellings, until the refresh below lands
+    const wanted = () => hideChosen() || marksCase === caseId;
+    if (!wanted() || typeof setTimeout !== "function") return;
     if (refreshTimer !== null && typeof clearTimeout === "function") clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
-      if (caseId === activeCase() && hideChosen() && !loadedForActive()) void fetchOwn(caseId);
+      if (caseId === activeCase() && wanted() && !loadedForActive()) void fetchOwn(caseId);
     }, LIVE_REFRESH_MS);
   }
 
@@ -259,4 +357,7 @@
   window.toggleOutOfScopeHidden = toggleOutOfScopeHidden;
   window.offerHideOutOfScope = offerHideOutOfScope;
   window.outOfScopeLiveChange = outOfScopeLiveChange;
+  window.isOutOfScopeHostKnown = isOutOfScopeHostKnown;
+  window.paintAttackPathOos = paintAttackPathOos;
+  window.toggleAttackPathOosHidden = toggleAttackPathOosHidden;
 })();
