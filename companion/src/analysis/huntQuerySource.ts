@@ -1,6 +1,7 @@
 import type { HuntEventPage, HuntEventSource, HuntSourceRequest } from "./huntQueryExecutor.js";
 import type { StateStore } from "./stateStore.js";
 import {
+  prepareHuntFieldIndex,
   prepareIocTextIndex,
   readIocLinkedPage,
   readIocLinks,
@@ -17,10 +18,13 @@ export class SqliteHuntEventSource implements HuntEventSource {
     private readonly superTimelineStore?: SuperTimelineStore,
   ) {}
 
-  // #3456: an `ioc=` hunt on a case indexed before text indicators were indexed builds them first.
-  // Both datasets live in the one case database, so the forensic store's path names it.
+  // #3456: an `ioc=` hunt on a case indexed before text indicators were indexed builds them first;
+  // #3470: a host.name= / event.source= hunt likewise builds its host/source entries. Both datasets
+  // live in the one case database, so the forensic store's path names it.
   async prepare(request: Pick<HuntSourceRequest, "caseId" | "dataset" | "plan">): Promise<void> {
-    if (request.plan.iocIncludesText) await prepareIocTextIndex(this.stateStore.databasePath(request.caseId));
+    const dbPath = this.stateStore.databasePath(request.caseId);
+    if (request.plan.iocIncludesText) await prepareIocTextIndex(dbPath);
+    if (request.plan.huntHost || request.plan.huntSource) await prepareHuntFieldIndex(dbPath);
   }
 
   // #3460: the events case IOCs were extracted from (huntIocLinks.ts), read once per hunt. Asked
@@ -58,11 +62,20 @@ export class SqliteHuntEventSource implements HuntEventSource {
     page: { entities: ForensicEvent[]; ordinals?: number[]; nextCursor: number | null },
   ): Promise<HuntEventPage> {
     const slice = linkedOrdinalSlice(request.iocLinkedOrdinals ?? [], request.cursor, request.limit);
-    const { host, source, severity, entityId, from, to } = request.plan;
+    const { huntHost, huntSource, severity, entityId, from, to } = request.plan;
     const linked = await readIocLinkedPage<ForensicEvent>(
       this.stateStore.databasePath(request.caseId),
       kindOf(request.dataset),
-      { linkedOrdinals: slice.ordinals, limit: request.limit, host, source, severity, entityId, from, to },
+      {
+        linkedOrdinals: slice.ordinals,
+        limit: request.limit,
+        huntHost,
+        huntSource,
+        severity,
+        entityId,
+        from,
+        to,
+      },
     );
     const linkedPage = { ...linked, entities: linked.entities.map(upgradeForensicEvent) };
     return mergeLinkedPage(page, linkedPage, slice.ordinals, slice.more, request.limit);

@@ -164,6 +164,9 @@ describe("hunt workbench routes", () => {
     expect(response.status).toBe(429);
     expect(response.body.error.code).toBe("resource_limit");
     expect(response.body.error.message).toContain("timestamp");
+    // #3470: host and source lookups are evaluator-exact again, so the hint suggests them.
+    expect(response.body.error.message).toContain("host.name=");
+    expect(response.body.error.message).toContain("event.source=");
     expect(response.body.error.message).toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
   });
 

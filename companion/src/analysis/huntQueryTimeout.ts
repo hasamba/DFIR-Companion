@@ -30,13 +30,12 @@ export function resolveHuntQueryTimeoutMs(raw: string | undefined): number {
 
 /**
  * How to make a too-broad query cheap: the indexed conditions whose storage pushdown matches the
- * evaluator exactly. host.name and event.source are indexed too, but their pushdown can miss rows
- * the evaluator would match (a canonical-only host, a secondary source), so they are not suggested
- * until that is fixed (see the follow-up issue filed from #3457).
+ * evaluator exactly. host.name and event.source joined the list once their index held every value
+ * the evaluator reads — the canonical host fallback and every source (#3470).
  */
 export const HUNT_QUERY_NARROWING_HINT =
-  "Narrow the query with an indexed condition joined by AND: a timestamp range, severity= or " +
-  "mitre.technique=. Put an OR search in parentheses first and the condition before any | stage, " +
+  "Narrow the query with an indexed condition joined by AND: a timestamp range, host.name=, " +
+  "event.source=, severity= or mitre.technique=. Put an OR search in parentheses first and the condition before any | stage, " +
   'e.g. (description contains "x" OR message contains "x") AND timestamp >= "2026-01-01T00:00:00Z". ' +
   'To find an IP, hash or domain anywhere in an event, use ioc = "<value>" instead of contains.';
 

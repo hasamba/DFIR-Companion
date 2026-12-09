@@ -409,6 +409,7 @@
     "caseSqliteWorkerTags.ts": "storage",
     "caseSqliteWorkerTerms.ts": "storage",
     "caseSqliteWorkerTextIoc.ts": "storage",
+    "caseSqliteWorkerHuntFields.ts": "storage",
     "caseSqliteWorkerSearch.ts": "storage",
     "caseSqliteWorkerCloud.ts": "storage",
     "caseSqliteWorkerRunGuard.ts": "storage",

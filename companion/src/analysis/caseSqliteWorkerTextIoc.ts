@@ -235,7 +235,13 @@ function iocLinkedPage(dbPath, kind, query) {
   }
   const db = openDatabase(dbPath);
   try {
-    const page = Object.assign({}, query, { indexName: undefined, indexValue: undefined, includeTotal: false });
+    const buildOps = staleQueryIndexes(db, kind, query); // #3470: host.name / event.source entries
+    if (buildOps.length) return { needsIndex: true, buildOps };
+    // The linked ordinals drive the page; host.name / event.source are per-row checks (#3470).
+    const page = Object.assign({}, query, {
+      indexName: undefined, indexValue: undefined, includeTotal: false,
+      huntHost: undefined, huntSource: undefined, huntExists: huntFieldFiltersOf(kind, query),
+    });
     return queryEntityPage(db, kind, page);
   } finally {
     db.close();

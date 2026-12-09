@@ -46,6 +46,7 @@ const READ_OPS = new Set([
   "superMigrateNeeded", // #2129: asked before migrateSuper, so a settled case's reads stay reads
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
   "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
+  "eventHuntFieldsState", // #3470: same handshake for the Hunt host/source entries
   "iocLinkedIds", // #3460: the events case IOCs were extracted from, for a Hunt `ioc=` recheck
   "iocLinkedPage", // #3460: one page of those events, by ordinal
   // #1874: the targeted row reads (caseSqliteWorkerRows.ts)
@@ -62,7 +63,9 @@ const READ_OPS = new Set([
 // Ops that replace the database file underneath any open connection.
 const EXCLUSIVE_OPS = new Set(["restoreDatabase"]);
 
-function isNeedsIndex(value: unknown): value is { needsIndex: true } {
+type NeedsIndex = { needsIndex: true; buildOps?: unknown };
+
+function isNeedsIndex(value: unknown): value is NeedsIndex {
   return (
     typeof value === "object" && value !== null && (value as { needsIndex?: unknown }).needsIndex === true
   );
@@ -217,13 +220,17 @@ export class CaseSqliteWorkerPool {
   /**
    * #3456: a read that answers `{ needsIndex: true }` when a lazily built index is missing or stale
    * (queryEntities for a Hunt `ioc=`). Only then is the writer asked to build it — never on every
-   * read, so a current case keeps its write sequence (#2131) — and the read runs once more.
+   * read, so a current case keeps its write sequence (#2131) — and the read runs once more. The read
+   * names the stale builds it needs (#3470: `buildOps`), so an unrelated index is never rebuilt.
    */
   async requestBuildingIndex<T>(message: WorkerMessage, buildOp = "ensureEventIocText"): Promise<T> {
-    const first = await this.request<T | { needsIndex: true }>(message);
+    const first = await this.request<T | NeedsIndex>(message);
     if (!isNeedsIndex(first)) return first;
-    await this.request<boolean>({ op: buildOp, dbPath: message.dbPath });
-    const retried = await this.request<T | { needsIndex: true }>(message);
+    const named = Array.isArray(first.buildOps) ? first.buildOps.filter((op) => typeof op === "string") : [];
+    for (const op of named.length ? named : [buildOp]) {
+      await this.request<boolean>({ op, dbPath: message.dbPath });
+    }
+    const retried = await this.request<T | NeedsIndex>(message);
     if (isNeedsIndex(retried)) throw new Error("The case index could not be built; try again.");
     return retried;
   }
