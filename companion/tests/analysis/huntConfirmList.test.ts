@@ -136,6 +136,7 @@ describe("the client's confirm list (#2670)", () => {
       program: "tool.exe",
       label: "tool.exe",
       hostCount: 1,
+      countedHostKeys: ["s/C.WS-1"],
       hosts: ["WS-1"],
       publishers: [],
       sha1: [],
@@ -187,17 +188,22 @@ describe("the client's confirm list (#2670)", () => {
     expect(r.marks[0]).not.toHaveProperty("signer");
   });
 
-  it("a row whose item_identity was cleared imports from its cells, first family only (#3427)", () => {
+  it("a row whose item_identity was cleared or changed is refused with its line; a file without the column imports from its cells (#3427)", () => {
     const csv = [
       "family,program,path_pattern,verdict,item_identity",
       `"autorun program","tool.exe","\\tools","Not allowed",""`,
       `"program","x.exe","\\tools","Not allowed","garbage"`,
     ].join("\r\n");
     const r = parseClientCsv(csv);
-    expect(r.marks.map((m) => [m.family, m.program])).toEqual([
-      ["autorun", "tool.exe"],
-      ["program", "x.exe"],
-    ]);
+    expect(r.marks).toEqual([]);
+    expect(r.skipped.map((x) => x.line)).toEqual([2, 3]);
+    expect(r.skipped[0].reason).toMatch(/item_identity cell is empty or changed/);
+    const legacy = parseClientCsv(
+      ["family,program,path_pattern,verdict", `"autorun program","tool.exe","\\\\tools","Not allowed"`].join(
+        "\r\n",
+      ),
+    );
+    expect(legacy.marks.map((m) => [m.family, m.program])).toEqual([["autorun", "tool.exe"]]);
   });
 });
 

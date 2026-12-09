@@ -31,6 +31,7 @@ function cand(over: Partial<ConfirmCandidate>): ConfirmCandidate {
     firstSeen: "2026-01-02T00:00:00Z",
     reason: "not in the reviewed baseline",
     ...over,
+    countedHostKeys: over.countedHostKeys ?? (over.hosts ?? ["WS-1"]).map((h) => `s/C.${h}`),
   };
 }
 
@@ -154,5 +155,29 @@ describe("confirmRows (#3427)", () => {
       firstSeen: "2026-01-01T00:00:00Z",
       reasons: ["r1"],
     });
+  });
+
+  it("counts the folded row's hosts from every counted host, not the 20 names each part lists", () => {
+    const keys = (from: number) => Array.from({ length: 100 }, (_, i) => `s/C.H${from + i}`);
+    const shared = Array.from({ length: 20 }, (_, i) => `H${i}`);
+    const base = "\\users\\*\\appdata\\local\\temp";
+    const rows = confirmRows([
+      cand({
+        program: "s.exe",
+        pathPattern: `${base}\\1\\x`,
+        hosts: shared,
+        hostCount: 100,
+        countedHostKeys: keys(0),
+      }),
+      cand({
+        program: "s.exe",
+        pathPattern: `${base}\\2\\x`,
+        hosts: shared,
+        hostCount: 100,
+        countedHostKeys: [...keys(0).slice(0, 20), ...keys(100).slice(0, 80)],
+      }),
+    ]);
+    expect(rows[0].hostCount).toBe(180);
+    expect(rows[0].hosts).toHaveLength(20);
   });
 });

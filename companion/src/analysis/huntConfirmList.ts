@@ -17,6 +17,8 @@ export interface ConfirmCandidate {
   pathPattern: string;
   label: string;
   hostCount: number;
+  /** The host keys hostCount counted (#3427), so a folded confirm row can count the union. */
+  countedHostKeys: string[];
   hosts: string[];
   evidence: string[];
   publishers: string[];
@@ -44,6 +46,8 @@ export function confirmCandidates(
     const v = itemVerdict(baseline, { ...item, sha256: item.sha256 }, now);
     if (v.verdict !== "unknown") continue;
     const hosts = Object.values(item.hosts).map((h) => h.hostname);
+    const keys = Object.keys(item.hosts);
+    const answeredKeys = answered.size ? keys.filter((k) => answered.has(k)) : [];
     out.push({
       key: item.key,
       family: item.family,
@@ -51,6 +55,7 @@ export function confirmCandidates(
       pathPattern: item.pathPattern,
       label: itemLabel(item),
       hostCount: answered.size ? answeringHostCount(item, answered) || hosts.length : hosts.length,
+      countedHostKeys: answeredKeys.length ? answeredKeys : keys,
       hosts: hosts.sort().slice(0, HOSTS_LISTED),
       evidence: item.evidence,
       publishers: item.publishers,
@@ -215,6 +220,9 @@ function rowRefusal(err: z.ZodError | undefined): string {
   return noPath ? noPath.message : "invalid row";
 }
 
+const DAMAGED_IDENTITY =
+  "the item_identity cell is empty or changed; export the confirm list again and copy the answers into it";
+
 /** The marks of one answered row whose `item_identity` names its parts (#3427): one mark per part. */
 function partMarks(parts: readonly ConfirmPart[], verdict: MarkInput["verdict"], note: string) {
   return parts.map((p) =>
@@ -276,6 +284,9 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     const verdict = VERDICTS[raw];
     if (!verdict) return void out.skipped.push({ line: i + 2, reason: `unknown verdict "${raw}"` });
     const parts = at.identity >= 0 ? decodeIdentity(unguard(r[at.identity] ?? "")) : null;
+    // A file exported with item_identity (#3427) must keep it: its display path may be a folded one
+    // (`temp\1` and `temp\24` shown as `temp`), so the cells alone would answer for the wrong files.
+    if (at.identity >= 0 && !parts) return void out.skipped.push({ line: i + 2, reason: DAMAGED_IDENTITY });
     const note = at.note >= 0 ? unguard(r[at.note] ?? "") : "";
     for (const parsed of parts ? partMarks(parts, verdict, note) : [cellMark(r, at, verdict)]) {
       if (parsed.success) out.marks.push(parsed.data);

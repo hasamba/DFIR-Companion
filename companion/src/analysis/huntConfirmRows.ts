@@ -93,8 +93,9 @@ function partOf(c: ConfirmCandidate): ConfirmPart {
 function rowOf(members: readonly ConfirmCandidate[]): ConfirmRow {
   const first = members[0];
   const hostNames = unique(members.map((m) => m.hosts));
-  // A part may list only its first 20 hosts: never report fewer than the widest part counted.
-  const hostCount = Math.max(hostNames.length, ...members.map((m) => m.hostCount));
+  // The union of the host keys each part counted; a part listed only up to 20 names, so never the names.
+  const counted = unique(members.map((m) => m.countedHostKeys ?? []));
+  const hostCount = Math.max(counted.length, ...members.map((m) => m.hostCount));
   return {
     key: members
       .map((m) => m.key)
