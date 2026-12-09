@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Super-timeline on a big case** — draws an answer even while a newer identical request is on its way, and the list says it is loading instead of showing "—" (closes #3453)
 - **Host Scope decisions while saving** — the pressed host shows Saving… until the board reflects it, and a second press no longer records the decision twice (closes #3443)
 - **AI pill after a restart** — a job a server restart stopped (e.g. an import with AI off) no longer shows a red "AI: error"; the pill names the job and says to resume or re-run it
 - **Client Baseline confirm list: one row per program name** — every folder of a program on one row, NUL-padded `.lnk` names left off (closes #3435)
