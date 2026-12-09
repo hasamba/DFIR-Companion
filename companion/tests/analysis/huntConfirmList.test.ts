@@ -291,6 +291,28 @@ describe("one row per program name in the exports (#3435)", () => {
     expect(r.skipped[0].reason).toMatch(/several folders/);
   });
 
+  it("a legacy file's single folder that contains a spaced semicolon still imports", () => {
+    const r = parseClientCsv(
+      [
+        "family,program,path_pattern,verdict",
+        `"program","setup.exe","\\tools\\build ; staging","Not allowed"`,
+      ].join("\r\n"),
+    );
+    expect(r.skipped).toEqual([]);
+    expect(r.marks.map((m) => m.pathPattern)).toEqual(["\\tools\\build ; staging"]);
+  });
+
+  it("a split program's rows carry only their own items' hashes", () => {
+    const many = Array.from({ length: 600 }, (_, i) => ({
+      ...copy(i, `\\vendor\\${"deep\\".repeat(6)}temp{${i}}`),
+      sha256: [i.toString(16).padStart(64, "0")],
+    }));
+    const lines = confirmListCsv(confirmRows(many)).trim().split("\r\n");
+    const head = lines[0].split(",");
+    const counts = lines.slice(1).map((l) => parseCsvLine(l)[head.indexOf("sha256")].split(" ").length);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(600);
+  });
+
   it("an identity cell from an earlier export (no part count) still imports", () => {
     const rows = confirmRows([copy(1, "\\a")]);
     const lines = confirmListCsv(rows).trim().split("\r\n");

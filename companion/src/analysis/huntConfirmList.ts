@@ -120,16 +120,13 @@ export const CONFIRM_COLUMNS = [
 /** One CSV line per confirm row (#3427); `item_identity` carries each underlying item's own identity. */
 export function confirmListCsv(rows: readonly ConfirmRow[]): string {
   const lines = [CONFIRM_COLUMNS.join(",")];
-  const all = (r: ConfirmRow, pick: (p: ConfirmPart) => readonly string[]) => [
-    ...new Set(r.parts.flatMap(pick)),
-  ];
   for (const r of rows) {
-    const signers = [...new Set(r.parts.map((p) => p.approvableSigner ?? ""))];
-    // #3435: every folder of the row; a program too big for one identity cell spans several rows.
+    // #3435: every folder of the row; a program too big for one identity cell spans several rows,
+    // each with only its own items' folders, hashes and signer, so no cell outgrows a spreadsheet.
     const chunks = identityChunks(r.parts);
     for (const parts of chunks) {
       const paths = chunks.length === 1 ? r.paths : foldersOf(parts);
-      lines.push(csvRowCells(r, parts, paths, all, signers));
+      lines.push(csvRowCells(r, parts, paths));
     }
   }
   return `${lines.join("\r\n")}\r\n`;
@@ -142,13 +139,9 @@ function foldersOf(parts: readonly ConfirmPart[]): string[] {
   ].sort();
 }
 
-function csvRowCells(
-  r: ConfirmRow,
-  parts: readonly ConfirmPart[],
-  paths: readonly string[],
-  all: (r: ConfirmRow, pick: (p: ConfirmPart) => readonly string[]) => string[],
-  signers: readonly string[],
-): string {
+function csvRowCells(r: ConfirmRow, parts: readonly ConfirmPart[], paths: readonly string[]): string {
+  const all = (pick: (p: ConfirmPart) => readonly string[]) => [...new Set(parts.flatMap(pick))];
+  const signers = [...new Set(parts.map((p) => p.approvableSigner ?? ""))];
   return [
     r.families.join(" "),
     r.program,
@@ -158,8 +151,8 @@ function csvRowCells(
     r.hosts.join(" "),
     r.evidence.join(" "),
     r.publishers.join(" | "),
-    all(r, (p) => p.sha256).join(" "),
-    all(r, (p) => p.sha1).join(" "),
+    all((p) => p.sha256).join(" "),
+    all((p) => p.sha1).join(" "),
     signers.length === 1 ? signers[0] : "",
     r.firstSeen,
     "",
@@ -252,6 +245,8 @@ function rowRefusal(err: z.ZodError | undefined): string {
   return noPath ? noPath.message : "invalid row";
 }
 
+/** A path cell joining folders (each starts with "\\"); a lone folder named "a ; b" is not one. */
+const SEVERAL_FOLDERS_CELL = / ; \\/;
 const SEVERAL_FOLDERS =
   "the path cell lists several folders and the item_identity column is missing; export the confirm list again and copy the answers into it";
 const DAMAGED_IDENTITY =
@@ -323,7 +318,7 @@ export function parseClientCsv(text: string, maxRows = 20_000): ClientCsvResult 
     // (`temp\1` and `temp\24` shown as `temp`), so the cells alone would answer for the wrong files.
     if (at.identity >= 0 && !parts) return void out.skipped.push({ line: i + 2, reason: DAMAGED_IDENTITY });
     // #3435: a folded row's cell names several folders; saved as one path it would match none of them.
-    if (!parts && at.path >= 0 && unguard(r[at.path] ?? "").includes(PATH_JOIN))
+    if (!parts && at.path >= 0 && SEVERAL_FOLDERS_CELL.test(unguard(r[at.path] ?? "")))
       return void out.skipped.push({ line: i + 2, reason: SEVERAL_FOLDERS });
     const note = at.note >= 0 ? unguard(r[at.note] ?? "") : "";
     for (const parsed of parts ? partMarks(parts, verdict, note) : [cellMark(r, at, verdict)]) {
