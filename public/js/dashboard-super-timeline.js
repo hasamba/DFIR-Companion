@@ -45,8 +45,7 @@
   const ST_GROUP_WINDOW_MS = 5 * 60_000;
   let superGroupRepeats = (() => { try { return localStorage.getItem(ST_GROUP_KEY) === "1"; } catch { return false; } })();
   let superSavedTimeframes = [];  // dwell-windows (saved timeframes)
-  let superLoadRequestToken = 0;  // numbers every request; the newest one owns the status line
-  let superPaintedToken = 0;      // #3450: the request whose answer is drawn — an older one never overwrites it
+  let superLoadRequestToken = 0, superPaintedToken = 0; // the newest request owns the status line; #3450: the drawn answer, never overwritten by an older one
   const superCaseId = () => document.getElementById("caseId").value.trim();
 
   // Re-render the currently-loaded super-timeline page from cache so its inline tag pills / comment
@@ -107,50 +106,31 @@
       return;
     }
     scopeSuperFiltersToCase(caseId);
-    // Taken here, not above: a call with no case sends nothing, so it must not invalidate a load
-    // that is still in flight.
+    // Taken here, not above: a call with no case sends nothing, so must not invalidate one in flight.
     const requestToken = ++superLoadRequestToken;
-    // The question this request asks, kept so the answer can be checked against the question the
-    // analyst is asking by the time it lands. See the re-query below.
-    const askedFor = superQueryString();
-    const askedVisit = superCaseGen; // #3450: an answer from an earlier visit to this case is never drawn
+    // The question asked (filters, and #3450 the visit), checked against the one asked when it lands.
+    const askedFor = superQueryString(), askedVisit = superCaseGen;
     if (msg) {
       msg.style.color = "var(--text-muted)";
       msg.textContent = "Loading super-timeline…";
     }
-    // #3450: until this case's first answer is drawn, the list itself says it is loading — a "—"
-    // there read as an empty case on a big one, where an answer takes seconds.
-    if (list && superRowsCase !== caseId)
-      list.innerHTML = "<div data-safe-style='color:var(--text-muted);font-size:12px'>Loading super-timeline…</div>";
+    if (list && superRowsCase !== caseId) list.innerHTML = "<div data-safe-style='color:var(--text-muted);font-size:12px'>Loading super-timeline…</div>"; // #3450: not "—", which read as no events
     fetch(`/cases/${encodeURIComponent(caseId)}/super-timeline?${askedFor}`)
       .then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
       .then(data => {
-        // #3450: a newer request is on its way. The dashboard asks again on live updates, and on a big
-        // case an answer takes longer than the updates come, so discarding every superseded answer
-        // drew nothing at all. Draw this one when it answers the question still being asked (same
-        // case, same filters) and nothing newer is drawn yet; the newest request keeps the status line.
-        if (requestToken !== superLoadRequestToken) {
-          const sameQuestion =
-            superQueryString() === askedFor && superCaseGen === askedVisit && superFilterCase === caseId && superCaseId() === caseId;
-          if (sameQuestion && requestToken > superPaintedToken) {
-            superPaintedToken = requestToken;
-            renderSuperTimeline(data, caseId);
-          }
-          return;
-        }
+        if (requestToken !== superLoadRequestToken) { // #3450: live updates ask again faster than a big case answers, so a superseded answer to the SAME question (case, visit, filters) is still drawn unless a newer one is
+          if (superQueryString() === askedFor && superCaseGen === askedVisit && superCaseId() === caseId && requestToken > superPaintedToken) { superPaintedToken = requestToken; renderSuperTimeline(data, caseId); }
+          return; }
         // The analyst moved the filters while this was in flight. This is the answer to a question
         // nobody is asking any more, so it is NOT drawn: painting it would put every event back on
         // screen under a filter that is set, which is the whole bug. Ask again instead, and leave
         // the loading line up until an answer to the current question arrives.
         //
-        // This is why the panel needs no "a load is running" flag. Such a flag cannot be cleared
-        // reliably: runPanelLoaders hands an ABORTED loader a promise that never settles, so one
-        // cancelled case load would leave it stuck on and the panel re-querying a case the analyst
-        // walked away from. An abandoned load simply never reaches this line.
+        // No "a load is running" flag: runPanelLoaders hands an ABORTED loader a promise that never
+        // settles, so such a flag would stick on. An abandoned load simply never reaches this line.
         if (superQueryString() !== askedFor) { loadSuperTimeline(caseId); return; }
         if (msg) msg.textContent = "";
-        superPaintedToken = requestToken;
-        renderSuperTimeline(data, caseId);
+        superPaintedToken = requestToken; renderSuperTimeline(data, caseId);
       })
       .catch(e => {
         if (requestToken !== superLoadRequestToken) return;
@@ -158,7 +138,7 @@
           msg.style.color = "var(--badge-danger-text)";
           msg.textContent = "failed to load super-timeline: " + e.message + " — restart the companion server if this 404s";
         }
-        if (list && superRowsCase !== caseId) list.innerHTML = ""; // the loading line goes; the error says why
+        if (list && superRowsCase !== caseId) list.innerHTML = ""; // #3450: the loading line goes; the error says why
       });
   }
 
