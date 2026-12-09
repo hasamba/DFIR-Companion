@@ -323,7 +323,7 @@ const definitions: HuntFieldDefinition[] = [
       name: "ioc",
       type: "keyword",
       description:
-        "Any indexed indicator value carried by the event, including IPs, hashes and domains named in its description or message",
+        "Any indexed indicator value carried by the event, including IPs, hashes and domains named in its description or message; `=` also matches the events a case IOC with that value was extracted from",
       indexed: true,
     },
     (event) => [

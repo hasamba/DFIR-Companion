@@ -23,6 +23,13 @@ import type {
   ParsedHuntQuery,
 } from "./huntQueryTypes.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import {
+  iocEqualityValues,
+  iocLinkMatches,
+  NO_IOC_LINKS,
+  toHuntIocLinks,
+  type HuntIocLinks,
+} from "./huntIocLinks.js";
 
 export interface HuntIndexedPlan {
   host?: string;
@@ -54,6 +61,8 @@ export interface HuntEventSource {
   readPage(request: HuntSourceRequest): Promise<HuntEventPage>;
   /** One-time index preparation the plan needs, awaited before the scan clock starts (#3456). */
   prepare?(request: Pick<HuntSourceRequest, "caseId" | "dataset" | "plan">): Promise<void>;
+  /** #3460: value -> ids of the events case IOCs with that value were extracted from (huntIocLinks.ts). */
+  iocLinkedIds?(caseId: string, values: readonly string[]): Promise<Record<string, readonly string[]>>;
 }
 
 export interface HuntExecutionLimits {
@@ -104,6 +113,7 @@ interface EvaluationContext {
   // calls. Both caches die with the request.
   regexCache: Map<string, RegExp>;
   duringCache: Map<string, { fromMs: number; toMs: number }>;
+  iocLinks: HuntIocLinks; // #3460: read once per hunt, for `ioc =` leaves only
 }
 
 const DEFAULT_LIMITS: HuntExecutionLimits = {
@@ -345,6 +355,13 @@ function evaluate(
   if (expression.kind === "not") {
     return !evaluate(expression.operand, event, parameters, context);
   }
+  if (
+    expression.field === "ioc" &&
+    expression.operator === "=" &&
+    iocLinkMatches(context.iocLinks, resolveValue(expression.value, parameters), event.id)
+  ) {
+    return true;
+  }
   const value = readHuntField(event, expression.field);
   if (expression.operator === "exists") {
     return scalarValues(value).some((item) =>
@@ -438,7 +455,10 @@ export function explainHuntIndexedPlan(plan: HuntIndexedPlan): string {
   if (plan.source) indexes.push("source index");
   if (plan.severity) indexes.push("severity index");
   if (plan.entityId) indexes.push("event-id index");
-  if (plan.ioc) indexes.push("IOC index");
+  if (plan.ioc)
+    indexes.push(
+      plan.iocIncludesText ? "IOC index (with events case IOCs were extracted from)" : "IOC index",
+    );
   if (plan.technique) indexes.push("MITRE technique index");
   if (plan.from || plan.to) indexes.push("time index");
   return indexes.length
@@ -683,6 +703,11 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
   const plan = buildHuntIndexedPlan(input.parsed, parameters, anchorTime);
   // A case indexed before #3456 builds the text half of its ioc index once; that is not scan time.
   await input.source.prepare?.({ caseId: input.caseId, dataset: input.dataset, plan });
+  const linkValues = iocEqualityValues(input.parsed.filter, (value) => resolveValue(value, parameters));
+  const iocLinks =
+    linkValues.length && input.source.iocLinkedIds
+      ? toHuntIocLinks(await input.source.iocLinkedIds(input.caseId, linkValues))
+      : NO_IOC_LINKS;
   const scanStartedAt = Date.now();
   const state: ExecutionState = {
     caseId: input.caseId,
@@ -701,6 +726,7 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
       anchorTime,
       regexCache: new Map(),
       duringCache: new Map(),
+      iocLinks,
     },
   };
   const result = isAnalytical(input.parsed.pipeline)

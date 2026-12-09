@@ -11,3 +11,15 @@ export async function prepareIocTextIndex(dbPath: string): Promise<void> {
   const state = await caseSqliteWorker.request<{ current: boolean }>({ op: "eventIocTextState", dbPath });
   if (!state.current) await caseSqliteWorker.request<boolean>({ op: "ensureEventIocText", dbPath });
 }
+
+/** #3460: value -> ids of the events case IOCs with exactly that value were extracted from. Read-only. */
+export function readIocLinkedIds(
+  dbPath: string,
+  values: readonly string[],
+): Promise<Record<string, readonly string[]>> {
+  return caseSqliteWorker.request<Record<string, readonly string[]>>({
+    op: "iocLinkedIds",
+    dbPath,
+    values: [...values],
+  });
+}

@@ -40,6 +40,13 @@ export function entityIndexName(query: {
   return query.technique ? "technique" : undefined;
 }
 
+/** #3460: the event ids case IOCs with exactly the bound value (or alias) were extracted from. */
+export const IOC_LINKED_IDS_SQL =
+  "SELECT j.value FROM entity_values v JOIN entities i ON i.row_id=v.row_id, " +
+  "json_each(i.payload, '$.extractedFrom') j " +
+  "WHERE v.name='ioc' AND v.kind='iocs' AND v.value=? " +
+  "AND json_type(i.payload, '$.extractedFrom')='array' AND j.type='text'";
+
 export const TEXT_IOC_WORKER_SOURCE = String.raw`
 const EVENT_IOC_TEXT_VERSION = ${EVENT_IOC_TEXT_VERSION};
 const EVENT_IOC_TEXT_KINDS = ["forensicTimeline", "superTimeline"];
@@ -180,14 +187,59 @@ function wantsIocText(kind, query) {
   return !!(query && query.indexName === ${JSON.stringify(IOC_WITH_TEXT)} && EVENT_IOC_TEXT_KINDS.includes(kind));
 }
 
-// An ioc= page over both index names: each half is already in ordinal order and capped at the page
-// size, so merging them and cutting at the limit gives the page one index would have given.
-function mergeIocTextPages(structuredPage, textPage, query) {
+// #3460: the events a case IOC records it was extracted from (its importer-set extractedFrom ids),
+// for an IOC whose value or analyst-merged alias is exactly the queried value. Read from the IOC
+// payload at query time, so nothing has to be backfilled and an unbounded link list is never copied
+// into the value index. The IOC is found through the 'ioc' value index, the events through
+// entities_id_idx — the same plain entity_id equality the #1452 provenance resolver uses.
+const IOC_LINKED_IDS_SQL = ${JSON.stringify(IOC_LINKED_IDS_SQL)};
+
+// queryEntityPage hook: the planner would otherwise walk the whole timeline in ordinal order and
+// probe each row against the link list; the link list is small, so look rows up by id and sort.
+function iocLinkedFrom(query) {
+  return query && typeof query.linkedIocValue === "string" && query.linkedIocValue
+    ? "entities INDEXED BY entities_id_idx"
+    : "entities";
+}
+
+// queryEntityPage hook: a linkedIocValue query keeps only rows an IOC with that value links to.
+function addIocLinkedFilter(query, where, params) {
+  if (!(query && typeof query.linkedIocValue === "string" && query.linkedIocValue)) return;
+  where.push("entities.entity_id IN (" + IOC_LINKED_IDS_SQL + ")");
+  params.push(query.linkedIocValue);
+}
+
+function queryIocLinkedPage(db, kind, query) {
+  const linked = Object.assign({}, query, { indexName: undefined, indexValue: undefined, linkedIocValue: query.indexValue });
+  return queryEntityPage(db, kind, linked);
+}
+
+// The READ op behind a Hunt ioc= recheck: for each queried value, the event ids case IOCs with
+// that value were extracted from. Asked once per hunt, not per page.
+function iocLinkedIds(dbPath, values) {
+  const out = {};
+  if (!existsSync(dbPath) || !Array.isArray(values)) return out;
+  const db = openDatabase(dbPath);
+  try {
+    const select = db.prepare(IOC_LINKED_IDS_SQL);
+    for (const value of new Set(values.filter((v) => typeof v === "string" && v))) {
+      out[value] = [...new Set(select.all(value).map((row) => row.value))];
+    }
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+// An ioc= page over several sources (structured index, text index, IOC links): each is already in
+// ordinal order and capped at the page size, so merging them and cutting at the limit gives the page
+// one index would have given.
+function mergeIocTextPages(pages, query) {
   const requested = query && Number.isFinite(query.limit) ? query.limit : 500;
   const limit = Math.max(0, Math.min(10000, Math.floor(requested)));
   const items = [];
   const seen = new Set();
-  for (const page of [structuredPage, textPage]) {
+  for (const page of pages) {
     page.entities.forEach((entity, i) => {
       if (seen.has(page.ordinals[i])) return;
       seen.add(page.ordinals[i]);
@@ -196,12 +248,13 @@ function mergeIocTextPages(structuredPage, textPage, query) {
   }
   items.sort((a, b) => a.ordinal - b.ordinal);
   const taken = items.slice(0, limit);
-  const hasMore = items.length > limit || structuredPage.nextCursor !== null || textPage.nextCursor !== null;
+  const hasMore = items.length > limit || pages.some((page) => page.nextCursor !== null);
   return {
     entities: taken.map((item) => item.entity),
     ordinals: taken.map((item) => item.ordinal),
     nextCursor: hasMore && taken.length ? taken[taken.length - 1].ordinal : null,
-    total: structuredPage.total < 0 || textPage.total < 0 ? -1 : structuredPage.total + textPage.total,
+    // The sources can overlap, so a sum would overcount: no total unless every source is empty.
+    total: pages.every((page) => page.total === 0) ? 0 : -1,
   };
 }
 `;

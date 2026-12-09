@@ -738,6 +738,7 @@
     "huntReportedRunStore.ts": "analysis/hunt",
     "huntRunReport.ts": "analysis/hunt",
     "huntPlatforms.ts": "analysis/hunt",
+    "huntIocLinks.ts": "analysis/hunt",
     "huntQueryAggregation.ts": "analysis/hunt",
     "huntQueryCursor.ts": "analysis/hunt",
     "huntQueryExecutor.ts": "analysis/hunt",

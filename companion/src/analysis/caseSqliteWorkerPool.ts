@@ -46,6 +46,7 @@ const READ_OPS = new Set([
   "superMigrateNeeded", // #2129: asked before migrateSuper, so a settled case's reads stay reads
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
   "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
+  "iocLinkedIds", // #3460: the events case IOCs were extracted from, for a Hunt `ioc=` recheck
   // #1874: the targeted row reads (caseSqliteWorkerRows.ts)
   "forensicOutline",
   "entityRows",
