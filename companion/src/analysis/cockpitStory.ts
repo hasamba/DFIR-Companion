@@ -61,6 +61,8 @@ export interface StorySynthesisMeta {
 export interface CockpitStoryHeadline {
   eventId: string;
   description: string;
+  // #3455: the headline event's own time — the card's time line describes this event.
+  timestamp: string;
 }
 
 export interface CockpitStoryFinding {
@@ -124,6 +126,7 @@ function stageHeadline(ordered: readonly ForensicEvent[]): CockpitStoryHeadline 
   return {
     eventId: top.id,
     description: capText(stripHeadlineProvenance(description), STORY_HEADLINE_MAX_CHARS),
+    timestamp: top.timestamp ?? "",
   };
 }
 
@@ -172,10 +175,13 @@ function buildStage(
   const ordered = chronological(events);
   const earliest = ordered.find((event) => parseTime(event.timestamp) !== null);
   const headline = stageHeadline(ordered);
+  // #3455: the card's host is the headline event's, so the card never puts one event's headline
+  // under another machine's name. No headline → the earliest event, as before.
+  const hostEvent = (headline && ordered.find((event) => event.id === headline.eventId)) || earliest;
   return {
     tactic,
     firstSeenAt: earliest?.timestamp ?? "",
-    host: storyHostName(earliest?.asset ?? "", aliasIndex) || null,
+    host: storyHostName(hostEvent?.asset ?? "", aliasIndex) || null,
     eventCount: ordered.length,
     eventIds: ordered.slice(0, STORY_STAGE_EVENT_LIMIT).map((event) => event.id),
     worstSeverity: ordered.reduce<Severity>(

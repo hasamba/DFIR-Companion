@@ -156,6 +156,56 @@ describe("deriveCockpitStory — stage chain", () => {
     expect(plain.shape.hosts).toEqual(["WS01", "ws01.sub.example"]);
   });
 
+  // #3455: the card's time and host describe the headline event, not the stage's earliest one.
+  it("takes the host from the headline event and gives the headline its own time", () => {
+    const story = deriveCockpitStory(
+      state({
+        forensicTimeline: [
+          event("first", {
+            mitreTechniques: ["T1087"],
+            timestamp: "2026-07-30T09:00:00.000Z",
+            asset: "WKS-01",
+            severity: "Low",
+            description: "whoami /all",
+          }),
+          event("worst", {
+            mitreTechniques: ["T1087"],
+            timestamp: "2026-07-30T09:40:00.000Z",
+            asset: "WKS-02",
+            severity: "High",
+            description: "pingcastle.exe --healthcheck",
+          }),
+        ],
+      }),
+    );
+    const stage = story.stages[0];
+    expect(stage.firstSeenAt).toBe("2026-07-30T09:00:00.000Z");
+    expect(stage.host).toBe("WKS-02");
+    expect(stage.headline).toEqual({
+      eventId: "worst",
+      description: "pingcastle.exe --healthcheck",
+      timestamp: "2026-07-30T09:40:00.000Z",
+    });
+  });
+
+  it("keeps the earliest event's host when the stage has no headline", () => {
+    const story = deriveCockpitStory(
+      state({
+        forensicTimeline: [
+          event("a", { mitreTechniques: ["T1087"], asset: "WKS-01", description: " " }),
+          event("b", {
+            mitreTechniques: ["T1087"],
+            timestamp: "2026-07-30T10:00:00.000Z",
+            asset: "WKS-02",
+            description: "",
+          }),
+        ],
+      }),
+    );
+    expect(story.stages[0].headline).toBeNull();
+    expect(story.stages[0].host).toBe("WKS-01");
+  });
+
   it("reports a null host when the earliest event names no asset", () => {
     const story = deriveCockpitStory(
       state({ forensicTimeline: [event("exec", { mitreTechniques: ["T1059"] })] }),
@@ -232,7 +282,11 @@ describe("deriveCockpitStory — stage cards: worst severity and headline", () =
       }),
     );
 
-    expect(story.stages[0].headline).toEqual({ eventId: "crit-early", description: "Critical, earliest" });
+    expect(story.stages[0].headline).toEqual({
+      eventId: "crit-early",
+      description: "Critical, earliest",
+      timestamp: "2026-07-30T08:00:00.000Z",
+    });
   });
 
   it("breaks a severity-and-time tie by timeline order, and dated events beat undated ones", () => {

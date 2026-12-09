@@ -39,6 +39,12 @@
     return Number.isFinite(t) ? t : null;
   }
 
+  // #3455: a card's time line describes its headline event; first-seen when there is none (or an
+  // older server sent a headline without a time).
+  function storyCardMs(stage) {
+    const ms = storyMs(stage && stage.headline && stage.headline.timestamp);
+    return ms === null ? storyStageMs(stage) : ms;
+  }
   function storyStageMs(stage) {
     return storyMs(stage && stage.firstSeenAt);
   }
@@ -59,6 +65,7 @@
     const days = new Set(
       [
         ...(story.stages || []).map(storyStageMs),
+        ...(story.stages || []).map(storyCardMs),
         storyMs(shape.firstAt),
         storyMs(shape.lastAt),
       ]
@@ -139,7 +146,7 @@
 
   // HTML: the host sits in its own span so an out-of-scope one can be labelled (#3447).
   function storyStageWhenHtml(stage, withDay) {
-    const when = esc(storyStageTime(storyStageMs(stage), withDay));
+    const when = esc(storyStageTime(storyCardMs(stage), withDay));
     return stage.host ? `${when} · <span class="now-host">${esc(stage.host)}</span>` : when;
   }
 

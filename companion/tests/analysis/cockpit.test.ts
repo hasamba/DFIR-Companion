@@ -786,7 +786,11 @@ describe("deriveCockpit — story so far (#1487)", () => {
         eventCount: 1,
         eventIds: ["e-phish"],
         worstSeverity: "High",
-        headline: { eventId: "e-phish", description: "Phishing attachment opened on WS-01" },
+        headline: {
+          eventId: "e-phish",
+          description: "Phishing attachment opened on WS-01",
+          timestamp: "2026-07-30T08:00:00.000Z",
+        },
         finding: null,
       },
     ]);
