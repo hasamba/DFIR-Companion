@@ -156,7 +156,7 @@ describe("remediation, collect-requests and main-source read the shared case sta
     const { app, stateStore } = await harness();
     await declareWithReceipt(app);
     const before = await stateStore.load(CASE);
-    await stateStore.save({ ...before, summary: "edited" });
+    await stateStore.save({ ...before, updatedAt: new Date().toISOString() });
     const load = spyLoads(stateStore);
     const paths = ["/known-unknowns", "/remediation", "/collect-requests", "/main-source"];
     const replies = await Promise.all(paths.map((p) => get(app, p)));
