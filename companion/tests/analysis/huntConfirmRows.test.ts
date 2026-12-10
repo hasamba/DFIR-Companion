@@ -46,6 +46,27 @@ describe("collapseSessionTemp (#3427)", () => {
     expect(collapseSessionTemp("\\windows\\temp\\1\\x")).toBe("\\windows\\temp\\x");
   });
 
+  it("shows a GUID folder directly under a temp folder as {GUID}, with or without braces or a session folder", () => {
+    const g = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
+    expect(collapseSessionTemp(`\\users\\*\\appdata\\local\\temp\\{${g}}`)).toBe(
+      "\\users\\*\\appdata\\local\\temp\\{GUID}",
+    );
+    expect(collapseSessionTemp(`\\Users\\*\\AppData\\Local\\Temp\\3\\{${g.toUpperCase()}}\\setup`)).toBe(
+      "\\Users\\*\\AppData\\Local\\Temp\\{GUID}\\setup",
+    );
+    expect(collapseSessionTemp(`\\windows\\temp\\${g}\\x`)).toBe("\\windows\\temp\\{GUID}\\x");
+  });
+
+  it("leaves a GUID folder that is not directly under a temp folder alone", () => {
+    const g = "{1b4e28ba-2fa1-11d2-883f-0016d3cca427}";
+    for (const p of [
+      `\\programdata\\package cache\\${g}`,
+      `\\users\\*\\appdata\\local\\temp\\setup dir\\${g}`,
+      `\\users\\*\\appdata\\local\\temp\\${g}x`,
+    ])
+      expect(collapseSessionTemp(p)).toBe(p);
+  });
+
   it("leaves every other folder alone", () => {
     for (const p of [
       "\\users\\*\\appdata\\local\\temp\\setup dir",

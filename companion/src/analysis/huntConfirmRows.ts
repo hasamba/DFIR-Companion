@@ -51,8 +51,17 @@ const HOSTS_LISTED = 20;
 /** A pure-digit folder right under a user's or Windows' temp folder: a per-session temp folder. */
 const SESSION_TEMP = /(\\(?:users\\[^\\]+\\appdata\\local|windows)\\temp)\\\d+(?=\\|$)/i;
 
+/** A GUID folder (braced or bare) right under a user's or Windows' temp folder: an installer's scratch folder. */
+const GUID_TEMP =
+  /(\\(?:users\\[^\\]+\\appdata\\local|windows)\\temp)\\\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?(?=\\|$)/i;
+
+/**
+ * The folder as shown: a numbered session folder under temp is dropped and a GUID folder under temp
+ * reads "{GUID}", so copies in per-run folders show as one folder. Display only: each part keeps its
+ * exact path for the mark.
+ */
 export function collapseSessionTemp(path: string): string {
-  return path.replace(SESSION_TEMP, "$1");
+  return path.replace(SESSION_TEMP, "$1").replace(GUID_TEMP, "$1\\{GUID}");
 }
 
 export function extensionOf(program: string): string {
