@@ -5693,9 +5693,7 @@
     }
 
     if (typeof initCustodyButtons === "function") initCustodyButtons();   // js/dashboard-custody.js
-    else dfirFeatureUnavailable("Chain of custody");
-    if (typeof initHostScope === "function") initHostScope();   // js/dashboard-host-scope.js (#3480)
-    else dfirFeatureUnavailable("Scope & Clearance");
+    else dfirFeatureUnavailable("Chain of custody"); if (typeof initHostScope === "function") initHostScope(); else dfirFeatureUnavailable("Scope & Clearance"); // + js/dashboard-host-scope.js (#3480)
 
     // The features with NO INITIALIZER of their own. Nothing in them runs at load, so they have no
     // sentinel the page can test — the facade's `filled` list is the only thing that knows their
