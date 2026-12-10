@@ -1,6 +1,6 @@
 // #2543 part 1b: GET/PUT /cases/:id/ioc-attribution — validation, the activity-log (custody) entry
 // with old → new, and the label never entering the case state the AI reads.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,7 +101,7 @@ describe("trusted-source marks (#2561)", () => {
       aggregate: false,
     }).events.map((e, i) => ({ ...e, id: `ev${i}` }));
     await stateStore.save({ ...emptyState("c1"), forensicTimeline: rows as never });
-    return { app, custodyStore, tagsStore, ip: COMPANY_IP };
+    return { app, store, custodyStore, tagsStore, stateStore, ip: COMPANY_IP };
   }
 
   it("marking the admin IP tags its routine rows, records custody, and clearing undoes it", async () => {
@@ -173,5 +173,56 @@ describe("trusted-source marks (#2561)", () => {
     const before = (await request(app).get("/cases/c1/trusted-activity")).body.count;
     expect((await request(app).post("/cases/c1/tagger/clear")).status).toBe(200);
     expect((await request(app).get("/cases/c1/trusted-activity")).body.count).toBe(before);
+  });
+
+  // #3505: every star or tag click re-asks this route, so it must not load the whole case.
+  it("with no friendly mark, answers empty without reading the case or its tags", async () => {
+    const { app, stateStore, tagsStore, ip } = await labApp();
+    const spies = [
+      vi.spyOn(stateStore, "load"),
+      vi.spyOn(stateStore, "forensicRowsById"),
+      vi.spyOn(tagsStore, "taggerTagsFor"),
+      vi.spyOn(tagsStore, "taggerTagsByAuthorPrefix"),
+    ];
+    expect((await request(app).get("/cases/c1/trusted-activity")).body).toEqual({ rows: {}, count: 0 });
+    await request(app).put("/cases/c1/ioc-attribution").send({ value: ip, label: "attacker" });
+    await request(app).put("/cases/c1/ioc-attribution").send({ value: "not-a-source", label: "ours" });
+    for (const spy of spies) spy.mockClear();
+    expect((await request(app).get("/cases/c1/trusted-activity")).body).toEqual({ rows: {}, count: 0 });
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("with a friendly mark, reads only the trusted rows and answers what the whole-case read did", async () => {
+    const { app, store, stateStore, tagsStore, ip } = await labApp();
+    await request(app).put("/cases/c1/ioc-attribution").send({ value: ip, label: "responder" });
+    // A trusted-looking tag on an id that is no forensic row is never counted.
+    await tagsStore.addMany("c1", [
+      {
+        targetType: "event",
+        targetId: "st-raw-1",
+        label: "trusted-activity",
+        author: `tagger:trusted-activity:responder:${ip}`,
+      },
+    ]);
+    const { IocAttributionStore } = await import("../../src/analysis/iocAttributionStore.js");
+    const { honouredTrustedRows, TRUSTED_AUTHOR_PREFIX } =
+      await import("../../src/analysis/trustedSourceMarks.js");
+    const rows = (await stateStore.load("c1")).forensicTimeline;
+    const oracle = honouredTrustedRows(
+      rows,
+      (
+        await tagsStore.taggerTagsFor(
+          "c1",
+          rows.map((r) => r.id),
+        )
+      ).filter((t) => t.author.startsWith(TRUSTED_AUTHOR_PREFIX)),
+      await new IocAttributionStore(store).load("c1"),
+    );
+    const load = vi.spyOn(stateStore, "load");
+    const body = (await request(app).get("/cases/c1/trusted-activity")).body;
+    expect(load).not.toHaveBeenCalled();
+    expect(body.count).toBeGreaterThan(0);
+    expect(body).toEqual({ rows: Object.fromEntries(oracle), count: oracle.size });
+    expect(body.rows["st-raw-1"]).toBeUndefined();
   });
 });
