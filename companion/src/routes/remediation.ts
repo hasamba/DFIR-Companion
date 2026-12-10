@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
+import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import {
   RESIDUAL_RISK_STATUSES,
   taskLinkState,
@@ -11,6 +12,7 @@ import { runRemediationVerify } from "../analysis/remediationRun.js";
 import { receiptIsStale } from "../analysis/remediationVerify.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { caseOpenStateOf } from "./caseOpenState.js";
 
 // Post-remediation recurrence checks (#930 item 9 — #969). The analyst declares a boundary,
 // triggers a verify (facts and a receipt, never a verdict), attaches evidence, and records the
@@ -22,9 +24,13 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
   const { options } = ctx;
   const store = () => options.remediationStore;
 
-  const withMarks = async (caseId: string, boundaries: RemediationBoundary[]) => {
+  // `signal` marks a GET panel read: it goes through the shared case-open state (#3506), so it costs
+  // no load of its own when the other case-open panels already read this revision. The write
+  // responses (status, attach) keep their own fresh load.
+  const withMarks = async (caseId: string, boundaries: RemediationBoundary[], signal?: AbortSignal) => {
     const tasks = options.playbookStore ? await options.playbookStore.load(caseId).catch(() => []) : [];
-    const current = await currentHighWater(caseId);
+    // The high-water mark only decides whether a receipt is stale: with no receipt, nothing reads it.
+    const current = boundaries.some((b) => b.receipts.length) ? await currentHighWater(caseId, signal) : null;
     return boundaries.map((b) => ({
       ...b,
       taskLink: taskLinkState(b.task, tasks),
@@ -32,11 +38,12 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
     }));
   };
 
-  const currentHighWater = async (caseId: string) => {
+  const currentHighWater = async (caseId: string, signal?: AbortSignal) => {
     if (!options.stateStore || !options.superTimelineStore) return null;
+    const shared = signal ? caseOpenStateOf(ctx) : undefined;
     try {
       const [state, meta] = await Promise.all([
-        options.stateStore.load(caseId),
+        shared ? shared.load(caseId, { signal }) : options.stateStore.load(caseId),
         options.superTimelineStore.meta(caseId),
       ]);
       return {
@@ -52,11 +59,11 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
     const s = store();
     if (!s) return res.status(501).json({ error: "remediation store not configured" });
     try {
-      return res
-        .status(200)
-        .json({ boundaries: await withMarks(req.params.id, await s.load(req.params.id)) });
+      return res.status(200).json({
+        boundaries: await withMarks(req.params.id, await s.load(req.params.id), requestAbortSignal(res)),
+      });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }
   });
 
