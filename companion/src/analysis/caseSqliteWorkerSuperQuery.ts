@@ -139,18 +139,70 @@ function superFilterClauses(query, fromTags) {
 function superFacets(db, query, map, mapIds, fromTags) {
   const { where, params, fromMs, toMs } = superWindowClauses(query);
   const windowSql = where.join(" AND ");
-  const origins = new Set(db.prepare("SELECT DISTINCT e.source AS v FROM entities e WHERE " + windowSql)
-    .all(...params).map((row) => (row.v === null || row.v === "" ? SUPER_UNKNOWN_ORIGIN : String(row.v))));
-  const hosts = new Set(db.prepare("SELECT DISTINCT e.host AS v FROM entities e WHERE " + windowSql)
-    .all(...params).map((row) => (row.v === null || row.v === "" ? SUPER_NO_HOST_FACET : String(row.v))));
+  const bounds = { fromMs, toMs };
+  if (fromMs !== null || toMs !== null) {
+    bounds.windowRows = superWindowRowCount(db, superWindowRanges(bounds),
+      Math.max(SUPER_FACET_WINDOW_ROWS, SUPER_ORIGIN_HOST_WINDOW_ROWS));
+  }
+  const { origins, hosts } = superOriginHostFacet(db, windowSql, params, bounds);
   const labelsAvailable = fromTags
-    ? superTagLabelFacet(db, windowSql, params, { fromMs, toMs })
+    ? superTagLabelFacet(db, windowSql, params, bounds)
     : superMapLabelFacet(db, windowSql, params, map, mapIds);
   return {
     origins: [...origins].sort(),
     hosts: [...hosts].sort(),
     labelsAvailable: [...labelsAvailable].sort(),
   };
+}
+
+// #3540: the distinct origins and hosts of the rows in the window. With no window each is a walk of
+// its covering (kind, source) / (kind, host) index. With a window those walks fetched every super row
+// in index order to test the window (no index serves its IS NULL OR form): ~0.6 s each at 370k rows,
+// whatever the window. Now a window of up to SUPER_ORIGIN_HOST_WINDOW_ROWS rows is range-read by
+// entities_time_idx (dated rows in range, then undated rows); a larger one is one table pass in
+// rowid order, which costs the same whatever order the rows were imported in (a range read of a
+// window whose time order differs from insert order turns into random reads and passes the table
+// pass at about 40k-80k rows). Either way one statement answers both lists, under the same window
+// test, so the values are those the two DISTINCT queries listed. The table pass also reads every other
+// kind's rows (cloud logs, the forensic timeline), so it is taken only while super rows are at least
+// half of the table by entity_counts; otherwise the old per-list index walks run, at their old cost.
+// The counts choose a strategy only, never what is listed.
+const SUPER_ORIGIN_HOST_WINDOW_ROWS = 32768;
+
+function superOriginHostFacet(db, windowSql, params, bounds) {
+  const origins = new Set();
+  const hosts = new Set();
+  const addOrigin = (v) => origins.add(v === null || v === "" ? SUPER_UNKNOWN_ORIGIN : String(v));
+  const addHost = (v) => hosts.add(v === null || v === "" ? SUPER_NO_HOST_FACET : String(v));
+  if (bounds.windowRows === undefined || (bounds.windowRows > SUPER_ORIGIN_HOST_WINDOW_ROWS && !superMostlySuperRows(db))) {
+    for (const row of db.prepare("SELECT DISTINCT e.source AS v FROM entities e WHERE " + windowSql).all(...params)) addOrigin(row.v);
+    for (const row of db.prepare("SELECT DISTINCT e.host AS v FROM entities e WHERE " + windowSql).all(...params)) addHost(row.v);
+    return { origins, hosts };
+  }
+  let rows;
+  if (bounds.windowRows <= SUPER_ORIGIN_HOST_WINDOW_ROWS) {
+    const { datedSql, datedParams, undatedSql } = superWindowRanges(bounds);
+    rows = db.prepare(
+      "SELECT DISTINCT s, h FROM (SELECT e.source AS s, e.host AS h FROM entities e WHERE " + datedSql +
+      " UNION ALL SELECT e.source, e.host FROM entities e WHERE " + undatedSql + ")"
+    ).all(...datedParams);
+  } else {
+    rows = db.prepare("SELECT DISTINCT e.source AS s, e.host AS h FROM entities e NOT INDEXED WHERE " + windowSql).all(...params);
+  }
+  for (const row of rows) {
+    addOrigin(row.s);
+    addHost(row.h);
+  }
+  return { origins, hosts };
+}
+
+// Whether super rows are at least half of the entities table, by the per-kind counts the writers keep.
+function superMostlySuperRows(db) {
+  const row = db.prepare(
+    "SELECT coalesce(sum(CASE WHEN kind='superTimeline' THEN count ELSE 0 END), 0) AS sup, coalesce(sum(count), 0) AS total " +
+    "FROM entity_counts"
+  ).get();
+  return Number(row.sup) * 2 >= Number(row.total);
 }
 
 // #2070: the event tags' labels on rows in the window, plus the sidecar labels of rows with no event
@@ -192,25 +244,16 @@ const SUPER_FACET_WINDOW_ROWS = 16384;
 const SUPER_FACET_PROBE_ROWS = 1024;
 
 function superWindowTagLabels(db, windowSql, params, bounds) {
-  const dated = ["e.kind='superTimeline'", "e.timestamp_ms IS NOT NULL"];
-  const datedParams = [];
-  // Only the bounds the caller gave, as the window clause has them: no sentinel for a missing one.
-  if (bounds.fromMs !== null) {
-    dated.push("e.timestamp_ms>=?");
-    datedParams.push(bounds.fromMs);
-  }
-  if (bounds.toMs !== null) {
-    dated.push("e.timestamp_ms<=?");
-    datedParams.push(bounds.toMs);
-  }
-  const datedSql = dated.join(" AND ");
-  const undatedSql = "e.kind='superTimeline' AND e.timestamp_ms IS NULL";
+  const { datedSql, datedParams, undatedSql } = superWindowRanges(bounds);
   const windowRows = "SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + datedSql +
     " ORDER BY e.timestamp_ms, e.row_id LIMIT ?) UNION ALL SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " +
     undatedSql + " ORDER BY e.row_id LIMIT ?)";
   const labelsOf = (rowsSql) => "SELECT DISTINCT t.label AS label FROM (" + rowsSql + ") w " +
     "CROSS JOIN tags t ON t.target_type='event' AND t.target_id=w.id WHERE t.label<>?";
-  if (superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, SUPER_FACET_WINDOW_ROWS)) {
+  const rowCount = bounds.windowRows === undefined
+    ? superWindowRowCount(db, { datedSql, datedParams, undatedSql }, SUPER_FACET_WINDOW_ROWS)
+    : bounds.windowRows;
+  if (rowCount <= SUPER_FACET_WINDOW_ROWS) {
     return db.prepare(labelsOf(windowRows)).all(...datedParams, -1, -1, SUPER_STARRED).map((row) => String(row.label));
   }
   const insertOrder = " UNION ALL SELECT e.entity_id FROM (SELECT row_id FROM entities WHERE kind='superTimeline' " +
@@ -222,17 +265,33 @@ function superWindowTagLabels(db, windowSql, params, bounds) {
     "WHERE t.target_type='event' AND t.label<>? AND t.label NOT IN (SELECT label FROM probe) AND " + windowSql
   ).all(...datedParams, probe, probe, probe, ...params, SUPER_STARRED, SUPER_STARRED, ...params)
     .map((row) => String(row.label));
-  return rows.map((row) => String(row.label));
 }
 
-// Whether the window (its dated rows in range plus every undated row) holds at most n rows. Both
-// counts are capped and read from the covering entities_time_idx.
-function superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, n) {
-  const capped = (sql, args) => Number(db.prepare(
+// The window's two index ranges on entities_time_idx (kind, timestamp_ms, row_id): its dated rows,
+// using only the bounds the caller gave, as the window clause has them (no sentinel for a missing
+// one), and every undated row (in every window).
+function superWindowRanges(bounds) {
+  const dated = ["e.kind='superTimeline'", "e.timestamp_ms IS NOT NULL"];
+  const datedParams = [];
+  if (bounds.fromMs !== null) {
+    dated.push("e.timestamp_ms>=?");
+    datedParams.push(bounds.fromMs);
+  }
+  if (bounds.toMs !== null) {
+    dated.push("e.timestamp_ms<=?");
+    datedParams.push(bounds.toMs);
+  }
+  return { datedSql: dated.join(" AND "), datedParams, undatedSql: "e.kind='superTimeline' AND e.timestamp_ms IS NULL" };
+}
+
+// How many rows the window holds (its dated rows in range plus every undated row), counted only up to
+// cap + 1: any answer above cap means "more than cap". Both counts read the covering entities_time_idx.
+function superWindowRowCount(db, ranges, cap) {
+  const capped = (sql, args, limit) => Number(db.prepare(
     "SELECT count(*) AS n FROM (SELECT 1 FROM entities e WHERE " + sql + " LIMIT ?)"
-  ).get(...args, n + 1).n);
-  const dated = capped(datedSql, datedParams);
-  return dated <= n && dated + capped(undatedSql, []) <= n;
+  ).get(...args, limit).n);
+  const dated = capped(ranges.datedSql, ranges.datedParams, cap + 1);
+  return dated > cap ? dated : dated + capped(ranges.undatedSql, [], cap + 1 - dated);
 }
 
 function superMapLabelFacet(db, windowSql, params, map, mapIds) {
