@@ -64,18 +64,32 @@
     document.getElementById("status").textContent =
       "Anon control endpoint missing — restart the companion server (stop it, then `npm run dev`) to load the latest endpoints.";
   }
+  // #3526: every settings read is newest-wins (anonSeq) and dropped once its case is left; anonGen
+  // moves at a switch to another case or a cancel (#2915/#2940), which also clears the toggle.
+  let anonSeq = 0, anonGen = 0, anonCase = null, anonWaiter = null; // anonWaiter: a badge click's open
+  function anonReset(c) {
+    if (c !== null && c === anonCase) return; // reopening the case on screen keeps its settings
+    anonSeq++, anonGen++, (anonCase = c), (anonWaiter = null), (anonControl = null);
+    renderAnonToggle();
+  }
+  const anonVisit = (caseId, gen = anonGen) => () => gen === anonGen && currentCase() === caseId;
+  const anonTicket = (caseId, seq = ++anonSeq, visit = anonVisit(caseId)) => () => seq === anonSeq && visit();
   function loadAnonToggle(caseId, onLoaded) { // #3513: onLoaded lets a badge click finish opening the modal
+    typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(anonReset);
+    if (anonCase !== caseId) anonReset(caseId);
+    if (onLoaded) anonWaiter = onLoaded; // kept across reads: whichever read for this visit lands opens it
+    const live = anonTicket(caseId);
     fetch(`/cases/${caseId}/anon-control`)
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
-      .then((c) => {
-        anonControl = c;
-        return renderAnonToggle(), true;
-      })
-      .catch(() => anonUnavailable())
-      .then((ok) => ok && onLoaded && onLoaded()); // outside the catch: a modal error is not "endpoint missing"
+      .then((c) => live() && ((anonControl = c), renderAnonToggle(), true))
+      .catch(() => live() && ((anonWaiter = null), anonUnavailable()))
+      .then((ok) => { // outside the catch: a modal error is not "endpoint missing"
+        const open = ok === true && anonWaiter;
+        if (open) (anonWaiter = null), open();
+      });
   }
   const currentCase = () => document.getElementById("caseId")?.value.trim();
   // `customToo` is only for the modal's first load. Every other refresh (after Hide from AI, or an
@@ -99,33 +113,6 @@
     anonCustom = anonCustomBase.map((e) => ({ ...e }));
     anonCustomVersion = typeof version === "number" ? version : null;
     anonCustomCase = caseId;
-  }
-  // #1839: re-apply the analyst's unsaved edits on top of the list another window saved. Additions
-  // and category changes are kept. A removal is NOT re-applied: the other window may have just hidden
-  // that value again, and the stricter choice wins — the analyst removes it again on purpose.
-  function rebaseAnonCustom(base, working, server, max) {
-    const key = (e) => e.value.trim().toLowerCase();
-    const baseBy = new Map(base.map((e) => [key(e), e]));
-    const workBy = new Set(working.map(key));
-    const merged = server.map((e) => ({ ...e }));
-    const at = new Map(merged.map((e, i) => [key(e), i]));
-    let kept = 0;
-    let dropped = 0;
-    for (const w of working) {
-      const b = baseBy.get(key(w));
-      if (b && b.value === w.value && b.category === w.category && b.match === w.match) continue; // not an edit
-      if (at.has(key(w))) merged[at.get(key(w))] = { ...w };
-      else if (merged.length >= max) {
-        dropped++;
-        continue;
-      } else {
-        at.set(key(w), merged.length);
-        merged.push({ ...w });
-      }
-      kept++;
-    }
-    const removed = base.filter((e) => !workBy.has(key(e)) && at.has(key(e))).map((e) => e.value);
-    return { merged, kept, dropped, removed };
   }
   function renderAutoEntities() {
     const caseId = document.getElementById("caseId").value.trim();
@@ -634,11 +621,12 @@
     }
     document.getElementById("anonMsg").textContent = "loading entities…";
     // Fresh settings too, so a modal opened after another window saved does not start stale.
+    const live = anonTicket(caseId); // #3526: newest read wins, for this visit only
     fetch(`/cases/${caseId}/anon-control`)
       .then((r) => (r.ok ? r.json() : null))
       .then((c) => {
         // Unchanged: leave the fields alone, the analyst may already be editing them.
-        if (!c || currentCase() !== caseId || (anonControl && c.version === anonControl.version)) return;
+        if (!c || !live() || (anonControl && c.version === anonControl.version)) return;
         anonControl = c;
         renderAnonToggle();
         fillAnonControlFields();
@@ -714,17 +702,19 @@
         ? { enabled, categories, redactSecrets, version }
         : { enabled, categories, redactSecrets, presidio, version };
     msg.textContent = "saving…";
+    const visit = anonVisit(caseId); // #3526: A → B → A is another visit; its save stops here
     postJson(`/cases/${caseId}/anon-entities`, { entities: anonCustom, version: anonCustomVersion })
       .then(({ r, d }) => {
-        if (currentCase() !== caseId) throw new Error("case changed");
+        if (!visit()) throw new Error("case changed");
         if (r.status === 409 && d.error === "anon_entities_stale") return staleCustom(caseId, d);
         if (r.status === 400 && d.error === "anon_entity_invalid") throw new Error(`${d.value}: ${d.reason}`);
         if (!r.ok) throw new Error("entities HTTP " + r.status);
         setCustomBase(caseId, d.custom, d.customVersion);
         return postJson(`/cases/${caseId}/anon-control`, control).then(({ r: rc, d: c }) => {
-          if (currentCase() !== caseId) throw new Error("case changed");
+          if (!visit()) throw new Error("case changed");
           if (rc.status === 409 && c.error === "anon_control_stale") return staleControl(c.control);
           if (!rc.ok) throw new Error("control HTTP " + rc.status);
+          anonSeq++; // #3526: a read sent before this save must not repaint the pre-save settings
           anonControl = c;
           renderAnonToggle();
           document.getElementById("anonOverlay").classList.remove("open");
@@ -744,7 +734,7 @@
   }
   // Another window saved the list first. Show its list with this window's edits on top; save nothing.
   function staleCustom(caseId, d) {
-    const x = rebaseAnonCustom(anonCustomBase, anonCustom, d.custom || [], 500);
+    const x = DfirAnonRebase.rebase(anonCustomBase, anonCustom, d.custom || [], 500);
     setCustomBase(caseId, d.custom, d.customVersion);
     anonCustom = x.merged;
     renderCustomEntities();
@@ -758,6 +748,7 @@
   }
   // Another window changed the settings. Show the current ones; the analyst makes the change again.
   function staleControl(c) {
+    anonSeq++; // #3526: the server's current settings outrank a read sent before the save
     anonControl = c;
     renderAnonToggle();
     fillAnonControlFields();
@@ -791,7 +782,7 @@
   window.saveAnon = saveAnon;
   window.setAi = setAi;
   window.loadAnonEntities = loadAnonEntities;
-  window.rebaseAnonCustom = rebaseAnonCustom;
+  window.rebaseAnonCustom = (...a) => DfirAnonRebase.rebase(...a); // #3526: moved to dashboard-anon-rebase.js
   window.loadAnonToggle = loadAnonToggle;
   window.renderAnonToggle = renderAnonToggle;
   window.renderAutoEntities = renderAutoEntities;

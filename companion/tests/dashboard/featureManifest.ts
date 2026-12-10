@@ -2748,6 +2748,7 @@ export const NON_FEATURES = new Set([
   "dashboard-tagger-updates.js", // Content tagger → built-in rule updates (#2344): calls /tagger/rules/updates, holds only its review
   "dashboard-panel-defer.js", // Hidden sections load on reveal (#2854): one DfirPanelDefer namespace, owns no panel
   "dashboard-presidio-badge.js", // #3513: pure painter for the header ⚠ Presidio badge; one DfirPresidioBadge namespace
+  "dashboard-anon-rebase.js", // #3526: pure stale-save rebase for the Anonymization custom list; one DfirAnonRebase namespace
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
   "dashboard-velo-bundles-read.js", // #3512: the Velociraptor bundle read + its load-error line; holds only the read sequence
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace
