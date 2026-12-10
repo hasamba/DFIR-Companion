@@ -174,6 +174,11 @@ export function applyAssetOverrides(graph: AssetGraph, overrides: AssetOverrides
 // MODULE-level: the app builds this store twice (runtimeStores.ts and aiProviders.ts).
 const assetOverridesLock = new StateLock();
 
+// #3479: a per-case count of completed writes, so the Host Scope view memo can tell a merge-then-undo
+// (same content, two writes) apart from no write at all. In-process, like the memo it serves; MODULE-
+// level for the same reason as the lock above.
+const assetOverridesWrites = new Map<string, number>();
+
 export class AssetOverridesStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -196,7 +201,17 @@ export class AssetOverridesStore {
   }
 
   private async save(caseId: string, overrides: AssetOverrides): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(overrides, null, 2));
+    assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);
+    try {
+      await atomicWrite(this.path(caseId), JSON.stringify(overrides, null, 2));
+    } finally {
+      assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);
+    }
+  }
+
+  /** How many writes this process has started or finished on the case's overrides (#3479). */
+  writeCount(caseId: string): number {
+    return assetOverridesWrites.get(caseId) ?? 0;
   }
 
   // Set (or clear) a display-name override for an asset. An empty name clears the rename.

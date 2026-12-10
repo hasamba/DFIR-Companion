@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **HijackLibs import hardening** — a forged ExpectedLocation pattern can no longer stall the import; unsafe patterns grade Medium (closes #3482)
+- **Host Scope loading placeholder** — the panel shows "Not loaded" instead of "Loading scope…" forever when the first case load stops early (closes #3480)
+- **Now panel refresh cost** — the Host Scope view is built once and shared with the Now panel until case data or a scope decision changes (closes #3479)
 - **Host Scope decision speed** — a decision reads the case once instead of twice, and not at all right after the panel loaded (closes #3448)
 - **Attack Phases loading message** — lifts under fast live updates instead of staying on "Loading this case's data…" (closes #3471)
 - **Held upload names** — two held uploads whose names clash keep separate copies; a small upload no longer deletes a held one (closes #3475)
