@@ -42,10 +42,13 @@ async function seed(assets: string[]): Promise<void> {
 
 // The check is coalesced per case (#2584, hostDuplicateNotify.ts); these tests run it with no
 // quiet period so they observe one kick's outcome. Coalescing has its own suite.
-function analysis(extra: { superTimelineStore?: unknown; quietMs?: number } = {}) {
+function analysis(
+  extra: { superTimelineStore?: unknown; quietMs?: number; onHostDuplicates?: (caseId: string) => void } = {},
+) {
   return createCaptureAnalysis({
     store: cases,
     options: {
+      ...(extra.onHostDuplicates ? { onHostDuplicates: extra.onHostDuplicates } : {}),
       stateStore,
       assetOverridesStore: new AssetOverridesStore(cases),
       hostDuplicateDismissalStore: new HostDuplicateDismissalStore(cases),
@@ -97,6 +100,24 @@ describe("import-time near-duplicate notification", () => {
     const event = dispatchNotify.mock.calls[0][0];
     expect(event.kind).toBe("milestone");
     expect(JSON.stringify(event)).toContain("win11.windomain.local");
+  });
+
+  // With AI off, no "blocked"/"idle" status reaches the dashboard during a long import, so the
+  // notification was the only signal and the open dashboard showed no chip until a reload.
+  it("tells an open dashboard at the same time as the notification", async () => {
+    await seed(["HOST-A", "host-a.corp.example.com"]);
+    const told: string[] = [];
+    analysis({ onHostDuplicates: (caseId) => told.push(caseId) }).resynthesizeInBackground("c1");
+    await waitForDispatch();
+    expect(told).toEqual(["c1"]);
+  });
+
+  it("does not tell the dashboard when nothing is pending", async () => {
+    await seed(["WIN11", "DC01"]);
+    const told: string[] = [];
+    analysis({ onHostDuplicates: (caseId) => told.push(caseId) }).resynthesizeInBackground("c1");
+    await waitPastSilenceBudget();
+    expect(told).toEqual([]);
   });
 
   it("stays silent on a case with no duplicates", async () => {

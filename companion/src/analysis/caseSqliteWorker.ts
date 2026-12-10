@@ -5,6 +5,7 @@ import { SUPER_RELINK_WORKER_SOURCE } from "./caseSqliteWorkerSuperRelink.js";
 import { SUPER_ADOPT_WORKER_SOURCE } from "./caseSqliteWorkerSuperAdopt.js";
 import { SUPER_QUERY_WORKER_SOURCE } from "./caseSqliteWorkerSuperQuery.js";
 import { TERMS_WORKER_SOURCE } from "./caseSqliteWorkerTerms.js";
+import { IOC_CHAIN_WORKER_SOURCE } from "./caseSqliteWorkerIocChain.js";
 import { TEXT_IOC_WORKER_SOURCE } from "./caseSqliteWorkerTextIoc.js";
 export { entityIndexName } from "./caseSqliteWorkerTextIoc.js";
 import { HUNT_FIELDS_WORKER_SOURCE } from "./caseSqliteWorkerHuntFields.js";
@@ -606,6 +607,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SUPER_ADOPT_WORKER_SOURCE +
   SUPER_QUERY_WORKER_SOURCE +
   TERMS_WORKER_SOURCE +
+  IOC_CHAIN_WORKER_SOURCE +
   TEXT_IOC_WORKER_SOURCE +
   HUNT_FIELDS_WORKER_SOURCE +
   SAVE_STATE_WORKER_SOURCE +
@@ -759,6 +761,7 @@ async function dispatch(message) {
     case "iocCandidates": return iocCandidates(message.dbPath, message.keys, message.ids);
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
     case "iocProvenanceGradedRows": return iocProvenanceGradedRows(message.dbPath, message.severities); // #3503
+    case "iocChainRows": case "iocChainRowsRead": return (message.op === "iocChainRows" ? iocChainRows : iocChainRowsRead)(message.dbPath, message.key, message.ids, message.limit); // #3528
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
     case "iocLinkedIds": return iocLinkedIds(message.dbPath, message.values, message.kind); // #3460

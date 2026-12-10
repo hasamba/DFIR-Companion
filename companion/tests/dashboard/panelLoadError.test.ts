@@ -325,8 +325,9 @@ describe("collection request copy race (#3502 review)", () => {
     });
     api.initCollectRequests();
     const btn = { getAttribute: () => "host|mail|w1", textContent: "Copy", setAttribute: () => {} };
-    clickFn!({ target: { closest: () => btn } });
+    // #3530: a Copy button exists only once render() has drawn the directives (and queued a refresh).
     api.refreshCollectRequests();
+    clickFn!({ target: { closest: () => btn } });
     p.fireTimers();
     boom(req(p, "/collect-requests", 1));
     await drainAll();

@@ -488,7 +488,12 @@ export function createCaptureAnalysis(deps: CaptureAnalysisDeps): CaptureAnalysi
   const hostDuplicateNotifier = createHostDuplicateNotifier({
     casesRoot: () => store.casesRoot,
     check: (caseId) => hostDuplicateHoldEvent(options, caseId),
-    deliver: dispatchNotify,
+    // The open dashboard is told too, whatever the notification channels say: with AI off nothing
+    // else re-reads the pairs during an import, so the chip waited for a page reload.
+    deliver: (event) => {
+      dispatchNotify(event);
+      options.onHostDuplicates?.(event.caseId);
+    },
     ...deps.hostDuplicateNotify,
   });
 
