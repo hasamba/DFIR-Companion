@@ -129,9 +129,11 @@ describe("HostScopeViewMemo", () => {
       superTimelineVersion: "v1",
       decisions: [],
       assetOverrides: { merges: {} },
+      assetOverridesWrites: 0,
       fleet: { updatedAt: "", clients: [] },
     };
     const k = hostScopeViewKey(base);
+    expect(hostScopeViewKey({ ...base, assetOverridesWrites: 2 })).not.toBe(k);
     expect(hostScopeViewKey({ ...base })).toBe(k);
     expect(hostScopeViewKey({ ...base, revision: "r2" })).not.toBe(k);
     expect(hostScopeViewKey({ ...base, superTimelineVersion: "v2" })).not.toBe(k);
@@ -160,11 +162,12 @@ describe("the shared Host Scope view over the routes", () => {
       velociraptorClientStore: fleet,
     });
     await stateStore.save({ ...emptyState("c1"), forensicTimeline: [ev("e1", "WKS-01")] });
-    // The first read of a fresh case migrates its super-timeline (a write), so that build is not
-    // kept; settle the case before counting.
-    expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
-    // Only the view build reads the scope window, so it counts builds.
+    // Only the view build reads the scope window, so it counts builds. The first read of a fresh
+    // case migrates its super-timeline (a write) before the view is keyed, so that first build is
+    // kept and counts as build 1.
     const builds = vi.spyOn(ScopeStore.prototype, "load");
+    expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
+    expect(builds).toHaveBeenCalledTimes(1);
     const setFleet = (next: VeloClientInventory) => {
       inventory = next;
     };
@@ -209,6 +212,33 @@ describe("the shared Host Scope view over the routes", () => {
     await assetOverridesStore.rename("c1", "host:wks-01", "WKS-01-RENAMED");
     await scopeGet(app);
     expect(builds).toHaveBeenCalledTimes(2);
+    builds.mockRestore();
+  });
+
+  it("a merge undone before the next read still rebuilds the view (same content, new writes)", async () => {
+    const { app, assetOverridesStore, builds } = await makeApp();
+    await scopeGet(app);
+    await assetOverridesStore.rename("c1", "host:wks-01", "WKS-01-RENAMED");
+    await assetOverridesStore.rename("c1", "host:wks-01", "");
+    await scopeGet(app);
+    expect(builds).toHaveBeenCalledTimes(2);
+    builds.mockRestore();
+  });
+
+  it("a merge and undo that both land during a build never keep that build", async () => {
+    const realLoad = ScopeStore.prototype.load;
+    const { app, assetOverridesStore, builds } = await makeApp();
+    builds.mockImplementationOnce(async function (this: ScopeStore, ...args) {
+      const scope = await realLoad.apply(this, args);
+      await assetOverridesStore.rename("c1", "host:wks-01", "WKS-01-RENAMED");
+      await assetOverridesStore.rename("c1", "host:wks-01", "");
+      return scope;
+    });
+    await assetOverridesStore.rename("c1", "host:wks-02", "WKS-02"); // force build 2 (the mocked one)
+    await scopeGet(app);
+    await scopeGet(app); // build 2 was not kept: build 3
+    await scopeGet(app); // build 3 was kept
+    expect(builds).toHaveBeenCalledTimes(3);
     builds.mockRestore();
   });
 

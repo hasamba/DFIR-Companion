@@ -70,6 +70,7 @@ async function hostScopeViewKeyOf(ctx: RouteContext, caseId: string): Promise<st
     superTimelineVersion: meta.version,
     decisions,
     assetOverrides,
+    assetOverridesWrites: options.assetOverridesStore?.writeCount(caseId) ?? 0,
     fleet,
   });
 }
@@ -125,11 +126,15 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
     if (!configured(res)) return;
     try {
       const signal = requestAbortSignal(res);
-      // One shared case-open load (#2126) for both. The view first: its key read can migrate a
-      // fresh case's super-timeline (a write, once), and the containment read below then reuses the
-      // state the view kept instead of starting a second load at the old revision (#3479).
-      const { ledger, ...outOfScope } = await view(req.params.id, signal);
-      const state = await caseOpenState(ctx.store, options.stateStore!).load(req.params.id, { signal });
+      // One shared case-open load (#2126) for both, started together so the second joins the first and
+      // the ledger and containment summary describe one revision. The super-timeline meta read goes
+      // first: on a fresh case it migrates the legacy files once (a write that moves the revision),
+      // which would otherwise split the two reads across revisions (#3479).
+      await options.superTimelineStore!.meta(req.params.id);
+      const [{ ledger, ...outOfScope }, state] = await Promise.all([
+        view(req.params.id, signal),
+        caseOpenState(ctx.store, options.stateStore!).load(req.params.id, { signal }),
+      ]);
       if (clientGone(res)) return; // #2121
       const summary = await loadContainmentSummary(containment, req.params.id, { state });
       return clientGone(res)

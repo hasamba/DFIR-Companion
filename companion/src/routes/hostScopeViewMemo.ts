@@ -9,6 +9,8 @@
 //     identity of the database, case.json and the side files). It covers the forensic state, the
 //     scope window, the false-positive marks and the duplicate dismissals.
 //   - the super-timeline's content version, which the host evidence scan is keyed on (#1881).
+//   - the asset overrides' in-process write count, so a merge undone while a build ran (same
+//     content, two writes) still moves the key.
 //   - a hash of the three inputs the revision does NOT cover, as their stores return them: the
 //     host-scope decisions (host-scope.json), the asset overrides (asset-overrides.json) and the
 //     case's fleet inventory (clients-<setId>.json, outside the case folder). Hashing what the stores
@@ -39,6 +41,9 @@ export interface HostScopeViewKeyParts {
   superTimelineVersion: string;
   decisions: unknown;
   assetOverrides: unknown;
+  /** Writes started or finished on the asset overrides: a merge-then-undo restores the content but
+   * not this count, so a view built in between is never kept (#3479). */
+  assetOverridesWrites: number;
   fleet: unknown;
 }
 
@@ -50,6 +55,7 @@ export function hostScopeViewKey(parts: HostScopeViewKeyParts): string | null {
       JSON.stringify({
         decisions: parts.decisions ?? null,
         assetOverrides: parts.assetOverrides ?? null,
+        assetOverridesWrites: parts.assetOverridesWrites,
         fleet: parts.fleet ?? null,
       }),
     )
