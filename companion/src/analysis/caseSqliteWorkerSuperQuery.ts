@@ -181,10 +181,12 @@ function superTagLabelsByLabel(db, windowSql, params) {
 // window's IS NULL OR form), once per label, until a row in the window carries it: ~1 s for a window
 // late in the case, ~10 s for a window holding no tagged row. Instead the window's own rows are read
 // by entities_time_idx and their tags' labels collected (CROSS JOIN keeps the window as the outer
-// loop). A window of up to SUPER_FACET_WINDOW_ROWS rows is read whole. A larger one reads its first
-// SUPER_FACET_PROBE_ROWS dated and undated rows, then makes one pass over the event tags from the tags
-// side, looking up the row only for a tag whose label the probe did not see: after a probe of a dense
-// window those are the few rare labels' tags; a window with no tag pays one lookup per event tag.
+// loop). A window of up to SUPER_FACET_WINDOW_ROWS rows is read whole. A larger one probes
+// SUPER_FACET_PROBE_ROWS rows three ways - its first dated rows by time, its first undated rows, and
+// the window's rows among the case's first rows in insert order (where the old walk found its early
+// hits) - then makes one pass over the event tags from the tags side, looking up the row only for a
+// tag whose label the probe did not see: after a probe of a dense window those are the few rare
+// labels' tags; a window with no tag pays one lookup per event tag.
 // Either way it is one statement: one snapshot, and labels never leave SQLite until the answer is read.
 const SUPER_FACET_WINDOW_ROWS = 16384;
 const SUPER_FACET_PROBE_ROWS = 1024;
@@ -203,18 +205,23 @@ function superWindowTagLabels(db, windowSql, params, bounds) {
   }
   const datedSql = dated.join(" AND ");
   const undatedSql = "e.kind='superTimeline' AND e.timestamp_ms IS NULL";
-  const labelsOf = "SELECT DISTINCT t.label AS label FROM (" +
-    "SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + datedSql + " ORDER BY e.timestamp_ms, e.row_id LIMIT ?) " +
-    "UNION ALL SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + undatedSql + " ORDER BY e.row_id LIMIT ?)" +
-    ") w CROSS JOIN tags t ON t.target_type='event' AND t.target_id=w.id WHERE t.label<>?";
-  const whole = superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, SUPER_FACET_WINDOW_ROWS);
-  const rows = whole
-    ? db.prepare(labelsOf).all(...datedParams, -1, -1, SUPER_STARRED)
-    : db.prepare(
-      "WITH probe(label) AS (" + labelsOf + ") SELECT label FROM probe UNION " +
-      "SELECT t.label FROM tags t CROSS JOIN entities e ON e.kind='superTimeline' AND e.entity_id=t.target_id " +
-      "WHERE t.target_type='event' AND t.label<>? AND t.label NOT IN (SELECT label FROM probe) AND " + windowSql
-    ).all(...datedParams, SUPER_FACET_PROBE_ROWS, SUPER_FACET_PROBE_ROWS, SUPER_STARRED, SUPER_STARRED, ...params);
+  const windowRows = "SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + datedSql +
+    " ORDER BY e.timestamp_ms, e.row_id LIMIT ?) UNION ALL SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " +
+    undatedSql + " ORDER BY e.row_id LIMIT ?)";
+  const labelsOf = (rowsSql) => "SELECT DISTINCT t.label AS label FROM (" + rowsSql + ") w " +
+    "CROSS JOIN tags t ON t.target_type='event' AND t.target_id=w.id WHERE t.label<>?";
+  if (superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, SUPER_FACET_WINDOW_ROWS)) {
+    return db.prepare(labelsOf(windowRows)).all(...datedParams, -1, -1, SUPER_STARRED).map((row) => String(row.label));
+  }
+  const insertOrder = " UNION ALL SELECT e.entity_id FROM (SELECT row_id FROM entities WHERE kind='superTimeline' " +
+    "ORDER BY ordinal LIMIT ?) o CROSS JOIN entities e ON e.row_id=o.row_id WHERE " + windowSql;
+  const probe = SUPER_FACET_PROBE_ROWS;
+  return db.prepare(
+    "WITH probe(label) AS (" + labelsOf(windowRows + insertOrder) + ") SELECT label FROM probe UNION " +
+    "SELECT t.label FROM tags t CROSS JOIN entities e ON e.kind='superTimeline' AND e.entity_id=t.target_id " +
+    "WHERE t.target_type='event' AND t.label<>? AND t.label NOT IN (SELECT label FROM probe) AND " + windowSql
+  ).all(...datedParams, probe, probe, probe, ...params, SUPER_STARRED, SUPER_STARRED, ...params)
+    .map((row) => String(row.label));
   return rows.map((row) => String(row.label));
 }
 
