@@ -137,13 +137,15 @@ function superFilterClauses(query, fromTags) {
 
 // Facets keep the scan's semantics: the time window alone, never the origin/host/label selection.
 function superFacets(db, query, map, mapIds, fromTags) {
-  const { where, params } = superWindowClauses(query);
+  const { where, params, fromMs, toMs } = superWindowClauses(query);
   const windowSql = where.join(" AND ");
   const origins = new Set(db.prepare("SELECT DISTINCT e.source AS v FROM entities e WHERE " + windowSql)
     .all(...params).map((row) => (row.v === null || row.v === "" ? SUPER_UNKNOWN_ORIGIN : String(row.v))));
   const hosts = new Set(db.prepare("SELECT DISTINCT e.host AS v FROM entities e WHERE " + windowSql)
     .all(...params).map((row) => (row.v === null || row.v === "" ? SUPER_NO_HOST_FACET : String(row.v))));
-  const labelsAvailable = fromTags ? superTagLabelFacet(db, windowSql, params) : superMapLabelFacet(db, windowSql, params, map, mapIds);
+  const labelsAvailable = fromTags
+    ? superTagLabelFacet(db, windowSql, params, { fromMs, toMs })
+    : superMapLabelFacet(db, windowSql, params, map, mapIds);
   return {
     origins: [...origins].sort(),
     hosts: [...hosts].sort(),
@@ -152,20 +154,78 @@ function superFacets(db, query, map, mapIds, fromTags) {
 }
 
 // #2070: the event tags' labels on rows in the window, plus the sidecar labels of rows with no event
-// tag. Both are driven from the few distinct labels / the sidecar, never from every row: one join
-// of all 50k tags to the store cost 50 ms, one existence check per distinct label costs ~10 ms.
-function superTagLabelFacet(db, windowSql, params) {
+// tag. The sidecar half is driven from the sidecar. The event-tag half: see superWindowTagLabels.
+function superTagLabelFacet(db, windowSql, params, bounds) {
   const labels = new Set(db.prepare(
     "SELECT DISTINCT l.label AS v FROM super_labels l WHERE l.label<>? AND " +
     "NOT EXISTS (SELECT 1 FROM tags t WHERE t.target_type='event' AND t.target_id=l.event_id) AND " +
     "EXISTS (SELECT 1 FROM entities e WHERE e.entity_id=l.event_id AND " + windowSql + ")"
   ).all(SUPER_STARRED, ...params).map((row) => String(row.v)));
-  for (const row of db.prepare(
+  const windowed = bounds && (bounds.fromMs !== null || bounds.toMs !== null);
+  const tagged = windowed ? superWindowTagLabels(db, windowSql, params, bounds) : superTagLabelsByLabel(db, windowSql, params);
+  for (const label of tagged) labels.add(label);
+  return labels;
+}
+
+// One existence check per distinct event-tag label (~10 ms each). With no window the planner drives
+// each check from the tags and stops at the first hit: 78 ms for 200k tags on 370k rows.
+function superTagLabelsByLabel(db, windowSql, params) {
+  return db.prepare(
     "SELECT d.label AS v FROM (SELECT DISTINCT label FROM tags WHERE target_type='event' AND label<>?) d " +
     "WHERE EXISTS (SELECT 1 FROM tags t JOIN entities e ON e.entity_id=t.target_id " +
     "WHERE t.target_type='event' AND t.label=d.label AND " + windowSql + ")"
-  ).all(SUPER_STARRED, ...params)) labels.add(String(row.v));
-  return labels;
+  ).all(SUPER_STARRED, ...params).map((row) => String(row.v));
+}
+
+// #3523: with a window the per-label check above walks the rows in ordinal order (no index serves the
+// window's IS NULL OR form), once per label, until a row in the window carries it: ~1 s for a window
+// late in the case, ~10 s for a window holding no tagged row. Instead the window's own rows are read
+// by entities_time_idx and their tags' labels collected (CROSS JOIN keeps the window as the outer
+// loop). A window of up to SUPER_FACET_WINDOW_ROWS rows is read whole. A larger one reads its first
+// SUPER_FACET_PROBE_ROWS dated and undated rows, then makes one pass over the event tags from the tags
+// side, looking up the row only for a tag whose label the probe did not see: after a probe of a dense
+// window those are the few rare labels' tags; a window with no tag pays one lookup per event tag.
+// Either way it is one statement: one snapshot, and labels never leave SQLite until the answer is read.
+const SUPER_FACET_WINDOW_ROWS = 16384;
+const SUPER_FACET_PROBE_ROWS = 1024;
+
+function superWindowTagLabels(db, windowSql, params, bounds) {
+  const dated = ["e.kind='superTimeline'", "e.timestamp_ms IS NOT NULL"];
+  const datedParams = [];
+  // Only the bounds the caller gave, as the window clause has them: no sentinel for a missing one.
+  if (bounds.fromMs !== null) {
+    dated.push("e.timestamp_ms>=?");
+    datedParams.push(bounds.fromMs);
+  }
+  if (bounds.toMs !== null) {
+    dated.push("e.timestamp_ms<=?");
+    datedParams.push(bounds.toMs);
+  }
+  const datedSql = dated.join(" AND ");
+  const undatedSql = "e.kind='superTimeline' AND e.timestamp_ms IS NULL";
+  const labelsOf = "SELECT DISTINCT t.label AS label FROM (" +
+    "SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + datedSql + " ORDER BY e.timestamp_ms, e.row_id LIMIT ?) " +
+    "UNION ALL SELECT id FROM (SELECT e.entity_id AS id FROM entities e WHERE " + undatedSql + " ORDER BY e.row_id LIMIT ?)" +
+    ") w CROSS JOIN tags t ON t.target_type='event' AND t.target_id=w.id WHERE t.label<>?";
+  const whole = superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, SUPER_FACET_WINDOW_ROWS);
+  const rows = whole
+    ? db.prepare(labelsOf).all(...datedParams, -1, -1, SUPER_STARRED)
+    : db.prepare(
+      "WITH probe(label) AS (" + labelsOf + ") SELECT label FROM probe UNION " +
+      "SELECT t.label FROM tags t CROSS JOIN entities e ON e.kind='superTimeline' AND e.entity_id=t.target_id " +
+      "WHERE t.target_type='event' AND t.label<>? AND t.label NOT IN (SELECT label FROM probe) AND " + windowSql
+    ).all(...datedParams, SUPER_FACET_PROBE_ROWS, SUPER_FACET_PROBE_ROWS, SUPER_STARRED, SUPER_STARRED, ...params);
+  return rows.map((row) => String(row.label));
+}
+
+// Whether the window (its dated rows in range plus every undated row) holds at most n rows. Both
+// counts are capped and read from the covering entities_time_idx.
+function superWindowRowsAtMost(db, datedSql, datedParams, undatedSql, n) {
+  const capped = (sql, args) => Number(db.prepare(
+    "SELECT count(*) AS n FROM (SELECT 1 FROM entities e WHERE " + sql + " LIMIT ?)"
+  ).get(...args, n + 1).n);
+  const dated = capped(datedSql, datedParams);
+  return dated <= n && dated + capped(undatedSql, []) <= n;
 }
 
 function superMapLabelFacet(db, windowSql, params, map, mapIds) {
