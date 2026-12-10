@@ -60,8 +60,28 @@ export function extensionOf(program: string): string {
   return m ? `.${m[1].toLowerCase()}` : "";
 }
 
-/** "advanced_ip_scanner_2.5.4594.1 (2).exe" → "advanced ip scanner". */
+const TEMP_GROUP_SUFFIX = "*.tmp (temp-named files)";
+/** A temp-file name, with or without an extension after ".tmp": "abc1f2e.tmp.exe", "is-k2m8p.tmp". */
+const TEMP_NAME = /^(.+?)\.tmp(?:\.[a-z0-9]{1,8})?$/;
+/** Windows GetTempFileName: up to three prefix characters, then one to four hex digits. */
+const GET_TEMP_FILE_NAME = /^(.{0,3}?)[0-9a-f]{1,4}$/;
+
+/**
+ * The group of a randomly named temp file, or "" when the name is not one. Windows temp names keep
+ * their prefix ("abc*.tmp …"); any other "….tmp" name shares one temp group. Display grouping only:
+ * each file keeps its own mark.
+ */
+function tempNameGroup(name: string): string {
+  const m = TEMP_NAME.exec(name);
+  if (!m) return "";
+  const gen = GET_TEMP_FILE_NAME.exec(m[1]);
+  return `${gen ? gen[1] : ""}${TEMP_GROUP_SUFFIX}`;
+}
+
+/** "advanced_ip_scanner_2.5.4594.1 (2).exe" → "advanced ip scanner"; "abc1f2e.tmp.exe" → "abc*.tmp (temp-named files)". */
 export function programGroup(program: string): string {
+  const temp = tempNameGroup(program.trim().toLowerCase());
+  if (temp) return temp;
   const ext = extensionOf(program);
   const stem = (ext ? program.slice(0, -ext.length) : program).toLowerCase();
   return stem
