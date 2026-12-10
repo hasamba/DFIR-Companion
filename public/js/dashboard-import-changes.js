@@ -90,11 +90,15 @@
   // #2904: same rule for the two drop-folder banners — their buttons act on the case they name.
   let dropCase = null;
   let dropSeq = 0;
+  // Waiting files the analyst dismissed the raw-file banner for. They stay in drop/, so every later
+  // sweep lists them again; Dismiss holds until a NEW file starts waiting (or another case opens).
+  let dropDismissed = new Set();
   function loadDropStatus(caseId) {
     if (!icOnScreen(caseId)) return; // a late caller for a case the analyst has left
     icListenReset();
     if (dropCase !== caseId) {
       dropCase = caseId;
+      dropDismissed = new Set();
       hideBanner("dropStatus");
     }
     const seq = ++dropSeq;
@@ -118,7 +122,10 @@
     // GET /cases/:id/drop-status wraps the record as { enabled, pollSeconds, dropPath, status }.
     const st = (d && d.status) || d || {};
     const pending = st.pendingRawInputs || [];
-    if (!pending.length) {
+    const names = pending.map((p) => p.relpath);
+    // Forget files that left drop/, so one dropped again later raises the banner again.
+    dropDismissed = new Set(names.filter((n) => dropDismissed.has(n)));
+    if (!pending.length || names.every((n) => dropDismissed.has(n))) {
       el.style.display = "none";
       el.innerHTML = "";
       return;
@@ -139,6 +146,7 @@
     const dis = document.getElementById("dropDismiss");
     if (dis)
       dis.onclick = () => {
+        dropDismissed = new Set(names);
         el.style.display = "none";
       };
     const cfg = document.getElementById("dropConfigure");
