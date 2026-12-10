@@ -233,3 +233,17 @@ describe("deriveStoryShape — device IDs and script text are not accounts (#345
     expect(shape.accountsTotal).toBe(1);
   });
 });
+
+describe("deriveStoryShape — joined hex IDs are not accounts", () => {
+  it("lists only the real account and counts only it", () => {
+    const id = "3F1A9C2E-7D4B-4E8A-A1C3-BD52E6F0A9C7\\8E2B4D6F-1A3C-4B5D-9E7F-C0A2B4D6E8F0";
+    const shape = deriveStoryShape([
+      event("id1", { description: `Value: ${id}` }),
+      event("id2", { description: `Value: ${id.slice(0, 47)}…` }),
+      event("logon", { description: "Logon (EID 4624) - CORP\\jdoe" }),
+    ]);
+
+    expect(shape.accounts).toEqual(["CORP\\jdoe"]);
+    expect(shape.accountsTotal).toBe(1);
+  });
+});

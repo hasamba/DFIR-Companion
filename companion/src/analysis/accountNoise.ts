@@ -36,8 +36,20 @@ function isScriptVariable(before: string, user: string): boolean {
   return before === "$" || user.startsWith("$") || !HAS_WORD_CHAR.test(user);
 }
 
+// Two GUID-style IDs joined by a backslash ("…-BD52E6F0A9C7\8E2B4D6F-1A3C-…"): the "domain" is a
+// long all-hex group (the tail of one ID) and the "user" is the start of the next ID. Both halves
+// must look like that, so DC01\admin, CORP\ADDED01 and a GUID-named virtual account under a word
+// domain all stay accounts.
+const HEX_ID_QUALIFIER = /^[0-9A-F]{8,}$/i;
+const HEX_ID_USER = /^[0-9A-F]{8}(?:-[0-9A-F]{0,12}){1,4}$/i;
+
+function isJoinedHexId(qualifier: string, user: string): boolean {
+  return HEX_ID_QUALIFIER.test(qualifier) && HEX_ID_USER.test(user);
+}
+
 /**
- * True when a DOMAIN\user match is a device ID or a script variable, not an account.
+ * True when a DOMAIN\user match is a device ID, a script variable or a piece of joined hex IDs,
+ * not an account.
  * `at` is where the qualifier starts in `text`, `end` is where the user half ends.
  */
 export function isAccountNoise(
@@ -47,5 +59,9 @@ export function isAccountNoise(
   qualifier: string,
   user: string,
 ): boolean {
-  return isDeviceId(qualifier, user, text.slice(end, end + 1)) || isScriptVariable(text.charAt(at - 1), user);
+  return (
+    isDeviceId(qualifier, user, text.slice(end, end + 1)) ||
+    isScriptVariable(text.charAt(at - 1), user) ||
+    isJoinedHexId(qualifier, user)
+  );
 }
