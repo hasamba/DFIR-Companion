@@ -390,6 +390,20 @@ describe("/cases/:id/host-scope/:host submission id", () => {
     expect(await hostScopeStore.load("c1")).toHaveLength(1);
   });
 
+  it("records a retried id again when another decision for the host came in between", async () => {
+    const clear = { to: "cleared", reason: "EDR covers the window", submissionId: "sub-2468-aceg" };
+    expect((await post(clear)).status).toBe(200); // A's answer is lost
+    expect((await post({ to: "unknown" })).status).toBe(200); // B reopens the host
+    const again = await post({ ...clear, reason: "re-checked after the reopen" }); // A presses Clear again
+    expect(again.status).toBe(200);
+    const decisions = await hostScopeStore.load("c1");
+    expect(decisions.map((d) => d.to)).toEqual(["cleared", "unknown", "cleared"]);
+    expect(decisions[2].reason).toBe("re-checked after the reopen");
+    const row = again.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.effectiveStatus).toBe("cleared");
+    expect(row.decision.reason).toBe("re-checked after the reopen");
+  });
+
   it("still records every decision sent without a submission id", async () => {
     await post({ to: "suspected" });
     await post({ to: "suspected" });

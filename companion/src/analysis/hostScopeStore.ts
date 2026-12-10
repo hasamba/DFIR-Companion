@@ -114,23 +114,46 @@ export class HostScopeStore {
   // Append-only: the decision log is the audit trail the report cites, so nothing is ever rewritten.
   // Validation happens before the queue so a malformed decision fails fast without taking a turn.
   // A repeat of a recorded `submissionId` (#3449, a retry after a lost answer) is checked INSIDE the
-  // queue, so two in-flight copies cannot both pass: the same host and status return the log
-  // unchanged, anything else is a conflict. Existing entries are never rewritten.
+  // queue, so two in-flight copies cannot both pass — see isRecordedRetry. Existing entries are
+  // never rewritten.
   async append(caseId: string, decision: HostScopeDecision): Promise<HostScopeDecision[]> {
     const validated = decisionSchema.parse(decision);
     return this.enqueue(caseId, async () => {
       const existing = await this.load(caseId);
-      const id = validated.submissionId;
-      const prior = id ? existing.find((d) => d.submissionId === id) : undefined;
-      if (prior) {
-        if (prior.host === validated.host && prior.to === validated.to) return existing;
-        throw new HostScopeSubmissionConflict(
-          `submission ${id} was already recorded for another host or status; nothing was recorded`,
-        );
-      }
+      if (isRecordedRetry(existing, validated)) return existing;
       const decisions = [...existing, validated];
       await atomicWrite(this.path(caseId), JSON.stringify({ version: 1, decisions }, null, 2));
       return decisions;
     });
   }
+}
+
+function lastIndexWhere(decisions: HostScopeDecision[], match: (d: HostScopeDecision) => boolean): number {
+  for (let i = decisions.length - 1; i >= 0; i--) if (match(decisions[i])) return i;
+  return -1;
+}
+
+// True when `incoming` repeats a submission already recorded as the host's CURRENT decision, so it
+// must not be appended again. A submission id is bound to one host and status: reusing it for any
+// other is a client bug and throws HostScopeSubmissionConflict.
+//
+// The repeat only counts as a duplicate while the entry carrying the id is still the latest decision
+// for that host. If someone decided on the host after it (analyst B reopened it before analyst A's
+// lost-answer recovery reload), A's next press under the old id is a NEW intent and is appended.
+// The new entry keeps the id on purpose: it is matched against the LAST entry carrying the id, so a
+// lost answer on this second press is still recorded once, and the conflict check below keeps every
+// entry sharing an id on the same host and status, so a shared id can never point dedupe at a
+// different decision.
+function isRecordedRetry(existing: HostScopeDecision[], incoming: HostScopeDecision): boolean {
+  const id = incoming.submissionId;
+  if (!id) return false;
+  const priorAt = lastIndexWhere(existing, (d) => d.submissionId === id);
+  if (priorAt < 0) return false;
+  const prior = existing[priorAt];
+  if (prior.host !== incoming.host || prior.to !== incoming.to) {
+    throw new HostScopeSubmissionConflict(
+      `submission ${id} was already recorded for another host or status; nothing was recorded`,
+    );
+  }
+  return lastIndexWhere(existing, (d) => d.host === incoming.host) === priorAt;
 }

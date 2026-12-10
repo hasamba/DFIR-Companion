@@ -157,7 +157,8 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
             window,
           },
         },
-        // A repeat of a recorded id appends nothing; the answer below is built the same way (#3449).
+        // A repeat of the id behind the host's latest decision appends nothing; the answer below is
+        // built the same way (#3449).
         ...(submissionId ? { submissionId } : {}),
       });
       const { ledger, ...outOfScope } = await view(caseId);

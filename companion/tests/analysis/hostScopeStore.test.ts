@@ -108,6 +108,29 @@ describe("HostScopeStore", () => {
       expect(await readFile(join(dir, "host-scope.json"), "utf8")).toBe(before);
     });
 
+    it("records a repeated id again once a newer decision for that host came in between", async () => {
+      const store = new HostScopeStore(cases);
+      // A's clearance lands but its answer is lost; B reopens the host; A presses Clear again.
+      await store.append("c1", decision({ submissionId: "sub-0003-cccc" }));
+      await store.append("c1", decision({ from: "cleared", to: "unknown", reason: "", analyst: "b" }));
+      await store.append("c1", decision({ submissionId: "sub-0003-cccc", reason: "second look" }));
+      const all = await store.load("c1");
+      expect(all.map((d) => d.to)).toEqual(["cleared", "unknown", "cleared"]);
+      expect(all[2].reason).toBe("second look");
+      expect(all[2].submissionId).toBe("sub-0003-cccc");
+      // A lost answer on that second press, retried, is still recorded once.
+      await store.append("c1", decision({ submissionId: "sub-0003-cccc", reason: "retyped" }));
+      expect(await store.load("c1")).toHaveLength(3);
+    });
+
+    it("dedupes against the latest decision for that host, not another host's", async () => {
+      const store = new HostScopeStore(cases);
+      await store.append("c1", decision({ submissionId: "sub-0004-dddd" }));
+      await store.append("c1", decision({ host: "ws-other", to: "suspected" }));
+      await store.append("c1", decision({ submissionId: "sub-0004-dddd" }));
+      expect(await store.load("c1")).toHaveLength(2);
+    });
+
     it("still records every append that carries no submission id", async () => {
       const store = new HostScopeStore(cases);
       await Promise.all([store.append("c1", decision()), store.append("c1", decision())]);
