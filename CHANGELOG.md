@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Host Scope decision speed** — a decision reads the case once instead of twice, and not at all right after the panel loaded (closes #3448)
+- **Attack Phases loading message** — lifts under fast live updates instead of staying on "Loading this case's data…" (closes #3471)
+- **Held upload names** — two held uploads whose names clash keep separate copies; a small upload no longer deletes a held one (closes #3475)
+- **Import note for held uploads** — no longer says none could be imported when some uploads were only held over the size limit (closes #3476)
+- **Client Baseline loading line** — shows "Loading client baseline…" instead of a blank box; the panel request queue reports running/waiting counts (closes #3450)
+- **Host Scope retry** — a decision retried after a lost answer is recorded once in the decision log (closes #3449)
 - **Hunt Workbench host and source lookups** — `host.name =` finds hosts known only from the event target and `event.source =` matches every source; existing cases re-index on the first such hunt, and the timeout hint suggests both again (closes #3470)
 - **Now story leaves out out-of-scope hosts** — the story is built without hosts ruled out of scope and says how many events it left out (closes #3469)
 - **Now story card names the right machine** — a stage card's time and host come from its headline event, not the stage's earliest one (closes #3455)
