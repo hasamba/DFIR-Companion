@@ -1,4 +1,4 @@
-import { TAGGER_PREFIX_SQL } from "./caseSqliteSchema.js";
+import { TAGGER_EVENT_SQL, TAGGER_PREFIX_SQL } from "./caseSqliteSchema.js";
 
 // Tag storage ops (#1874): the case's tags live in the case database (tables in caseSqliteSchema.ts),
 // migrated once from state/tags.json. Spliced into caseSqliteWorker.ts's WORKER_SOURCE as plain text;
@@ -122,10 +122,19 @@ function tagsList(dbPath, tagsPath) {
 //   "tagger"    — a page of the tagger's event tags (q.offset, q.limit) and their total
 //   "taggerFor" — the tagger's event tags naming q.targetIds
 // Same migrate answer as tagsList.
-const TAG_TAGGER_EVENT_SQL = "target_type = 'event' AND substr(author, 1, " + TAGS_TAGGER_PREFIX.length + ") = '" + TAGS_TAGGER_PREFIX + "'";
+// #3504: the schema's own text, so the planner matches NOT (...) against tags_analyst_idx (the
+// analyst list and the analyst count). The tagger's own rows are read without an index of their own,
+// which would cost every tagger insert: their count is the table's (SQLite counts a whole table from
+// its smallest b-tree) minus the analyst index's, and NOT INDEXED keeps the newest-tagger-row and
+// page reads in seq (rowid) order, where the planner would rather walk tags_target_idx row by row.
+const TAG_TAGGER_EVENT_SQL = ` +
+  JSON.stringify(TAGGER_EVENT_SQL) +
+  String.raw`;
+const TAG_TAGGER_COUNT_SQL = "(SELECT count(*) FROM tags) - (SELECT count(*) FROM tags WHERE NOT (" + TAG_TAGGER_EVENT_SQL + "))";
 
 function taggerVersion(db) {
-  const row = db.prepare("SELECT count(*) AS n, coalesce(max(seq), 0) AS s FROM tags WHERE " + TAG_TAGGER_EVENT_SQL).get();
+  const row = db.prepare("SELECT " + TAG_TAGGER_COUNT_SQL + " AS n, coalesce((SELECT seq FROM tags NOT INDEXED WHERE " +
+    TAG_TAGGER_EVENT_SQL + " ORDER BY seq DESC LIMIT 1), 0) AS s").get();
   return row.n + ":" + row.s;
 }
 
@@ -135,8 +144,8 @@ function tagsQueryRows(db, q) {
     return { tags, version: taggerVersion(db) };
   }
   if (q.scope === "tagger") {
-    const total = db.prepare("SELECT count(*) AS n FROM tags WHERE " + TAG_TAGGER_EVENT_SQL).get().n;
-    const tags = db.prepare(TAG_SELECT + " WHERE " + TAG_TAGGER_EVENT_SQL + " ORDER BY seq LIMIT ? OFFSET ?")
+    const total = db.prepare("SELECT " + TAG_TAGGER_COUNT_SQL + " AS n").get().n;
+    const tags = db.prepare(TAG_SELECT + " NOT INDEXED WHERE " + TAG_TAGGER_EVENT_SQL + " ORDER BY seq LIMIT ? OFFSET ?")
       .all(Math.max(0, Number(q.limit) || 0), Math.max(0, Number(q.offset) || 0)).map(tagFromRow);
     return { tags, total };
   }
