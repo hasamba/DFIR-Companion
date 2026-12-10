@@ -26,7 +26,7 @@
   // #3534 (the #3526 pattern): every read is newest-wins (aiSeq) and dropped once its case is left;
   // aiGen moves at a switch to another case or a cancel, which also clears the toggle to "AI: …".
   let aiSeq = 0, aiGen = 0, aiCase = null, aiKnown = false;
-  let aiBusy = null; // the in-flight change { caseId }: one at a time per case, across visits
+  const aiBusy = new Set(); // cases with a change in flight: one at a time per case, across visits
   const currentCase = () => document.getElementById("caseId")?.value.trim();
   function aiReset(c) {
     if (c !== null && c === aiCase) return; // reopening the case on screen keeps its setting
@@ -57,7 +57,7 @@
 
   function toggleAi() {
     const caseId = currentCase();
-    if (!caseId || (aiBusy && aiBusy.caseId === caseId)) return; // a double click must not send it twice
+    if (!caseId || aiBusy.has(caseId)) return; // a double click must not send it twice
     if (!aiKnown || aiCase !== caseId) {
       // Still loading, or the last read failed: re-read instead of POSTing a guessed value.
       document.getElementById("status").textContent = "AI setting not loaded yet for this case — checking again…";
@@ -65,8 +65,8 @@
     }
     const next = !aiEnabled;
     const visit = aiVisit(caseId); // #3534: A → B → A is another visit; its answer never repaints
-    const busy = (aiBusy = { caseId });
-    const done = () => aiBusy === busy && (aiBusy = null);
+    aiBusy.add(caseId);
+    const done = () => aiBusy.delete(caseId);
     fetch(`/cases/${caseId}/ai-control`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -96,7 +96,10 @@
   // The change answered after the analyst left that visit. If its case is back on screen, the read
   // the new visit sent may predate the change: read again rather than paint from an old visit.
   function staleVisit(caseId) {
-    if (currentCase() === caseId && aiCase === caseId) loadAiToggle(caseId);
+    if (currentCase() !== caseId || aiCase !== caseId) return;
+    aiKnown = false; // no click may toggle from the pre-change value until the re-read lands
+    renderAiToggle();
+    loadAiToggle(caseId);
   }
 
   // Threat-intel enrichment (per-case provider toggles) moved to js/dashboard-enrichment.js

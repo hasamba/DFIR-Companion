@@ -18,7 +18,7 @@
   // left; enrichGen moves at a switch to another case or a cancel, which clears the toggle to
   // "Enrich: …" and closes the window (its checkboxes belong to the case left).
   let enrichSeq = 0, enrichGen = 0, enrichCase = null, enrichKnown = false;
-  let enrichSaving = null; // the in-flight Save { caseId }: one at a time per case, across visits
+  const enrichSaving = new Set(); // cases with a Save in flight: one at a time per case, across visits
   let enrichForm = null; // the open window: { caseId, visit } — Save only sends from a live one
   let enrichTip = null; // the toggle's own tooltip, put back after the "n/a" one
   const currentCase = () => document.getElementById("caseId")?.value.trim();
@@ -162,7 +162,11 @@
   function saveEnrich() {
     const form = enrichForm;
     // #3534: Save sends only from the window opened on this visit, one Save at a time per case.
-    if (!form || !formOpen(form) || (enrichSaving && enrichSaving.caseId === form.caseId)) return;
+    if (!form || !formOpen(form) || enrichSaving.has(form.caseId)) return;
+    if (!enrichKnown) {
+      document.getElementById("enrichMsg").textContent = "Refreshing this case's settings — press Save again in a moment.";
+      return;
+    }
     const caseId = form.caseId;
     const checked = [...document.querySelectorAll(".enrich-cb:checked")];
     const providers = checked.map((cb) => cb.value);
@@ -178,8 +182,8 @@
       return;
     const msg = document.getElementById("enrichMsg");
     msg.textContent = "saving…";
-    const saving = (enrichSaving = { caseId });
-    const done = () => enrichSaving === saving && (enrichSaving = null);
+    enrichSaving.add(caseId);
+    const done = () => enrichSaving.delete(caseId);
     fetch(`/cases/${caseId}/enrich-control`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -217,7 +221,10 @@
   // The Save answered after the analyst left that visit. If its case is back on screen, the read the
   // new visit sent may predate the Save: read again rather than paint from an old visit.
   function staleVisit(caseId) {
-    if (currentCase() === caseId && enrichCase === caseId) loadEnrichToggle(caseId);
+    if (currentCase() !== caseId || enrichCase !== caseId) return;
+    enrichKnown = false; // no Save from the pre-Save list until the re-read lands
+    renderEnrichToggle();
+    loadEnrichToggle(caseId);
   }
 
   // The two controls the page's modal-wiring block used to bind.

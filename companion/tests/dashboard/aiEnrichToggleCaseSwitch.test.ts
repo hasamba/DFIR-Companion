@@ -203,11 +203,43 @@ describe("AI toggle: the toggle path (#3534)", () => {
     await drainAll();
     aiPosts()[0].answer({ enabled: true });
     await drainAll();
-    expect(toggle()).toBe("AI: OFF");
+    expect(toggle()).toBe("AI: …");
     expect(aiReads("CASE-A").length).toBe(before + 1);
     aiReads("CASE-A").at(-1)!.answer({ enabled: true });
     await drainAll();
     expect(toggle()).toBe("AI: ON");
+  });
+  it("A → B → A with writes pending for A and B: A cannot send a second change", async () => {
+    const { p, api, aiReads, aiPosts } = await loaded(false);
+    api.toggleAi(); // A's change, pending
+    p.open("CASE-B");
+    api.loadAiToggle("CASE-B");
+    aiReads("CASE-B")[0].answer({ enabled: false });
+    await drainAll();
+    api.toggleAi(); // B's change, pending
+    aiPosts()[1].answer({ enabled: true });
+    await drainAll();
+    p.open("CASE-A");
+    api.loadAiToggle("CASE-A");
+    aiReads("CASE-A").at(-1)!.answer({ enabled: false });
+    await drainAll();
+    api.toggleAi();
+    expect(aiPosts().filter((r) => r.url.includes("/CASE-A/"))).toHaveLength(1);
+  });
+
+  it("a click between a stale change's answer and its reconciling read sends nothing", async () => {
+    const { p, api, toggle, aiReads, aiPosts } = await loaded(false);
+    api.toggleAi();
+    p.open("CASE-B");
+    p.open("CASE-A");
+    api.loadAiToggle("CASE-A");
+    aiReads("CASE-A").at(-1)!.answer({ enabled: false });
+    await drainAll();
+    aiPosts()[0].answer({ enabled: true });
+    await drainAll();
+    expect(toggle()).toBe("AI: …");
+    api.toggleAi();
+    expect(aiPosts()).toHaveLength(1);
   });
 });
 
@@ -435,10 +467,49 @@ describe("Enrichment toggle: the Save path (#3534)", () => {
     const before = enReads("CASE-A").length;
     enPosts()[0].answer({ providers: ["misp"] });
     await drainAll();
-    expect(toggle()).toBe("Enrich: off");
+    expect(toggle()).toBe("Enrich: …");
     expect(enReads("CASE-A").length).toBe(before + 1);
     enReads("CASE-A").at(-1)!.answer(PROV(true));
     await drainAll();
     expect(toggle()).toBe("Enrich: 1 on");
+  });
+
+  it("A → B → A with Saves pending for A and B: A cannot send a second provider list", async () => {
+    const { p, api, check, enReads, enPosts } = await opened();
+    check("misp");
+    api.saveEnrich(); // A's Save, pending
+    p.open("CASE-B");
+    api.loadEnrichToggle("CASE-B");
+    enReads("CASE-B")[0].answer(PROV(false));
+    await drainAll();
+    api.openEnrichModal();
+    api.saveEnrich(); // B's Save
+    enPosts()[1].answer({ providers: ["misp"] });
+    await drainAll();
+    p.open("CASE-A");
+    api.loadEnrichToggle("CASE-A");
+    enReads("CASE-A").at(-1)!.answer(PROV(false));
+    await drainAll();
+    api.openEnrichModal();
+    check();
+    api.saveEnrich();
+    expect(enPosts().filter((r) => r.url.includes("/CASE-A/"))).toHaveLength(1);
+  });
+
+  it("a Save between a stale Save's answer and its reconciling read sends nothing", async () => {
+    const { p, api, toggle, check, enReads, enPosts } = await opened();
+    check("misp");
+    api.saveEnrich();
+    p.open("CASE-B");
+    p.open("CASE-A");
+    api.loadEnrichToggle("CASE-A");
+    enReads("CASE-A").at(-1)!.answer(PROV(false));
+    await drainAll();
+    api.openEnrichModal();
+    enPosts()[0].answer({ providers: ["misp"] });
+    await drainAll();
+    expect(toggle()).toBe("Enrich: …");
+    api.saveEnrich();
+    expect(enPosts()).toHaveLength(1);
   });
 });
