@@ -135,7 +135,7 @@ Use the **Query Translator** panel to write plain English ("show me all PowerShe
 
 ## Step 8 — Work the Response Playbook
 
-The **Playbook** panel lists response tasks auto-generated from your findings. Each task has:
+The **Playbook** panel lists response tasks auto-generated from your findings. The list is rebuilt after each synthesis run. After any other change, such as a finding you edited, press **Sync from analysis** to rebuild it. Each task has:
 
 - Status (pending / in progress / done / deferred)
 - Assignee and due date

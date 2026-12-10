@@ -356,6 +356,8 @@ export function createCaseAppliers({
     // #1418: the AI-written per-finding tasks; a finding without one gets the deterministic fallback.
     const findingTasks = options.findingTaskStore ? await options.findingTaskStore.load(caseId) : {};
     const opts = { useTemplates, aliasIndex, findingTasks };
+    // #3494: a rebuild after synthesis runs detached, so the case may have closed during the loads.
+    if (persist && (await isFrozenCase(store, caseId))) return options.playbookStore.load(caseId);
     return persist
       ? options.playbookStore.sync(caseId, state, opts)
       : options.playbookStore.previewSync(caseId, state, opts);
