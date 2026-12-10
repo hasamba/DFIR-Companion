@@ -129,13 +129,22 @@ export interface PlaybookLanguagePlan {
   notes: string[];
 }
 
+export interface PlaybookPlanOptions {
+  /**
+   * #3509: the case's full state, already read by the caller (the playbook GET passes the shared
+   * case-open state). Read-only. Omitted → a whole-case load of its own, as before.
+   */
+  state?: InvestigationState;
+}
+
 /** Which language each playbook task's hunt is written in. A task's evidence is its finding's. */
 export async function planPlaybookHuntLanguages(
   ctx: CaseHuntContext,
   caseId: string,
   tasks: readonly PlaybookTask[],
+  opts: PlaybookPlanOptions = {},
 ): Promise<PlaybookLanguagePlan> {
-  const loaded = await ctx.opts.stateStore.load(caseId);
+  const loaded = opts.state ?? (await ctx.opts.stateStore.load(caseId));
   const main = await loadMainSource(ctx, caseId, loaded);
   const byId = eventIndex(loaded);
   const findings = new Map(loaded.findings.map((f) => [f.id, f]));
@@ -159,7 +168,11 @@ export async function planPlaybookHuntLanguages(
 /** The bound surface AnalysisPipeline exposes as `caseHunts` (one getter keeps pipeline.ts small). */
 export interface CaseHuntsApi {
   suggest(caseId: string, opts?: CaseHuntOptions): Promise<CaseHuntResult>;
-  planPlaybook(caseId: string, tasks: readonly PlaybookTask[]): Promise<PlaybookLanguagePlan>;
+  planPlaybook(
+    caseId: string,
+    tasks: readonly PlaybookTask[],
+    opts?: PlaybookPlanOptions,
+  ): Promise<PlaybookLanguagePlan>;
   suggestPlaybook(
     caseId: string,
     tasks: PlaybookTask[],
@@ -171,7 +184,7 @@ export interface CaseHuntsApi {
 export function bindCaseHunts(ctx: CaseHuntContext): CaseHuntsApi {
   return {
     suggest: (caseId, opts) => suggestCaseHunts(ctx, caseId, opts),
-    planPlaybook: (caseId, tasks) => planPlaybookHuntLanguages(ctx, caseId, tasks),
+    planPlaybook: (caseId, tasks, opts) => planPlaybookHuntLanguages(ctx, caseId, tasks, opts),
     suggestPlaybook: (caseId, tasks, language, opts) =>
       suggestPlaybookLanguageHunts(ctx, caseId, tasks, language, opts),
   };
