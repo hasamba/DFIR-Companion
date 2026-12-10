@@ -144,7 +144,7 @@
 .ioc-noise-chk { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-muted); cursor: pointer; }
 .ioc-noise-chk input { cursor: pointer; }
 /* IOC multi-select + bulk action bar */
-.ioc-bulk-bar { display: none; align-items: center; gap: 8px; padding: 5px 0 4px; font-size: 12px; color: var(--text-muted); border-bottom: 1px solid var(--border-color); margin-bottom: 4px; }
+.ioc-bulk-bar { display: none; align-items: center; flex-wrap: wrap; gap: 8px; padding: 5px 0 4px; font-size: 12px; color: var(--text-muted); border-bottom: 1px solid var(--border-color); margin-bottom: 4px; }
 .ioc-bulk-bar.active { display: flex; }
 .ioc-bulk-btn { background: var(--bg-tertiary); border: 1px solid var(--border-strong); color: var(--text-primary); border-radius: 5px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
 .ioc-bulk-btn:hover { background: var(--bg-hover); color: #fff; border-color: var(--accent); }
@@ -209,6 +209,18 @@
 /* The chips' global margin-left: 4px (comment, tag, hunt, chain, fp) is the gap this cell drops.
    Two classes so it beats .fp-btn, which is declared later in this file. */
 .ioc-row .ioc-actions-cell > * { margin-left: 0; }
+/* A merged-alias chip can hold a long hash or URL; break it rather than push the row wider. */
+.ioc-actions-cell, .ioc-main-cell { overflow-wrap: anywhere; }
+/* Narrow IOC list (#3525): the 300px actions track above makes a row ~448px wide at minimum, which
+   scrolled a 375px phone page 86px sideways. Below 600px of list width the actions take their own
+   line under the value, and the header's page-size selector its own line, so nothing widens the
+   page. The list's own width decides, so a panel squeezed by a sidebar reflows too. */
+#iocs { container-type: inline-size; }
+@container (max-width: 600px) {
+  .ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr); }
+  .ioc-row .ioc-actions-cell { grid-column: 2 / -1; justify-content: flex-start; margin-top: 4px; }
+  .ioc-header-row .tl-pagesize-wrap { grid-column: 1 / -1; justify-self: end; }
+}
 .vql-result-wrap { overflow: auto; max-height: 260px; border: 1px solid var(--border-color); border-radius: 5px; }
 .vql-result { border-collapse: collapse; font-size: 11px; width: 100%; }
 .vql-result th, .vql-result td { border: 1px solid var(--border-color); padding: 3px 6px; text-align: left; vertical-align: top; white-space: nowrap; }
