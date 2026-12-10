@@ -162,6 +162,7 @@
         `<button type="button" role="menuitem" class="dv-item ${active ? "dv-active" : ""}" data-view="${escAttr(v.id)}" title="${escAttr(v.description || "")}">${tick(active)}${esc(v.name)}${tag}</button>`,
       );
     }
+    if (dashViewsLoadFail) rows.push(`<div role="status"><small>${esc(dashViewsLoadFail)}</small></div>`); // #3502
     rows.push(`<div class="dv-sep" role="separator"></div>`);
     // Say where the template comes from (this view) and that clicking it also changes the case's
     // saved report template — the old "Generate Standard report" read as an unrelated item.
@@ -309,11 +310,16 @@
     applyDashboardView(view, { persist: false, rerender: false });
   }
 
+  // #3502: a failed read keeps the views the menu already has and says so in the menu, instead of
+  // emptying it. The sentence comes from dashboard-load-error.js when it is loaded.
+  let dashViewsLoadFail = "";
   function loadDashboardViews() {
-    return fetch("/dashboard-views")
-      .then((r) => (r.ok ? r.json() : { views: [] }))
-      .then((j) => {
-        DASHBOARD_VIEWS = Array.isArray(j.views) ? j.views : [];
+    const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
+    return (LE ? LE.read("/dashboard-views") : fetch("/dashboard-views").then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
+        const ok = !!(res.r && res.r.ok && res.d && Array.isArray(res.d.views));
+        dashViewsLoadFail = ok ? "" : LE ? LE.text("the saved views", res, DASHBOARD_VIEWS.length > 0) : "Could not load the saved views.";
+        if (ok) DASHBOARD_VIEWS = res.d.views;
         applySavedViewForCase();
         renderDashViewMenu();
         updateDashViewButton();

@@ -33,7 +33,11 @@ describe("custody Verify (#2940)", () => {
   };
   async function custody() {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-custody.js", ESC, p.globals);
+    const api = loadDashboardModule<Api>(
+      "dashboard-custody.js",
+      [...ESC, "dashboard-load-error.js"],
+      p.globals,
+    );
     api.initCustodyButtons();
     api.loadCustody("CASE-A");
     p.requests[0].answer(records);
@@ -155,7 +159,7 @@ describe("Presidio decisions (#2940)", () => {
         },
       ],
     });
-    const api = loadDashboardModule<Api>("dashboard-presidio.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-presidio.js", [...ESC, "dashboard-load-error.js"], {
       ...p.globals,
       refreshAiState: () => {},
       loadAnonEntities: () => Promise.resolve(),

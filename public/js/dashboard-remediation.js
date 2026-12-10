@@ -18,6 +18,10 @@
   // older answer for the SAME case never replaces newer boundaries or facts.
   let loadGen = 0;
   const verifyGen = {}; // boundary id → generation of the latest verify request
+  // #3502: a real list was read for this case. A failed read keeps the boundaries (and the declare
+  // form, with anything typed in it) on screen and says so in the shared line; never "none declared".
+  let loaded = false;
+  const remLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("remediationLoadErr", ...a);
 
   const KINDS = ["path", "hash", "account", "domain", "ip", "service", "task", "regkey"];
   const STATUSES = ["unreviewed", "recurrence-observed", "checked-not-observed", "insufficient-coverage"];
@@ -42,7 +46,7 @@
     </form>`;
     const list = boundaries.length
       ? boundaries.map(renderBoundary).join("")
-      : `<div data-safe-style='color:var(--text-muted);font-size:12px'>No remediation boundary declared. Declare one to check whether the same foothold shows up again — the check reports what it saw and how much it covered; the status is yours.</div>`;
+      : !loaded ? "" : `<div data-safe-style='color:var(--text-muted);font-size:12px'>No remediation boundary declared. Declare one to check whether the same foothold shows up again — the check reports what it saw and how much it covered; the status is yours.</div>`;
     el.innerHTML = form + list;
     const f = el.querySelector("#remediationDeclare");
     if (f) f.addEventListener("submit", onDeclare);
@@ -196,17 +200,23 @@
   function loadRemediation(caseId, keepFacts) {
     if (currentCaseId !== caseId) facts = {};
     else if (!keepFacts) facts = {};
-    currentCaseId = caseId;
-    boundaries = [];
-    renderRemediation();
+    if (currentCaseId !== caseId) { // a same-case read (Retry too) never rebuilds the declare form
+      (boundaries = []), (loaded = false), remLE("clear");
+      currentCaseId = caseId;
+      renderRemediation();
+    }
     // A late answer for a case the user has left, or an older load for this case, never
     // overwrites the panel.
-    const gen = ++loadGen;
-    fetch(`/cases/${encodeURIComponent(caseId)}/remediation`)
-      .then((r) => (r.ok ? r.json() : { boundaries: [] }))
-      .then((d) => {
+    const gen = ++loadGen, url = `/cases/${encodeURIComponent(caseId)}/remediation`;
+    remLE("busy");
+    (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
         if (currentCaseId !== caseId || loadGen !== gen) return;
-        boundaries = d && Array.isArray(d.boundaries) ? d.boundaries : [];
+        const d = res.d;
+        if (!(res.r && res.r.ok && d && Array.isArray(d.boundaries)))
+          return remLE("show", "the remediation boundaries", res, { hasList: loaded, onRetry: () => loadRemediation(caseId, true) });
+        (loaded = true), remLE("clear");
+        boundaries = d.boundaries;
         renderRemediation();
       })
       .catch(() => {});

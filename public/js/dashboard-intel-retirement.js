@@ -11,10 +11,17 @@
 (function () {
   let review = { items: [], stillActionable: 0, at: "" };
   let currentCaseId = "";
+  // #3502: only the newest read paints; while it is out the panel says so, and a failure is said, not
+  // drawn as "no finding to review" (shared line from dashboard-load-error.js, plain text without it).
+  let loadSeq = 0, loading = false;
 
   function renderIntelRetirement() {
     const el = document.getElementById("intelRetirementPanel");
     if (!el) return;
+    if (!review.items.length && loading) {
+      el.innerHTML = "<div data-safe-style='color:var(--text-muted);font-size:12px'>Loading the intel retirement review…</div>";
+      return;
+    }
     if (!review.items.length) {
       el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>No finding rests only on intel that is no longer actionable${review.stillActionable ? ` (${esc(String(review.stillActionable))} finding(s) still carry a live assertion)` : ""}.</div>`;
       return;
@@ -68,17 +75,33 @@
   function loadIntelRetirement(caseId) {
     currentCaseId = caseId;
     review = { items: [], stillActionable: 0, at: "" };
+    loading = true;
     renderIntelRetirement();
     // A late answer for a case the user has left never overwrites the panel (another case's
     // finding titles and indicators): the response is kept only while it is still the current case.
-    fetch(`/cases/${encodeURIComponent(caseId)}/intel-retirement`)
-      .then((r) => (r.ok ? r.json() : { items: [], stillActionable: 0, at: "" }))
-      .then((d) => {
-        if (currentCaseId !== caseId) return;
-        review = d && Array.isArray(d.items) ? d : { items: [], stillActionable: 0, at: "" };
+    const seq = ++loadSeq, url = `/cases/${encodeURIComponent(caseId)}/intel-retirement`;
+    const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
+    (LE ? LE.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
+        if (currentCaseId !== caseId || seq !== loadSeq) return;
+        loading = false;
+        const d = res.d;
+        if (!(res.r && res.r.ok && d && Array.isArray(d.items))) {
+          if (LE) return LE.show("intelRetirementPanel", "the intel retirement review", res, { onRetry: () => loadIntelRetirement(caseId) });
+          const el = document.getElementById("intelRetirementPanel");
+          if (el) el.textContent = "Could not load the intel retirement review.";
+          return;
+        }
+        review = d;
         renderIntelRetirement();
       })
-      .catch(() => {});
+      .catch(() => {
+        // Without the helper a rejected read lands here: never leave "Loading…" up.
+        if (currentCaseId !== caseId || seq !== loadSeq || !loading) return;
+        loading = false;
+        const el = document.getElementById("intelRetirementPanel");
+        if (el) el.textContent = "Could not load the intel retirement review.";
+      });
   }
 
   window.loadIntelRetirement = loadIntelRetirement;

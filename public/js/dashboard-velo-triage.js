@@ -36,10 +36,7 @@
         _veloBundles = Array.isArray(b) ? b : [];
         renderVeloBundles(_veloBundles);
       })
-      .catch(() => {
-        _veloBundles = [];
-        renderVeloBundles([]);
-      });
+      .catch(() => ((_veloBundles = []), renderVeloBundles([])));
   }
 
   function loadVeloTriage(caseId) {
@@ -53,7 +50,7 @@
   }
 
   function renderVeloClients(inv) {
-    _veloClients = inv.clients || [];
+    (_veloClients = inv.clients || []), (veloClientsFor = veloCaseId()); // #3502: whose list this is
     // Feed the live-monitor client datalist (hostname/fqdn → client id) so the analyst can pick a host.
     const dl = document.getElementById("veloMonClientList");
     if (dl)
@@ -84,11 +81,17 @@
     return caseId ? { ...body, caseId } : body;
   }
   // #2937: only the newest client read paints, and only for the case it asked about.
-  function loadVeloClients() {
-    const seq = ++veloClientsSeq, c = veloCaseId();
-    fetch(`/velociraptor/clients${veloCaseQuery()}`)
-      .then((r) => (r.ok ? r.json() : { updatedAt: "", clients: [] }))
-      .then((inv) => seq === veloClientsSeq && veloCaseId() === c && renderVeloClients(inv))
+  function loadVeloClients() { // #3502: a failed read keeps this case's list and says so (fails open without the helper)
+    const seq = ++veloClientsSeq, c = veloCaseId(), url = `/velociraptor/clients${veloCaseQuery()}`;
+    const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
+    (LE ? LE.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
+        if (seq !== veloClientsSeq || veloCaseId() !== c) return;
+        if (res.r && res.r.ok && res.d && Array.isArray(res.d.clients)) return renderVeloClients(res.d);
+        const had = veloClientsFor === c && _veloClients.length > 0, msg = document.getElementById("veloClientsMsg");
+        if (!had) renderVeloClients({ updatedAt: "", clients: [] });
+        if (msg) msg.textContent = LE ? LE.text("the Velociraptor client list", res, had) : "Could not load the Velociraptor client list.";
+      })
       .catch(() => {});
   }
   function doRefreshVeloClients() {
@@ -114,6 +117,7 @@
           if (msg) msg.textContent = "error: " + (j.error || "refresh failed") + " — try Reconnect if the server was down";
           return;
         }
+        veloClientsSeq++; // #3502: an older GET (or its failure) cannot land on top of this refresh
         renderVeloClients({ updatedAt: j.updatedAt, clients: j.clients || [], setName: j.setName, truncated: j.truncated });
       })
       .catch((e) => live() && msg && (msg.textContent = "error: " + e.message))
@@ -590,7 +594,7 @@
       .finally(() => live() && (go.disabled = false));
   }
 
-  let veloJobsCase = null, veloJobsSeq = 0, veloExtGen = 0, veloClientsSeq = 0; // #2904: whose hunts are shown; newest load paints
+  let veloJobsCase = null, veloJobsSeq = 0, veloExtGen = 0, veloClientsSeq = 0, veloClientsFor = null; // #2904: whose hunts are shown; newest load paints
   // #2933/#2937: veloExtGen is the module's owner generation. An owner change (a cancel too) retires the
   // action answers (external import, refresh, reconnect, preview, run), clears their lines (a re-import
   // prompt would import into the new case), frees their buttons and closes run forms (rebuilt on open).

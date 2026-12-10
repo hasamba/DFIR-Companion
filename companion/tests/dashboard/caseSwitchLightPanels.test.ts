@@ -94,7 +94,7 @@ const PANELS: Panel[] = [
   {
     name: "Presidio pending values",
     file: "dashboard-presidio.js",
-    preload: ESC,
+    preload: [...ESC, "dashboard-load-error.js"],
     loader: "loadPresidioPending",
     endpoint: "/presidio-pending",
     answerA: { pending: [{ value: "AAA", category: "PERSON" }] },
@@ -104,7 +104,7 @@ const PANELS: Panel[] = [
   {
     name: "Velociraptor hunt jobs",
     file: "dashboard-velo-triage.js",
-    preload: [...ESC, "dashboard-velo-case.js"],
+    preload: [...ESC, "dashboard-velo-case.js", "dashboard-load-error.js"],
     // Sibling Velociraptor modules the job card asks for its detail lines.
     extra: {
       veloCancelledDetail: () => "",
@@ -269,7 +269,7 @@ const PANELS: Panel[] = [
   {
     name: "chain of custody",
     file: "dashboard-custody.js",
-    preload: ESC,
+    preload: [...ESC, "dashboard-load-error.js"],
     loader: "loadCustody",
     endpoint: "/custody",
     answerA: {
@@ -614,7 +614,11 @@ describe("report details: no stale answer fills the form or is saved (#2904)", (
 describe("Codex review of #2904", () => {
   it("Presidio: a hold answer for case A after the switch does not fill B's panel", async () => {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-presidio.js", ESC, p.globals);
+    const api = loadDashboardModule<Api>(
+      "dashboard-presidio.js",
+      [...ESC, "dashboard-load-error.js"],
+      p.globals,
+    );
     p.switchCase("CASE-B", api);
     api.loadPresidioPending("CASE-B");
     p.requests[0].answer({ pending: [] });

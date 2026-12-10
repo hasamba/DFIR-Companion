@@ -250,7 +250,7 @@ describe("velociraptor status lines (#2937)", () => {
   function velo() {
     const p = fakePage();
     const ref: { api?: Api } = {};
-    const api = loadDashboardModule<Api>("dashboard-velo-triage.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-velo-triage.js", [...ESC, "dashboard-load-error.js"], {
       ...p.globals,
       veloCaseId: () => ref.api?.activeCaseId ?? "",
       veloEnabled: true,

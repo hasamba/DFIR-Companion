@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const SRC = readFileSync(new URL("../../../public/js/dashboard-handoff.js", import.meta.url), "utf8");
 const ESC = readFileSync(new URL("../../../public/js/dashboard-escape.js", import.meta.url), "utf8");
+const LOAD_ERR = readFileSync(new URL("../../../public/js/dashboard-load-error.js", import.meta.url), "utf8");
 
 const brief = (over: Record<string, unknown> = {}) => ({
   caseId: "c1",
@@ -55,7 +56,10 @@ function harness(routes: Record<string, () => unknown>) {
       return Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(body) });
     },
   });
-  runInContext(`${ESC}\n${SRC}\nthis.__w = window;`, ctx);
+  runInContext(
+    `${ESC}\n${LOAD_ERR}\nthis.DfirLoadError = window.DfirLoadError;\n${SRC}\nthis.__w = window;`,
+    ctx,
+  );
   (ctx as unknown as { window: Record<string, unknown> }).window = (
     ctx as unknown as { __w: Record<string, unknown> }
   ).__w;

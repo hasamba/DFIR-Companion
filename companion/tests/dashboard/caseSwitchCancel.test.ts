@@ -82,7 +82,7 @@ describe("the real DfirPanelDefer reset reaches the light panels (#2915)", () =>
     delete globals.DfirPanelDefer; // the real module publishes its own
     const api = loadDashboardModule<Api & { DfirPanelDefer: { reset(c: string | null): void } }>(
       "dashboard-custody.js",
-      [...ESC, "dashboard-panel-defer.js"],
+      [...ESC, "dashboard-panel-defer.js", "dashboard-load-error.js"],
       globals,
     );
     const records = {
@@ -124,7 +124,11 @@ describe("custody Verify after a cancel or A -> B -> A (#2929)", () => {
   });
   function custody() {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-custody.js", ESC, p.globals);
+    const api = loadDashboardModule<Api>(
+      "dashboard-custody.js",
+      [...ESC, "dashboard-load-error.js"],
+      p.globals,
+    );
     api.initCustodyButtons();
     const verify = () => p.el("custodyVerifyBtn").fire("click");
     const msg = () => p.el("custodyVerifyMsg").textContent;
