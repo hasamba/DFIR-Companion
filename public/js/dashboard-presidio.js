@@ -64,7 +64,7 @@
     document.getElementById("status").textContent =
       "Anon control endpoint missing — restart the companion server (stop it, then `npm run dev`) to load the latest endpoints.";
   }
-  function loadAnonToggle(caseId) {
+  function loadAnonToggle(caseId, onLoaded) { // #3513: onLoaded lets a badge click finish opening the modal
     fetch(`/cases/${caseId}/anon-control`)
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -72,9 +72,10 @@
       })
       .then((c) => {
         anonControl = c;
-        renderAnonToggle();
+        return renderAnonToggle(), true;
       })
-      .catch(() => anonUnavailable());
+      .catch(() => anonUnavailable())
+      .then((ok) => ok && onLoaded && onLoaded()); // outside the catch: a modal error is not "endpoint missing"
   }
   const currentCase = () => document.getElementById("caseId")?.value.trim();
   // `customToo` is only for the modal's first load. Every other refresh (after Hide from AI, or an
@@ -214,23 +215,26 @@
   // A late answer for a case left must not fill this panel (#1782); #2904: cleared at a switch, newest wins.
   const ppOnScreen = (caseId) => (document.getElementById("caseId")?.value ?? caseId).trim() === caseId;
   let ppCase = null, ppSeq = 0, ppGen = 0; // #2929: ppGen moves only when the owner changes (a cancel too)
-  const ppReset = (c) => (c === null || c !== ppCase) && ((ppSeq++, ppGen++, ppCase = c, ppLoaded = false), ppLE("clear"), setPresidioPending([])); // #2915 a cancel; #2940 another case
+  const ppReset = (c) => (c === null || c !== ppCase) && ((ppSeq++, ppGen++, ppCase = c, ppLoaded = false, ppFail = ""), ppLE("clear"), setPresidioPending([])); // #2915 a cancel; #2940 another case
   // #3502: a failed read keeps the list and says so (shared line, fails open without dashboard-load-error.js).
-  let ppLoaded = false;
+  let ppLoaded = false, ppFail = ""; // #3513: the newest read's failure, shown on the header badge too
   const ppLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("presidioLoadErr", ...a);
   const ppLive = (caseId, gen = ppGen) => () => gen === ppGen && ppOnScreen(caseId); // a decision's answer still paints?
   function loadPresidioPending(caseId) {
     if (!caseId || !ppOnScreen(caseId)) return;
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(ppReset);
-    if (ppCase !== caseId) { ppGen++; ppCase = caseId; ppLoaded = false; ppLE("clear"); setPresidioPending([]); }
+    if (ppCase !== caseId) { ppGen++; ppCase = caseId; ppLoaded = false; ppFail = ""; ppLE("clear"); setPresidioPending([]); }
     const seq = ++ppSeq, url = `/cases/${caseId}/presidio-pending`;
     ppLE("busy");
-    (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+    (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })))
       .then((res) => {
         if (seq !== ppSeq || !ppOnScreen(caseId)) return;
-        const d = res.d, ok = res.r && res.r.ok && d && Array.isArray(d.pending);
-        if (!ok) return ppLE("show", "the Presidio approval queue", res, { hasList: ppLoaded, onRetry: () => loadPresidioPending(caseId) });
-        (ppLoaded = true), ppLE("clear");
+        const d = res.d, r = res.r, ok = r && r.ok && d && Array.isArray(d.pending);
+        if (!ok) {
+          ppFail = typeof DfirPresidioBadge === "undefined" ? "" : DfirPresidioBadge.failureText(!r ? "the server did not answer" : r.ok ? "unexpected answer" : `HTTP ${r.status}`);
+          return ppPaintBadge(), ppLE("show", "the Presidio approval queue", res, { hasList: ppLoaded, onRetry: () => loadPresidioPending(caseId) });
+        }
+        (ppLoaded = true), (ppFail = ""), ppLE("clear");
         presidioPending = d.pending;
         presidioNotShown = d.notShown > 0 ? d.notShown : 0;
         renderPresidioPending();
@@ -265,13 +269,14 @@
     return `${what} held for Presidio approval — review in Anonymization`;
   }
 
+  function ppPaintBadge() { // #3513: the header badge alone (a failure must not rebuild the review rows)
+    const badge = document.getElementById("presidioPendingBadge"), n = presidioPending.length;
+    if (typeof DfirPresidioBadge !== "undefined") return DfirPresidioBadge.paint(badge, { count: n, notShown: presidioNotShown, failure: ppFail });
+    if (badge) (badge.style.display = n > 0 ? "" : "none"), (badge.textContent = "⚠ Presidio: " + n + (presidioNotShown ? "+" : ""));
+  }
   function renderPresidioPending() {
     if (!presidioPending.length) presidioNotShown = 0; // the round is over, whichever path emptied it
-    const badge = document.getElementById("presidioPendingBadge");
-    if (badge) {
-      badge.style.display = presidioPending.length > 0 ? "" : "none";
-      badge.textContent = "⚠ Presidio: " + presidioPending.length + (presidioNotShown ? "+" : "");
-    }
+    ppPaintBadge();
     const el = document.getElementById("presidioPending");
     if (!el) return;
     if (presidioPending.length === 0) {
@@ -609,7 +614,11 @@
       document.getElementById("status").textContent = "connect to a case first";
       return;
     }
-    if (!anonControl) return;
+    if (!anonControl) { // #3513: settings never arrived — re-ask (and retry the queue), open once they do
+      document.getElementById("status").textContent = "loading Anonymization settings…";
+      loadPresidioPending(caseId);
+      return loadAnonToggle(caseId, () => currentCase() === caseId && anonControl && openAnonModal());
+    }
     fillAnonControlFields();
     document.getElementById("anonCustCat").innerHTML =
       ANON_ENTITY_CATEGORIES.map(

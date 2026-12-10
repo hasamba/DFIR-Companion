@@ -195,8 +195,8 @@ describe("Presidio approval queue (#3502)", () => {
     expect(p.el("presidioPending").innerHTML).toContain("jdoe");
   });
 
-  it("a failed refresh keeps the pending values and the badge", async () => {
-    const { p, api } = load("dashboard-presidio.js");
+  it("a failed refresh keeps the pending values and the badge count (#3513: and says so)", async () => {
+    const { p, api } = load("dashboard-presidio.js", {}, true, ["dashboard-presidio-badge.js"]);
     api.loadPresidioPending("CASE-A");
     req(p, "/presidio-pending").answer(pending("jdoe", "asmith"));
     await drainAll();
@@ -207,7 +207,7 @@ describe("Presidio approval queue (#3502)", () => {
     boom(req(p, "/presidio-pending"));
     await drainAll();
     expect(p.el("presidioPending").innerHTML).toBe(list);
-    expect(p.el("presidioPendingBadge").textContent).toBe(badge);
+    expect(p.el("presidioPendingBadge").textContent).toBe(`${badge} · could not refresh`);
     expect(p.el("presidioLoadErr").innerHTML).toMatch(/Could not refresh the Presidio approval queue/);
   });
 
