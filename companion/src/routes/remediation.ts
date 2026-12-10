@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
+import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import {
   RESIDUAL_RISK_STATUSES,
   taskLinkState,
@@ -10,7 +11,9 @@ import {
 import { runRemediationVerify } from "../analysis/remediationRun.js";
 import { receiptIsStale } from "../analysis/remediationVerify.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
+import type { StateStore } from "../analysis/stateStore.js";
 import type { RouteContext } from "./context.js";
+import { caseOpenState } from "./caseOpenState.js";
 
 // Post-remediation recurrence checks (#930 item 9 — #969). The analyst declares a boundary,
 // triggers a verify (facts and a receipt, never a verdict), attaches evidence, and records the
@@ -22,9 +25,10 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
   const { options } = ctx;
   const store = () => options.remediationStore;
 
-  const withMarks = async (caseId: string, boundaries: RemediationBoundary[]) => {
+  const withMarks = async (caseId: string, boundaries: RemediationBoundary[], signal?: AbortSignal) => {
     const tasks = options.playbookStore ? await options.playbookStore.load(caseId).catch(() => []) : [];
-    const current = await currentHighWater(caseId);
+    // The high-water mark only decides whether a receipt is stale: with no receipt, nothing reads it.
+    const current = boundaries.some((b) => b.receipts.length) ? await currentHighWater(caseId, signal) : null;
     return boundaries.map((b) => ({
       ...b,
       taskLink: taskLinkState(b.task, tasks),
@@ -32,17 +36,34 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
     }));
   };
 
-  const currentHighWater = async (caseId: string) => {
+  // #3506: the forensic row count and `updatedAt` without loading every forensic row and IOC — the
+  // overview without them plus the stored row count. The two reads are not one snapshot, so they
+  // count only when the case's read revision did not move across them; otherwise (or when the
+  // revision cannot be known) the whole case is read as before — through the shared case-open state
+  // for the GET (`signal`), a fresh load for a write's answer.
+  const forensicHighWater = async (stateStore: StateStore, caseId: string, signal?: AbortSignal) => {
+    const reader = caseOpenState(ctx.store, stateStore);
+    const before = await reader.readRevision(caseId);
+    if (before) {
+      const [overview, page] = await Promise.all([
+        stateStore.loadOverviewWithoutIocs(caseId),
+        stateStore.queryForensicTimeline(caseId, { limit: 0, includeTotal: true }),
+      ]);
+      if (page.total >= 0 && (await reader.readRevision(caseId)) === before)
+        return { rows: page.total, updatedAt: overview.updatedAt ?? "" };
+    }
+    const state = signal ? await reader.load(caseId, { signal }) : await stateStore.load(caseId);
+    return { rows: state.forensicTimeline.length, updatedAt: state.updatedAt ?? "" };
+  };
+
+  const currentHighWater = async (caseId: string, signal?: AbortSignal) => {
     if (!options.stateStore || !options.superTimelineStore) return null;
     try {
-      const [state, meta] = await Promise.all([
-        options.stateStore.load(caseId),
+      const [forensic, meta] = await Promise.all([
+        forensicHighWater(options.stateStore, caseId, signal),
         options.superTimelineStore.meta(caseId),
       ]);
-      return {
-        forensic: { rows: state.forensicTimeline.length, updatedAt: state.updatedAt ?? "" },
-        super: { rows: meta.rows, generation: meta.generation },
-      };
+      return { forensic, super: { rows: meta.rows, generation: meta.generation } };
     } catch {
       return null;
     }
@@ -52,11 +73,11 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
     const s = store();
     if (!s) return res.status(501).json({ error: "remediation store not configured" });
     try {
-      return res
-        .status(200)
-        .json({ boundaries: await withMarks(req.params.id, await s.load(req.params.id)) });
+      return res.status(200).json({
+        boundaries: await withMarks(req.params.id, await s.load(req.params.id), requestAbortSignal(res)),
+      });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }
   });
 

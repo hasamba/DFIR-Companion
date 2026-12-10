@@ -5,7 +5,8 @@
 // sensitive-access, playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview,
 // known-unknowns). Each used to run its own StateStore.load: a full copy of every forensic row, two
 // at a time. They now go through the same ReportLiteCache the report-lite projections use (#2057),
-// over the FULL state:
+// over the FULL state. #3506 added three more readers: GET collect-requests, GET main-source and
+// GET remediation's high-water mark (read only when a boundary holds a receipt).
 //
 //   - The key is the case id plus its exact read revision (caseReadRevision: the pool's write
 //     sequence, bumped when a write is SUBMITTED, plus the identity of the database file, case.json

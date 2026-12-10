@@ -21,6 +21,7 @@ import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDis
 import { ServedLocationStore } from "../../src/analysis/servedLocation.js";
 import { SensitiveLocationStore } from "../../src/analysis/sensitiveLocation.js";
 import { HypothesisStore } from "../../src/analysis/hypothesisStore.js";
+import { RemediationStore } from "../../src/analysis/remediationBoundary.js";
 import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
 
@@ -43,6 +44,10 @@ const CASE_OPEN_FULL_STATE_ROUTES = [
   "/host-duplicates",
   "/second-look/preview",
   "/known-unknowns",
+  // #3506: these three read the shared state too (remediation only when a boundary has a receipt).
+  "/collect-requests",
+  "/main-source",
+  "/remediation",
 ] as const;
 
 let app: Express;
@@ -70,6 +75,7 @@ beforeAll(async () => {
     servedLocationStore: new ServedLocationStore(store),
     sensitiveLocationStore: new SensitiveLocationStore(store),
     hypothesisStore: new HypothesisStore(store),
+    remediationStore: new RemediationStore(store),
   });
 }, 60_000);
 

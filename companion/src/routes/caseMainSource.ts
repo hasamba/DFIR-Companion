@@ -9,7 +9,9 @@ import {
 } from "../analysis/caseMainSource.js";
 import { CaseMainSourceStore } from "../analysis/caseMainSourceStore.js";
 import { enabledHuntPlatforms, huntLanguageFor, LANGUAGE_LABELS } from "../analysis/huntLanguage.js";
+import { clientGone } from "../http/requestAbort.js";
 import type { RouteContext } from "./context.js";
+import { loadCaseOpenState } from "./caseOpenState.js";
 
 /**
  * The case's main evidence source (#2559) — the line and override dropdown at the top of the Hunts
@@ -72,18 +74,25 @@ export function registerCaseMainSourceRoutes(app: Express, ctx: RouteContext): v
   const { options } = ctx;
   const store = new CaseMainSourceStore(ctx.store);
 
-  const current = async (caseId: string): Promise<MainSourceView> => {
-    const state = options.stateStore ? await options.stateStore.load(caseId) : null;
-    return view(computeMainSource(state?.forensicTimeline ?? [], await store.load(caseId)));
+  // `res` marks the GET: it reads the shared case-open state (#3506), so it costs no load of its own
+  // when the other case-open panels already read this revision. The PUT keeps its own fresh load.
+  const current = async (caseId: string, res?: Response): Promise<MainSourceView> => {
+    const events = !options.stateStore
+      ? []
+      : res
+        ? (await loadCaseOpenState(ctx, caseId, res)).forensicTimeline
+        : (await options.stateStore.load(caseId)).forensicTimeline;
+    return view(computeMainSource(events, await store.load(caseId)));
   };
 
   app.get("/cases/:id/main-source", async (req: Request, res: Response) => {
     try {
       if (!(await ctx.store.caseExists(req.params.id)))
         return res.status(404).json({ error: "case not found" });
-      return res.status(200).json(await current(req.params.id));
+      const answer = await current(req.params.id, res);
+      return clientGone(res) ? undefined : res.status(200).json(answer);
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }
   });
 

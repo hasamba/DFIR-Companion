@@ -12,7 +12,7 @@ import { tagTableLabels, type SuperLabelMap } from "../analysis/superTimeline.js
 import { SEARCH_TOTAL_CEILING } from "../analysis/forensicSearch.js";
 import type { TagsStore } from "../analysis/tags.js";
 import type { RouteContext } from "./context.js";
-import { caseOpenStateOf } from "./caseOpenState.js";
+import { caseOpenStateOf, loadCaseOpenState } from "./caseOpenState.js";
 import { collectRequestsView } from "../analysis/collectRequests.js";
 
 // The pre-#2070 label map, { eventId: labels[] } over every event tag: now only the fallback for a
@@ -141,10 +141,12 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
     try {
       if (!(await ctx.store.caseExists(req.params.id)))
         return res.status(404).json({ error: `case ${req.params.id} does not exist` });
-      const state = await options.stateStore.load(req.params.id);
+      // #3506: the shared case-open read — no load of its own when the panels already read this revision.
+      const state = await loadCaseOpenState(ctx, req.params.id, res);
+      if (clientGone(res)) return;
       return res.status(200).json({ requests: collectRequestsView(state, state.forensicTimeline) });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }
   });
 
