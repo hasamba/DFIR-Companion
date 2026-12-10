@@ -405,3 +405,57 @@ test("wrapped toolbar: the view menu opens inside the viewport when the button s
   await setWrap(false);
   expect((await openAndMeasure("unwrapped again")).flipped).toBe(false);
 });
+
+// #3525: #3441/#3451 sized the IOC actions column at 300px so every control sits on one line. On a
+// phone that fixed column made each row ~448px wide and scrolled the page 86px sideways. A narrow IOC
+// list now puts the actions on their own line under the value; a wide one keeps them on the value's
+// line. Selecting a row (which shows the bulk bar) must not widen the page either.
+const IOC_LAYOUTS: { width: number; ownLine: boolean }[] = [
+  { width: 375, ownLine: true },
+  { width: 1600, ownLine: false },
+];
+for (const { width, ownLine } of IOC_LAYOUTS) {
+  test(`IOC rows at ${width}px: actions ${ownLine ? "on their own line" : "beside the value"}, page fits`, async ({
+    page,
+    demoCase,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
+    await waitForCaseRendered(page, demoCase);
+    await page.locator("#dashViewBtn").click();
+    const viewMenu = page.locator("#dashViewMenu");
+    await expect(viewMenu).toBeVisible();
+    await viewMenu.locator('.dv-item[data-view="hunt-prep"]').click();
+    await expect(viewMenu).toBeHidden();
+    await page.waitForLoadState("networkidle");
+
+    const row = page.locator("#iocs .ioc-row").first();
+    await expect(row).toBeVisible();
+    await row.locator(".ioc-row-cb").check();
+    await expect(page.locator("#iocBulkBar")).toBeVisible();
+
+    const box = await row.evaluate((el) => {
+      const value = el.querySelector(".ioc-value-line")!.getBoundingClientRect();
+      const actions = el.querySelector(".ioc-actions-cell")!.getBoundingClientRect();
+      return {
+        valueTop: value.top,
+        actionsTop: actions.top,
+        valueBottom: value.bottom,
+        actionsRight: actions.right,
+      };
+    });
+    if (ownLine) {
+      expect(box.actionsTop, "actions should sit below the value").toBeGreaterThanOrEqual(
+        box.valueBottom - 1,
+      );
+    } else {
+      expect(Math.abs(box.actionsTop - box.valueTop), "actions should share the value's line").toBeLessThan(
+        6,
+      );
+    }
+    expect(box.actionsRight).toBeLessThanOrEqual(width + 1);
+    const overflow = await measureOverflow(page);
+    expect(overflow.amount, `page overflow: ${overflow.culprits.join(" | ")}`).toBeLessThanOrEqual(1);
+  });
+}

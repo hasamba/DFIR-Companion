@@ -185,6 +185,25 @@ describe("IOC actions and sort arrows meet the 24px target by spacing (#2492)", 
     expect(rules(".ioc-row .ioc-actions-cell > *").join(";")).toMatch(/margin-left:\s*0\b/);
   });
 
+  it("a narrow IOC list moves the actions onto their own line instead of widening the page (#3525)", () => {
+    // The 300px actions track makes a row ~448px wide at minimum; at a 375px phone width that
+    // scrolled the whole page 86px sideways. The list's own width decides, not the viewport's.
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rules("#iocs").join(";")).toMatch(/container-type:\s*inline-size/);
+    const at = bare.search(/@container\s*\(max-width:\s*\d+px\)\s*\{[^@]*\.ioc-row\s*\{/);
+    expect(at, "no @container rule for the IOC rows").toBeGreaterThan(-1);
+    const query = bare.slice(at, bare.indexOf("\n}", at));
+    const cols = query.match(/\.ioc-row\s*\{[^}]*grid-template-columns:\s*([^;}]+)/);
+    expect(cols, "the narrow rule sets its own columns").toBeTruthy();
+    expect(cols![1]).not.toMatch(/\d{3}px/);
+    expect(query).toMatch(/\.ioc-actions-cell\s*\{[^}]*grid-column:/);
+    expect(query).toMatch(/\.tl-pagesize-wrap\s*\{[^}]*grid-column:/);
+  });
+
+  it("the IOC bulk bar wraps so selecting an IOC cannot widen a narrow page (#3525)", () => {
+    expect(rules(".ioc-bulk-bar").join(";")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
   it("sort arrows sit side by side in 24px slots", () => {
     expect(rules(".tl-sortarrows").join(";")).toMatch(/flex-direction:\s*row/);
     expect(rules(".tl-sortarrows .tl-arrow").join(";")).toMatch(/min-width:\s*24px/);
