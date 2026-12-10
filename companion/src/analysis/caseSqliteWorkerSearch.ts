@@ -36,10 +36,15 @@ function addSearchPrefilter(db, query, where, params, column) {
   // Read-time upgrades add searchable text the stored JSON lacks (searchFoldPrefilter.ts): a row
   // with no canonical envelope gets one synthesised, and one with a source address may be
   // restamped "edge-observed". Exact JSON tests, so no row the matcher would see is lost.
-  clauses.push("json_type(" + payload + ", '$.canonical') IS NOT 'object'");
-  if (query.searchEdgeObserved) {
-    clauses.push("json_type(" + payload + ", '$.canonical.network.source.address') IS NOT NULL");
+  // searchStoredOnly (#3507) is for a caller whose value is always stored text (a login host is
+  // the stored asset or canonical target, a synthesised envelope included), so it skips them.
+  if (!query.searchStoredOnly) {
+    clauses.push("json_type(" + payload + ", '$.canonical') IS NOT 'object'");
+    if (query.searchEdgeObserved) {
+      clauses.push("json_type(" + payload + ", '$.canonical.network.source.address') IS NOT NULL");
+    }
   }
+  if (!clauses.length) return;
   where.push("(" + clauses.join(" OR ") + ")");
 }
 `;

@@ -19,11 +19,14 @@ import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import type { IocProvenanceCandidates } from "./stateStore.js";
 import { classifyIocProvenance, createIocSeverityRankIndex, type IocProvenance } from "./iocProvenance.js";
 import { createIocProvenanceChainBuilder, type IocProvenanceChain } from "./iocProvenanceChain.js";
+import { requestIocGradedRows } from "./iocProvenanceGraded.js";
 
 export interface IocProvenanceReadStores {
   stateStore: {
     load(caseId: string): Promise<InvestigationState>;
     loadOverview?(caseId: string): Promise<InvestigationState>;
+    /** #3503: with loadOverview, the provenance badge reads only the Low+ rows from this database. */
+    databasePath?(caseId: string): string;
     iocProvenanceCandidates?(
       caseId: string,
       keys: readonly string[],
@@ -31,6 +34,11 @@ export interface IocProvenanceReadStores {
     ): Promise<IocProvenanceCandidates>;
   };
   superTimelineStore: { eventBatches(caseId: string): AsyncIterable<readonly ForensicEvent[]> } | undefined;
+  /**
+   * #3503: the case's exact read revision (reports/reportLiteCache.ts caseReadRevision), or null when
+   * it cannot be known. With it, the provenance answer is kept while the revision has not moved.
+   */
+  revision?(caseId: string): Promise<string | null>;
 }
 
 /** The lookup the worker runs: the builders' own key rule, plus every authoritative extraction id. */
@@ -48,12 +56,15 @@ export function iocCandidateLookup(iocs: InvestigationState["iocs"]): { keys: st
 export interface IocProvenanceReads {
   provenance(caseId: string): Promise<Record<string, IocProvenance>>;
   chains(caseId: string): Promise<Record<string, IocProvenanceChain>>;
+  /** One IOC's chain (#3503), or null when the case holds no IOC with that id. */
+  chain(caseId: string, iocId: string): Promise<IocProvenanceChain | null>;
 }
 
 export function createIocProvenanceReads(stores: IocProvenanceReadStores): IocProvenanceReads {
   const inFlight = {
     provenance: new Map<string, Promise<Record<string, IocProvenance>>>(),
     chains: new Map<string, Promise<Record<string, IocProvenanceChain>>>(),
+    chain: new Map<string, Promise<IocProvenanceChain | null>>(), // keyed case + IOC (#3503)
   };
 
   function coalesced<T>(
@@ -114,20 +125,88 @@ export function createIocProvenanceReads(stores: IocProvenanceReadStores): IocPr
     return scan(caseId, seed);
   }
 
+  // #3503: one IOC's chain. The builders index events per key, so a builder seeded with only this
+  // IOC holds exactly the events the all-IOC builder holds for it: the answer is that IOC's entry
+  // in chains(), at the cost of one key's candidates instead of every IOC's.
+  async function oneChain(caseId: string, iocId: string): Promise<IocProvenanceChain | null> {
+    const { stateStore } = stores;
+    if (!stateStore.loadOverview || !stateStore.iocProvenanceCandidates) {
+      const chains = await scan(caseId, (state) => {
+        const iocs = state.iocs.filter((i) => i.id === iocId);
+        return createIocProvenanceChainBuilder(iocs, state.findings);
+      });
+      return chains[iocId] ?? null;
+    }
+    const state = await stateStore.loadOverview(caseId);
+    const iocs = state.iocs.filter((i) => i.id === iocId);
+    if (iocs.length === 0) return null;
+    const { keys, ids } = iocCandidateLookup(iocs);
+    const cands = await stateStore.iocProvenanceCandidates(caseId, keys, ids);
+    const builder = createIocProvenanceChainBuilder(iocs, state.findings);
+    builder.add(cands.forensic);
+    builder.add(cands.super);
+    return builder.finish()[iocId] ?? null;
+  }
+
+  // #3503: the last provenance answer, for one case, with the read revision it was built at. The
+  // revision is read before and after the build; the answer is kept only when both match, so a write
+  // that raced the build is never kept. Unknown revision (no database yet, a failed read): no keeping.
+  let kept: { caseId: string; revision: string; value: Record<string, IocProvenance> } | null = null;
+  const revisionOf = async (caseId: string): Promise<string | null> => {
+    try {
+      return stores.revision ? await stores.revision(caseId) : null;
+    } catch {
+      return null; // an unreadable revision only costs the cache, never the answer
+    }
+  };
+  // #3503: with the real store, the overview and the Low+ rows (iocProvenanceGraded.ts): an Info row
+  // ranks 0 and never makes an IOC detection-linked, so the answer equals the candidate path's.
+  async function buildProvenance(caseId: string): Promise<Record<string, IocProvenance>> {
+    const { stateStore } = stores;
+    if (!stateStore.loadOverview || !stateStore.databasePath) {
+      return read(caseId, (state) => {
+        const index = createIocSeverityRankIndex(state.iocs);
+        return {
+          add: (events) => index.add(events),
+          finish: () => classifyIocProvenance(state.iocs, index.finish()),
+        };
+      });
+    }
+    const state = await stateStore.loadOverview(caseId);
+    const index = createIocSeverityRankIndex(state.iocs);
+    if (state.iocs.length > 0) index.add(await requestIocGradedRows(stateStore.databasePath(caseId)));
+    return classifyIocProvenance(state.iocs, index.finish());
+  }
+
+  // A request joins a running build only at the same revision: one that arrives after a write must
+  // not be handed the answer built before it. Without a revision, by case as before (#1447).
+  async function keptProvenance(caseId: string): Promise<Record<string, IocProvenance>> {
+    const before = await revisionOf(caseId);
+    if (before !== null && kept && kept.caseId === caseId && kept.revision === before) return kept.value;
+    const slot = before === null ? caseId : `${caseId}\0${before}`;
+    return coalesced(inFlight.provenance, slot, async () => {
+      const value = await buildProvenance(caseId);
+      if (before !== null && (await revisionOf(caseId)) === before)
+        kept = { caseId, revision: before, value };
+      return value;
+    });
+  }
+
+  // Concurrent reads of one IOC's chain share one build, but only at the same read revision: a
+  // refresh sent after a write must not be handed a chain built from the case before it. Unknown
+  // revision: no sharing.
+  async function oneChainShared(caseId: string, iocId: string): Promise<IocProvenanceChain | null> {
+    const revision = await revisionOf(caseId);
+    if (revision === null) return oneChain(caseId, iocId);
+    return coalesced(inFlight.chain, `${caseId}\0${revision}\0${iocId}`, () => oneChain(caseId, iocId));
+  }
+
   return {
-    provenance: (caseId) =>
-      coalesced(inFlight.provenance, caseId, () =>
-        read(caseId, (state) => {
-          const index = createIocSeverityRankIndex(state.iocs);
-          return {
-            add: (events) => index.add(events),
-            finish: () => classifyIocProvenance(state.iocs, index.finish()),
-          };
-        }),
-      ),
+    provenance: keptProvenance,
     chains: (caseId) =>
       coalesced(inFlight.chains, caseId, () =>
         read(caseId, (state) => createIocProvenanceChainBuilder(state.iocs, state.findings)),
       ),
+    chain: oneChainShared,
   };
 }

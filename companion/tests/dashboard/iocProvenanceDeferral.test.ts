@@ -48,7 +48,7 @@ describe("IOC-provenance reloads while an import runs (#1447)", () => {
     api.scheduleIocProvenanceReload();
     api.scheduleIocProvenanceChainReload();
     vi.advanceTimersByTime(800);
-    expect(fetched).toEqual(["/cases/CASE-1/ioc-provenance", "/cases/CASE-1/ioc-provenance-chain"]);
+    expect(fetched).toEqual(["/cases/CASE-1/ioc-provenance"]); // #3503: no chain panel open, no chain read
     vi.useRealTimers();
   });
 
@@ -70,11 +70,11 @@ describe("IOC-provenance reloads while an import runs (#1447)", () => {
     running = false;
     api.flushDeferredIocProvenanceReloads(); // the import finished
     vi.advanceTimersByTime(800);
-    expect(fetched).toEqual(["/cases/CASE-1/ioc-provenance", "/cases/CASE-1/ioc-provenance-chain"]);
+    expect(fetched).toEqual(["/cases/CASE-1/ioc-provenance"]); // #3503: no chain panel open, no chain read
 
     api.flushDeferredIocProvenanceReloads(); // nothing left to flush
     vi.advanceTimersByTime(800);
-    expect(fetched).toHaveLength(2);
+    expect(fetched).toHaveLength(1);
     vi.useRealTimers();
   });
 

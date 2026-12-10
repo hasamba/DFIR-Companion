@@ -190,4 +190,23 @@ function iocCandidatesRead(dbPath, keys, ids) {
     db.close();
   }
 }
+
+// #3503: the rows that can make an IOC detection-linked, for the provenance badge: every forensic
+// and super row graded at one of the given severities (Low and up). An Info row ranks 0 and can
+// never lift an IOC to "detection", so this read skips the term index and the Info bulk of the
+// super-timeline; on a large case those were nearly every row the badge read used to fetch. A read
+// op; the severity column is written with every row (entityProjection).
+function iocProvenanceGradedRows(dbPath, severities) {
+  if (!existsSync(dbPath)) return [];
+  const db = openDatabase(dbPath);
+  try {
+    return db.prepare(
+      "SELECT payload FROM entities WHERE kind IN (SELECT value FROM json_each(?)) " +
+      "AND severity IN (SELECT value FROM json_each(?)) ORDER BY row_id"
+    ).all(JSON.stringify(EVENT_TERMS_KINDS), JSON.stringify(severities || []))
+      .map((row) => JSON.parse(row.payload));
+  } finally {
+    db.close();
+  }
+}
 `;
