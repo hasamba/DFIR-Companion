@@ -220,7 +220,7 @@
           .join("")
       : "<div data-safe-style='color:var(--text-muted)'>Not assessed yet — run Synthesize.</div>";
     // #3231: fill each directive's coverage status (guarded: a separate script file).
-    if (typeof refreshCollectRequests === "function") refreshCollectRequests();
+    if (typeof refreshCollectRequests === "function") refreshCollectRequests(state.caseId);
 
     // Uncertainty ledger (#73): analytical-safety separation of known / inferred / speculated /
     // unknown, so an inferred conclusion is never read as a confirmed fact. Weakest status first —
