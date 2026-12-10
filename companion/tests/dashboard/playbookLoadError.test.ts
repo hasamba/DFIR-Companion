@@ -12,17 +12,15 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 type Api = { loadPlaybook(c: string): void };
 
-function setup(extra: Record<string, unknown> = {}) {
+function setup(extra: Record<string, unknown> = {}, withHelper = true) {
   const p = fakePage();
-  const api = loadDashboardModule<Api>(
-    "dashboard-playbook.js",
-    ["dashboard-escape.js", "dashboard-values.js", "dashboard-playbook-load-error.js"],
-    {
-      ...p.globals,
-      VHS_SEV_RANK: {},
-      ...extra,
-    },
-  );
+  const preload = ["dashboard-escape.js", "dashboard-values.js"];
+  if (withHelper) preload.push("dashboard-playbook-load-error.js");
+  const api = loadDashboardModule<Api>("dashboard-playbook.js", preload, {
+    ...p.globals,
+    VHS_SEV_RANK: {},
+    ...extra,
+  });
   return { p, api };
 }
 const tasks = (...titles: string[]) => ({
@@ -130,6 +128,32 @@ describe("playbook load failures (#3494)", () => {
     p.requests[2].answer({ error: "for A" }, false, 500);
     await drainAll();
     expect(p.el("pbLoadErr").innerHTML).toBe("");
+  });
+
+  it("after a real empty answer, a failed refresh does not show 'No tasks yet' (#3494 review)", async () => {
+    const { p, api } = setup();
+    api.loadPlaybook("CASE-A");
+    p.requests[0].answer(tasks());
+    await drainAll();
+    expect(p.el("pbList").innerHTML).toMatch(NO_TASKS);
+    api.loadPlaybook("CASE-A");
+    p.requests[1].answer({ error: "boom" }, false, 500);
+    await drainAll();
+    expect(p.el("pbList").innerHTML).not.toMatch(NO_TASKS);
+    expect(p.el("pbLoadErr").innerHTML).toMatch(/Could not refresh the playbook/);
+  });
+
+  it("without the helper script an error answer still keeps the tasks on screen (#3494 review)", async () => {
+    const sync: unknown[] = [];
+    const { p, api } = setup({ containmentSyncPlaybook: (t: unknown) => sync.push(t) }, false);
+    api.loadPlaybook("CASE-A");
+    p.requests[0].answer(tasks("collect memory"));
+    await drainAll();
+    api.loadPlaybook("CASE-A");
+    p.requests[1].answer({ error: "boom" }, false, 500);
+    await drainAll();
+    expect(p.el("pbList").innerHTML).toContain("collect memory");
+    expect(sync).toHaveLength(1);
   });
 
   it("the server's message is escaped", async () => {

@@ -108,7 +108,7 @@
   let pbHasList = false, pbLoadFail = null, pbLoading = false;
   const pbLE = () => (typeof DfirPlaybookLoadError === "undefined" ? null : DfirPlaybookLoadError);
   const pbShowLoadState = () => pbLE() && pbLE().renderState(pbLoadFail, { hasList: pbHasList, loading: pbLoading, onRetry: () => loadPlaybook(pbCaseId()) });
-  const pbRead = (c) => (pbLE() ? pbLE().read(c) : fetch(`/cases/${c}/playbook`).then((r) => r.json()).then((d) => ({ d, fail: null })));
+  const pbRead = (c) => (pbLE() ? pbLE().read(c) : fetch(`/cases/${c}/playbook`).then((r) => r.json().then((d) => ({ d, fail: r.ok && d && Array.isArray(d.tasks) ? null : { reason: `HTTP ${r.status}` } }))));
   function clearPlaybook(caseId) {
     pbGen++;
     (pbHasList = false), (pbLoadFail = null), (pbLoading = false), pbShowLoadState();
@@ -140,7 +140,7 @@
         if (seq !== pbLoadSeq || !pbOnScreen(caseId)) return;
         // #3494: only a real task list may replace what is on screen; anything else is a load error.
         (pbLoading = false), (pbLoadFail = fail);
-        if (!pbHasList) renderPlaybook(); // "Loading…" gives way to the error line, never "No tasks yet"
+        if (!pbHasList || !playbookTasks.length) renderPlaybook(); // no rows to lose: never "No tasks yet" on a failure
         if (fail) return pbShowLoadState();
         (pbHasList = true), pbShowLoadState();
         playbookTasks = Array.isArray(d.tasks) ? d.tasks : [];
@@ -179,7 +179,7 @@
         (t) => t.status !== "done" && t.status !== "skipped",
       );
     if (!tasks.length) {
-      const none = pbHasList || pbLoadedCase === null ? "No tasks yet — run synthesis (or add a custom task below)." : pbLoadFail ? "" : "Loading the playbook…"; // #3494
+      const none = pbLoadFail ? "" : pbHasList || pbLoadedCase === null ? "No tasks yet — run synthesis (or add a custom task below)." : "Loading the playbook…"; // #3494
       el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>${playbookTasks.length ? "No open tasks — all done or skipped." : none}</div>`;
       return;
     }
