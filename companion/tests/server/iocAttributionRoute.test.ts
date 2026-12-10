@@ -225,4 +225,18 @@ describe("trusted-source marks (#2561)", () => {
     expect(body).toEqual({ rows: Object.fromEntries(oracle), count: oracle.size });
     expect(body.rows["st-raw-1"]).toBeUndefined();
   });
+
+  it("a mark cleared while the rows are read is not honoured in that answer", async () => {
+    const { app, store, stateStore, ip } = await labApp();
+    await request(app).put("/cases/c1/ioc-attribution").send({ value: ip, label: "ours" });
+    expect((await request(app).get("/cases/c1/trusted-activity")).body.count).toBeGreaterThan(0);
+    const { IocAttributionStore } = await import("../../src/analysis/iocAttributionStore.js");
+    const real = stateStore.forensicRowsById.bind(stateStore);
+    vi.spyOn(stateStore, "forensicRowsById").mockImplementationOnce(async (caseId, ids) => {
+      const rows = await real(caseId, ids);
+      await new IocAttributionStore(store).set("c1", ip, null, "alice");
+      return rows;
+    });
+    expect((await request(app).get("/cases/c1/trusted-activity")).body).toEqual({ rows: {}, count: 0 });
+  });
 });

@@ -110,7 +110,9 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
       if (!tags.length) return res.status(200).json(none);
       const ids = [...new Set(tags.map((t) => t.targetId))];
       const rows = (await options.stateStore.forensicRowsById(caseId, ids)).map((r) => r.event);
-      const honoured = honouredTrustedRows(rows, tags, map);
+      // Honour against the marks as they are now: a mark cleared while the rows were read must not
+      // come back in a late answer (Codex code review).
+      const honoured = honouredTrustedRows(rows, tags, await labels.load(caseId));
       return res.status(200).json({ rows: Object.fromEntries(honoured), count: honoured.size });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
