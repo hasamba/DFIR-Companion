@@ -25,7 +25,7 @@ const BASELINE = {
 
 function harness(
   profile: Route = { body: { id: PID, name: "Client A", baseline: BASELINE } },
-  extra: Record<string, Route> = {},
+  extra: Record<string, Route | (() => Promise<Route>)> = {},
 ) {
   const doc = new FakeDocument();
   doc.add("div", "clientBaselinePanel");
