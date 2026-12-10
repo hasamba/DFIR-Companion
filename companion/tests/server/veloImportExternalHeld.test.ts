@@ -250,6 +250,22 @@ describe("import-external — Uploaded Files links hold an uploaded report over 
     expect(await events(/mimikatz/i)).toBe(0);
     expect(existsSync(join(drop, "_held", "F.001", "uploads", "C.dead", "thor-big.json"))).toBe(true);
   });
+
+  it("says some uploads are over the limit and the rest failed, when nothing imports (#3476)", async () => {
+    process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.002";
+    const { app } = await makeApp([
+      { name: "thor-big.json", clientId: "C.1", content: BIG_THOR },
+      { name: "collector.csv", clientId: "C.2", content: "Time,Message\n2026-01-01T00:00:00Z,hello\n" },
+    ]);
+    const res = await request(app).post("/cases/c1/velociraptor/import-external").send({ ref: HUNT_URL });
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toEqual([]);
+    expect(res.body.heldUploads).toHaveLength(1);
+    expect(res.body.skipped).toEqual([expect.stringContaining("collector.csv")]);
+    expect(res.body.note).toMatch(/^some uploads are over the size limit \(see the held files list\)/);
+    expect(res.body.note).toMatch(/the other 1 could not be imported — unsupported format/);
+    expect(res.body.note).not.toMatch(/wait/);
+  });
 });
 
 describe("import-external — Import anyway really imports the held file from drop/", () => {
