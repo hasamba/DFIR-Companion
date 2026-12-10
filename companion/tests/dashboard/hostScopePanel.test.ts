@@ -1002,9 +1002,13 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
 // fold into a single collapsed row; the names stay one click away and the first few show inline.
 describe("the gap list folds hosts that share a reason", () => {
   const enrolled = (name: string) =>
-    host({ name, presence: "enrolled-only", referencedBy: [], gap: "enrolled in the fleet but no evidence collected" });
-  const many = () =>
-    ledger({ hosts: ["ws-005", "ws-001", "ws-004", "ws-003", "ws-002"].map(enrolled) });
+    host({
+      name,
+      presence: "enrolled-only",
+      referencedBy: [],
+      gap: "enrolled in the fleet but no evidence collected",
+    });
+  const many = () => ledger({ hosts: ["ws-005", "ws-001", "ws-004", "ws-003", "ws-002"].map(enrolled) });
 
   it("prints a shared reason once, with the host count", () => {
     const gaps = gapsOfHtml(panel.renderHostScope(many()));
