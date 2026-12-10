@@ -18,8 +18,15 @@
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import type { IocProvenanceCandidates } from "./stateStore.js";
 import { classifyIocProvenance, createIocSeverityRankIndex, type IocProvenance } from "./iocProvenance.js";
-import { createIocProvenanceChainBuilder, type IocProvenanceChain } from "./iocProvenanceChain.js";
+import {
+  assembleIocChain,
+  createIocProvenanceChainBuilder,
+  MAX_EXTRACTION_EVENTS,
+  type IocProvenanceChain,
+} from "./iocProvenanceChain.js";
 import { requestIocGradedRows } from "./iocProvenanceGraded.js";
+import { requestIocChainRows } from "./iocChainRowsRequest.js";
+import { upgradeForensicEvent } from "./canonicalEvent.js";
 
 export interface IocProvenanceReadStores {
   stateStore: {
@@ -140,12 +147,38 @@ export function createIocProvenanceReads(stores: IocProvenanceReadStores): IocPr
     const state = await stateStore.loadOverview(caseId);
     const iocs = state.iocs.filter((i) => i.id === iocId);
     if (iocs.length === 0) return null;
+    if (iocs.length === 1 && stateStore.databasePath)
+      return slicedChain(state, iocs[0], stateStore.databasePath(caseId));
     const { keys, ids } = iocCandidateLookup(iocs);
     const cands = await stateStore.iocProvenanceCandidates(caseId, keys, ids);
     const builder = createIocProvenanceChainBuilder(iocs, state.findings);
     builder.add(cands.forensic);
     builder.add(cands.super);
     return builder.finish()[iocId] ?? null;
+  }
+
+  // #3528: the worker matches every candidate and returns only the rows the chain shows, plus the
+  // count and the first/last time (caseSqliteWorkerIocChain.ts); a value named by nearly every row
+  // used to clone ~400k rows here to keep 25. Same rule, same order, so the same chain. The case is
+  // migrated: loadOverview ran first.
+  async function slicedChain(
+    state: InvestigationState,
+    ioc: InvestigationState["iocs"][number],
+    dbPath: string,
+  ): Promise<IocProvenanceChain> {
+    const { keys, ids } = iocCandidateLookup([ioc]);
+    const slice = await requestIocChainRows<ForensicEvent>(dbPath, keys[0] ?? "", ids, MAX_EXTRACTION_EVENTS);
+    // As the builder's finding index: a finding listed once per time it names the IOC.
+    const citing = state.findings.flatMap((f) =>
+      (f.relatedIocs || []).filter((id) => id === ioc.id).map(() => f),
+    );
+    return assembleIocChain(ioc, citing, {
+      shown: slice.events.map(upgradeForensicEvent),
+      total: slice.total,
+      earliest: slice.earliest,
+      latest: slice.latest,
+      authoritative: slice.authoritative,
+    });
   }
 
   // #3503: the last provenance answer, for one case, with the read revision it was built at. The
