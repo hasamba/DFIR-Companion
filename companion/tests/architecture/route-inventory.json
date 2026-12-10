@@ -963,6 +963,7 @@
     "ROUTE GET /js/dashboard-drop-held.js",
     "ROUTE GET /js/dashboard-anon-patterns.js",
     "ROUTE GET /js/dashboard-presidio.js",
+    "ROUTE GET /js/dashboard-presidio-badge.js",
     "ROUTE GET /js/dashboard-hypotheses.js",
     "ROUTE GET /js/dashboard-ioc-quick-actions.js",
     "ROUTE GET /js/dashboard-keyboard-nav.js",

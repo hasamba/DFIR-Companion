@@ -2747,6 +2747,7 @@ export const NON_FEATURES = new Set([
   "dashboard-tagger.js",
   "dashboard-tagger-updates.js", // Content tagger → built-in rule updates (#2344): calls /tagger/rules/updates, holds only its review
   "dashboard-panel-defer.js", // Hidden sections load on reveal (#2854): one DfirPanelDefer namespace, owns no panel
+  "dashboard-presidio-badge.js", // #3513: pure painter for the header ⚠ Presidio badge; one DfirPresidioBadge namespace
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace
   "dashboard-detection-rules.js", // Content tagger → Detection rules box (#2389): calls /sigma/status, holds the two summary lines
