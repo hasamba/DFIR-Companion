@@ -175,4 +175,18 @@ describe("Collect requests across a case switch (#3530)", () => {
     await drainAll();
     expect(slot.textContent).toBe("coverage unknown — could not load");
   });
+
+  it("reopening the same case keeps its last good coverage when the next read fails (#3502)", async () => {
+    const { p, slot, render, reads } = setup();
+    render("CASE-A");
+    p.fireTimers();
+    reads("CASE-A")[0].answer(list("case A's claim"));
+    await drainAll();
+    p.open("CASE-A");
+    render("CASE-A");
+    p.fireTimers();
+    reads("CASE-A").at(-1)!.answer({ error: "boom" }, false, 500);
+    await drainAll();
+    expect(slot.textContent).toBe("covered by a later import · could not refresh");
+  });
 });

@@ -155,8 +155,16 @@
 
   // #3530: a case open, reopen or cancelled load drops the old case's list and reads at once, even
   // before render() draws the new case. The drawn directives stay the old case's until it does.
+  // Reopening the case already shown retires its timer and reads but keeps its last good list, so a
+  // failed next read still shows that coverage, marked as not refreshed (#3502).
   function onCollectReset(caseId) {
-    resetForCase(typeof caseId === "string" ? caseId.trim() : "");
+    const id = typeof caseId === "string" ? caseId.trim() : "";
+    if (id && id === cacheCaseId) {
+      clearTimeout(timer);
+      timer = null;
+      loadGen++;
+      currentCaseId = id;
+    } else resetForCase(id);
     paint();
   }
 
