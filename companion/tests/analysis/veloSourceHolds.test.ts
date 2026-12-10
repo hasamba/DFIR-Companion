@@ -107,6 +107,42 @@ describe("loadSourceHolds — uploads (a bundle hunt's uploaded reports)", () =>
     ]);
   });
 
+  it("a numbered copy never overwrites a real file of that name (#3475)", async () => {
+    // A log-folder upload from one PC: a\app.log, b\app.log and a real a\app_2.log.
+    process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.002";
+    const { store, drop } = await caseStore();
+    const holds = await loadSourceHolds(store, "c1", { kind: "hunt", huntId: "H.1" });
+    await holds.uploads([
+      { name: "app.log", clientId: "C.1", content: big + "1" },
+      { name: "app.log", clientId: "C.1", content: big + "2" },
+      { name: "app_2.log", clientId: "C.1", content: big + "3" },
+    ]);
+    const held = (await huntHeldStoreFor(store).load("c1")).held;
+    expect(new Set(held.map((h) => h.rel)).size).toBe(3);
+    const contents = await Promise.all(held.map((h) => readFile(join(drop, ...h.rel.split("/")), "utf8")));
+    expect(contents.sort()).toEqual([big + "1", big + "2", big + "3"]);
+    expect(holds.skippedRecords().map((r) => r.name)).toEqual([
+      "app.log (uploaded by C.1)",
+      "app.log #2 (uploaded by C.1)",
+      "app_2.log (uploaded by C.1)",
+    ]);
+  });
+
+  it("a small upload never deletes a held copy that took its file name (#3475)", async () => {
+    process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.002";
+    const { store, drop } = await caseStore();
+    const holds = await loadSourceHolds(store, "c1", { kind: "hunt", huntId: "H.1" });
+    const kept = await holds.uploads([
+      { name: "app_2.log", clientId: "C.1", content: big },
+      { name: "app.log", clientId: "C.1", content: "small 1" },
+      { name: "app.log", clientId: "C.1", content: "small 2" },
+    ]);
+    expect(kept.map((u) => u.content)).toEqual(["small 1", "small 2"]);
+    const held = (await huntHeldStoreFor(store).load("c1")).held;
+    expect(held).toHaveLength(1);
+    expect(await readFile(join(drop, ...held[0].rel.split("/")), "utf8")).toBe(big);
+  });
+
   it("follows the hunt's decision for an upload: import lets it through, skip leaves it out", async () => {
     process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.002";
     const { store } = await caseStore();

@@ -34,20 +34,67 @@ beforeEach(async () => {
 });
 
 describe("/cases/:id/host-scope", () => {
-  // #2128/#2126: the GET reads the shared case-open state, waited on with its own request signal: the
-  // shared load itself takes no caller's signal. The POST, which reads the
-  // ledger around a decision write, loads its own state and is never cut short by a closed tab.
-  it("the GET reads the shared case-open state; the decision write loads its own", async () => {
+  // #2128/#2126/#3448: the GET and the decision POST both read the shared, revision-checked case-open
+  // state. No caller's signal reaches the load, so a closed tab never cuts a decision write short.
+  it("the GET reads the shared case-open state", async () => {
     // A case with a database, so the ledger and the containment summary (#3230) share one load.
     await stateStore.save(emptyState("c1"));
     const load = vi.spyOn(stateStore, "load");
     expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
     expect(load.mock.calls).toEqual([["c1"]]);
-    load.mockClear();
-    const res = await request(app).post("/cases/c1/host-scope/ws-042").send({ to: "suspected", reason: "x" });
-    expect(res.status).toBe(200);
-    expect(load).toHaveBeenCalled();
+  });
+
+  // #3448: a decision used to load the whole case twice, once before the append and once after it.
+  it("a decision on a settled case reads the case at most once, and not at all after a GET", async () => {
+    await stateStore.save(emptyState("c1"));
+    expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200); // the case settles
+    await stateStore.save({ ...(await stateStore.load("c1")), caseId: "c1" }); // an edit: a fresh revision
+    const load = vi.spyOn(stateStore, "load");
+    const first = await request(app)
+      .post("/cases/c1/host-scope/ws-042")
+      .send({ to: "suspected", reason: "x" });
+    expect(first.status).toBe(200);
+    expect(load.mock.calls.length).toBeLessThanOrEqual(1);
     for (const call of load.mock.calls) expect(call[1]?.signal).toBeUndefined();
+
+    expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
+    load.mockClear();
+    const second = await request(app).post("/cases/c1/host-scope/ws-042").send({ to: "unknown" });
+    expect(second.status).toBe(200);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  // #3443/#3448: the response never comes from a read taken before the append. A write that lands while
+  // the decision is recorded moves the revision, so the read after the append is fresh.
+  it("a write racing the decision reaches the response", async () => {
+    await stateStore.save(emptyState("c1"));
+    expect((await request(app).get("/cases/c1/host-scope")).status).toBe(200);
+    const raced = {
+      id: "evt-new",
+      timestamp: "2026-05-02T10:00:00Z",
+      description: "Suspicious service install",
+      severity: "High" as const,
+      mitreTechniques: ["T1543.003"],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+      asset: "WS-NEW",
+    };
+    const append = hostScopeStore.append.bind(hostScopeStore);
+    vi.spyOn(hostScopeStore, "append").mockImplementation(async (...args) => {
+      await stateStore.save({ ...emptyState("c1"), forensicTimeline: [raced] });
+      return append(...args);
+    });
+    const res = await request(app)
+      .post("/cases/c1/host-scope/ws-new")
+      .send({ to: "out-of-scope", reason: "decommissioned" });
+    expect(res.status).toBe(200);
+    const row = res.body.hosts.find((h: { name: string }) => h.name === "ws-new");
+    expect(row.eventCount).toBe(1);
+    expect(row.derivedStatus).toBe("suspected");
+    // The decision was made on no evidence; the raced event makes it stale, so the host is not hidden.
+    expect(row.stale).toBeTruthy();
+    expect(res.body.outOfScopeSpellings).toEqual([]);
+    expect(res.body.outOfScopeShownForReview).toBe(1);
   });
 
   it("returns an empty ledger for a fresh case", async () => {
@@ -304,5 +351,69 @@ describe("/cases/:id/host-scope", () => {
     expect(ledger.hosts.map((h) => h.name)).toEqual(["ws-042"]);
     expect(Object.keys(ledger)).not.toContain("outOfScopeSpellings");
     expect(Object.keys(ledger)).not.toContain("outOfScopeShownForReview");
+  });
+});
+
+// #3449: a decision retried after a lost answer carries the same submission id and is recorded once.
+describe("/cases/:id/host-scope/:host submission id", () => {
+  const post = (body: Record<string, unknown>, host = "ws-042") =>
+    request(app).post(`/cases/c1/host-scope/${host}`).send(body);
+
+  it("records a repeated submission id once and answers both with the current ledger", async () => {
+    const body = { to: "out-of-scope", reason: "decommissioned", submissionId: "sub-1234-abcd" };
+    const first = await post(body);
+    const again = await post({ ...body, reason: "retyped" });
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    const decisions = await hostScopeStore.load("c1");
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0].reason).toBe("decommissioned");
+    // The repeat goes through the same response build: ledger plus the Hide out-of-scope spellings.
+    const row = again.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.effectiveStatus).toBe("out-of-scope");
+    expect(row.decision.submissionId).toBe("sub-1234-abcd");
+    expect(again.body.outOfScopeSpellings).toEqual(["ws-042"]);
+  });
+
+  it("rejects a malformed submission id and records nothing", async () => {
+    for (const submissionId of ["short", "has spaces in it", "x".repeat(65), 12345678, "dots.are.not.ok"]) {
+      const res = await post({ to: "suspected", submissionId });
+      expect(res.status).toBe(400);
+    }
+    expect(await hostScopeStore.load("c1")).toEqual([]);
+  });
+
+  it("refuses the same submission id for a different status or host", async () => {
+    expect((await post({ to: "suspected", submissionId: "sub-5678-efgh" })).status).toBe(200);
+    expect((await post({ to: "confirmed", submissionId: "sub-5678-efgh" })).status).toBe(409);
+    expect((await post({ to: "suspected", submissionId: "sub-5678-efgh" }, "ws-other")).status).toBe(409);
+    expect(await hostScopeStore.load("c1")).toHaveLength(1);
+  });
+
+  it("records a retried id again when another decision for the host came in between", async () => {
+    const clear = { to: "cleared", reason: "EDR covers the window", submissionId: "sub-2468-aceg" };
+    expect((await post(clear)).status).toBe(200); // A's answer is lost
+    expect((await post({ to: "unknown" })).status).toBe(200); // B reopens the host
+    const again = await post({ ...clear, reason: "re-checked after the reopen" }); // A presses Clear again
+    expect(again.status).toBe(200);
+    const decisions = await hostScopeStore.load("c1");
+    expect(decisions.map((d) => d.to)).toEqual(["cleared", "unknown", "cleared"]);
+    expect(decisions[2].reason).toBe("re-checked after the reopen");
+    const row = again.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.effectiveStatus).toBe("cleared");
+    expect(row.decision.reason).toBe("re-checked after the reopen");
+  });
+
+  it("still records every decision sent without a submission id", async () => {
+    await post({ to: "suspected" });
+    await post({ to: "suspected" });
+    expect(await hostScopeStore.load("c1")).toHaveLength(2);
+  });
+
+  it("serves the submission id on the GET row's decision", async () => {
+    await post({ to: "suspected", submissionId: "sub-9999-zzzz" });
+    const res = await request(app).get("/cases/c1/host-scope");
+    const row = res.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.decision.submissionId).toBe("sub-9999-zzzz");
   });
 });

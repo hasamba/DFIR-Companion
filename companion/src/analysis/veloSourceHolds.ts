@@ -95,6 +95,15 @@ function numbered(name: string, n: number): string {
   return dot > 0 ? `${name.slice(0, dot)}_${n}${name.slice(dot)}` : `${name}_${n}`;
 }
 
+/** The first `numbered(name, m)` (m >= n) under `dir` not yet in `used`, registered there (#3475). */
+function freeRel(dir: string, name: string, n: number, used: Set<string>): string {
+  let m = n;
+  while (used.has(`${dir}/${numbered(name, m)}`)) m += 1;
+  const rel = `${dir}/${numbered(name, m)}`;
+  used.add(rel);
+  return rel;
+}
+
 /** The folder under `_held/` that a source's held files go in. */
 export function heldSourceFolder(source: HoldSource): string {
   if (source.kind === "hunt") return `${DROP_HELD}/${source.huntId}`;
@@ -178,13 +187,15 @@ export async function loadSourceHolds(
     async uploads(list) {
       const keep: (typeof list)[number][] = [];
       const seen = new Map<string, number>(); // one PC can upload two files of one name (two flows, two folders)
+      // Every upload's file, held or not: a numbered copy must never reuse a real file's name (#3475).
+      const used = new Set<string>();
       for (const up of list) {
         const n = (seen.get(`${up.clientId}/${up.name}`) ?? 0) + 1;
         seen.set(`${up.clientId}/${up.name}`, n);
         const key = `${up.name}${n > 1 ? ` #${n}` : ""} (uploaded by ${up.clientId})`.slice(0, 256);
         const bytes = Buffer.byteLength(up.content, "utf8");
-        const file = numbered(heldUploadFileName(up.name), n);
-        const rel = `${folder}/uploads/${heldUploadFileName(up.clientId)}/${file}`;
+        const dir = `${folder}/uploads/${heldUploadFileName(up.clientId)}`;
+        const rel = freeRel(dir, heldUploadFileName(up.name), n, used);
         const hold = onePcHold(key, bytes, host || up.clientId, limits);
         if (await decide({ key, rel, hold, text: () => up.content })) keep.push(up);
       }

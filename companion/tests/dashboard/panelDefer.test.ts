@@ -87,7 +87,10 @@ interface Answer {
   fail?: boolean;
 }
 
-function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean } = {}) {
+// realPhases (#3471): load the real js/dashboard-attack-phases.js instead of a synthetic loadPhases.
+function page(
+  opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean; realPhases?: boolean } = {},
+) {
   const vis: Record<string, boolean> = {};
   for (const id of opts.hidden ?? []) vis[id] = false;
   const revealed = new Set<string>();
@@ -129,7 +132,7 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
   // Two synthetic loaders that use the real guard: one panel with two independent requests, and a
   // second panel that shares its section (as attack mitigations and D3FEND share sec-d3fend).
   const paints: string[] = [];
-  let phasesSeq = 0;
+  let tlsSeq = 0;
   // The sandbox itself, once loaded: the tracked reveal load patches ITS fetch, as the browser's.
   let sb: Record<string, unknown> = {};
   const globals: Record<string, unknown> = {
@@ -141,17 +144,17 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
     setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
     clearTimeout: (t: unknown) => globalThis.clearTimeout(t as number),
     DfirCaseLoadProgress,
-    // A loader that retires its own older request BEFORE asking skip(), as loadPhases does: an
+    // A loader that retires its own older request BEFORE asking skip(), as loadTlsGraph does: an
     // answer that is no longer the newest call's is dropped without painting.
-    loadPhases(caseId: string) {
-      const seq = ++phasesSeq;
+    loadTlsGraph(caseId: string) {
+      const seq = ++tlsSeq;
       const self = sb as unknown as DeferApi;
-      if (self.DfirPanelDefer.skip("phases", caseId)) return;
+      if (self.DfirPanelDefer.skip("tlsGraph", caseId)) return;
       const f = sb.fetch as (u: string) => Promise<{ json(): Promise<unknown> }>;
-      f(`/cases/${caseId}/phases`)
+      f(`/cases/${caseId}/tls-graph`)
         .then((r) => r.json())
         .then(() => {
-          if (seq === phasesSeq) paints.push(`phases:${caseId}`);
+          if (seq === tlsSeq) paints.push(`tls:${caseId}`);
         })
         .catch(() => {});
     },
@@ -194,11 +197,9 @@ function page(opts: { hidden?: string[]; caseId?: string; noVisibility?: boolean
       isSectionRevealed: (id: string) => revealed.has(id),
     });
   }
-  const api = loadDashboardModule<DeferApi>(
-    "dashboard-panel-defer.js",
-    ["dashboard-escape.js", "dashboard-host-ranking.js"],
-    globals,
-  );
+  const preload = ["dashboard-escape.js", "dashboard-host-ranking.js"];
+  if (opts.realPhases) preload.push("dashboard-attack-phases.js");
+  const api = loadDashboardModule<DeferApi>("dashboard-panel-defer.js", preload, globals);
   sb = api as unknown as Record<string, unknown>;
   const d = api.DfirPanelDefer;
   return {
@@ -843,25 +844,53 @@ describe("live pushes while a masked panel's load is out do not keep it masked (
 
   it("a loader that retires its own older request before skip() is not waited on", async () => {
     const p = page();
-    const a = p.api as unknown as { loadPhases(c: string): void };
-    a.loadPhases("CASE-A");
+    const a = p.api as unknown as { loadTlsGraph(c: string): void };
+    a.loadTlsGraph("CASE-A");
     p.requests[0].answer();
     await flushAll();
     p.switchCase("CASE-B");
-    p.hide("sec-phases");
-    a.loadPhases("CASE-B");
-    p.show("sec-phases"); // requests[1]
-    a.loadPhases("CASE-B"); // a push: the loader has already retired requests[1]
+    p.hide("sec-tls-graph");
+    a.loadTlsGraph("CASE-B");
+    p.show("sec-tls-graph"); // requests[1]
+    a.loadTlsGraph("CASE-B"); // a second call: the loader has already retired requests[1]
     await flushAll();
-    expect(p.urls().slice(1)).toEqual(["/cases/CASE-B/phases", "/cases/CASE-B/phases"]);
+    expect(p.urls().slice(1)).toEqual(["/cases/CASE-B/tls-graph", "/cases/CASE-B/tls-graph"]);
     p.requests[1].answer(); // dropped by the loader: nothing of B is drawn yet
     await flushAll();
-    expect(p.paints).toEqual(["phases:CASE-A"]);
-    expect(p.section("sec-phases").dataset.panelStale).toMatch(/Loading/);
+    expect(p.paints).toEqual(["tls:CASE-A"]);
+    expect(p.section("sec-tls-graph").dataset.panelStale).toMatch(/Loading/);
     p.requests[2].answer();
     await flushAll();
-    expect(p.paints).toEqual(["phases:CASE-A", "phases:CASE-B"]);
-    expect(p.section("sec-phases").dataset.panelStale).toBeUndefined();
+    expect(p.paints).toEqual(["tls:CASE-A", "tls:CASE-B"]);
+    expect(p.section("sec-tls-graph").dataset.panelStale).toBeUndefined();
+  });
+
+  // #3471: Attack Phases is re-run on every state push, so it must wait like any other panel.
+  it("pushes while B's masked Attack Phases load is out start no new request; its answer lifts the mask", async () => {
+    const SEC = "sec-phases";
+    const p = page({ realPhases: true });
+    const a = p.api as unknown as { loadPhases(c: string): void };
+    p.switchCase("CASE-A");
+    a.loadPhases("CASE-A");
+    p.requests[0].answer({ body: [] });
+    await flushAll();
+    p.switchCase("CASE-B");
+    p.hide(SEC);
+    a.loadPhases("CASE-B");
+    p.show(SEC); // B's tracked load is out: requests[1]
+    for (let i = 0; i < 3; i++) {
+      a.loadPhases("CASE-B"); // a debounced reload per push, faster than the server answers
+      await flushAll();
+    }
+    expect(p.urls().filter((u) => u.includes("CASE-B"))).toHaveLength(1);
+    p.requests[1].answer({ body: [] });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    expect(p.urls().slice(2)).toEqual(["/cases/CASE-B/phases"]); // exactly one follow-up
+    p.requests[2].answer({ body: [] });
+    await flushAll();
+    expect(p.urls()).toHaveLength(3);
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
   });
 
   it("every deferred loader that does work before its skip() call is listed as not waited on", () => {

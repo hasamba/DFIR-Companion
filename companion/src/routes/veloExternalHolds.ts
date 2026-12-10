@@ -40,10 +40,20 @@ function uploadSource(ref: VeloRef): HoldSource {
 }
 
 const NO_UPLOADS = "no uploaded report files found for this %s yet (or none matched a supported format)";
-const NONE_IMPORTED =
-  "found uploaded file(s) but none could be imported — unsupported format, or an AI-dependent format (CSV/log) while AI is off for this case";
+const IMPORT_FAILED_WHY =
+  "unsupported format, or an AI-dependent format (CSV/log) while AI is off for this case";
+const NONE_IMPORTED = `found uploaded file(s) but none could be imported — ${IMPORT_FAILED_WHY}`;
+// The held list also carries uploads the analyst already chose to Skip, so neither note says "waiting".
 const ALL_HELD =
-  "every uploaded file is over the hunt artifact size limit — they wait in the held files list for Import anyway or Skip";
+  "every uploaded file is over the hunt artifact size limit — see the held files list (Import anyway or Skip)";
+const SOME_HELD = `some uploads are over the size limit (see the held files list) and the other %n could not be imported — ${IMPORT_FAILED_WHY}`;
+
+/** The note for an uploads import: none when something imported, else why nothing did. */
+function uploadsNote(imported: number, held: number, tried: number): string | undefined {
+  if (imported) return undefined;
+  if (!held) return NONE_IMPORTED;
+  return tried ? SOME_HELD.replace("%n", String(tried)) : ALL_HELD;
+}
 
 interface UploadsDeps {
   ctx: RouteContext;
@@ -79,7 +89,7 @@ export async function importExternalUploads(d: UploadsDeps): Promise<Record<stri
       })
     : { addedEvents: 0, addedIocs: 0, imported: [], skipped: [] };
   if (uploads.length) ctx.options.onVeloHunt?.(caseId); // as before: whenever an ingest ran
-  const note = out.imported.length ? undefined : held.length && !uploads.length ? ALL_HELD : NONE_IMPORTED;
+  const note = uploadsNote(out.imported.length, held.length, uploads.length);
   return {
     ...ids,
     uploadsOnly: true,

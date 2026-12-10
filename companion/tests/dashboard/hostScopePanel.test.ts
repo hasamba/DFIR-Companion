@@ -269,15 +269,16 @@ interface PendingFetch {
   url: string;
   resolve(response: unknown): void;
   reject(reason: unknown): void;
+  init?: { body?: string };
 }
 
 // A fetch stub whose responses are settled BY THE TEST, in the order the test chooses — the whole
 // point is answering request A after request B.
 function deferredFetch() {
   const pending: PendingFetch[] = [];
-  const fetch = (url: string) =>
+  const fetch = (url: string, init?: { body?: string }) =>
     new Promise((resolve, reject) => {
-      pending.push({ url, resolve, reject });
+      pending.push({ url, resolve, reject, init });
     });
   return { pending, fetch };
 }
@@ -871,5 +872,107 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
     h.press("host-a", "out-of-scope");
     expect(h.prompts).toHaveLength(0);
     expect(h.posts()).toHaveLength(0);
+  });
+
+  // #3449: a retry after a lost answer reuses the submission id, so the server records it once.
+  describe("the submission id", () => {
+    const idOf = (x: PendingFetch) => JSON.parse(x.init?.body ?? "{}").submissionId as string;
+    const reloads = (h: ReturnType<typeof clickHarness>) =>
+      h.pending.filter((x) => x.url.endsWith("/host-scope"));
+    const landed = (submissionId: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        ledger({
+          hosts: [
+            host({
+              name: "host-a",
+              effectiveStatus: "suspected",
+              decision: { to: "suspected", analyst: "x", reason: "", submissionId },
+            }),
+            host({ name: "host-b" }),
+          ],
+        }),
+    });
+    // A press whose answer is lost, then a reload that paints the board as it was.
+    async function lostThenUnchanged(h: ReturnType<typeof clickHarness>, to: string) {
+      h.press("host-a", to);
+      h.posts()[h.posts().length - 1].reject(new Error("network down"));
+      await drain();
+      const r = reloads(h);
+      r[r.length - 1].resolve(twoHosts());
+      await drain();
+    }
+
+    it("is sent with every decision, in a shape the server accepts", async () => {
+      const h = await loaded();
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[0])).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    });
+
+    it("a retry of the same action after a lost answer reuses it", async () => {
+      const h = await loaded();
+      await lostThenUnchanged(h, "out-of-scope");
+      h.press("host-a", "out-of-scope");
+      expect(h.posts()).toHaveLength(2);
+      expect(idOf(h.posts()[0])).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+      expect(idOf(h.posts()[1])).toBe(idOf(h.posts()[0]));
+    });
+
+    it("an answered decision retires it: the same action again gets a new one", async () => {
+      const h = await loaded();
+      h.press("host-a", "suspected");
+      h.posts()[0].resolve(twoHosts("suspected"));
+      await drain();
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[1])).not.toBe(idOf(h.posts()[0]));
+    });
+
+    it("a refused decision retires it too", async () => {
+      const h = await loaded();
+      h.press("host-a", "suspected");
+      h.posts()[0].resolve({ ok: false, status: 400, json: async () => ({ error: "nope" }) });
+      await drain();
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[1])).not.toBe(idOf(h.posts()[0]));
+    });
+
+    it("a reload showing the lost decision landed retires it", async () => {
+      const h = await loaded();
+      h.press("host-a", "suspected");
+      const first = idOf(h.posts()[0]);
+      h.posts()[0].reject(new Error("network down"));
+      await drain();
+      reloads(h)[1].resolve(landed(first));
+      await drain();
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[1])).not.toBe(first);
+    });
+
+    it("a different action on the host gets a new one, and so does the first action after it", async () => {
+      const h = await loaded();
+      await lostThenUnchanged(h, "out-of-scope");
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[1])).not.toBe(idOf(h.posts()[0]));
+      h.posts()[1].reject(new Error("network down"));
+      await drain();
+      reloads(h)[2].resolve(twoHosts());
+      await drain();
+      h.press("host-a", "out-of-scope");
+      expect(new Set(h.posts().map(idOf)).size).toBe(3);
+    });
+
+    it("loading another case's board forgets it", async () => {
+      const h = await loaded();
+      await lostThenUnchanged(h, "suspected");
+      void h.p.loadHostScope("case-b");
+      reloads(h)[2].resolve(twoHosts());
+      await drain();
+      void h.p.loadHostScope("case-a");
+      reloads(h)[3].resolve(twoHosts());
+      await drain();
+      h.press("host-a", "suspected");
+      expect(idOf(h.posts()[1])).not.toBe(idOf(h.posts()[0]));
+    });
   });
 });

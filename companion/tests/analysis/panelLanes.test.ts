@@ -106,6 +106,44 @@ describe("a lane pool shared by several panel runs (#1713)", () => {
   });
 });
 
+// #3450: the issue's console check ("is the queue stuck or just long?") needs to read the pool.
+describe("a lane pool reports how many requests are running and waiting (#3450)", () => {
+  it("counts running and waiting requests as they are queued, freed and cancelled", async () => {
+    const lanes = createLanePool(2);
+    expect(lanes.snapshot()).toEqual({ cap: 2, running: 0, waiting: 0 });
+    void lanes.take();
+    void lanes.take();
+    const keep = new AbortController();
+    const drop = new AbortController();
+    const kept = lanes.take(keep.signal);
+    void lanes.take(drop.signal);
+    expect(lanes.snapshot()).toEqual({ cap: 2, running: 2, waiting: 2 });
+    // A cancelled waiter leaves the queue; nothing that runs changes.
+    drop.abort();
+    expect(lanes.snapshot()).toEqual({ cap: 2, running: 2, waiting: 1 });
+    // A freed lane goes straight to the next waiter.
+    lanes.free();
+    await expect(kept).resolves.toBe(true);
+    expect(lanes.snapshot()).toEqual({ cap: 2, running: 2, waiting: 0 });
+    lanes.free();
+    lanes.free();
+    expect(lanes.snapshot()).toEqual({ cap: 2, running: 0, waiting: 0 });
+  });
+
+  it("an unbounded pool reports a cap of 0 and nothing queued", () => {
+    const lanes = createLanePool(0);
+    void lanes.take();
+    expect(lanes.snapshot()).toEqual({ cap: 0, running: 0, waiting: 0 });
+  });
+
+  it("a snapshot is a copy, not a live handle", () => {
+    const lanes = createLanePool(1);
+    const before = lanes.snapshot();
+    void lanes.take();
+    expect(before).toEqual({ cap: 1, running: 0, waiting: 0 });
+  });
+});
+
 describe("the debounced panel reloader (#1713)", () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {

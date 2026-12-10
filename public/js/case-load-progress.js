@@ -271,6 +271,11 @@ export function createLanePool(limit) {
       if (next.stop) next.signal.removeEventListener("abort", next.stop);
       next.resolve(true);
     },
+    // #3450: read-only, so an analyst can tell a long queue from a stuck one in the console:
+    // `DfirCaseLoadProgress.panelLanes.snapshot()`. cap 0 = unbounded (nothing is ever counted).
+    snapshot() {
+      return { cap, running: used, waiting: waiting.length };
+    },
   };
 }
 

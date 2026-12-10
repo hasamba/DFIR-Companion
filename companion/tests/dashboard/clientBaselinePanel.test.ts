@@ -25,7 +25,7 @@ const BASELINE = {
 
 function harness(
   profile: Route = { body: { id: PID, name: "Client A", baseline: BASELINE } },
-  extra: Record<string, Route> = {},
+  extra: Record<string, Route | (() => Promise<Route>)> = {},
 ) {
   const doc = new FakeDocument();
   doc.add("div", "clientBaselinePanel");
@@ -373,5 +373,153 @@ describe("Client Baseline panel layout (#2736)", () => {
     const h = harness();
     await h.render();
     expect(h.doc.htmlWrites()).toEqual([]);
+  });
+});
+
+// #3450: the panel waits its turn in the case-open queue; it must say so instead of sitting blank.
+describe("Client Baseline loading line (#3450)", () => {
+  /** A route held back until the test releases it. */
+  function held(answer: Route) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    return { route: async () => (await gate, answer), release };
+  }
+  const text = (h: { panel: () => FakeEl }) => h.panel().textContent;
+
+  it("shows a loading line until the first read answers, then the panel replaces it", async () => {
+    const status = held({ body: { hunt: { id: CASE } } });
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/status`]: status.route });
+    const done = h.render();
+    await flush();
+    expect(text(h)).toContain("Loading client baseline…");
+    status.release();
+    await done;
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Mark Approved");
+  });
+
+  it("keeps the loading line while the client read is still out", async () => {
+    const client = held({ body: { client: null } });
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/client?lite=1`]: client.route });
+    const done = h.render();
+    await flush();
+    expect(text(h)).toContain("Loading client baseline…");
+    client.release();
+    await done;
+    expect(text(h)).not.toContain("Loading client baseline…");
+  });
+
+  it("an error answer clears the loading line", async () => {
+    const h = harness(undefined, {
+      [`GET /cases/${CASE}/hunt/client?lite=1`]: { status: 500, body: { error: "boom" } },
+    });
+    await h.render();
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Client baseline unavailable: boom");
+  });
+
+  it("a case that is not a hunt clears the loading line", async () => {
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/status`]: { body: { hunt: null } } });
+    await h.render();
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Client baselines apply to threat-hunt cases only.");
+  });
+
+  // Review finding on #3450: keeping the old drawing across a relink left client A's Mark / Import
+  // controls live while the case already belonged to client B, and they still wrote into A.
+  describe("relinked to another client", () => {
+    const PID_B = "client-b-2";
+    const CLIENT_A = {
+      client: { id: PID, name: "Client A" },
+      currentVersion: 3,
+      pinnedVersion: null,
+      pending: 1,
+    };
+    const CLIENT_B = {
+      client: { id: PID_B, name: "Client B" },
+      currentVersion: 1,
+      pinnedVersion: null,
+      pending: 0,
+    };
+    const PROFILES = [
+      { id: PID, name: "Client A" },
+      { id: PID_B, name: "Client B" },
+    ];
+    const profileB = { body: { id: PID_B, name: "Client B", baseline: {} } };
+    const WRITE_BUTTONS = [
+      "Mark Approved",
+      "Mark Not allowed",
+      "Reset to Unknown",
+      "Import the client's filled CSV…",
+      "Save download policy",
+    ];
+    /** No button that writes into client A is left on screen. */
+    const noWritesToA = (h: { panel: () => FakeEl }) => {
+      for (const label of WRITE_BUTTONS) expect(byText(h.panel(), "button", label)).toBeUndefined();
+      expect(text(h)).not.toContain("Client A · baseline version");
+    };
+
+    it("the Link button drops client A's controls at once and shows the loading line until B is drawn", async () => {
+      let linked = "A";
+      const clientB = held({ body: CLIENT_B });
+      const h = harness(undefined, {
+        [`GET /cases/${CASE}/hunt/client?lite=1`]: async () =>
+          linked === "A" ? { body: CLIENT_A } : clientB.route(),
+        "GET /client-profiles": { body: PROFILES },
+        [`POST /cases/${CASE}/hunt/client`]: async () => ((linked = "B"), { body: { ok: true } }),
+        [`GET /client-profiles/${PID_B}`]: profileB,
+      });
+      await h.render();
+      expect(byText(h.panel(), "button", "Mark Approved")).toBeDefined();
+      (h.doc.getElementById("cbClientSelect") as FakeEl).value = PID_B;
+      byText(h.panel(), "button", "Link case to client").click();
+      await flush();
+      expect(text(h)).toContain("Loading client baseline…");
+      noWritesToA(h);
+      clientB.release();
+      await flush();
+      expect(text(h)).not.toContain("Loading client baseline…");
+      expect(text(h)).toContain("Client B · baseline version 1");
+      expect(text(h)).toContain("Linked.");
+      expect(byText(h.panel(), "button", "Mark Approved")).toBeDefined();
+    });
+
+    it("a reload whose answer names another client drops A's controls while the client list is still out", async () => {
+      let linked = "A";
+      const list = held({ body: PROFILES });
+      const h = harness(undefined, {
+        [`GET /cases/${CASE}/hunt/client?lite=1`]: async () => ({
+          body: linked === "A" ? CLIENT_A : CLIENT_B,
+        }),
+        "GET /client-profiles": async () => (linked === "A" ? { body: PROFILES } : list.route()),
+        [`GET /client-profiles/${PID_B}`]: profileB,
+      });
+      await h.render();
+      expect(byText(h.panel(), "button", "Mark Approved")).toBeDefined();
+      linked = "B"; // relinked elsewhere (another analyst); a live update reloads the panel
+      const done = h.render();
+      await flush();
+      expect(text(h)).toContain("Loading client baseline…");
+      noWritesToA(h);
+      list.release();
+      await done;
+      expect(text(h)).toContain("Client B · baseline version 1");
+    });
+
+    it("a plain same-client reload keeps the old drawing until the new one is ready", async () => {
+      const list = held({ body: PROFILES });
+      let first = true;
+      const h = harness(undefined, {
+        "GET /client-profiles": async () => (first ? { body: PROFILES } : list.route()),
+      });
+      await h.render();
+      first = false;
+      const done = h.render();
+      await flush();
+      expect(text(h)).not.toContain("Loading client baseline…");
+      expect(byText(h.panel(), "button", "Mark Approved")).toBeDefined();
+      list.release();
+      await done;
+    });
   });
 });

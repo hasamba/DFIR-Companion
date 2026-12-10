@@ -553,6 +553,10 @@ Decisions are append-only and attributed. If new evidence lands on a host that w
 the panel **flags the host as stale rather than reverting the decision** — the analyst's call stays
 on the record and the disagreement becomes visible.
 
+If the answer to a decision is lost (the connection drops while it saves), the panel reloads the
+board. Pressing the same action on that host again is treated as a retry: the decision is recorded
+once, even if the first press had already landed.
+
 The panel also ranks hosts that are **named in the evidence but never collected**, which is the list
 that usually decides where collection goes next. Reports carry an evidence-bounded scoping statement
 built from the same data.

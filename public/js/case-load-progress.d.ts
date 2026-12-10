@@ -112,6 +112,8 @@ export interface PanelRunOptions {
 export interface LanePool {
   take(signal?: AbortSignal): Promise<boolean> | null;
   free(): void;
+  /** Read-only counts for a console check (#3450): `cap` 0 means unbounded. */
+  snapshot(): { cap: number; running: number; waiting: number };
 }
 
 /** Lanes the page-wide pool holds: four of the browser's six connections per origin. */

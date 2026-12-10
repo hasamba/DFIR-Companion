@@ -528,7 +528,8 @@ describe("client baseline: an older render never appends into a newer one (#2904
     await answerUpTo(p, "CASE-A", 0);
     caseId.value = "CASE-B";
     void api.loadClientBaseline("CASE-B");
-    expect(panel.children).toHaveLength(0);
+    // Nothing of A's is left; only B's loading line (#3450).
+    expect(panel.children.map((c) => c.textContent)).toEqual(["Loading client baseline…"]);
     p.requests[3].fail();
     p.requests[2].answer([]);
     await drainAll();
