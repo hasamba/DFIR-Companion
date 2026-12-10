@@ -57,6 +57,7 @@ function sourceOf(i: number): string | null {
   if (i % 29 === 0) return "";
   if (undated(i) && i % 3 === 0) return "Only.Undated"; // undated rows are in every window
   if (i === LATE) return "Only.Late";
+  if (i === 11) return 'Quote"Back\\slash \u00e9 \u{1F600}'; // survives the JSON aggregate as is
   return `Synthetic.Source${i % 9}`;
 }
 
@@ -115,9 +116,15 @@ const functionText = (source: string, name: string): string => {
 
 // The statements the worker prepared, so a test can tell which path answered.
 const prepared: string[] = [];
+// The walks answer last whenever they run (no window, other kinds fill the table, or a value the JSON
+// aggregate cannot carry), so they win over a statement prepared before them.
 const pathTaken = (): Path => {
+  if (prepared.some((sql) => sql.startsWith("SELECT DISTINCT e.source AS v"))) return "index walks";
   if (prepared.some((sql) => sql.includes("NOT INDEXED"))) return "table pass";
-  if (prepared.some((sql) => sql.startsWith("SELECT DISTINCT s, h FROM"))) return "range read";
+  if (
+    prepared.some((sql) => sql.startsWith("SELECT json_group_array(DISTINCT s)") && sql.includes("UNION ALL"))
+  )
+    return "range read";
   return "index walks";
 };
 
@@ -324,6 +331,44 @@ describe("super-timeline Origins and Hosts facets with a window (#3540)", () => 
         }
       });
     }
+
+  it("lists BLOB and NUL-holding values as the old queries did (the JSON aggregate goes back to the walks)", () => {
+    const blobPath = join(mkdtempSync(join(tmpdir(), "dfir-origin-host-blob-")), "case.sqlite");
+    const db = new (loadDatabaseSync())(blobPath);
+    db.exec(CASE_SQLITE_SCHEMA_SQL);
+    const entity = db.prepare(
+      "INSERT INTO entities(kind, entity_id, ordinal, timestamp_ms, host, source, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    entity.run("superTimeline", "st-0", 0, at(1), "host-a", new Uint8Array([1, 2, 3]), "{}");
+    entity.run("superTimeline", "st-1", 1, at(2), new Uint8Array([4]), "Plain.Source", "{}");
+    db.close();
+    const nulPath = join(mkdtempSync(join(tmpdir(), "dfir-origin-host-nul-")), "case.sqlite");
+    const nul = new (loadDatabaseSync())(nulPath);
+    nul.exec(CASE_SQLITE_SCHEMA_SQL);
+    const nulRow = nul.prepare(
+      "INSERT INTO entities(kind, entity_id, ordinal, timestamp_ms, host, source, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    nulRow.run("superTimeline", "st-0", 0, at(1), "host\u0000one", "Plain.Source", "{}");
+    nulRow.run("superTimeline", "st-1", 1, at(2), "host\u0000two", "Source\u0000x", "{}");
+    nulRow.run("superTimeline", "st-2", 2, at(3), "host", "Source", "{}");
+    nul.close();
+    const window = { from: iso(at(0)), to: iso(at(10)) };
+    for (const path of [blobPath, nulPath]) {
+      const reference = new (loadDatabaseSync())(path, { readOnly: true });
+      try {
+        for (const cutoff of [undefined, 0]) {
+          const out = worker(cutoff)(path, { ...window, labelsFromTags: true, limit: 0 });
+          expect({ path, origins: out.origins, hosts: out.hosts }).toEqual({
+            path,
+            ...referenceFacets(reference, window),
+          });
+          expect(pathTaken()).toBe("index walks");
+        }
+      } finally {
+        reference.close();
+      }
+    }
+  });
 
   it("leaves the rest of querySuper alone: totals, page, paging and labels agree across cutoffs", () => {
     const shipped = worker();

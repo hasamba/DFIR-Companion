@@ -162,11 +162,13 @@ function superFacets(db, query, map, mapIds, fromTags) {
 // entities_time_idx (dated rows in range, then undated rows); a larger one is one table pass in
 // rowid order, which costs the same whatever order the rows were imported in (a range read of a
 // window whose time order differs from insert order turns into random reads and passes the table
-// pass at about 40k-80k rows). Either way one statement answers both lists, under the same window
-// test, so the values are those the two DISTINCT queries listed. The table pass also reads every other
-// kind's rows (cloud logs, the forensic timeline), so it is taken only while super rows are at least
-// half of the table by entity_counts; otherwise the old per-list index walks run, at their old cost.
-// The counts choose a strategy only, never what is listed.
+// pass at about 40k-80k rows). Either way one statement reads the rows once and keeps each list's
+// distinct values apart (two DISTINCT aggregates, never origin x host pairs, which a hunt across
+// thousands of hosts would multiply), under the same window test, so the values are those the two
+// DISTINCT queries listed. The table pass also reads every other kind's rows (cloud logs, the
+// forensic timeline), so it is taken only while super rows are at least half of the table by
+// entity_counts; otherwise the old per-list index walks run, at their old cost. The counts choose a
+// strategy only, never what is listed.
 const SUPER_ORIGIN_HOST_WINDOW_ROWS = 32768;
 
 function superOriginHostFacet(db, windowSql, params, bounds) {
@@ -174,25 +176,43 @@ function superOriginHostFacet(db, windowSql, params, bounds) {
   const hosts = new Set();
   const addOrigin = (v) => origins.add(v === null || v === "" ? SUPER_UNKNOWN_ORIGIN : String(v));
   const addHost = (v) => hosts.add(v === null || v === "" ? SUPER_NO_HOST_FACET : String(v));
-  if (bounds.windowRows === undefined || (bounds.windowRows > SUPER_ORIGIN_HOST_WINDOW_ROWS && !superMostlySuperRows(db))) {
+  const walks = () => {
     for (const row of db.prepare("SELECT DISTINCT e.source AS v FROM entities e WHERE " + windowSql).all(...params)) addOrigin(row.v);
     for (const row of db.prepare("SELECT DISTINCT e.host AS v FROM entities e WHERE " + windowSql).all(...params)) addHost(row.v);
     return { origins, hosts };
-  }
-  let rows;
-  if (bounds.windowRows <= SUPER_ORIGIN_HOST_WINDOW_ROWS) {
+  };
+  const small = bounds.windowRows !== undefined && bounds.windowRows <= SUPER_ORIGIN_HOST_WINDOW_ROWS;
+  if (bounds.windowRows === undefined || (!small && !superMostlySuperRows(db))) return walks();
+  let rowsSql;
+  let args;
+  if (small) {
     const { datedSql, datedParams, undatedSql } = superWindowRanges(bounds);
-    rows = db.prepare(
-      "SELECT DISTINCT s, h FROM (SELECT e.source AS s, e.host AS h FROM entities e WHERE " + datedSql +
-      " UNION ALL SELECT e.source, e.host FROM entities e WHERE " + undatedSql + ")"
-    ).all(...datedParams);
+    rowsSql = "SELECT e.source AS s, e.host AS h FROM entities e WHERE " + datedSql +
+      " UNION ALL SELECT e.source, e.host FROM entities e WHERE " + undatedSql;
+    args = datedParams;
   } else {
-    rows = db.prepare("SELECT DISTINCT e.source AS s, e.host AS h FROM entities e NOT INDEXED WHERE " + windowSql).all(...params);
+    rowsSql = "SELECT e.source AS s, e.host AS h FROM entities e NOT INDEXED WHERE " + windowSql;
+    args = params;
   }
-  for (const row of rows) {
-    addOrigin(row.s);
-    addHost(row.h);
+  let lists;
+  try {
+    lists = db.prepare(
+      "SELECT json_group_array(DISTINCT s) AS s, json_group_array(DISTINCT h) AS h FROM (" + rowsSql + ")"
+    ).get(...args);
+  } catch (err) {
+    // JSON cannot carry a BLOB value (the writers store text, but a hand-edited case could hold one):
+    // the walks list it exactly as they always did.
+    if (/BLOB/i.test(String(err && err.message))) return walks();
+    throw err;
   }
+  const sources = JSON.parse(lists.s);
+  const hostValues = JSON.parse(lists.h);
+  // JSON keeps a NUL inside a value whole; a value read straight from SQLite may not come back so.
+  // Such a value goes through the walks, so it is listed exactly as it always was.
+  const hasNul = (v) => typeof v === "string" && v.includes("\u0000");
+  if (sources.some(hasNul) || hostValues.some(hasNul)) return walks();
+  for (const v of sources) addOrigin(v);
+  for (const v of hostValues) addHost(v);
   return { origins, hosts };
 }
 
