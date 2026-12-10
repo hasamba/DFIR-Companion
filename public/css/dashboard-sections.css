@@ -117,6 +117,10 @@
      A symmetric gap put daylight between the two lines and the row looked like two gaps. */
   #sec-host-scope .hs-gaps li{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px;padding:6px 10px;border-left:3px solid var(--badge-warning-text);border-radius:0 5px 5px 0;background:var(--bg-secondary);font-size:12px;line-height:1.5}
   #sec-host-scope .hs-gaps .hs-why{min-width:0;color:var(--text-muted);overflow-wrap:anywhere}
+  #sec-host-scope .hs-gap-group details{flex:1;min-width:0}
+  #sec-host-scope .hs-gap-group summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px;cursor:pointer}
+  #sec-host-scope .hs-gap-preview{min-width:0;color:var(--text-muted);font-size:11px;overflow-wrap:anywhere}
+  #sec-host-scope .hs-gap-hosts{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;padding-left:14px}
   #sec-host-scope .hs-scroll{overflow-x:auto}
   /* min-width so the panel scrolls rather than squeezes: below this the host column is narrower
      than an FQDN and `srv-print02.corp.local` breaks mid-label into `corp.loc` / `al`. */
