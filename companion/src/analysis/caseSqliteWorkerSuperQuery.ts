@@ -217,12 +217,12 @@ function superOriginHostFacet(db, windowSql, params, bounds) {
 }
 
 // Whether super rows are at least half of the entities table, by the per-kind counts the writers keep.
+// A case whose super count is not recorded is unknown, and unknown keeps the old walks.
 function superMostlySuperRows(db) {
   const row = db.prepare(
-    "SELECT coalesce(sum(CASE WHEN kind='superTimeline' THEN count ELSE 0 END), 0) AS sup, coalesce(sum(count), 0) AS total " +
-    "FROM entity_counts"
+    "SELECT max(CASE WHEN kind='superTimeline' THEN count END) AS sup, coalesce(sum(count), 0) AS total FROM entity_counts"
   ).get();
-  return Number(row.sup) * 2 >= Number(row.total);
+  return row.sup !== null && row.sup !== undefined && Number(row.sup) * 2 >= Number(row.total);
 }
 
 // #2070: the event tags' labels on rows in the window, plus the sidecar labels of rows with no event

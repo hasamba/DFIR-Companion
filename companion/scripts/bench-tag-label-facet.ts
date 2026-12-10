@@ -127,6 +127,17 @@ function addExtras(path: string): void {
   db.close();
 }
 
+// The per-kind counts the writers keep (#3540's facet reads them to pick its large-window path).
+// Written on the copy, so a seed file shared with bench-tag-indexes.ts is left as it was.
+function recordCounts(path: string): void {
+  const db = new DatabaseSync(path);
+  db.exec(
+    "INSERT OR REPLACE INTO entity_counts(kind, count) SELECT kind, count(*) FROM entities GROUP BY kind",
+  );
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+}
+
 // ── The code under test, run from each checkout's worker source ──────────────────────────────────
 interface Query {
   labelsFromTags: true;
@@ -275,6 +286,7 @@ async function main(): Promise<void> {
     const dbPath = join(dir, "case.sqlite");
     copyFileSync(seedPath, dbPath);
     if (EXTRAS) addExtras(dbPath);
+    recordCounts(dbPath);
     let differ = false;
     const A = await loadSide(aRoot);
     const B = await loadSide(resolve(import.meta.dirname, "../.."));

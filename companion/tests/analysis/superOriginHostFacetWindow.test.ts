@@ -45,9 +45,15 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const slotOf = (i: number): number => Math.floor(((i * 7919) % ROWS) / 3);
 // The default fixture has undated rows (in every window); the "no undated rows" one lets a window be
 // truly empty; the "super rows a minority" one says, by entity_counts, that other kinds fill most of
-// the table, which sends a large window back to the per-list index walks.
-type Variant = "default" | "no undated rows" | "super rows a minority";
-const VARIANTS: Variant[] = ["default", "no undated rows", "super rows a minority"];
+// the table, which sends a large window back to the per-list index walks, as does a case whose super
+// count was never recorded (unknown). The others record counts as the writers do.
+type Variant = "default" | "no undated rows" | "super rows a minority" | "super count not recorded";
+const VARIANTS: Variant[] = [
+  "default",
+  "no undated rows",
+  "super rows a minority",
+  "super count not recorded",
+];
 let undatedRows = true;
 const undated = (i: number): boolean => undatedRows && i % 13 === 0;
 const LATE = ROWS - 2;
@@ -57,6 +63,7 @@ function sourceOf(i: number): string | null {
   if (i % 29 === 0) return "";
   if (undated(i) && i % 3 === 0) return "Only.Undated"; // undated rows are in every window
   if (i === LATE) return "Only.Late";
+  if (i === 17) return "[1]"; // JSON-looking values stay strings
   if (i === 11) return 'Quote"Back\\slash \u00e9 \u{1F600}'; // survives the JSON aggregate as is
   return `Synthetic.Source${i % 9}`;
 }
@@ -65,6 +72,8 @@ function hostOf(i: number): string | null {
   if (i % 23 === 0) return null;
   if (i % 19 === 0) return "";
   if (i === LATE) return "host-only-late";
+  if (i === 13) return "null";
+  if (i === 17) return "123";
   return `host-${(i * 37) % 17}`;
 }
 
@@ -98,11 +107,10 @@ function seed(variant: Variant): string {
     "INSERT INTO tags(id, target_type, target_id, label, author, created_at) VALUES (?, 'event', ?, ?, 'analyst', ?)",
   );
   for (let i = 0; i < ROWS; i += 5) tag.run(`t-${i}`, `st-${i}`, `label-${i % 3}`, iso(BASE));
-  if (variant === "super rows a minority") {
-    const count = db.prepare("INSERT INTO entity_counts(kind, count) VALUES (?, ?)");
-    count.run("superTimeline", ROWS + 2);
-    count.run("cloudLogs", ROWS * 10);
-  }
+  const count = db.prepare("INSERT INTO entity_counts(kind, count) VALUES (?, ?)");
+  if (variant !== "super count not recorded") count.run("superTimeline", ROWS + 2);
+  count.run("forensicTimeline", 20);
+  if (variant === "super rows a minority") count.run("cloudLogs", ROWS * 10);
   db.close();
   undatedRows = true;
   return dbPath;
@@ -251,8 +259,8 @@ describe("super-timeline Origins and Hosts facets with a window (#3540)", () => 
       expect(late.origins).toContain("Only.Undated");
       expect(referenceFacets(db, { from: iso(at(0)), to: iso(at(10)) }).origins).not.toContain("Only.Late");
       const all = referenceFacets(db, {});
-      expect(all.origins).toEqual(expect.arrayContaining(["Unknown", "7.0"]));
-      expect(all.hosts).toEqual(expect.arrayContaining(["(no host)", "42.0"]));
+      expect(all.origins).toEqual(expect.arrayContaining(["Unknown", "7.0", "[1]"]));
+      expect(all.hosts).toEqual(expect.arrayContaining(["(no host)", "42.0", "null", "123"]));
       expect(all.origins).not.toContain("Forensic.Only");
       expect(all.hosts).not.toContain("host-forensic-only");
       expect(referenceFacets(db, { from: iso(at(0)) }).origins).toContain("Legacy.Source"); // TEXT sorts above from
@@ -286,7 +294,7 @@ describe("super-timeline Origins and Hosts facets with a window (#3540)", () => 
       )
       .get(from, from, to, to) as { n: number };
     if (Number(n.n) <= cutoff) return "range read";
-    return variant === "super rows a minority" ? "index walks" : "table pass";
+    return variant === "default" || variant === "no undated rows" ? "table pass" : "index walks";
   };
 
   for (const variant of VARIANTS)
@@ -324,7 +332,11 @@ describe("super-timeline Origins and Hosts facets with a window (#3540)", () => 
           }
           // every path this configuration can reach was reached
           if (cutoff === 0)
-            expect(paths.has(variant === "super rows a minority" ? "index walks" : "table pass")).toBe(true);
+            expect(
+              paths.has(
+                variant === "default" || variant === "no undated rows" ? "table pass" : "index walks",
+              ),
+            ).toBe(true);
           if (cutoff !== 0) expect(paths.has("range read")).toBe(true);
         } finally {
           db.close();
