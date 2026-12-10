@@ -59,6 +59,45 @@ describe("mapHijackLib — happy path", () => {
   });
 });
 
+// #3482: ExpectedLocation is row data compiled as a regex, so it goes through the shared ReDoS gate.
+// DetectRaptor's converted values are regexes joined with "|" and run past 1100 chars, so the gate
+// needs a raised length cap or real entries would be refused.
+describe("mapHijackLib — ExpectedLocation regex safety (#3482)", () => {
+  it("refuses a catastrophic-backtracking pattern quickly and grades it Medium", () => {
+    const evil = row({
+      OSPath: `C:\\${"a".repeat(40)}!`,
+      HijackLibInfo: { DllName: "x.dll", ExpectedLocation: "(a+)+$" },
+    });
+    const start = Date.now();
+    const e = mapHijackLib(evil, ARTIFACT, "H", new Map());
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(e.severity).toBe("Medium");
+    expect(e.description).toContain("OUTSIDE its expected vendor location");
+  });
+
+  it("still grades Low for a real-shape alternation longer than 512 chars when the path matches", () => {
+    const branches = Array.from(
+      { length: 14 },
+      (_, i) => String.raw`\\Program Files( \(x86\))?\\ExampleVendor${i}\\[^\\]+\\bin`,
+    );
+    const expected = [String.raw`\\Windows\\System32`, ...branches, String.raw`\\Windows\\SysWOW64`].join(
+      "|",
+    );
+    expect(expected.length).toBeGreaterThan(512);
+    const e = mapHijackLib(
+      row({
+        OSPath: "C:\\Program Files (x86)\\ExampleVendor7\\1.2.3\\bin\\d3dcompiler_47.dll",
+        HijackLibInfo: { DllName: "d3dcompiler_47.dll", ExpectedLocation: expected },
+      }),
+      ARTIFACT,
+      "H",
+      new Map(),
+    );
+    expect(e.severity).toBe("Low");
+    expect(e.description).toContain("in its vendor location (likely legitimate)");
+  });
+});
+
 describe("mapHijackLib — malformed rows", () => {
   it.each([
     ["HijackLibInfo as a string", { OSPath: "C:\\x\\a.dll", HijackLibInfo: "not-an-object" }],

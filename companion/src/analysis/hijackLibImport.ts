@@ -23,8 +23,14 @@ import { pickTime } from "./veloRowTime.js";
 import { isUnforgeableContentPath } from "./veloDetectionNoise.js";
 import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
+import { checkRegexSafety } from "./regexSafety.js";
 
 type Row = Record<string, unknown>;
+
+// DetectRaptor converts each HijackLibs location to a regex and joins a DLL's locations with
+// "|"; the longest upstream value (d3dcompiler_47.dll) is 1127 chars, past the 512 user-pattern
+// default. The structural ReDoS checks still run at any length.
+const EXPECTED_LOCATION_MAX_LEN = 2048;
 
 export function mapHijackLib(
   row: Row,
@@ -42,12 +48,14 @@ export function mapHijackLib(
   const url = str(getCI(infoObj, "Url"));
 
   // Does the DLL sit where the vendor puts it? ExpectedLocation is a path regex from the entry.
+  // It is row data, so it passes the shared ReDoS gate before it is compiled (#3482). A refused or
+  // malformed pattern is treated as "cannot confirm legitimate".
   let inExpectedPlace = false;
-  if (expected && path) {
+  if (expected && path && checkRegexSafety(expected, "i", EXPECTED_LOCATION_MAX_LEN).ok) {
     try {
       inExpectedPlace = new RegExp(expected, "i").test(path);
     } catch {
-      inExpectedPlace = false; // a malformed pattern is treated as "cannot confirm legitimate"
+      inExpectedPlace = false;
     }
   }
 

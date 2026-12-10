@@ -9,6 +9,7 @@ import { HostScopeSubmissionConflict, type HostScopeStatus } from "../analysis/h
 import { ScopeStore } from "../analysis/scope.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
+import { hostScopeViewKey, hostScopeViewMemoFor } from "./hostScopeViewMemo.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
 import { containmentSources } from "./containment.js";
 
@@ -31,14 +32,51 @@ const NEEDS_REASON: readonly HostScopeStatus[] = ["cleared", "out-of-scope"];
 // #3449: the panel's per-submission id (a crypto.randomUUID() fits), the shape Watson's keys use.
 const SUBMISSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
+type HostScopeViewReader = (caseId: string, signal?: AbortSignal) => Promise<HostScopeView>;
+
 /**
  * The ledger plus the Hide out-of-scope spellings, as this route serves them. The cockpit's story
  * reads the same view to leave out-of-scope hosts out (#3469), so the two never disagree on a host.
+ * GET readers only: the view is kept once for both routes until any of its inputs changes (#3479,
+ * hostScopeViewMemo.ts). The decision POST reads through freshHostScopeViewLoader instead.
  * Assumes the host-scope, state and super-timeline stores are configured (see `configured` below).
  */
-export function hostScopeViewLoader(
-  ctx: RouteContext,
-): (caseId: string, signal?: AbortSignal) => Promise<HostScopeView> {
+export function hostScopeViewLoader(ctx: RouteContext): HostScopeViewReader {
+  const { options } = ctx;
+  const fresh = freshHostScopeViewLoader(ctx);
+  return async function view(caseId: string, signal?: AbortSignal): Promise<HostScopeView> {
+    const memo = hostScopeViewMemoFor<HostScopeView>(options.stateStore!);
+    return memo.read(
+      caseId,
+      () => hostScopeViewKeyOf(ctx, caseId),
+      () => fresh(caseId, signal),
+      signal,
+    );
+  };
+}
+
+/** Everything the view reads that the case's read revision does not cover (hostScopeViewMemo.ts). */
+async function hostScopeViewKeyOf(ctx: RouteContext, caseId: string): Promise<string | null> {
+  const { options } = ctx;
+  const [revision, meta, decisions, assetOverrides, fleet] = await Promise.all([
+    caseOpenState(ctx.store, options.stateStore!).readRevision(caseId),
+    options.superTimelineStore!.meta(caseId),
+    options.hostScopeStore!.load(caseId),
+    options.assetOverridesStore?.load(caseId),
+    options.velociraptorClientStore?.load(caseId),
+  ]);
+  return hostScopeViewKey({
+    revision,
+    superTimelineVersion: meta.version,
+    decisions,
+    assetOverrides,
+    assetOverridesWrites: options.assetOverridesStore?.writeCount(caseId) ?? 0,
+    fleet,
+  });
+}
+
+/** The view built on every call, never kept: the decision POST's basis read (#3419, #3448). */
+export function freshHostScopeViewLoader(ctx: RouteContext): HostScopeViewReader {
   const { options } = ctx;
   // ScopeStore is not an AppOptions field — ReportWriterImpl constructs its own the same way.
   const scopeStore = new ScopeStore(ctx.store);
@@ -74,6 +112,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
   const { options } = ctx;
   const containment = containmentSources(ctx);
   const view = hostScopeViewLoader(ctx);
+  const freshView = freshHostScopeViewLoader(ctx);
 
   function configured(res: Response): boolean {
     if (!options.hostScopeStore || !options.stateStore || !options.superTimelineStore) {
@@ -87,7 +126,11 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
     if (!configured(res)) return;
     try {
       const signal = requestAbortSignal(res);
-      // One shared case-open load (#2126) for both: started together, the second joins the first.
+      // One shared case-open load (#2126) for both, started together so the second joins the first and
+      // the ledger and containment summary describe one revision. The super-timeline meta read goes
+      // first: on a fresh case it migrates the legacy files once (a write that moves the revision),
+      // which would otherwise split the two reads across revisions (#3479).
+      await options.superTimelineStore!.meta(req.params.id);
       const [{ ledger, ...outOfScope }, state] = await Promise.all([
         view(req.params.id, signal),
         caseOpenState(ctx.store, options.stateStore!).load(req.params.id, { signal }),
@@ -132,7 +175,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
       // every decision would be flagged stale the moment it is written. A host the case holds no
       // evidence for still gets the deterministic empty-evidence fingerprint, so a legitimate
       // "decommissioned before the incident" call is not born needing review.
-      const { ledger: before, basisContext } = await view(caseId);
+      const { ledger: before, basisContext } = await freshView(caseId);
       const row = before.hosts.find((h) => h.name === host);
       const { window, caseTactics: tactics } = basisContext;
 
@@ -161,7 +204,9 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
         // built the same way (#3449).
         ...(submissionId ? { submissionId } : {}),
       });
-      const { ledger, ...outOfScope } = await view(caseId);
+      // The kept view predates this decision: the panel and cockpit reloads that follow rebuild.
+      hostScopeViewMemoFor<HostScopeView>(options.stateStore!).forget(caseId);
+      const { ledger, ...outOfScope } = await freshView(caseId);
       return res.status(200).json({ ...ledger, ...outOfScope });
     } catch (err) {
       if (err instanceof HostScopeSubmissionConflict) return res.status(409).json({ error: err.message });

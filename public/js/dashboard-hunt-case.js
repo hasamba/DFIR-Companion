@@ -53,27 +53,121 @@
     return `Coverage: ${c.answered} host(s)${of} answered cleanly${gap}${partial}.`;
   }
 
+  // Plain-English names for the reason a program was flagged; an unknown kind is shown as sent.
+  const KIND_LABEL = {
+    policy: "Policy violation",
+    new: "New since last hunt",
+    rare: "Rare program",
+    download: "Flagged download",
+  };
+
+  const ITEMS_CAPTION =
+    "One row per program or file the hunt flagged, grouped across every host that has it. " +
+    "Flagged because says which check caught it; Why explains it in one line.";
+
+  function td(child, cls) {
+    const cell = el("td", null, cls);
+    cell.appendChild(child);
+    return cell;
+  }
+
+  function hostsCell(i) {
+    const cell = el("td", null, "hunt-hosts");
+    const n = Number(i.hostCount) || 0;
+    cell.appendChild(el("div", `${n} ${n === 1 ? "host" : "hosts"}`, "hunt-host-count"));
+    const more = i.moreHosts > 0 ? ` (+${i.moreHosts} more)` : "";
+    cell.appendChild(el("div", `${(i.hosts || []).join(", ")}${more}`, "hunt-host-names"));
+    return cell;
+  }
+
+  function itemRow(i) {
+    const tr = el("tr");
+    tr.appendChild(el("td", KIND_LABEL[i.kind] || i.kind, "hunt-kind"));
+    tr.appendChild(el("td", i.label, "hunt-item"));
+    tr.appendChild(td(el("span", i.severity, `hunt-sev sev-${i.severity}`), "hunt-sev-cell"));
+    tr.appendChild(hostsCell(i));
+    tr.appendChild(el("td", i.reason, "hunt-why"));
+    return tr;
+  }
+
+  const SEV_ORDER = ["Critical", "High", "Medium", "Low", "Info"];
+  const KIND_ORDER = ["policy", "new", "rare", "download"];
+
+  function present(values, order) {
+    const set = new Set(values);
+    const known = order.filter((v) => set.has(v));
+    return [...known, ...[...set].filter((v) => !order.includes(v)).sort()];
+  }
+
+  function selectFilter(label, cls, values, text) {
+    const wrap = el("label", null, "aa-filter");
+    wrap.appendChild(el("span", label));
+    const sel = el("select", null, cls);
+    const all = el("option", "All");
+    all.value = "";
+    sel.appendChild(all);
+    for (const v of values) {
+      const o = el("option", text(v));
+      o.value = v;
+      sel.appendChild(o);
+    }
+    wrap.appendChild(sel);
+    return { wrap, sel };
+  }
+
+  // The text a row's search box matches: what it is, where it is, why it was flagged — lower case.
+  const haystack = (i) =>
+    [KIND_LABEL[i.kind] || i.kind, i.label, (i.hosts || []).join(" "), i.reason].join(" ").toLowerCase();
+
+  function filterBar(items, rows) {
+    const bar = el("div", null, "aa-filter-bar hunt-filter-bar");
+    const kind = selectFilter("Flagged because", "hunt-filter-kind", present(items.map((i) => i.kind), KIND_ORDER), (k) => KIND_LABEL[k] || k);
+    const sev = selectFilter("Severity", "hunt-filter-sev", present(items.map((i) => i.severity), SEV_ORDER), (v) => v);
+    const q = el("input", null, "hunt-filter-q");
+    q.type = "search";
+    q.placeholder = "Search program, host or reason";
+    const count = el("span", `Showing ${items.length} of ${items.length}`, "aa-hit-count hunt-filter-count");
+    const apply = () => {
+      const needle = String(q.value || "").trim().toLowerCase();
+      let shown = 0;
+      for (const r of rows) {
+        const ok =
+          (!kind.sel.value || r.item.kind === kind.sel.value) &&
+          (!sev.sel.value || r.item.severity === sev.sel.value) &&
+          (!needle || r.text.includes(needle));
+        r.tr.hidden = !ok;
+        if (ok) shown++;
+      }
+      count.textContent = `Showing ${shown} of ${rows.length}`;
+    };
+    kind.sel.addEventListener("change", apply);
+    sev.sel.addEventListener("change", apply);
+    q.addEventListener("input", apply);
+    for (const n of [kind.wrap, sev.wrap, q, count]) bar.appendChild(n);
+    return bar;
+  }
+
   function itemsTable(items) {
     const wrap = el("div", null, "hunt-items");
     if (!items || !items.length) {
       wrap.appendChild(el("p", "No hunt item is graded on this case yet.", "ev-sub"));
       return wrap;
     }
+    wrap.appendChild(el("p", ITEMS_CAPTION, "ev-sub hunt-items-caption"));
     const table = el("table", null, "hunt-items-table");
+    const thead = el("thead");
     const head = el("tr");
-    for (const h of ["Kind", "Item", "Severity", "Hosts", "Why"]) head.appendChild(el("th", h));
-    table.appendChild(head);
-    for (const i of items) {
-      const tr = el("tr");
-      tr.appendChild(el("td", i.kind));
-      tr.appendChild(el("td", i.label));
-      tr.appendChild(el("td", i.severity));
-      const more = i.moreHosts > 0 ? ` (+${i.moreHosts} more)` : "";
-      tr.appendChild(el("td", `${i.hostCount}: ${(i.hosts || []).join(", ")}${more}`));
-      tr.appendChild(el("td", i.reason));
-      table.appendChild(tr);
-    }
-    wrap.appendChild(table);
+    for (const h of ["Flagged because", "Program / file", "Severity", "Hosts", "Why"]) head.appendChild(el("th", h));
+    thead.appendChild(head);
+    table.appendChild(thead);
+    const tbody = el("tbody");
+    const rows = items.map((item) => ({ item, tr: itemRow(item), text: haystack(item) }));
+    for (const r of rows) tbody.appendChild(r.tr);
+    table.appendChild(tbody);
+    wrap.appendChild(filterBar(items, rows));
+    const scroll = el("div", null, "hunt-items-scroll");
+    scroll.appendChild(table);
+    wrap.appendChild(scroll);
     return wrap;
   }
 
