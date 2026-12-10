@@ -64,7 +64,9 @@ export const COALESCED_PATHS: ReadonlySet<string> = new Set([
   "/mobile-summary",
   "/timesketch-omitted",
   "/ioc-provenance",
-  "/ioc-provenance-chain",
+  // Not /ioc-provenance-chain (#3503): the case open no longer reads it. Its one-IOC answer is shared
+  // per case, revision and IOC in iocProvenanceRead.ts, and its all-chains answer (API only) is
+  // streamed, often far past COALESCE_MAX_HELD_BYTES, so holding its chunks only costs memory.
   "/ioc-risk",
   "/customer-exposure",
   "/cockpit",

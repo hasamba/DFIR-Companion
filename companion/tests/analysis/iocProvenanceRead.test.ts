@@ -383,11 +383,12 @@ describe("createIocProvenanceReads — sharing respects the revision (#3503)", (
     await Promise.all([first, second]);
   });
 
-  it("two concurrent reads of one IOC's chain share one lookup", async () => {
+  it("two concurrent reads of one IOC's chain share one lookup at the same revision", async () => {
     const f = fakeIndexedStores();
     const reads = createIocProvenanceReads({
       stateStore: f.stateStore,
       superTimelineStore: f.superTimelineStore,
+      revision: async () => "r1",
     });
     const a = reads.chain("C1", "i3");
     const b = reads.chain("C1", "i3");
@@ -397,5 +398,36 @@ describe("createIocProvenanceReads — sharing respects the revision (#3503)", (
     const [ra, rb] = await Promise.all([a, b, c]);
     expect(rb).toBe(ra);
     expect(f.calls.candidates).toBe(2);
+  });
+
+  it("a chain read sent after a write does not join the one started before it", async () => {
+    const f = fakeIndexedStores();
+    const rev = { value: "r1" };
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+      revision: async () => rev.value,
+    });
+    const first = reads.chain("C1", "i3");
+    await new Promise((r) => setImmediate(r));
+    rev.value = "r2";
+    const second = reads.chain("C1", "i3");
+    await new Promise((r) => setImmediate(r));
+    expect(f.calls.candidates).toBe(2);
+    f.release();
+    await Promise.all([first, second]);
+  });
+
+  it("without a revision, chain reads are not shared", async () => {
+    const f = fakeIndexedStores();
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+    });
+    const both = Promise.all([reads.chain("C1", "i3"), reads.chain("C1", "i3")]);
+    await new Promise((r) => setImmediate(r));
+    expect(f.calls.candidates).toBe(2);
+    f.release();
+    await both;
   });
 });

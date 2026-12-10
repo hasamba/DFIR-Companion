@@ -192,12 +192,21 @@ export function createIocProvenanceReads(stores: IocProvenanceReadStores): IocPr
     });
   }
 
+  // Concurrent reads of one IOC's chain share one build, but only at the same read revision: a
+  // refresh sent after a write must not be handed a chain built from the case before it. Unknown
+  // revision: no sharing.
+  async function oneChainShared(caseId: string, iocId: string): Promise<IocProvenanceChain | null> {
+    const revision = await revisionOf(caseId);
+    if (revision === null) return oneChain(caseId, iocId);
+    return coalesced(inFlight.chain, `${caseId}\0${revision}\0${iocId}`, () => oneChain(caseId, iocId));
+  }
+
   return {
     provenance: keptProvenance,
     chains: (caseId) =>
       coalesced(inFlight.chains, caseId, () =>
         read(caseId, (state) => createIocProvenanceChainBuilder(state.iocs, state.findings)),
       ),
-    chain: (caseId, iocId) => coalesced(inFlight.chain, `${caseId}\0${iocId}`, () => oneChain(caseId, iocId)),
+    chain: oneChainShared,
   };
 }

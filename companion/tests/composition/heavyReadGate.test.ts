@@ -266,10 +266,10 @@ describe("heavy read gate (#1915)", () => {
   });
 
   it("normal use: one dashboard's whole fan-out of heavy reads is never refused", async () => {
-    // One case open fires 37 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
+    // One case open fires 36 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
     // evidence-graph, lateral-paths, phases, timeline-gaps, beacon-candidates, anomalies,
     // adversary-hints, host-ranking, d3fend-countermeasures, attack-mitigations, geo-map, swimlane,
-    // ioc-sources, ioc-provenance and ioc-provenance-chain. 16 more since #2121, the panel loaders
+    // ioc-sources, ioc-provenance and ioc-provenance-chain (#3503: fetched on click now, so 16). 16 more since #2121, the panel loaders
     // with their own whole-case load: ioc-risk, customer-exposure, cockpit, sessions,
     // campaign-scope, served-exposure, kerberoast-chain, tls-graph, sensitive-access,
     // playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview, known-unknowns
@@ -277,9 +277,8 @@ describe("heavy read gate (#1915)", () => {
     // and are no longer gated. 2 more since #3195: trusted-activity and attribution-gap-leads (the
     // latter fetched inside the adversary-hints loader). 2 more since #3267: main-source and
     // remediation. Two such fan-outs together must still fit, so an analyst never sees "server
-    // busy": 2 x 37 = 74 of the 76 places. One more case-open gated path means
-    // HEAVY_READ_QUEUE_LIMIT has to move.
-    const DASHBOARD_FANOUT = 37;
+    // busy": 2 x 36 = 72 of the 76 places.
+    const DASHBOARD_FANOUT = 36;
     expect(HEAVY_READ_CONCURRENCY + HEAVY_READ_QUEUE_LIMIT).toBeGreaterThanOrEqual(2 * DASHBOARD_FANOUT);
     const gate = new HeavyReadGate();
     const app = express();
