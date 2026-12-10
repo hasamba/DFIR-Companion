@@ -65,6 +65,14 @@ describe("extensionOf and programGroup (#3427)", () => {
     expect(extensionOf("7-zip 23.01 (x64)")).toBe("");
   });
 
+  it("does not read a version number's last part as an extension", () => {
+    expect(extensionOf("example runtime x64 - 14.52.30100")).toBe("");
+    expect(extensionOf("example tool 2.17")).toBe("");
+    expect(extensionOf("archive.7z")).toBe(".7z");
+    expect(extensionOf("script.ps1")).toBe(".ps1");
+    expect(programGroup("example runtime x64 - 14.52.30100")).toBe("example runtime x64");
+  });
+
   it("folds version-renamed and copied names of one tool to one group name", () => {
     const names = [
       "advanced ip scanner.exe",
