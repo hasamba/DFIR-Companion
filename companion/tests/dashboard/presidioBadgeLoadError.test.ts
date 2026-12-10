@@ -182,6 +182,30 @@ describe("Presidio header badge on a failed queue read (#3513)", () => {
     expect(badge.textContent).toBe("⚠ Presidio: 1");
   });
 
+  it("clicking the error badge recovers when the Anonymization settings failed to load too", async () => {
+    const { p, api, badge } = load();
+    (p.el("anonCategories") as unknown as { insertAdjacentHTML: () => void }).insertAdjacentHTML = () => {};
+    api.initPresidio();
+    api.loadAnonToggle("CASE-A");
+    api.loadPresidioPending("CASE-A");
+    const anon = () => p.requests.filter((r) => r.url.endsWith("/anon-control"));
+    anon()[0].answer({}, false, 500);
+    boom(req(p));
+    await drainAll();
+    expect(badge.textContent).toBe("⚠ Presidio: could not load");
+    const queueReads = p.urls().filter((u) => u.includes("/presidio-pending")).length;
+    badge.fire("click");
+    // The click re-asks for the settings and the queue rather than doing nothing.
+    expect(anon()).toHaveLength(2);
+    expect(p.urls().filter((u) => u.includes("/presidio-pending")).length).toBe(queueReads + 1);
+    anon()[1].answer({ enabled: true, categories: [], version: 1 });
+    req(p).answer({ pending: [] });
+    await drainAll();
+    expect(badge.style.display).toBe("none");
+    // Settings arrived, so the modal opened: it asks for the entity lists.
+    expect(p.urls().some((u) => u.endsWith("/anon-entities"))).toBe(true);
+  });
+
   it("the page loads the painter before the Presidio module and keeps a live region for it", () => {
     const html = readFileSync(new URL("../../../public/dashboard.html", import.meta.url), "utf8");
     const painter = html.indexOf('src="/js/dashboard-presidio-badge.js"');

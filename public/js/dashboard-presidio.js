@@ -64,7 +64,7 @@
     document.getElementById("status").textContent =
       "Anon control endpoint missing — restart the companion server (stop it, then `npm run dev`) to load the latest endpoints.";
   }
-  function loadAnonToggle(caseId) {
+  function loadAnonToggle(caseId, onLoaded) { // #3513: onLoaded lets a badge click finish opening the modal
     fetch(`/cases/${caseId}/anon-control`)
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -72,9 +72,10 @@
       })
       .then((c) => {
         anonControl = c;
-        renderAnonToggle();
+        return renderAnonToggle(), true;
       })
-      .catch(() => anonUnavailable());
+      .catch(() => anonUnavailable())
+      .then((ok) => ok && onLoaded && onLoaded()); // outside the catch: a modal error is not "endpoint missing"
   }
   const currentCase = () => document.getElementById("caseId")?.value.trim();
   // `customToo` is only for the modal's first load. Every other refresh (after Hide from AI, or an
@@ -613,7 +614,11 @@
       document.getElementById("status").textContent = "connect to a case first";
       return;
     }
-    if (!anonControl) return void (document.getElementById("status").textContent = "Anonymization settings are not loaded yet — try again in a moment"); // #3513: never a silent click
+    if (!anonControl) { // #3513: settings never arrived — re-ask (and retry the queue), open once they do
+      document.getElementById("status").textContent = "loading Anonymization settings…";
+      loadPresidioPending(caseId);
+      return loadAnonToggle(caseId, () => currentCase() === caseId && anonControl && openAnonModal());
+    }
     fillAnonControlFields();
     document.getElementById("anonCustCat").innerHTML =
       ANON_ENTITY_CATEGORIES.map(
