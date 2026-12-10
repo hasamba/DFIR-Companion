@@ -5,7 +5,7 @@ import { canonicalHostName } from "../analysis/hostAlias.js";
 import { emptyHostFingerprint, EMPTY_HOST_FINGERPRINT } from "../analysis/hostScope.js";
 import { loadHostScopeView, type HostScopeView } from "../analysis/hostScopeLoad.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
-import type { HostScopeStatus } from "../analysis/hostScopeStore.js";
+import { HostScopeSubmissionConflict, type HostScopeStatus } from "../analysis/hostScopeStore.js";
 import { ScopeStore } from "../analysis/scope.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
@@ -28,6 +28,8 @@ const DECIDABLE: readonly HostScopeStatus[] = [
   "out-of-scope",
 ];
 const NEEDS_REASON: readonly HostScopeStatus[] = ["cleared", "out-of-scope"];
+// #3449: the panel's per-submission id (a crypto.randomUUID() fits), the shape Watson's keys use.
+const SUBMISSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
  * The ledger plus the Hide out-of-scope spellings, as this route serves them. The cockpit's story
@@ -114,6 +116,16 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
     if (NEEDS_REASON.includes(to) && !reason) {
       return res.status(400).json({ error: `a reason is required to record "${to}"` });
     }
+    // Optional: a request without one (an older tab, a script) records exactly as before.
+    const submissionId: unknown = req.body?.submissionId;
+    if (
+      submissionId !== undefined &&
+      (typeof submissionId !== "string" || !SUBMISSION_ID_RE.test(submissionId))
+    ) {
+      return res
+        .status(400)
+        .json({ error: "submissionId must be 8-64 letters, digits, dashes or underscores" });
+    }
 
     try {
       // Read the ledger first so the decision records the CURRENT evidence as its basis — otherwise
@@ -145,10 +157,13 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
             window,
           },
         },
+        // A repeat of a recorded id appends nothing; the answer below is built the same way (#3449).
+        ...(submissionId ? { submissionId } : {}),
       });
       const { ledger, ...outOfScope } = await view(caseId);
       return res.status(200).json({ ...ledger, ...outOfScope });
     } catch (err) {
+      if (err instanceof HostScopeSubmissionConflict) return res.status(409).json({ error: err.message });
       return res.status(500).json({ error: (err as Error).message });
     }
   });

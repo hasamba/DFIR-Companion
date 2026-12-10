@@ -353,3 +353,53 @@ describe("/cases/:id/host-scope", () => {
     expect(Object.keys(ledger)).not.toContain("outOfScopeShownForReview");
   });
 });
+
+// #3449: a decision retried after a lost answer carries the same submission id and is recorded once.
+describe("/cases/:id/host-scope/:host submission id", () => {
+  const post = (body: Record<string, unknown>, host = "ws-042") =>
+    request(app).post(`/cases/c1/host-scope/${host}`).send(body);
+
+  it("records a repeated submission id once and answers both with the current ledger", async () => {
+    const body = { to: "out-of-scope", reason: "decommissioned", submissionId: "sub-1234-abcd" };
+    const first = await post(body);
+    const again = await post({ ...body, reason: "retyped" });
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    const decisions = await hostScopeStore.load("c1");
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0].reason).toBe("decommissioned");
+    // The repeat goes through the same response build: ledger plus the Hide out-of-scope spellings.
+    const row = again.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.effectiveStatus).toBe("out-of-scope");
+    expect(row.decision.submissionId).toBe("sub-1234-abcd");
+    expect(again.body.outOfScopeSpellings).toEqual(["ws-042"]);
+  });
+
+  it("rejects a malformed submission id and records nothing", async () => {
+    for (const submissionId of ["short", "has spaces in it", "x".repeat(65), 12345678, "dots.are.not.ok"]) {
+      const res = await post({ to: "suspected", submissionId });
+      expect(res.status).toBe(400);
+    }
+    expect(await hostScopeStore.load("c1")).toEqual([]);
+  });
+
+  it("refuses the same submission id for a different status or host", async () => {
+    expect((await post({ to: "suspected", submissionId: "sub-5678-efgh" })).status).toBe(200);
+    expect((await post({ to: "confirmed", submissionId: "sub-5678-efgh" })).status).toBe(409);
+    expect((await post({ to: "suspected", submissionId: "sub-5678-efgh" }, "ws-other")).status).toBe(409);
+    expect(await hostScopeStore.load("c1")).toHaveLength(1);
+  });
+
+  it("still records every decision sent without a submission id", async () => {
+    await post({ to: "suspected" });
+    await post({ to: "suspected" });
+    expect(await hostScopeStore.load("c1")).toHaveLength(2);
+  });
+
+  it("serves the submission id on the GET row's decision", async () => {
+    await post({ to: "suspected", submissionId: "sub-9999-zzzz" });
+    const res = await request(app).get("/cases/c1/host-scope");
+    const row = res.body.hosts.find((h: { name: string }) => h.name === "ws-042");
+    expect(row.decision.submissionId).toBe("sub-9999-zzzz");
+  });
+});

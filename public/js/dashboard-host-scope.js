@@ -31,6 +31,16 @@
   let ledgerCase = null;
   const savingHosts = new Map();
   const savingKey = (caseId, host) => `${caseId}\n${host}`;
+  // #3449: the submission id of a decision whose answer was lost, keyed like savingHosts →
+  // { to, submissionId }. Pressing the same action on that host again is the retry and reuses the
+  // id, so the server records it once. Forgotten on any definite answer, when a painted board shows
+  // it landed, on a different action for the host, and when another case's board loads — a stale id
+  // would make a later genuine repeat of the same call silently disappear.
+  const pendingSubmissions = new Map();
+  const newSubmissionId = () =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Date.now().toString(36) + Math.random().toString(16).slice(2);
 
   const STATUS_LABEL = {
     unknown: "Not assessed",
@@ -373,6 +383,7 @@
       if (seq !== hostScopeLoadSeq) return; // a stale success must not overwrite the newer case
       hostScopeLedger = ledger;
       ledgerCase = caseId;
+      retireSubmissions(caseId, ledger);
       releaseSaving(caseId, (entry) => entry.settledAt !== null && seq > entry.settledAt);
       paintHostScope();
       paintContainmentOf(caseId, ledger.containment); // #3230: the summary rides on the ledger
@@ -398,6 +409,25 @@
     return true;
   }
 
+  /** Forget pending submission ids of other cases, and of hosts whose painted decision carries it (#3449). */
+  function retireSubmissions(caseId, ledger) {
+    const hosts = (ledger && ledger.hosts) || [];
+    for (const [key, pend] of pendingSubmissions) {
+      if (!key.startsWith(`${caseId}\n`)) {
+        pendingSubmissions.delete(key);
+        continue;
+      }
+      const row = hosts.find((h) => savingKey(caseId, h.name) === key);
+      if (row && row.decision && row.decision.submissionId === pend.submissionId) pendingSubmissions.delete(key);
+    }
+  }
+
+  /** Forget `key`'s pending submission id if it is still `submissionId` (#3449). */
+  function forgetSubmission(key, submissionId) {
+    const pend = pendingSubmissions.get(key);
+    if (pend && pend.submissionId === submissionId) pendingSubmissions.delete(key);
+  }
+
   /** Free the saving hosts of `caseId` that `done` accepts (#3443). */
   function releaseSaving(caseId, done) {
     for (const [key, entry] of savingHosts) if (key.startsWith(`${caseId}\n`) && done(entry)) savingHosts.delete(key);
@@ -406,7 +436,7 @@
   // The decision itself. Resolves { applied, settledAt }: whether this answer was painted, and the
   // load generation when it settled (a load started after that reflects it). A refusal throws with
   // `definite`; a lost answer (network, unreadable body) throws without it: it may have been recorded.
-  async function decide(caseId, host, to, reason) {
+  async function decide(caseId, host, to, reason, submissionId) {
     // Capture the generation token: if a newer ledger load starts while this decision is in
     // flight (a case switch, or a reload), the response's ledger belongs to the superseded state
     // and must not overwrite the newer one — the same rule loadHostScope enforces. The decision
@@ -423,7 +453,7 @@
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ to, reason }),
+          body: JSON.stringify(submissionId ? { to, reason, submissionId } : { to, reason }),
         },
       );
       if (!r.ok) {
@@ -449,6 +479,7 @@
     if (seq === hostScopeLoadSeq) {
       hostScopeLedger = ledger;
       ledgerCase = caseId;
+      retireSubmissions(caseId, ledger);
       // Every decision of the case has settled and none was skipped: this board reflects them all.
       releaseSaving(caseId, (entry) => entry.settledAt !== null || entry === savingHosts.get(savingKey(caseId, host)));
       paintHostScope();
@@ -536,17 +567,25 @@
     // `void deleteHunt().catch(reportActionError)`): a rejected fetch or a server rejection means
     // the decision never reached the ledger, and the panel is not repainted, so the UI cannot
     // pretend it succeeded.
+    // #3449: the same action on this host after a lost answer is the retry — reuse its id. The
+    // reason is not compared: a retyped one rarely matches, and if the first landed its reason stands.
+    const pend = pendingSubmissions.get(key);
+    const submissionId = pend && pend.to === to ? pend.submissionId : newSubmissionId();
+    pendingSubmissions.set(key, { to, submissionId });
     const entry = { settledAt: null };
     savingHosts.set(key, entry);
     paintHostScope();
-    decide(caseId, host, to, reason).then(
+    decide(caseId, host, to, reason, submissionId).then(
       (out) => {
+        forgetSubmission(key, submissionId); // answered: recorded once, a later press is a new call
         if (savingHosts.get(key) !== entry) return;
         if (out.applied) savingHosts.delete(key);
         else entry.settledAt = out.settledAt; // freed by the next load that reflects it
         repaintIfShowing(caseId);
       },
       (err) => {
+        // A 4xx refusal recorded nothing; a lost answer or a 5xx keeps the id for the retry.
+        if (err && err.definite) forgetSubmission(key, submissionId);
         if (savingHosts.get(key) !== entry) return;
         if (err && err.definite) {
           savingHosts.delete(key);
