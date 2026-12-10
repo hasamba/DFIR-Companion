@@ -438,6 +438,9 @@ export interface AppOptions {
   // onDropStatus pings dashboard clients to re-fetch after a sweep that imported or failed something.
   dropStatusStore?: DropStatusStore;
   onDropStatus?: (caseId: string) => void;
+  // The import-time duplicate-host check found pairs awaiting a decision: tell open dashboards to
+  // re-read them. With AI off no "on hold"/"idle" status ever reaches the dashboard mid-import.
+  onHostDuplicates?: (caseId: string) => void;
   // The case's offline-collector builds and their passwords (#3336): a returned collection zip's
   // passwords are tried from here, and a build's superTimelineOnly applies once the zip is linked
   // to it. Absent → no builds (an encrypted collection asks the analyst for its password).
