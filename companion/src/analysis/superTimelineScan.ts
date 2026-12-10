@@ -7,13 +7,14 @@ import type { SearchPrefilterPlan } from "./searchFoldPrefilter.js";
 
 export const MAX_QUERY_PAGE = 10_000;
 
-/** One row as the worker sends it. `event` is null only for a row an in-page filter set aside. */
+/** One row as the worker sends it. */
 export interface RawSuperScanRow {
-  event: ForensicEvent | null;
+  event: ForensicEvent;
   labels: string[];
   tagLabels?: string[]; // the row's event-tag labels, when the scan was asked for them (#2070)
   rowId: number;
   sortMs: number;
+  at?: number; // in-page filter only: the row's index in its whole page
 }
 
 // Two phases, one per kind of row, so each page is a range read of the time index (#1429):
@@ -24,9 +25,10 @@ interface SuperScanCursor {
   afterRowId: number;
 }
 
-interface SuperScanResult {
+export interface SuperScanResult {
   rows: RawSuperScanRow[];
   nextCursor: SuperScanCursor | null;
+  scanned?: number; // in-page filter only: every row the page read, candidates or not
 }
 
 /**
@@ -51,7 +53,7 @@ export async function* superScanPages(
   dbPath: string,
   query: Record<string, unknown>,
   batchSize: number,
-): AsyncGenerator<RawSuperScanRow[]> {
+): AsyncGenerator<SuperScanResult> {
   let cursor: SuperScanCursor | null = null;
   do {
     const result: SuperScanResult = await caseSqliteWorker.request<SuperScanResult>({
@@ -65,7 +67,7 @@ export async function* superScanPages(
         limit: Math.max(1, Math.min(MAX_QUERY_PAGE, Math.floor(batchSize))),
       },
     });
-    yield result.rows;
+    yield result;
     cursor = result.nextCursor;
   } while (cursor);
 }
@@ -73,27 +75,29 @@ export async function* superScanPages(
 /**
  * The batches eventBatches would yield, minus the rows an in-page filter set aside (#3507).
  *
- * Every row of the store still arrives, a set-aside one as a null event, so the batch edges are
- * counted on the WHOLE store exactly as eventBatches counts them: batch k holds the candidates
- * among rows k*batchSize .. (k+1)*batchSize-1. A caller that sorts or caps within a batch then
- * sees the same answer it saw over the full batches, as long as it would have dropped every
- * set-aside row anyway. A batch with no candidate is skipped.
+ * Each candidate carries its index in a page that read every row, and each page says how many it
+ * read, so a candidate's rank in the WHOLE store is known and the batch edges fall exactly where
+ * eventBatches puts them: batch k holds the candidates among rows k*batchSize .. (k+1)*batchSize-1.
+ * A caller that sorts or caps within a batch then sees the same answer it saw over the full
+ * batches, as long as it would have dropped every set-aside row anyway. A batch with no candidate
+ * is skipped.
  */
 export async function* candidateBatches(
-  pages: AsyncIterable<RawSuperScanRow[]>,
+  pages: AsyncIterable<SuperScanResult>,
   batchSize: number,
 ): AsyncGenerator<ForensicEvent[]> {
   let seen = 0;
+  let current = 0;
   let batch: ForensicEvent[] = [];
-  for await (const rows of pages) {
-    for (const row of rows) {
-      if (row.event) batch.push(upgradeForensicEvent(row.event));
-      seen += 1;
-      if (seen % batchSize === 0) {
-        if (batch.length) yield batch;
-        batch = [];
-      }
+  for await (const page of pages) {
+    for (const row of page.rows) {
+      const index = Math.floor((seen + (row.at ?? 0)) / batchSize);
+      if (index !== current && batch.length) yield batch;
+      if (index !== current) batch = [];
+      current = index;
+      batch.push(upgradeForensicEvent(row.event));
     }
+    seen += page.scanned ?? page.rows.length;
   }
   if (batch.length) yield batch;
 }

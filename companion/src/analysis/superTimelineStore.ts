@@ -107,7 +107,7 @@ export const DEFAULT_SUPER_MAX = 100_000;
 export const DEFAULT_SUPER_QUERY_LIMIT = 500;
 const SCAN_BATCH_SIZE = 1_000;
 // A whole-store scan row, its event upgraded on read.
-type SuperScanRow = Omit<RawSuperScanRow, "event"> & { event: ForensicEvent };
+type SuperScanRow = RawSuperScanRow;
 
 /**
  * What one run of the cap dropped (#1535). `from`/`to` are the earliest and latest EVENT times
@@ -764,7 +764,7 @@ export class SuperTimelineStore {
     tagLabels = false,
   ): AsyncGenerator<SuperScanRow> {
     const query = { from: time.from, to: time.to, tagLabels, ...searchPrefilterQuery(search) };
-    for await (const rows of superScanPages(this.databasePath(caseId), query, batchSize))
-      for (const row of rows) yield { ...row, event: upgradeForensicEvent(row.event as ForensicEvent) };
+    for await (const page of superScanPages(this.databasePath(caseId), query, batchSize))
+      for (const row of page.rows) yield { ...row, event: upgradeForensicEvent(row.event) };
   }
 }
