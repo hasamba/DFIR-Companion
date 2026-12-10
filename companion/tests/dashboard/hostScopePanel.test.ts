@@ -263,6 +263,7 @@ describe("recording a host-scope decision", () => {
 interface HostScopeLoadApi {
   loadHostScope(caseId: string): Promise<void>;
   decideHostScope(caseId: string, host: string, to: string, reason: string): Promise<boolean>;
+  initHostScope(): void;
 }
 
 interface PendingFetch {
@@ -714,6 +715,26 @@ describe("the Scope panel's placeholder", () => {
     expect(body.textContent).toBe(STOPPED);
     resets[0]("c2");
     expect(body.textContent).toBe("Loading scope…");
+  });
+
+  // #3480: a page's first case load stopped before this panel's turn never calls loadHostScope, so the
+  // page's load-time initHostScope must register the reset listener.
+  it("says Not loaded when the first case load stops before the panel's turn (#3480)", () => {
+    const { p, body, resets } = withReset();
+    expect(resets).toHaveLength(0); // nothing registers at module load
+    p.initHostScope();
+    expect(resets).toHaveLength(1);
+    resets[0](null);
+    expect(body.textContent).toBe(STOPPED);
+    resets[0]("c2");
+    expect(body.textContent).toBe("Loading scope…");
+  });
+
+  it("registers the reset listener only once across initHostScope and loadHostScope (#3480)", () => {
+    const { p, resets } = withReset();
+    p.initHostScope();
+    void p.loadHostScope("c1");
+    expect(resets).toHaveLength(1);
   });
 
   it("never overwrites a painted board on reset", () => {

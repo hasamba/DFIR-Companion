@@ -74,6 +74,11 @@ function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
   return Object.freeze(value);
 }
 
+/** `value` deep-frozen under the test runner (a shared read must never be modified), else as is. */
+export function deepFreezeShared<T>(value: T): T {
+  return FREEZE_SHARED ? deepFreeze(value) : value;
+}
+
 function cacheFor(cases: CaseStore, source: CaseOpenStateSource): ReportLiteCache<InvestigationState> {
   const held = caches.get(source);
   if (held) return held;
@@ -101,7 +106,7 @@ export function caseOpenState(cases: CaseStore, source: CaseOpenStateSource): Ca
   const read = (caseId: string) => async (): Promise<InvestigationState> => {
     // No caller's signal here: one caller leaving must never cancel the load for the others.
     const state = await source.load(caseId);
-    return FREEZE_SHARED ? deepFreeze(state) : state;
+    return deepFreezeShared(state);
   };
   return {
     load: (caseId, opts) => cache.load(caseId, read(caseId), opts?.signal),
