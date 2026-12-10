@@ -727,3 +727,26 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 .aa-snippet { font-family: var(--font-mono, monospace); white-space: pre-wrap; }
 .aa-muted { color: var(--text-muted); font-size: 11px; }
 .aa-modal { max-width: 960px; max-height: 85vh; overflow: auto; }
+/* Threat Hunt panel: the graded hunt items table — one row per flagged program, grouped by host. */
+.hunt-items-caption { margin: 6px 0; }
+.hunt-items-scroll { max-height: 520px; overflow: auto; border: 1px solid var(--border-color);
+  border-radius: 6px; background: var(--bg-primary); }
+.hunt-items-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: auto; }
+.hunt-items-table th { position: sticky; top: 0; z-index: 1; text-align: left; padding: 7px 10px;
+  background: var(--bg-tertiary); color: var(--text-muted); font-weight: 600;
+  border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+.hunt-items-table td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--border-subtle); }
+.hunt-items-table tbody tr:last-child td { border-bottom: 0; }
+.hunt-items-table tbody tr:hover td { background: var(--hover-wash); }
+.hunt-items-table .hunt-kind { white-space: nowrap; color: var(--text-muted); }
+.hunt-items-table .hunt-item { min-width: 240px; max-width: 460px; overflow-wrap: anywhere;
+  font-family: var(--mono-font, monospace); font-size: 11px; color: var(--text-bright); }
+.hunt-items-table .hunt-sev-cell { white-space: nowrap; }
+.hunt-sev { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px;
+  font-weight: 600; border: 1px solid currentColor; }
+.hunt-items-table .hunt-hosts { min-width: 190px; max-width: 280px; overflow-wrap: anywhere; }
+.hunt-host-count { font-weight: 600; color: var(--text-bright); }
+.hunt-host-names { color: var(--text-dim); font-size: 11px; margin-top: 2px; }
+.hunt-items-table .hunt-why { min-width: 260px; color: var(--text-muted); }
+.hunt-filter-bar .hunt-filter-q { font-size: 12px; min-width: 240px; flex: 0 1 320px; }
+.hunt-items-table tr[hidden] { display: none; }
