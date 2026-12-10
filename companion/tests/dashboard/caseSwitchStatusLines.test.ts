@@ -27,7 +27,11 @@ function cancelAndReopen(p: Page, api: object, load: () => void) {
 describe("playbook status line (#2933)", () => {
   function playbook() {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-playbook.js", ESC, { ...p.globals, VHS_SEV_RANK: {} });
+    const api = loadDashboardModule<Api>(
+      "dashboard-playbook.js",
+      [...ESC, "dashboard-playbook-load-error.js"],
+      { ...p.globals, VHS_SEV_RANK: {} },
+    );
     api.initPlaybook();
     return { p, api };
   }

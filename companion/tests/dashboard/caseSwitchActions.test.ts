@@ -178,7 +178,11 @@ describe("pinned findings (#2929)", () => {
 describe("playbook hunt suggestions (#2929)", () => {
   function playbook() {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-playbook.js", ESC, { ...p.globals, VHS_SEV_RANK: {} });
+    const api = loadDashboardModule<Api>(
+      "dashboard-playbook.js",
+      [...ESC, "dashboard-playbook-load-error.js"],
+      { ...p.globals, VHS_SEV_RANK: {} },
+    );
     const loaded = async () => {
       api.loadPlaybook("CASE-A");
       p.requests[p.requests.length - 1].answer({ tasks: [], stats: null, control: null });
