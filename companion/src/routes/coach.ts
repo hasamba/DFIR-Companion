@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { recommendNextActions, type CoachRecommendation } from "../analysis/coach.js";
-import type { StateStore } from "../analysis/stateStore.js";
 import { countEnrichableWork } from "../enrichment/enrichService.js";
+import { loadCaseOpenState } from "./caseOpenState.js";
 import type { RouteContext } from "./context.js";
 
 /**
@@ -20,8 +20,10 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
   //   - playbookTasks — where next-step progress lives: the SAVED playbook, as the panel shows it, so
   //     the count reflects what the analyst has actually worked through. Never rebuilt here (#3494);
   //     a case that has never had a playbook saved derives once.
-  async function rank(stateStore: StateStore, caseId: string): Promise<CoachRecommendation[]> {
-    const state = await stateStore.load(caseId);
+  // The case itself is the shared, revision-keyed case-open state (#3509, caseOpenState.ts): the same
+  // full load the case-open panels use, so a refresh on an open case loads nothing. Read-only.
+  async function rank(caseId: string, res: Response): Promise<CoachRecommendation[]> {
+    const state = await loadCaseOpenState(ctx, caseId, res);
     const [providers, playbookTasks] = await Promise.all([
       ctx.enabledProvidersFor(caseId),
       ctx.readPlaybook(caseId),
@@ -35,8 +37,7 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
   // Return a ranked list of next-action recommendations for the case. The dashboard sidebar shows
   // the first (highest priority) item and can expand to show the rest.
   app.get("/cases/:id/coach/next-actions", async (req: Request, res: Response) => {
-    const stateStore = options.stateStore;
-    if (!stateStore) return res.status(501).json({ error: "state store not configured" });
+    if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     const caseId = req.params.id;
     try {
       // StateStore.load answers a missing case with emptyState, so without this the route would 200
@@ -45,7 +46,7 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
       if (!(await store.caseExists(caseId))) {
         return res.status(404).json({ error: `case ${caseId} does not exist` });
       }
-      const recommendations = await rank(stateStore, caseId);
+      const recommendations = await rank(caseId, res);
       return res.status(200).json({ caseId, recommendations });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -54,14 +55,13 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
 
   // Lightweight alias returning only the top recommendation for the sidebar card.
   app.get("/cases/:id/coach/next-action", async (req: Request, res: Response) => {
-    const stateStore = options.stateStore;
-    if (!stateStore) return res.status(501).json({ error: "state store not configured" });
+    if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     const caseId = req.params.id;
     try {
       if (!(await store.caseExists(caseId))) {
         return res.status(404).json({ error: `case ${caseId} does not exist` });
       }
-      const recommendations = await rank(stateStore, caseId);
+      const recommendations = await rank(caseId, res);
       const top = recommendations[0] ?? null;
       return res.status(200).json({ caseId, recommendation: top, total: recommendations.length });
     } catch (err) {

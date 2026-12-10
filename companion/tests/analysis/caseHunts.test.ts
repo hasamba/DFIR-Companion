@@ -247,6 +247,23 @@ describe("playbook hunt languages (#2559)", () => {
     expect(plan.languages).toEqual({ t1: "cql", t2: "vql", t3: "vql" });
   });
 
+  // #3509: the playbook GET hands in the case-open state it already shares; the answer must be the
+  // one a fresh whole-case load gives, and no load of its own is made.
+  it("a state handed in gives the same plan as a fresh load, without loading the case", async () => {
+    await seed(
+      [ev("c0", ["CrowdStrike Falcon"], "cs0"), ev("v1", ["Velociraptor"], "h", { artifactName: "A" })],
+      [finding("f1", ["c0"]), finding("f2", ["v1"])],
+    );
+    const tasks = [task("t1", "f1"), task("t2", "f2"), task("t3")];
+    const fresh = await pipeline().caseHunts.planPlaybook("c1", tasks);
+    const state = Object.freeze(await stateStore.load("c1"));
+    const loads = vi.spyOn(stateStore, "load");
+    const handed = await pipeline().caseHunts.planPlaybook("c1", tasks, { state });
+    expect(loads).not.toHaveBeenCalled();
+    expect(handed).toEqual(fresh);
+    loads.mockRestore();
+  });
+
   it("writes per-task queries in the language asked, through its own prompt", async () => {
     await seed(csFiles(2), [finding("f1", ["c0"])]);
     reply = () => ({

@@ -148,6 +148,9 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   "/coach/next-actions",
   "/coach/next-action",
   "/remediation",
+  // #3509: the Playbook GET reads the shared case-open state for its hunt-language plan and can be
+  // the request that starts that whole-case load, so it is admitted like the panels it shares with.
+  "/playbook",
 ]);
 
 /** Covered GETs whose path carries an id, matched on the lowercased relative path (#3195). */

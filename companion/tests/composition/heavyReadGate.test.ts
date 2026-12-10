@@ -376,6 +376,8 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
       ...["/mobile-permission-chains", "/attribution-gap-leads", "/anon-entities"],
       // #3267: the whole-case loads that go through a route-local helper.
       ...["/main-source", "/coach/next-actions", "/coach/next-action", "/remediation"],
+      // #3509: the Playbook GET can start the shared case-open load.
+      "/playbook",
     ];
     for (const path of covered) expect(HEAVY_READ_PATHS, path).toContain(path);
     // #3195: the hunt checklist has a per-requirement id, so it is matched by pattern.

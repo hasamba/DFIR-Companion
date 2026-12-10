@@ -23,6 +23,8 @@ import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { isFrozenCase } from "./importCaseGuard.js";
 import { registerHuntRunReportRoute } from "./huntRunReport.js";
+import { caseOpenStateOf } from "./caseOpenState.js";
+import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { PlaybookLanguageHuntStore } from "../analysis/playbookLanguageHunts.js";
 import {
   freshLanguageHunts,
@@ -74,6 +76,25 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
   // Module-private wrapper mirroring createApp's logLine (serverLogger.info), so the moved handler
   // bodies keep their original `logLine(...)` calls verbatim.
   const logLine = (msg: string): void => ctx.serverLogger.info(msg);
+  // #3509: the GET's hunt-language plan over the shared case-open state. Without a route-level
+  // state store the pipeline loads the case itself. Any failure (a read error, the client leaving
+  // while the shared load runs) gives no plan, never a failed GET.
+  const sharedState = caseOpenStateOf(ctx);
+  const planOf = async (
+    pipeline: NonNullable<typeof options.pipeline>,
+    caseId: string,
+    tasks: readonly PlaybookTask[],
+    res: Response,
+  ) => {
+    try {
+      const state = sharedState
+        ? await sharedState.load(caseId, { signal: requestAbortSignal(res) })
+        : undefined;
+      return await pipeline.caseHunts.planPlaybook(caseId, tasks, { state });
+    } catch {
+      return null;
+    }
+  };
   // #2559: per-task hunts in the case's main-source language, persisted beside the VQL ones.
   const languageHuntStore = options.playbookHuntStore ? new PlaybookLanguageHuntStore(ctx.store) : undefined;
 
@@ -172,10 +193,11 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
       // so they survive a page refresh but a reworded/deleted task drops its stale hunt.
       const frozen = await isFrozenCase(ctx.store, req.params.id);
       const huntSuggestions = await loadFreshHunts(req.params.id, tasks, !frozen);
-      // #2559: a VQL card shows only while its task's hunt language is still VQL.
-      const plan = options.pipeline
-        ? await options.pipeline.caseHunts.planPlaybook(req.params.id, tasks).catch(() => null)
-        : null;
+      // #2559: a VQL card shows only while its task's hunt language is still VQL. #3509: the plan
+      // reads the shared case-open state (one load per case read revision, kept for the panels),
+      // not a whole-case load of its own. A failed read or plan leaves the plan out, as before.
+      const plan = options.pipeline ? await planOf(options.pipeline, req.params.id, tasks, res) : null;
+      if (clientGone(res)) return; // left while the shared load ran: build nothing for a closed socket
       const vqlIds = plan ? new Set(vqlTasksOf(tasks, plan).map((t) => t.id)) : null;
       const languageHuntSuggestions = plan
         ? await freshLanguageHunts(languageHuntStore, req.params.id, tasks, plan.languages)
