@@ -1,16 +1,11 @@
 import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import type { AssetType } from "../analysis/assetGraph.js";
-import {
-  LoginGraphBuilder,
-  loginEdgeEvents,
-  DEFAULT_MAX_EDGES,
-  type LoginEdgeEvent,
-} from "../analysis/loginGraph.js";
+import { DEFAULT_MAX_EDGES } from "../analysis/loginGraph.js";
+import { loadLoginEdgeEvents, loadLoginGraph } from "../analysis/loginGraphLoad.js";
 import { mergeIocs } from "../analysis/iocMerge.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
-import { trackedWork } from "../analysis/pendingWork.js";
 
 /**
  * analysisGraph domain: the read-mostly ANALYSIS / VISUALIZATION projections derived from a case's
@@ -106,17 +101,14 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     try {
       const raw = Number(s(req.query.maxEdges));
       const maxEdges = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : DEFAULT_MAX_EDGES;
-      const store = options.superTimelineStore;
-      // Tracked so admission control holds this request's slot until the page reads settle (#2128).
-      const builder = await trackedWork(async () => {
-        const graph = new LoginGraphBuilder();
-        for await (const batch of store.eventBatches(req.params.id)) {
-          if (clientGone(res)) return null; // #2121: stop streaming the super-timeline for a gone client
-          graph.add(batch);
-        }
-        return graph;
-      });
-      if (!builder) return;
+      // Reused until the rows change, and tracked so admission control holds this request's slot
+      // until the scan settles (#3507, #2128). A gone client stops its own scan (#2121).
+      const builder = await loadLoginGraph(
+        options.superTimelineStore,
+        req.params.id,
+        requestAbortSignal(res),
+      );
+      if (clientGone(res)) return;
       return res.status(200).json({ ...builder.build(maxEdges), generatedAt: new Date().toISOString() });
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
@@ -144,13 +136,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
         outcome: outcome === "failed" ? ("failed" as const) : ("success" as const),
         limit,
       };
-      let total = 0;
-      const events: LoginEdgeEvent[] = [];
-      for await (const batch of options.superTimelineStore.eventBatches(req.params.id)) {
-        const partial = loginEdgeEvents(batch, query);
-        total += partial.total;
-        if (events.length < limit) events.push(...partial.events.slice(0, limit - events.length));
-      }
+      // Reads only rows that can name the host (#3507); same answer as a full read.
+      const { events, total } = await loadLoginEdgeEvents(options.superTimelineStore, req.params.id, query);
       return res.status(200).json({ events, total });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });

@@ -629,7 +629,12 @@ function scanSuper(dbPath, query) {
     // JSON. Sound — it never drops a row the JS matcher accepts — and absent unless the caller asks,
     // so whole-store readers (eventBatches, scanWindow) still see every row. The keyset cursor is
     // on (timestamp_ms, row_id), independent of the WHERE, so paging stays valid.
-    addSearchPrefilter(db, query, where, params, "e.payload");
+    // searchInsidePage (#3507) keeps every row and sends the payload only for a candidate: a page
+    // is then the same rows a whole-store scan pages, so the caller's batch edges do not move.
+    const pick = { where: [], params: [] };
+    const inPage = !!(query && query.searchInsidePage);
+    addSearchPrefilter(db, query, inPage ? pick.where : where, inPage ? pick.params : params, "e.payload");
+    const payload = pick.where.length ? "CASE WHEN " + pick.where[0] + " THEN e.payload END AS payload" : "e.payload";
     const limit = Math.max(1, Math.min(10000, Math.floor((query && query.limit) || 1000)));
     const phase = query && query.phase === "undated" ? "undated" : "dated";
     const tagLabels = !!(query && query.tagLabels === true);
@@ -638,21 +643,21 @@ function scanSuper(dbPath, query) {
     if (phase === "dated") {
       const afterMs = query && Number.isFinite(query.afterMs) ? query.afterMs : -9007199254740992;
       rows = superPageWithLabels(db,
-        "SELECT e.row_id, e.entity_id, e.timestamp_ms AS sort_ms, e.payload FROM entities e WHERE " +
+        "SELECT e.row_id, e.entity_id, e.timestamp_ms AS sort_ms, " + payload + " FROM entities e WHERE " +
         where.concat(["e.timestamp_ms IS NOT NULL", "(e.timestamp_ms>? OR (e.timestamp_ms=? AND e.row_id>?))"]).join(" AND ") +
         " ORDER BY e.timestamp_ms, e.row_id LIMIT ?",
-        params.concat([afterMs, afterMs, afterRowId, limit + 1]), tagLabels);
+        pick.params.concat(params, [afterMs, afterMs, afterRowId, limit + 1]), tagLabels);
     } else {
       rows = superPageWithLabels(db,
-        "SELECT e.row_id, e.entity_id, 9007199254740991 AS sort_ms, e.payload FROM entities e WHERE " +
+        "SELECT e.row_id, e.entity_id, 9007199254740991 AS sort_ms, " + payload + " FROM entities e WHERE " +
         where.concat(["e.timestamp_ms IS NULL", "e.row_id>?"]).join(" AND ") +
         " ORDER BY e.row_id LIMIT ?",
-        params.concat([afterRowId, limit + 1]), tagLabels);
+        pick.params.concat(params, [afterRowId, limit + 1]), tagLabels);
     }
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
     const mapped = pageRows.map((row) => ({
-      event: JSON.parse(row.payload),
+      event: row.payload == null ? null : JSON.parse(row.payload),
       labels: JSON.parse(row.labels),
       ...(typeof row.tag_labels === "string" ? { tagLabels: JSON.parse(row.tag_labels) } : {}),
       rowId: row.row_id,

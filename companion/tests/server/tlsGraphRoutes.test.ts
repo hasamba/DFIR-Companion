@@ -1,7 +1,7 @@
 // #997 (cross-upload half): GET /cases/:id/tls-graph reads the case's TLS-graph rows from the
 // forensic timeline AND the super-timeline (every graph row is Info, so after demote they live in
 // the second) and merges them by node identity at read time.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createApp } from "../../src/server.js";
 import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
+import { buildTlsCaseGraph } from "../../src/analysis/tlsCaseGraph.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import type { TlsGraphBlock } from "../../src/analysis/canonicalTls.js";
 
@@ -81,5 +82,49 @@ describe("GET /cases/:id/tls-graph", () => {
     expect(res.body.nodes[0].names.listed).toEqual(["a.example.net", "b.example.net"]);
     expect(res.body.nodes[0].crossFacts[0]).toMatch(/^names differ between sensors/);
     expect(res.body.basis).toMatch(/no contact with any observed infrastructure/);
+  });
+
+  // #3507: the super-timeline half is reused until its rows change; the forensic half is fresh.
+  it("reads the super-timeline once while it stays the same, and answers what a full read does", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-tls-graph-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const superTimelineStore = new SuperTimelineStore(store);
+    const app = createApp(store, { stateStore, superTimelineStore });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const forensic = [graphRow("f1", "sensor-a", ["a.example.net"], "u1")];
+    await stateStore.save({ ...emptyState("c1"), forensicTimeline: forensic });
+    const superRows = [
+      graphRow("s1", "sensor-b", ["b.example.net"], "u2"),
+      { ...graphRow("s2", "sensor-c", ["c.example.net"], "u3"), importedAt: "2026-01-02T00:00:00.000Z" },
+      { ...graphRow("plain", "sensor-c", [], "u3"), canonical: undefined },
+    ];
+    await superTimelineStore.append("c1", superRows);
+    const scans = vi.spyOn(superTimelineStore, "eventBatches");
+    const strip = (b: Record<string, unknown>) => ({ ...b, generated: undefined });
+    const first = await request(app).get("/cases/c1/tls-graph");
+    const second = await request(app).get("/cases/c1/tls-graph");
+    expect(scans).toHaveBeenCalledTimes(1);
+    expect(strip(second.body)).toEqual(strip(first.body));
+    const stored: ForensicEvent[] = [];
+    for await (const batch of superTimelineStore.eventBatches("c1")) stored.push(...batch);
+    expect(strip(first.body)).toEqual(
+      strip(JSON.parse(JSON.stringify(buildTlsCaseGraph([...forensic, ...stored])))),
+    );
+
+    // A forensic-only change shows at once; a super-timeline change re-reads the store.
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [...forensic, graphRow("f2", "sensor-d", ["d.example.net"], "u4")],
+    });
+    const forensicChanged = await request(app).get("/cases/c1/tls-graph");
+    expect(forensicChanged.body.rowsRead).toBe(first.body.rowsRead + 1);
+    expect(scans).toHaveBeenCalledTimes(2); // the spy counts its own read above
+    await superTimelineStore.append("c1", [
+      { ...graphRow("s3", "sensor-e", ["e.example.net"], "u5"), timestamp: "2026-01-03T00:00:00.000Z" },
+    ]);
+    const superChanged = await request(app).get("/cases/c1/tls-graph");
+    expect(superChanged.body.rowsRead).toBe(first.body.rowsRead + 2);
+    expect(scans).toHaveBeenCalledTimes(3);
   });
 });
