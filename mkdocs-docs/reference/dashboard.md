@@ -1153,7 +1153,7 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   guessed from its artifact names, "Windows (guessed — confirm in Settings)", until you save it once
   in the editor; the guess is used meanwhile. A bundle that mixes OSes, or has no OS-specific
   artifact, shows **OS not set**: its run form keeps the OS choice (default any OS). Built-in Best
-  Practice is now three bundles: Best Practice (Windows), Best Practice - Linux and Best Practice -
+  Practice is now three bundles: Best Practice - Windows, Best Practice - Linux and Best Practice -
   macOS. An edited built-in keeps the built-in's OS; any artifact in it for another OS is left out of
   the hunt and the server log says how many.
 - **Run a bundle** — every saved bundle with a **▶ Run** button. The button is disabled, and says
