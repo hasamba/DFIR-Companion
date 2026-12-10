@@ -156,15 +156,48 @@
     const f = toolbarFilter();
     const gaps = all.filter((h) => matchesToolbarFilter([h.name, ...(h.referencedBy || [])], f));
     if (!gaps.length) return `<p class="hs-empty">No scope gaps match the current filter.</p>`;
-    const items = gaps
-      .map((h) => {
-        const why = h.stale ? `clearance needs review — ${h.stale}` : h.gap;
-        return (
-          `<li><code>${esc(h.name)}</code>` + `<span class="hs-why">${esc(String(why))}</span></li>`
-        );
-      })
-      .join("");
-    return `<ol class="hs-gaps">${items}</ol>`;
+    return `<ol class="hs-gaps">${groupGaps(gaps).map(gapItem).join("")}</ol>`;
+  }
+
+  // A reason shared by this many hosts or more folds into one collapsed row. Twenty enrolled-only
+  // hosts printed the same sentence twenty times and pushed the rarer reasons out of view; one or
+  // two lines of the same reason are not clutter and stay as they are.
+  const GAP_FOLD_AT = 3;
+  const GAP_PREVIEW = 3;
+
+  function gapReason(h) {
+    return String(h.stale ? `clearance needs review — ${h.stale}` : h.gap);
+  }
+
+  // Groups keep the rank order: each group sits where its first (highest-ranked) host sat.
+  function groupGaps(gaps) {
+    const byReason = new Map();
+    for (const h of gaps) {
+      const why = gapReason(h);
+      byReason.set(why, [...(byReason.get(why) || []), h]);
+    }
+    return [...byReason].map(([why, hosts]) => ({ why, hosts }));
+  }
+
+  function gapItem({ why, hosts }) {
+    if (hosts.length < GAP_FOLD_AT) {
+      return hosts
+        .map((h) => `<li><code>${esc(h.name)}</code><span class="hs-why">${esc(why)}</span></li>`)
+        .join("");
+    }
+    const preview = hosts
+      .slice(0, GAP_PREVIEW)
+      .map((h) => `<code>${esc(h.name)}</code>`)
+      .join(", ");
+    const more = hosts.length - GAP_PREVIEW;
+    const all = hosts.map((h) => `<code>${esc(h.name)}</code>`).join("");
+    return (
+      `<li class="hs-gap-group"><details><summary>` +
+      `<strong class="hs-gap-n">${num(hosts.length)} hosts</strong>` +
+      `<span class="hs-why">${esc(why)}</span>` +
+      `<span class="hs-gap-preview">${preview}${more > 0 ? ` +${num(more)} more` : ""}</span>` +
+      `</summary><div class="hs-gap-hosts">${all}</div></details></li>`
+    );
   }
 
   function criteriaList(host) {

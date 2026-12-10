@@ -164,6 +164,7 @@ export async function huntSettle(
       inventory,
       entryIds: wanted.map((e) => e.id),
       grades: rankGrades(grades).slice(0, GRADES_KEPT),
+      gradesTotal: grades.length,
       approvedLabels: (extra?.approvedLabels ?? []).slice(0, GRADES_KEPT),
       gradedSignature: signature,
       ...(extra?.baselineVersion !== undefined ? { baselineVersion: extra.baselineVersion } : {}),

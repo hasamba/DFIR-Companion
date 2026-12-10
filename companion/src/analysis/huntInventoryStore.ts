@@ -18,6 +18,9 @@ export interface HuntInventoryRecord {
   entryIds: string[];
   /** The last grading's grades, worst first, capped at GRADES_KEPT (panel + report). */
   grades: HuntGrade[];
+  /** How many items the last grading flagged before the GRADES_KEPT cut. Absent on a record graded
+   *  before it was stored: then the total is unknown once `grades` is at the cap. */
+  gradesTotal?: number;
   /** Labels of the items the baseline approves — the AI's hunt framing says "Approved by client". */
   approvedLabels: string[];
   /** What the last grading read (coverage, settings, baseline version) — skip when unchanged. */
@@ -38,6 +41,12 @@ export const EMPTY_RECORD: HuntInventoryRecord = {
 
 const lock = new StateLock();
 
+/** A stored total is a whole number no smaller than the grades it kept. */
+function validTotal(total: unknown, grades: unknown): total is number {
+  const kept = Array.isArray(grades) ? Math.min(grades.length, GRADES_KEPT) : 0;
+  return typeof total === "number" && Number.isInteger(total) && total >= kept;
+}
+
 function parse(raw: unknown): HuntInventoryRecord {
   const r = raw as Partial<HuntInventoryRecord> | null;
   if (!r || typeof r !== "object" || !r.inventory || typeof r.inventory !== "object")
@@ -55,6 +64,7 @@ function parse(raw: unknown): HuntInventoryRecord {
       ? r.approvedLabels.filter((x): x is string => typeof x === "string").slice(0, GRADES_KEPT)
       : [],
     gradedSignature: !canon.changed && typeof r.gradedSignature === "string" ? r.gradedSignature : "",
+    ...(!canon.changed && validTotal(r.gradesTotal, r.grades) ? { gradesTotal: r.gradesTotal } : {}),
     ...(typeof r.baselineVersion === "number" ? { baselineVersion: r.baselineVersion } : {}),
   };
 }

@@ -4,7 +4,7 @@ import { isArchivedProfile } from "../analysis/clientProfile.js";
 import { loadHuntFramingFor } from "../analysis/huntFramingLoad.js";
 import { huntCoverageFromJobs } from "../analysis/huntFraming.js";
 import { loadHuntJobsSafe } from "../analysis/huntFramingLoad.js";
-import { hasHighOrCritical, reportItemOf } from "../analysis/huntReport.js";
+import { hasHighOrCritical, reportItemOf, itemsTotalFields } from "../analysis/huntReport.js";
 import { convertedState, convertRefusal, DEFAULT_CONVERT_TYPE_ID } from "../analysis/huntCase.js";
 import { logActivity } from "../analysis/activityLog.js";
 import type { RouteContext } from "./context.js";
@@ -55,6 +55,7 @@ export function registerHuntCaseRoutes(app: Express, ctx: RouteContext): void {
         coverage,
         convertOffered,
         items: (rec?.grades ?? []).map(reportItemOf),
+        ...itemsTotalFields(rec),
         regradeAvailable: hunt && !!options.huntGradingDeps,
         ...(profile ? { clientName: profile.name, currentBaselineVersion: profile.version } : {}),
         ...(profile && isArchivedProfile(profile) ? { clientArchived: true } : {}),

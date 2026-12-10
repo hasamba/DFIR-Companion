@@ -223,8 +223,10 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     const headings = tableRows(p).filter((r) => r.classList.contains("cb-group"));
     expect(headings.map((r) => r.querySelectorAll("td")[1].textContent)).toEqual([
       "scanner — 2 program(s), 2 host sighting(s)",
-      "other — 1 program(s), 1 host sighting(s)",
     ]);
+    // A one-file group gets no heading: grouping must never add a row for it.
+    expect(tableRows(p)).toHaveLength(4);
+    expect(programs(p)).toEqual(["scanner_2.5.exe", "scanner (2).exe", "other.exe"]);
     tick(headings[0]);
     expect(p.textContent).toContain("2 program(s) ticked");
     byText(p, "button", "Mark Not allowed")!.click();
@@ -234,6 +236,66 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
       "scanner_2.5.exe",
       "scanner (2).exe",
     ]);
+  });
+
+  it("Sort orders by how many hosts saw the file, either way, and List order puts it back", async () => {
+    const rows = [
+      row("mid.exe", { hostCount: 5 }),
+      row("rare.exe", { hostCount: 1 }),
+      row("common.exe", { hostCount: 40 }),
+      row("alpha.exe", { hostCount: 1 }),
+    ];
+    const h = harness({ body: { rows, total: 4 } });
+    await h.render();
+    const p = h.panel();
+    const sort = h.doc.getElementById("cbSort") as FakeEl;
+    sort.value = "hosts-asc";
+    sort.fire("change");
+    expect(programs(p)).toEqual(["alpha.exe", "rare.exe", "mid.exe", "common.exe"]);
+    sort.value = "hosts-desc";
+    sort.fire("change");
+    expect(programs(p)).toEqual(["common.exe", "mid.exe", "alpha.exe", "rare.exe"]);
+    sort.value = "name";
+    sort.fire("change");
+    expect(programs(p)).toEqual(["alpha.exe", "common.exe", "mid.exe", "rare.exe"]);
+    sort.value = "";
+    sort.fire("change");
+    expect(programs(p)).toEqual(["mid.exe", "rare.exe", "common.exe", "alpha.exe"]);
+  });
+
+  it("grouped and sorted, groups order by their total host sightings and files within by their own", async () => {
+    const rows = [
+      row("tool_1.exe", { group: "tool", hostCount: 2 }),
+      row("solo.exe", { group: "solo", hostCount: 3 }),
+      row("tool_2.exe", { group: "tool", hostCount: 1 }),
+    ];
+    const h = harness({ body: { rows, total: 3 } });
+    await h.render();
+    const p = h.panel();
+    const group = h.doc.getElementById("cbGroupByProgram") as FakeEl;
+    group.checked = true;
+    group.fire("change");
+    const sort = h.doc.getElementById("cbSort") as FakeEl;
+    sort.value = "hosts-asc";
+    sort.fire("change");
+    // solo totals 3, tool totals 3 — tie broken by name, so solo first; tool's files fewest first.
+    expect(programs(p)).toEqual(["solo.exe", "tool_2.exe", "tool_1.exe"]);
+    sort.value = "hosts-desc";
+    sort.fire("change");
+    expect(programs(p)).toEqual(["solo.exe", "tool_1.exe", "tool_2.exe"]);
+  });
+
+  it("sorts before paging, so the fewest-hosts files are on the first page", async () => {
+    const rows = Array.from({ length: 501 }, (_, i) =>
+      row(`t${String(i).padStart(3, "0")}.exe`, { hostCount: i === 500 ? 0 : 10 }),
+    );
+    const h = harness({ body: { rows, total: 501 } });
+    await h.render();
+    const p = h.panel();
+    const sort = h.doc.getElementById("cbSort") as FakeEl;
+    sort.value = "hosts-asc";
+    sort.fire("change");
+    expect(programs(p)[0]).toBe("t500.exe");
   });
 
   it("draws 500 rows at a time and Show more reaches the rest; Select all shown ticks only drawn rows", async () => {

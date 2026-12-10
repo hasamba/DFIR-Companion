@@ -1,7 +1,9 @@
 // Client Baseline confirm-list table (#3427): the rows waiting for the client, one row per program
 // name (#3435: the server folds every folder and evidence family of a program; .lnk shortcuts are left
-// off). The Path cell shows the first folder and, when there are more, every folder in a list. Filters (extension, evidence, text), "Group by program", "Select all shown", a live tick
-// count, and paging ("Show 500 more") so every row stays reachable without drawing thousands at once.
+// off). The Path cell shows the first folder and, when there are more, every folder in a list. Filters (extension, evidence, text), "Group by program", a sort by how many hosts saw
+// the file, "Select all shown", a live tick count, and paging ("Show 500 more") so every row stays
+// reachable without drawing thousands at once. A group with one file gets no heading: grouping never
+// adds a row.
 //
 // Ticks are kept by row key, so a filter change never loses them; the count says how many ticked rows
 // the filter hides. Every string is written with textContent, never innerHTML.
@@ -17,6 +19,12 @@
     ["autorun", "Autorun"],
     ["download", "Downloaded"],
     ["installed", "Installed program"],
+  ];
+  const SORTS = [
+    ["", "List order"],
+    ["hosts-asc", "Fewest hosts first"],
+    ["hosts-desc", "Most hosts first"],
+    ["name", "Program A–Z"],
   ];
   const COLUMNS = ["", "Program", "Extension", "Path", "Hosts", "Evidence", "Publisher (unverified)", "Why pending"];
 
@@ -75,16 +83,44 @@
     return td;
   }
 
-  /** The filtered rows as sections: one untitled section, or one per program group, in list order. */
-  function sections(rows, grouped) {
+  const hostsOf = (r) => Number(r.hostCount) || 0;
+  const nameOf = (r) => String(r.program || "").toLowerCase();
+  const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /** A compare function for one sort choice over items with a host count and a name; null keeps list order. */
+  function comparer(sort, hosts, name) {
+    if (sort === "name") return (a, b) => byName(name(a), name(b));
+    if (sort !== "hosts-asc" && sort !== "hosts-desc") return null;
+    const dir = sort === "hosts-asc" ? 1 : -1;
+    return (a, b) => (hosts(a) - hosts(b)) * dir || byName(name(a), name(b));
+  }
+
+  /** A sorted copy of the rows; the caller's array is never reordered. */
+  function sortRows(rows, sort) {
+    const cmp = comparer(sort, hostsOf, nameOf);
+    return cmp ? [...rows].sort(cmp) : rows;
+  }
+
+  /**
+   * The rows as sections: one untitled section, or one per program group. A group with one file is
+   * untitled (no heading row). Grouped and sorted, groups order by their total host sightings.
+   */
+  function sections(rows, grouped, sort) {
     if (!grouped) return [{ title: null, rows }];
     const byGroup = new Map();
     for (const r of rows) {
-      const g = r.group || String(r.program).toLowerCase();
+      const g = r.group || nameOf(r);
       if (!byGroup.has(g)) byGroup.set(g, []);
       byGroup.get(g).push(r);
     }
-    return [...byGroup].map(([title, members]) => ({ title, rows: members }));
+    const groups = [...byGroup].map(([key, members]) => ({
+      key,
+      title: members.length > 1 ? key : null,
+      rows: members,
+      hosts: members.reduce((n, r) => n + hostsOf(r), 0),
+    }));
+    const cmp = comparer(sort, (g) => g.hosts, (g) => g.key);
+    return cmp ? groups.sort(cmp) : groups;
   }
 
   function rowLine(r, picked, onPick) {
@@ -104,8 +140,7 @@
     const td = el("td");
     td.appendChild(tickBox(shownRows.length > 0 && shownRows.every((r) => picked.has(r.key)), (on) => onPick(shownRows, on)));
     tr.appendChild(td);
-    const hostTotal = s.rows.reduce((n, r) => n + (r.hostCount || 0), 0);
-    const title = el("td", `${s.title} — ${s.rows.length} program(s), ${hostTotal} host sighting(s)`);
+    const title = el("td", `${s.title} — ${s.rows.length} program(s), ${s.hosts} host sighting(s)`);
     title.colSpan = COLUMNS.length - 1;
     tr.appendChild(title);
     return tr;
@@ -116,10 +151,12 @@
    * runs after every tick change so the caller can show its own state.
    */
   function mount(box, rows, picked, onChange) {
-    const f = { ext: "", evidence: "", text: "", grouped: false, limit: PAGE };
+    const f = { ext: "", evidence: "", text: "", grouped: false, sort: "", limit: PAGE };
     const exts = [...new Set(rows.map((r) => r.extension || ""))].sort();
     const extSel = select("cbFilterExt", [["", "Any extension"], ...exts.map((e) => [e, e || "(none)"])]);
     const evSel = select("cbFilterEvidence", EVIDENCE);
+    const sortSel = select("cbSort", SORTS);
+    sortSel.title = "Sort by how many hosts saw each file";
     const search = el("input", null, "toolbar-input");
     search.id = "cbFilterText";
     search.type = "search";
@@ -133,7 +170,7 @@
     selectAll.type = "button";
     const count = el("span", null, "ev-sub cb-tick-count");
     const tools = el("div", null, "cb-filters");
-    tools.append(extSel, evSel, search, groupLabel, selectAll, count);
+    tools.append(extSel, evSel, search, sortSel, groupLabel, selectAll, count);
 
     const table = el("table", null, "cb-candidates");
     const more = el("button", `Show ${PAGE} more`, "ev-bulk-btn");
@@ -154,13 +191,16 @@
     }
 
     function draw() {
-      const filtered = rows.filter((r) => matches(r, f));
+      const filtered = sortRows(
+        rows.filter((r) => matches(r, f)),
+        f.sort,
+      );
       table.replaceChildren();
       const head = el("tr");
       for (const h of COLUMNS) head.appendChild(el("th", h));
       table.appendChild(head);
       shown = [];
-      for (const s of sections(filtered, f.grouped)) {
+      for (const s of sections(filtered, f.grouped, f.sort)) {
         if (shown.length >= f.limit) break;
         const take = s.rows.slice(0, f.limit - shown.length);
         if (s.title !== null) table.appendChild(headingLine(s, take, picked, pick));
@@ -179,6 +219,7 @@
     extSel.addEventListener("change", () => ((f.ext = extSel.value), refilter()));
     evSel.addEventListener("change", () => ((f.evidence = evSel.value), refilter()));
     search.addEventListener("input", () => ((f.text = search.value.trim().toLowerCase()), refilter()));
+    sortSel.addEventListener("change", () => ((f.sort = sortSel.value), refilter()));
     groupBox.addEventListener("change", () => ((f.grouped = groupBox.checked), refilter()));
     selectAll.addEventListener("click", () => pick(shown, true));
     more.addEventListener("click", () => ((f.limit += PAGE), draw()));

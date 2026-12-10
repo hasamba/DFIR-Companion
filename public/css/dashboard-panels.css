@@ -750,3 +750,5 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 .hunt-items-table .hunt-why { min-width: 260px; color: var(--text-muted); }
 .hunt-filter-bar .hunt-filter-q { font-size: 12px; min-width: 240px; flex: 0 1 320px; }
 .hunt-items-table tr[hidden] { display: none; }
+.hunt-items-cut { margin: 4px 0 6px; padding: 6px 10px; font-size: 12px; border-radius: 6px;
+  color: var(--badge-warning-text); background: var(--warning-bg); border: 1px solid var(--warning-border); }

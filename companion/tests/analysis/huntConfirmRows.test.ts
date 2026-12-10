@@ -75,6 +75,20 @@ describe("extensionOf and programGroup (#3427)", () => {
     ];
     expect(new Set(names.map(programGroup))).toEqual(new Set(["advanced ip scanner"]));
     expect(programGroup("7z.exe")).toBe("7z");
+  });
+
+  it("puts Windows temp-file names with one prefix in one group, whatever the random part", () => {
+    const names = ["xyz1f2e.tmp.exe", "xyzb0c3.tmp.exe", "xyz9.tmp.exe", "XYZ00A1.TMP", "xyzc4d5.tmp.dll"];
+    expect(new Set(names.map(programGroup))).toEqual(new Set(["xyz*.tmp (temp-named files)"]));
+    expect(programGroup("q7f1a.tmp.exe")).toBe("q*.tmp (temp-named files)");
+    expect(programGroup("3e9f.tmp")).toBe("*.tmp (temp-named files)");
+  });
+
+  it("puts any other temp-named file in one shared temp group, and leaves ordinary names alone", () => {
+    expect(programGroup("is-k2m8p.tmp")).toBe("*.tmp (temp-named files)");
+    expect(programGroup("setup_helper.tmp.exe")).toBe("*.tmp (temp-named files)");
+    expect(programGroup("template.exe")).toBe("template");
+    expect(programGroup("tmp_cleaner.exe")).toBe("tmp cleaner");
     expect(programGroup("python3.11.exe")).toBe("python3.11");
   });
 });

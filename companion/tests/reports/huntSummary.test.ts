@@ -122,6 +122,34 @@ describe("Threat hunt summary report (#2670)", () => {
     expect(md).toContain("| 7zip | 4 | 2026-01-01 | 2 hunt(s) |");
   });
 
+  describe("a hunt item list cut short at the kept limit", () => {
+    const item = {
+      kind: "download" as const,
+      label: "setup.exe",
+      hosts: ["ws-1"],
+      moreHosts: 0,
+      hostCount: 1,
+      severity: "Medium" as const,
+      reason: "downloaded from example.test",
+    };
+
+    it("says how many were flagged when more were flagged than listed", () => {
+      const md = render(emptyState("c1"), hunt({ items: [item], itemsTotal: 1873, itemsTotalKnown: true }));
+      expect(md).toContain("Listed: the 1 most severe of 1873 flagged items.");
+    });
+
+    it("says 'at least' when an older grading did not record the total", () => {
+      const md = render(emptyState("c1"), hunt({ items: [item], itemsTotal: 1, itemsTotalKnown: false }));
+      expect(md).toContain("Listed: the 1 most severe of at least 1 flagged items");
+      expect(md).toContain("re-grade");
+    });
+
+    it("says nothing extra when every flagged item is listed", () => {
+      const md = render(emptyState("c1"), hunt({ items: [item], itemsTotal: 1, itemsTotalKnown: true }));
+      expect(md).not.toContain("Listed: the");
+    });
+  });
+
   it("marks an archived client in the scope, with the name escaped like other report text (#2945)", () => {
     const md = render(emptyState("c1"), hunt({ clientName: "Client <b>A</b> | x", clientArchived: true }));
     expect(md).toContain("- Client: Client \\<b\\>A\\</b\\> \\| x (archived)");

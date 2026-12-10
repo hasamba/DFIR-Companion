@@ -997,3 +997,56 @@ describe("pressing a host-scope action while it saves (#3443)", () => {
     });
   });
 });
+
+// Twenty enrolled-only hosts used to print the same reason twenty times. Hosts sharing one reason
+// fold into a single collapsed row; the names stay one click away and the first few show inline.
+describe("the gap list folds hosts that share a reason", () => {
+  const enrolled = (name: string) =>
+    host({
+      name,
+      presence: "enrolled-only",
+      referencedBy: [],
+      gap: "enrolled in the fleet but no evidence collected",
+    });
+  const many = () => ledger({ hosts: ["ws-005", "ws-001", "ws-004", "ws-003", "ws-002"].map(enrolled) });
+
+  it("prints a shared reason once, with the host count", () => {
+    const gaps = gapsOfHtml(panel.renderHostScope(many()));
+    expect(gaps.match(/enrolled in the fleet but no evidence collected/g)).toHaveLength(1);
+    expect(gaps).toContain("5 hosts");
+    expect(gaps).toMatch(/<details[^>]*>/);
+    expect(gaps).not.toMatch(/<details[^>]*open/);
+  });
+
+  it("previews the first three names and keeps every name inside the fold", () => {
+    const gaps = gapsOfHtml(panel.renderHostScope(many()));
+    const summary = gaps.slice(gaps.indexOf("<summary"), gaps.indexOf("</summary>"));
+    expect(summary).toContain("ws-001");
+    expect(summary).toContain("ws-003");
+    expect(summary).not.toContain("ws-004");
+    expect(summary).toContain("+2 more");
+    for (const n of ["ws-001", "ws-002", "ws-003", "ws-004", "ws-005"]) {
+      expect(gaps.slice(gaps.indexOf("</summary>"))).toContain(n);
+    }
+  });
+
+  it("keeps one line per host when only one or two share a reason", () => {
+    const gaps = gapsOfHtml(panel.renderHostScope(fleet()));
+    expect(gaps).not.toContain("<details");
+    expect(gaps.match(/never collected/g)).toHaveLength(2);
+  });
+
+  it("keeps reasons in rank order, folded groups included", () => {
+    const html = panel.renderHostScope(
+      ledger({ hosts: [...["ws-001", "ws-002", "ws-003"].map(enrolled), host({ name: "srv-db01" })] }),
+    );
+    const gaps = gapsOfHtml(html);
+    expect(gaps.indexOf("srv-db01")).toBeLessThan(gaps.indexOf("enrolled in the fleet"));
+  });
+
+  it("counts only the hosts the toolbar filter leaves", () => {
+    const gaps = gapsOfHtml(filteredPanel({ exclude: ["ws-005", "ws-004"] }).renderHostScope(many()));
+    expect(gaps).toContain("3 hosts");
+    expect(gaps).not.toContain("ws-005");
+  });
+});

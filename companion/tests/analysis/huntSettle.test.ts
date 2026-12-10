@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { huntSettle, type HuntSettleDeps } from "../../src/analysis/huntSettle.js";
-import { HuntInventoryStore } from "../../src/analysis/huntInventoryStore.js";
+import { GRADES_KEPT, HuntInventoryStore } from "../../src/analysis/huntInventoryStore.js";
 import type { HuntInventory } from "../../src/analysis/huntInventory.js";
 import { HUNT_ENTRY_CAP, huntOverflowId } from "../../src/analysis/huntEntries.js";
 import { getBuiltInIncidentType } from "../../src/analysis/incidentTypesData.js";
@@ -112,6 +112,16 @@ describe("hunt grading at the seam (#2670)", () => {
     expect(e).toHaveLength(HUNT_ENTRY_CAP + 1);
     const more = e.find((x) => x.id === huntOverflowId("rare"));
     expect(more?.description).toMatch(/7 more item\(s\) not listed/);
+  });
+
+  it("keeps the 500 most severe grades but records how many were flagged in all", async () => {
+    const { d } = await deps([reachedJob(300)]);
+    const rows: ForensicEvent[] = [];
+    for (let p = 0; p < GRADES_KEPT + 7; p++) rows.push(prefetchRow(`p${p}`, p % 300, `tool${p}.exe`));
+    await huntSettle(d, "c1", rows);
+    const rec = await d.inventoryStore.load("c1");
+    expect(rec.grades).toHaveLength(GRADES_KEPT);
+    expect(rec.gradesTotal).toBe(GRADES_KEPT + 7);
   });
 
   it("never changes an imported row, detection or not", async () => {
