@@ -224,4 +224,21 @@ describe("one-IOC chain read picks the shown rows in the worker (#3528)", () => 
     const reads = createIocProvenanceReads({ stateStore, superTimelineStore: superStore });
     expect(await reads.chain(CASE, "i-unknown")).toBeNull();
   });
+
+  // A legacy or stale term index: the read op answers needsIndex and the writer op builds the index
+  // and answers. Since #3503 nothing else rebuilds it on case open, so a chain click can be first.
+  it("a chain click is the first read on a database with no term index", async () => {
+    const db = new (loadDatabaseSync())(stateStore.databasePath(CASE));
+    db.exec(
+      "DROP TRIGGER IF EXISTS entities_terms_delete; DROP TABLE IF EXISTS event_terms; " +
+        "DELETE FROM storage_meta WHERE key='event_terms_version';",
+    );
+    db.close();
+    const reads = createIocProvenanceReads({ stateStore, superTimelineStore: superStore });
+    const hot = await reads.chain(CASE, "i-hot");
+    const ref = await reference();
+    expect(hot).toEqual(ref["i-hot"]);
+    expect(hot?.extraction).toHaveLength(25);
+    for (const ioc of IOCS) expect(await reads.chain(CASE, ioc.id)).toEqual(ref[ioc.id]);
+  });
 });
