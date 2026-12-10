@@ -1,5 +1,7 @@
 // #3506: GET /remediation, /collect-requests and /main-source used to run their own full case load on
-// every call. They now read the shared case-open state (routes/caseOpenState.ts). These tests prove
+// every call. Collect-requests and main-source now read the shared case-open state
+// (routes/caseOpenState.ts); remediation reads the overview without forensic rows or IOCs plus the
+// stored forensic row count, under a read-revision check. These tests prove
 // the answers are unchanged (parity against the answer computed from a plain StateStore.load), that a
 // warm shared state costs them no load of their own, that an edit is never answered from the old
 // state, and that /remediation reads no state at all when no boundary carries a receipt. Under the
@@ -184,9 +186,48 @@ describe("remediation, collect-requests and main-source read the shared case sta
     });
   });
 
+  it("/remediation reads its high-water mark without a whole-case load, cold", async () => {
+    const { app, stateStore } = await harness();
+    await declareWithReceipt(app);
+    // A new forensic row: a fresh revision (nothing warm) and a stale receipt.
+    await stateStore.appendForensicEvents(CASE, [ev({ id: "f9", timestamp: at(9) })]);
+    const load = spyLoads(stateStore);
+    const rem = await get(app, "/remediation");
+    expect(rem.status).toBe(200);
+    expect(rem.body.boundaries[0].receipts[0].stale).toBe(true);
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
+    // Parity with the whole-case answer the route used to compute.
+    const state = await stateStore.load(CASE);
+    const overview = await stateStore.loadOverviewWithoutIocs(CASE);
+    const page = await stateStore.queryForensicTimeline(CASE, { limit: 0, includeTotal: true });
+    expect(page.total).toBe(state.forensicTimeline.length);
+    expect(overview.updatedAt).toBe(state.updatedAt);
+  });
+
+  it("/remediation falls back to the whole case when a write lands between its two reads", async () => {
+    const { app, stateStore } = await harness();
+    await declareWithReceipt(app);
+    const real = stateStore.loadOverviewWithoutIocs.bind(stateStore);
+    const overviewSpy = vi.spyOn(stateStore, "loadOverviewWithoutIocs").mockImplementation(async (id) => {
+      const overview = await real(id);
+      // A forensic row arrives after the overview was read: the revision moves.
+      await stateStore.appendForensicEvents(CASE, [ev({ id: "late", timestamp: at(5) })]);
+      return overview;
+    });
+    const load = spyLoads(stateStore);
+    const rem = await get(app, "/remediation");
+    expect(rem.status).toBe(200);
+    expect(rem.body.boundaries[0].receipts[0].stale).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1); // the whole-case read, as before #3506
+    overviewSpy.mockRestore();
+    load.mockRestore();
+  });
+
   it("/remediation reads no case state when no boundary has a receipt", async () => {
     const { app, stateStore } = await harness();
     const load = spyLoads(stateStore);
+    const overview = vi.spyOn(stateStore, "loadOverviewWithoutIocs");
     const none = await get(app, "/remediation");
     expect(none.status).toBe(200);
     expect(none.body).toEqual({ boundaries: [] });
@@ -198,7 +239,9 @@ describe("remediation, collect-requests and main-source read the shared case sta
     expect(one.status).toBe(200);
     expect(one.body.boundaries[0].receipts).toEqual([]);
     expect(load).not.toHaveBeenCalled();
+    expect(overview).not.toHaveBeenCalled();
     load.mockRestore();
+    overview.mockRestore();
   });
 
   it("the main-source PUT still answers from a fresh read of the case", async () => {

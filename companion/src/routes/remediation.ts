@@ -11,8 +11,9 @@ import {
 import { runRemediationVerify } from "../analysis/remediationRun.js";
 import { receiptIsStale } from "../analysis/remediationVerify.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
+import type { StateStore } from "../analysis/stateStore.js";
 import type { RouteContext } from "./context.js";
-import { caseOpenStateOf } from "./caseOpenState.js";
+import { caseOpenState } from "./caseOpenState.js";
 
 // Post-remediation recurrence checks (#930 item 9 — #969). The analyst declares a boundary,
 // triggers a verify (facts and a receipt, never a verdict), attaches evidence, and records the
@@ -24,9 +25,6 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
   const { options } = ctx;
   const store = () => options.remediationStore;
 
-  // `signal` marks a GET panel read: it goes through the shared case-open state (#3506), so it costs
-  // no load of its own when the other case-open panels already read this revision. The write
-  // responses (status, attach) keep their own fresh load.
   const withMarks = async (caseId: string, boundaries: RemediationBoundary[], signal?: AbortSignal) => {
     const tasks = options.playbookStore ? await options.playbookStore.load(caseId).catch(() => []) : [];
     // The high-water mark only decides whether a receipt is stale: with no receipt, nothing reads it.
@@ -38,18 +36,34 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
     }));
   };
 
+  // #3506: the forensic row count and `updatedAt` without loading every forensic row and IOC — the
+  // overview without them plus the stored row count. The two reads are not one snapshot, so they
+  // count only when the case's read revision did not move across them; otherwise (or when the
+  // revision cannot be known) the whole case is read as before — through the shared case-open state
+  // for the GET (`signal`), a fresh load for a write's answer.
+  const forensicHighWater = async (stateStore: StateStore, caseId: string, signal?: AbortSignal) => {
+    const reader = caseOpenState(ctx.store, stateStore);
+    const before = await reader.readRevision(caseId);
+    if (before) {
+      const [overview, page] = await Promise.all([
+        stateStore.loadOverviewWithoutIocs(caseId),
+        stateStore.queryForensicTimeline(caseId, { limit: 0, includeTotal: true }),
+      ]);
+      if (page.total >= 0 && (await reader.readRevision(caseId)) === before)
+        return { rows: page.total, updatedAt: overview.updatedAt ?? "" };
+    }
+    const state = signal ? await reader.load(caseId, { signal }) : await stateStore.load(caseId);
+    return { rows: state.forensicTimeline.length, updatedAt: state.updatedAt ?? "" };
+  };
+
   const currentHighWater = async (caseId: string, signal?: AbortSignal) => {
     if (!options.stateStore || !options.superTimelineStore) return null;
-    const shared = signal ? caseOpenStateOf(ctx) : undefined;
     try {
-      const [state, meta] = await Promise.all([
-        shared ? shared.load(caseId, { signal }) : options.stateStore.load(caseId),
+      const [forensic, meta] = await Promise.all([
+        forensicHighWater(options.stateStore, caseId, signal),
         options.superTimelineStore.meta(caseId),
       ]);
-      return {
-        forensic: { rows: state.forensicTimeline.length, updatedAt: state.updatedAt ?? "" },
-        super: { rows: meta.rows, generation: meta.generation },
-      };
+      return { forensic, super: { rows: meta.rows, generation: meta.generation } };
     } catch {
       return null;
     }
