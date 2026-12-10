@@ -55,7 +55,7 @@ import { parseArtifactTools, parseToolInventory, type VeloArtifactTool } from ".
 import { viaQueryFiles } from "./vqlQueryFiles.js"; // a quiet (secret-bearing) program never in argv (#3336)
 import type { TempArtifactRegistry } from "./tempArtifactRegistry.js"; // #3334: launches + restore-before-read
 import { readWithTempArtifacts } from "./tempArtifactEnsure.js";
-import { launchTracked } from "./tempArtifactLaunch.js";
+import { huntLaunchStamps, launchTracked } from "./tempArtifactLaunch.js";
 import { veloServerIdentityStrict } from "./collectorServerIdentity.js";
 
 // Run the hunt-pivot queries the Companion generates against a Velociraptor server through its API.
@@ -593,7 +593,7 @@ export class VelociraptorClient {
       const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");
       if (!HUNT_RE.test(huntId))
         throw new Error(noLaunchIdMessage("hunt", "ARTIFACT_WRITER and START_HUNT", reason));
-      const [launchedAt, expiresAt] = [0, expires * 1000].map((d) => new Date(Date.now() + d).toISOString());
+      const { launchedAt, expiresAt } = huntLaunchStamps(expires);
       return { result: { hunt, huntId }, record: { kind: "hunt", huntId, launchedAt, expiresAt } };
     });
     return {

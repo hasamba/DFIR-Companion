@@ -1,9 +1,12 @@
 /**
- * #3504: the tag-table reads on a synthetic large case, master's schema and SQL (A) against this
- * branch's (B), measured A/B on two copies of one seeded database in alternating rounds.
+ * #3504, #3520: the tag-table reads on a synthetic large case, master's schema and SQL (A) against this
+ * branch's (B), measured A/B on two copies of one seeded database in alternating rounds. #3520 added the
+ * trusted-activity author read and its partial index (tags_trusted_idx); A is master after #3504, so it
+ * keeps tags_analyst_idx and lacks only the trusted index. The trusted read is also timed with this
+ * branch's SQL on A's database ("B SQL, no index": what a case reads before its first write builds it).
  *
  *   npx tsx scripts/bench-tag-indexes.ts [--seed=<file>] [--super=370000] [--tagger=200000]
- *     [--analyst=400] [--rounds=9] [--insert=20000] [--e2e=1]
+ *     [--analyst=400] [--trusted=2000] [--rounds=9] [--insert=20000] [--e2e=1]
  *
  * Made-up data only. --seed keeps the seeded database between runs (seeding takes a minute or two).
  * Prints: the one-time index build, every tag statement's query plan A vs B, read timings (median and
@@ -20,7 +23,9 @@ import {
   CASE_SQLITE_SCHEMA_SQL,
   TAGGER_EVENT_SQL,
   TAGGER_PREFIX_SQL,
-  TAGS_READ_INDEX_SQL,
+  TAGS_TRUSTED_INDEX_SQL,
+  TRUSTED_EVENT_SQL,
+  TRUSTED_PREFIX_SQL,
 } from "../src/analysis/caseSqliteSchema.js";
 
 const arg = (name: string, fallback: number): number => {
@@ -32,6 +37,7 @@ const seedArg = process.argv.find((value) => value.startsWith("--seed="))?.slice
 const SUPER_ROWS = arg("super", 370_000);
 const TAGGER_TAGS = arg("tagger", 200_000);
 const ANALYST_TAGS = arg("analyst", 400);
+const TRUSTED_TAGS = arg("trusted", 2_000);
 const ROUNDS = Math.max(3, arg("rounds", 9));
 const INSERT_BATCH = arg("insert", 20_000);
 const RUN_E2E = arg("e2e", 1) === 1;
@@ -46,11 +52,15 @@ const BASE_MS = Date.UTC(2026, 0, 1);
 const ROW_MS = 500;
 const rowMs = (i: number): number => BASE_MS + i * ROW_MS;
 const TAGGER_AUTHOR = `${TAGGER_PREFIX_SQL}rules`;
+// A trusted-activity author: `tagger:trusted-activity:<label>:<value>` (documentation address).
+const TRUSTED_AUTHOR = `${TRUSTED_PREFIX_SQL}ours:203.0.113.10`;
+const nextPrefix = (p: string): string =>
+  p.slice(0, -1) + String.fromCharCode(p.charCodeAt(p.length - 1) + 1);
 
 const beforeSchema = (): string => {
-  if (!CASE_SQLITE_SCHEMA_SQL.includes(TAGS_READ_INDEX_SQL))
-    throw new Error("tag read indexes not in the schema");
-  return CASE_SQLITE_SCHEMA_SQL.replace(TAGS_READ_INDEX_SQL, "");
+  if (!CASE_SQLITE_SCHEMA_SQL.includes(TAGS_TRUSTED_INDEX_SQL))
+    throw new Error("trusted tag index not in the schema");
+  return CASE_SQLITE_SCHEMA_SQL.replace(TAGS_TRUSTED_INDEX_SQL, "");
 };
 
 // ── The statements (verbatim from caseSqliteWorkerTags.ts / caseSqliteWorkerSuper*.ts) ──────────
@@ -72,7 +82,22 @@ const facet = (join: string, window: string): string =>
 const WINDOW =
   " AND (e.timestamp_ms IS NULL OR e.timestamp_ms>=?) AND (e.timestamp_ms IS NULL OR e.timestamp_ms<=?)";
 const someIds = JSON.stringify(Array.from({ length: 50 }, (_, i) => `st-${i * 4001}`));
+const BY_AUTHOR_A = `${TAG_SELECT} WHERE author >= ? AND author < ? AND ${TAGGER_EVENT_SQL} ORDER BY seq`;
+const BY_AUTHOR_B = `+target_type = 'event' AND author >= ? AND author < ? AND substr(author, 1, ${TAGGER_PREFIX_SQL.length}) = '${TAGGER_PREFIX_SQL}'`;
 const STATEMENTS: Statement[] = [
+  {
+    name: "trustedByAuthor (#3520)",
+    a: BY_AUTHOR_A,
+    b: `${TAG_SELECT} WHERE ${BY_AUTHOR_B} AND ${TRUSTED_EVENT_SQL} ORDER BY seq`,
+    params: [TRUSTED_PREFIX_SQL, nextPrefix(TRUSTED_PREFIX_SQL)],
+    timed: true,
+  },
+  {
+    name: "otherTaggerByAuthor (#3520)",
+    a: BY_AUTHOR_A,
+    b: `${TAG_SELECT} WHERE ${BY_AUTHOR_B} ORDER BY seq`,
+    params: [TAGGER_AUTHOR, nextPrefix(TAGGER_AUTHOR)],
+  },
   {
     name: "analystList (GET /tags)",
     a: `${TAG_SELECT} WHERE NOT (${TAGGER_EVENT_SQL}) ORDER BY seq`,
@@ -81,29 +106,25 @@ const STATEMENTS: Statement[] = [
   },
   {
     name: "taggerVersion (GET /tags)",
-    a: `SELECT count(*) AS n, coalesce(max(seq), 0) AS s FROM tags WHERE ${TAGGER_EVENT_SQL}`,
-    b: `SELECT ${TAGGER_COUNT} AS n, coalesce((SELECT seq FROM tags NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq DESC LIMIT 1), 0) AS s`,
+    a: `SELECT ${TAGGER_COUNT} AS n, coalesce((SELECT seq FROM tags NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq DESC LIMIT 1), 0) AS s`,
     params: [],
     timed: true,
   },
   {
     name: "taggerCount",
-    a: `SELECT count(*) AS n FROM tags WHERE ${TAGGER_EVENT_SQL}`,
-    b: `SELECT ${TAGGER_COUNT} AS n`,
+    a: `SELECT ${TAGGER_COUNT} AS n`,
     params: [],
     timed: true,
   },
   {
     name: "taggerPage (offset 0)",
-    a: `${TAG_SELECT} WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
-    b: `${TAG_SELECT} NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
+    a: `${TAG_SELECT} NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
     params: [500, 0],
     timed: true,
   },
   {
     name: "taggerPage (offset 100k)",
-    a: `${TAG_SELECT} WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
-    b: `${TAG_SELECT} NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
+    a: `${TAG_SELECT} NOT INDEXED WHERE ${TAGGER_EVENT_SQL} ORDER BY seq LIMIT ? OFFSET ?`,
     params: [500, 100_000],
     timed: true,
   },
@@ -194,7 +215,7 @@ const STATEMENTS: Statement[] = [
 ];
 
 // ── Seeding ───────────────────────────────────────────────────────────────────────────────────────
-function insertTaggerTags(db: DatabaseSync, from: number, count: number): number {
+function insertTaggerTags(db: DatabaseSync, from: number, count: number, trustedEvery = 0): number {
   const start = performance.now();
   db.exec("BEGIN");
   const tag = db.prepare(
@@ -206,7 +227,7 @@ function insertTaggerTags(db: DatabaseSync, from: number, count: number): number
       "event",
       `st-${(i * 7919) % TAGGED_ROWS}`,
       TAGGER_LABELS[i % TAGGER_LABELS.length],
-      TAGGER_AUTHOR,
+      trustedEvery && i % trustedEvery === 0 ? TRUSTED_AUTHOR : TAGGER_AUTHOR,
       new Date(BASE_MS).toISOString(),
     );
   }
@@ -231,6 +252,16 @@ function seedTags(db: DatabaseSync): void {
       new Date(BASE_MS).toISOString(),
     );
   }
+  // Trusted-activity tags come last: the tagger writes them when the analyst marks a source.
+  for (let i = 0; i < TRUSTED_TAGS; i += 1)
+    tag.run(
+      `r-${i}`,
+      "event",
+      `st-${i * 37}`,
+      "trusted-activity",
+      TRUSTED_AUTHOR,
+      new Date(BASE_MS).toISOString(),
+    );
   db.prepare("INSERT OR IGNORE INTO storage_meta(key, value) VALUES('tags_migrated', '1')").run();
   db.exec("COMMIT");
 }
@@ -270,7 +301,7 @@ function seed(path: string, superRows: number): void {
   db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   db.close();
   console.log(
-    `seeded ${superRows} super rows, ${TAGGER_TAGS} tagger + ${ANALYST_TAGS} analyst tags in ${ms(performance.now() - start)}`,
+    `seeded ${superRows} super rows, ${TAGGER_TAGS} tagger + ${ANALYST_TAGS} analyst + ${TRUSTED_TAGS} trusted tags in ${ms(performance.now() - start)}`,
   );
 }
 
@@ -316,13 +347,16 @@ function compareReads(a: DatabaseSync, b: DatabaseSync): void {
         ta.push(timeOnce(a, s.a, s.params));
       }
     }
+    const noIndex = s.b
+      ? `   B SQL, no index ${ms(median(Array.from({ length: ROUNDS }, () => timeOnce(a, s.b ?? s.a, s.params))))}`
+      : "";
     console.log(
-      `${s.name.padEnd(36)} A ${ms(median(ta)).padStart(9)} / ${ms(Math.min(...ta)).padStart(9)}   B ${ms(median(tb)).padStart(9)} / ${ms(Math.min(...tb)).padStart(9)}`,
+      `${s.name.padEnd(36)} A ${ms(median(ta)).padStart(9)} / ${ms(Math.min(...ta)).padStart(9)}   B ${ms(median(tb)).padStart(9)} / ${ms(Math.min(...tb)).padStart(9)}${noIndex}`,
     );
   }
 }
 
-// Indexes the issue suggested and this branch measured but does not ship: each costs every tagger
+// Indexes #3504 measured and did not ship (kept for comparison): each costs every tagger
 // insert, and the reads they would serve are answered without them (see the PR for the numbers).
 const CANDIDATES = [
   "CREATE INDEX IF NOT EXISTS tags_label_idx ON tags(target_type, label, target_id)",
@@ -341,7 +375,7 @@ function compareInserts(dir: string): void {
   seedTags(db);
   db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   db.close();
-  const shipped = TAGS_READ_INDEX_SQL.split(";").filter(Boolean);
+  const shipped = TAGS_TRUSTED_INDEX_SQL.split(";").filter(Boolean);
   const configs: Array<[string, string[]]> = [
     ["master (no new index)", []],
     [`+ ${shipped.map(indexName).join(" + ")} (shipped)`, shipped],
@@ -356,21 +390,30 @@ function compareInserts(dir: string): void {
     conn.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return conn;
   });
-  const samples = configs.map(() => [] as number[]);
-  for (let r = 0; r < INSERT_ROUNDS; r += 1) {
-    for (let k = 0; k < dbs.length; k += 1) {
-      const i = (k + r) % dbs.length;
-      const top = Number((dbs[i].prepare("SELECT max(seq) AS s FROM tags").get() as { s: number }).s);
-      samples[i].push(insertTaggerTags(dbs[i], TAGGER_TAGS + 1_000_000 * (r + 1), INSERT_BATCH));
-      dbs[i].prepare("DELETE FROM tags WHERE seq > ?").run(top);
-      dbs[i].exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  // Plain tagger batches, then batches with 1% trusted authors (the only rows tags_trusted_idx takes).
+  for (const [label, trustedEvery] of [
+    ["tagger only", 0],
+    ["1% trusted", 100],
+  ] as const) {
+    const samples = configs.map(() => [] as number[]);
+    for (let r = 0; r < INSERT_ROUNDS; r += 1) {
+      for (let k = 0; k < dbs.length; k += 1) {
+        const i = (k + r) % dbs.length;
+        const top = Number((dbs[i].prepare("SELECT max(seq) AS s FROM tags").get() as { s: number }).s);
+        samples[i].push(
+          insertTaggerTags(dbs[i], TAGGER_TAGS + 1_000_000 * (r + 1), INSERT_BATCH, trustedEvery),
+        );
+        dbs[i].prepare("DELETE FROM tags WHERE seq > ?").run(top);
+        dbs[i].exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      }
     }
+    console.log(`-- ${label} (median / min)`);
+    configs.forEach(([name], i) =>
+      console.log(
+        `${name.padEnd(44)} ${ms(median(samples[i])).padStart(9)} / ${ms(Math.min(...samples[i])).padStart(9)}  (${((median(samples[i]) * 1000) / INSERT_BATCH).toFixed(1)} µs/tag)`,
+      ),
+    );
   }
-  configs.forEach(([name], i) =>
-    console.log(
-      `${name.padEnd(24)} ${ms(median(samples[i])).padStart(9)}  (${((median(samples[i]) * 1000) / INSERT_BATCH).toFixed(1)} µs/tag)`,
-    ),
-  );
   for (const conn of dbs) conn.close();
 }
 
@@ -378,7 +421,7 @@ const hasIndexes = (path: string): boolean => {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const n = db
-      .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='index' AND name='tags_analyst_idx'")
+      .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='index' AND name='tags_trusted_idx'")
       .get() as { n: number };
     return Number(n.n) === 1;
   } finally {
@@ -408,6 +451,7 @@ async function endToEnd(dir: string, seedPath: string): Promise<void> {
   const timeAll = async (): Promise<string> => {
     const out: string[] = [];
     for (const [name, run] of [
+      ["trusted read (#3520)", () => tags.taggerTagsByAuthorPrefix("c1", TRUSTED_PREFIX_SQL)],
       ["GET /tags (loadAnalyst)", () => tags.loadAnalyst("c1")],
       ["tagger page (offset 100k)", () => tags.taggerPage("c1", 100_000, 500)],
       ["super page + facets (control)", () => superQuery()],
@@ -439,6 +483,18 @@ async function endToEnd(dir: string, seedPath: string): Promise<void> {
   console.log(`after\n${await timeAll()}`);
 }
 
+// A --seed file from another branch's run would time the wrong schema or data: refuse it.
+function checkSeed(db: DatabaseSync): void {
+  const count = (sql: string): number => Number((db.prepare(sql).get() as { n: number }).n);
+  const trusted = count(`SELECT count(*) AS n FROM tags WHERE ${TRUSTED_EVENT_SQL}`);
+  const analystIdx = count("SELECT count(*) AS n FROM sqlite_master WHERE name='tags_analyst_idx'");
+  const trustedIdx = count("SELECT count(*) AS n FROM sqlite_master WHERE name='tags_trusted_idx'");
+  if (trusted !== TRUSTED_TAGS || analystIdx !== 1 || trustedIdx !== 0)
+    throw new Error(
+      `seed mismatch: ${trusted} trusted tags, analyst index ${analystIdx}, trusted index ${trustedIdx}`,
+    );
+}
+
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "dfir-tag-index-bench-"));
   try {
@@ -450,6 +506,7 @@ async function main(): Promise<void> {
     copyFileSync(seedPath, bPath);
     const a = openCase(aPath);
     const b = openCase(bPath);
+    checkSeed(a);
     const mibBefore = statSync(bPath).size / 1048576;
     const buildStart = performance.now();
     b.exec(CASE_SQLITE_SCHEMA_SQL); // what the first writer open of an existing case runs

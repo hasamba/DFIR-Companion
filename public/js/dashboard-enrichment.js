@@ -14,8 +14,34 @@
   let enrichProviders = []; // [{ name, scope, enabled }]
   let enrichAvailable = false;
   const enrichOnCount = () => enrichProviders.filter((p) => p.enabled).length;
+  // #3534 (the #3526 pattern): every read is newest-wins (enrichSeq) and dropped once its case is
+  // left; enrichGen moves at a switch to another case or a cancel, which clears the toggle to
+  // "Enrich: …" and closes the window (its checkboxes belong to the case left).
+  let enrichSeq = 0, enrichGen = 0, enrichCase = null, enrichKnown = false;
+  const enrichSaving = new Set(); // cases with a Save in flight: one at a time per case, across visits
+  let enrichForm = null; // the open window: { caseId, visit } — Save only sends from a live one
+  let enrichTip = null; // the toggle's own tooltip, put back after the "n/a" one
+  const currentCase = () => document.getElementById("caseId")?.value.trim();
+  function enrichReset(c) {
+    if (c !== null && c === enrichCase) return; // reopening the case on screen keeps its setting
+    enrichSeq++, enrichGen++, (enrichCase = c), (enrichKnown = false);
+    (enrichProviders = []), (enrichAvailable = false), (enrichForm = null);
+    document.getElementById("enrichOverlay").classList.remove("open");
+    renderEnrichToggle();
+  }
+  const enrichVisit = (caseId, gen = enrichGen) => () => gen === enrichGen && currentCase() === caseId;
+  const enrichTicket = (caseId, seq = ++enrichSeq, visit = enrichVisit(caseId)) => () =>
+    seq === enrichSeq && visit();
   function renderEnrichToggle() {
     const b = document.getElementById("enrichToggle");
+    if (enrichTip === null) enrichTip = (b.dataset && b.dataset.tip) || "";
+    if (!enrichKnown) {
+      b.textContent = "Enrich: …";
+      b.classList.remove("on");
+      b.classList.remove("na");
+      if (enrichTip) b.setAttribute("data-tip", enrichTip);
+      return;
+    }
     if (!enrichAvailable) {
       b.textContent = "Enrich: n/a";
       b.classList.remove("on");
@@ -27,23 +53,32 @@
       return;
     }
     b.classList.remove("na");
+    if (enrichTip) b.setAttribute("data-tip", enrichTip);
     const on = enrichOnCount();
     b.textContent = on ? `Enrich: ${on} on` : "Enrich: off";
     b.classList.toggle("on", on > 0);
   }
   function loadEnrichToggle(caseId) {
+    typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" &&
+      DfirPanelDefer.onReset(enrichReset);
+    if (enrichCase !== caseId) enrichReset(caseId);
+    const live = enrichTicket(caseId);
     fetch(`/cases/${caseId}/enrich-control`)
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
       .then((c) => {
+        if (!live()) return;
         enrichAvailable = !!c.anyConfigured;
         enrichProviders = c.providers || [];
+        enrichKnown = true;
         renderEnrichToggle();
       })
       .catch(() => {
+        if (!live()) return;
         enrichAvailable = false;
+        enrichKnown = true;
         renderEnrichToggle();
       });
   }
@@ -53,7 +88,8 @@
       document.getElementById("status").textContent = "connect to a case first";
       return;
     }
-    if (!enrichAvailable) return;
+    if (!enrichKnown || enrichCase !== caseId || !enrichAvailable) return;
+    const form = (enrichForm = { caseId, visit: enrichVisit(caseId) });
     const row = (p) =>
       p.configured
         ? `<label data-safe-style="display:flex;align-items:center;gap:6px;font-size:13px;margin:3px 0">` +
@@ -83,17 +119,19 @@
       "<em data-safe-style='color:var(--text-muted)'>No providers configured.</em>";
     document.getElementById("enrichMsg").textContent = "";
     document.getElementById("enrichOverlay").classList.add("open");
-    loadEnrichHealth();
+    loadEnrichHealth(form);
   }
+  const formOpen = (form) => form === enrichForm && form.visit();
   // Colour each provider's ● by reachability. Probed-down (MISP/YETI server off) → red with
   // the reason; reachable → green; external SaaS (no probe) → muted "no health check".
-  function loadEnrichHealth() {
+  function loadEnrichHealth(form) {
     fetch(`/enrich-health`)
       .then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
       .then((h) => {
+        if (!formOpen(form)) return; // #3534: an older opening's answer must not recolour this one
         for (const p of h.providers || []) {
           const dot = document.querySelector(
             `.enrich-health[data-prov="${CSS.escape(p.name)}"]`,
@@ -114,6 +152,7 @@
         }
       })
       .catch(() => {
+        if (!formOpen(form)) return;
         document.querySelectorAll(".enrich-health").forEach((d) => {
           d.style.color = "#777";
           d.title = "reachability unknown";
@@ -121,7 +160,14 @@
       });
   }
   function saveEnrich() {
-    const caseId = document.getElementById("caseId").value.trim();
+    const form = enrichForm;
+    // #3534: Save sends only from the window opened on this visit, one Save at a time per case.
+    if (!form || !formOpen(form) || enrichSaving.has(form.caseId)) return;
+    if (!enrichKnown) {
+      document.getElementById("enrichMsg").textContent = "Refreshing this case's settings — press Save again in a moment.";
+      return;
+    }
+    const caseId = form.caseId;
     const checked = [...document.querySelectorAll(".enrich-cb:checked")];
     const providers = checked.map((cb) => cb.value);
     const external = checked
@@ -136,6 +182,8 @@
       return;
     const msg = document.getElementById("enrichMsg");
     msg.textContent = "saving…";
+    enrichSaving.add(caseId);
+    const done = () => enrichSaving.delete(caseId);
     fetch(`/cases/${caseId}/enrich-control`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -146,29 +194,46 @@
         return r.json();
       })
       .then((c) => {
+        done();
+        if (!form.visit()) return staleVisit(caseId);
+        enrichSeq++; // a read sent before this Save must not restore the old setting
         const set = new Set(c.providers || []);
         enrichProviders = enrichProviders.map((p) => ({
           ...p,
           enabled: set.has(p.name),
         }));
         renderEnrichToggle();
-        document.getElementById("enrichOverlay").classList.remove("open");
+        if (formOpen(form)) closeEnrichForm();
         document.getElementById("status").textContent = set.size
           ? `Enrichment: ${[...set].join(", ")} — checking IOCs (see AI status)`
           : "Enrichment off";
       })
-      .catch((e) => (msg.textContent = "failed: " + e.message));
+      .catch((e) => {
+        done();
+        if (formOpen(form)) msg.textContent = "failed: " + e.message;
+        else if (!form.visit()) staleVisit(caseId);
+      });
+  }
+  function closeEnrichForm() {
+    enrichForm = null;
+    document.getElementById("enrichOverlay").classList.remove("open");
+  }
+  // The Save answered after the analyst left that visit. If its case is back on screen, the read the
+  // new visit sent may predate the Save: read again rather than paint from an old visit.
+  function staleVisit(caseId) {
+    if (currentCase() !== caseId || enrichCase !== caseId) return;
+    enrichKnown = false; // no Save from the pre-Save list until the re-read lands
+    renderEnrichToggle();
+    loadEnrichToggle(caseId);
   }
 
   // The two controls the page's modal-wiring block used to bind.
   function initEnrichment() {
     // The overlay's Cancel button and backdrop. These sat in the search/scope wiring block,
     // adjacent to this feature's other controls only by position; they belong here.
-    document.getElementById("enrichCancel").onclick = () =>
-      document.getElementById("enrichOverlay").classList.remove("open");
+    document.getElementById("enrichCancel").onclick = closeEnrichForm;
     document.getElementById("enrichOverlay").addEventListener("click", (e) => {
-      if (e.target.id === "enrichOverlay")
-        document.getElementById("enrichOverlay").classList.remove("open");
+      if (e.target.id === "enrichOverlay") closeEnrichForm();
     });
     document.getElementById("enrichToggle").onclick = openEnrichModal;
     document.getElementById("enrichSave").onclick = saveEnrich;

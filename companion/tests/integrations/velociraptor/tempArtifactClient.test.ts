@@ -3,7 +3,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   VelociraptorClient,
   type VelociraptorApiConfig,
@@ -51,11 +51,20 @@ describe("launch records", () => {
 
   it("records a hunt with its expiry", async () => {
     const { registry, client } = setup();
-    const h = await client.launchHunt(VQL, "fleet check", { expirySeconds: 3600 });
-    const launch = (await registry!.get(h.artifact))?.launches[0];
-    expect(launch).toMatchObject({ kind: "hunt", huntId: h.huntId });
-    if (launch?.kind !== "hunt") throw new Error("not a hunt");
-    expect(Date.parse(launch.expiresAt) - Date.parse(launch.launchedAt)).toBe(3600_000);
+    // #3541: a clock that moves 1 ms on every read makes a second clock read show up as drift,
+    // so the expiry must be derived from one reading to come out exact.
+    const realNow = Date.now.bind(Date);
+    let tick = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + tick++);
+    try {
+      const h = await client.launchHunt(VQL, "fleet check", { expirySeconds: 86_400 });
+      const launch = (await registry!.get(h.artifact))?.launches[0];
+      expect(launch).toMatchObject({ kind: "hunt", huntId: h.huntId });
+      if (launch?.kind !== "hunt") throw new Error("not a hunt");
+      expect(Date.parse(launch.expiresAt) - Date.parse(launch.launchedAt)).toBe(86_400_000);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("returns the launch even when the registry write fails (AC 2)", async () => {

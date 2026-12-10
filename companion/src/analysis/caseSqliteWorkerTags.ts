@@ -1,4 +1,9 @@
-import { TAGGER_EVENT_SQL, TAGGER_PREFIX_SQL } from "./caseSqliteSchema.js";
+import {
+  TAGGER_EVENT_SQL,
+  TAGGER_PREFIX_SQL,
+  TRUSTED_EVENT_SQL,
+  TRUSTED_PREFIX_SQL,
+} from "./caseSqliteSchema.js";
 
 // Tag storage ops (#1874): the case's tags live in the case database (tables in caseSqliteSchema.ts),
 // migrated once from state/tags.json. Spliced into caseSqliteWorker.ts's WORKER_SOURCE as plain text;
@@ -134,6 +139,19 @@ const TAG_TAGGER_EVENT_SQL = ` +
   String.raw`;
 const TAG_TAGGER_COUNT_SQL = "(SELECT count(*) FROM tags) - (SELECT count(*) FROM tags WHERE NOT (" + TAG_TAGGER_EVENT_SQL + "))";
 
+// #3520: the author-range read states target_type with a unary plus, so the planner cannot walk
+// tags_target_idx (target_type=?) — 200k event tags, a row lookup each for its author, then a sort. It
+// reads tags in seq order instead, which needs no sort. Same rows: + changes only the plan. A trusted
+// prefix also states the schema's trusted text (implied by the range), which matches tags_trusted_idx.
+const TAG_BY_AUTHOR_SQL = "+target_type = 'event' AND author >= ? AND author < ? AND substr(author, 1, " +
+  TAGS_TAGGER_PREFIX.length + ") = '" + TAGS_TAGGER_PREFIX + "'";
+const TAG_TRUSTED_PREFIX = ` +
+  JSON.stringify(TRUSTED_PREFIX_SQL) +
+  String.raw`;
+const TAG_TRUSTED_EVENT_SQL = ` +
+  JSON.stringify(TRUSTED_EVENT_SQL) +
+  String.raw`;
+
 function taggerVersion(db) {
   const row = db.prepare("SELECT " + TAG_TAGGER_COUNT_SQL + " AS n, coalesce((SELECT seq FROM tags NOT INDEXED WHERE " +
     TAG_TAGGER_EVENT_SQL + " ORDER BY seq DESC LIMIT 1), 0) AS s").get();
@@ -160,7 +178,8 @@ function tagsQueryRows(db, q) {
     const prefix = String(q.prefix || "");
     if (!prefix) return { tags: [] };
     const end = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
-    const tags = db.prepare(TAG_SELECT + " WHERE author >= ? AND author < ? AND " + TAG_TAGGER_EVENT_SQL + " ORDER BY seq")
+    const trusted = prefix.startsWith(TAG_TRUSTED_PREFIX) ? " AND " + TAG_TRUSTED_EVENT_SQL : "";
+    const tags = db.prepare(TAG_SELECT + " WHERE " + TAG_BY_AUTHOR_SQL + trusted + " ORDER BY seq")
       .all(prefix, end).map(tagFromRow);
     return { tags };
   }

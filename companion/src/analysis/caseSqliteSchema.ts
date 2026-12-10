@@ -92,12 +92,23 @@ const ANALYST_EVENT = (row: string): string =>
 // IF NOT EXISTS: no SCHEMA_VERSION bump, and nothing names it, so a case without it reads as before.
 export const TAGGER_EVENT_SQL = `target_type = 'event' AND substr(author, 1, ${TAGGER_PREFIX_SQL.length}) = '${TAGGER_PREFIX_SQL}'`;
 export const TAGS_READ_INDEX_SQL = `CREATE INDEX IF NOT EXISTS tags_analyst_idx ON tags(seq) WHERE NOT (${TAGGER_EVENT_SQL});`;
+// #3520: the trusted-activity list (GET /cases/:id/trusted-activity, after every star or tag on a
+// case with a friendly mark) reads the tagger's `tagger:trusted-activity:*` tags. A partial index over
+// only those rows (a few thousand of 200k) answers it in list order; every other tagger insert only
+// tests the condition and adds nothing. A full author index cost +23% per bulk tagger insert (#3504).
+// TRUSTED_PREFIX_SQL is TRUSTED_AUTHOR_PREFIX (analysis/trustedSourceMarks.ts); a test pins the two.
+// The worker's read states TRUSTED_EVENT_SQL verbatim so the planner matches the index; built on the
+// first writer open like tags_analyst_idx, nothing names it, and a case without it reads in seq order.
+export const TRUSTED_PREFIX_SQL = `${TAGGER_PREFIX_SQL}trusted-activity:`;
+export const TRUSTED_EVENT_SQL = `substr(author, 1, ${TRUSTED_PREFIX_SQL.length}) = '${TRUSTED_PREFIX_SQL}'`;
+export const TAGS_TRUSTED_INDEX_SQL = `CREATE INDEX IF NOT EXISTS tags_trusted_idx ON tags(seq) WHERE ${TRUSTED_EVENT_SQL};`;
 const TAGS_SQL =
   "CREATE TABLE IF NOT EXISTS tags (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, target_type TEXT NOT NULL, " +
   "target_id TEXT NOT NULL, label TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL);" +
   "CREATE INDEX IF NOT EXISTS tags_target_idx ON tags(target_type, target_id, label);" +
   "CREATE INDEX IF NOT EXISTS tags_id_idx ON tags(id);" +
   TAGS_READ_INDEX_SQL +
+  TAGS_TRUSTED_INDEX_SQL +
   "CREATE TABLE IF NOT EXISTS tags_protect_gen (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL);" +
   "INSERT OR IGNORE INTO tags_protect_gen(id, n) VALUES (1, 0);" +
   `CREATE TRIGGER IF NOT EXISTS tags_protect_insert AFTER INSERT ON tags WHEN ${ANALYST_EVENT("new")} BEGIN ` +
