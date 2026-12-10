@@ -276,10 +276,11 @@ describe("heavy read gate (#1915)", () => {
     // and login-graph. compliance, handoff and intel-retirement moved to the overview load (#2127)
     // and are no longer gated. 2 more since #3195: trusted-activity and attribution-gap-leads (the
     // latter fetched inside the adversary-hints loader). 2 more since #3267: main-source and
-    // remediation. Two such fan-outs together must still fit, so an analyst never sees "server
-    // busy": 2 x 37 = 74 of the 76 places. One more case-open gated path means
-    // HEAVY_READ_QUEUE_LIMIT has to move.
-    const DASHBOARD_FANOUT = 37;
+    // remediation. 3 more by #3527: data-leaving (#3235) and playbook (#3509) were gated without
+    // moving this count, and collect-requests (fired from every render) joins them. Two such
+    // fan-outs together must still fit, so an analyst never sees "server busy": 2 x 40 = 80 of the
+    // 82 places. One more case-open gated path means HEAVY_READ_QUEUE_LIMIT has to move.
+    const DASHBOARD_FANOUT = 40;
     expect(HEAVY_READ_CONCURRENCY + HEAVY_READ_QUEUE_LIMIT).toBeGreaterThanOrEqual(2 * DASHBOARD_FANOUT);
     const gate = new HeavyReadGate();
     const app = express();
@@ -378,6 +379,8 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
       ...["/main-source", "/coach/next-actions", "/coach/next-action", "/remediation"],
       // #3509: the Playbook GET can start the shared case-open load.
       "/playbook",
+      // #3527: collect-requests reads the shared case-open state too.
+      "/collect-requests",
     ];
     for (const path of covered) expect(HEAVY_READ_PATHS, path).toContain(path);
     // #3195: the hunt checklist has a per-requirement id, so it is matched by pattern.
@@ -412,6 +415,40 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     expect((await get(port, "/cases/c1/super-timeline").reply).status).toBe(200);
     h.holds[0].resolve();
     await running.reply;
+  });
+
+  it("collect-requests waits its turn: a saturated gate answers busy before any case load (#3527)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-heavy-collect-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const load = vi.spyOn(stateStore, "load");
+    const gate = new HeavyReadGate({ concurrency: 1, queueLimit: 0, retryAfterSeconds: 2 });
+    const app = express();
+    mountHeavyReadGate(app, gate);
+    const hold = deferred();
+    app.get("/cases/:id/state", async (_req, res) => {
+      await hold.promise;
+      res.status(200).json({ held: true });
+    });
+    const inner = createApp(store, { stateStore });
+    await request(inner)
+      .post("/cases")
+      .send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    app.use(inner);
+    const port = await listen(app);
+    const running = get(port, "/cases/c1/state");
+    await until(() => gate.active === 1);
+    const busy = await get(port, "/cases/c1/collect-requests").reply;
+    expect(busy.status).toBe(503);
+    expect(busy.headers[SERVER_BUSY_HEADER.toLowerCase()]).toBe("1");
+    expect(busy.headers["retry-after"]).toBe("2");
+    expect(load).not.toHaveBeenCalled(); // refused before the handler started a whole-case load
+    hold.resolve();
+    await running.reply;
+    const ok = await get(port, "/cases/c1/collect-requests").reply;
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body).requests).toEqual([]);
+    expect(load).toHaveBeenCalled(); // the admitted read did load the case: the spy watches the real path
   });
 
   it("a gated report read whose client left skips serialising its answer and passes its slot on", async () => {
