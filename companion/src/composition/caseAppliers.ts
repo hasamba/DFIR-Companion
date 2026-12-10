@@ -40,6 +40,8 @@ import type { PlaybookTask } from "../analysis/playbook.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import { getServerLogger } from "../logging/serverLogger.js";
+import { yieldToEventLoop } from "../analysis/yieldToEventLoop.js";
+import { createPlaybookSyncQueue } from "./playbookSyncQueue.js";
 import { isFrozenCase } from "../routes/importCaseGuard.js";
 
 export interface CaseAppliersDeps {
@@ -82,6 +84,10 @@ export interface CaseAppliers {
   applyNsrlToCase(caseId: string): Promise<{ matchedIocs: number; matchedEvents: number; added: number }>;
   loadPlaybookControl(caseId: string): Promise<PlaybookControl>;
   syncPlaybook(caseId: string): Promise<PlaybookTask[]>;
+  /** The saved playbook; derives once only when the case has never had one saved (#3494). */
+  readPlaybook(caseId: string): Promise<PlaybookTask[]>;
+  /** Rebuild the playbook after a real synthesis run and push the change (#3494). Never throws. */
+  syncPlaybookAfterSynthesis(caseId: string): void;
   /** syncPlaybook's answer with nothing saved (#2515 — the AI preview). */
   previewPlaybook(caseId: string): Promise<PlaybookTask[]>;
 }
@@ -305,7 +311,33 @@ export function createCaseAppliers({
   }
 
   // Re-derive against current state honoring the case's template setting (no-op-safe write).
-  const syncPlaybook = (caseId: string): Promise<PlaybookTask[]> => derivePlaybook(caseId, true);
+  // Serialized per case (#3494): see playbookSyncQueue.ts.
+  const syncPlaybook = createPlaybookSyncQueue((caseId: string) => derivePlaybook(caseId, true));
+  // #3494: the read paths (the panel, the coach card) read the saved playbook and never rebuild it.
+  // A case that has never had one saved derives once, so an older case does not show empty.
+  async function readPlaybook(caseId: string): Promise<PlaybookTask[]> {
+    if (!options.playbookStore) return [];
+    const stored = await options.playbookStore.loadStored(caseId);
+    if (stored) return stored;
+    return options.stateStore ? firstRead(caseId) : [];
+  }
+  // Queued so concurrent first reads (the panel and the coach card at case open) cost one derive:
+  // a read that waited behind another finds the playbook that one saved.
+  const firstRead = createPlaybookSyncQueue(
+    async (caseId: string) => (await options.playbookStore?.loadStored(caseId)) ?? syncPlaybook(caseId),
+  );
+  // #3494: after a real synthesis run (any path) the playbook follows the new findings and next
+  // steps. Fire-and-forget and never fatal; the "Sync from analysis" button is the recovery.
+  function syncPlaybookAfterSynthesis(caseId: string): void {
+    if (!options.playbookStore || !options.stateStore) return;
+    void yieldToEventLoop() // #2058: the derive rebuilds the asset graph
+      .then(() => syncPlaybook(caseId))
+      .then(() => options.onPlaybook?.(caseId))
+      .catch((err: unknown) => {
+        const reason = err instanceof Error ? err.message : String(err);
+        getServerLogger().warn(`[playbook] rebuild after synthesis failed: ${reason}`, { caseId });
+      });
+  }
   // The same derivation, saving nothing (#2515): the AI preview's playbook-hunt tasks.
   const previewPlaybook = (caseId: string): Promise<PlaybookTask[]> => derivePlaybook(caseId, false);
 
@@ -324,6 +356,8 @@ export function createCaseAppliers({
     // #1418: the AI-written per-finding tasks; a finding without one gets the deterministic fallback.
     const findingTasks = options.findingTaskStore ? await options.findingTaskStore.load(caseId) : {};
     const opts = { useTemplates, aliasIndex, findingTasks };
+    // #3494: a rebuild after synthesis runs detached, so the case may have closed during the loads.
+    if (persist && (await isFrozenCase(store, caseId))) return options.playbookStore.load(caseId);
     return persist
       ? options.playbookStore.sync(caseId, state, opts)
       : options.playbookStore.previewSync(caseId, state, opts);
@@ -337,6 +371,8 @@ export function createCaseAppliers({
     applyNsrlToCase,
     loadPlaybookControl,
     syncPlaybook,
+    readPlaybook,
+    syncPlaybookAfterSynthesis,
     previewPlaybook,
   };
 }

@@ -220,6 +220,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     persistRawEvidence: imports.persistRawEvidence,
   });
   options.onSocratesRecoveryReady?.(tools.resumeSocratesJobs); // #2408: startServer runs it after listen()
+  options.onPlaybookSyncReady?.(appliers.syncPlaybookAfterSynthesis); // #3494: rebuilt after synthesis
   const drops = createDropFolder({
     ...{ store, options },
     ...{ hasAiProvider, getControl, recordImportFailure, dispatchNotify },
@@ -376,9 +377,8 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     verifyVeloMonitorEnabled: monitors.verifyVeloMonitorEnabled,
     deleteVeloMonitor: monitors.deleteVeloMonitor,
     recordHuntDeploy: withFingerprintIndex(hunts.recordHuntDeploy, fingerprintStoreFor(store), logLine),
-    // Playbook derivation helpers (routes/playbookHunts.ts), shared with the staying
-    // POST /cases/:id/push/iris route (syncPlaybook).
     syncPlaybook: appliers.syncPlaybook,
+    readPlaybook: appliers.readPlaybook,
     previewPlaybook: appliers.previewPlaybook,
     loadPlaybookControl: appliers.loadPlaybookControl,
     dropSeen: () => drops.seen,
@@ -516,9 +516,8 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     onTags: (caseId) => hub.broadcastTo(caseId, { type: "tags_changed" }),
   });
 
-  // Model providers, the optional Presidio gate, the OCR runner and the pipeline that binds them to
-  // the stores. See composition/aiRuntime.ts.
-  const { provider, secondOpinionProvider, ocrRunner, wiredPipeline } = buildAiRuntime({
+  // Model providers, Presidio gate, OCR runner and the pipeline binding them. See composition/aiRuntime.ts.
+  const { provider, secondOpinionProvider, ocrRunner, wiredPipeline, bindAfterSynthesis } = buildAiRuntime({
     store,
     stateStore,
     bulkImportSink,
@@ -567,6 +566,7 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     onSocratesRecoveryReady: (run) => {
       scheduledSocratesRecovery = run;
     },
+    onPlaybookSyncReady: bindAfterSynthesis, // #3494: the playbook rebuild after synthesis
   });
 
   // Serve the logo + favicons from public/ (the dashboard <head> links these). Whitelisted

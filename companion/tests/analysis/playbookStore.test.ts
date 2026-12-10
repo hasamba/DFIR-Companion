@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -13,15 +13,41 @@ function stateWith(over: Partial<InvestigationState>): InvestigationState {
 
 describe("PlaybookStore", () => {
   let store: PlaybookStore;
+  let casesRef: CaseStore;
   beforeEach(async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-playbook-"));
     const cases = new CaseStore(root);
+    casesRef = cases;
     await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
     store = new PlaybookStore(cases);
   });
 
   it("returns [] when no playbook exists", async () => {
     expect(await store.load("c1")).toEqual([]);
+  });
+
+  // #3494: the read paths tell "never saved" (derive once) from "saved, empty" (just read it).
+  it("loadStored is null when nothing is saved, [] for an empty saved playbook, and throws when damaged", async () => {
+    expect(await store.loadStored("c1")).toBeNull();
+    const ev = {
+      id: "e1",
+      timestamp: "2026-06-01T00:00:00Z",
+      description: "d",
+      severity: "High" as const,
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    };
+    // Evidence but nothing to derive: the first sync still saves, so the case reads as derived.
+    expect(await store.sync("c1", stateWith({ forensicTimeline: [ev] }))).toEqual([]);
+    expect(await store.loadStored("c1")).toEqual([]);
+    await writeFile(join(casesRef.stateDir("c1"), "playbook.json"), "{not json");
+    await expect(store.loadStored("c1")).rejects.toThrow();
+  });
+
+  it("the first sync of a case with no evidence saves nothing", async () => {
+    expect(await store.sync("c1", stateWith({}))).toEqual([]);
+    expect(await store.loadStored("c1")).toBeNull();
   });
 
   it("adds a custom task (server id/order/timestamps) and lists it", async () => {

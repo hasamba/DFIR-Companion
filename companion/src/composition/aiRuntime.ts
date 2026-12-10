@@ -92,6 +92,7 @@ export function buildAiRuntime(deps: AiRuntimeDeps) {
     dashboardBaseUrl,
     onState,
   } = deps;
+  let afterSynthesis: ((caseId: string) => void) | undefined;
   const provider = buildProvider();
   const synthesisProvider = buildSynthesisProvider();
   const synthesisFallback = buildSynthesisFallbackProvider(); // #1734: used when a safety filter stops synthesis
@@ -200,7 +201,13 @@ export function buildAiRuntime(deps: AiRuntimeDeps) {
       } catch (err) {
         logLine(`[notify] onSynth error: ${(err as Error).message}`);
       }
+      afterSynthesis?.(caseId); // #3494: never throws (syncPlaybookAfterSynthesis)
     },
   });
-  return { provider, secondOpinionProvider, ocrRunner, wiredPipeline };
+  // #3494: the playbook rebuild after a real synthesis run. createApp owns it and hands it over
+  // after this pipeline exists, so it is bound late.
+  const bindAfterSynthesis = (fn: (caseId: string) => void): void => {
+    afterSynthesis = fn;
+  };
+  return { provider, secondOpinionProvider, ocrRunner, wiredPipeline, bindAfterSynthesis };
 }

@@ -17,14 +17,14 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
   //   - pendingEnrichmentIocs — the enrichment engine's own candidate filter, over the providers
   //     ENABLED for this case. An IOC type no provider supports, or a case with enrichment off,
   //     therefore counts as zero work instead of pinning a no-op "Run enrichment" card at the top.
-  //   - playbookTasks — where next-step progress lives. syncPlaybook is the same idempotent,
-  //     write-only-when-changed derive the playbook routes use, so the count reflects what the
-  //     analyst has actually worked through rather than what synthesis once proposed.
+  //   - playbookTasks — where next-step progress lives: the SAVED playbook, as the panel shows it, so
+  //     the count reflects what the analyst has actually worked through. Never rebuilt here (#3494);
+  //     a case that has never had a playbook saved derives once.
   async function rank(stateStore: StateStore, caseId: string): Promise<CoachRecommendation[]> {
     const state = await stateStore.load(caseId);
     const [providers, playbookTasks] = await Promise.all([
       ctx.enabledProvidersFor(caseId),
-      ctx.syncPlaybook(caseId),
+      ctx.readPlaybook(caseId),
     ]);
     return recommendNextActions(state, {
       pendingEnrichmentIocs: countEnrichableWork(state.iocs, providers),
@@ -41,7 +41,7 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
     try {
       // StateStore.load answers a missing case with emptyState, so without this the route would 200
       // with "Import evidence" for any id at all (every sibling read route 404s instead), and
-      // syncPlaybook would go on to derive — and persist — a playbook under the nonexistent case.
+      // readPlaybook's first-read derive would persist a playbook under the nonexistent case.
       if (!(await store.caseExists(caseId))) {
         return res.status(404).json({ error: `case ${caseId} does not exist` });
       }

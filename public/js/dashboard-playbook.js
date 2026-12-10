@@ -179,7 +179,7 @@
         (t) => t.status !== "done" && t.status !== "skipped",
       );
     if (!tasks.length) {
-      const none = pbLoadFail ? "" : pbHasList || pbLoadedCase === null ? "No tasks yet — run synthesis (or add a custom task below)." : "Loading the playbook…"; // #3494
+      const none = pbLoadFail ? "" : pbHasList || pbLoadedCase === null ? "No tasks yet — run synthesis or press Sync from analysis (or add a custom task below)." : "Loading the playbook…"; // #3494
       el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>${playbookTasks.length ? "No open tasks — all done or skipped." : none}</div>`;
       return;
     }

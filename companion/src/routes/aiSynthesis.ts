@@ -32,7 +32,6 @@ import type { RouteContext } from "./context.js";
 import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
-import { yieldToEventLoop } from "../analysis/yieldToEventLoop.js";
 import { flagHuntArtifacts } from "./huntArtifactFlags.js";
 
 /**
@@ -64,8 +63,8 @@ import { flagHuntArtifacts } from "./huntArtifactFlags.js";
  *   - store, options — stable ctx surface. (Text-AI gates ask the pipeline directly via
  *     options.pipeline.hasSynthesisProvider(), NOT ctx.hasAiProvider — that reflects only the
  *     screenshot/vision provider and would 501 every text feature in an OCR-less install.)
- *   - getControl / syncPlaybook — already-graduated stable methods, reused as-is. syncPlaybook owns
- *     the template setting AND host-alias resolution, so the post-synthesis refresh delegates to it.
+ *   - getControl — an already-graduated stable method, reused as-is. The post-synthesis playbook
+ *     refresh is the pipeline's after-synthesis hook (#3494), shared by every synthesis path.
  *   - captureBuffers() — the live accessor for the per-case capture buffer Map; the ai-control POST
  *     handler drops the pending buffer through it when pausing (the ONE non-verbatim rebind: the
  *     original `buffers.set(...)` became `ctx.captureBuffers().set(...)`).
@@ -92,7 +91,7 @@ import { flagHuntArtifacts } from "./huntArtifactFlags.js";
  *     the moved handler bodies keep their original log calls verbatim.
  */
 export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void {
-  const { options, getControl, setControl, backfill, syncPlaybook } = ctx;
+  const { options, getControl, setControl, backfill } = ctx;
 
   // Module-private wrappers mirroring createApp's logLine/errLine (serverLogger.info/error), so the
   // moved handler bodies keep their original `logLine(...)` / `errLine(...)` calls verbatim.
@@ -203,17 +202,8 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         ...(job?.signal ? { signal: job.signal } : {}),
       });
       if (job) await options.jobManager?.finish(job.jobId);
-      // Keep the playbook checklist aligned with the fresh next steps/findings (idempotent —
-      // preserves analyst status/edits). Best-effort: never fail synthesis on a playbook hiccup.
-      if (options.playbookStore) {
-        try {
-          await yieldToEventLoop(); // #2058: the playbook derive rebuilds the asset graph
-          await syncPlaybook(caseId);
-          options.onPlaybook?.(caseId);
-        } catch {
-          /* non-fatal */
-        }
-      }
+      // The playbook follows the fresh next steps/findings through the pipeline's after-synthesis
+      // hook (#3494), which every synthesis path shares — not here, or it would rebuild twice.
       options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
       // #1676: an empty forensic timeline stops synthesize() before any model call. Say so — never
       // "synthesis ran", which told the analyst a run happened when none did.
