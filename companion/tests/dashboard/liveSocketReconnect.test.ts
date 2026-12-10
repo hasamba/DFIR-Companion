@@ -404,6 +404,7 @@ const MISSED_TYPES = [
   // #2443: another analyst closed, reopened, archived or restored a case.
   "case_lifecycle_changed",
   "watson_changed",
+  "host_duplicates_changed",
 ];
 
 describe("a reconnect re-reads every push-driven panel the gap missed (#1681)", () => {

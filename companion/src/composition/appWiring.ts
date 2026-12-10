@@ -361,6 +361,7 @@ export function buildAppOptions(rt: RuntimeStores, deps: AppWiringDeps): AppOpti
     },
     dropStatusStore,
     onDropStatus: (caseId) => hub.broadcastTo(caseId, { type: "drop_status_changed" }),
+    onHostDuplicates: (caseId) => hub.broadcastTo(caseId, { type: "host_duplicates_changed" }),
     // External forensic tools (#211): the real spawn runner (tests inject a stub). Config is read live
     // from DFIR_TOOL_* env, so a tool is off until its binary is set — no gating client to build.
     toolRunner: spawnToolRunner(),
