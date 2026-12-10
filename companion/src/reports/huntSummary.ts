@@ -40,7 +40,7 @@ export function huntSummarySection(
     `**${VERDICT_TEXT[verdict]}**, within coverage. ${coverageSentence(hunt.coverage)}`,
     "",
   );
-  items(hunt.items, lines);
+  items(hunt, lines);
   pending(hunt, lines);
   comparison(hunt, lines);
 }
@@ -76,12 +76,31 @@ function scope(hunt: HuntReportData, lines: string[]): void {
   }
 }
 
-function items(list: readonly HuntReportItem[], lines: string[]): void {
+/** The "list cut short" line, or null when every flagged item is listed. */
+export function cutShortLine(
+  listed: number,
+  total: number | undefined,
+  known: boolean | undefined,
+): string | null {
+  if (total === undefined) return null;
+  if (known !== false && total <= listed) return null;
+  const of = known === false ? `at least ${total}` : String(total);
+  const regrade =
+    known === false
+      ? " The total was not recorded by this grading; re-grade the case to count them all."
+      : "";
+  return `Listed: the ${listed} most severe of ${of} flagged items.${regrade}`;
+}
+
+function items(hunt: HuntReportData, lines: string[]): void {
+  const list = hunt.items;
   lines.push("### Policy violations, new and rare items", "");
   if (!list.length) {
     lines.push("No hunt item was graded on this case.", "");
     return;
   }
+  const cut = cutShortLine(list.length, hunt.itemsTotal, hunt.itemsTotalKnown);
+  if (cut) lines.push(cut, "");
   for (const kind of ["policy", "new", "rare", "download"] as const) {
     const of = list.filter((i) => i.kind === kind);
     if (!of.length) continue;

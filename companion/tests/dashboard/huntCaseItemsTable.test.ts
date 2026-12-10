@@ -50,9 +50,9 @@ function find(n: FakeNode, pred: (x: FakeNode) => boolean): FakeNode | undefined
 
 const textOf = (n: FakeNode): string => n.textContent + n.children.map(textOf).join("");
 
-async function render(items: unknown[]): Promise<FakeNode> {
+async function render(items: unknown[], extra: Record<string, unknown> = {}): Promise<FakeNode> {
   const box = node("div");
-  const status = { hunt: true, coverage: { known: false, reason: "coverage unknown" }, items };
+  const status = { hunt: true, coverage: { known: false, reason: "coverage unknown" }, items, ...extra };
   const api = loadDashboardModule<{ loadHuntCase: (id: string) => Promise<void> }>(
     "dashboard-hunt-case.js",
     [],
@@ -173,6 +173,31 @@ describe("the Threat Hunt items table", () => {
       q.listeners.input();
       expect(visible(box)).toEqual([]);
       expect(control(box, "hunt-filter-count").textContent).toBe("Showing 0 of 3");
+    });
+  });
+
+  describe("a list cut short at the kept limit", () => {
+    const note = (box: FakeNode) => find(box, (n) => n.className.includes("hunt-items-cut"))?.textContent;
+    const count = (box: FakeNode) => find(box, (n) => n.className.includes("hunt-filter-count"))?.textContent;
+
+    it("tells the analyst how many were flagged and that filters cover only the listed ones", async () => {
+      const box = await render([item], { itemsTotal: 1873, itemsTotalKnown: true });
+      expect(note(box)).toBe(
+        "The hunt flagged 1873 items. Only the 1 most severe are kept and listed here, so the filters and search cover only these.",
+      );
+      expect(count(box)).toBe("Showing 1 of 1 listed (1873 flagged)");
+    });
+
+    it("says 'at least' and offers a re-grade when the total was not recorded", async () => {
+      const box = await render([item], { itemsTotal: 1, itemsTotalKnown: false });
+      expect(note(box)).toMatch(/^The hunt flagged at least 1 items\..*Re-grade/);
+      expect(count(box)).toBe("Showing 1 of 1 listed (at least 1 flagged)");
+    });
+
+    it("adds nothing when every flagged item is listed", async () => {
+      const box = await render([item], { itemsTotal: 1, itemsTotalKnown: true });
+      expect(note(box)).toBeUndefined();
+      expect(count(box)).toBe("Showing 1 of 1");
     });
   });
 });

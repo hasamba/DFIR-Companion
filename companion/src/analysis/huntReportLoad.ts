@@ -4,6 +4,7 @@ import { loadHuntJobsSafe, type HuntFramingStores } from "./huntFramingLoad.js";
 import { isHuntType } from "./incidentTypes.js";
 import {
   reportItemOf,
+  itemsTotalFields,
   type HuntReportComparison,
   type HuntReportData,
   type HuntReportPending,
@@ -46,6 +47,7 @@ export async function loadHuntReportData(
       status: j.status,
     })),
     items: (rec?.grades ?? []).map(reportItemOf),
+    ...itemsTotalFields(rec),
     ...(rec?.baselineVersion !== undefined ? { baselineVersion: rec.baselineVersion } : {}),
     pending: (await stores.pending?.(caseId).catch(() => [])) ?? [],
     comparison: await comparisonOf(stores, caseId, rec),
