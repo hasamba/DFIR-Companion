@@ -2,13 +2,16 @@ import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { requestAuthentication } from "../auth/types.js";
 import { canonicalHostName, NEAR_DUPLICATE_BLOCKING, type NearDuplicate } from "../analysis/hostAlias.js";
-import { loadHostDuplicatePanelCandidates } from "../analysis/hostScopeLoad.js";
+import { loadHostDuplicatePanelCandidates, loadPendingHostDuplicates } from "../analysis/hostScopeLoad.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
 
 /**
  * Near-duplicate host review — the pre-synthesis merge gate's UI surface.
  *   - GET    /cases/:id/host-duplicates            — pairs still awaiting a decision.
+ *   - GET    /cases/:id/host-duplicates/blocking   — only the pairs that hold analysis (#3531): the
+ *     same cheap host-name read as the "Analysis on hold" notification and /ai-state, no whole-case
+ *     load, and not heavy-read gated (like /ai-state), so the chip shows during a long import.
  *   - POST   /cases/:id/host-duplicates/merge      — fold `other` into `canonical` (asset-graph merge).
  *   - POST   /cases/:id/host-duplicates/dismiss    — record that they are genuinely different machines.
  *   - GET    /cases/:id/host-duplicates/dismissed  — every currently-recorded dismissal (#1170).
@@ -41,6 +44,22 @@ export function registerHostDuplicateRoutes(app: Express, ctx: RouteContext): vo
     return loadHostDuplicatePanelCandidates(
       {
         state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
+        assetOverrides: options.assetOverridesStore!,
+        dismissals: options.hostDuplicateDismissalStore!,
+        ...(options.velociraptorClientStore ? { fleet: options.velociraptorClientStore } : {}),
+        ...(options.superTimelineStore ? { superTimeline: options.superTimelineStore } : {}),
+      },
+      caseId,
+      { signal },
+    );
+  }
+
+  // #3531: the blocking pairs alone, from the same derivation and the same stores the hold
+  // notification reads (composition/hostDuplicateNotify.ts), so the two can never disagree.
+  async function blockingPending(caseId: string, signal: AbortSignal): Promise<NearDuplicate[]> {
+    return loadPendingHostDuplicates(
+      {
+        state: options.stateStore!,
         assetOverrides: options.assetOverridesStore!,
         dismissals: options.hostDuplicateDismissalStore!,
         ...(options.velociraptorClientStore ? { fleet: options.velociraptorClientStore } : {}),
@@ -96,6 +115,16 @@ export function registerHostDuplicateRoutes(app: Express, ctx: RouteContext): vo
     try {
       const body = { pending: await pending(req.params.id, requestAbortSignal(res)) };
       return clientGone(res) ? undefined : res.status(200).json(body); // #2121
+    } catch (err) {
+      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get("/cases/:id/host-duplicates/blocking", async (req: Request, res: Response) => {
+    if (!configured(res)) return;
+    try {
+      const body = { pending: await blockingPending(req.params.id, requestAbortSignal(res)) };
+      return clientGone(res) ? undefined : res.status(200).json(body);
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

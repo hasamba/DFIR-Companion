@@ -14,6 +14,10 @@ import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 // rows the version it started under does not name. A restore writes a fresh version too, so a scan
 // that a write and a restore back to its starting state both raced is not stored either.
 //
+// Concurrent misses at one version share one scan (#3531): the Duplicate hosts panel asks for its
+// blocking pairs and its full list at once, and the import-time hold check asks too. A joiner gets
+// the running scan's answer (or its error); a caller that saw a newer version starts its own.
+//
 // The entry count bounds how many results are held, not how large one is; a caller whose result
 // grows with the data passes `cacheable` to refuse storing an oversized one.
 
@@ -31,6 +35,8 @@ interface MemoEntry {
 
 export class SuperScanMemo {
   private readonly entries: CaseKeyedMap<MemoEntry>;
+  /** The scan running now per case and name, with the version it started under. */
+  private readonly inFlight = new Map<string, { version: string; value: Promise<unknown> }>();
 
   constructor(casesRoot: () => string) {
     this.entries = new CaseKeyedMap<MemoEntry>(casesRoot);
@@ -48,6 +54,26 @@ export class SuperScanMemo {
     if (!before) return compute();
     const hit = this.entries.get(caseId, name);
     if (hit && hit.version === before) return hit.value as T;
+    const key = `${caseId}\u0000${name}`;
+    const running = this.inFlight.get(key);
+    if (running && running.version === before) return running.value as Promise<T>;
+    const value = this.computeAndRemember(caseId, name, before, version, compute, cacheable);
+    this.inFlight.set(key, { version: before, value });
+    try {
+      return await value;
+    } finally {
+      if (this.inFlight.get(key)?.value === value) this.inFlight.delete(key);
+    }
+  }
+
+  private async computeAndRemember<T>(
+    caseId: string,
+    name: string,
+    before: string,
+    version: () => Promise<string>,
+    compute: () => Promise<T>,
+    cacheable: (value: T) => boolean,
+  ): Promise<T> {
     const value = await compute();
     if (cacheable(value) && (await version()) === before)
       this.remember(caseId, name, { version: before, value });

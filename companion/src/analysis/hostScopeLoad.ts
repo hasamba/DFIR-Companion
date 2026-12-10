@@ -202,17 +202,24 @@ export async function loadPendingHostDuplicates(
     dismissals: { load(caseId: string): Promise<readonly HostDuplicateDismissal[]> };
   },
   caseId: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<NearDuplicate[]> {
   const [index, dismissals] = await Promise.all([
     loadHostAliasIndex(sources, caseId),
     sources.dismissals.load(caseId),
   ]);
+  // A departed client (the panel's GET, #3531) skips the shared, memoized host scan, which never
+  // takes the signal itself (#2128).
+  if (opts.signal?.aborted) throw abortError();
   return pendingNearDuplicates(await loadDuplicateCheckHostNames(sources, caseId, index), index, dismissals);
 }
 
 /**
  * PANEL DISPLAY ONLY — the union of blocking (shortname-fqdn) and non-blocking (network-identity)
- * candidates. NOT used by the AI-synthesis gate, the cockpit blocker card, or the AI status pill:
+ * candidates. The panel paints its blocking pairs first from loadPendingHostDuplicates (GET
+ * /host-duplicates/blocking, #3531): this whole-case load is only for the network-identity half,
+ * and during an import it can take tens of seconds. Both halves read the same host list through
+ * loadDuplicateCheckHostNames and pendingNearDuplicates, so the two answers agree on the blocking pairs. NOT used by the AI-synthesis gate, the cockpit blocker card, or the AI status pill:
  * those keep calling loadPendingHostDuplicates() above, unchanged, so this ships with zero
  * behavior change to the existing hard gate (#1163).
  */
