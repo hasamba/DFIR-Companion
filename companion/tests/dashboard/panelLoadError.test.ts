@@ -308,6 +308,36 @@ describe("collection request statuses (#3502)", () => {
   });
 });
 
+describe("collection request copy race (#3502 review)", () => {
+  it("an older copy-click read cannot hide a newer failed refresh", async () => {
+    const p = fakePage();
+    const slot = { textContent: "", className: "", getAttribute: () => "host|mail|w1" };
+    let clickFn: ((ev: unknown) => void) | null = null;
+    const doc = {
+      ...(p.globals.document as object),
+      querySelectorAll: () => [slot],
+      addEventListener: (_t: string, fn: (ev: unknown) => void) => (clickFn = fn),
+    };
+    const api = loadDashboardModule<Api>("dashboard-collect-requests.js", [...ESC, HELPER], {
+      ...p.globals,
+      document: doc,
+      navigator: {},
+    });
+    api.initCollectRequests();
+    const btn = { getAttribute: () => "host|mail|w1", textContent: "Copy", setAttribute: () => {} };
+    clickFn!({ target: { closest: () => btn } });
+    api.refreshCollectRequests();
+    p.fireTimers();
+    boom(req(p, "/collect-requests", 1));
+    await drainAll();
+    req(p, "/collect-requests", 0).answer({
+      requests: [{ requestKey: "host|mail|w1", status: "satisfied" }],
+    });
+    await drainAll();
+    expect(slot.textContent).toMatch(/could not load/);
+  });
+});
+
 describe("Velociraptor client list (#3502)", () => {
   function setup() {
     const p = fakePage();
@@ -466,6 +496,23 @@ describe("remediation boundaries (#3502)", () => {
   });
 });
 
+describe("remediation Retry keeps the declare form (#3502 review)", () => {
+  it("Retry after a failed first load does not rebuild the panel before the answer", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-remediation.js", [...ESC, HELPER], p.globals);
+    api.loadRemediation("CASE-A");
+    boom(req(p, "/remediation"));
+    await drainAll();
+    p.el("remediationPanel").innerHTML += "<!--analyst draft-->";
+    const before = p.el("remediationPanel").innerHTML;
+    (p.el("remediationLoadErrRetry") as unknown as { onclick: () => void }).onclick();
+    expect(p.el("remediationPanel").innerHTML).toBe(before);
+    boom(req(p, "/remediation"));
+    await drainAll();
+    expect(p.el("remediationPanel").innerHTML).toBe(before);
+  });
+});
+
 describe("dashboard view presets (#3502)", () => {
   it("a failed read keeps the views and says so in the menu", async () => {
     const p = fakePage("");
@@ -506,5 +553,24 @@ describe("dashboard views editor (#3502)", () => {
     expect(p.el("dvPicker").innerHTML).toContain("Triage");
     expect(p.el("dvReportTemplate").innerHTML).toContain("Standard");
     expect(p.el("dvMsg").textContent).toBe("Could not load the saved views (HTTP 500).");
+  });
+});
+
+describe("views editor keeps a saved template when the choices fail (#3502 review)", () => {
+  it("the view's template id stays selectable, so an unrelated save does not drop it", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-views-editor.js", [...ESC, HELPER], {
+      ...p.globals,
+      SECTION_DEFS: [],
+    });
+    const done = api.loadDashboardViewsEditor() as Promise<unknown>;
+    boom(req(p, "/report-templates"));
+    await drainAll();
+    req(p, "/dashboard-views").answer({
+      views: [{ id: "lead", name: "Lead", reportTemplateId: "exec-brief" }],
+    });
+    await done;
+    expect(p.el("dvReportTemplate").innerHTML).toContain('value="exec-brief"');
+    expect(p.el("dvReportTemplate").value).toBe("exec-brief");
   });
 });

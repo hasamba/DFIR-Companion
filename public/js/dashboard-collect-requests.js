@@ -105,14 +105,14 @@
     if (have) return run(have);
     const caseId = onScreen();
     if (!caseId) return;
+    const gen = ++loadGen; // #3502: the newest read owns the cache, whichever path made it
     read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
       .then((res) => {
         if (onScreen() !== caseId) return; // #3502: an answer for a case left neither paints nor copies
         if (!isList(res)) return flash(btn, "Could not load");
-        requests = new Map(res.d.requests.map((r) => [r.requestKey, r]));
-        (currentCaseId = caseId), (loadFail = false);
-        paint();
-        run(requests.get(key));
+        const fresh = new Map(res.d.requests.map((r) => [r.requestKey, r]));
+        if (gen === loadGen) (requests = fresh), (currentCaseId = caseId), (loadFail = false), paint();
+        run(fresh.get(key));
       })
       .catch(() => flash(btn, "Copy failed"));
   }

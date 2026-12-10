@@ -200,7 +200,7 @@
   function loadRemediation(caseId, keepFacts) {
     if (currentCaseId !== caseId) facts = {};
     else if (!keepFacts) facts = {};
-    if (currentCaseId !== caseId || !loaded) {
+    if (currentCaseId !== caseId) { // a same-case read (Retry too) never rebuilds the declare form
       (boundaries = []), (loaded = false), remLE("clear");
       currentCaseId = caseId;
       renderRemediation();

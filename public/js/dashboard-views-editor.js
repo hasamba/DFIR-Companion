@@ -83,7 +83,11 @@
     set("dvDescription", v ? v.description : "");
     set("dvMinSeverity", (v && v.filters && v.filters.minSeverity) || "");
     set("dvTopN", (v && v.filters && v.filters.topN) || "");
-    set("dvReportTemplate", (v && v.reportTemplateId) || "");
+    // #3502: a view's template the choices do not list (their read failed) is kept, never dropped on save.
+    const tpl = (v && v.reportTemplateId) || "", tsel = document.getElementById("dvReportTemplate");
+    if (tsel && tpl && ![...(tsel.options || [])].some((o) => o.value === tpl))
+      tsel.innerHTML += `<option value="${escAttr(tpl)}">${esc(tpl)}</option>`;
+    set("dvReportTemplate", tpl);
     // Sections: the view's visible ids first (enabled, in order), then the rest (disabled) in canonical order.
     const visible =
       v && Array.isArray(v.sections)
