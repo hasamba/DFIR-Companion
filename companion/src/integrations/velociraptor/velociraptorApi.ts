@@ -593,9 +593,7 @@ export class VelociraptorClient {
       const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");
       if (!HUNT_RE.test(huntId))
         throw new Error(noLaunchIdMessage("hunt", "ARTIFACT_WRITER and START_HUNT", reason));
-      // One clock read for both stamps, so the expiry is exactly the requested window after launch (#3541).
-      const now = Date.now();
-      const [launchedAt, expiresAt] = [0, expires * 1000].map((d) => new Date(now + d).toISOString());
+      const t0 = Date.now(), [launchedAt, expiresAt] = [t0, t0 + expires * 1000].map((t) => new Date(t).toISOString());
       return { result: { hunt, huntId }, record: { kind: "hunt", huntId, launchedAt, expiresAt } };
     });
     return {
