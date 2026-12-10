@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Version numbers read as extensions** — the Client Baseline confirm list no longer shows ".37029" for an installed program named "… - 14.52.37029"
 - **HijackLibs import hardening** — a forged ExpectedLocation pattern can no longer stall the import; unsafe patterns grade Medium (closes #3482)
 - **Host Scope loading placeholder** — the panel shows "Not loaded" instead of "Loading scope…" forever when the first case load stops early (closes #3480)
 - **Now panel refresh cost** — the Host Scope view is built once and shared with the Now panel until case data or a scope decision changes (closes #3479)

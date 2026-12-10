@@ -64,9 +64,13 @@ export function collapseSessionTemp(path: string): string {
   return path.replace(SESSION_TEMP, "$1").replace(GUID_TEMP, "$1\\{GUID}");
 }
 
+/**
+ * The extension, lower-case, or "". It must hold a letter, so a version tail such as
+ * "runtime - 14.52.30100" is not read as the extension ".30100".
+ */
 export function extensionOf(program: string): string {
   const m = /\.([a-z0-9]{1,8})$/i.exec(program);
-  return m ? `.${m[1].toLowerCase()}` : "";
+  return m && /[a-z]/i.test(m[1]) ? `.${m[1].toLowerCase()}` : "";
 }
 
 const TEMP_GROUP_SUFFIX = "*.tmp (temp-named files)";
