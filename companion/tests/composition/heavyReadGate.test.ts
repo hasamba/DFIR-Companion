@@ -266,10 +266,10 @@ describe("heavy read gate (#1915)", () => {
   });
 
   it("normal use: one dashboard's whole fan-out of heavy reads is never refused", async () => {
-    // One case open fires 37 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
+    // One case open fires 36 heavy reads. 17 since #2119: /state, plus the panel loaders asset-graph,
     // evidence-graph, lateral-paths, phases, timeline-gaps, beacon-candidates, anomalies,
     // adversary-hints, host-ranking, d3fend-countermeasures, attack-mitigations, geo-map, swimlane,
-    // ioc-sources, ioc-provenance and ioc-provenance-chain. 16 more since #2121, the panel loaders
+    // ioc-sources, ioc-provenance and ioc-provenance-chain (#3503: fetched on click now, so 16). 16 more since #2121, the panel loaders
     // with their own whole-case load: ioc-risk, customer-exposure, cockpit, sessions,
     // campaign-scope, served-exposure, kerberoast-chain, tls-graph, sensitive-access,
     // playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview, known-unknowns
@@ -278,9 +278,9 @@ describe("heavy read gate (#1915)", () => {
     // latter fetched inside the adversary-hints loader). 2 more since #3267: main-source and
     // remediation. 3 more by #3527: data-leaving (#3235) and playbook (#3509) were gated without
     // moving this count, and collect-requests (fired from every render) joins them. Two such
-    // fan-outs together must still fit, so an analyst never sees "server busy": 2 x 40 = 80 of the
-    // 82 places. One more case-open gated path means HEAVY_READ_QUEUE_LIMIT has to move.
-    const DASHBOARD_FANOUT = 40;
+    // fan-outs together must still fit, so an analyst never sees "server busy": 2 x 39 = 78 of the
+    // 80 places. One more case-open gated path means HEAVY_READ_QUEUE_LIMIT has to move.
+    const DASHBOARD_FANOUT = 39;
     expect(HEAVY_READ_CONCURRENCY + HEAVY_READ_QUEUE_LIMIT).toBeGreaterThanOrEqual(2 * DASHBOARD_FANOUT);
     const gate = new HeavyReadGate();
     const app = express();

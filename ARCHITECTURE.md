@@ -389,6 +389,16 @@ reads the raw record the way the Host Scope ledger does:
 Pinned by "the Data leaving rollup reads the raw record but feeds no AI (#3235)" in
 `forensicBoundary.test.ts`, which also checks that no AI module imports it.
 
+### The login and TLS graphs read the raw record, and no model sees them (#3507)
+
+The Login Graph (`/login-graph`, `/login-graph/edge-events`) and the TLS graph (`/tls-graph`) are
+analyst views over the super-timeline, where plain logons and every TLS-graph row live. They write
+nothing and promote nothing. `analysis/loginGraphLoad.ts` and `routes/tlsGraph.ts` reuse one
+memoized scan each (`memoizeScan`) until the rows change. One edge's drill-down reads
+`eventBatchesWithText`, which is `eventBatches` with the text-search prefilter applied inside each
+page, so the batches and the answer stay the same. Pinned by "the login and TLS graphs read the raw
+record for analyst views only (#3507)" in `forensicBoundary.test.ts`.
+
 ### One automatic read: the S3 ransomware-precursor promotion (#2563)
 
 This is a **deliberate, named exception**, decided by the user on 2026-11-11 ("join in any order").

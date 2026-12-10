@@ -25,6 +25,13 @@ import { eventMatchesExclude, eventMatchesSearch } from "./searchFilter.js";
 import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRows.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
+import {
+  MAX_QUERY_PAGE,
+  candidateBatches,
+  searchPrefilterQuery,
+  superScanPages,
+  type RawSuperScanRow,
+} from "./superTimelineScan.js";
 import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.js";
 
 /** What the legacy migration skipped (#3185): which file, and a short reason with no file content. */
@@ -99,28 +106,8 @@ interface MigrateSuperResult {
 export const DEFAULT_SUPER_MAX = 100_000;
 export const DEFAULT_SUPER_QUERY_LIMIT = 500;
 const SCAN_BATCH_SIZE = 1_000;
-const MAX_QUERY_PAGE = 10_000;
-
-interface SuperScanRow {
-  event: ForensicEvent;
-  labels: string[];
-  tagLabels?: string[]; // the row's event-tag labels, when the scan was asked for them (#2070)
-  rowId: number;
-  sortMs: number;
-}
-
-// Two phases, one per kind of row, so each page is a range read of the time index (#1429):
-// dated rows by (timestamp_ms, row_id), then undated rows by row_id.
-interface SuperScanCursor {
-  phase: "dated" | "undated";
-  afterMs: number;
-  afterRowId: number;
-}
-
-interface SuperScanResult {
-  rows: SuperScanRow[];
-  nextCursor: SuperScanCursor | null;
-}
+// A whole-store scan row, its event upgraded on read.
+type SuperScanRow = RawSuperScanRow;
 
 /**
  * What one run of the cap dropped (#1535). `from`/`to` are the earliest and latest EVENT times
@@ -756,6 +743,19 @@ export class SuperTimelineStore {
     });
   }
 
+  /**
+   * eventBatches' own batches, minus rows whose STORED JSON cannot hold `term` (#3507): the search
+   * prefilter (searchFoldPrefilter.ts) runs inside each page, so batch edges stay where
+   * eventBatches puts them. Text only a read-time upgrade adds is not seen, so `term` must be a
+   * value the row stores (a login host). A superset — a caller must still test each row exactly.
+   */
+  async *eventBatchesWithText(caseId: string, term: string, batchSize = SCAN_BATCH_SIZE) {
+    await this.ensureMigrated(caseId);
+    const plan = searchPrefilterPlan(term.toLowerCase());
+    const query = { ...searchPrefilterQuery(plan), searchInsidePage: true, searchStoredOnly: true };
+    yield* candidateBatches(superScanPages(this.databasePath(caseId), query, batchSize), batchSize);
+  }
+
   private async *scan(
     caseId: string,
     time: { from?: string; to?: string },
@@ -763,35 +763,8 @@ export class SuperTimelineStore {
     search: SearchPrefilterPlan | null = null,
     tagLabels = false,
   ): AsyncGenerator<SuperScanRow> {
-    // Only a search sends a prefilter: whole-store readers (eventBatches, scanWindow) must see
-    // every row. A plan that scans all (a lone-surrogate term) sends none either.
-    const prefilter = search
-      ? {
-          searchPrefilter: !search.scanAll,
-          searchLike: search.like,
-          searchFoldChars: search.foldChars,
-          searchFoldNeedle: search.foldNeedle,
-          searchEdgeObserved: search.edgeObserved,
-        }
-      : {};
-    let cursor: SuperScanCursor | null = null;
-    do {
-      const result: SuperScanResult = await caseSqliteWorker.request<SuperScanResult>({
-        op: "scanSuper",
-        dbPath: this.databasePath(caseId),
-        query: {
-          from: time.from,
-          to: time.to,
-          phase: cursor?.phase ?? "dated",
-          afterMs: cursor?.afterMs,
-          afterRowId: cursor?.afterRowId,
-          limit: Math.max(1, Math.min(MAX_QUERY_PAGE, Math.floor(batchSize))),
-          tagLabels,
-          ...prefilter,
-        },
-      });
-      for (const row of result.rows) yield { ...row, event: upgradeForensicEvent(row.event) };
-      cursor = result.nextCursor;
-    } while (cursor);
+    const query = { from: time.from, to: time.to, tagLabels, ...searchPrefilterQuery(search) };
+    for await (const page of superScanPages(this.databasePath(caseId), query, batchSize))
+      for (const row of page.rows) yield { ...row, event: upgradeForensicEvent(row.event) };
   }
 }

@@ -277,48 +277,107 @@
     return ` <span class="ioc-risk-badge ioc-risk-${esc(r.score)}" title="Composite risk: ${escAttr(tip)}">${esc(r.score)}</span>`;
   }
 
-  // IOC provenance CHAIN (#247): { iocId: { extraction, extractionTruncated, enrichment, findings } },
-  // derived server-side. Distinct from iocProvenance above (detection-vs-telemetry classification) —
-  // this is the full timestamped chain shown in the per-IOC chain panel. Loaded once per case connect
-  // (same bulk-fetch shape as loadIocSources/loadIocProvenance); the panel itself only reads from it.
+  // IOC provenance CHAIN (#247): { iocId: chain }, derived server-side. Distinct from iocProvenance
+  // above (detection-vs-telemetry classification) — this is the full timestamped chain shown in the
+  // per-IOC chain panel. #3503: fetched ONE IOC at a time, when the analyst opens its chain. Every
+  // case open used to fetch all of them to show one on click, and on a large case that bulk read was
+  // the slowest of the open. The map caches what was opened, for the owner case only; a reload (a
+  // `state` push) drops it, and refetches the chain on screen so the panel follows new evidence.
   let iocProvenanceChains = {};
   // A new case's chains also close a chain panel still open from the old case: its DOM was
   // rendered from the old map, and its export button reads the IOC id it carries (#1653).
   const iocProvenanceChainSlot = iocMetaSlot(() => {
     iocProvenanceChains = {};
+    iocChainPending = "";
     const overlay = document.getElementById("iocChainOverlay");
     if (overlay) {
       overlay.classList.remove("open");
       delete overlay.dataset.iocid;
     }
   });
+  function claimIocChainSlot(caseId) {
+    if (iocProvenanceChainSlot.owner === caseId) return;
+    iocProvenanceChainSlot.owner = caseId;
+    iocProvenanceChainSlot.reset();
+  }
+  // The IOC whose chain the panel shows, or "" when it is closed.
+  function iocChainPanelIocId() {
+    const overlay = document.getElementById("iocChainOverlay");
+    if (!overlay || !overlay.dataset || !overlay.dataset.iocid) return "";
+    const cl = overlay.classList;
+    return cl && typeof cl.contains === "function" && !cl.contains("open") ? "" : overlay.dataset.iocid;
+  }
   function loadIocProvenanceChains(caseId) {
     if (!iocMetaCaseIsActive(caseId)) return;
     iocProvenanceChainDeferred = false;
-    loadIocMeta(iocProvenanceChainSlot, caseId, "ioc-provenance-chain", (m) => {
-      iocProvenanceChains = m;
+    if (iocProvenanceChainSlot.owner !== caseId) return claimIocChainSlot(caseId);
+    // The chain on screen stays (its Export reads it) until its refetch answers; the rest are dropped.
+    const open = iocChainPanelIocId();
+    const shown = open ? iocProvenanceChains[open] : undefined;
+    iocProvenanceChains = shown ? { [open]: shown } : {};
+    iocProvenanceChainSlot.seq++; // an answer still out was asked before the change: drop it
+    iocChainPending = "";
+    if (open) fetchIocChain(caseId, open);
+  }
+  // Same { r, d } answer as DfirLoadError.read; never rejects. Without that module it reads directly.
+  function readIocChain(url) {
+    if (typeof DfirLoadError !== "undefined") return DfirLoadError.read(url);
+    return fetch(url).then(
+      (r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })),
+      () => ({ r: null, d: null }),
+    );
+  }
+  function iocChainFailureText(res) {
+    const what = "this IOC's provenance chain";
+    if (typeof DfirLoadError !== "undefined") return DfirLoadError.text(what, res, false);
+    return `Could not load ${what}${res && res.r ? ` (HTTP ${res.r.status})` : ""}.`;
+  }
+  // The IOC whose chain request is out, so a repeated click on it does not send a second one.
+  let iocChainPending = "";
+  function fetchIocChain(caseId, iocId) {
+    const slot = iocProvenanceChainSlot;
+    const seq = ++slot.seq;
+    iocChainPending = iocId;
+    readIocChain(`/cases/${caseId}/ioc-provenance-chain?iocId=${encodeURIComponent(iocId)}`).then((res) => {
+      // Newest request, for the case on screen (#1653): an answer for another IOC or case is dropped.
+      if (slot.seq !== seq || slot.owner !== caseId || !iocMetaCaseIsActive(caseId)) return;
+      iocChainPending = "";
+      const chain = res && res.r && res.r.ok && res.d && typeof res.d === "object" ? res.d : null;
+      const { [iocId]: _stale, ...rest } = iocProvenanceChains;
+      iocProvenanceChains = chain ? { ...rest, [iocId]: chain } : rest; // a failure leaves nothing to export
+      if (iocChainPanelIocId() !== iocId) return;
+      if (chain) return renderIocChain(caseId, chain);
+      if (res && res.r && res.r.status === 404) return renderIocChainNote("no provenance data for this IOC yet");
+      renderIocChainNote(iocChainFailureText(res));
     });
+  }
+  function renderIocChainNote(text) {
+    document.getElementById("iocChainBody").innerHTML =
+      `<div data-safe-style='color:var(--text-muted)'>${esc(text)}</div>`;
   }
   // Chip that opens the chain panel for one IOC (mirrors explainChip's button shape).
   function iocChainChip(iocId) {
     return `<button class="ioc-chain-btn" data-iocchain="${escAttr(String(iocId))}" title="Show provenance chain — extraction event(s), enrichment lookups, and citing findings">${ICON_CHAIN}</button>`;
   }
-  // Renders the pre-fetched chain for one IOC into the panel. Read-only, no AI, no extra request.
+  // Opens the chain panel for one IOC: the chain already fetched for this case, else one request.
+  // Read-only, no AI.
   function openIocChainPanel(caseId, iocId) {
-    const chain = iocMetaOwned(iocProvenanceChainSlot, iocProvenanceChains)[
-      iocId
-    ];
+    const active = iocMetaCaseIsActive(caseId);
+    if (active) claimIocChainSlot(caseId);
     const overlay = document.getElementById("iocChainOverlay");
-    const titleEl = document.getElementById("iocChainTitle");
-    const bodyEl = document.getElementById("iocChainBody");
     overlay.classList.add("open");
     overlay.dataset.iocid = iocId;
-    titleEl.textContent = chain ? `${chain.type}: ${chain.value}` : iocId;
-    if (!chain) {
-      bodyEl.innerHTML =
-        "<div data-safe-style='color:var(--text-muted)'>no provenance data for this IOC yet</div>";
-      return;
-    }
+    const chain = iocMetaOwned(iocProvenanceChainSlot, iocProvenanceChains)[iocId];
+    if (chain) return renderIocChain(caseId, chain);
+    document.getElementById("iocChainTitle").textContent = iocId;
+    if (!active) return renderIocChainNote("no provenance data for this IOC yet");
+    renderIocChainNote("loading provenance chain…");
+    if (iocChainPending !== iocId) fetchIocChain(caseId, iocId);
+  }
+  function renderIocChain(caseId, chain) {
+    const titleEl = document.getElementById("iocChainTitle");
+    const bodyEl = document.getElementById("iocChainBody");
+    titleEl.textContent = `${chain.type}: ${chain.value}`;
     // An extraction link can be real and still land on an event whose text never names the IOC
     // (#640): aggregation collapses same-shape records into ONE event and keeps the FIRST one's
     // description, and description/message are truncated before storage. Saying "linked" and then

@@ -205,6 +205,23 @@ export function tlsCaseGraphReads(e: TlsCaseGraphEventShape): boolean {
   return !!e.canonical?.tlsGraph;
 }
 
+/**
+ * A TLS-graph row cut down to the fields buildTlsCaseGraph reads, or undefined for any other row —
+ * what the route keeps of the super-timeline between requests (#3507).
+ */
+export function tlsCaseGraphRow(e: TlsCaseGraphEventShape): TlsCaseGraphEventShape | undefined {
+  const tlsGraph = e.canonical?.tlsGraph;
+  if (!tlsGraph) return undefined;
+  return {
+    ...(e.id !== undefined ? { id: e.id } : {}),
+    ...(e.timestamp !== undefined ? { timestamp: e.timestamp } : {}),
+    ...(e.importBatchId !== undefined ? { importBatchId: e.importBatchId } : {}),
+    ...(e.importedAt !== undefined ? { importedAt: e.importedAt } : {}),
+    ...(e.sources !== undefined ? { sources: e.sources } : {}),
+    canonical: { tlsGraph },
+  };
+}
+
 export function buildTlsCaseGraph(events: readonly TlsCaseGraphEventShape[]): TlsCaseGraph {
   const accs = new Map<string, Acc>();
   let rowsRead = 0;
