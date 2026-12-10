@@ -629,40 +629,49 @@ function scanSuper(dbPath, query) {
     // JSON. Sound — it never drops a row the JS matcher accepts — and absent unless the caller asks,
     // so whole-store readers (eventBatches, scanWindow) still see every row. The keyset cursor is
     // on (timestamp_ms, row_id), independent of the WHERE, so paging stays valid.
-    addSearchPrefilter(db, query, where, params, "e.payload");
+    // searchInsidePage (#3507) pages every row, as a whole-store scan does, but sends only the
+    // candidates, each with its index in the page, plus the page size: the caller's batch edges do
+    // not move. It reads no labels.
+    const pick = { where: [], params: [] };
+    const inPage = !!(query && query.searchInsidePage);
+    addSearchPrefilter(db, query, inPage ? pick.where : where, inPage ? pick.params : params, "e.payload");
+    const payload = pick.where.length ? "CASE WHEN " + pick.where[0] + " THEN e.payload END AS payload" : "e.payload";
     const limit = Math.max(1, Math.min(10000, Math.floor((query && query.limit) || 1000)));
     const phase = query && query.phase === "undated" ? "undated" : "dated";
     const tagLabels = !!(query && query.tagLabels === true);
     const afterRowId = query && Number.isFinite(query.afterRowId) ? query.afterRowId : 0;
+    const read = (sql, args) => (inPage ? db.prepare(sql).all(...args) : superPageWithLabels(db, sql, args, tagLabels));
     let rows;
     if (phase === "dated") {
       const afterMs = query && Number.isFinite(query.afterMs) ? query.afterMs : -9007199254740992;
-      rows = superPageWithLabels(db,
-        "SELECT e.row_id, e.entity_id, e.timestamp_ms AS sort_ms, e.payload FROM entities e WHERE " +
+      rows = read(
+        "SELECT e.row_id, e.entity_id, e.timestamp_ms AS sort_ms, " + payload + " FROM entities e WHERE " +
         where.concat(["e.timestamp_ms IS NOT NULL", "(e.timestamp_ms>? OR (e.timestamp_ms=? AND e.row_id>?))"]).join(" AND ") +
         " ORDER BY e.timestamp_ms, e.row_id LIMIT ?",
-        params.concat([afterMs, afterMs, afterRowId, limit + 1]), tagLabels);
+        pick.params.concat(params, [afterMs, afterMs, afterRowId, limit + 1]));
     } else {
-      rows = superPageWithLabels(db,
-        "SELECT e.row_id, e.entity_id, 9007199254740991 AS sort_ms, e.payload FROM entities e WHERE " +
+      rows = read(
+        "SELECT e.row_id, e.entity_id, 9007199254740991 AS sort_ms, " + payload + " FROM entities e WHERE " +
         where.concat(["e.timestamp_ms IS NULL", "e.row_id>?"]).join(" AND ") +
         " ORDER BY e.row_id LIMIT ?",
-        params.concat([afterRowId, limit + 1]), tagLabels);
+        pick.params.concat(params, [afterRowId, limit + 1]));
     }
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const mapped = pageRows.map((row) => ({
+    const kept = pageRows.flatMap((row, at) => (inPage && row.payload == null ? [] : [{ row, at }]));
+    const mapped = kept.map(({ row, at }) => ({
       event: JSON.parse(row.payload),
-      labels: JSON.parse(row.labels),
+      labels: inPage ? [] : JSON.parse(row.labels),
       ...(typeof row.tag_labels === "string" ? { tagLabels: JSON.parse(row.tag_labels) } : {}),
       rowId: row.row_id,
       sortMs: row.sort_ms,
+      ...(inPage ? { at } : {}),
     }));
-    const last = mapped.length ? mapped[mapped.length - 1] : null;
+    const last = pageRows.length ? pageRows[pageRows.length - 1] : null;
     let nextCursor = null;
-    if (hasMore && last) nextCursor = { phase, afterMs: last.sortMs, afterRowId: last.rowId };
+    if (hasMore && last) nextCursor = { phase, afterMs: last.sort_ms, afterRowId: last.row_id };
     else if (phase === "dated") nextCursor = { phase: "undated", afterMs: 0, afterRowId: 0 }; // the dated rows are done; the undated ones follow
-    return { rows: mapped, nextCursor };
+    return { rows: mapped, nextCursor, ...(inPage ? { scanned: pageRows.length } : {}) };
   } finally {
     db.close();
   }

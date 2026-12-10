@@ -17,7 +17,11 @@ import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 // The entry count bounds how many results are held, not how large one is; a caller whose result
 // grows with the data passes `cacheable` to refuse storing an oversized one.
 
-/** At most this many (case, name) results are held; the oldest case is dropped first. */
+/**
+ * At most this many (case, name) results are held; the oldest case is dropped first. Four readers
+ * share it — host scope, data leaving, the login graph and the TLS graph (#3507) — so it holds every
+ * result of two cases. Each reader caps the size of what it keeps, so this also caps the memory.
+ */
 export const MAX_SCAN_MEMO_ENTRIES = 8;
 
 interface MemoEntry {

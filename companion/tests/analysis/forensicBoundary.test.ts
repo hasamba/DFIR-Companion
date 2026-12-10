@@ -1398,3 +1398,45 @@ describe("the old-import overlap notice reads the raw record for analyst text on
     expect(src()).not.toMatch(/\.save\(|\.append\(|\.promote|logActivity/);
   });
 });
+
+describe("the login and TLS graphs read the raw record for analyst views only (#3507)", () => {
+  // Both graphs are analyst-facing reads of the super-timeline: no model, prompt or synthesis sees
+  // them, and nothing they read is promoted or written. #3507 reuses their scans through the store's
+  // scan memo and reads one login edge through a host prefilter; neither widens who reads the store.
+  const MODULES = [
+    "../../src/analysis/loginGraphLoad.ts",
+    "../../src/analysis/loginGraph.ts",
+    "../../src/analysis/tlsCaseGraph.ts",
+    "../../src/routes/analysisGraph.ts",
+    "../../src/routes/tlsGraph.ts",
+  ];
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+
+  it("imports nothing AI-related, starts no synthesis, and writes or promotes nothing", () => {
+    for (const rel of MODULES) {
+      const src = read(rel);
+      for (const spec of [...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]))
+        expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev|watson/i);
+      expect(src, rel).not.toMatch(/resynthesizeInBackground|\.synthesize\(|promoteSuperTimeline\(/);
+      expect(src, rel).not.toMatch(/superTimelineStore[?!]?\.(append|promote|save)\w*\(/);
+    }
+  });
+
+  it("the login loader reaches the store only through the shared scan and the batch readers", () => {
+    const src = read("../../src/analysis/loginGraphLoad.ts");
+    const calls = new Set([...src.matchAll(/source[?!]?\.(\w+)\(/g)].map((m) => m[1]));
+    expect([...calls].sort()).toEqual(["eventBatches", "eventBatchesWithText", "memoizeScan"]);
+  });
+
+  it("no AI module calls the new prefiltered batch reader", () => {
+    const aiDir = fileURLToPath(new URL("../../src/analysis/ai", import.meta.url));
+    const listTs = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+        d.isDirectory() ? listTs(join(dir, d.name)) : d.name.endsWith(".ts") ? [join(dir, d.name)] : [],
+      );
+    const files = listTs(aiDir);
+    expect(files.length).toBeGreaterThan(10);
+    for (const f of files)
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/eventBatchesWithText|loginGraphLoad/);
+  });
+});

@@ -115,6 +115,11 @@ export class LoginGraphBuilder {
     return n;
   }
 
+  /** Nodes plus edges held: what a kept copy of this builder costs (#3507). */
+  get size(): number {
+    return this.nodes.size + this.edges.size;
+  }
+
   add(events: readonly ForensicEvent[]): void {
     for (const e of events) this.addOne(e);
   }
