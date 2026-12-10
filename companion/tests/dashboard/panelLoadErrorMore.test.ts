@@ -272,6 +272,21 @@ describe("Velociraptor bundle list (#3512)", () => {
     expect(p.el("veloRunLoadErr").style.display).toBe("none");
   });
 
+  it("a save that retires a Retry in flight frees both Retry buttons", async () => {
+    const { p, api } = setup();
+    const done = api.loadVeloBundles() as Promise<void>;
+    boom(req(p, "/bundles"));
+    await done;
+    (p.el("veloRunLoadErrRetry") as unknown as { onclick: () => void }).onclick();
+    expect((p.el("veloBundlesLoadErrRetry") as unknown as { disabled: boolean }).disabled).toBe(true);
+    api.veloBundlesInvalidate();
+    req(p, "/bundles").answer(BUNDLES);
+    await drainAll();
+    for (const id of ["veloRunLoadErrRetry", "veloBundlesLoadErrRetry"])
+      expect((p.el(id) as unknown as { disabled: boolean }).disabled).toBe(false);
+    expect(p.el("veloRunLoadErr").innerHTML).toMatch(/Could not load/);
+  });
+
   it("a real empty answer still says 'No bundles yet'", async () => {
     const { p, api } = await loaded();
     const done = api.loadVeloBundles() as Promise<void>;

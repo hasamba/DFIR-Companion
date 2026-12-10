@@ -70,8 +70,13 @@
     });
   }
 
+  // The retired read never answers, so a Retry it disabled is freed here; the line stays as it was.
   function veloBundlesInvalidate() {
     seq++;
+    for (const id of ERR_IDS) {
+      const retry = document.getElementById(`${id}Retry`);
+      if (retry) retry.disabled = false;
+    }
   }
 
   window.veloBundlesRead = veloBundlesRead;
