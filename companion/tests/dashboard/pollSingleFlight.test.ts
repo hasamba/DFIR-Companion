@@ -19,6 +19,8 @@ const read = (f: string) => readFileSync(new URL(`../../../public/js/${f}`, impo
 interface Pending {
   url: string;
   resolve: (body: unknown) => void;
+  /** Headers of an error answer now; its body lands only when `text` resolves. */
+  resolveError: (status: number, text: Promise<string>) => void;
   reject: (err: Error) => void;
 }
 
@@ -29,6 +31,7 @@ function fakeFetch() {
       pending.push({
         url,
         resolve: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+        resolveError: (status, text) => resolve({ ok: false, status, text: () => text, json: () => text }),
         reject,
       });
     });
@@ -75,7 +78,13 @@ function jobsContext() {
   ctx.window = ctx;
   createContext(ctx);
   runInContext(read("dashboard-jobs.js"), ctx);
-  return { ctx, net, count: () => get("captureCountNum").textContent };
+  get("caseId").value = "c1";
+  return {
+    ctx,
+    net,
+    count: () => get("captureCountNum").textContent,
+    setCase: (c: string) => (get("caseId").value = c),
+  };
 }
 
 describe("capture count poll is single-flight (#3486)", () => {
@@ -105,8 +114,9 @@ describe("capture count poll is single-flight (#3486)", () => {
   });
 
   it("a case switch is not blocked by the old case's request, and that request never paints", async () => {
-    const { ctx, net, count } = jobsContext();
+    const { ctx, net, count, setCase } = jobsContext();
     (ctx.pollCount as (c: string) => void)("c1");
+    setCase("c2");
     (ctx.pollCount as (c: string) => void)("c2");
     expect(net.pending.map((p) => p.url)).toEqual(["/cases/c1/captures/count", "/cases/c2/captures/count"]);
     net.pending[1].resolve({ count: 2 });
@@ -114,6 +124,17 @@ describe("capture count poll is single-flight (#3486)", () => {
     net.pending[0].resolve({ count: 99 }); // the old case answers late
     await flush();
     expect(count()).toBe(2);
+  });
+
+  it("between the switch and the new case's poll, the old poll neither paints nor sends (#3486 review)", async () => {
+    const { ctx, net, count, setCase } = jobsContext();
+    (ctx.pollCount as (c: string) => void)("c1");
+    setCase("c2"); // the new case is on screen; its count loader has not run yet
+    net.pending[0].resolve({ count: 99 });
+    await flush();
+    expect(count()).toBe("");
+    (ctx.countUpdate as () => void)(); // a timer tick or refocus for the case just left
+    expect(net.pending).toHaveLength(1);
   });
 
   it("after retireCount a late answer paints nothing", async () => {
@@ -170,6 +191,20 @@ describe("held-files poll is single-flight (#3486)", () => {
     await flush();
     expect(held()).toHaveLength(2);
     expect(timers.filter((t) => t.ms === 30000).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("an error answer holds the guard until its body has been read (#3486 review)", async () => {
+    const { ctx, held } = importContext();
+    const load = ctx.loadDropStatus as (c: string) => void;
+    load("c1");
+    let landBody: (t: string) => void = () => {};
+    held()[0].resolveError(503, new Promise<string>((r) => (landBody = r)));
+    load("c1"); // a refresh arrives while the error body is still downloading
+    await flush();
+    expect(held()).toHaveLength(1);
+    landBody("busy");
+    await flush();
+    expect(held()).toHaveLength(2); // the queued refresh goes out once the body has landed
   });
 
   it("the re-poll timer sends nothing while a request is still out", async () => {

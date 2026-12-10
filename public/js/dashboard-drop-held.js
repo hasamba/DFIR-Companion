@@ -51,7 +51,8 @@
     heldBusyCase = caseId;
     heldStale = false;
     fetch(`/cases/${encodeURIComponent(caseId)}/drop/held`)
-      .then((r) => (r.ok ? r.json() : null))
+      // An error answer's body is read too, so the single-flight guard holds until it has landed.
+      .then((r) => (r.ok ? r.json() : r.text().then(() => null)))
       .then((d) => seq === heldSeq && heldOnScreen(caseId) && renderDropHeld(caseId, d))
       .catch(() => {})
       .then(() => afterHeldRead(caseId, seq));
@@ -137,7 +138,7 @@
         .catch((e) => {
           if (live()) document.getElementById("status").textContent = "could not record the decision: " + e.message;
         })
-        .then(() => loadDropHeld(caseId));
+        .then(() => live() && loadDropHeld(caseId)); // #3486 review: a retired decision re-polls nothing
     };
     el.querySelectorAll("button[data-held]").forEach((b) => {
       b.onclick = () => send([rows[Number(b.dataset.held)]], b.dataset.heldAct);

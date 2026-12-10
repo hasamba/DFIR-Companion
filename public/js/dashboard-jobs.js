@@ -421,13 +421,19 @@
   let countBusy = null; // the poll function whose request is on the wire
   function pollCount(caseId) {
     stopCount();
+    // #3486 review: the case on screen moves before the new case's loader replaces this poll, so a
+    // tick or an answer for the case just left is dropped by the on-screen check too.
+    const onScreen = () => {
+      const el = document.getElementById("caseId");
+      return !el || typeof el.value !== "string" || el.value.trim() === caseId;
+    };
     const tick = () => {
-      if (countBusy === tick) return;
+      if (countBusy === tick || !onScreen()) return;
       countBusy = tick;
       fetch(`/cases/${caseId}/captures/count`)
         .then((r) => r.json())
         .then((d) => {
-          if (countUpdate === tick) document.getElementById("captureCountNum").textContent = d.count;
+          if (countUpdate === tick && onScreen()) document.getElementById("captureCountNum").textContent = d.count;
         })
         .catch(() => {})
         .then(() => {
