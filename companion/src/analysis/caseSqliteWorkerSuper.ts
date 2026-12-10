@@ -592,18 +592,25 @@ function rehomeSuper(dbPath, events, setAsideMarkers) {
 // The cursor used to compare coalesce(timestamp_ms, MAX) in both WHERE and ORDER BY, which no
 // index can serve: every 1,000-row page re-scanned and re-sorted the whole table, and a 446k-row
 // store never finished a first page (#1429). The labels join runs over the page, not the table.
+// fromMs/toMs (#3523) are the same bounds as numbers, null when unset, for callers that range-scan
+// entities_time_idx themselves: the IS NULL OR form keeps undated rows in every window but no index
+// can range-scan it.
 function superWindowClauses(query) {
   const where = ["e.kind='superTimeline'"];
   const params = [];
+  let fromMs = null;
+  let toMs = null;
   if (query && typeof query.from === "string" && Number.isFinite(Date.parse(query.from))) {
+    fromMs = Date.parse(query.from);
     where.push("(e.timestamp_ms IS NULL OR e.timestamp_ms>=?)");
-    params.push(Date.parse(query.from));
+    params.push(fromMs);
   }
   if (query && typeof query.to === "string" && Number.isFinite(Date.parse(query.to))) {
+    toMs = Date.parse(query.to);
     where.push("(e.timestamp_ms IS NULL OR e.timestamp_ms<=?)");
-    params.push(Date.parse(query.to));
+    params.push(toMs);
   }
-  return { where, params };
+  return { where, params, fromMs, toMs };
 }
 
 // With tagLabels (#2070) each row also carries its event tags' labels, read from the case's tag
