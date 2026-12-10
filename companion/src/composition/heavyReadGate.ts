@@ -20,9 +20,10 @@
  * HEAVY_READ_ABANDONED_MAX_HOLD_MS, so a hung load cannot leak it. The handlers stop early on their
  * own (http/requestAbort.ts).
  *
- * NORMAL USE NEVER SEES A 503. One case open fires 36 of these reads (#2119, #2121, #2127, #3195,
- * #3267; #3503 took the chain out); the caps hold two such fan-outs together
- * (tests/composition/heavyReadGate.test.ts pins it, with 4 places to spare).
+ * NORMAL USE NEVER SEES A 503. One case open fires 39 of these reads (#2119, #2121, #2127, #3195,
+ * #3235, #3267, #3509, #3527; #3503 took the chain out); the caps hold two such fan-outs together
+ * (tests/composition/heavyReadGate.test.ts pins it, with 2 places to spare: one more case-open gated
+ * path means HEAVY_READ_QUEUE_LIMIT has to move).
  * The numbers are constants, not settings, for the same reason as READ_WORKER_COUNT: they size the
  * server, not the analyst's workflow.
  *
@@ -70,7 +71,7 @@ import { HeavyReadCoalescer, relPathOf } from "./heavyReadCoalescer.js";
 /** Heavy reads running at once, across every case. Two read workers, plus room for cheap cache hits. */
 export const HEAVY_READ_CONCURRENCY = 4;
 /** Heavy reads waiting for a slot before the next one is refused with 503. */
-export const HEAVY_READ_QUEUE_LIMIT = 72;
+export const HEAVY_READ_QUEUE_LIMIT = 76;
 /** What a refused client is told to wait, in seconds. */
 export const HEAVY_READ_RETRY_AFTER_SECONDS = 2;
 /** Safety net: the longest a disconnected request's slot waits for its abandoned work to settle. */
@@ -151,6 +152,9 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   // #3509: the Playbook GET reads the shared case-open state for its hunt-language plan and can be
   // the request that starts that whole-case load, so it is admitted like the panels it shares with.
   "/playbook",
+  // #3527: GET collect-requests reads the same shared case-open state (#3506) on every dashboard render,
+  // and the first reader of a revision starts that whole-case load.
+  "/collect-requests",
 ]);
 
 /** Covered GETs whose path carries an id, matched on the lowercased relative path (#3195). */
