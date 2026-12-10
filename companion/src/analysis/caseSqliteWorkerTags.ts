@@ -121,6 +121,8 @@ function tagsList(dbPath, tagsPath) {
 //                 seq is AUTOINCREMENT, so any add or removal of a tagger tag changes it)
 //   "tagger"    — a page of the tagger's event tags (q.offset, q.limit) and their total
 //   "taggerFor" — the tagger's event tags naming q.targetIds
+//   "taggerByAuthor" — the tagger's event tags whose author starts with q.prefix (#3505), as a
+//                 case-sensitive range so an index on author can serve it
 // Same migrate answer as tagsList.
 const TAG_TAGGER_EVENT_SQL = "target_type = 'event' AND substr(author, 1, " + TAGS_TAGGER_PREFIX.length + ") = '" + TAGS_TAGGER_PREFIX + "'";
 
@@ -143,6 +145,14 @@ function tagsQueryRows(db, q) {
   if (q.scope === "taggerFor") {
     const tags = db.prepare(TAG_SELECT + " WHERE target_type = 'event' AND target_id IN (SELECT value FROM json_each(?)) AND " +
       TAG_TAGGER_EVENT_SQL + " ORDER BY seq").all(JSON.stringify(q.targetIds || [])).map(tagFromRow);
+    return { tags };
+  }
+  if (q.scope === "taggerByAuthor") {
+    const prefix = String(q.prefix || "");
+    if (!prefix) return { tags: [] };
+    const end = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+    const tags = db.prepare(TAG_SELECT + " WHERE author >= ? AND author < ? AND " + TAG_TAGGER_EVENT_SQL + " ORDER BY seq")
+      .all(prefix, end).map(tagFromRow);
     return { tags };
   }
   throw new Error("unknown tags query scope: " + q.scope);

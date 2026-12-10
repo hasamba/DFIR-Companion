@@ -12,7 +12,12 @@ import {
 } from "../analysis/iocAttribution.js";
 import { IocAttributionStore } from "../analysis/iocAttributionStore.js";
 import { syncTrustedActivity } from "../analysis/trustedActivitySync.js";
-import { TRUSTED_AUTHOR_PREFIX, classifyMark, honouredTrustedRows } from "../analysis/trustedSourceMarks.js";
+import {
+  TRUSTED_AUTHOR_PREFIX,
+  classifyMark,
+  honouredTrustedRows,
+  parseTrustedMarks,
+} from "../analysis/trustedSourceMarks.js";
 import { requestAuthentication } from "../auth/types.js";
 import { actorFrom } from "./collectionGenerations.js";
 import type { RouteContext } from "./context.js";
@@ -27,7 +32,8 @@ const isFriendly = (l: IocAttributionLabel | null | undefined): boolean =>
 // the false-positive routes. A label never starts a run. An `ours`/`responder` label on a value the
 // trusted-source matcher can read (an IP, an AWS key id or principal ARN) also re-tags that source's
 // routine rows `trusted-activity` and writes a custody entry (#2561); synthesis is told which rows are
-// trusted. GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds.
+// trusted. GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds, reading only
+// the trusted tags and the rows they name (#3505).
 //
 // Its own module rather than routes/findings.ts because that file sits at its size ledger.
 export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): void {
@@ -93,16 +99,20 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
   app.get("/cases/:id/trusted-activity", async (req: Request, res: Response) => {
     const caseId = req.params.id;
     try {
-      if (!options.stateStore || !options.tagsStore) return res.status(200).json({ rows: {}, count: 0 });
+      const none = { rows: {}, count: 0 };
+      if (!options.stateStore || !options.tagsStore) return res.status(200).json(none);
       const map = await labels.load(caseId);
-      const rows = (await options.stateStore.load(caseId)).forensicTimeline;
-      const tags = (
-        await options.tagsStore.taggerTagsFor(
-          caseId,
-          rows.map((r) => r.id),
-        )
-      ).filter((t) => t.author.startsWith(TRUSTED_AUTHOR_PREFIX));
-      const honoured = honouredTrustedRows(rows, tags, map);
+      // #3505: every star or tag click re-asks this list. With no friendly mark nothing can be
+      // honoured (honouredTrustedRows answers empty on its first check), so nothing else is read.
+      if (!parseTrustedMarks(map).friendly.length) return res.status(200).json(none);
+      // Only the trusted tags and the forensic rows they name — never the whole case.
+      const tags = await options.tagsStore.taggerTagsByAuthorPrefix(caseId, TRUSTED_AUTHOR_PREFIX);
+      if (!tags.length) return res.status(200).json(none);
+      const ids = [...new Set(tags.map((t) => t.targetId))];
+      const rows = (await options.stateStore.forensicRowsById(caseId, ids)).map((r) => r.event);
+      // Honour against the marks as they are now: a mark cleared while the rows were read must not
+      // come back in a late answer (Codex code review).
+      const honoured = honouredTrustedRows(rows, tags, await labels.load(caseId));
       return res.status(200).json({ rows: Object.fromEntries(honoured), count: honoured.size });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });

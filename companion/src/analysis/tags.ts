@@ -145,6 +145,14 @@ export class TagsStore {
       .tags;
   }
 
+  // The tagger's event tags whose author starts with `prefix`, in write order — one rule's tags
+  // without naming every row (#3505: the trusted-activity list). Tagger prefixes only.
+  async taggerTagsByAuthorPrefix(caseId: string, prefix: string): Promise<Tag[]> {
+    if (!prefix.startsWith(TAGGER_AUTHOR_PREFIX))
+      throw new Error(`author prefix must start with "${TAGGER_AUTHOR_PREFIX}"`);
+    return (await this.query<{ tags: Tag[] }>(caseId, { scope: "taggerByAuthor", prefix })).tags;
+  }
+
   // Protect BEFORE the tags are inserted: a row that was already evicted reports false and the tag is
   // still kept — most event tags name forensic-timeline events, which are never raw rows. The plan op
   // recorded the analyst event targets as in flight, so a failure here clears that record. Returns the
