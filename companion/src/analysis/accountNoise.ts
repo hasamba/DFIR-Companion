@@ -68,9 +68,66 @@ const CMDLET_VERBS = [
 ].join("|");
 const CMDLET_USER = new RegExp(`^(?:${CMDLET_VERBS})-[A-Z][A-Za-z0-9]{2,}$`);
 
+// A WMI namespace ("root\cimv2", "ROOT\SecurityCenter2"): the qualifier is "root" and the user half
+// a well-known leaf namespace. Anything else under ROOT (ROOT\alice) stays an account.
+const WMI_NAMESPACES = new Set(
+  [
+    "cimv2",
+    "wmi",
+    "default",
+    "subscription",
+    "securitycenter",
+    "securitycenter2",
+    "standardcimv2",
+    "microsoft",
+    "directory",
+    "rsop",
+    "policy",
+    "interop",
+    "hardware",
+    "cli",
+    "ccm",
+    "ccmvdi",
+    "sms",
+    "nap",
+    "msapps12",
+    "aspnet",
+    "webadministration",
+    "microsoftiisv2",
+    "microsoftdfs",
+    "mscluster",
+    "virtualization",
+    "microsoftsqlserver",
+    "intelme",
+    "hp",
+    "dell",
+    "lenovo",
+    "serviceModel",
+  ].map((n) => n.toLowerCase()),
+);
+
+function isWmiNamespace(qualifier: string, user: string): boolean {
+  return qualifier.toLowerCase() === "root" && WMI_NAMESPACES.has(user.toLowerCase());
+}
+
+// A folder pair inside a path whose text is not plain ASCII ("D:\שיתוף\מחלקת כספים\דוחות"): the
+// shared path check reads only ASCII between the last separator and the match, so a folder name in
+// Hebrew, or with an accent, that holds a space passed as prose. Same rule, Unicode letters. Kept
+// here, not in that shared check, so the anonymizer's reading is unchanged.
+const UNICODE_PATH_GAP_MAX = 40;
+const UNICODE_PATH_GAP = /^[\p{L}\p{M}\p{N} ._$-]*$/u;
+const PATH_ENDED = /\s-\s|\.[\p{L}\p{N}]{1,4}(?![\p{L}\p{N}])/u;
+
+function isInsideUnicodePath(text: string, at: number): boolean {
+  const sep = Math.max(text.lastIndexOf("\\", at - 1), text.lastIndexOf("/", at - 1));
+  if (sep < 0 || at - sep - 1 > UNICODE_PATH_GAP_MAX) return false;
+  const gap = text.slice(sep + 1, at);
+  return UNICODE_PATH_GAP.test(gap) && !PATH_ENDED.test(gap);
+}
+
 /**
- * True when a DOMAIN\user match is a device ID, a script variable, a piece of joined hex IDs or a
- * module-qualified cmdlet,
+ * True when a DOMAIN\user match is a device ID, a script variable, a piece of joined hex IDs, a
+ * module-qualified cmdlet, a WMI namespace or a folder pair in a non-ASCII path,
  * not an account.
  * `at` is where the qualifier starts in `text`, `end` is where the user half ends.
  */
@@ -85,6 +142,8 @@ export function isAccountNoise(
     isDeviceId(qualifier, user, text.slice(end, end + 1)) ||
     isScriptVariable(text.charAt(at - 1), user) ||
     isJoinedHexId(qualifier, user) ||
-    CMDLET_USER.test(user)
+    CMDLET_USER.test(user) ||
+    isWmiNamespace(qualifier, user) ||
+    isInsideUnicodePath(text, at)
   );
 }
