@@ -16,9 +16,13 @@ function stubDom() {
 
 function render(findings: { value: string; category: string }[]) {
   const dom = stubDom();
-  const api = loadDashboardModule<Api>("dashboard-presidio.js", ["dashboard-escape.js"], {
-    document: dom.document,
-  });
+  const api = loadDashboardModule<Api>(
+    "dashboard-presidio.js",
+    ["dashboard-escape.js", "dashboard-load-error.js"],
+    {
+      document: dom.document,
+    },
+  );
   api.setPresidioPending(findings);
   return dom;
 }
@@ -111,23 +115,27 @@ describe("presidio approval: leave all visible (#1799)", () => {
     const dom = stubDom();
     const posted: string[] = [];
     const events: string[] = [];
-    const api = loadDashboardModule<BulkApi>("dashboard-presidio.js", ["dashboard-escape.js"], {
-      document: dom.document,
-      refreshAiState: (id: string) => events.push(`refresh ${id}`),
-      fetch: (url: string, init?: { body?: string }) => {
-        if (url.endsWith("/presidio-pending")) {
-          events.push("reload");
-          return Promise.resolve({ ok: true, json: () => Promise.resolve({ pending: [TIME] }) });
-        }
-        posted.push(JSON.parse(init?.body ?? "{}").value);
-        const a = answers.shift() ?? { ok: false };
-        return Promise.resolve({
-          ok: a.ok,
-          status: a.status ?? (a.ok ? 200 : 500),
-          json: () => Promise.resolve({ error: a.error, pending: a.pending }),
-        });
+    const api = loadDashboardModule<BulkApi>(
+      "dashboard-presidio.js",
+      ["dashboard-escape.js", "dashboard-load-error.js"],
+      {
+        document: dom.document,
+        refreshAiState: (id: string) => events.push(`refresh ${id}`),
+        fetch: (url: string, init?: { body?: string }) => {
+          if (url.endsWith("/presidio-pending")) {
+            events.push("reload");
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ pending: [TIME] }) });
+          }
+          posted.push(JSON.parse(init?.body ?? "{}").value);
+          const a = answers.shift() ?? { ok: false };
+          return Promise.resolve({
+            ok: a.ok,
+            status: a.status ?? (a.ok ? 200 : 500),
+            json: () => Promise.resolve({ error: a.error, pending: a.pending }),
+          });
+        },
       },
-    });
+    );
     api.setPresidioPending([TOOL, TIME]);
     return { api, dom, posted, events };
   }
@@ -211,16 +219,20 @@ describe("presidio approval: leave all visible (#1799)", () => {
       getElementById: (id: string) => (id === "caseId" ? caseEl : dom.document.getElementById(id)),
     };
     let refreshed = 0;
-    const api = loadDashboardModule<Api>("dashboard-presidio.js", ["dashboard-escape.js"], {
-      document: doc,
-      refreshAiState: () => refreshed++,
-      fetch: () =>
-        Promise.resolve({
-          ok: false,
-          status: 409,
-          json: () => Promise.resolve({ error: "presidio_not_pending", pending: [TIME] }),
-        }),
-    });
+    const api = loadDashboardModule<Api>(
+      "dashboard-presidio.js",
+      ["dashboard-escape.js", "dashboard-load-error.js"],
+      {
+        document: doc,
+        refreshAiState: () => refreshed++,
+        fetch: () =>
+          Promise.resolve({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ error: "presidio_not_pending", pending: [TIME] }),
+          }),
+      },
+    );
     api.setPresidioPending([TOOL, TIME]);
     clicks["[data-presidio-suppress]"]();
     await new Promise((r) => setTimeout(r, 0));

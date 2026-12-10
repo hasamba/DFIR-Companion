@@ -44,7 +44,7 @@ describe("Presidio decisions (#2929)", () => {
         },
       ],
     });
-    const api = loadDashboardModule<Api>("dashboard-presidio.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-presidio.js", [...ESC, "dashboard-load-error.js"], {
       ...p.globals,
       refreshAiState: (c: string) => refreshed.push(c),
       loadAnonEntities: () => Promise.resolve(),

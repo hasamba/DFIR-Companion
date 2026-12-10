@@ -95,7 +95,13 @@
         review = d;
         renderIntelRetirement();
       })
-      .catch(() => {});
+      .catch(() => {
+        // Without the helper a rejected read lands here: never leave "Loading…" up.
+        if (currentCaseId !== caseId || seq !== loadSeq || !loading) return;
+        loading = false;
+        const el = document.getElementById("intelRetirementPanel");
+        if (el) el.textContent = "Could not load the intel retirement review.";
+      });
   }
 
   window.loadIntelRetirement = loadIntelRetirement;

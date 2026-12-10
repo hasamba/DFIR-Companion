@@ -574,3 +574,57 @@ describe("views editor keeps a saved template when the choices fail (#3502 revie
     expect(p.el("dvReportTemplate").value).toBe("exec-brief");
   });
 });
+
+describe("fallbacks and kept history (#3502 final pass)", () => {
+  it("MCP: a failed refresh keeps this case's report history and still opens the imported report", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-mcp.js", [...ESC, HELPER], p.globals);
+    api.loadMcpRun();
+    req(p, "/mcp/reports").answer({
+      reports: [{ id: "r1", importedAt: "2026-12-01T08:00:00Z", server: "s", tool: "t" }],
+    });
+    await drainAll();
+    expect(p.el("mcpReportList").children).toHaveLength(1);
+    api.loadMcpRun();
+    boom(req(p, "/mcp/reports"));
+    await drainAll();
+    expect(p.el("mcpReportList").children).toHaveLength(1);
+    expect(p.el("mcpReportCount").textContent).toBe("(could not refresh)");
+  });
+
+  it("intel retirement without the helper: a network failure never leaves 'Loading…' up", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-intel-retirement.js", ESC, p.globals);
+    api.loadIntelRetirement("CASE-A");
+    req(p, "/intel-retirement").fail();
+    await drainAll();
+    expect(p.el("intelRetirementPanel").textContent).toMatch(/Could not load/);
+  });
+
+  it("Velociraptor without the helper: a failed first read is not 'no clients cached yet'", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-velo-triage.js", ESC, {
+      ...p.globals,
+      veloCaseId: () => p.el("caseId").value,
+      veloEnabled: true,
+    });
+    api.loadVeloClients();
+    boom(req(p, "/velociraptor/clients"));
+    await drainAll();
+    expect(p.el("veloClientsMsg").textContent).toMatch(/Could not load/);
+  });
+
+  it("views editor: with a healthy template list a deleted template is not re-added", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<Api>("dashboard-views-editor.js", [...ESC, HELPER], {
+      ...p.globals,
+      SECTION_DEFS: [],
+    });
+    const done = api.loadDashboardViewsEditor() as Promise<unknown>;
+    req(p, "/report-templates").answer([{ id: "std", name: "Standard" }]);
+    await drainAll();
+    req(p, "/dashboard-views").answer({ views: [{ id: "lead", name: "Lead", reportTemplateId: "gone" }] });
+    await done;
+    expect(p.el("dvReportTemplate").innerHTML).not.toContain('value="gone"');
+  });
+});

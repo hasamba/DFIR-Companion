@@ -90,7 +90,7 @@
         if (res.r && res.r.ok && res.d && Array.isArray(res.d.clients)) return renderVeloClients(res.d);
         const had = veloClientsFor === c && _veloClients.length > 0, msg = document.getElementById("veloClientsMsg");
         if (!had) renderVeloClients({ updatedAt: "", clients: [] });
-        if (msg && LE) msg.textContent = LE.text("the Velociraptor client list", res, had);
+        if (msg) msg.textContent = LE ? LE.text("the Velociraptor client list", res, had) : "Could not load the Velociraptor client list.";
       })
       .catch(() => {});
   }

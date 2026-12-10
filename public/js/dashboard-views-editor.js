@@ -12,13 +12,15 @@
   let dvCurrentId = ""; // id of the view being edited ("" = new/unsaved)
   let dvEditSections = []; // [{ id, enabled }] over all sections, ordered (enabled = visible in this view)
 
+  let dvTemplatesFailed = false; // #3502: the last /report-templates read failed
   function loadDashboardViewsEditor(selectId) {
     // Populate the report-template choices FIRST (so dvFillEditor's value sticks), then the views.
     return fetch("/report-templates")
       .then((r) => (r.ok ? r.json() : null))
       .then((list) => {
         const sel = document.getElementById("dvReportTemplate");
-        if (sel && Array.isArray(list)) // #3502: a failed read keeps the choices already there
+        dvTemplatesFailed = !Array.isArray(list);
+        if (sel && !dvTemplatesFailed) // #3502: a failed read keeps the choices already there
           sel.innerHTML =
             `<option value="">(none)</option>` +
             (Array.isArray(list) ? list : [])
@@ -28,7 +30,7 @@
               )
               .join("");
       })
-      .catch(() => {})
+      .catch(() => (dvTemplatesFailed = true))
       .then(() =>
         fetch("/dashboard-views").then((r) =>
           r.json().then((j) => ({ r, j }), () => ({ r, j: null })),
@@ -83,9 +85,9 @@
     set("dvDescription", v ? v.description : "");
     set("dvMinSeverity", (v && v.filters && v.filters.minSeverity) || "");
     set("dvTopN", (v && v.filters && v.filters.topN) || "");
-    // #3502: a view's template the choices do not list (their read failed) is kept, never dropped on save.
+    // #3502: when the choices could not be read, the view's template is kept, never dropped on save.
     const tpl = (v && v.reportTemplateId) || "", tsel = document.getElementById("dvReportTemplate");
-    if (tsel && tpl && ![...(tsel.options || [])].some((o) => o.value === tpl))
+    if (dvTemplatesFailed && tsel && tpl && ![...(tsel.options || [])].some((o) => o.value === tpl))
       tsel.innerHTML += `<option value="${escAttr(tpl)}">${esc(tpl)}</option>`;
     set("dvReportTemplate", tpl);
     // Sections: the view's visible ids first (enabled, in order), then the rest (disabled) in canonical order.

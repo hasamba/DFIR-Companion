@@ -127,7 +127,7 @@ describe("super-timeline and Velociraptor (#2940)", () => {
   function velo(file: string, extra: Record<string, unknown> = {}) {
     const p = fakePage();
     const ref: { api?: Api } = {};
-    const api = loadDashboardModule<Api>(file, ESC, {
+    const api = loadDashboardModule<Api>(file, [...ESC, "dashboard-load-error.js"], {
       ...p.globals,
       veloCaseId: () => ref.api?.activeCaseId ?? null,
       veloEnabled: true,

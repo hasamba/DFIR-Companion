@@ -268,7 +268,7 @@ describe("the cross-module setters (#2933)", () => {
 
   it("setPresidioPending drops a hold's findings from before a cancel; a same-case reload keeps them", async () => {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-presidio.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-presidio.js", [...ESC, "dashboard-load-error.js"], {
       ...p.globals,
       refreshAiState: () => {},
       loadAnonEntities: () => Promise.resolve(),

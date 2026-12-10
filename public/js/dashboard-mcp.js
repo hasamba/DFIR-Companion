@@ -310,24 +310,28 @@
         document.getElementById("mcpReportHistory").open = true;
       }).catch(() => {});
   }
-  let mcpReportsSeq = 0;
+  // #3502: only the newest read for the case still open paints. A failure says so instead of "(none yet)"
+  // and keeps this case's history on screen; the list is cleared up front only for another case.
+  let mcpReportsSeq = 0, mcpReportsFor = null;
   function loadMcpReports(openReportId) {
     const cid = mcpRunCaseId();
     const list = document.getElementById("mcpReportList");
     if (!list) return;
-    list.textContent = "";
+    if (cid !== mcpReportsFor) (list.textContent = ""), (mcpReportsFor = null);
     if (!cid) { document.getElementById("mcpReportCount").textContent = ""; return; }
-    // #3502: only the newest read for the case still open paints; a failure says so instead of "(none yet)".
     const seq = ++mcpReportsSeq, url = `/cases/${encodeURIComponent(cid)}/mcp/reports`;
     const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
     (LE ? LE.read(url) : fetch(url).then(r => r.json().then(d => ({ r, d })))).then(res => {
       if (seq !== mcpReportsSeq || mcpRunCaseId() !== cid) return;
       const j = res.d;
       if (!(res.r && res.r.ok && j && Array.isArray(j.reports))) {
-        document.getElementById("mcpReportCount").textContent = "";
-        if (LE) list.textContent = LE.text("the MCP report history", res, false);
+        const had = mcpReportsFor === cid;
+        document.getElementById("mcpReportCount").textContent = had ? "(could not refresh)" : "";
+        if (!had) list.textContent = LE ? LE.text("the MCP report history", res, false) : "Could not load the MCP report history.";
+        if (openReportId) showMcpReport(openReportId); // the just-imported report is read on its own
         return;
       }
+      (mcpReportsFor = cid), (list.textContent = "");
       const reports = j.reports;
       document.getElementById("mcpReportCount").textContent = reports.length ? `(${reports.length})` : "(none yet)";
       reports.forEach(report => {

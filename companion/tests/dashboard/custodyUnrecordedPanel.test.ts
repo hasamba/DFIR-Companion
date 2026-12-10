@@ -18,7 +18,11 @@ const ESC = [
 
 async function verified(answer: unknown) {
   const p = fakePage();
-  const api = loadDashboardModule<Api>("dashboard-custody.js", ESC, p.globals);
+  const api = loadDashboardModule<Api>(
+    "dashboard-custody.js",
+    [...ESC, "dashboard-load-error.js"],
+    p.globals,
+  );
   api.initCustodyButtons();
   api.loadCustody("CASE-A");
   p.requests[0].answer({
