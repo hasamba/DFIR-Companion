@@ -43,6 +43,7 @@
   // presidioConfigured, which only says DFIR_PRESIDIO_URL is non-empty. null until the modal has
   // asked; { probing: true } while it is asking.
   let presidioHealth = null;
+  let anonFormVersion = null; // #3526: the settings version the modal's fields were filled from; Save sends it
 
   function renderAnonToggle() {
     const b = document.getElementById("anonToggle");
@@ -659,6 +660,7 @@
     document.getElementById("anonOverlay").classList.add("open");
   }
   function fillAnonControlFields() {
+    anonFormVersion = anonControl.version;
     document.getElementById("anonEnabled").checked = !!anonControl.enabled;
     // Live: the Presidio row says what the switch WILL do, before Save (#1952).
     document.getElementById("anonEnabled").onchange = () => renderPresidioReachability();
@@ -696,7 +698,7 @@
       msg.textContent = "The hidden-values list has not loaded yet. Wait a moment, or close and reopen this window, then press Save again.";
       return;
     }
-    const version = anonControl && anonControl.version;
+    const version = anonFormVersion; // not anonControl's: a header refresh must not authorize old fields
     const control =
       presidio === undefined
         ? { enabled, categories, redactSecrets, version }

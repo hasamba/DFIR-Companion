@@ -212,4 +212,19 @@ describe("Anon toggle: the Save path (#3526)", () => {
     await drainAll();
     expect(toggle()).toBe("Anon: off");
   });
+
+  it("a header refresh while the modal is open does not let Save send old fields with the newer version", async () => {
+    const t = load();
+    const { p, api, toggle } = t;
+    await openModal(t); // fields filled from v1 (off)
+    api.loadAnonToggle("CASE-A"); // e.g. after "Continue without Presidio"
+    reads(p).at(-1)!.answer(ON("v2")); // another window turned masking on
+    await drainAll();
+    expect(toggle()).toBe("Anon: on");
+    api.saveAnon();
+    posts(p, "/anon-entities")[0].answer({ custom: [], customVersion: 2 });
+    await drainAll();
+    const body = JSON.parse(posts(p, "/anon-control")[0].init!.body!);
+    expect(body.version).toBe("v1"); // the server refuses it as stale instead of undoing the newer setting
+  });
 });
