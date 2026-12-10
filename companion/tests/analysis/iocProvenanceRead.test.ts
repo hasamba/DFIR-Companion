@@ -252,3 +252,150 @@ describe("createIocProvenanceReads — indexed path (#1452)", () => {
     expect(f.calls.batches).toBe(0);
   });
 });
+
+// #3503: the dashboard shows one chain, when the analyst clicks it. Building every IOC's chain on
+// case open cost a candidate lookup over every IOC; the one-IOC read asks only for that IOC.
+describe("createIocProvenanceReads — one IOC's chain (#3503)", () => {
+  it("equals that IOC's entry in the all-chains answer, for every IOC", async () => {
+    const f = fakeIndexedStores();
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+    });
+    f.release();
+    const all = buildIocProvenanceChains(f.iocs, f.all, f.findings);
+    for (const ioc of f.iocs) expect(await reads.chain("C1", ioc.id)).toEqual(all[ioc.id]);
+  });
+
+  it("asks the index for that IOC's own key and extraction ids only", async () => {
+    const f = fakeIndexedStores();
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+    });
+    f.release();
+    await reads.chain("C1", "i3");
+    expect(f.asked).toEqual([{ keys: [f.iocs[2].value.toLowerCase()], ids: ["s1", "f9"] }]);
+    expect(f.calls.load).toBe(0);
+  });
+
+  it("answers null for an IOC the case does not hold, without a candidate lookup", async () => {
+    const f = fakeIndexedStores();
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+    });
+    f.release();
+    expect(await reads.chain("C1", "nope")).toBeNull();
+    expect(f.calls.candidates).toBe(0);
+  });
+
+  it("a store without the index streams and still answers the same chain", async () => {
+    const f = fakeIndexedStores();
+    const { iocProvenanceCandidates: _unused, ...stateStore } = f.stateStore;
+    void _unused;
+    const reads = createIocProvenanceReads({ stateStore, superTimelineStore: f.superTimelineStore });
+    const all = buildIocProvenanceChains(f.iocs, f.all, f.findings);
+    expect(await reads.chain("C1", "i2")).toEqual(all.i2);
+  });
+});
+
+// #3503: the provenance answer is kept while the case's read revision has not moved, so a case
+// open, a second dashboard or a repeated state push does not redo the candidate lookup.
+describe("createIocProvenanceReads — provenance kept per read revision (#3503)", () => {
+  function withRevision() {
+    const f = fakeIndexedStores();
+    const rev = { value: "r1" as string | null, onRead: null as (() => void) | null };
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+      revision: async () => {
+        const v = rev.value;
+        rev.onRead?.();
+        return v;
+      },
+    });
+    f.release();
+    return { f, rev, reads };
+  }
+
+  it("a second read at the same revision reuses the answer without a lookup", async () => {
+    const { f, reads } = withRevision();
+    const a = await reads.provenance("C1");
+    const b = await reads.provenance("C1");
+    expect(b).toEqual(a);
+    expect(f.calls.candidates).toBe(1);
+  });
+
+  it("a moved revision recomputes", async () => {
+    const { f, rev, reads } = withRevision();
+    await reads.provenance("C1");
+    rev.value = "r2";
+    await reads.provenance("C1");
+    expect(f.calls.candidates).toBe(2);
+  });
+
+  it("an unknown revision never caches", async () => {
+    const { f, rev, reads } = withRevision();
+    rev.value = null;
+    await reads.provenance("C1");
+    await reads.provenance("C1");
+    expect(f.calls.candidates).toBe(2);
+  });
+
+  it("a write that lands during the computation is not kept", async () => {
+    const { f, rev, reads } = withRevision();
+    let reads0 = 0;
+    rev.onRead = () => {
+      reads0 += 1;
+      if (reads0 === 1) rev.value = "r2"; // the revision moves between the before- and after-read
+    };
+    await reads.provenance("C1");
+    rev.onRead = null;
+    await reads.provenance("C1");
+    expect(f.calls.candidates).toBe(2);
+  });
+
+  it("a kept answer is per case", async () => {
+    const { f, reads } = withRevision();
+    await reads.provenance("C1");
+    await reads.provenance("C2");
+    expect(f.calls.candidates).toBe(2);
+  });
+});
+
+describe("createIocProvenanceReads — sharing respects the revision (#3503)", () => {
+  it("a request that arrives after a write does not join the build started before it", async () => {
+    const f = fakeIndexedStores();
+    const rev = { value: "r1" };
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+      revision: async () => rev.value,
+    });
+    const first = reads.provenance("C1");
+    await new Promise((r) => setImmediate(r));
+    rev.value = "r2"; // a write lands while the first build runs
+    const second = reads.provenance("C1");
+    await new Promise((r) => setImmediate(r));
+    expect(f.calls.candidates).toBe(2);
+    f.release();
+    await Promise.all([first, second]);
+  });
+
+  it("two concurrent reads of one IOC's chain share one lookup", async () => {
+    const f = fakeIndexedStores();
+    const reads = createIocProvenanceReads({
+      stateStore: f.stateStore,
+      superTimelineStore: f.superTimelineStore,
+    });
+    const a = reads.chain("C1", "i3");
+    const b = reads.chain("C1", "i3");
+    const c = reads.chain("C1", "i2");
+    await new Promise((r) => setImmediate(r));
+    f.release();
+    const [ra, rb] = await Promise.all([a, b, c]);
+    expect(rb).toBe(ra);
+    expect(f.calls.candidates).toBe(2);
+  });
+});

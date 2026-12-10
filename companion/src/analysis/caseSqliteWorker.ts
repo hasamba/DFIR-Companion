@@ -758,6 +758,7 @@ async function dispatch(message) {
     case "superMigrateNeeded": return superMigrateNeeded(message.dbPath, message.tagsPath, message.setAsideMarkers, message.setAsideVersion);
     case "iocCandidates": return iocCandidates(message.dbPath, message.keys, message.ids);
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
+    case "iocProvenanceGradedRows": return iocProvenanceGradedRows(message.dbPath, message.severities); // #3503
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
     case "iocLinkedIds": return iocLinkedIds(message.dbPath, message.values, message.kind); // #3460

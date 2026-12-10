@@ -10,7 +10,7 @@
 // state saves that add, re-grade (tagger), rewrite (update) and drop (undo) forensic rows; super
 // appends with id and content dedup collisions; an IOC added after its events; cap eviction;
 // prune; and a legacy database with no index at all — and compares after each step.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore, INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createIocProvenanceReads } from "../../src/analysis/iocProvenanceRead.js";
+import { caseReadRevision } from "../../src/reports/reportLiteCache.js";
 import { deriveIocProvenance, type IocProvenance } from "../../src/analysis/iocProvenance.js";
 import { buildIocProvenanceChains, type IocProvenanceChain } from "../../src/analysis/iocProvenanceChain.js";
 import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
@@ -174,6 +175,8 @@ async function indexedAnswers(caseId: string): Promise<Answers & { candidateCall
     const reads = createIocProvenanceReads({ stateStore, superTimelineStore: superStore });
     const provenance = await reads.provenance(caseId);
     const chains = await reads.chains(caseId);
+    // #3503: the one-IOC read the panel uses answers each IOC's entry of the all-chains answer.
+    for (const iocId of Object.keys(chains)) expect(await reads.chain(caseId, iocId)).toEqual(chains[iocId]);
     return { provenance, chains, candidateCalls };
   } finally {
     indexed.iocProvenanceCandidates = original;
@@ -357,12 +360,81 @@ describe("IOC provenance: the separator-only divergence is documented, not hidde
 
     const omitSep = <T>(record: Record<string, T>): Record<string, T> =>
       Object.fromEntries(Object.entries(record).filter(([id]) => id !== "i-sep"));
-    expect(omitSep(indexed.provenance)).toEqual(omitSep(reference.provenance));
+    // #3503: the badge no longer goes through the term index (it reads the Low+ rows directly), so
+    // for the badge the gap is closed; the chain still reads candidates and keeps it.
+    expect(indexed.provenance).toEqual(reference.provenance);
     expect(omitSep(indexed.chains)).toEqual(omitSep(reference.chains));
 
     expect(reference.provenance["i-sep"]).toBe("detection");
     expect(extractionIds(reference.chains["i-sep"])).toEqual(["f-sep"]);
-    expect(indexed.provenance["i-sep"]).toBe("telemetry");
     expect(extractionIds(indexed.chains["i-sep"])).toEqual([]);
+  });
+});
+
+// #3503: the provenance answer is kept while the case's read revision holds. A kept answer that
+// survived a write would be a stale detection/telemetry badge, so every write path that can move a
+// badge must move the revision — checked here against the real stores, not a fake revision.
+describe("IOC provenance kept per read revision, on the real stores (#3503)", () => {
+  const C2 = "c-rev";
+  const VALUE = "198.51.100.77";
+  let reads: ReturnType<typeof createIocProvenanceReads>;
+  let lookups = 0;
+
+  beforeAll(async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-ioc-rev-"));
+    cases = new CaseStore(root);
+    await cases.createCase({ caseId: C2, name: "n", investigator: "i", aiProvider: null });
+    stateStore = new StateStore(cases);
+    superStore = new SuperTimelineStore(cases, 100_000);
+    // Every provenance build reads the graded rows once: count those worker requests.
+    const original = caseSqliteWorker.request.bind(caseSqliteWorker);
+    vi.spyOn(caseSqliteWorker, "request").mockImplementation((message: { op?: string }) => {
+      if (message.op === "iocProvenanceGradedRows") lookups++;
+      return original(message);
+    });
+    reads = createIocProvenanceReads({
+      stateStore,
+      superTimelineStore: superStore,
+      revision: (id) => caseReadRevision(cases, stateStore.databasePath(id), id),
+    });
+    await stateStore.save({
+      ...emptyState(C2),
+      iocs: [ioc({ id: "i-x", type: "ip", value: VALUE })],
+      forensicTimeline: [],
+    });
+    await superStore.append(C2, [row("r1", "Info", T(1), `telemetry naming ${VALUE}`)]);
+  });
+
+  afterAll(() => vi.restoreAllMocks());
+
+  it("an unchanged case reuses the answer", async () => {
+    expect(await reads.provenance(C2)).toEqual({ "i-x": "telemetry" });
+    expect(lookups).toBeGreaterThan(0);
+    const before = lookups;
+    expect(await reads.provenance(C2)).toEqual({ "i-x": "telemetry" });
+    expect(lookups).toBe(before);
+  });
+
+  it("a super-timeline append of a graded row naming the IOC moves the badge", async () => {
+    await reads.provenance(C2);
+    await superStore.append(C2, [row("r2", "Low", T(2), `graded row naming ${VALUE}`)]);
+    expect(await reads.provenance(C2)).toEqual({ "i-x": "detection" });
+  });
+
+  it("a state save that regrades the only forensic row naming a second IOC moves its badge", async () => {
+    const second = ioc({ id: "i-y", type: "domain", value: "regrade.example" });
+    const state = await stateStore.load(C2);
+    await stateStore.save({
+      ...state,
+      iocs: [...state.iocs, second],
+      forensicTimeline: [row("f-y", "High", T(3), "beacon to regrade.example")],
+    });
+    expect((await reads.provenance(C2))["i-y"]).toBe("detection");
+    const graded = await stateStore.load(C2);
+    await stateStore.save({
+      ...graded,
+      forensicTimeline: graded.forensicTimeline.map((e) => (e.id === "f-y" ? { ...e, severity: "Info" } : e)),
+    });
+    expect((await reads.provenance(C2))["i-y"]).toBe("telemetry");
   });
 });
