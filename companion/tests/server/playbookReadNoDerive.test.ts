@@ -131,6 +131,13 @@ describe("GET /playbook reads the stored playbook (#3494)", () => {
     expect(ids((await request(app).get("/cases/c1/playbook")).body)).toEqual(["next_step:ns1"]);
   });
 
+  it("an unknown case is a 404 and loads nothing", async () => {
+    const { app, loads } = await makeApp();
+    loads.mockClear();
+    expect((await request(app).get("/cases/nope/playbook")).status).toBe(404);
+    expect(loads).not.toHaveBeenCalled();
+  });
+
   it("concurrent first reads (panel + coach at case open) share one derive", async () => {
     const { app, seed, loads } = await makeApp();
     await seed({ nextSteps: [NS1] });

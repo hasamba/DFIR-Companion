@@ -164,6 +164,9 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
     try {
       // #3494: the saved playbook, never rebuilt on a read (a whole-case load on a big case). It is
       // rebuilt after synthesis and by "Sync from analysis"; a never-derived case derives once.
+      // An unknown id is a 404 (as the coach answers), never a derive over an empty state.
+      if (!(await ctx.store.caseExists(req.params.id)))
+        return res.status(404).json({ error: `case ${req.params.id} does not exist` });
       const tasks = await ctx.readPlaybook(req.params.id);
       // Persisted AI hunt suggestions, filtered to tasks that are UNCHANGED since generation (#70) —
       // so they survive a page refresh but a reworded/deleted task drops its stale hunt.
