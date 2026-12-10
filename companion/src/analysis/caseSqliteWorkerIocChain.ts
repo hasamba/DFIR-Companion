@@ -30,7 +30,9 @@ const IOC_CHAIN_STRUCTURED_FIELDS = ["sha256", "md5", "srcIp", "dstIp", "path"];
 const IOC_CHAIN_COLUMNS =
   "e.row_id AS row_id, e.kind AS kind, e.ordinal AS ordinal, e.timestamp_ms AS timestamp_ms, " +
   "json_extract(e.payload, '$.id', '$.timestamp', '$.endTimestamp', '$.description', " +
-  "'$.sha256', '$.md5', '$.srcIp', '$.dstIp', '$.path') AS fields";
+  "'$.sha256', '$.md5', '$.srcIp', '$.dstIp', '$.path') AS fields, " +
+  // The array form reads an absent id and a JSON null id both as null; the builder keeps them apart.
+  "json_type(e.payload, '$.id') AS id_type";
 
 function iocChainLowerKey(raw) {
   return typeof raw === "string" && raw ? raw.trim().toLowerCase() : "";
@@ -60,6 +62,7 @@ function iocChainCandidateHits(db, key, linkIds, idSet) {
     seenRows.add(rowId);
     candidates++;
     const fields = JSON.parse(row.fields);
+    if (row.id_type === null) fields[0] = undefined; // the payload has no id at all
     const match = iocChainMatch(fields, key);
     const linked = idSet.has(fields[0]);
     if (!match.value && !linked) return;
@@ -142,15 +145,17 @@ function iocChainSelect(collected, ids) {
   return { hits, authoritative: true };
 }
 
+// The builder sorts every dated value with the default sort (string forms, stable) and takes the
+// first and the last: so compare string forms, keep the ORIGINAL value, the first equal minimum and
+// the last equal maximum.
 function iocChainTimeBounds(hits) {
   let earliest;
   let latest;
   for (const hit of hits) {
     for (const t of [hit.timestamp, hit.endTimestamp === undefined || hit.endTimestamp === null ? "" : hit.endTimestamp]) {
       if (!t || !Number.isFinite(Date.parse(t))) continue;
-      const s = String(t);
-      if (earliest === undefined || s < earliest) earliest = s;
-      if (latest === undefined || s > latest) latest = s;
+      if (earliest === undefined || String(t) < String(earliest)) earliest = t;
+      if (latest === undefined || String(t) >= String(latest)) latest = t;
     }
   }
   return { earliest, latest };

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
+import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { createIocProvenanceReads } from "../../src/analysis/iocProvenanceRead.js";
 import { buildIocProvenanceChains, type IocProvenanceChain } from "../../src/analysis/iocProvenanceChain.js";
@@ -61,6 +62,8 @@ const IOCS: IOC[] = [
   // An empty link id: the SQL lookup cannot fetch by it, but the builder still resolves it against
   // a candidate row stored with an empty id.
   { id: "i-empty-link", type: "domain", value: "empty-link.example", firstSeen: T(0), extractedFrom: [""] },
+  // Legacy payload shapes the store keeps as written: no id, a null id, a numeric end time.
+  { id: "i-legacy", type: "domain", value: "legacy.example", firstSeen: T(0) },
 ];
 const FINDINGS: Finding[] = [
   {
@@ -74,7 +77,7 @@ const FINDINGS: Finding[] = [
     firstSeen: T(0),
     lastUpdated: T(0),
     status: "open",
-  } as Finding,
+  },
 ];
 
 function forensicRows(): ForensicEvent[] {
@@ -116,6 +119,10 @@ function superRows(): ForensicEvent[] {
   out.push(row("s-beacon-2", T(15), "dns BEACON.EXAMPLE again"));
   out.push(row("", T(16), "row with no id naming empty-link.example"));
   out.push(row("s-empty-2", T(17), "second row naming empty-link.example"));
+  // Rewritten in place below into legacy payload shapes the validated append no longer accepts.
+  out.push(row("s-legacy-noid", T(18), "legacy row without id naming legacy.example"));
+  out.push(row("s-legacy-nullid", T(19), "legacy row with a null id naming legacy.example"));
+  out.push(row("s-legacy-num", T(20), "legacy numeric end naming legacy.example", { count: 2 }));
   return out;
 }
 
@@ -143,6 +150,31 @@ describe("one-IOC chain read picks the shown rows in the worker (#3528)", () => 
       forensicTimeline: forensicRows(),
     });
     await superStore.append(CASE, superRows());
+    // Legacy migration keeps payloads as written: an absent id, a JSON null id, a numeric end time.
+    const db = new (loadDatabaseSync())(stateStore.databasePath(CASE));
+    try {
+      const rewrite = db.prepare(
+        "UPDATE entities SET payload = ? WHERE kind = 'superTimeline' AND entity_id = ?",
+      );
+      const payloadOf = (id: string): Record<string, unknown> =>
+        JSON.parse(
+          String(
+            (
+              db
+                .prepare("SELECT payload FROM entities WHERE kind = 'superTimeline' AND entity_id = ?")
+                .get(id) as {
+                payload: string;
+              }
+            ).payload,
+          ),
+        ) as Record<string, unknown>;
+      const { id: _drop, ...noId } = payloadOf("s-legacy-noid");
+      rewrite.run(JSON.stringify(noId), "s-legacy-noid");
+      rewrite.run(JSON.stringify({ ...payloadOf("s-legacy-nullid"), id: null }), "s-legacy-nullid");
+      rewrite.run(JSON.stringify({ ...payloadOf("s-legacy-num"), endTimestamp: 2027 }), "s-legacy-num");
+    } finally {
+      db.close();
+    }
   });
 
   it("answers exactly the reference chain for every IOC, without fetching every candidate", async () => {
@@ -182,6 +214,8 @@ describe("one-IOC chain read picks the shown rows in the worker (#3528)", () => 
     // Rows 25 and 26 tie (f-9 and s-9 share a minute): feed order decides which one is shown.
     expect(hot.extraction[24].eventId).toBe("f-9");
     expect(hot.extraction.map((e) => e.eventId)).not.toContain("s-9");
+    expect(ref["i-legacy"].extraction).toHaveLength(3); // an absent and a null id are two sightings
+    expect(ref["i-legacy"].extractionLatest).toBe(2027); // the original value, not its string form
     expect(ref["i-empty-link"].extractionAuthoritative).toBe(true);
     expect(ref["i-empty-link"].extraction.map((e) => e.eventId)).toEqual([""]);
   });
