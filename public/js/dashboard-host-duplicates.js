@@ -14,6 +14,12 @@
   // not the previous load's rows, and paint() says so — a dismissed pair silently shown as still
   // pending (or the reverse) after a transient 5xx reads as fact.
   let loadFailed = false;
+  // #3531: the pairs that hold analysis arrive first, from the cheap host-name read the "Analysis on
+  // hold" notification uses; the full list (with the network-identity pairs) waits on a whole-case
+  // load that can take tens of seconds during an import. `networkLoading` is true while the panel
+  // shows only the first answer; `networkFailed` when the full list failed but the first answer stood.
+  let networkLoading = false;
+  let networkFailed = false;
 
   // refreshAiState is published on window by public/js/dashboard-ai-status.js. This is a classic
   // script, so a bare-name call would resolve through the global scope at call time and throw a
@@ -75,8 +81,10 @@
   }
 
   // Same threshold as Second opinion's accept/reject all: two or more pairs.
-  function bulkButtons(list) {
-    if (list.length < 2) return "";
+  // #3531: none while the list is partial — an unseen network pair changes which pairs merge-all may
+  // take, and dismiss-all promises every pending pair.
+  function bulkButtons(list, partial) {
+    if (partial || list.length < 2) return "";
     const mergeable = mergeAllPairs(list).length;
     const leftOut = list.length - mergeable;
     const mergeBtn =
@@ -93,7 +101,10 @@
     return `<div class="so-bulk hd-bulk">${mergeBtn}${dismissBtn}</div>${note}`;
   }
 
-  function renderHostDuplicates(list, dismissedList) {
+  // `opts` (#3531) is optional: { networkLoading, networkFailed } while the list holds only the
+  // blocking pairs. Without it the output is exactly what it always was.
+  function renderHostDuplicates(list, dismissedList, opts) {
+    const partial = !!(opts && (opts.networkLoading || opts.networkFailed));
     if ((!list || !list.length) && (!dismissedList || !dismissedList.length))
       return "";
     if (!list) list = [];
@@ -132,10 +143,17 @@
         `already in this case.</div>${networkIdentityRows}`
       : "";
 
+    const networkLoadingLine =
+      opts && opts.networkLoading
+        ? `<div class="hd-row hd-network-loading" data-safe-style="color:var(--text-muted)">` +
+          `Still checking for network-identity matches…</div>`
+        : "";
+
     return (
-      bulkButtons(list) +
+      bulkButtons(list, partial) +
       blockingBlock +
       networkIdentityBlock +
+      networkLoadingLine +
       dismissedRows(dismissedList)
     );
   }
@@ -146,6 +164,15 @@
     return (
       `<div class="hd-row hd-load-failed" data-safe-style="color:var(--sev-high)">` +
       `Couldn't refresh the duplicate-host lists — the server answered with an error. ` +
+      `Reload the case to try again.</div>`
+    );
+  }
+
+  // #3531: the pairs that hold analysis are listed; only the network-identity check failed.
+  function networkFailureNotice() {
+    return (
+      `<div class="hd-row hd-network-failed" data-safe-style="color:var(--sev-high)">` +
+      `Couldn't check for network-identity matches — the server answered with an error. ` +
       `Reload the case to try again.</div>`
     );
   }
@@ -167,7 +194,9 @@
     // "different machines" call must be able to reach it even when nothing else is outstanding.
     // Also open on a failed load (#1284): the notice is the only signal that the empty lists are
     // not an answer, and it is useless inside a hidden section.
-    const hasContent = pending.length || dismissed.length || loadFailed;
+    // And on a failed network-identity check (#3531), for the same reason. "Still checking" alone
+    // never opens it: a data-gated section must not open on every case open just to say so.
+    const hasContent = pending.length || dismissed.length || loadFailed || networkFailed;
     sec.dataset.gateOpen = hasContent ? "1" : "";
     if (hasContent) {
       try {
@@ -193,8 +222,8 @@
     const el = document.getElementById("hostDuplicatesBody");
     if (!el) return;
     el.innerHTML =
-      renderHostDuplicates(pending, dismissed) +
-      (loadFailed ? loadFailureNotice() : "");
+      renderHostDuplicates(pending, dismissed, { networkLoading, networkFailed }) +
+      (loadFailed ? loadFailureNotice() : networkFailed ? networkFailureNotice() : "");
     // One delegated listener, bound once: innerHTML is replaced on every repaint, so per-button
     // listeners would be lost each time.
     if (!el.dataset.hdBound) {
@@ -208,6 +237,11 @@
   async function listOrNull(res, key) {
     if (!res.ok) return null;
     return (await res.json())[key] || [];
+  }
+
+  // A request that rejects, answers non-OK or sends a body that is not JSON is `null`, each on its own.
+  function settledList(request, key) {
+    return request.then((res) => listOrNull(res, key)).catch(() => null);
   }
 
   // #2900: whose lists the panel holds, and whether they came from an answer yet. A load for
@@ -237,22 +271,48 @@
     pending = [];
     dismissed = [];
     loadFailed = false;
+    networkLoading = false;
+    networkFailed = false;
     try {
       paint();
     } catch {
       /* nothing more to show */
     }
   }
+  // #3531: the full list's snapshot can predate a dismissal the dismissed list already holds (another
+  // analyst decided while the whole-case load ran). A dismissed pair is never shown as pending.
+  function pairKey(canonical, other) {
+    return `${String(canonical || "").trim().toLowerCase()}|${String(other || "").trim().toLowerCase()}`;
+  }
+  function withoutDismissed(list, dismissedList) {
+    if (!dismissedList || !dismissedList.length) return list;
+    const gone = new Set(dismissedList.map((d) => pairKey(d.canonical, d.other)));
+    return list.filter((d) => !gone.has(pairKey(d.canonical, d.other)));
+  }
+
+  // One paint of a load's answer. `nextDismissed` null means that read failed (#1284).
+  function showLists(nextPending, nextDismissed, state) {
+    dismissed = nextDismissed || [];
+    pending = withoutDismissed(nextPending, dismissed);
+    networkLoading = !!state.networkLoading;
+    networkFailed = !!state.networkFailed;
+    loadFailed = nextDismissed === null || !!state.failed;
+    hdLoaded = true;
+    paint();
+  }
+
   async function loadHostDuplicates(caseId) {
     if (!caseId || !hdOnScreen(caseId)) return; // #2900: never a late caller for a case left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onHdReset);
     const seq = ++hdSeq;
     const current = () => seq === hdSeq && hdCase === caseId && hdOnScreen(caseId);
     try {
-      const answers = Promise.all([
-        fetch(`/cases/${encodeURIComponent(caseId)}/host-duplicates`),
-        fetch(`/cases/${encodeURIComponent(caseId)}/host-duplicates/dismissed`),
-      ]);
+      // #3531: the two cheap reads go on the wire first, so a busy connection pool never queues
+      // them behind the whole-case one.
+      const base = `/cases/${encodeURIComponent(caseId)}/host-duplicates`;
+      const blockingList = settledList(fetch(`${base}/blocking`), "pending");
+      const dismissedList = settledList(fetch(`${base}/dismissed`), "dismissed");
+      const fullList = settledList(fetch(base), "pending");
       if (hdCase !== caseId) {
         hdGen++;
         hdCase = caseId;
@@ -260,21 +320,39 @@
         pending = [];
         dismissed = [];
         loadFailed = false;
+        networkLoading = false;
+        networkFailed = false;
         try {
           paint();
         } catch {
           /* a paint failure must not stop this case's load */
         }
       }
-      const [pendingRes, dismissedRes] = await answers;
-      const nextPending = await listOrNull(pendingRes, "pending");
-      const nextDismissed = await listOrNull(dismissedRes, "dismissed");
+      const nextDismissed = await dismissedList;
       if (!current()) return;
-      pending = nextPending || [];
-      dismissed = nextDismissed || [];
-      loadFailed = nextPending === null || nextDismissed === null;
-      hdLoaded = true;
-      paint();
+      // Whichever pending list lands first. A full list that is already in never waits on a
+      // stalled blocking read; a blocking list paints at once with "still checking".
+      const first = await Promise.race([
+        blockingList.then((list) => ({ full: false, list })),
+        fullList.then((list) => ({ full: true, list })),
+      ]);
+      if (!current()) return;
+      if (!first.full && (first.list !== null || nextDismissed === null)) {
+        showLists(first.list || [], nextDismissed, { networkLoading: first.list !== null });
+      }
+      const full = first.full ? first.list : await fullList;
+      if (!current()) return;
+      if (full !== null) {
+        showLists(full, nextDismissed, {});
+        return;
+      }
+      // The full list failed: the blocking pairs stand, and the panel says the network check failed.
+      const blocking = first.full ? await blockingList : first.list;
+      if (!current()) return;
+      showLists(blocking || [], nextDismissed, {
+        networkFailed: blocking !== null,
+        failed: blocking === null,
+      });
     } catch {
       // A panel that cannot load must not take the dashboard down with it. For a case whose lists
       // never arrived, an empty panel would read as "no pairs", so it says the load failed.
@@ -287,6 +365,14 @@
         }
       }
     }
+  }
+
+  // #3531: a merge / dismiss / undo answer carries the full list, so it ends a partial load, and a
+  // load still in flight was read before the change: it must not paint over it.
+  function acceptActionAnswer() {
+    hdSeq++;
+    networkLoading = false;
+    networkFailed = false;
   }
 
   // #2900/#2929: an answer paints only for the case and generation the click was made in.
@@ -308,6 +394,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (!live()) return; // the analyst switched case, or cancelled and reopened it, meanwhile
+      acceptActionAnswer();
       pending = d.pending || [];
       paint();
       // Resolving the last pair lifts the gate and the server kicks the held run — but that kick
@@ -345,6 +432,7 @@
       if (!live()) return; // the analyst switched case, or cancelled and reopened it, meanwhile
     }
     if (!last || !live()) return;
+    acceptActionAnswer();
     pending = last.pending || [];
     paint();
     kickAiState(caseId);
@@ -380,6 +468,7 @@
       if (!r.ok) return;
       const d = await r.json();
       if (!live()) return;
+      acceptActionAnswer();
       dismissed = d.dismissed || [];
       pending = d.pending || [];
       paint();

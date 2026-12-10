@@ -20,9 +20,11 @@ describe("duplicate hosts after a cancelled load (#2915)", () => {
     });
     return { p, api };
   }
+  // Each load sends three reads (#3531): the blocking pairs, the dismissals, then the full list.
   async function answerBoth(p: ReturnType<typeof fakePage>, from: number, host: string) {
     p.requests[from].answer({ pending: [pair(host)] });
     p.requests[from + 1].answer({ dismissed: [] });
+    p.requests[from + 2].answer({ pending: [pair(host)] });
     await drainAll();
   }
 
@@ -37,8 +39,8 @@ describe("duplicate hosts after a cancelled load (#2915)", () => {
     expect(p.el("hostDuplicatesBadge").style.display).toBe("none");
     p.switchCase("CASE-A", api);
     void api.loadHostDuplicates("CASE-A");
-    expect(p.requests).toHaveLength(6);
-    await answerBoth(p, 4, "ws-a");
+    expect(p.requests).toHaveLength(9);
+    await answerBoth(p, 6, "ws-a");
     expect(p.el("hostDuplicatesBody").innerHTML).toContain("ws-a");
   });
 });
@@ -211,9 +213,10 @@ describe("duplicate-host merge / dismiss / undo after a cancel or A -> B -> A (#
     };
     const loadAnswered = async (caseId: string, host: string) => {
       void api.loadHostDuplicates(caseId);
-      const n = p.requests.length;
-      p.requests[n - 2].answer({ pending: [pair(host)] });
-      p.requests[n - 1].answer({ dismissed: [] });
+      const n = p.requests.length; // blocking, dismissed, full (#3531)
+      p.requests[n - 3].answer({ pending: [pair(host)] });
+      p.requests[n - 2].answer({ dismissed: [] });
+      p.requests[n - 1].answer({ pending: [pair(host)] });
       await drainAll();
     };
     return { p, api, kicked, click, loadAnswered };

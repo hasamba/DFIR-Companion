@@ -271,9 +271,11 @@ describe("duplicate hosts: the previous case's pairs are not shown after a switc
       p.globals,
     );
   }
+  // Each load sends three reads (#3531): the blocking pairs, the dismissals, then the full list.
   async function answerBoth(p: ReturnType<typeof fakePage>, from: number, host: string | null, ok = true) {
     p.requests[from].answer({ pending: host ? [pair(host)] : [] }, ok);
     p.requests[from + 1].answer({ dismissed: [] }, ok);
+    p.requests[from + 2].answer({ pending: host ? [pair(host)] : [] }, ok);
     await drainAll();
   }
 
@@ -288,7 +290,7 @@ describe("duplicate hosts: the previous case's pairs are not shown after a switc
     void api.loadHostDuplicates("CASE-B");
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("ws-a");
     expect(p.el("hostDuplicatesBadge").style.display).toBe("none");
-    await answerBoth(p, 2, "ws-b");
+    await answerBoth(p, 3, "ws-b");
     expect(p.el("hostDuplicatesBody").innerHTML).toContain("ws-b");
   });
 
@@ -298,7 +300,7 @@ describe("duplicate hosts: the previous case's pairs are not shown after a switc
     void api.loadHostDuplicates("CASE-A");
     p.switchCase("CASE-B");
     void api.loadHostDuplicates("CASE-B");
-    await answerBoth(p, 2, "ws-b");
+    await answerBoth(p, 3, "ws-b");
     await answerBoth(p, 0, "ws-a");
     expect(p.el("hostDuplicatesBody").innerHTML).toContain("ws-b");
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("ws-a");
@@ -311,13 +313,14 @@ describe("duplicate hosts: the previous case's pairs are not shown after a switc
     await answerBoth(p, 0, "ws-a");
     p.switchCase("CASE-B");
     void api.loadHostDuplicates("CASE-B");
-    p.requests[2].fail();
     p.requests[3].fail();
+    p.requests[4].fail();
+    p.requests[5].fail();
     await drainAll();
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("ws-a");
     expect(p.el("hostDuplicatesBody").innerHTML).toContain("hd-load-failed");
     void api.loadHostDuplicates("CASE-B");
-    await answerBoth(p, 4, "ws-b");
+    await answerBoth(p, 6, "ws-b");
     expect(p.el("hostDuplicatesBody").innerHTML).toContain("ws-b");
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("hd-load-failed");
   });
@@ -330,8 +333,9 @@ describe("duplicate hosts: the previous case's pairs are not shown after a switc
     p.switchCase("CASE-B");
     void api.loadHostDuplicates("CASE-B");
     p.switchCase("");
-    p.requests[2].fail();
     p.requests[3].fail();
+    p.requests[4].fail();
+    p.requests[5].fail();
     await drainAll();
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("hd-load-failed");
     expect(p.el("hostDuplicatesBody").innerHTML).not.toContain("ws-a");

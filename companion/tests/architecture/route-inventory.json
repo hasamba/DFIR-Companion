@@ -692,6 +692,7 @@
     "ROUTE GET /cases/:id/static-report-attestations/:attId/matches",
     "ROUTE GET /cases/:id/mobile-permission-chains",
     "ROUTE GET /cases/:id/host-duplicates",
+    "ROUTE GET /cases/:id/host-duplicates/blocking",
     "ROUTE POST /cases/:id/host-duplicates/merge",
     "ROUTE POST /cases/:id/host-duplicates/dismiss",
     "ROUTE GET /cases/:id/host-duplicates/dismissed",

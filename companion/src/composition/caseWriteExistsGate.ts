@@ -58,6 +58,7 @@ export const STORE_OPENING_READS: ReadonlySet<string> = new Set([
   "/data-leaving", // #3235: scans the super-timeline for byte counters
   "/export/redacted",
   "/host-duplicates", // scans the super-timeline for host names, like /host-scope
+  "/host-duplicates/blocking", // #3531: the same host-name scan, without the whole-case load
   "/host-scope",
   "/login-graph",
   "/proxy-host-identity-matches",

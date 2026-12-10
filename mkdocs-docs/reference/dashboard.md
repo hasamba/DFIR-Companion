@@ -1824,6 +1824,9 @@ inside the window. It reports these facts:
   or dismiss the pair. With two or more pairs pending, the panel also shows **Different hosts —
   all** and **Same host — merge all**; merge all skips every pair whose host name is in another
   pair, such as that short name, and tells you how many pairs it left for you to decide.
+  The pairs that put analysis on hold show first, even while an import is still running. Until
+  the network-identity matches are checked, the panel shows **Still checking for
+  network-identity matches…** and keeps the two all-pair buttons out of view.
 - Each row that named the artifact. For each row, the check shows the match type:
     - `exact`.
     - `weak`. This applies to a path that matches on the file name only, to an account with no
