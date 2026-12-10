@@ -47,8 +47,30 @@ function isJoinedHexId(qualifier: string, user: string): boolean {
   return HEX_ID_QUALIFIER.test(qualifier) && HEX_ID_USER.test(user);
 }
 
+// A module-qualified PowerShell cmdlet ("PowerShellGet\Find-Module", "Microsoft.PowerShell.Core\
+// Where-Object"): the user half is an approved verb, a hyphen and a capitalised noun. Judged on the
+// user half alone because the module half is often a fragment — a long module name broken mid-word in
+// the event text reads as "rShell.Core" or "nagement". Case-sensitive, so CORP\get-admin and
+// CORP\Set-up stay accounts; the one cost is an account named exactly like a cmdlet.
+const CMDLET_VERBS = [
+  // Common, communications, data, lifecycle, diagnostic, security, other (Get-Verb)
+  "Add|Clear|Close|Copy|Enter|Exit|Find|Format|Get|Hide|Join|Lock|Move|New|Open|Optimize|Pop|Push",
+  "Redo|Remove|Rename|Reset|Resize|Search|Select|Set|Show|Skip|Split|Step|Switch|Undo|Unlock|Watch",
+  "Connect|Disconnect|Read|Receive|Send|Write",
+  "Backup|Checkpoint|Compare|Compress|Convert|ConvertFrom|ConvertTo|Dismount|Edit|Expand|Export",
+  "Group|Import|Initialize|Limit|Merge|Mount|Out|Publish|Restore|Save|Sync|Unpublish|Update",
+  "Approve|Assert|Build|Complete|Confirm|Deny|Deploy|Disable|Enable|Install|Invoke|Register",
+  "Request|Restart|Resume|Start|Stop|Submit|Suspend|Uninstall|Unregister|Wait",
+  "Debug|Measure|Ping|Repair|Resolve|Test|Trace",
+  "Block|Grant|Protect|Revoke|Unblock|Unprotect|Use",
+  // Core cmdlets whose verb is not on the approved list
+  "Where|ForEach|Sort|Tee",
+].join("|");
+const CMDLET_USER = new RegExp(`^(?:${CMDLET_VERBS})-[A-Z][A-Za-z0-9]{2,}$`);
+
 /**
- * True when a DOMAIN\user match is a device ID, a script variable or a piece of joined hex IDs,
+ * True when a DOMAIN\user match is a device ID, a script variable, a piece of joined hex IDs or a
+ * module-qualified cmdlet,
  * not an account.
  * `at` is where the qualifier starts in `text`, `end` is where the user half ends.
  */
@@ -62,6 +84,7 @@ export function isAccountNoise(
   return (
     isDeviceId(qualifier, user, text.slice(end, end + 1)) ||
     isScriptVariable(text.charAt(at - 1), user) ||
-    isJoinedHexId(qualifier, user)
+    isJoinedHexId(qualifier, user) ||
+    CMDLET_USER.test(user)
   );
 }
