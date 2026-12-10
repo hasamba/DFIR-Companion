@@ -383,6 +383,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-anon-patterns.js": "application/javascript; charset=utf-8",
   "/js/dashboard-presidio.js": "application/javascript; charset=utf-8",
   "/js/dashboard-presidio-badge.js": "application/javascript; charset=utf-8", // #3513: header badge painter
+  "/js/dashboard-anon-rebase.js": "application/javascript; charset=utf-8", // #3526: stale-save rebase
   "/js/dashboard-hypotheses.js": "application/javascript; charset=utf-8",
   "/js/dashboard-ioc-quick-actions.js": "application/javascript; charset=utf-8",
   "/js/dashboard-keyboard-nav.js": "application/javascript; charset=utf-8",
