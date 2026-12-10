@@ -27,6 +27,9 @@
     ["name", "Program A–Z"],
   ];
   const COLUMNS = ["", "Program", "Extension", "Path", "Hosts", "Evidence", "Publisher (unverified)", "Why pending"];
+  // One class per column; the widths live in dashboard-sections.css (table-layout: fixed).
+  const COL_CLASSES = ["tick", "program", "ext", "path", "hosts", "evidence", "publisher", "reason"];
+  const HOSTS_INLINE = 2;
 
   function el(tag, text, cls) {
     const node = document.createElement(tag);
@@ -83,6 +86,28 @@
     return td;
   }
 
+  /** "N hosts: a, b, c (+M more)", every listed host in a <details> list when there are more than two. */
+  function hostsCell(r) {
+    const names = list(r.hosts);
+    const total = Math.max(Number(r.hostCount) || 0, names.length);
+    const head = `${total} host${total === 1 ? "" : "s"}: ${names.slice(0, HOSTS_INLINE).join(", ")}`;
+    if (total <= HOSTS_INLINE) return el("td", head);
+    const td = el("td");
+    const more = el("details");
+    more.appendChild(el("summary", `${head} (+${total - HOSTS_INLINE} more)`));
+    const ul = el("ul");
+    for (const n of names) ul.appendChild(el("li", n));
+    more.appendChild(ul);
+    td.appendChild(more);
+    return td;
+  }
+
+  function colgroup() {
+    const g = el("colgroup");
+    for (const c of COL_CLASSES) g.appendChild(el("col", null, `cb-col-${c}`));
+    return g;
+  }
+
   const hostsOf = (r) => Number(r.hostCount) || 0;
   const nameOf = (r) => String(r.program || "").toLowerCase();
   const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -128,9 +153,8 @@
     const td = el("td");
     td.appendChild(tickBox(picked.has(r.key), (on) => onPick([r], on)));
     tr.appendChild(td);
-    const hosts = `${r.hostCount}: ${list(r.hosts).join(", ")}`;
-    tr.append(el("td", r.program), el("td", r.extension || ""), pathCell(r));
-    for (const v of [hosts, list(r.evidence).join(", "), list(r.publishers).join(" | "), reasonsOf(r).join("; ")])
+    tr.append(el("td", r.program, "cb-program"), el("td", r.extension || ""), pathCell(r), hostsCell(r));
+    for (const v of [list(r.evidence).join(", "), list(r.publishers).join(" | "), reasonsOf(r).join("; ")])
       tr.appendChild(el("td", v));
     return tr;
   }
@@ -173,6 +197,8 @@
     tools.append(extSel, evSel, search, sortSel, groupLabel, selectAll, count);
 
     const table = el("table", null, "cb-candidates");
+    const wrap = el("div", null, "cb-table-wrap");
+    wrap.appendChild(table);
     const more = el("button", `Show ${PAGE} more`, "ev-bulk-btn");
     more.type = "button";
     const shownNote = el("p", null, "ev-sub cb-shown");
@@ -195,7 +221,7 @@
         rows.filter((r) => matches(r, f)),
         f.sort,
       );
-      table.replaceChildren();
+      table.replaceChildren(colgroup());
       const head = el("tr");
       for (const h of COLUMNS) head.appendChild(el("th", h));
       table.appendChild(head);
@@ -223,7 +249,7 @@
     groupBox.addEventListener("change", () => ((f.grouped = groupBox.checked), refilter()));
     selectAll.addEventListener("click", () => pick(shown, true));
     more.addEventListener("click", () => ((f.limit += PAGE), draw()));
-    box.replaceChildren(tools, table, shownNote, more);
+    box.replaceChildren(tools, wrap, shownNote, more);
     draw();
   }
 
