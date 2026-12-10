@@ -23,12 +23,18 @@
   // Stored evidence files no custody entry describes (#3182): no record, so no row of their own.
   let custodyUnrecorded = [];
   let custodyVerifiedAt = null;
+  // #3502: a valid answer seen for this case; the shared load-error line (fails open without it).
+  let custodyLoaded = false;
+  const le = () => (typeof DfirLoadError === "undefined" ? null : DfirLoadError);
+  const custodyRead = (u) => (le() ? le().read(u) : fetch(u).then(r => r.json().then(d => ({ r, d }))));
+  const custodyOk = (res) => (le() ? le().ok(res, "records") : !!(res.r.ok && res.d && Array.isArray(res.d.records)));
 
   function renderCustody() {
     const el = document.getElementById("custodyPanel");
     if (!el) return;
     if (!custodyRecords.length) {
-      el.innerHTML = "<div data-safe-style='color:var(--text-muted);font-size:12px'>No custody records for this case yet. Artifacts are recorded automatically as screenshots and imports are stored.</div>";
+      // #3502: the empty sentence only after a real answer for this case, never after a failed read.
+      el.innerHTML = custodyLoaded ? "<div data-safe-style='color:var(--text-muted);font-size:12px'>No custody records for this case yet. Artifacts are recorded automatically as screenshots and imports are stored.</div>" : "";
       return;
     }
     const byPath = custodyGroupByArtifact(custodyRecords);
@@ -110,6 +116,8 @@
     custodyFailedPaths = new Set();
     custodyUnrecorded = [];
     custodyVerifiedAt = null;
+    custodyLoaded = false;
+    if (le()) le().clear("custodyLoadErr");
     const el = document.getElementById("custodyPanel");
     if (el) el.innerHTML = "";
     const msg = document.getElementById("custodyVerifyMsg");
@@ -129,11 +137,15 @@
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onCustodyReset);
     if (custodyCase !== caseId) clearCustodyFor(caseId);
     const seq = ++custodySeq;
-    fetch(`/cases/${caseId}/custody`)
-      .then(r => r.ok ? r.json() : { records: [] })
-      .then(d => {
+    if (le()) le().busy("custodyLoadErr");
+    custodyRead(`/cases/${caseId}/custody`)
+      .then(res => {
         if (seq !== custodySeq || !custodyOnScreen(caseId)) return;
-        custodyRecords = d.records || [];
+        // #3502: only a real list replaces what is on screen; a failure says so and keeps it.
+        if (!custodyOk(res)) return le() && le().show("custodyLoadErr", "the custody records", res, { hasList: custodyLoaded });
+        custodyLoaded = true;
+        if (le()) le().clear("custodyLoadErr");
+        custodyRecords = res.d.records;
         renderCustody();
       })
       .catch(() => {});

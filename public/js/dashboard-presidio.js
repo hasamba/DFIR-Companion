@@ -20,22 +20,7 @@
     ["PHONE", "Phone numbers"],
     ["NATID", "ID numbers"],
   ];
-  const ANON_ENTITY_CATEGORIES = [
-    "HOST",
-    "USER",
-    "DOMAIN",
-    "IP",
-    "EXTIP",
-    "EMAIL",
-    "PATH",
-    "CMD",
-    "REG",
-    "CARD",
-    "PHONE",
-    "NATID",
-    "PERSON",
-    "OTHER",
-  ];
+  const ANON_ENTITY_CATEGORIES = ["HOST", "USER", "DOMAIN", "IP", "EXTIP", "EMAIL", "PATH", "CMD", "REG", "CARD", "PHONE", "NATID", "PERSON", "OTHER"];
   let anonControl = null; // { enabled, categories, redactSecrets, screenshotWarning }
   let anonAuto = {
     hosts: [],
@@ -229,18 +214,24 @@
   // A late answer for a case left must not fill this panel (#1782); #2904: cleared at a switch, newest wins.
   const ppOnScreen = (caseId) => (document.getElementById("caseId")?.value ?? caseId).trim() === caseId;
   let ppCase = null, ppSeq = 0, ppGen = 0; // #2929: ppGen moves only when the owner changes (a cancel too)
-  const ppReset = (c) => (c === null || c !== ppCase) && ((ppSeq++, ppGen++, ppCase = c), setPresidioPending([])); // #2915 a cancel; #2940 another case
+  const ppReset = (c) => (c === null || c !== ppCase) && ((ppSeq++, ppGen++, ppCase = c, ppLoaded = false), ppLE("clear"), setPresidioPending([])); // #2915 a cancel; #2940 another case
+  // #3502: a failed read keeps the list and says so (shared line, fails open without dashboard-load-error.js).
+  let ppLoaded = false;
+  const ppLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("presidioLoadErr", ...a);
   const ppLive = (caseId, gen = ppGen) => () => gen === ppGen && ppOnScreen(caseId); // a decision's answer still paints?
   function loadPresidioPending(caseId) {
     if (!caseId || !ppOnScreen(caseId)) return;
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(ppReset);
-    if (ppCase !== caseId) { ppGen++; ppCase = caseId; setPresidioPending([]); }
-    const seq = ++ppSeq;
-    fetch(`/cases/${caseId}/presidio-pending`)
-      .then((r) => (r.ok ? r.json() : { pending: [] }))
-      .then((d) => {
+    if (ppCase !== caseId) { ppGen++; ppCase = caseId; ppLoaded = false; ppLE("clear"); setPresidioPending([]); }
+    const seq = ++ppSeq, url = `/cases/${caseId}/presidio-pending`;
+    ppLE("busy");
+    (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
         if (seq !== ppSeq || !ppOnScreen(caseId)) return;
-        presidioPending = d.pending || [];
+        const d = res.d, ok = res.r && res.r.ok && d && Array.isArray(d.pending);
+        if (!ok) return ppLE("show", "the Presidio approval queue", res, { hasList: ppLoaded, onRetry: () => loadPresidioPending(caseId) });
+        (ppLoaded = true), ppLE("clear");
+        presidioPending = d.pending;
         presidioNotShown = d.notShown > 0 ? d.notShown : 0;
         renderPresidioPending();
       })

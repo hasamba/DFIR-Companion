@@ -310,14 +310,25 @@
         document.getElementById("mcpReportHistory").open = true;
       }).catch(() => {});
   }
+  let mcpReportsSeq = 0;
   function loadMcpReports(openReportId) {
     const cid = mcpRunCaseId();
     const list = document.getElementById("mcpReportList");
     if (!list) return;
     list.textContent = "";
     if (!cid) { document.getElementById("mcpReportCount").textContent = ""; return; }
-    fetch(`/cases/${encodeURIComponent(cid)}/mcp/reports`).then(r => r.ok ? r.json() : { reports: [] }).then(j => {
-      const reports = Array.isArray(j.reports) ? j.reports : [];
+    // #3502: only the newest read for the case still open paints; a failure says so instead of "(none yet)".
+    const seq = ++mcpReportsSeq, url = `/cases/${encodeURIComponent(cid)}/mcp/reports`;
+    const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
+    (LE ? LE.read(url) : fetch(url).then(r => r.json().then(d => ({ r, d })))).then(res => {
+      if (seq !== mcpReportsSeq || mcpRunCaseId() !== cid) return;
+      const j = res.d;
+      if (!(res.r && res.r.ok && j && Array.isArray(j.reports))) {
+        document.getElementById("mcpReportCount").textContent = "";
+        if (LE) list.textContent = LE.text("the MCP report history", res, false);
+        return;
+      }
+      const reports = j.reports;
       document.getElementById("mcpReportCount").textContent = reports.length ? `(${reports.length})` : "(none yet)";
       reports.forEach(report => {
         const button = document.createElement("button");

@@ -11,6 +11,13 @@
   let currentCaseId = "";
   let loadGen = 0;
   let timer = null;
+  // #3502: the newest read for this case failed. A failure keeps the statuses already painted (marked
+  // as not refreshed) and never paints "not imported yet" from an empty list it never received.
+  let loadFail = false;
+  const le = () => (typeof DfirLoadError === "undefined" ? null : DfirLoadError);
+  const read = (u) => (le() ? le().read(u) : fetch(u).then((r) => r.json().then((d) => ({ r, d }))));
+  const isList = (res) => !!(res && res.r && res.r.ok && res.d && Array.isArray(res.d.requests));
+  const onScreen = () => ((document.getElementById("caseId") || {}).value || "").trim();
 
   const STATUS_TEXT = {
     open: "not imported yet",
@@ -21,12 +28,13 @@
     document.querySelectorAll(".collect-window-status[data-collect-key]").forEach((el) => {
       const r = requests.get(el.getAttribute("data-collect-key"));
       if (!r) {
-        el.textContent = "";
+        el.textContent = loadFail ? "coverage unknown — could not load" : "";
         el.className = "collect-window-status";
         return;
       }
       const state = r.status === "partial" ? r.missingText || "partly covered" : STATUS_TEXT[r.status] || "";
-      el.textContent = r.windowText ? `window ${r.windowText} · ${state}` : state;
+      const stale = loadFail ? " · could not refresh" : "";
+      el.textContent = (r.windowText ? `window ${r.windowText} · ${state}` : state) + stale;
       el.className = `collect-window-status collect-status-${r.status}`;
     });
   }
@@ -35,11 +43,11 @@
     if (!caseId) return;
     const gen = ++loadGen;
     currentCaseId = caseId;
-    fetch(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
-      .then((r) => (r.ok ? r.json() : { requests: [] }))
-      .then((j) => {
+    read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
+      .then((res) => {
         if (gen !== loadGen || caseId !== currentCaseId) return;
-        requests = new Map((j.requests || []).map((r) => [r.requestKey, r]));
+        loadFail = !isList(res);
+        if (!loadFail) requests = new Map(res.d.requests.map((r) => [r.requestKey, r]));
         paint();
       })
       .catch(() => {});
@@ -50,7 +58,7 @@
   function refreshCollectRequests() {
     const el = document.getElementById("caseId");
     const caseId = el ? el.value.trim() : "";
-    if (caseId !== currentCaseId) requests = new Map();
+    if (caseId !== currentCaseId) (requests = new Map()), (loadFail = false);
     paint();
     clearTimeout(timer);
     timer = setTimeout(() => load(caseId), 400);
@@ -95,14 +103,14 @@
       copyText(r.copyText, (ok) => flash(btn, ok ? "Copied" : "Copy failed"));
     };
     if (have) return run(have);
-    const el = document.getElementById("caseId");
-    const caseId = el ? el.value.trim() : "";
+    const caseId = onScreen();
     if (!caseId) return;
-    fetch(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
-      .then((r) => (r.ok ? r.json() : { requests: [] }))
-      .then((j) => {
-        requests = new Map((j.requests || []).map((r) => [r.requestKey, r]));
-        currentCaseId = caseId;
+    read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
+      .then((res) => {
+        if (onScreen() !== caseId) return; // #3502: an answer for a case left neither paints nor copies
+        if (!isList(res)) return flash(btn, "Could not load");
+        requests = new Map(res.d.requests.map((r) => [r.requestKey, r]));
+        (currentCaseId = caseId), (loadFail = false);
         paint();
         run(requests.get(key));
       })

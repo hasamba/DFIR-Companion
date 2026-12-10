@@ -42,10 +42,32 @@
   let sessionsTimer = null;
   const sessionSummaries = new Map();   // sessionId → markdown, for the current segmentation only
 
+  // #3502: only the newest read paints, and only for the case on screen. A failure keeps this case's
+  // sessions and says so in the shared line (dashboard-load-error.js; without it a failure keeps the
+  // screen as it is); another case's sessions are never shown as this case's "last successful load".
+  let sessionsSeq = 0, sessionsCase = null;
+  const sesLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("sessionsLoadErr", ...a);
+  const sesRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u) : fetch(u).then(r => r.json().then(d => ({ r, d }))));
+  function sessionsFailed(caseId, res) {
+    if (sessionsCase !== caseId) {
+      (sessionsData = []), (sessionsCase = null), sessionSummaries.clear();
+      const el = document.getElementById("sessions"), countEl = document.getElementById("sessionsCount");
+      if (el) el.innerHTML = "";
+      if (countEl) countEl.textContent = "";
+    }
+    sesLE("show", "the attacker sessions", res, { hasList: sessionsCase === caseId, onRetry: () => loadSessions(caseId) });
+  }
   function loadSessions(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("sessions", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/sessions`).then(r => r.ok ? r.json() : { sessions: [] }).then(d => {
-      const next = Array.isArray(d && d.sessions) ? d.sessions : [];
+    const seq = ++sessionsSeq;
+    sesLE("busy");
+    sesRead(`/cases/${caseId}/sessions`).then(res => {
+      const shown = document.getElementById("caseId");
+      if (seq !== sessionsSeq || (shown && shown.value.trim() !== caseId)) return;
+      const d = res.d;
+      if (!(res.r && res.r.ok && d && Array.isArray(d.sessions))) return sessionsFailed(caseId, res);
+      (sessionsCase = caseId), sesLE("clear");
+      const next = d.sessions;
       // Session ids are POSITIONAL within a segmentation run, so a re-derive can silently reassign
       // "session-3" to a different sitting. Drop cached summaries whose session no longer has the
       // same identity, or a card would show another session's account under its own heading.

@@ -152,12 +152,25 @@
       openWorkHtml(b);
   }
 
+  // #3502: a failed read keeps the picker's list and says so beside it; only the newest read paints.
+  // The line is the shared one (dashboard-load-error.js); without it a failure just keeps the list.
+  let cpSeq = 0;
+  let cpLoadedFor = ""; // the case whose list the picker holds from a real answer
+  const cpLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("handoffCheckpointErr", ...a);
   function loadCheckpointList(caseId) {
-    fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`)
-      .then((r) => (r.ok ? r.json() : { checkpoints: [] }))
-      .then((d) => {
-        if (currentCaseId !== caseId) return;
-        checkpointList = Array.isArray(d && d.checkpoints) ? d.checkpoints : [];
+    const seq = ++cpSeq;
+    const url = `/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`;
+    if (cpLoadedFor !== caseId) cpLE("clear");
+    cpLE("busy");
+    (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(url) : fetch(url).then((r) => r.json().then((d) => ({ r, d }))))
+      .then((res) => {
+        if (currentCaseId !== caseId || seq !== cpSeq) return;
+        const d = res.d;
+        if (!(res.r && res.r.ok && d && Array.isArray(d.checkpoints)))
+          return cpLE("show", "the published checkpoints", res, { hasList: cpLoadedFor === caseId, onRetry: () => loadCheckpointList(caseId) });
+        cpLoadedFor = caseId;
+        cpLE("clear");
+        checkpointList = d.checkpoints;
         renderPicker();
       })
       .catch(() => {});
@@ -199,7 +212,7 @@
   }
 
   function loadHandoff(caseId) {
-    if (currentCaseId !== caseId) checkpointList = [];
+    if (currentCaseId !== caseId) (checkpointList = []), (cpLoadedFor = "");
     currentCaseId = caseId;
     view = "";
     frozen = null;
@@ -338,6 +351,7 @@
     if (caseId !== currentCaseId) {
       currentCaseId = caseId;
       checkpointList = [];
+      cpLoadedFor = "";
     }
     openCheckpoint(id);
   };

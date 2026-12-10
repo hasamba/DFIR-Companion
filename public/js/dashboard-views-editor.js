@@ -15,10 +15,10 @@
   function loadDashboardViewsEditor(selectId) {
     // Populate the report-template choices FIRST (so dvFillEditor's value sticks), then the views.
     return fetch("/report-templates")
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => (r.ok ? r.json() : null))
       .then((list) => {
         const sel = document.getElementById("dvReportTemplate");
-        if (sel)
+        if (sel && Array.isArray(list)) // #3502: a failed read keeps the choices already there
           sel.innerHTML =
             `<option value="">(none)</option>` +
             (Array.isArray(list) ? list : [])
@@ -31,11 +31,13 @@
       .catch(() => {})
       .then(() =>
         fetch("/dashboard-views").then((r) =>
-          r.ok ? r.json() : { views: [] },
+          r.json().then((j) => ({ r, j }), () => ({ r, j: null })),
         ),
       )
-      .then((j) => {
-        dvViews = Array.isArray(j.views) ? j.views : [];
+      .then(({ r, j }) => {
+        // #3502: a failed read keeps the views already in the picker and says so, instead of emptying it.
+        if (!(r.ok && j && Array.isArray(j.views))) return dvLoadFailed(r.ok ? "unexpected answer" : `HTTP ${r.status}`);
+        dvViews = j.views;
         const picker = document.getElementById("dvPicker");
         picker.innerHTML =
           dvViews
@@ -55,7 +57,11 @@
         picker.value = pick;
         dvFillEditor(pick);
       })
-      .catch(() => {});
+      .catch(() => dvLoadFailed("the server did not answer"));
+  }
+  function dvLoadFailed(reason) {
+    const msg = document.getElementById("dvMsg");
+    if (msg) msg.textContent = `Could not load the saved views (${reason}).`;
   }
 
   function dvFindView(id) {
