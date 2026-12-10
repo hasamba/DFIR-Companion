@@ -38,3 +38,12 @@ export async function launchTracked<T>(
     return result;
   });
 }
+
+/** A hunt's launch and expiry stamps from ONE clock read, so the expiry is exactly the requested window (#3541). */
+export function huntLaunchStamps(
+  expiresSeconds: number,
+  now = Date.now(),
+): { launchedAt: string; expiresAt: string } {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  return { launchedAt: iso(now), expiresAt: iso(now + expiresSeconds * 1000) };
+}
