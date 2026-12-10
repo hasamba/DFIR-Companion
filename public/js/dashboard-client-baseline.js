@@ -116,7 +116,7 @@
       if (picked && picked.archived) return void (status.textContent = "This client is archived. Unarchive it before linking a case to it.");
       const r = await send("POST", huntUrl(caseId, "client"), { clientId: select.value });
       status.textContent = r.ok ? "Linked." : `Link failed: ${r.status === 403 ? "linking needs case administrator rights" : r.body.error || r.status}`;
-      if (r.ok) loadClientBaseline(caseId);
+      if (r.ok) loadClientBaseline(caseId, status.textContent, { relinked: true });
     });
     const controls = el("div", null, "cb-link-row");
     controls.append(select, link);
@@ -319,24 +319,33 @@
   // followed by a check that this render is still the newest for the case on screen: an older
   // render used to go on appending into the box after a newer one had cleared it.
   let baselineCase = null;
+  // The client the drawing on screen belongs to (null: none drawn). Its Mark / Import / policy
+  // controls captured that client's profile id, so they must go the moment the case links elsewhere.
+  let baselineDrawnClient = null;
+  function showBaselineLoading(box) {
+    baselineDrawnClient = null;
+    box.replaceChildren(el("p", "Loading client baseline…", "ev-sub cb-loading"));
+  }
   // #2915: a cancelled or failed case load blanks the panel and retires any render still running; the
   // next open — the same case included — renders it again.
   function onBaselineReset(caseId) {
     if (caseId !== null) return;
     baselineRenderGen++;
     baselineCase = null;
+    baselineDrawnClient = null;
     const box = byId("clientBaselinePanel");
     if (box) box.replaceChildren();
   }
-  async function loadClientBaseline(caseId, note = "") {
+  /** `opts.relinked`: the case was just linked to another client, so the old drawing goes at once. */
+  async function loadClientBaseline(caseId, note = "", opts = {}) {
     const box = byId("clientBaselinePanel");
     if (!box || !caseId) return;
     if (!baselineOnScreen(caseId)) return; // a late caller for a case the analyst has left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onBaselineReset);
-    if (baselineCase !== caseId) {
+    if (baselineCase !== caseId || opts.relinked) {
       baselineCase = caseId;
       // #3450: the reads wait their turn in the case-open queue; say so instead of a blank box.
-      box.replaceChildren(el("p", "Loading client baseline…", "ev-sub cb-loading"));
+      showBaselineLoading(box);
     }
     const gen = ++baselineRenderGen;
     const live = () => gen === baselineRenderGen && baselineOnScreen(caseId);
@@ -346,6 +355,7 @@
     const st = await statusRead;
     if (!live()) return;
     if (!st.ok || !st.body.hunt) {
+      baselineDrawnClient = null;
       box.replaceChildren(el("p", "Client baselines apply to threat-hunt cases only.", "ev-sub"));
       return;
     }
@@ -353,13 +363,18 @@
     if (!live()) return;
     const status = el("p", note, "ev-sub");
     if (!info.ok) {
+      baselineDrawnClient = null;
       box.replaceChildren(el("p", `Client baseline unavailable: ${info.body.error || "error"}`, "ev-sub"));
       return;
     }
+    // A same-client refresh keeps the old drawing; another client drops it now (review of #3450).
+    const clientId = info.body.client ? info.body.client.id : null;
+    if (baselineDrawnClient !== null && baselineDrawnClient !== clientId) showBaselineLoading(box);
     const row = await linkRow(caseId, info.body, status);
     if (!live()) return;
     // The loading line (or the previous render) goes only once every read above has answered.
     box.replaceChildren(row);
+    baselineDrawnClient = clientId;
     if (info.body.client) await renderLinked(box, caseId, info.body, status, live);
     else box.appendChild(status);
   }
