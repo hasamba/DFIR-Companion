@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Temp-file grouping in the Client Baseline confirm list** — Group by program folds randomly named `.tmp` files under one heading per prefix
 - **Client Baseline confirm list sort** — order by fewest or most hosts, or by name; Group by program no longer adds a heading for a one-file group
 - **Attack Path out-of-scope labels** — hosts marked out of scope are labelled in the hop line, steps and Hosts view, with a button to hide their Hosts rows (closes #3436)
 - **Bundle CPU limit** — each Velociraptor bundle carries a hunt CPU limit (10–100%), changeable per run on Fleet Collection

@@ -1100,7 +1100,10 @@ mark on a row saves an answer for every copy it stands for, in every folder.
 **Narrow a long list** with the boxes above the table: **extension**, **evidence** (ran, present on
 disk, autorun, downloaded, installed) and a **search** on program and every folder. Tick **Group by program**
 to fold copies of one tool whose names differ only by version or a "(2)" under one heading; ticking
-the heading ticks all of them. A file with no other copies stays a plain row, with no heading. **Sort**
+the heading ticks all of them. Randomly named temp files (Windows names like `abc1f2e.tmp.exe`) fold
+under one heading per prefix — `abc*.tmp (temp-named files)` — and any other `….tmp` name under
+`*.tmp (temp-named files)`; each file still gets its own answer. A file with no other copies stays a
+plain row, with no heading. **Sort**
 orders the list by how many hosts saw each file — **Fewest hosts first** brings the rare, worth-a-look
 files to the top, **Most hosts first** the widespread ones — or by program name; grouped, the groups
 order by their total host sightings. **Select all shown** ticks the rows on screen, and the count next to it
