@@ -1,6 +1,7 @@
 import type { Finding, ForensicEvent, InvestigationState, Severity } from "./stateTypes.js";
 import type { HuntCoverage } from "./huntFraming.js";
 import { hostList, type HuntGrade } from "./huntEntries.js";
+import { GRADES_KEPT, type HuntInventoryRecord } from "./huntInventoryStore.js";
 
 /**
  * What the Threat hunt summary report reads (#2670), assembled by composition and handed to the
@@ -50,6 +51,10 @@ export interface HuntReportData {
   coverage: HuntCoverage;
   hunts: HuntReportHunt[];
   items: HuntReportItem[];
+  /** How many items the hunt flagged; more than `items.length` when the list was cut at GRADES_KEPT. */
+  itemsTotal?: number;
+  /** false: an older grading did not record the total and the list is at the cap — "at least". */
+  itemsTotalKnown?: boolean;
   pending: HuntReportPending[];
   /** null: no earlier comparable hunt (or none the reader may open) — said plainly. */
   comparison: HuntReportComparison | null;
@@ -110,4 +115,22 @@ export function reportItemOf(g: HuntGrade): HuntReportItem {
     severity: g.severity,
     reason: g.reason,
   };
+}
+
+/** How many hunt items were flagged, and whether that number is exact (see HuntReportData). */
+export function itemsTotalOf(rec: Pick<HuntInventoryRecord, "grades" | "gradesTotal"> | null | undefined): {
+  total: number;
+  known: boolean;
+} {
+  const kept = rec?.grades.length ?? 0;
+  if (rec?.gradesTotal !== undefined) return { total: rec.gradesTotal, known: true };
+  return { total: kept, known: kept < GRADES_KEPT };
+}
+
+/** The two report / panel fields for itemsTotalOf. */
+export function itemsTotalFields(
+  rec: Pick<HuntInventoryRecord, "grades" | "gradesTotal"> | null | undefined,
+): { itemsTotal: number; itemsTotalKnown: boolean } {
+  const { total, known } = itemsTotalOf(rec);
+  return { itemsTotal: total, itemsTotalKnown: known };
 }

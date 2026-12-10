@@ -119,14 +119,32 @@
   const haystack = (i) =>
     [KIND_LABEL[i.kind] || i.kind, i.label, (i.hosts || []).join(" "), i.reason].join(" ").toLowerCase();
 
-  function filterBar(items, rows) {
+  // The list is cut at the server's kept limit (the most severe first): say how many were flagged,
+  // and that the filters cannot reach the rest. null when every flagged item is listed.
+  function cutShort(listed, total, known) {
+    if (typeof total !== "number") return null;
+    if (known !== false && total <= listed) return null;
+    return { of: known === false ? `at least ${total}` : String(total), known: known !== false };
+  }
+
+  function cutNote(listed, cut) {
+    const regrade = cut.known ? "" : " This grading did not record the total — Re-grade to count them all.";
+    return (
+      `The hunt flagged ${cut.of} items. Only the ${listed} most severe are kept and listed here, ` +
+      `so the filters and search cover only these.${regrade}`
+    );
+  }
+
+  function filterBar(items, rows, cut) {
     const bar = el("div", null, "aa-filter-bar hunt-filter-bar");
     const kind = selectFilter("Flagged because", "hunt-filter-kind", present(items.map((i) => i.kind), KIND_ORDER), (k) => KIND_LABEL[k] || k);
     const sev = selectFilter("Severity", "hunt-filter-sev", present(items.map((i) => i.severity), SEV_ORDER), (v) => v);
     const q = el("input", null, "hunt-filter-q");
     q.type = "search";
     q.placeholder = "Search program, host or reason";
-    const count = el("span", `Showing ${items.length} of ${items.length}`, "aa-hit-count hunt-filter-count");
+    const countText = (shown) =>
+      cut ? `Showing ${shown} of ${rows.length} listed (${cut.of} flagged)` : `Showing ${shown} of ${rows.length}`;
+    const count = el("span", countText(items.length), "aa-hit-count hunt-filter-count");
     const apply = () => {
       const needle = String(q.value || "").trim().toLowerCase();
       let shown = 0;
@@ -138,7 +156,7 @@
         r.tr.hidden = !ok;
         if (ok) shown++;
       }
-      count.textContent = `Showing ${shown} of ${rows.length}`;
+      count.textContent = countText(shown);
     };
     kind.sel.addEventListener("change", apply);
     sev.sel.addEventListener("change", apply);
@@ -147,13 +165,15 @@
     return bar;
   }
 
-  function itemsTable(items) {
+  function itemsTable(items, total, known) {
     const wrap = el("div", null, "hunt-items");
     if (!items || !items.length) {
       wrap.appendChild(el("p", "No hunt item is graded on this case yet.", "ev-sub"));
       return wrap;
     }
     wrap.appendChild(el("p", ITEMS_CAPTION, "ev-sub hunt-items-caption"));
+    const cut = cutShort(items.length, total, known);
+    if (cut) wrap.appendChild(el("p", cutNote(items.length, cut), "hunt-items-cut"));
     const table = el("table", null, "hunt-items-table");
     const thead = el("thead");
     const head = el("tr");
@@ -164,7 +184,7 @@
     const rows = items.map((item) => ({ item, tr: itemRow(item), text: haystack(item) }));
     for (const r of rows) tbody.appendChild(r.tr);
     table.appendChild(tbody);
-    wrap.appendChild(filterBar(items, rows));
+    wrap.appendChild(filterBar(items, rows, cut));
     const scroll = el("div", null, "hunt-items-scroll");
     scroll.appendChild(table);
     wrap.appendChild(scroll);
@@ -242,7 +262,7 @@
     }
     if (s.clientName) box.appendChild(el("p", `Client: ${s.clientName}${s.clientArchived ? " (archived)" : ""}${s.baselineVersion ? ` · baseline version ${s.baselineVersion}` : ""}`));
     box.appendChild(el("p", coverageText(s.coverage)));
-    box.appendChild(itemsTable(s.items));
+    box.appendChild(itemsTable(s.items, s.itemsTotal, s.itemsTotalKnown));
     box.appendChild(actions(caseId, s));
   }
 
