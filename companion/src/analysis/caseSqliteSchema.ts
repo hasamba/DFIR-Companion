@@ -84,11 +84,20 @@ const IOC_JOURNAL_SQL =
 export const TAGGER_PREFIX_SQL = "tagger:";
 const ANALYST_EVENT = (row: string): string =>
   `${row}.target_type = 'event' AND substr(${row}.author, 1, ${TAGGER_PREFIX_SQL.length}) <> '${TAGGER_PREFIX_SQL}'`;
+// #3504: the analyst tag list (GET /tags, after every star or tag) reads only the rows that are not
+// the tagger's event tags. On an auto-tagged case those are a few hundred of 200k, so a partial index
+// over them is tiny and a tagger insert adds nothing to it. Its WHERE is TAGGER_EVENT_SQL, the same
+// text the worker's reads use (caseSqliteWorkerTags.ts): the planner only uses a partial index whose
+// condition the query states. Existing cases build it once, on the first writer open, through
+// IF NOT EXISTS: no SCHEMA_VERSION bump, and nothing names it, so a case without it reads as before.
+export const TAGGER_EVENT_SQL = `target_type = 'event' AND substr(author, 1, ${TAGGER_PREFIX_SQL.length}) = '${TAGGER_PREFIX_SQL}'`;
+export const TAGS_READ_INDEX_SQL = `CREATE INDEX IF NOT EXISTS tags_analyst_idx ON tags(seq) WHERE NOT (${TAGGER_EVENT_SQL});`;
 const TAGS_SQL =
   "CREATE TABLE IF NOT EXISTS tags (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, target_type TEXT NOT NULL, " +
   "target_id TEXT NOT NULL, label TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL);" +
   "CREATE INDEX IF NOT EXISTS tags_target_idx ON tags(target_type, target_id, label);" +
   "CREATE INDEX IF NOT EXISTS tags_id_idx ON tags(id);" +
+  TAGS_READ_INDEX_SQL +
   "CREATE TABLE IF NOT EXISTS tags_protect_gen (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL);" +
   "INSERT OR IGNORE INTO tags_protect_gen(id, n) VALUES (1, 0);" +
   `CREATE TRIGGER IF NOT EXISTS tags_protect_insert AFTER INSERT ON tags WHEN ${ANALYST_EVENT("new")} BEGIN ` +
