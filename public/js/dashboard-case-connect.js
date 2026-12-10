@@ -675,6 +675,7 @@
       loadImportMeta(caseId);
       cockpit();
     } else if (msg.type === "drop_status_changed") loadDropStatus(caseId);
+    else if (msg.type === "host_duplicates_changed") { loadHostDuplicates(caseId); refreshAiState(caseId); } // import-time pairs; AI off never sends "on hold"
     else if (msg.type === "import_undo_changed") loadUndoStack(caseId);
     else if (msg.type === "velo_hunt_changed") {
       loadVeloHuntJobs(caseId);

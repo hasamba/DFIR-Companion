@@ -212,6 +212,7 @@
     "report_template_changed",
     "case_lifecycle_changed",
     "watson_changed",
+    "host_duplicates_changed",
   ];
 
   function stillCurrent(sock, caseId) {

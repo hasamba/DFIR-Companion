@@ -26,7 +26,7 @@ const SRV = { value: "SRV1", category: "HOST" };
 function api(extra: Record<string, unknown> = {}) {
   return loadDashboardModule<Api>(
     "dashboard-presidio.js",
-    ["dashboard-escape.js", "dashboard-anon-patterns.js"],
+    ["dashboard-escape.js", "dashboard-anon-patterns.js", "dashboard-anon-rebase.js"],
     extra,
   );
 }
