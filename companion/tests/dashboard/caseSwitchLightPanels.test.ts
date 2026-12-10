@@ -425,7 +425,7 @@ const MORE_PANELS: Panel[] = [
   {
     name: "playbook",
     file: "dashboard-playbook.js",
-    preload: ESC,
+    preload: [...ESC, "dashboard-playbook-load-error.js"],
     extra: { VHS_SEV_RANK: {} },
     loader: "loadPlaybook",
     endpoint: "/playbook",

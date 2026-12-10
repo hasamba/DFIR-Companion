@@ -443,7 +443,7 @@ describe("light case-open loaders: the previous case's content is not kept (#290
     const p = fakePage();
     const api = loadDashboardModule<{ loadPlaybook(c: string): void }>(
       "dashboard-playbook.js",
-      ["dashboard-escape.js", "dashboard-values.js"],
+      ["dashboard-escape.js", "dashboard-values.js", "dashboard-playbook-load-error.js"],
       { ...p.globals, VHS_SEV_RANK: {} },
     );
     const tasks = (title: string) => ({
@@ -505,7 +505,7 @@ describe("a late caller for the case left does not clear the case on screen (#29
     const p = fakePage();
     const api = loadDashboardModule<{ loadPlaybook(c: string): void }>(
       "dashboard-playbook.js",
-      ["dashboard-escape.js", "dashboard-values.js"],
+      ["dashboard-escape.js", "dashboard-values.js", "dashboard-playbook-load-error.js"],
       { ...p.globals, VHS_SEV_RANK: {} },
     );
     p.switchCase("CASE-B");

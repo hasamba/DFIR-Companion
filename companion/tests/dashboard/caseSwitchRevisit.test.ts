@@ -189,7 +189,11 @@ describe("Presidio decisions (#2940)", () => {
 describe("playbook hunt suggestions (#2940)", () => {
   async function playbook() {
     const p = fakePage();
-    const api = loadDashboardModule<Api>("dashboard-playbook.js", ESC, { ...p.globals, VHS_SEV_RANK: {} });
+    const api = loadDashboardModule<Api>(
+      "dashboard-playbook.js",
+      [...ESC, "dashboard-playbook-load-error.js"],
+      { ...p.globals, VHS_SEV_RANK: {} },
+    );
     api.loadPlaybook("CASE-A");
     p.requests[last(p)].answer({ tasks: [], stats: null, control: null });
     await drainAll();

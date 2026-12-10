@@ -142,6 +142,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-timeline-search.js": "application/javascript; charset=utf-8",
   // Playbook (#230) — the case task list, its dependency graph and its hunt suggestions.
   "/js/dashboard-playbook.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-playbook-load-error.js": "application/javascript; charset=utf-8", // #3494
   // Health / Diagnostics (#118) — operator system state under Settings → Diagnostics.
   "/js/dashboard-diagnostics.js": "application/javascript; charset=utf-8",
   // Report versions (#77) — the version list, its review workflow and the side-by-side diff.

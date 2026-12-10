@@ -104,8 +104,14 @@
   // #2929: a hunt-suggestion answer paints only in the generation it was asked in (owner change / cancel).
   let pbGen = 0;
   const pbLive = (caseId, gen = pbGen) => () => gen === pbGen && pbOnScreen(caseId);
+  // #3494: valid list seen / newest load's failure / load out. Fails open without dashboard-playbook-load-error.js.
+  let pbHasList = false, pbLoadFail = null, pbLoading = false;
+  const pbLE = () => (typeof DfirPlaybookLoadError === "undefined" ? null : DfirPlaybookLoadError);
+  const pbShowLoadState = () => pbLE() && pbLE().renderState(pbLoadFail, { hasList: pbHasList, loading: pbLoading, onRetry: () => loadPlaybook(pbCaseId()) });
+  const pbRead = (c) => (pbLE() ? pbLE().read(c) : fetch(`/cases/${c}/playbook`).then((r) => r.json().then((d) => ({ d, fail: r.ok && d && Array.isArray(d.tasks) ? null : { reason: `HTTP ${r.status}` } }))));
   function clearPlaybook(caseId) {
     pbGen++;
+    (pbHasList = false), (pbLoadFail = null), (pbLoading = false), pbShowLoadState();
     const hb = document.getElementById("pbHuntBtn"), pm = document.getElementById("pbMsg");
     if (hb) hb.disabled = false; // the older request's answer no longer frees it
     if (pm) pm.textContent = ""; // #2933: nor does its answer clear an "adding…" line
@@ -128,12 +134,15 @@
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onPlaybookReset);
     if (pbLoadedCase !== caseId) clearPlaybook(caseId);
     const seq = ++pbLoadSeq;
-    fetch(`/cases/${caseId}/playbook`)
-      .then((r) =>
-        r.ok ? r.json() : { tasks: [], stats: null, control: null },
-      )
-      .then((d) => {
+    (pbLoading = true), pbShowLoadState();
+    pbRead(caseId)
+      .then(({ d, fail }) => {
         if (seq !== pbLoadSeq || !pbOnScreen(caseId)) return;
+        // #3494: only a real task list may replace what is on screen; anything else is a load error.
+        (pbLoading = false), (pbLoadFail = fail);
+        if (!pbHasList || !playbookTasks.length) renderPlaybook(); // no rows to lose: never "No tasks yet" on a failure
+        if (fail) return pbShowLoadState();
+        (pbHasList = true), pbShowLoadState();
         playbookTasks = Array.isArray(d.tasks) ? d.tasks : [];
         const tpl = document.getElementById("pbTemplates");
         if (tpl && d.control) tpl.checked = !!d.control.useTemplates;
@@ -170,7 +179,8 @@
         (t) => t.status !== "done" && t.status !== "skipped",
       );
     if (!tasks.length) {
-      el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>${playbookTasks.length ? "No open tasks — all done or skipped." : "No tasks yet — run synthesis (or add a custom task below)."}</div>`;
+      const none = pbLoadFail ? "" : pbHasList || pbLoadedCase === null ? "No tasks yet — run synthesis (or add a custom task below)." : "Loading the playbook…"; // #3494
+      el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>${playbookTasks.length ? "No open tasks — all done or skipped." : none}</div>`;
       return;
     }
     const canDrag = !pbOpenOnly; // reordering a filtered subset would be ambiguous
