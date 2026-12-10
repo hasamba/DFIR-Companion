@@ -111,6 +111,8 @@
   width: min(560px, 92vw); max-height: 80vh; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--border-color);
   border-radius: 10px; padding: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 .comment-modal h3 { margin: 0 0 4px; font-size: 14px; color: var(--text-primary); }
+/* #3486: a disabled dialog button (the FP preview's Apply while it works out the changes) must look it. */
+.comment-modal button:disabled { opacity: .45; cursor: not-allowed; }
 .comment-item { border-left: 2px solid var(--border-color); padding: 6px 10px; margin: 8px 0; }
 .comment-item .meta { color: var(--text-muted); font-size: 11px; }
 .comment-item .body { white-space: pre-wrap; margin-top: 2px; }
