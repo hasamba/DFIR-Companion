@@ -48,13 +48,59 @@
     if (typeof renderTimelineEvents === "function" && typeof DfirState !== "undefined")
       renderTimelineEvents(DfirState.lastFt() || []);
   }
+  // #3512: a failed read (HTTP 500, an un-retried 503, no answer, a malformed body) keeps the marks
+  // this case already has, so "Hide trusted" keeps hiding, and says so in #trustedLoadErr; only a
+  // real answer replaces them. Newest read wins. Fails open without js/dashboard-load-error.js.
+  const ERR = "trustedLoadErr", WHAT = "the trusted-activity marks";
+  let seq = 0, errCase = null;
+  const le = () => (typeof DfirLoadError === "undefined" ? null : DfirLoadError);
+  function readRows(url) {
+    if (le()) return le().read(url);
+    return fetch(url).then(
+      (r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })),
+      () => ({ r: null, d: null }),
+    );
+  }
+  function rowsOk(res) {
+    const d = res && res.r && res.r.ok ? res.d : null;
+    return !!(d && d.rows && typeof d.rows === "object" && !Array.isArray(d.rows));
+  }
+  function clearErr() {
+    errCase = null;
+    if (le()) return le().clear(ERR);
+    const e = document.getElementById(ERR);
+    if (e) (e.textContent = ""), (e.style.display = "none");
+  }
+  function showErr(caseId, res, hasList) {
+    errCase = caseId;
+    const retry = () => typeof activeCaseId !== "undefined" && activeCaseId === caseId && loadTrustedActivity(caseId);
+    if (le()) return le().show(ERR, WHAT, res, { hasList, onRetry: retry });
+    const e = document.getElementById(ERR);
+    if (e) (e.textContent = `Could not load ${WHAT}.`), (e.style.display = "block");
+  }
+  function failed(caseId, res) {
+    const hasList = owner === caseId;
+    if (!hasList) {
+      // A newly opened case: the other case's marks and toggle never carry over, as on success.
+      const wasHiding = hide || Object.keys(rows).length > 0;
+      (rows = {}), (owner = null), (hide = false);
+      if (wasHiding) repaintTimeline();
+      else paintButton();
+    }
+    showErr(caseId, res, hasList);
+  }
   function loadTrustedActivity(caseId) {
     if (!caseId) return Promise.resolve();
-    return fetch(`/cases/${encodeURIComponent(caseId)}/trusted-activity`)
-      .then((r) => (r.ok ? r.json() : { rows: {} }))
-      .then((body) => {
+    const mine = ++seq;
+    if (errCase && errCase !== caseId) clearErr(); // another case's line never shows over this one
+    if (le()) le().busy(ERR);
+    return readRows(`/cases/${encodeURIComponent(caseId)}/trusted-activity`)
+      .then((res) => {
+        if (mine !== seq) return;
         if (typeof activeCaseId !== "undefined" && caseId !== activeCaseId) return;
-        const next = body && body.rows && typeof body.rows === "object" ? body.rows : {};
+        if (!rowsOk(res)) return failed(caseId, res);
+        clearErr();
+        const next = res.d.rows;
         const changed = owner !== caseId || JSON.stringify(next) !== JSON.stringify(rows);
         rows = next;
         if (owner !== caseId) hide = false; // a case switch never carries the toggle over
