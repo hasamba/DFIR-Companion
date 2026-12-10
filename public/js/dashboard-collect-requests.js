@@ -8,7 +8,12 @@
 // days never share a button.
 (function () {
   let requests = new Map();
+  // #3530: the case whose answer filled `requests` ("" when empty), the case the newest read is for,
+  // and the case whose directives render() last drew. Request keys are host|source|window, so two
+  // cases can share one: nothing may paint or copy unless all of these agree with the case on screen.
+  let cacheCaseId = "";
   let currentCaseId = "";
+  let renderedCaseId = "";
   let loadGen = 0;
   let timer = null;
   // #3502: the newest read for this case failed. A failure keeps the statuses already painted (marked
@@ -18,6 +23,13 @@
   const read = (u) => (le() ? le().read(u) : fetch(u).then((r) => r.json().then((d) => ({ r, d }))));
   const isList = (res) => !!(res && res.r && res.r.ok && res.d && Array.isArray(res.d.requests));
   const onScreen = () => ((document.getElementById("caseId") || {}).value || "").trim();
+  const defer = () => (typeof DfirPanelDefer === "undefined" ? null : DfirPanelDefer);
+  // #3530: true while the case `caseId` is still the one open (no switch, cancel or reopen since).
+  const caseLive = (caseId) => {
+    const d = defer();
+    const live = d && typeof d.actionLive === "function" ? d.actionLive(caseId) : null;
+    return () => (live ? live() : true) && onScreen() === caseId;
+  };
 
   const STATUS_TEXT = {
     open: "not imported yet",
@@ -25,8 +37,10 @@
   };
 
   function paint() {
+    // #3530: a list for another case than the drawn directives is no list at all.
+    const usable = cacheCaseId !== "" && cacheCaseId === renderedCaseId;
     document.querySelectorAll(".collect-window-status[data-collect-key]").forEach((el) => {
-      const r = requests.get(el.getAttribute("data-collect-key"));
+      const r = usable ? requests.get(el.getAttribute("data-collect-key")) : null;
       if (!r) {
         el.textContent = loadFail ? "coverage unknown — could not load" : "";
         el.className = "collect-window-status";
@@ -39,33 +53,48 @@
     });
   }
 
+  // #3530: a new case drops the old one at once — its queued refresh, its reads in flight (the
+  // generation moves) and its cached list — instead of waiting for the debounced load.
+  function resetForCase(caseId) {
+    clearTimeout(timer);
+    timer = null;
+    loadGen++;
+    requests = new Map();
+    cacheCaseId = "";
+    loadFail = false;
+    currentCaseId = caseId;
+  }
+
   function load(caseId) {
-    if (!caseId) return;
+    if (!caseId || onScreen() !== caseId) return; // #3530: a refresh queued for a case left
     const gen = ++loadGen;
     currentCaseId = caseId;
     read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
       .then((res) => {
-        if (gen !== loadGen || caseId !== currentCaseId) return;
+        if (gen !== loadGen || caseId !== currentCaseId || onScreen() !== caseId) return;
         loadFail = !isList(res);
-        if (!loadFail) requests = new Map(res.d.requests.map((r) => [r.requestKey, r]));
+        if (!loadFail) (requests = new Map(res.d.requests.map((r) => [r.requestKey, r]))), (cacheCaseId = caseId);
         paint();
       })
       .catch(() => {});
   }
 
-  // Called by render() each time the directives are redrawn: repaint from the cache at once, then
-  // refresh it (debounced) — an import may have changed what is covered.
-  function refreshCollectRequests() {
-    const el = document.getElementById("caseId");
-    const caseId = el ? el.value.trim() : "";
-    if (caseId !== currentCaseId) (requests = new Map()), (loadFail = false);
+  // Called by render() each time the directives are redrawn, with the case they belong to: repaint
+  // from the cache at once, then refresh it (debounced) — an import may have changed what is covered.
+  function refreshCollectRequests(drawnCaseId) {
+    const caseId = onScreen();
+    renderedCaseId = typeof drawnCaseId === "string" && drawnCaseId ? drawnCaseId.trim() : caseId;
+    if (caseId !== currentCaseId) resetForCase(caseId);
     paint();
     clearTimeout(timer);
     timer = setTimeout(() => load(caseId), 400);
   }
 
-  function copyText(text, done) {
+  // `live` (#3530): checked again before the textarea fallback, which runs after a rejected
+  // clipboard write — by then another case may be open.
+  function copyText(text, done, live) {
     const fallback = () => {
+      if (live && !live()) return;
       const ta = document.createElement("textarea");
       ta.value = text;
       ta.setAttribute("readonly", "");
@@ -97,24 +126,38 @@
     const btn = ev.target && ev.target.closest && ev.target.closest(".collect-copy-request");
     if (!btn) return;
     const key = btn.getAttribute("data-collect-key");
-    const have = requests.get(key);
-    const run = (r) => {
-      if (!r || !r.copyText) return flash(btn, "Not available yet");
-      copyText(r.copyText, (ok) => flash(btn, ok ? "Copied" : "Copy failed"));
-    };
-    if (have) return run(have);
     const caseId = onScreen();
     if (!caseId) return;
+    // #3530: the button belongs to the case render() last drew. Until the case on screen is drawn,
+    // a button left from the previous case copies nothing — not its old list, not the new case's.
+    if (renderedCaseId !== caseId) return flash(btn, "Not available yet");
+    const live = caseLive(caseId);
+    const run = (r) => {
+      if (!live()) return;
+      if (!r || !r.copyText) return flash(btn, "Not available yet");
+      copyText(r.copyText, (ok) => live() && flash(btn, ok ? "Copied" : "Copy failed"), live);
+    };
+    // #3530: the cache is used only when it holds the list of the case on screen.
+    const have = cacheCaseId === caseId ? requests.get(key) : null;
+    if (have) return run(have);
     const gen = ++loadGen; // #3502: the newest read owns the cache, whichever path made it
     read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
       .then((res) => {
-        if (onScreen() !== caseId) return; // #3502: an answer for a case left neither paints nor copies
+        if (!live()) return; // #3502/#3530: an answer for a case left (or reopened) neither paints nor copies
         if (!isList(res)) return flash(btn, "Could not load");
         const fresh = new Map(res.d.requests.map((r) => [r.requestKey, r]));
-        if (gen === loadGen) (requests = fresh), (currentCaseId = caseId), (loadFail = false), paint();
+        if (gen === loadGen)
+          (requests = fresh), (cacheCaseId = caseId), (currentCaseId = caseId), (loadFail = false), paint();
         run(fresh.get(key));
       })
-      .catch(() => flash(btn, "Copy failed"));
+      .catch(() => live() && flash(btn, "Copy failed"));
+  }
+
+  // #3530: a case open, reopen or cancelled load drops the old case's list and reads at once, even
+  // before render() draws the new case. The drawn directives stay the old case's until it does.
+  function onCollectReset(caseId) {
+    resetForCase(typeof caseId === "string" ? caseId.trim() : "");
+    paint();
   }
 
   // Bound once from the page's init: one delegated handler for every Copy request button.
@@ -123,6 +166,8 @@
     if (bound) return;
     bound = true;
     document.addEventListener("click", onCopyClick);
+    const d = defer();
+    if (d && typeof d.onReset === "function") d.onReset(onCollectReset);
   }
 
   window.initCollectRequests = initCollectRequests;
