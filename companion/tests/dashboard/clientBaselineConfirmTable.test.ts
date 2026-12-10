@@ -312,6 +312,42 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     expect(p.textContent).toContain("500 program(s) ticked");
   });
 
+  it("sits in its own scroll box with set column widths, so it never runs off a small screen", async () => {
+    const h = harness({ body: { rows: [row("a.exe")], total: 1 } });
+    await h.render();
+    const p = h.panel();
+    const wrap = p.querySelector(".cb-table-wrap") as FakeEl;
+    expect(wrap.querySelector(".cb-candidates")).toBeTruthy();
+    const cols = (wrap.querySelector("colgroup") as FakeEl).querySelectorAll("col");
+    expect(cols.map((c) => c.className)).toEqual([
+      "cb-col-tick",
+      "cb-col-program",
+      "cb-col-ext",
+      "cb-col-path",
+      "cb-col-hosts",
+      "cb-col-evidence",
+      "cb-col-publisher",
+      "cb-col-reason",
+    ]);
+  });
+
+  it("the Hosts cell shows the count and two hosts, the rest in a list that opens", async () => {
+    const many = ["HOST-A", "HOST-B", "HOST-C", "HOST-D", "HOST-E"];
+    const rows = [
+      row("wide.exe", { hostCount: 7, hosts: many }),
+      row("narrow.exe", { hostCount: 2, hosts: ["HOST-A", "HOST-B"] }),
+    ];
+    const h = harness({ body: { rows, total: 2 } });
+    await h.render();
+    const [wide, narrow] = tableRows(h.panel()).map((r) => r.querySelectorAll("td")[4]);
+    expect((wide.querySelector("summary") as FakeEl).textContent).toBe("7 hosts: HOST-A, HOST-B (+5 more)");
+    expect(
+      (wide.querySelector("details") as FakeEl).querySelectorAll("li").map((li) => li.textContent),
+    ).toEqual(many);
+    expect(narrow.textContent).toBe("2 hosts: HOST-A, HOST-B");
+    expect(narrow.querySelector("details")).toBeFalsy();
+  });
+
   it("writes nothing through innerHTML", async () => {
     const h = harness({ body: { rows: [row("<img src=x>.exe")], total: 1 } });
     await h.render();
