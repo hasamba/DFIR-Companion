@@ -31,7 +31,7 @@ describe("import changes (#2937)", () => {
     const p = fakePage();
     const ticks: (() => Promise<void>)[] = [];
     const cleared: number[] = [];
-    const api = loadDashboardModule<Api>("dashboard-import-changes.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-import-changes.js", [...ESC, "dashboard-drop-held.js"], {
       ...p.globals,
       fpPreviewConfirm: async () => true,
       fpPreviewCancel: () => {}, // #3233 preview answers Apply

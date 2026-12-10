@@ -412,16 +412,29 @@
     countUpdate = null;
   }
 
+  // SINGLE-FLIGHT (#3486). A tick that finds this poller's request still out sends nothing. On a
+  // large case the browser's six connections were held by slow panel reads; every 5 s tick queued
+  // one more count request behind them (dozens, each Stalled for minutes), and once the jam cleared
+  // they all went out together. The poll function IS the poller's identity: pollCount replaces
+  // countUpdate and retireCount clears it, so an old case's request neither blocks the new case's
+  // first one (countBusy names a different function) nor paints over it (countUpdate moved on).
+  let countBusy = null; // the poll function whose request is on the wire
   function pollCount(caseId) {
     stopCount();
-    countUpdate = () =>
+    const tick = () => {
+      if (countBusy === tick) return;
+      countBusy = tick;
       fetch(`/cases/${caseId}/captures/count`)
         .then((r) => r.json())
-        .then(
-          (d) =>
-            (document.getElementById("captureCountNum").textContent = d.count),
-        )
-        .catch(() => {});
+        .then((d) => {
+          if (countUpdate === tick) document.getElementById("captureCountNum").textContent = d.count;
+        })
+        .catch(() => {})
+        .then(() => {
+          if (countBusy === tick) countBusy = null;
+        });
+    };
+    countUpdate = tick;
     countUpdate();
     startCount();
   }

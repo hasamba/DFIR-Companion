@@ -67,12 +67,11 @@
     if (rawBannerCase !== null) retireRawBanner(caseId); // #2937: at the switch itself, not at B's queued load
     // #2940: another case opening retires the rest at the switch too — this loader may never run for it.
     if (caseId !== null && caseId === importMetaCase) return;
-    importMetaSeq++, dropSeq++, heldSeq++;
+    importMetaSeq++, dropSeq++;
     clearImportMeta(caseId);
-    dropCase = heldCase = caseId;
-    clearTimeout(heldTimer);
+    dropCase = caseId;
     hideBanner("dropStatus");
-    hideBanner("dropHeld");
+    if (window.resetDropHeld) window.resetDropHeld(caseId); // retires the held read and its re-poll
   }
   const icListenReset = () =>
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onImportChangesReset);
@@ -103,112 +102,8 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => seq === dropSeq && icOnScreen(caseId) && renderDropStatus(d))
       .catch(() => {});
-    loadDropHeld(caseId);
+    if (window.loadDropHeld) window.loadDropHeld(caseId); // drop/_held/ (dashboard-drop-held.js)
     if (window.loadDropEncrypted) window.loadDropEncrypted(caseId); // drop/_encrypted/ (#3336)
-  }
-  // Hunt-zip result files held over the size limits (#2746): their own banner (#dropHeld), so the raw
-  // tool prompt above and this one never hide each other. A held file appears without any import
-  // finishing, so the list re-polls every 30 s while a case is open (a small GET).
-  let heldTimer = null;
-  let heldCase = null;
-  let heldSeq = 0;
-  function loadDropHeld(caseId) {
-    if (!icOnScreen(caseId)) return; // #2904: a late caller for a case the analyst has left
-    icListenReset();
-    clearTimeout(heldTimer);
-    if (heldCase !== caseId) {
-      heldCase = caseId;
-      hideBanner("dropHeld");
-    }
-    const seq = ++heldSeq;
-    fetch(`/cases/${encodeURIComponent(caseId)}/drop/held`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => seq === heldSeq && icOnScreen(caseId) && renderDropHeld(caseId, d))
-      .catch(() => {});
-    heldTimer = setTimeout(() => {
-      const open = (document.getElementById("caseId").value || "").trim();
-      if (open === caseId) loadDropHeld(caseId);
-    }, 30000);
-  }
-  const heldMb = (n) => (Number(n) / 1048576).toFixed(Number(n) < 10485760 ? 1 : 0);
-  function heldWhy(f) {
-    if (!f.limitMb) return "over the size limit";
-    return f.reason === "host"
-      ? `one PC's file over the ${f.limitMb} MB limit`
-      : `a file with several PCs over the ${f.limitMb} MB limit`;
-  }
-  // #2755: every held result is a file in drop/_held/ (from a zip, a bundle hunt, or a dropped file).
-  function renderDropHeld(caseId, d) {
-    const el = document.getElementById("dropHeld");
-    if (!el) return;
-    const rows = (d && d.files) || [];
-    if (!rows.length) {
-      el.style.display = "none";
-      el.innerHTML = "";
-      return;
-    }
-    const n = rows.length;
-    const list = rows
-      .map(
-        (f, i) =>
-          `<div class="rb-files"><b>${esc(f.artifact || f.rel.split("/").pop())}</b> — ${esc(f.host || "several PCs")}, ` +
-          `${heldMb(f.size)} MB · ${esc(heldWhy(f))} <code>${esc(f.rel)}</code> ` +
-          `<button class="rb-yes" data-held="${i}" data-held-act="import">Import anyway</button>` +
-          `<button class="rb-no" data-held="${i}" data-held-act="skip">Skip</button></div>`,
-      )
-      .join("");
-    // #2805: the title states both limits (each file is judged on its own, never summed across PCs) and
-    // carries the bulk buttons, so they are visible without scrolling past every held row.
-    const lim = (d && d.limits) || {};
-    const limText = (mb) => (Number(mb) > 0 ? `${mb} MB` : "no limit");
-    el.style.display = "block";
-    el.innerHTML =
-      `<div class="rb-head">📥 ${n} hunt result file${n !== 1 ? "s" : ""} held — each is larger than ` +
-      `${esc(limText(lim.hostMb))} (a file from one PC) or ${esc(limText(lim.totalMb))} (a file with several PCs)` +
-      `<button class="rb-yes" id="heldImportAll">Import all anyway</button>` +
-      `<button class="rb-no" id="heldSkipAll">Skip all</button></div>` +
-      `<div class="rb-files">They wait in drop/_held/. Very large artifacts are usually noise: post-process ` +
-      `them in a Velociraptor notebook (keep only the rows and columns you need) and drop the smaller result ` +
-      `into drop/. Import anyway imports the held file; Skip moves it to drop/_skipped/ (move it back into ` +
-      `drop/ to import it later).</div>` +
-      list;
-    const send = (picked, decision) => {
-      const all = picked.map((f) => ({ rel: f.rel, decision }));
-      const chunks = [];
-      for (let i = 0; i < all.length; i += 500) chunks.push(all.slice(i, i + 500));
-      el.querySelectorAll("button").forEach((b) => (b.disabled = true));
-      const live = icLive(caseId);
-      chunks
-        .reduce(
-          (p, c) =>
-            p.then(() =>
-              fetch(`/cases/${encodeURIComponent(caseId)}/drop/held/decide`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ decisions: c }),
-              }).then((r) => {
-                if (!r.ok) return r.json().then((j) => Promise.reject(new Error((j && j.error) || r.status)));
-              }),
-            ),
-          Promise.resolve(),
-        )
-        .then(() => {
-          if (!live()) return; // #2933: the analyst switched case, or cancelled and reopened it
-          document.getElementById("status").textContent =
-            decision === "import"
-              ? "Held files moved back into drop/ — they import on the next drop sweep"
-              : "Held files moved to drop/_skipped/";
-        })
-        .catch((e) => {
-          if (live()) document.getElementById("status").textContent = "could not record the decision: " + e.message;
-        })
-        .then(() => loadDropHeld(caseId));
-    };
-    el.querySelectorAll("button[data-held]").forEach((b) => {
-      b.onclick = () => send([rows[Number(b.dataset.held)]], b.dataset.heldAct);
-    });
-    document.getElementById("heldImportAll").onclick = () => send(rows, "import");
-    document.getElementById("heldSkipAll").onclick = () => send(rows, "skip");
   }
   // The drop-folder auto-import feature stays fully enabled (the server poller keeps ingesting
   // cases/<id>/drop/); we deliberately do NOT surface its inbox/sweep banner in the dashboard —

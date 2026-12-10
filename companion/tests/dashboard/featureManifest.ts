@@ -2360,6 +2360,14 @@ export const FEATURES: Feature[] = [
     private: ["newEventKeys", "newIocKeys", "evKey", "evNorm"],
   },
   {
+    // #3486: the held hunt-result files banner (#2746), moved out of dashboard-import-changes.js
+    // with its single-flight re-poll. No initializer: loadDropStatus() asks for the list, and the
+    // import-changes case reset retires it through resetDropHeld().
+    file: "dashboard-drop-held.js",
+    publish: ["loadDropHeld", "resetDropHeld"],
+    private: ["heldSeq", "heldTimer", "heldBusySeq"],
+  },
+  {
     // Presidio approval panel. Its escape was written from three places outside the section, each
     // open-coding the same assign-then-render pair. setPresidioPending() is that pair, owned here,
     // so a caller can no longer update the findings and forget the badge.
