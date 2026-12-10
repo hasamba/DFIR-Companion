@@ -196,6 +196,30 @@ describe("login-graph edge events through the host prefilter (#3507)", () => {
     for (const e of named) expect(kept.has(e.id), e.id).toBe(true);
   });
 
+  it("filters legacy rows by their stored host too, with the full read's answer", async () => {
+    const { app, superTimelineStore } = await harness();
+    const rows = Array.from({ length: 2400 }, (_, i) =>
+      legacy(`old${i}`, at(i), `EXAMPLE\\user${i % 4}`, i % 50 === 0 ? "Lab-Sparse" : "LAB-BUSY"),
+    );
+    await superTimelineStore.append("c1", rows);
+    const read = async (term: string) => {
+      const out: ForensicEvent[] = [];
+      for await (const batch of superTimelineStore.eventBatchesWithText("c1", term)) out.push(...batch);
+      return out;
+    };
+    expect(await read("ABSENT-HOST")).toEqual([]);
+    expect((await read("lab-sparse")).map((e) => e.id)).toEqual(
+      rows.filter((e) => e.asset === "Lab-Sparse").map((e) => e.id),
+    );
+    const batches = await storeBatches(superTimelineStore);
+    for (const host of ["LAB-SPARSE", "lab-busy"]) {
+      const q = { account: "EXAMPLE\\user0", host, type: "Network", outcome: "success" as const, limit: 7 };
+      const res = await request(app).get("/cases/c1/login-graph/edge-events").query(q);
+      expect(res.body.total).toBeGreaterThan(0);
+      expect(res.body).toEqual(fullReadEdgeEvents(batches, q));
+    }
+  });
+
   it("an empty case and an unknown host answer an empty list", async () => {
     const { app, superTimelineStore } = await harness();
     const empty = await request(app).get("/cases/c1/login-graph/edge-events?account=a&host=h");

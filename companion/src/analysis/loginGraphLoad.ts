@@ -61,7 +61,7 @@ export async function loadLoginGraph(
  * The events behind one edge. Per batch: match, sort, and fill up to `limit`, counting every
  * match — the same steps over the same batches as a full read. The host prefilter only leaves out
  * rows the exact match would reject: parseLoginEvent's host is stored text (the canonical target
- * or the asset), and a row with no canonical envelope always passes.
+ * or the asset — for a row with no envelope too, whose read-time envelope takes the asset).
  */
 export async function loadLoginEdgeEvents(
   source: LoginGraphSource,

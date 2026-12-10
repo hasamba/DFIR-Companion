@@ -744,16 +744,15 @@ export class SuperTimelineStore {
   }
 
   /**
-   * eventBatches' own batches, minus rows whose stored JSON cannot hold `term` (#3507): the search
+   * eventBatches' own batches, minus rows whose STORED JSON cannot hold `term` (#3507): the search
    * prefilter (searchFoldPrefilter.ts) runs inside each page, so batch edges stay where
-   * eventBatches puts them. A superset — a caller must still test each row exactly.
+   * eventBatches puts them. Text only a read-time upgrade adds is not seen, so `term` must be a
+   * value the row stores (a login host). A superset — a caller must still test each row exactly.
    */
   async *eventBatchesWithText(caseId: string, term: string, batchSize = SCAN_BATCH_SIZE) {
     await this.ensureMigrated(caseId);
-    const query = {
-      ...searchPrefilterQuery(searchPrefilterPlan(term.toLowerCase())),
-      searchInsidePage: true,
-    };
+    const plan = searchPrefilterPlan(term.toLowerCase());
+    const query = { ...searchPrefilterQuery(plan), searchInsidePage: true, searchStoredOnly: true };
     yield* candidateBatches(superScanPages(this.databasePath(caseId), query, batchSize), batchSize);
   }
 
