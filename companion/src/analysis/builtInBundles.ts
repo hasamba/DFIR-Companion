@@ -11,7 +11,7 @@ import type { ArtifactBundle } from "./artifactBundleStore.js";
 export const BUILT_IN_BUNDLES: readonly ArtifactBundle[] = [
   {
     id: "best-practice",
-    name: "Best Practice",
+    name: "Best Practice - Windows",
     description: "Quick Wins",
     builtIn: true,
     os: "windows",
@@ -106,7 +106,7 @@ export const BUILT_IN_BUNDLES: readonly ArtifactBundle[] = [
   },
   {
     id: "best-practice-big-hogs",
-    name: "Best Practice - Big Hogs",
+    name: "Best Practice - Windows - Big Hogs",
     description:
       "Slow full-disk/file scans split out of Best Practice (YaraFile, YaraWebshell, MFT, THOR ZIP)",
     builtIn: true,

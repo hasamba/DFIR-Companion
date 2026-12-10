@@ -166,7 +166,7 @@ describe("Velociraptor triage bundles — routes", () => {
 
     expect((await request(app).delete("/bundles/best-practice")).status).toBe(204); // reset to default
     ft = (await request(app).get("/bundles")).body.find((b: { id: string }) => b.id === "best-practice");
-    expect(ft.name).toBe("Best Practice");
+    expect(ft.name).toBe("Best Practice - Windows");
     expect(ft.customized).toBe(false);
   });
 

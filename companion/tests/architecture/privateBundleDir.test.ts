@@ -80,7 +80,7 @@ describe("private bundle store per test app (#1748)", () => {
     expect((await a.get("best-practice"))?.customized).toBe(true);
     const untouched = await b.get("best-practice");
     expect(untouched?.customized).toBe(false);
-    expect(untouched?.name).toBe("Best Practice");
+    expect(untouched?.name).toBe("Best Practice - Windows");
   });
 
   it("the source check flags a store built on the shared run root, and passes the helper", () => {
