@@ -279,6 +279,28 @@
       /* nothing more to show */
     }
   }
+  // #3531: the full list's snapshot can predate a dismissal the dismissed list already holds (another
+  // analyst decided while the whole-case load ran). A dismissed pair is never shown as pending.
+  function pairKey(canonical, other) {
+    return `${String(canonical || "").trim().toLowerCase()}|${String(other || "").trim().toLowerCase()}`;
+  }
+  function withoutDismissed(list, dismissedList) {
+    if (!dismissedList || !dismissedList.length) return list;
+    const gone = new Set(dismissedList.map((d) => pairKey(d.canonical, d.other)));
+    return list.filter((d) => !gone.has(pairKey(d.canonical, d.other)));
+  }
+
+  // One paint of a load's answer. `nextDismissed` null means that read failed (#1284).
+  function showLists(nextPending, nextDismissed, state) {
+    dismissed = nextDismissed || [];
+    pending = withoutDismissed(nextPending, dismissed);
+    networkLoading = !!state.networkLoading;
+    networkFailed = !!state.networkFailed;
+    loadFailed = nextDismissed === null || !!state.failed;
+    hdLoaded = true;
+    paint();
+  }
+
   async function loadHostDuplicates(caseId) {
     if (!caseId || !hdOnScreen(caseId)) return; // #2900: never a late caller for a case left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onHdReset);
@@ -291,10 +313,6 @@
       const blockingList = settledList(fetch(`${base}/blocking`), "pending");
       const dismissedList = settledList(fetch(`${base}/dismissed`), "dismissed");
       const fullList = settledList(fetch(base), "pending");
-      let fullSettled = false;
-      void fullList.then(() => {
-        fullSettled = true;
-      });
       if (hdCase !== caseId) {
         hdGen++;
         hdCase = caseId;
@@ -310,29 +328,31 @@
           /* a paint failure must not stop this case's load */
         }
       }
-      const [blocking, nextDismissed] = await Promise.all([blockingList, dismissedList]);
+      const nextDismissed = await dismissedList;
       if (!current()) return;
-      // First paint: the pairs that hold analysis, unless the full list is already in. A failed
-      // blocking read paints nothing yet — the full list may still answer for it — but a failed
-      // dismissed list is shown at once.
-      if (!fullSettled && (blocking !== null || nextDismissed === null)) {
-        pending = blocking || [];
-        dismissed = nextDismissed || [];
-        loadFailed = nextDismissed === null;
-        networkLoading = blocking !== null;
-        networkFailed = false;
-        hdLoaded = true;
-        paint();
+      // Whichever pending list lands first. A full list that is already in never waits on a
+      // stalled blocking read; a blocking list paints at once with "still checking".
+      const first = await Promise.race([
+        blockingList.then((list) => ({ full: false, list })),
+        fullList.then((list) => ({ full: true, list })),
+      ]);
+      if (!current()) return;
+      if (!first.full && (first.list !== null || nextDismissed === null)) {
+        showLists(first.list || [], nextDismissed, { networkLoading: first.list !== null });
       }
-      const full = await fullList;
+      const full = first.full ? first.list : await fullList;
       if (!current()) return;
-      dismissed = nextDismissed || [];
-      networkLoading = false;
-      networkFailed = full === null && blocking !== null;
-      pending = full !== null ? full : blocking || [];
-      loadFailed = nextDismissed === null || (full === null && blocking === null);
-      hdLoaded = true;
-      paint();
+      if (full !== null) {
+        showLists(full, nextDismissed, {});
+        return;
+      }
+      // The full list failed: the blocking pairs stand, and the panel says the network check failed.
+      const blocking = first.full ? await blockingList : first.list;
+      if (!current()) return;
+      showLists(blocking || [], nextDismissed, {
+        networkFailed: blocking !== null,
+        failed: blocking === null,
+      });
     } catch {
       // A panel that cannot load must not take the dashboard down with it. For a case whose lists
       // never arrived, an empty panel would read as "no pairs", so it says the load failed.

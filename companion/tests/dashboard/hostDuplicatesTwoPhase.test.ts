@@ -228,6 +228,39 @@ describe("Duplicate hosts panel — blocking pairs first (#3531)", () => {
   });
 });
 
+describe("Duplicate hosts panel — review findings (#3531)", () => {
+  it("shows the full list as soon as it and the dismissals are in, even while the blocking read stalls", async () => {
+    const h = harness();
+    void h.api.loadHostDuplicates("case-1");
+    h.answer("/dismissed", { ok: true, body: { dismissed: [] } });
+    h.answer("/", { ok: true, body: { pending: [BLOCK_A, NET] } });
+    await settle();
+    expect(h.badge.style.display).toBe("");
+    expect(h.badge.textContent).toContain("2");
+    expect(h.body.innerHTML).toContain("10.0.0.5");
+    expect(h.body.innerHTML).not.toContain("Still checking");
+  });
+
+  it("never lists a pair as pending that the dismissal list already holds", async () => {
+    const h = harness();
+    const done = h.api.loadHostDuplicates("case-1");
+    // Another analyst dismissed BLOCK_A after the slow full read took its snapshot.
+    h.answer("/blocking", { ok: true, body: { pending: [] } });
+    h.answer("/dismissed", {
+      ok: true,
+      body: {
+        dismissed: [{ canonical: "WIN11.corp.test", other: "Win11", dismissedAt: "2026-06-10T12:00:00Z" }],
+      },
+    });
+    h.answer("/", { ok: true, body: { pending: [BLOCK_A, NET] } });
+    await done;
+    expect(h.badge.textContent).toContain("1");
+    expect(h.body.innerHTML).not.toContain('data-hd-merge="1" data-hd-canonical="win11.corp.test"');
+    expect(h.body.innerHTML).toContain("10.0.0.5");
+    expect(h.body.innerHTML).toContain("Previously dismissed (1)");
+  });
+});
+
 describe("renderHostDuplicates — partial-list options (#3531)", () => {
   const { api } = harness();
   it("is unchanged without options", () => {
