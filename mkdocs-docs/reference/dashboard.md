@@ -1093,9 +1093,11 @@ produced items yet.
 
 Each program name is listed **once**: every copy of it — in any folder (installer temp folders,
 network paths, user folders), seen as run, autorun or download — is one row with every host. The
-**Path** column shows the first folder and "(+N more folders)"; open it to see them all. The **Hosts**
-column shows the host count and the first two hosts; open "(+N more)" for the rest. On a narrow
-screen the table scrolls sideways inside its own box. Shortcuts
+**Path** column shows the first folder and "(+N more folders)"; open it to see them all. A
+randomly named installer folder directly under a temp folder shows as `\temp\{GUID}`, so copies in
+per-run folders read as one folder; each answer is still saved against the real folder. The
+**Hosts** column shows the host count and the first two hosts; open "(+N more)" for the rest. On a
+narrow screen the table scrolls sideways inside its own box. Shortcuts
 (`.lnk`) are left off, because an approval matches the file that runs, not the shortcut to it. One
 mark on a row saves an answer for every copy it stands for, in every folder.
 
