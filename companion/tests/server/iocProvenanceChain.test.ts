@@ -102,4 +102,30 @@ describe("GET /cases/:id/ioc-provenance-chain", () => {
     const res = await request(app).get("/cases/nope/ioc-provenance-chain");
     expect(res.status).toBe(404);
   });
+
+  // #3503: the dashboard asks for the one chain the analyst opened.
+  it("answers one IOC's chain with ?iocId=, equal to its entry in the all-chains answer", async () => {
+    const { app, stateStore, superTimelineStore } = await makeApp();
+    const state = emptyState("c1");
+    state.forensicTimeline = [HIGH_EVENT];
+    state.iocs = [DET_IOC, TEL_IOC];
+    state.findings = [FINDING];
+    await stateStore.save(state);
+    await superTimelineStore.append("c1", [INFO_SUPER_EVENT]);
+
+    const all = await request(app).get("/cases/c1/ioc-provenance-chain");
+    for (const id of ["i-det", "i-tel"]) {
+      const one = await request(app).get(`/cases/c1/ioc-provenance-chain?iocId=${id}`);
+      expect(one.status).toBe(200);
+      expect(one.body).toEqual(all.body[id]);
+    }
+  });
+
+  it("404s for an IOC the case does not hold, and 400s for a malformed iocId", async () => {
+    const { app } = await makeApp();
+    const missing = await request(app).get("/cases/c1/ioc-provenance-chain?iocId=nope");
+    expect(missing.status).toBe(404);
+    const bad = await request(app).get("/cases/c1/ioc-provenance-chain?iocId=a&iocId=b");
+    expect(bad.status).toBe(400);
+  });
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
-import { loadCaseOpenState } from "./caseOpenState.js";
+import { caseOpenState, loadCaseOpenState } from "./caseOpenState.js";
 import { loadIocRiskInputs } from "./iocRiskInputs.js";
 import { ZodError } from "zod";
 import type { Express, Request, Response } from "express";
@@ -10,6 +10,7 @@ import { enrichIocs } from "../enrichment/enrichService.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { scoreIocsFromState } from "../analysis/iocRiskScore.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
+import { sendAllIocChains, sendOneIocChain } from "./iocProvenanceChainOne.js";
 import { parseWhitelistText, toWhitelistCsv, validateRuleInput } from "../analysis/iocWhitelist.js";
 import { validateExcludeRuleInput, purgeExcluded, type IocExcludeRule } from "../analysis/iocExclude.js";
 import { ingestNsrlFiles, splitNsrlPaths } from "../analysis/nsrlStore.js";
@@ -72,6 +73,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
     (reads ??= createIocProvenanceReads({
       stateStore: options.stateStore!,
       superTimelineStore: options.superTimelineStore,
+      revision: (id) => caseOpenState(store, options.stateStore!).readRevision(id), // #3503 keep per revision
     }));
   // Serialize a case's state load->save (private copy of createApp's helper; no-op without a StateLock).
   const runStateExclusive = <T>(caseId: string, fn: () => Promise<T>): Promise<T> =>
@@ -161,19 +163,17 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
     }
   });
 
-  // IOC provenance CHAIN (#247): for every IOC, the full story — extraction event(s), enrichment
-  // lookups, and citing findings, each timestamped. Distinct from /ioc-provenance above (which only
-  // classes detection-linked vs telemetry-only). Extraction is APPROXIMATE (indexed exact-token
-  // match against forensic ∪ super events — no importer records which specific event produced an
-  // IOC); enrichment + findings legs are authoritative. Powers the per-IOC provenance panel + export.
+  // IOC provenance CHAIN (#247): per IOC, extraction (APPROXIMATE: token match over forensic ∪ super),
+  // enrichment and citing findings, timestamped. ?iocId= answers one chain: the panel's click (#3503).
   app.get("/cases/:id/ioc-provenance-chain", async (req: Request, res: Response) => {
     if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     try {
       if (!(await store.caseExists(req.params.id))) {
         return res.status(404).json({ error: `case ${req.params.id} does not exist` });
       }
+      if (await sendOneIocChain(res, provenanceReads(), req.params.id, req.query.iocId)) return; // #3503
       const chains = await provenanceReads().chains(req.params.id);
-      return clientGone(res) ? undefined : res.status(200).json(chains); // #2119
+      return clientGone(res) ? undefined : await sendAllIocChains(res, chains); // #2119; streamed #3503
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

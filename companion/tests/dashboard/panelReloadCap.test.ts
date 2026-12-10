@@ -130,7 +130,7 @@ describe("the provenance reloads parked during an import still go through the ca
     h.api.flushDeferredIocProvenanceReloads();
     vi.advanceTimersByTime(800);
     expect(h.capped).toEqual(["iocProvenance", "iocProvenanceChain"]);
-    expect(h.fetched).toEqual(["/cases/CASE-1/ioc-provenance", "/cases/CASE-1/ioc-provenance-chain"]);
+    expect(h.fetched).toEqual(["/cases/CASE-1/ioc-provenance"]); // #3503: the chain reload reads only an open chain
   });
 
   it("a reload armed before a case switch and firing after it sends nothing", () => {

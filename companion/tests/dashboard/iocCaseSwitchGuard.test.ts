@@ -13,6 +13,7 @@ interface Api {
   loadIocProvenance: (caseId: string) => void;
   loadIocRisk: (caseId: string) => void;
   loadIocProvenanceChains: (caseId: string) => void;
+  openIocChainPanel: (caseId: string, iocId: string) => void;
   scheduleIocProvenanceReload: () => void;
   flushDeferredIocProvenanceReloads: () => void;
   iocCorroborationCount: (id: string) => number;
@@ -30,9 +31,9 @@ interface Pending {
 const A_SOURCES = { "ioc-1": ["velociraptor", "thor"] };
 const A_PROVENANCE = { "ioc-1": "detection" };
 const A_RISK = { "ioc-1": { score: "critical", factors: ["A"] } };
-const A_CHAIN = {
-  "ioc-1": { type: "ip", value: "203.0.113.9", extraction: [], enrichment: [], findings: [] },
-};
+// #3503: the chain is fetched for the one IOC the analyst opens, so its answer is one chain.
+const A_CHAIN = { type: "ip", value: "203.0.113.9", extraction: [], enrichment: [], findings: [] };
+const CHAIN = "ioc-provenance-chain?iocId=ioc-1";
 
 function harness(opts: { importRunning?: () => boolean } = {}) {
   const pending: Pending[] = [];
@@ -55,7 +56,13 @@ function harness(opts: { importRunning?: () => boolean } = {}) {
   const caseInput = { value: "A" };
   // The state the page holds — no caseId unless a test names one, like a pre-#1653 fixture.
   const shown: { state: { iocs: unknown[]; caseId?: string } | null } = { state: { iocs: [] } };
-  const el = (id: string) => (id === "caseId" ? caseInput : id === "iocChainOverlay" ? overlay : null);
+  const text = { iocChainTitle: { textContent: "" }, iocChainBody: { innerHTML: "" } };
+  const el = (id: string) =>
+    id === "caseId"
+      ? caseInput
+      : id === "iocChainOverlay"
+        ? overlay
+        : (text[id as keyof typeof text] ?? null);
   const api = loadDashboardModule<Api>("dashboard-ioc-provenance.js", ["dashboard-escape.js"], {
     activeCaseId: "A",
     fetch: (url: string) =>
@@ -93,13 +100,14 @@ function loadAll(api: Api, caseId: string) {
   api.loadIocProvenance(caseId);
   api.loadIocRisk(caseId);
   api.loadIocProvenanceChains(caseId);
+  api.openIocChainPanel(caseId, "ioc-1"); // #3503: the chain is fetched when the analyst opens it
 }
 
 async function answerA(h: ReturnType<typeof harness>, caseId = "A") {
   h.find("ioc-sources", caseId).resolve(A_SOURCES);
   h.find("ioc-provenance", caseId).resolve(A_PROVENANCE);
   h.find("ioc-risk", caseId).resolve(A_RISK);
-  h.find("ioc-provenance-chain", caseId).resolve(A_CHAIN);
+  h.find(CHAIN, caseId).resolve(A_CHAIN);
   await flush();
 }
 
@@ -158,7 +166,7 @@ describe("IOC metadata answers belong to the case that asked (#1653)", () => {
     h.find("ioc-sources", "B").reject();
     h.find("ioc-provenance", "B").resolve({ error: "boom" }, false);
     h.find("ioc-risk", "B").reject();
-    h.find("ioc-provenance-chain", "B").reject();
+    h.find(CHAIN, "B").reject();
     await flush();
     expectEmpty(h.api);
   });
@@ -170,7 +178,7 @@ describe("IOC metadata answers belong to the case that asked (#1653)", () => {
       sources: h.find("ioc-sources", "A"),
       provenance: h.find("ioc-provenance", "A"),
       risk: h.find("ioc-risk", "A"),
-      chain: h.find("ioc-provenance-chain", "A"),
+      chain: h.find(CHAIN, "A"),
     };
     h.api.activeCaseId = "B";
     loadAll(h.api, "B");

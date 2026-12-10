@@ -45,6 +45,7 @@ const READ_OPS = new Set([
   "superOriginCounts", // #2217: the Sigma coverage card's per-origin row counts
   "superMigrateNeeded", // #2129: asked before migrateSuper, so a settled case's reads stay reads
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
+  "iocProvenanceGradedRows", // #3503: the Low+ rows the provenance badge reads
   "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
   "eventHuntFieldsState", // #3470: same handshake for the Hunt host/source entries
   "iocLinkedIds", // #3460: the events case IOCs were extracted from, for a Hunt `ioc=` recheck
