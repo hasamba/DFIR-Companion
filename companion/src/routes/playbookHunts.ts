@@ -24,7 +24,7 @@ import type { RouteContext } from "./context.js";
 import { isFrozenCase } from "./importCaseGuard.js";
 import { registerHuntRunReportRoute } from "./huntRunReport.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
-import { requestAbortSignal } from "../http/requestAbort.js";
+import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { PlaybookLanguageHuntStore } from "../analysis/playbookLanguageHunts.js";
 import {
   freshLanguageHunts,
@@ -197,6 +197,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
       // reads the shared case-open state (one load per case read revision, kept for the panels),
       // not a whole-case load of its own. A failed read or plan leaves the plan out, as before.
       const plan = options.pipeline ? await planOf(options.pipeline, req.params.id, tasks, res) : null;
+      if (clientGone(res)) return; // left while the shared load ran: build nothing for a closed socket
       const vqlIds = plan ? new Set(vqlTasksOf(tasks, plan).map((t) => t.id)) : null;
       const languageHuntSuggestions = plan
         ? await freshLanguageHunts(languageHuntStore, req.params.id, tasks, plan.languages)
