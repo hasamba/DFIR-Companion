@@ -498,16 +498,8 @@
   #sec-client-baseline .cb-candidates th{font-weight:600;color:var(--text-muted);background:var(--bg-secondary);overflow-wrap:normal}
   #sec-client-baseline .cb-candidates tr:not(.cb-group):hover td{background:var(--surface-2, rgba(255,255,255,.03))}
   #sec-client-baseline .cb-candidates .cb-program{color:var(--text-bright);font-weight:500}
-  #sec-client-baseline .cb-candidates details summary{cursor:pointer}
-  #sec-client-baseline .cb-candidates details ul{margin:4px 0 0;padding-left:16px}
-  #sec-client-baseline .cb-col-tick{width:30px}
-  #sec-client-baseline .cb-col-program{width:16%}
-  #sec-client-baseline .cb-col-ext{width:84px}
-  #sec-client-baseline .cb-col-path{width:26%}
-  #sec-client-baseline .cb-col-hosts{width:19%}
-  #sec-client-baseline .cb-col-evidence{width:9%}
-  #sec-client-baseline .cb-col-publisher{width:11%}
-  #sec-client-baseline .cb-col-reason{width:12%}
+  #sec-client-baseline .cb-candidates details summary{cursor:pointer}#sec-client-baseline .cb-candidates details ul{margin:4px 0 0;padding-left:16px}
+  #sec-client-baseline .cb-col-tick{width:30px}#sec-client-baseline .cb-col-program{width:16%}#sec-client-baseline .cb-col-ext{width:84px}#sec-client-baseline .cb-col-path{width:26%}#sec-client-baseline .cb-col-hosts{width:19%}#sec-client-baseline .cb-col-evidence{width:9%}#sec-client-baseline .cb-col-publisher{width:11%}#sec-client-baseline .cb-col-reason{width:12%}
   /* ── Query Translator (NL → hunt queries, #100) ── */
   #sec-nlquery .nlq-empty{color:var(--text-muted);font-size:12px}
   #sec-nlquery .nlq-platforms{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
