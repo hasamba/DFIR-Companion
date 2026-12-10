@@ -1100,7 +1100,10 @@ mark on a row saves an answer for every copy it stands for, in every folder.
 **Narrow a long list** with the boxes above the table: **extension**, **evidence** (ran, present on
 disk, autorun, downloaded, installed) and a **search** on program and every folder. Tick **Group by program**
 to fold copies of one tool whose names differ only by version or a "(2)" under one heading; ticking
-the heading ticks all of them. **Select all shown** ticks the rows on screen, and the count next to it
+the heading ticks all of them. A file with no other copies stays a plain row, with no heading. **Sort**
+orders the list by how many hosts saw each file — **Fewest hosts first** brings the rare, worth-a-look
+files to the top, **Most hosts first** the widespread ones — or by program name; grouped, the groups
+order by their total host sightings. **Select all shown** ticks the rows on screen, and the count next to it
 says how many are ticked (and how many of those the filter hides). The table draws 500 rows at a time;
 **Show 500 more** reaches the rest. The **Mark** and **Import the client's filled CSV…** buttons are
 ready while the list is still loading.
