@@ -29,14 +29,12 @@
     }
   }
 
+  // #3512: the read and its "could not load" line live in js/dashboard-velo-bundles-read.js; only a
+  // real list replaces this one, so a failed read keeps both surfaces as they were.
   function loadVeloBundles() {
-    return fetch("/bundles")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((b) => {
-        _veloBundles = Array.isArray(b) ? b : [];
-        renderVeloBundles(_veloBundles);
-      })
-      .catch(() => ((_veloBundles = []), renderVeloBundles([])));
+    const read = typeof veloBundlesRead === "function" ? veloBundlesRead(!!_veloBundles, loadVeloBundles)
+      : fetch("/bundles").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    return read.then((b) => Array.isArray(b) && renderVeloBundles((_veloBundles = b)));
   }
 
   function loadVeloTriage(caseId) {
@@ -380,6 +378,7 @@
         // preview/rows/message the analyst needs to read right now) out from under them. Keeping
         // _veloBundles current still means the next preview and the built-in "· edited" badge see the
         // fresh timeScopeParamNames.
+        if (typeof veloBundlesInvalidate === "function") veloBundlesInvalidate(); // #3512: an older GET cannot undo this
         if (_veloBundles) {
           const idx = _veloBundles.findIndex((b) => b.id === bundleId);
           if (idx !== -1) _veloBundles[idx] = j;

@@ -163,6 +163,7 @@
   let mStatus = "loading";
   let mLoadSeq = 0;
   let mCandidates = null; // fetched lazily, only when the recording form is opened
+  let mCandidatesErr = null; // #3512: the failed candidate read ({ r, d }), shown instead of the form
   let mFormOpen = false;
 
   function mobileChangeRow(change) {
@@ -215,10 +216,23 @@
       .join("");
   }
 
+  // #3512: a failed candidate read says so, with Retry (reopens the form) and Cancel, never "no
+  // recognized pair". Fails open without js/dashboard-load-error.js.
+  function candidateErrorHtml(res) {
+    const LE = typeof DfirLoadError !== "undefined" ? DfirLoadError : null;
+    const line = LE ? LE.text("the candidate imports", res, false) : "Could not load the candidate imports.";
+    return (
+      `<div class="cgd-error" role="status">${esc(line)}</div>` +
+      `<button type="button" class="cgd-act" data-cgd-action="open-record-form">Retry</button> ` +
+      `<button type="button" class="cgd-act" data-cgd-action="close-record-form">Cancel</button>`
+    );
+  }
+
   function recordFormHtml() {
     if (!mFormOpen) {
       return `<button type="button" class="cgd-act" data-cgd-action="open-record-form">+ Record a backup pairing…</button>`;
     }
+    if (mCandidatesErr) return candidateErrorHtml(mCandidatesErr);
     if (!mCandidates) {
       return `<div class="cgd-none">Loading candidate imports…</div>`;
     }
@@ -307,23 +321,39 @@
   let mCandidateSeq = 0;
   let mCandidatesCaseId = null;
 
+  // #3512: a real candidate list — an OK answer whose every candidate carries the fields the form reads.
+  function candidatesOk(r, body) {
+    if (!r || !r.ok || !body || !Array.isArray(body.candidates)) return false;
+    const previewOk = (c) =>
+      c.looksLike === "backup-info"
+        ? !!(c.preview && c.preview.deviceIdentity && typeof c.preview.deviceIdentity === "object")
+        : c.looksLike !== "installed-apps" || !!(c.preview && typeof c.preview === "object");
+    return body.candidates.every((c) => c && typeof c === "object" && previewOk(c));
+  }
+
   async function openRecordForm(caseId) {
     const seq = ++mCandidateSeq;
     mFormOpen = true;
     mCandidates = null;
     mCandidatesCaseId = null;
+    mCandidatesErr = null;
     paintCollectionGenerationDiff();
+    let r = null;
+    let body = null;
     try {
-      const r = await fetch(`/cases/${encodeURIComponent(caseId)}/mobile-backup-generations/candidate-imports`);
+      r = await fetch(`/cases/${encodeURIComponent(caseId)}/mobile-backup-generations/candidate-imports`);
       if (seq !== mCandidateSeq) return; // superseded by a case switch or a form close
-      const body = r.ok ? await r.json() : { candidates: [] };
-      if (seq !== mCandidateSeq) return;
-      mCandidates = Array.isArray(body.candidates) ? body.candidates : [];
-      mCandidatesCaseId = caseId;
+      body = await r.json().catch(() => null);
     } catch {
-      if (seq !== mCandidateSeq) return;
-      mCandidates = [];
+      r = null; // no answer at all
+    }
+    if (seq !== mCandidateSeq) return;
+    // #3512: only a real list fills the form; a failure says so and leaves submit refused.
+    if (candidatesOk(r, body)) {
+      mCandidates = body.candidates;
       mCandidatesCaseId = caseId;
+    } else {
+      mCandidatesErr = { r, d: body };
     }
     paintCollectionGenerationDiff();
   }
@@ -333,6 +363,7 @@
     mFormOpen = false;
     mCandidates = null;
     mCandidatesCaseId = null;
+    mCandidatesErr = null;
     paintCollectionGenerationDiff();
   }
 
@@ -433,6 +464,7 @@
     mFormOpen = false;
     mCandidates = null;
     mCandidatesCaseId = null;
+    mCandidatesErr = null;
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("collectionGenerationDiff", caseId)) return; // #2854 hidden: load on reveal (after the case-switch reset above)
     // Independent — a failure in one must never hide a valid result from the other. Settled with
     // Promise.all so a caller (a test, or a future progress-reporting caller) can await BOTH

@@ -2748,6 +2748,7 @@ export const NON_FEATURES = new Set([
   "dashboard-tagger-updates.js", // Content tagger → built-in rule updates (#2344): calls /tagger/rules/updates, holds only its review
   "dashboard-panel-defer.js", // Hidden sections load on reveal (#2854): one DfirPanelDefer namespace, owns no panel
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
+  "dashboard-velo-bundles-read.js", // #3512: the Velociraptor bundle read + its load-error line; holds only the read sequence
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace
   "dashboard-detection-rules.js", // Content tagger → Detection rules box (#2389): calls /sigma/status, holds the two summary lines
   "dashboard-rule-pack.js", // Content tagger → Rule pack (#2349): calls /tagger/pack routes, holds only the open review

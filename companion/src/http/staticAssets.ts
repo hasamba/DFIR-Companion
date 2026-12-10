@@ -144,6 +144,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-playbook.js": "application/javascript; charset=utf-8",
   "/js/dashboard-playbook-load-error.js": "application/javascript; charset=utf-8", // #3494
   "/js/dashboard-load-error.js": "application/javascript; charset=utf-8", // #3502: shared panel load-error line
+  "/js/dashboard-velo-bundles-read.js": "application/javascript; charset=utf-8", // #3512: Velociraptor bundle read
   // Health / Diagnostics (#118) — operator system state under Settings → Diagnostics.
   "/js/dashboard-diagnostics.js": "application/javascript; charset=utf-8",
   // Report versions (#77) — the version list, its review workflow and the side-by-side diff.
