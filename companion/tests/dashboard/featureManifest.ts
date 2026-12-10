@@ -2459,8 +2459,9 @@ export const FEATURES: Feature[] = [
     // Host scope & clearance. Owns two pieces of view state (the loaded ledger and the status
     // filter), which is why it is an IIFE rather than bare declarations: a top-level `let` here
     // would join the shared global lexical environment. All five published names are plain
-    // functions available at load — there is no initializer, because the panel does no DOM wiring
-    // of its own; the case-connect loader calls loadHostScope(caseId) like every other panel.
+    // functions available at load. The case-connect loader calls loadHostScope(caseId) like every
+    // other panel; initHostScope (#3480) only registers the case-load-stopped listener, so a page's
+    // first case load stopped before this panel's turn still clears "Loading scope…".
     file: "dashboard-host-scope.js",
     publish: [
       "renderHostScope",
@@ -2468,8 +2469,10 @@ export const FEATURES: Feature[] = [
       "decideHostScope",
       "setHostScopeFilter",
       "repaintHostScope",
+      "initHostScope",
     ],
     private: ["hostScopeLedger", "hostScopeFilter", "STATUS_LABEL", "STATUS_ORDER", "PRESENCE_LABEL"],
+    initializer: "initHostScope",
   },
   {
     // Containment per host and per account (#3230), a block inside Scope & Clearance. Owns the
