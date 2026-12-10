@@ -88,6 +88,11 @@
   // not to paint, so its answer would lift the mask over nothing — over the previous case's drawing.
   // Those keep the old behaviour, a fresh tracked load per call. panelDefer.test.ts reads every
   // deferred loader and fails when one does work before its skip() call and is missing here.
+  // #3471: that is only safe for a panel no live push re-runs. Attack Phases is re-run on every
+  // state push, so its loader now bumps its sequence after skip() and is not listed. The eight
+  // below stay: seven are loaded only on case open (or by one analyst action, whose load still
+  // finishes as the newest), and Host Scope's sequence is also the token its decision flow waits
+  // on, re-run only by rare scope-window changes and reconciles.
   const RETIRES_BEFORE_SKIP = new Set([
     "campaignScope",
     "servedExposure",
@@ -97,7 +102,6 @@
     "dataLeaving",
     "hostScope",
     "collectionGenerationDiff",
-    "phases",
   ]);
   // A tracked load out longer than this no longer holds the panel's next load back, so a request
   // that never answers cannot keep the panel waiting for good.

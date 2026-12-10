@@ -47,9 +47,12 @@
   function loadPhases(caseId) {
     if (!caseId || caseId !== caseOnScreen()) return; // a late caller for a case the analyst has left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onPhasesReset);
-    const seq = ++phasesSeq; // before the hidden-panel skip: an older load is retired either way
     phasesOwner = caseId;
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("phases", caseId)) return; // #2854 hidden: load on reveal
+    // #3471: after the skip, not before. A push while a masked load is out waits for that load
+    // (skip() says so); retiring it first left its answer unpainted, so the mask never lifted.
+    // onPhasesReset still retires an older case's load at every switch.
+    const seq = ++phasesSeq;
     fetch(`/cases/${caseId}/phases`)
       .then((r) => r.json())
       .then((p) => {
