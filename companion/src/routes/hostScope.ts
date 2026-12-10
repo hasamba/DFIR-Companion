@@ -44,14 +44,16 @@ export function hostScopeViewLoader(
   const falsePositiveStore = new FalsePositiveStore(ctx.store);
   const falsePositives = { load: (caseId: string) => falsePositiveStore.peek(caseId) };
 
-  // Only the GET passes a signal: the POST reads the ledger to record a decision, and a closed tab
-  // must not cut that write short (#2128). The GET also reads the shared case-open state (#2126).
-  // The view adds the timeline's Hide out-of-scope spellings (#3344) — response-only, never in the
+  // Both routes read the shared, revision-checked case-open state (#2126). Only the GET passes a
+  // signal: the POST reads the ledger to record a decision, and a closed tab must not cut that write
+  // short (#2128). The POST's read after the append reuses the state its first read took only when no
+  // write moved the case's revision in between; an import during the decision forces a fresh read
+  // (#3448, #3443). The view adds the timeline's Hide out-of-scope spellings (#3344) — response-only, never in the
   // ledger the reports quote.
   return async function view(caseId: string, signal?: AbortSignal): Promise<HostScopeView> {
     return loadHostScopeView(
       {
-        state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
+        state: caseOpenState(ctx.store, options.stateStore!),
         superTimeline: options.superTimelineStore!,
         decisions: options.hostScopeStore!,
         scope: scopeStore,

@@ -20,7 +20,8 @@
 //     coalescer and nothing kept.
 //
 // READ-ONLY. StateStore.load itself never shares: its write callers load, modify and save. Only the
-// GET panel handlers use this, and the state they get is shared by every caller and must not be
+// GET panel handlers use this, plus the host-scope decision POST, which reads through it read-only
+// and with no signal (#3448). The state they get is shared by every caller and must not be
 // modified (CLAUDE.md §5). Under the test runner every shared state is deep-frozen, so any handler or
 // callee that writes to it fails loudly; tests/server/caseOpenStateImmutable.test.ts runs every
 // switched route over a frozen state.
