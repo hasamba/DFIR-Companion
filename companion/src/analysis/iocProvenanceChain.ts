@@ -19,7 +19,8 @@
 import type { Finding, ForensicEvent, IOC, IocEnrichmentTemporal } from "./stateTypes.js";
 
 const TOKEN_RE = /[\w.@:/\\-]{3,}/g;
-const MAX_EXTRACTION_EVENTS = 25;
+/** The extraction rows a chain shows; the rest are counted in `extractionTruncated`. */
+export const MAX_EXTRACTION_EVENTS = 25;
 
 export interface ProvenanceExtractionEvent {
   eventId: string;
@@ -232,61 +233,88 @@ function finishChains(
       }
     }
     dedup.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-    const extractionTruncated = Math.max(0, dedup.length - MAX_EXTRACTION_EVENTS);
     const datedTimes = dedup
       .flatMap((e) => [e.timestamp, e.endTimestamp ?? ""])
       .filter((t) => t && Number.isFinite(Date.parse(t)))
       .sort();
-    const extractionEarliest = datedTimes[0];
-    const extractionLatest = datedTimes.at(-1);
-    const needle = ioc.value.trim().toLowerCase();
-    const extraction: ProvenanceExtractionEvent[] = dedup.slice(0, MAX_EXTRACTION_EVENTS).map((e) => ({
-      eventId: e.id,
-      timestamp: e.timestamp,
-      description: e.description,
-      severity: e.severity,
-      sources: e.sources && e.sources.length ? e.sources : undefined,
-      artifactName: e.artifactName,
-      ...(e.count && e.count > 1 ? { count: e.count } : {}),
-      ...(e.count && e.count > 1 && e.endTimestamp ? { endTimestamp: e.endTimestamp } : {}),
-      ...(needle && !eventShowsValue(e, needle) ? { valueHidden: true as const } : {}),
-    }));
-
-    const enrichment: ProvenanceEnrichmentLookup[] = (ioc.enrichments ?? [])
-      .slice()
-      .sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt))
-      .map((en) => ({
-        source: en.source,
-        verdict: en.verdict,
-        score: en.score,
-        fetchedAt: en.fetchedAt,
-        link: en.link,
-        ...(en.temporal ? { temporal: en.temporal } : {}),
-      }));
-
-    const citing: ProvenanceFindingRef[] = (findingIndex.get(ioc.id) ?? [])
-      .slice()
-      .sort((a, b) => a.firstSeen.localeCompare(b.firstSeen))
-      .map((f) => ({
-        findingId: f.id,
-        title: f.title,
-        severity: f.severity,
-        status: f.status,
-        firstSeen: f.firstSeen,
-      }));
-
-    out[ioc.id] = {
-      iocId: ioc.id,
-      value: ioc.value,
-      type: ioc.type,
-      extraction,
-      extractionTruncated,
-      ...(extractionEarliest ? { extractionEarliest } : {}),
-      ...(extractionLatest ? { extractionLatest } : {}),
-      extractionAuthoritative,
-      enrichment,
-      findings: citing,
-    };
+    out[ioc.id] = assembleIocChain(ioc, findingIndex.get(ioc.id) ?? [], {
+      shown: dedup.slice(0, MAX_EXTRACTION_EVENTS),
+      total: dedup.length,
+      earliest: datedTimes[0],
+      latest: datedTimes.at(-1),
+      authoritative: extractionAuthoritative,
+    });
   }
   return out;
+}
+
+/** One IOC's matched extraction events, already reduced to what the chain shows (#3528). */
+export interface IocChainExtractionSlice {
+  /** The earliest matches in chain order (sorted by timestamp), at most MAX_EXTRACTION_EVENTS. */
+  shown: readonly ForensicEvent[];
+  /** Every matching event, shown or not. */
+  total: number;
+  /** The earliest and latest dated timestamp/endTimestamp across EVERY match. */
+  earliest?: string;
+  latest?: string;
+  authoritative: boolean;
+}
+
+/**
+ * The chain for one IOC from its extraction slice and the findings that cite it. Shared by the
+ * all-IOC builder and the one-IOC read, whose worker picks the slice itself (#3528).
+ */
+export function assembleIocChain(
+  ioc: IOC,
+  citingFindings: readonly Finding[],
+  slice: IocChainExtractionSlice,
+): IocProvenanceChain {
+  const needle = ioc.value.trim().toLowerCase();
+  const extraction: ProvenanceExtractionEvent[] = slice.shown.slice(0, MAX_EXTRACTION_EVENTS).map((e) => ({
+    eventId: e.id,
+    timestamp: e.timestamp,
+    description: e.description,
+    severity: e.severity,
+    sources: e.sources && e.sources.length ? e.sources : undefined,
+    artifactName: e.artifactName,
+    ...(e.count && e.count > 1 ? { count: e.count } : {}),
+    ...(e.count && e.count > 1 && e.endTimestamp ? { endTimestamp: e.endTimestamp } : {}),
+    ...(needle && !eventShowsValue(e, needle) ? { valueHidden: true as const } : {}),
+  }));
+
+  const enrichment: ProvenanceEnrichmentLookup[] = (ioc.enrichments ?? [])
+    .slice()
+    .sort((a, b) => a.fetchedAt.localeCompare(b.fetchedAt))
+    .map((en) => ({
+      source: en.source,
+      verdict: en.verdict,
+      score: en.score,
+      fetchedAt: en.fetchedAt,
+      link: en.link,
+      ...(en.temporal ? { temporal: en.temporal } : {}),
+    }));
+
+  const citing: ProvenanceFindingRef[] = citingFindings
+    .slice()
+    .sort((a, b) => a.firstSeen.localeCompare(b.firstSeen))
+    .map((f) => ({
+      findingId: f.id,
+      title: f.title,
+      severity: f.severity,
+      status: f.status,
+      firstSeen: f.firstSeen,
+    }));
+
+  return {
+    iocId: ioc.id,
+    value: ioc.value,
+    type: ioc.type,
+    extraction,
+    extractionTruncated: Math.max(0, slice.total - MAX_EXTRACTION_EVENTS),
+    ...(slice.earliest ? { extractionEarliest: slice.earliest } : {}),
+    ...(slice.latest ? { extractionLatest: slice.latest } : {}),
+    extractionAuthoritative: slice.authoritative,
+    enrichment,
+    findings: citing,
+  };
 }

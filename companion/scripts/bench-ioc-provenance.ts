@@ -3,6 +3,7 @@
 //
 //   npx tsx scripts/bench-ioc-provenance.ts --root=<folder> [--mode=all|open|bulk|one|concurrent|click-during-open]
 //     [--forensic=27000] [--super=370000] [--iocs=44000] [--tags=200000] [--desc-pad=0] [--runs=2]
+//     [--compare]   (with one: also time the whole-candidate hot chain and check both answers match)
 //
 // The case is generated once under --root (a marker file says the generation finished) and reused by
 // later runs, so a before/after comparison times the same database. The routes are timed through the
@@ -15,6 +16,8 @@ import type { AddressInfo } from "node:net";
 import { createApp, buildRuntimePipeline } from "../src/server.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { isDeepStrictEqual } from "node:util";
+import { createIocProvenanceReads } from "../src/analysis/iocProvenanceRead.js";
 import { CaseStore } from "../src/storage/caseStore.js";
 import { StateStore } from "../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../src/analysis/superTimelineStore.js";
@@ -241,5 +244,48 @@ if (mode === "all" || mode === "one") {
   process.stdout.write(
     `hot-IOC probe (value in every row): ${hot.candidates} candidate rows in ${((performance.now() - start) / 1000).toFixed(2)} s\n`,
   );
+  // #3528: the one-IOC chain read for that value, through the reads, beside the whole-candidate
+  // path it replaced (a store without databasePath). The two chains must be identical.
+  const hotIoc: IOC = {
+    id: "ioc-hot",
+    type: "file",
+    value: "powershell.exe",
+    firstSeen: "2026-01-01T00:00:00Z",
+  };
+  const withHot = async (id: string) => {
+    const state = await stateStore.loadOverview(id);
+    return { ...state, iocs: [...state.iocs, hotIoc] };
+  };
+  const candidatesOf = stateStore.iocProvenanceCandidates.bind(stateStore);
+  const timeChain = async (label: string, stores: Parameters<typeof createIocProvenanceReads>[0]) => {
+    const t0 = performance.now();
+    const chain = await createIocProvenanceReads(stores).chain(CASE, hotIoc.id);
+    process.stdout.write(
+      `${label}: ${((performance.now() - t0) / 1000).toFixed(2)} s, ${chain?.extraction.length} shown + ${chain?.extractionTruncated} more\n`,
+    );
+    return chain;
+  };
+  const sliced = await timeChain("hot one-chain (worker slice)", {
+    stateStore: {
+      load: (id) => stateStore.load(id),
+      loadOverview: withHot,
+      databasePath: (id) => stateStore.databasePath(id),
+      iocProvenanceCandidates: candidatesOf,
+    },
+    superTimelineStore,
+  });
+  if (process.argv.includes("--compare")) {
+    const whole = await timeChain("hot one-chain (every candidate)", {
+      stateStore: {
+        load: (id) => stateStore.load(id),
+        loadOverview: withHot,
+        iocProvenanceCandidates: candidatesOf,
+      },
+      superTimelineStore,
+    });
+    const same = isDeepStrictEqual(sliced, whole);
+    process.stdout.write(`hot one-chain answers identical: ${same}\n`);
+    if (!same) process.exitCode = 1;
+  }
 }
-process.exit(0);
+process.exit(process.exitCode ?? 0);
