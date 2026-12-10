@@ -101,6 +101,11 @@ function buildCustomTask(tasks: readonly PlaybookTask[], input: NewPlaybookTask,
   };
 }
 
+/** Does the case hold anything a playbook could be derived from (#3494)? */
+function hasPlaybookInputs(state: InvestigationState): boolean {
+  return state.forensicTimeline.length > 0 || state.findings.length > 0 || state.nextSteps.length > 0;
+}
+
 export class PlaybookStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -109,10 +114,19 @@ export class PlaybookStore {
   }
 
   async load(caseId: string): Promise<PlaybookTask[]> {
+    return (await this.loadStored(caseId)) ?? [];
+  }
+
+  /**
+   * The saved playbook, or null when the case has never had one saved (#3494). An empty saved
+   * playbook is `[]`, not null, so a read can tell "never derived" from "derived, nothing to do".
+   * A damaged file still throws.
+   */
+  async loadStored(caseId: string): Promise<PlaybookTask[] | null> {
     try {
       return sortPlaybookTasks(playbookSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8"))));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw err;
     }
   }
@@ -286,13 +300,15 @@ export class PlaybookStore {
 
   sync(caseId: string, state: InvestigationState, opts: DeriveOptions = {}): Promise<PlaybookTask[]> {
     return playbookLock.runExclusive(caseId, async () => {
-      const existing = await this.load(caseId);
+      const stored = await this.loadStored(caseId);
       const { tasks, changed } = mergePlaybook(
-        existing,
+        stored ?? [],
         derivePlaybookTasks(state, opts),
         new Date().toISOString(),
       );
-      if (changed) await this.save(caseId, tasks);
+      // #3494: the first sync of a case with evidence saves even an empty result, so the read
+      // paths know it has been derived and do not derive it again on every open.
+      if (changed || (stored === null && hasPlaybookInputs(state))) await this.save(caseId, tasks);
       return sortPlaybookTasks(tasks);
     });
   }

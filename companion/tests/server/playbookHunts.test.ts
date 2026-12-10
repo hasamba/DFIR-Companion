@@ -189,6 +189,8 @@ describe("POST /cases/:id/playbook/suggest-hunts", () => {
       status: "open",
     });
     await stateStore.save(s);
+    // #3494: a read no longer rebuilds the playbook; the task text changes on the next rebuild.
+    expect((await request(app).post("/cases/c1/playbook/sync")).status).toBe(200);
     const afterEdit = await request(app).get("/cases/c1/playbook");
     expect(afterEdit.body.huntSuggestions).toHaveLength(0);
   });

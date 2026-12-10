@@ -435,6 +435,9 @@ export interface RouteContext {
   //                         (no-op-safe write); returns the task list.
   //   loadPlaybookControl — read the per-case IR-template toggle (defaults when no store).
   syncPlaybook(caseId: string): Promise<PlaybookTask[]>;
+  //   readPlaybook        — the saved playbook, never rebuilt on a read; derives once only for a case
+  //                         that has never had one saved (#3494). The panel and coach GETs use it.
+  readPlaybook(caseId: string): Promise<PlaybookTask[]>;
   //   previewPlaybook     — syncPlaybook's answer with nothing saved (#2515, the AI preview).
   previewPlaybook(caseId: string): Promise<PlaybookTask[]>;
   loadPlaybookControl(caseId: string): Promise<PlaybookControl>;

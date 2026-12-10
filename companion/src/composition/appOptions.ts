@@ -732,6 +732,8 @@ export interface AppOptions {
   // SO-CRATES startup recovery (#2408): called once inside createApp with the function that resumes
   // or marks interrupted every job a restart left unfinished. startServer fires it after listen().
   onSocratesRecoveryReady?: (run: () => Promise<void>) => void;
+  /** #3494: createApp hands over the after-synthesis playbook rebuild; startServer wires it to onSynth. */
+  onPlaybookSyncReady?: (sync: (caseId: string) => void) => void;
   // Additional browser origins beyond the always-trusted extension and loopback origins.
   allowedOrigins?: string[];
   // Named hosts/suffixes explicitly trusted by the DNS-rebinding guard.

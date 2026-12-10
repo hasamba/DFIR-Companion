@@ -59,7 +59,7 @@ async function fingerprint(path: string) {
 const taskIds = (body: { tasks: { id: string }[] }) => body.tasks.map((t) => t.id).sort();
 
 describe("reading a frozen case writes nothing (#2437)", () => {
-  it("GET /playbook on a closed case returns the stored tasks without syncing, and reopen syncs again", async () => {
+  it("GET /playbook on a closed case returns the stored tasks without syncing, and reopen allows a sync again", async () => {
     const { app, stateStore, playbookFile } = await makeApp();
     await seedOneFinding(stateStore);
     const open = await request(app).get("/cases/c1/playbook");
@@ -75,8 +75,10 @@ describe("reading a frozen case writes nothing (#2437)", () => {
     expect(await fingerprint(playbookFile())).toEqual(before);
 
     expect((await request(app).patch("/cases/c1/status").send({ status: "open" })).status).toBe(200);
-    const reopened = await request(app).get("/cases/c1/playbook");
-    expect(taskIds(reopened.body)).toEqual(["finding:f1", "finding:f2"]);
+    // #3494: a read never rebuilds (open or not); "Sync from analysis" on the reopened case does.
+    expect(taskIds((await request(app).get("/cases/c1/playbook")).body)).toEqual(["finding:f1"]);
+    const synced = await request(app).post("/cases/c1/playbook/sync");
+    expect(taskIds(synced.body)).toEqual(["finding:f1", "finding:f2"]);
   });
 
   it("the coach GETs on a closed case do not write the playbook", async () => {
