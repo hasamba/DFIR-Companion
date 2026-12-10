@@ -375,3 +375,53 @@ describe("Client Baseline panel layout (#2736)", () => {
     expect(h.doc.htmlWrites()).toEqual([]);
   });
 });
+
+// #3450: the panel waits its turn in the case-open queue; it must say so instead of sitting blank.
+describe("Client Baseline loading line (#3450)", () => {
+  /** A route held back until the test releases it. */
+  function held(answer: Route) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    return { route: async () => (await gate, answer), release };
+  }
+  const text = (h: { panel: () => FakeEl }) => h.panel().textContent;
+
+  it("shows a loading line until the first read answers, then the panel replaces it", async () => {
+    const status = held({ body: { hunt: { id: CASE } } });
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/status`]: status.route });
+    const done = h.render();
+    await flush();
+    expect(text(h)).toContain("Loading client baseline…");
+    status.release();
+    await done;
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Mark Approved");
+  });
+
+  it("keeps the loading line while the client read is still out", async () => {
+    const client = held({ body: { client: null } });
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/client?lite=1`]: client.route });
+    const done = h.render();
+    await flush();
+    expect(text(h)).toContain("Loading client baseline…");
+    client.release();
+    await done;
+    expect(text(h)).not.toContain("Loading client baseline…");
+  });
+
+  it("an error answer clears the loading line", async () => {
+    const h = harness(undefined, {
+      [`GET /cases/${CASE}/hunt/client?lite=1`]: { status: 500, body: { error: "boom" } },
+    });
+    await h.render();
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Client baseline unavailable: boom");
+  });
+
+  it("a case that is not a hunt clears the loading line", async () => {
+    const h = harness(undefined, { [`GET /cases/${CASE}/hunt/status`]: { body: { hunt: null } } });
+    await h.render();
+    expect(text(h)).not.toContain("Loading client baseline…");
+    expect(text(h)).toContain("Client baselines apply to threat-hunt cases only.");
+  });
+});

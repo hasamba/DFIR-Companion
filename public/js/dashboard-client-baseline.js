@@ -335,7 +335,8 @@
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onBaselineReset);
     if (baselineCase !== caseId) {
       baselineCase = caseId;
-      box.replaceChildren();
+      // #3450: the reads wait their turn in the case-open queue; say so instead of a blank box.
+      box.replaceChildren(el("p", "Loading client baseline…", "ev-sub cb-loading"));
     }
     const gen = ++baselineRenderGen;
     const live = () => gen === baselineRenderGen && baselineOnScreen(caseId);
@@ -344,21 +345,21 @@
     const clientRead = call(huntUrl(caseId, "client?lite=1"));
     const st = await statusRead;
     if (!live()) return;
-    box.replaceChildren();
     if (!st.ok || !st.body.hunt) {
-      box.appendChild(el("p", "Client baselines apply to threat-hunt cases only.", "ev-sub"));
+      box.replaceChildren(el("p", "Client baselines apply to threat-hunt cases only.", "ev-sub"));
       return;
     }
     const info = await clientRead;
     if (!live()) return;
     const status = el("p", note, "ev-sub");
     if (!info.ok) {
-      box.appendChild(el("p", `Client baseline unavailable: ${info.body.error || "error"}`, "ev-sub"));
+      box.replaceChildren(el("p", `Client baseline unavailable: ${info.body.error || "error"}`, "ev-sub"));
       return;
     }
     const row = await linkRow(caseId, info.body, status);
     if (!live()) return;
-    box.appendChild(row);
+    // The loading line (or the previous render) goes only once every read above has answered.
+    box.replaceChildren(row);
     if (info.body.client) await renderLinked(box, caseId, info.body, status, live);
     else box.appendChild(status);
   }
