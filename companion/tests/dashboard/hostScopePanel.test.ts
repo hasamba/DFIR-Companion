@@ -671,7 +671,7 @@ describe("the toolbar search and exclude terms narrow the panel (#3343)", () => 
 // stopped before this panel's turn — never a bare "—" that reads as an empty or broken panel.
 describe("the Scope panel's placeholder", () => {
   const STOPPED = "Not loaded — the case load was stopped. Open a case to load this panel.";
-  function withReset() {
+  function withReset(doc: Record<string, unknown> = {}) {
     let html = `<p class="hs-empty">Loading scope…</p>`;
     const body = {
       get innerHTML() {
@@ -689,7 +689,7 @@ describe("the Scope panel's placeholder", () => {
     const resets: Array<(c: string | null) => void> = [];
     const p = loadDashboardModule<HostScopeLoadApi>("dashboard-host-scope.js", ["dashboard-escape.js"], {
       fetch: () => new Promise(() => {}),
-      document: { getElementById: (id: string) => (id === "hostScopeBody" ? body : null) },
+      document: { getElementById: (id: string) => (id === "hostScopeBody" ? body : null), ...doc },
       DfirPanelDefer: {
         skip: () => false,
         stoppedText: STOPPED,
@@ -714,6 +714,33 @@ describe("the Scope panel's placeholder", () => {
     expect(body.textContent).toBe(STOPPED);
     resets[0]("c2");
     expect(body.textContent).toBe("Loading scope…");
+  });
+
+  // #3480: a page's first case load stopped before this panel's turn never calls loadHostScope, so the
+  // reset listener must already be registered once the page has loaded.
+  it("says Not loaded when the first case load stops before the panel's turn (#3480)", () => {
+    let ready: (() => void) | null = null;
+    const { body, resets } = withReset({
+      readyState: "loading",
+      addEventListener: (type: string, fn: () => void) => {
+        if (type === "DOMContentLoaded") ready = fn;
+      },
+    });
+    expect(resets).toHaveLength(0);
+    expect(ready).not.toBeNull();
+    ready!();
+    expect(resets).toHaveLength(1);
+    resets[0](null);
+    expect(body.textContent).toBe(STOPPED);
+    resets[0]("c2");
+    expect(body.textContent).toBe("Loading scope…");
+  });
+
+  it("registers the reset listener at once when the page has already loaded, and only once (#3480)", () => {
+    const { p, resets } = withReset({ readyState: "complete", addEventListener: () => {} });
+    expect(resets).toHaveLength(1);
+    void p.loadHostScope("c1");
+    expect(resets).toHaveLength(1);
   });
 
   it("never overwrites a painted board on reset", () => {
