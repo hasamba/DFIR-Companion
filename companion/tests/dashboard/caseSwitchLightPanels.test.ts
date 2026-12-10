@@ -175,7 +175,7 @@ const PANELS: Panel[] = [
   {
     name: "held hunt-results banner",
     file: "dashboard-import-changes.js",
-    preload: ESC,
+    preload: [...ESC, "dashboard-drop-held.js"], // #3486: the banner lives in its own module
     loader: "loadDropStatus",
     endpoint: "/drop/held",
     answerA: { files: [{ rel: "drop/_held/AAA.csv", size: 1 }], limits: {} },

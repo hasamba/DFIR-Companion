@@ -31,7 +31,7 @@ describe("import changes (#2937)", () => {
     const p = fakePage();
     const ticks: (() => Promise<void>)[] = [];
     const cleared: number[] = [];
-    const api = loadDashboardModule<Api>("dashboard-import-changes.js", ESC, {
+    const api = loadDashboardModule<Api>("dashboard-import-changes.js", [...ESC, "dashboard-drop-held.js"], {
       ...p.globals,
       fpPreviewConfirm: async () => true,
       fpPreviewCancel: () => {}, // #3233 preview answers Apply
@@ -191,6 +191,26 @@ describe("import changes (#2937)", () => {
       if (reopen) expect(status(p)).not.toContain("Held files");
       else expect(status(p)).toContain("Held files moved back");
     }
+  });
+
+  it("held files: a decision answering after cancel-and-reopen, before the new load, re-polls nothing (#3486)", async () => {
+    const { p, api } = importChanges();
+    api.loadDropStatus("CASE-A");
+    p.requests[last(p)].answer({ files: [{ rel: "drop/_held/x.csv", size: 1 }] });
+    await drainAll();
+    onclick(p, "heldImportAll");
+    await drainAll();
+    const old = last(p);
+    p.cancel(api);
+    p.switchCase("CASE-A", api); // the same case is back on screen, its loader not run yet
+    p.requests[old].answer({});
+    await drainAll();
+    expect(
+      p
+        .urls()
+        .slice(old + 1)
+        .filter((u) => u.endsWith("/drop/held")),
+    ).toEqual([]);
   });
 
   it("Run all: an answer after a cancel says nothing; a same-case reload still does", async () => {
