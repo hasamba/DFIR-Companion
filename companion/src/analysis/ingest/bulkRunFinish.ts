@@ -1,7 +1,7 @@
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SuperEviction } from "../superTimelineStore.js";
 import type { vrBulkInternals } from "../velociraptorImport.js";
-import type { BatchTagger, BulkImportSink, BulkRunSummary } from "./velociraptorBulk.js";
+import type { BatchTagger, BulkImportSink, BulkRunHandle, BulkRunSummary } from "./velociraptorBulk.js";
 import type { InvestigationState } from "../stateTypes.js";
 import type { MergeCommitHooks } from "../mergeCommitCheck.js";
 
@@ -113,6 +113,56 @@ export async function afterCommit(
     } catch {
       // The logger is what failed. The import stays committed; nothing else can report this.
     }
+  }
+}
+
+/**
+ * A failed run leaves nothing behind (#1480). Before this, the batches already flushed stayed in
+ * both stores after the FAILED line: the truncated export that is the ordinary failure input
+ * throws on its last row, and a retry mints a new id prefix and lands the same rows twice. The
+ * rollback removes only this run's rows (see BulkRunHandle) and the tags its tagger created (#3582).
+ * Nothing else needs restoring (#2816): while the run is open the super cap evicts only the run's
+ * own rows — an analyst's unstar included (#3572) — and the rows the case held before it wait for
+ * `commitBulkSuperCap` at the commit point.
+ * The ORIGINAL error is always the one the caller sees — a rollback failure is logged beside it.
+ */
+export async function rollbackBulkRun(
+  sink: BulkImportSink,
+  caseId: string,
+  label: string,
+  run: BulkRunHandle,
+  err: unknown,
+  where: string,
+): Promise<void> {
+  const reason = err instanceof Error ? err.message : String(err);
+  try {
+    const undone = await sink.rollback(caseId, run);
+    sink.log(
+      `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason} — rolled back ${undone.forensic} forensic / ${undone.super} super row(s)` +
+        (undone.tags ? `, ${undone.tags} tag(s)` : "") +
+        (undone.tagsError
+          ? `; tag cleanup FAILED: ${undone.tagsError} — the run's tagger tags remain (Clear tagger tags removes them)`
+          : ""),
+      caseId,
+    );
+    if (undone.super) sink.onSuperTimeline?.(caseId);
+    if (undone.tags) notifyTagsRemoved(sink, caseId);
+  } catch (rollbackErr) {
+    const detail = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+    sink.log(
+      `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason}; rollback FAILED: ${detail} — the run's rows remain (importBatchId ${run.importBatchId})`,
+      caseId,
+    );
+  }
+}
+
+// A forensic run may already have announced its tags before its final merge failed (#3582). Only a
+// refresh notice: its failure must not read as a failed rollback.
+function notifyTagsRemoved(sink: BulkImportSink, caseId: string): void {
+  try {
+    sink.onTags?.(caseId);
+  } catch {
+    /* the tags are gone either way; the next refresh shows it */
   }
 }
 

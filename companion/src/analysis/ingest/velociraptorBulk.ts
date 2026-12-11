@@ -25,6 +25,7 @@ import type { ImportContext } from "./importContext.js";
 import { abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import { reportBulkEviction } from "./bulkEvictionReport.js";
 import { commitBulkSuperCap, withBulkSuperHold } from "./bulkSuperHold.js";
+import { forgetRunTags, noteRunTags } from "./bulkRunTagLedger.js";
 import {
   afterCommit,
   bulkRunSummary,
@@ -32,6 +33,7 @@ import {
   recordBulkDebug,
   commitFinalMerge,
   FinalMergeOutcomeUnknown,
+  rollbackBulkRun,
   type BulkRunTotals,
 } from "./bulkRunFinish.js";
 import type { SectionMemoryCheck } from "../importMemoryGuard.js";
@@ -84,7 +86,12 @@ export function readBulkMinBytes(env: NodeJS.ProcessEnv = process.env): number {
 
 /** One batch's tagger pass: the same events back, severity/MITRE raised where a rule matched. */
 export interface BatchTagger {
-  apply(caseId: string, events: ForensicEvent[]): Promise<{ events: ForensicEvent[]; matched: number }>;
+  /** `onTagIds` hears the ids of the tags it is about to write — the run's rollback removes those (#3582). */
+  apply(
+    caseId: string,
+    events: ForensicEvent[],
+    onTagIds?: (ids: readonly string[]) => void,
+  ): Promise<{ events: ForensicEvent[]; matched: number }>;
   rulesHash: string;
   /** The rules' provenance label, read with the hash (#3583); absent when it could not be worked out. */
   rulePack?: string;
@@ -217,45 +224,6 @@ export interface BulkImportResult {
   run: BulkRunHandle;
   /** The run record (#3576). Super-only writes it at its own commit; forensic leaves it to the caller's. */
   record: BulkRunSummary;
-}
-
-/**
- * A failed run leaves nothing behind (#1480). Before this, the batches already flushed stayed in
- * both stores after the FAILED line: the truncated export that is the ordinary failure input
- * throws on its last row, and a retry mints a new id prefix and lands the same rows twice. The
- * rollback removes only this run's rows (see BulkRunHandle) and the tagger tags written for them.
- * Nothing else needs restoring (#2816): while the run is open the super cap evicts only the run's
- * own rows — an analyst's unstar included (#3572) — and the rows the case held before it wait for
- * `commitBulkSuperCap` at the commit point.
- * The ORIGINAL error is always the one the caller sees — a rollback failure is logged beside it.
- */
-export async function rollbackBulkRun(
-  sink: BulkImportSink,
-  caseId: string,
-  label: string,
-  run: BulkRunHandle,
-  err: unknown,
-  where: string,
-): Promise<void> {
-  const reason = err instanceof Error ? err.message : String(err);
-  try {
-    const undone = await sink.rollback(caseId, run);
-    sink.log(
-      `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason} — rolled back ${undone.forensic} forensic / ${undone.super} super row(s)` +
-        (undone.tags ? `, ${undone.tags} tag(s)` : "") +
-        (undone.tagsError
-          ? `; tag cleanup FAILED: ${undone.tagsError} — the tagger's tags on the removed rows remain (Clear tagger tags removes them)`
-          : ""),
-      caseId,
-    );
-    if (undone.super) sink.onSuperTimeline?.(caseId);
-  } catch (rollbackErr) {
-    const detail = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
-    sink.log(
-      `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason}; rollback FAILED: ${detail} — the run's rows remain (importBatchId ${run.importBatchId})`,
-      caseId,
-    );
-  }
 }
 
 /**
@@ -496,7 +464,7 @@ async function runBulk(
     totals.detections += out.detections;
     totals.belowFloor += out.belowFloor;
     if (tagger && events.length) {
-      const tagged = await tagger.apply(caseId, events);
+      const tagged = await tagger.apply(caseId, events, (ids) => noteRunTags(run, ids));
       events = tagged.events;
       totals.tagged += tagged.matched;
     }
@@ -655,6 +623,7 @@ async function runBulk(
     // A super-only run commits here (#2816). Past this point nothing can be rolled back to.
     release();
     const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
+    forgetRunTags(run);
     if (atCommit?.count) totals.superEvicted = mergeEvictions(totals.superEvicted, atCommit);
     record = bulkRunSummary(opts.label, mode, totals, tagger, startedAt, nowIso());
     await afterCommit(sink, caseId, opts.label, "the closing log line", () =>
@@ -768,6 +737,7 @@ export async function importVelociraptorBulk(
         );
         throw err;
       }
+      forgetRunTags(result.run);
       // Committed: the run record is written now, never for a run that rolled back (#3576).
       await afterCommit(sink, caseId, opts.label, "the run record", () =>
         sink.recordRun?.(caseId, result.record),

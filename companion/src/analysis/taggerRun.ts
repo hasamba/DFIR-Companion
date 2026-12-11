@@ -43,6 +43,8 @@ export type RunAndApplyParams = TaggerInput & {
   forensicTimeline: readonly ForensicEvent[]; // current forensic timeline (mapped for severity/MITRE)
   tagsStore: TagsStore;
   mutateForensic: boolean; // false when scope === "super" (raw timeline only)
+  /** Hears the ids of the tags about to be created, before they are written (#3582). */
+  onTagIds?: (ids: readonly string[]) => void;
 };
 
 export interface RunAndApplyResult {
@@ -73,7 +75,7 @@ export async function runAndApplyTagger(params: RunAndApplyParams): Promise<RunA
       for (const label of rule.tags) inputs.push({ targetType: "event", targetId: eventId, label, author });
     }
   }
-  const tagsWritten = (await tagsStore.addMany(caseId, inputs)).length;
+  const created = await tagsStore.addMany(caseId, inputs, params.onTagIds);
 
   // Forensic severity/MITRE mutation (never on the raw super-timeline). Map only events present in
   // the forensic timeline; applyToForensicEvent preserves identity when nothing changes.
@@ -90,5 +92,5 @@ export async function runAndApplyTagger(params: RunAndApplyParams): Promise<RunA
     });
   }
 
-  return { result, forensicTimeline: newTimeline, tagsWritten, mutatedCount };
+  return { result, forensicTimeline: newTimeline, tagsWritten: created.length, mutatedCount };
 }

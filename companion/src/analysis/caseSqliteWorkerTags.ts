@@ -351,6 +351,20 @@ function tagsRemoveTaggerFor(dbPath, tagsPath, targetIds) {
   }
 }
 
+// The tagger's tags with these ids (#3582). Tagger tags never protect, so nothing is released.
+function tagsRemoveTaggerIds(dbPath, tagsPath, tagIds) {
+  const db = openTagsDatabase(dbPath, tagsPath, false);
+  if (!db) return 0;
+  try {
+    return withTransaction(db, () => Number(db.prepare(
+      "DELETE FROM tags WHERE id IN (SELECT value FROM json_each(?)) " +
+      "AND substr(author, 1, " + TAGS_TAGGER_PREFIX.length + ") = ?"
+    ).run(JSON.stringify(tagIds || []), TAGS_TAGGER_PREFIX).changes));
+  } finally {
+    db.close();
+  }
+}
+
 // Every tag whose author starts with prefix (case-sensitive, like startsWith; LIKE is not).
 function tagsRemoveByPrefix(dbPath, tagsPath, prefix) {
   const db = openTagsDatabase(dbPath, tagsPath, false);
@@ -456,6 +470,7 @@ function dispatchTags(message) {
     case "tagsPendingClear": return tagsPendingClear(message.dbPath, message.targetIds);
     case "tagsRemove": return tagsRemove(message.dbPath, message.tagsPath, message.tagId);
     case "tagsRemoveTaggerFor": return tagsRemoveTaggerFor(message.dbPath, message.tagsPath, message.targetIds);
+    case "tagsRemoveTaggerIds": return tagsRemoveTaggerIds(message.dbPath, message.tagsPath, message.tagIds);
     case "tagsRemoveByPrefix": return tagsRemoveByPrefix(message.dbPath, message.tagsPath, message.prefix);
     case "tagsBackup": return tagsBackup(message.dbPath);
     case "tagsRestore": return tagsRestore(message.dbPath, message.tagsPath);
