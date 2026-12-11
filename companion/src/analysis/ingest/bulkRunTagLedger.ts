@@ -13,7 +13,8 @@ import type { BulkRunHandle } from "./velociraptorBulk.js";
  */
 const ledger = new WeakMap<BulkRunHandle, string[]>();
 
-/** Add the ids of tags this run's tagger just created. A loop, not a spread: a batch can hold 100k. */
+/** Add the ids of tags this run's tagger is about to write (#3582); an id never written matches no tag.
+ * A loop, not a spread: a batch can hold 100k. */
 export function noteRunTags(run: BulkRunHandle, tagIds: readonly string[] | undefined): void {
   if (!tagIds?.length) return;
   let ids = ledger.get(run);

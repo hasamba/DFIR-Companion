@@ -84,11 +84,12 @@ export function readBulkMinBytes(env: NodeJS.ProcessEnv = process.env): number {
 
 /** One batch's tagger pass: the same events back, severity/MITRE raised where a rule matched. */
 export interface BatchTagger {
-  /** `createdTagIds`: the tags this call newly wrote — the run's rollback removes exactly those (#3582). */
+  /** `onTagIds` hears the ids of the tags it is about to write — the run's rollback removes those (#3582). */
   apply(
     caseId: string,
     events: ForensicEvent[],
-  ): Promise<{ events: ForensicEvent[]; matched: number; createdTagIds?: readonly string[] }>;
+    onTagIds?: (ids: readonly string[]) => void,
+  ): Promise<{ events: ForensicEvent[]; matched: number }>;
   rulesHash: string;
 }
 
@@ -458,8 +459,7 @@ async function runBulk(
     totals.detections += out.detections;
     totals.belowFloor += out.belowFloor;
     if (tagger && events.length) {
-      const tagged = await tagger.apply(caseId, events);
-      noteRunTags(run, tagged.createdTagIds);
+      const tagged = await tagger.apply(caseId, events, (ids) => noteRunTags(run, ids));
       events = tagged.events;
       totals.tagged += tagged.matched;
     }

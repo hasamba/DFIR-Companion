@@ -210,8 +210,14 @@ export class TagsStore {
   // cost follows the batch, never the number of tags the case already holds. Same rules as add():
   // normalized labels, one tag per (target, label) with the first author winning, protection for
   // analyst event tags. Every label is checked before anything is written. Returns the tags created,
-  // in input order; they share one createdAt, the instant of the batch.
-  async addMany(caseId: string, inputs: readonly NewTag[]): Promise<Tag[]> {
+  // in input order; they share one createdAt, the instant of the batch. `onIds` hears the new tags'
+  // ids BEFORE the insert is sent (#3582): a batched import's rollback must know them even when the
+  // insert committed and its reply was lost. An id whose insert never landed matches no tag.
+  async addMany(
+    caseId: string,
+    inputs: readonly NewTag[],
+    onIds?: (ids: readonly string[]) => void,
+  ): Promise<Tag[]> {
     if (inputs.some((input) => !normalizeLabel(input.label))) throw new Error("label is required");
     if (!inputs.length) return [];
     const normalized = inputs.map((input) => ({
@@ -229,6 +235,7 @@ export class TagsStore {
       if (!plan.fresh.length) return [];
       const createdAt = new Date().toISOString();
       const created: Tag[] = plan.fresh.map((i) => ({ id: randomUUID(), ...normalized[i], createdAt }));
+      onIds?.(created.map((t) => t.id));
       const skipped = new Set((await this.commit(caseId, created)).map((s) => s.index));
       return created.filter((_, i) => !skipped.has(i));
     });

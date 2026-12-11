@@ -73,7 +73,7 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
     const mutateForensic = mode === "forensic" && settings.scope !== "super";
     return {
       rulesHash,
-      async apply(id, events) {
+      async apply(id, events, onTagIds) {
         const applied = await runAndApplyTagger({
           caseId: id,
           events,
@@ -81,12 +81,9 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
           forensicTimeline: events,
           tagsStore,
           mutateForensic,
+          onTagIds,
         });
-        return {
-          events: applied.forensicTimeline,
-          matched: applied.result.totalMatched,
-          createdTagIds: applied.createdTagIds,
-        };
+        return { events: applied.forensicTimeline, matched: applied.result.totalMatched };
       },
     };
   };

@@ -43,13 +43,14 @@ export type RunAndApplyParams = TaggerInput & {
   forensicTimeline: readonly ForensicEvent[]; // current forensic timeline (mapped for severity/MITRE)
   tagsStore: TagsStore;
   mutateForensic: boolean; // false when scope === "super" (raw timeline only)
+  /** Hears the ids of the tags about to be created, before they are written (#3582). */
+  onTagIds?: (ids: readonly string[]) => void;
 };
 
 export interface RunAndApplyResult {
   result: TaggerResult;
   forensicTimeline: ForensicEvent[]; // new array (or the same reference when nothing changed)
   tagsWritten: number; // tags actually created (idempotent adds don't recount duplicates)
-  createdTagIds: string[]; // their ids — a batched import rolls back exactly these (#3582)
   mutatedCount: number; // forensic events whose severity/MITRE changed
 }
 
@@ -74,8 +75,7 @@ export async function runAndApplyTagger(params: RunAndApplyParams): Promise<RunA
       for (const label of rule.tags) inputs.push({ targetType: "event", targetId: eventId, label, author });
     }
   }
-  const created = await tagsStore.addMany(caseId, inputs);
-  const createdTagIds = created.map((t) => t.id);
+  const created = await tagsStore.addMany(caseId, inputs, params.onTagIds);
 
   // Forensic severity/MITRE mutation (never on the raw super-timeline). Map only events present in
   // the forensic timeline; applyToForensicEvent preserves identity when nothing changes.
@@ -92,5 +92,5 @@ export async function runAndApplyTagger(params: RunAndApplyParams): Promise<RunA
     });
   }
 
-  return { result, forensicTimeline: newTimeline, tagsWritten: created.length, createdTagIds, mutatedCount };
+  return { result, forensicTimeline: newTimeline, tagsWritten: created.length, mutatedCount };
 }

@@ -297,3 +297,20 @@ describe("tags that existed before the run stay (#3582)", () => {
     expect(await snapshot(f)).toEqual(before);
   });
 });
+
+describe("a tag insert whose reply is lost (#3582)", () => {
+  it("tags that committed before the reply was lost are still removed", async () => {
+    const f = await setup(RAISING_RULE);
+    const before = await snapshot(f);
+    const realAddMany = f.tagsStore.addMany.bind(f.tagsStore);
+    const lost = new Error("worker reply lost");
+    vi.spyOn(f.tagsStore, "addMany").mockImplementation(async (...args) => {
+      const created = await realAddMany(...args);
+      if (created.length) throw lost; // the insert committed; the caller never hears back
+      return created;
+    });
+    await expect(superOnly(f, 50, { superMaxEvents: 40 })).rejects.toBe(lost);
+    expect(f.logs.at(-1)).toMatch(/bulk FAILED at batch 2 .*: worker reply lost — rolled back .*1 tag\(s\)/);
+    expect(await snapshot(f)).toEqual(before);
+  });
+});
