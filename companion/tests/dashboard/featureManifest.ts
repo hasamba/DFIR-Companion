@@ -2729,6 +2729,7 @@ export const NON_FEATURES = new Set([
   "dashboard-velo-os.js", // pure helper: a bundle's OS label and the artifact-name OS rule (#3336), holds nothing
   "dashboard-offline-collection.js", // offline collection import (#3336): password dialog + parked-zip banner, holds nothing
   "dashboard-velo-collector.js", // a bundle card's Create collector form (#3336); holds only its build-status poll timers and per-form open tokens (#3376)
+  "dashboard-velo-manual.js", // a bundle card's Copy as VQL form (no server needed); holds only per-form open tokens
   "dashboard-anon-patterns.js", // helper for the Anonymization panel's custom list (#2946): pattern entries + match tags
   "dashboard-escape.js",
   "dashboard-time.js",

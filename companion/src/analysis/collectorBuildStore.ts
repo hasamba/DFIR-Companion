@@ -52,6 +52,10 @@ export interface CollectorBuild {
   collectorOs: string; // the value sent as Server.Utils.CreateCollector's OS parameter
   kind?: CollectorBuildKind; // absent = "embedded" (records before #3377)
   fallbackReason?: string; // the server's refusal that switched this build to a Generic package
+  // Copy as VQL: the analyst built it on the server by hand from a pasted program. The companion never
+  // saw the file — no flow, download or custody record — and keeps the record only so the returned zip
+  // imports (its password and bundle link). Recorded "ready" so secrets() and writeSecrets() keep it.
+  manual?: boolean;
   artifacts: string[]; // EXACTLY the list sent to the server (after OS filtering and pre-flight)
   superTimelineOnly: boolean;
   timeScope?: { start: string; end?: string };

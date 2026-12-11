@@ -15,6 +15,8 @@ function veloCollectorStatusText(b) {
   if (!b) return "";
   if (b.state === "building" && b.finalizing) return "Checking the collector…"; // #3357
   if (b.state === "building") return "Building on the Velociraptor server…";
+  if (b.state === "ready" && b.manual)
+    return "Copied as VQL: built on the Velociraptor server by hand · download it there (Server Artifacts → Uploaded Files)";
   if (b.state === "ready") {
     const mb = b.size ? ` (${(b.size / 1048576).toFixed(1)} MB)` : "";
     const pkg = b.kind === "package" ? " · Generic collector: run it with the Velociraptor program" : ""; // #3377
@@ -332,14 +334,14 @@ function veloShowCollectorBuild(box, b, url) {
   // A build being checked can no longer be cancelled (the server answers 409), so no Cancel (#3357).
   box.querySelector(".velo-col-cancel").style.display = b.state === "building" && !b.finalizing ? "" : "none";
   const dl = box.querySelector(".velo-col-dl");
-  if (b.state === "ready") {
+  if (b.state === "ready" && !b.manual) { // a Copy as VQL build was never on this machine
     dl.href = url + "/download";
     dl.textContent = `Download ${b.fileName || "collector"}`;
     dl.style.display = "";
   }
   // A Generic package also offers the Velociraptor program, and says how to run the two (#3377).
   const dl2 = box.querySelector(".velo-col-dl2");
-  const program = b.state === "ready" && b.program && b.program.fileName;
+  const program = b.state === "ready" && !b.manual && b.program && b.program.fileName;
   if (dl2) {
     if (program) {
       dl2.href = url + "/program";

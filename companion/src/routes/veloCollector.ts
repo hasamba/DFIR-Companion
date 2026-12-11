@@ -10,6 +10,7 @@
  *   DELETE /cases/:id/velociraptor/collector-builds/:buildId            cancel (cancels the server flow)
  *   GET    /cases/:id/velociraptor/collector-builds/:buildId/download   the collector program / package
  *   GET    /cases/:id/velociraptor/collector-builds/:buildId/program    a package's Velociraptor program (#3377)
+ *   (Copy as VQL — manual-vql-options / manual-vql — lives in veloManualVql.ts and shares this build store.)
  *
  * The auto password is in the POST response ONCE. No other route returns it, so a reload never shows
  * it again; the import of the returned zip reads it through listCollectorBuildSecrets().
@@ -37,6 +38,7 @@ import {
   type CollectorVelo,
 } from "../integrations/velociraptor/collectorServer.js";
 import { registerCollectorDownloadRoutes } from "./veloCollectorDownload.js";
+import { registerVeloManualVqlRoutes } from "./veloManualVql.js";
 import { packageRunView } from "./veloCollectorPackage.js";
 import { prepareUpstreamRun, UpstreamPrepareError } from "./veloBundleUpstream.js";
 import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
@@ -221,4 +223,5 @@ export function registerVeloCollectorRoutes(app: Express, ctx: RouteContext): vo
   });
 
   registerCollectorDownloadRoutes(app, ctx, builds, setVelo);
+  registerVeloManualVqlRoutes(app, ctx, builds); // Copy as VQL: no server needed, same build store
 }

@@ -125,6 +125,16 @@ export function buildHuntSpec(
   params?: Record<string, Record<string, string>>,
   check?: HuntSpecCheck,
 ): string | undefined {
+  const dict = buildHuntSpecDict(names, params, check);
+  return dict ? `spec=${dict}` : undefined;
+}
+
+/** The same parameters as a bare `dict(...)` expression (Copy as VQL filters it server-side first). */
+export function buildHuntSpecDict(
+  names: string[],
+  params?: Record<string, Record<string, string>>,
+  check?: HuntSpecCheck,
+): string | undefined {
   if (params == null) return undefined;
   if (!isPlainObject(params)) throw new HuntSpecError("hunt parameters must be an object keyed by artifact");
   const inHunt = new Set(names);
@@ -146,5 +156,5 @@ export function buildHuntSpec(
     const entry = artifactSpec(artifact, kv, declared.get(artifact));
     if (entry) entries.push(entry);
   }
-  return entries.length ? `spec=dict(${entries.join(", ")})` : undefined;
+  return entries.length ? `dict(${entries.join(", ")})` : undefined;
 }
