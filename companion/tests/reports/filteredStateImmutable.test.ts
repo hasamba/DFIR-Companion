@@ -11,6 +11,7 @@ import { seedDemoCase } from "../../src/analysis/seedDemoCase.js";
 import { renderInteractiveHtmlReport } from "../../src/reports/interactiveHtml.js";
 import { checkEvidenceSafety } from "../../src/reports/evidenceSafety.js";
 import { renderStandalonePresentationChecked } from "../../src/reports/presentationExport.js";
+import { caseOpenState } from "../../src/routes/caseOpenState.js";
 
 // #1915: concurrent report requests now share ONE filtered-state object. That is safe only while no
 // projection writes into it. Every projection here runs over a deep-frozen state, so an in-place
@@ -36,6 +37,7 @@ vi.mock("../../src/reports/filteredState.js", async (importOriginal) => {
 });
 
 let writer: ReportWriter;
+let sharedWriter: ReportWriter;
 const CASE = "demo";
 
 beforeAll(async () => {
@@ -46,6 +48,13 @@ beforeAll(async () => {
   writer = new ReportWriter(cases, state, {
     scope: new ScopeStore(cases),
     falsePositives: new FalsePositiveStore(cases),
+  });
+  // #3548: the composition's writer reads the case-open panels' shared raw state, which the test
+  // runner deep-freezes, and keeps its projections: both must stay untouched by every reader.
+  sharedWriter = new ReportWriter(cases, state, {
+    scope: new ScopeStore(cases),
+    falsePositives: new FalsePositiveStore(cases),
+    sharedState: caseOpenState(cases, state),
   });
   // The seeded demo case must actually reach the projections, or the test proves nothing.
   const filtered = await writer.filteredState(CASE);
@@ -105,6 +114,25 @@ describe("report projections never write into the shared filtered state (#1915)"
 
   it.each(projections)("%s runs over a frozen state", async (_name, run) => {
     await expect(run()).resolves.toBeDefined();
+  });
+
+  it("geoMap runs over a frozen raw state (#3548)", async () => {
+    await expect(sharedWriter.geoMap(CASE)).resolves.toBeDefined();
+  });
+
+  it("the shared-state writer's projections run over its frozen raw state (#3548)", async () => {
+    const runs = [
+      () => sharedWriter.filteredState(CASE),
+      () => sharedWriter.assetGraph(CASE),
+      () => sharedWriter.evidenceGraph(CASE),
+      () => sharedWriter.lateralPaths(CASE),
+      () => sharedWriter.anomalies(CASE),
+      () => sharedWriter.writeAll(CASE),
+      () => sharedWriter.docx(CASE),
+      () => sharedWriter.geoMap(CASE),
+    ];
+    const results = await Promise.allSettled(runs.map((run) => run()));
+    expect(results.filter((r) => r.status === "rejected")).toEqual([]);
   });
 
   it("all of them at once, sharing one state, still succeed", async () => {

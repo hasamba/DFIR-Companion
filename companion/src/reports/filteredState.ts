@@ -34,7 +34,7 @@ import { summarizeWeaknesses } from "../analysis/awsAccountWeaknessSummary.js";
 // Everything here is a PROJECTION: nothing is written back to the case.
 
 export interface FilteredStateSources {
-  state: StateStore;
+  state: Pick<StateStore, "load">; // #3548: a shared, read-only reader may stand in (filteredStateCache.ts)
   cases: CaseStore;
   clockSkew?: ClockSkewStore;
   scope?: ScopeStore;

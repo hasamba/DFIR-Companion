@@ -82,6 +82,7 @@ import { createAuditHttpFetch } from "../integrations/audit/auditSend.js";
 import { nodeSmtpConnect } from "../integrations/notify/smtpClient.js";
 import { tlsConnectFor, tlsFetchFor } from "./tlsFetch.js";
 import { createGuardedFetch } from "../routes/outboundGuardedFetch.js";
+import { caseOpenState } from "../routes/caseOpenState.js";
 import { VeloHuntStore } from "../analysis/veloHuntStore.js";
 import { loadHuntReportData } from "../analysis/huntReportLoad.js";
 import { wireHuntGrading } from "./huntGrading.js";
@@ -524,6 +525,8 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   const lateralPathDismissStore = new LateralPathDismissStore(store);
   const reportWriter = new ReportWriterImpl(store, stateStore, {
     custodyStore,
+    // #3548: full report projections read the case-open panels' shared state and keep per revision.
+    sharedState: caseOpenState(store, stateStore),
     // Signs the custody manifest that travels inside a redacted package. Same secret createApp
     // loads; loadOrCreateInstanceSecret reads the persisted file, so both see the same value.
     instanceSecret: loadOrCreateInstanceSecret(store.casesRoot),

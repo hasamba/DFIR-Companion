@@ -152,6 +152,9 @@ interface Agg {
   last?: string;
 }
 
+const DOTTED_RUN = /^[\d.]+$/;
+const DIGIT_DOT_RUNS = /[\d.]+/g;
+
 export function buildGeoMap(state: InvestigationState, opts: GeoMapOptions = {}): GeoMapData {
   const maxMarkers = opts.maxMarkers && opts.maxMarkers > 0 ? opts.maxMarkers : 2000;
   const maxFlows = opts.maxFlows && opts.maxFlows > 0 ? opts.maxFlows : 500;
@@ -162,11 +165,19 @@ export function buildGeoMap(state: InvestigationState, opts: GeoMapOptions = {})
   const byValue = new Map<string, IOC>();
   for (const i of ipIocs) byValue.set(i.value.trim().toLowerCase(), i);
 
-  // Boundary-aware description matchers (so "1.1.1.1" does NOT match inside "11.1.1.10").
-  const descMatchers = ipIocs.map((i) => ({
-    ioc: i,
-    re: new RegExp(`(?<![\\d.])${escapeRegExp(i.value.trim().toLowerCase())}(?![\\d.])`),
-  }));
+  // Boundary-aware description matching (so "192.0.2.1" does NOT match inside "192.0.2.10"): a value
+  // matches where it is not touched by a digit or a dot on either side. For a value made only of digits
+  // and dots that is exactly "the value is one whole digit/dot run of the description", so those are
+  // looked up from the description's runs (#3548: one regex per IP IOC per event took 17 s on 20k
+  // events). Any other value (IPv6, empty, odd) keeps its own regex. The set each event yields is the
+  // same; its order only feeds per-IOC aggregates, which do not depend on it.
+  const byRun = new Map<string, IOC[]>();
+  const descMatchers: Array<{ ioc: IOC; re: RegExp }> = [];
+  for (const i of ipIocs) {
+    const v = i.value.trim().toLowerCase();
+    if (DOTTED_RUN.test(v)) byRun.set(v, [...(byRun.get(v) ?? []), i]);
+    else descMatchers.push({ ioc: i, re: new RegExp(`(?<![\\d.])${escapeRegExp(v)}(?![\\d.])`) });
+  }
 
   // Accumulate per-IOC severity / eventCount / sources / first-last from referencing events.
   const agg = new Map<string, Agg>();
@@ -189,6 +200,10 @@ export function buildGeoMap(state: InvestigationState, opts: GeoMapOptions = {})
     add(e.srcIp);
     add(e.dstIp);
     const desc = e.description.toLowerCase();
+    if (byRun.size) {
+      for (const run of new Set(desc.match(DIGIT_DOT_RUNS) ?? []))
+        for (const i of byRun.get(run) ?? []) out.set(i.id, i);
+    }
     for (const { ioc, re } of descMatchers) if (re.test(desc)) out.set(ioc.id, ioc);
     return [...out.values()];
   }
