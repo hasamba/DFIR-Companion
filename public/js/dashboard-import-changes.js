@@ -70,6 +70,7 @@
     importMetaSeq++, dropSeq++;
     clearImportMeta(caseId);
     dropCase = caseId;
+    dropDismissed = caseId === null ? new Set() : readDropDismissed(caseId);
     hideBanner("dropStatus");
     if (window.resetDropHeld) window.resetDropHeld(caseId); // retires the held read and its re-poll
   }
@@ -91,14 +92,32 @@
   let dropCase = null;
   let dropSeq = 0;
   // Waiting files the analyst dismissed the raw-file banner for. They stay in drop/, so every later
-  // sweep lists them again; Dismiss holds until a NEW file starts waiting (or another case opens).
+  // sweep lists them again; Dismiss holds until a NEW file starts waiting. It is kept per case in
+  // localStorage, so reopening the case or reloading the page does not raise the banner again.
   let dropDismissed = new Set();
+  const dropDismissKey = (caseId) => `dfir.dropDismissed.${caseId}`;
+  function readDropDismissed(caseId) {
+    try {
+      const v = JSON.parse(localStorage.getItem(dropDismissKey(caseId)) || "[]");
+      return new Set(Array.isArray(v) ? v.filter((n) => typeof n === "string") : []);
+    } catch {
+      return new Set(); // storage blocked or the value is corrupt: the banner simply shows
+    }
+  }
+  function writeDropDismissed(caseId, set) {
+    try {
+      if (set.size) localStorage.setItem(dropDismissKey(caseId), JSON.stringify([...set]));
+      else localStorage.removeItem(dropDismissKey(caseId));
+    } catch {
+      // storage blocked: Dismiss still holds for this page session
+    }
+  }
   function loadDropStatus(caseId) {
     if (!icOnScreen(caseId)) return; // a late caller for a case the analyst has left
     icListenReset();
     if (dropCase !== caseId) {
       dropCase = caseId;
-      dropDismissed = new Set();
+      dropDismissed = readDropDismissed(caseId);
       hideBanner("dropStatus");
     }
     const seq = ++dropSeq;
@@ -124,7 +143,9 @@
     const pending = st.pendingRawInputs || [];
     const names = pending.map((p) => p.relpath);
     // Forget files that left drop/, so one dropped again later raises the banner again.
-    dropDismissed = new Set(names.filter((n) => dropDismissed.has(n)));
+    const kept = new Set(names.filter((n) => dropDismissed.has(n)));
+    if (kept.size !== dropDismissed.size && dropCase) writeDropDismissed(dropCase, kept);
+    dropDismissed = kept;
     if (!pending.length || names.every((n) => dropDismissed.has(n))) {
       el.style.display = "none";
       el.innerHTML = "";
@@ -147,6 +168,7 @@
     if (dis)
       dis.onclick = () => {
         dropDismissed = new Set(names);
+        writeDropDismissed(caseId, dropDismissed);
         el.style.display = "none";
       };
     const cfg = document.getElementById("dropConfigure");
