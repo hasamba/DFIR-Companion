@@ -247,12 +247,20 @@ async function replayTagger(ctx: RouteContext, run: AnalysisRunManifest): Promis
   }
   const startedAt = new Date().toISOString();
   const scope = taggerScope(run);
-  const ruleset = await options.taggerStore.load();
-  const { tagsStore, stateStore } = options;
+  const { taggerStore, tagsStore, stateStore } = options;
   // Read, tag and save inside ONE state-lock section, like the manual "Run tagger" route (#1892):
   // a write that landed between an unlocked read and the save used to be overwritten. The section
   // spans the super-timeline stream — the same latency trade the manual route makes.
-  const next = await ctx.runStateExclusive(run.caseId, async () => {
+  const { next, rules } = await ctx.runStateExclusive(run.caseId, async () => {
+    // #3592: one read of the rules, at the point of use. The preflight allowed the replay only while
+    // the parent's rules were active; rules changed since then (or during the lock wait) refuse it,
+    // so the record never names one set while another graded.
+    const snap = await taggerStore.snapshot();
+    const rules = hashManifestValue(snap.text);
+    if (run.versions.rules && rules !== run.versions.rules) {
+      throw new Error("the tagger rules changed since the replay was checked");
+    }
+    const ruleset = snap.ruleset;
     const state = await stateStore.load(run.caseId);
     // Streamed like the "Run tagger" route (#1444): the super side arrives one batch at a time.
     const acc = createTaggerAccumulator(ruleset);
@@ -277,14 +285,15 @@ async function replayTagger(ctx: RouteContext, run: AnalysisRunManifest): Promis
     };
     if (applied.mutatedCount) await stateStore.save(tagged);
     // The child run below describes exactly this snapshot, the one the section saved.
-    return tagged;
+    return { next: tagged, rules };
   });
   await options.analysisRunStore.record(run.caseId, {
     kind: "deterministic",
     parentRunId: run.id,
     startedAt,
     finishedAt: new Date().toISOString(),
-    versions: { schema: "tagger/v1", rules: run.versions.rules },
+    // The hash of the rules that graded — equal to the parent's when it recorded one.
+    versions: { schema: "tagger/v1", rules },
     input: {
       artifacts: [],
       // The forensic ids, as the manual "Run tagger" route records them (#1444): the super side
