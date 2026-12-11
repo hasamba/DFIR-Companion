@@ -770,9 +770,11 @@ export async function importVelociraptorBulk(
       release();
       const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
       if (atCommit?.count) {
-        sink.log(
-          `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
-          caseId,
+        await afterCommit(sink, caseId, opts.label, "the cap report", () =>
+          sink.log(
+            `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
+            caseId,
+          ),
         );
       }
       // The caller gets the state only, and its settle cannot see rows already gone: report them here.

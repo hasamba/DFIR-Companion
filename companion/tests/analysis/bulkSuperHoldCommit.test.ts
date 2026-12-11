@@ -42,4 +42,20 @@ describe("commitBulkSuperCap", () => {
     expect(out).toBeUndefined();
     expect(logs[0]).toMatch(/super-timeline cap pass FAILED: pass failed/);
   });
+
+  it("does not throw when a failed pass meets a logger that throws too", async () => {
+    const out = await commitBulkSuperCap(
+      {
+        commitSuperCap: async () => {
+          throw new Error("pass failed");
+        },
+        log: () => {
+          throw new Error("log write failed");
+        },
+      },
+      "c1",
+      "x.json",
+    );
+    expect(out).toBeUndefined();
+  });
 });

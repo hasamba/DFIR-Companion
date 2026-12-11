@@ -43,9 +43,12 @@ export async function commitBulkSuperCap(
     evicted = await sink.commitSuperCap(caseId);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    sink.log(
-      `[import] ${caseId} ${label}: super-timeline cap pass FAILED: ${detail} — the super-timeline stays above its cap until the next import`,
-      caseId,
+    // Guarded: a logger that throws must not fail an import whose rows are already kept (#3576).
+    await afterCommit(sink, caseId, label, "the cap pass report", () =>
+      sink.log(
+        `[import] ${caseId} ${label}: super-timeline cap pass FAILED: ${detail} — the super-timeline stays above its cap until the next import`,
+        caseId,
+      ),
     );
     return undefined;
   }
