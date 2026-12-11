@@ -26,6 +26,8 @@ import type { OperationalMetricsStore } from "./operationalMetrics.js";
 import type { ForensicRow } from "./forensicRows.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 
+type RulesSnapshot = Awaited<ReturnType<TaggerStore["snapshot"]>>;
+
 export interface AutoTagDeps {
   taggerStore?: TaggerStore;
   tagsStore?: TagsStore;
@@ -55,13 +57,14 @@ export async function autoTagNewEvents(
   if (!settings.auto) return finished;
   let graded: GradeWrite;
   const startedAt = new Date().toISOString();
-  let active: { text: string };
-  let ruleSource: Awaited<ReturnType<TaggerStore["provenance"]>>;
+  let snap: RulesSnapshot;
   let applied: Awaited<ReturnType<typeof runAndApplyTagger>>;
   try {
-    active = await taggerStore.readActive();
-    ruleSource = await taggerStore.provenance(); // named in the run ledger and the report (#2349)
-    const ruleset = await taggerStore.load(); // throws on an invalid hand-edited file
+    // ONE read (#3588): the rules that grade, their hash and their rule-pack label (#2349) cannot
+    // come from different sets. Throws on an invalid hand-edited file; a label that cannot be
+    // worked out is undefined and the run is recorded without it.
+    snap = await taggerStore.snapshot();
+    const { ruleset } = snap;
     if (!ruleset.rules.length) return finished;
     // Tags first, from the rows handed in; the forensic grade/MITRE change after, below.
     // The rules run in slices (#2716): over a large import this was minutes of blocked event loop.
@@ -88,8 +91,7 @@ export async function autoTagNewEvents(
   try {
     await reportTagging(deps, caseId, added, graded.written, applied, {
       startedAt,
-      active,
-      ruleSource,
+      snap,
       settings,
     });
   } catch (err) {
@@ -141,8 +143,7 @@ async function reportTagging(
   applied: Awaited<ReturnType<typeof runAndApplyTagger>>,
   run: {
     startedAt: string;
-    active: { text: string };
-    ruleSource: Awaited<ReturnType<TaggerStore["provenance"]>>;
+    snap: RulesSnapshot;
     settings: ReturnType<typeof readTaggerSettings>;
   },
 ): Promise<void> {
@@ -167,7 +168,7 @@ async function reportTagging(
     finishedAt: new Date().toISOString(),
     versions: {
       schema: "tagger/v1",
-      rules: hashManifestValue(run.active.text),
+      rules: hashManifestValue(run.snap.text),
     },
     input: {
       artifacts: [],
@@ -176,7 +177,11 @@ async function reportTagging(
       selectionHash: hashManifestValue(added.map((event) => event.id)),
     },
     configuration: {
-      parameters: { analyzer: "tagger", mode: "automatic", rulePack: run.ruleSource },
+      parameters: {
+        analyzer: "tagger",
+        mode: "automatic",
+        ...(run.snap.label !== undefined ? { rulePack: run.snap.label } : {}),
+      },
       filteringPolicy: { scope: run.settings.scope },
     },
     output: {
