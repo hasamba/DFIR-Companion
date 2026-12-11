@@ -50,11 +50,29 @@ async function until(flags: Int32Array, index: number): Promise<void> {
   }
 }
 
+type Lane = { request: (message: Record<string, unknown>) => Promise<unknown> };
+
+// Records, on the main thread, every read the pool posts to a reader thread, so a test can see that
+// a read has not been posted yet without depending on how fast the reader thread runs.
+function recordReadPosts(pool: CaseSqliteWorkerPool): string[] {
+  const posted: string[] = [];
+  const lanes = pool as unknown as { readers: Lane[]; quickReader: Lane };
+  for (const lane of [...lanes.readers, lanes.quickReader]) {
+    const original = lane.request.bind(lane);
+    lane.request = (message) => {
+      posted.push(`${String(message.op)} ${String(message.dbPath)}`);
+      return original(message);
+    };
+  }
+  return posted;
+}
+
 async function setup(): Promise<{
   pool: CaseSqliteWorkerPool;
   db: string;
   flags: Int32Array;
   sab: SharedArrayBuffer;
+  posted: string[];
 }> {
   const dir = await mkdtemp(join(tmpdir(), "dfir-restore-tail-"));
   const db = join(dir, "investigation.sqlite");
@@ -63,28 +81,31 @@ async function setup(): Promise<{
   await pool.request({ op: "saveState", dbPath: join(dir, "warm.sqlite") });
   await pool.request({ op: "loadState", dbPath: join(dir, "warm.sqlite") });
   const sab = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
-  return { pool, db, flags: new Int32Array(sab), sab };
+  return { pool, db, flags: new Int32Array(sab), sab, posted: recordReadPosts(pool) };
 }
 
-// Asserts the read is still waiting while the save is gated, then that it sees the save.
-async function expectReadWaitsForSave(read: Promise<number>, flags: Int32Array): Promise<void> {
-  let settled = false;
-  void read.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
-  await sleep(150);
+// Called once the restore has settled while the save is still gated in the writer. A timer turn
+// drains every continuation the pool has ready; the read must not have been posted to a reader yet.
+// Then the save is released and the read must be posted and see it.
+async function expectReadWaitsForSave(
+  read: Promise<number>,
+  flags: Int32Array,
+  posted: string[],
+  db: string,
+): Promise<void> {
+  await sleep(20);
   try {
-    expect(settled).toBe(false);
+    expect(posted).not.toContain(`loadState ${db}`);
   } finally {
     raise(flags, RELEASE_SAVE);
   }
   expect(await read).toBe(1);
+  expect(posted).toContain(`loadState ${db}`);
 }
 
 describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
   it("a read submitted while the restore runs waits for the save queued behind it", async () => {
-    const { pool, db, flags, sab } = await setup();
+    const { pool, db, flags, sab, posted } = await setup();
     try {
       const restore = pool.request({
         op: "restoreDatabase",
@@ -97,7 +118,7 @@ describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
       const read = pool.request<number>({ op: "loadState", dbPath: db, flags: sab });
       raise(flags, RELEASE_RESTORE);
       await restore;
-      await expectReadWaitsForSave(read, flags);
+      await expectReadWaitsForSave(read, flags, posted, db);
       await save;
     } finally {
       raise(flags, RELEASE_RESTORE);
@@ -106,7 +127,7 @@ describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
   });
 
   it("a failed restore still leaves the queued save as the write the read waits for", async () => {
-    const { pool, db, flags, sab } = await setup();
+    const { pool, db, flags, sab, posted } = await setup();
     try {
       const restore = pool.request({
         op: "restoreDatabase",
@@ -120,7 +141,7 @@ describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
       const read = pool.request<number>({ op: "loadState", dbPath: db, flags: sab });
       raise(flags, RELEASE_RESTORE);
       await expect(restore).rejects.toThrow("restore failed");
-      await expectReadWaitsForSave(read, flags);
+      await expectReadWaitsForSave(read, flags, posted, db);
       await save;
     } finally {
       raise(flags, RELEASE_RESTORE);
@@ -129,7 +150,7 @@ describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
   });
 
   it("a read submitted before the restore dispatches still waits for the save", async () => {
-    const { pool, db, flags, sab } = await setup();
+    const { pool, db, flags, sab, posted } = await setup();
     try {
       const restore = pool.request({
         op: "restoreDatabase",
@@ -142,7 +163,7 @@ describe("CaseSqliteWorkerPool restore then save then read (#3578)", () => {
       await until(flags, RESTORE_STARTED);
       raise(flags, RELEASE_RESTORE);
       await restore;
-      await expectReadWaitsForSave(read, flags);
+      await expectReadWaitsForSave(read, flags, posted, db);
       await save;
     } finally {
       raise(flags, RELEASE_RESTORE);
