@@ -259,6 +259,17 @@ export class TagsStore {
     );
   }
 
+  // Remove the automatic tagger's tags with these ids — the tags a failed bulk import's tagger created
+  // (#3582), whatever row they name or whether it was ever stored. A tag the run did not create is not
+  // in the list (addMany is idempotent), and a tag not authored by the tagger is never removed.
+  async removeTaggerTagsById(caseId: string, tagIds: readonly string[]): Promise<number> {
+    const ids = [...new Set(tagIds)].filter((id): id is string => typeof id === "string");
+    if (!ids.length) return 0;
+    return this.lock.runExclusive(caseId, () =>
+      this.request<number>(caseId, { op: "tagsRemoveTaggerIds", tagIds: ids }),
+    );
+  }
+
   // Remove every tag whose author starts with `prefix`; returns how many were removed. Backs the
   // tagger's "Clear tagger tags" (prefix "tagger:") so a noisy ruleset is fully reversible WITHOUT
   // touching analyst-authored tags.

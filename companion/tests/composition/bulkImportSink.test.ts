@@ -239,7 +239,7 @@ describe("importVelociraptor on the bulk path with real stores", () => {
   it("when the tag cleanup fails, the rows are still gone and the line says which tags remain", async () => {
     const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "10" })!;
     const pipeline = pipelineWith(sink);
-    tagsStore.removeTaggerTagsFor = async () => {
+    tagsStore.removeTaggerTagsById = async () => {
       throw new Error("tags.json locked");
     };
     const rows = Array.from({ length: 30 }, (_, i) => mftRow(i + 1));
@@ -255,7 +255,7 @@ describe("importVelociraptor on the bulk path with real stores", () => {
     expect((await stateStore.load("c1")).forensicTimeline).toEqual([]);
     expect((await superStore.query("c1", { limit: 1000 })).total).toBe(0);
     expect(logs.at(-1)).toMatch(
-      /rolled back 1 forensic \/ 20 super row\(s\); tag cleanup FAILED: tags.json locked — the tagger's tags on the removed rows remain/,
+      /rolled back 1 forensic \/ 20 super row\(s\); tag cleanup FAILED: tags.json locked — the run's tagger tags remain/,
     );
     expect((await tagsStore.load("c1")).map((t) => t.targetId)).toEqual(["19e6"]);
   });

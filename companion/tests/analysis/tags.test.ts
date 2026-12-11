@@ -37,6 +37,31 @@ describe("TagsStore", () => {
     expect(await store.removeTaggerTagsFor("c1", [])).toBe(0);
   });
 
+  // #3582: a rolled-back bulk import removes exactly the tags its tagger created, by tag id.
+  it("removeTaggerTagsById drops only tagger-authored tags with the named ids", async () => {
+    const a = await store.add("c1", {
+      targetType: "event",
+      targetId: "e1",
+      author: "tagger:rule-a",
+      label: "x",
+    });
+    const kept = await store.add("c1", {
+      targetType: "event",
+      targetId: "e1",
+      author: "tagger:rule-a",
+      label: "y",
+    });
+    const analyst = await store.add("c1", {
+      targetType: "event",
+      targetId: "e2",
+      author: "alice",
+      label: "z",
+    });
+    expect(await store.removeTaggerTagsById("c1", [a.id, analyst.id, a.id, "missing"])).toBe(1);
+    expect((await store.load("c1")).map((t) => t.id)).toEqual([kept.id, analyst.id]);
+    expect(await store.removeTaggerTagsById("c1", [])).toBe(0);
+  });
+
   it("returns [] when no tags exist", async () => {
     expect(await store.load("c1")).toEqual([]);
   });
