@@ -58,10 +58,14 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
     if (!settings.auto) return null;
     let ruleset: Awaited<ReturnType<TaggerStore["load"]>>;
     let rulesHash: string;
+    let rulePack: string | undefined;
     try {
-      const active = await taggerStore.readActive();
-      ruleset = await taggerStore.load(); // throws on an invalid hand-edited file → skip, as autoTagNewEvents does
-      rulesHash = hashManifestValue(active.text);
+      // One read (#3583): the rules that grade, their hash and their label. Throws on an invalid
+      // hand-edited file → skip, as autoTagNewEvents does.
+      const snap = await taggerStore.snapshot();
+      ruleset = snap.ruleset;
+      rulesHash = hashManifestValue(snap.text);
+      rulePack = snap.label;
     } catch (err) {
       deps.log(`[tagger] ${caseId} bulk auto-tag skipped: ${(err as Error).message}`, caseId);
       return null;
@@ -72,6 +76,7 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
     const mutateForensic = mode === "forensic" && settings.scope !== "super";
     return {
       rulesHash,
+      ...(rulePack !== undefined ? { rulePack } : {}),
       async apply(id, events) {
         const applied = await runAndApplyTagger({
           caseId: id,
@@ -95,8 +100,8 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
 
   const recordRun = async (caseId: string, s: BulkRunSummary): Promise<void> => {
     if (!deps.analysisRunStore) return;
-    // Which rules graded this import (#2349), when the tagger ran on it.
-    const rulePack = s.rulesHash ? await deps.taggerStore?.provenance().catch(() => undefined) : undefined;
+    // Which rules graded this import (#2349), when the tagger ran on it — read with its hash (#3583).
+    const rulePack = s.rulesHash ? s.rulePack : undefined;
     try {
       await deps.analysisRunStore.record(caseId, {
         kind: "deterministic",

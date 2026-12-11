@@ -1,7 +1,9 @@
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SuperEviction } from "../superTimelineStore.js";
 import type { vrBulkInternals } from "../velociraptorImport.js";
-import type { BulkImportSink, BulkRunSummary } from "./velociraptorBulk.js";
+import type { BatchTagger, BulkImportSink, BulkRunSummary } from "./velociraptorBulk.js";
+import type { InvestigationState } from "../stateTypes.js";
+import type { MergeCommitHooks } from "../mergeCommitCheck.js";
 
 /**
  * The bookkeeping at the end of a batched Velociraptor run (#3576): the debug totals, the "bulk done"
@@ -70,7 +72,7 @@ export function bulkRunSummary(
   label: string,
   mode: "forensic" | "super-only",
   totals: BulkRunTotals,
-  rulesHash: string | null,
+  tagger: Pick<BatchTagger, "rulesHash" | "rulePack"> | null | undefined,
   startedAt: string,
   finishedAt: string,
 ): BulkRunSummary {
@@ -84,7 +86,8 @@ export function bulkRunSummary(
     superAppended: totals.superAppended,
     batches: totals.batches,
     tagged: totals.tagged,
-    rulesHash,
+    rulesHash: tagger?.rulesHash ?? null,
+    ...(tagger?.rulePack !== undefined ? { rulePack: tagger.rulePack } : {}),
     startedAt,
     finishedAt,
   };
@@ -110,5 +113,46 @@ export async function afterCommit(
     } catch {
       // The logger is what failed. The import stays committed; nothing else can report this.
     }
+  }
+}
+
+/**
+ * The forensic run's commit point (#1480): `merge` saves the import's timeline note and IOCs, and
+ * "saved" is the commit (#3583). A failure after the save — the dashboards' notice, the reload behind
+ * it — is logged and the import kept, as every other step after the commit is. A write that threw is
+ * checked against the case (analysis/mergeCommitCheck.ts): it landed → kept; the case cannot be read
+ * → the rows are kept and the log says the outcome is unknown, since deleting rows whose note may be
+ * stored is the inconsistency this guards against. Only a merge that did not save is rethrown, for
+ * the caller to roll back.
+ */
+export async function commitFinalMerge(
+  sink: LogSink,
+  caseId: string,
+  label: string,
+  merge: (hooks: MergeCommitHooks) => Promise<InvestigationState>,
+): Promise<InvestigationState> {
+  let saved: InvestigationState | undefined;
+  let unknown = false;
+  const hooks: MergeCommitHooks = {
+    onSaved: (state) => {
+      saved = state;
+    },
+    onUnknown: (state) => {
+      saved = state;
+      unknown = true;
+    },
+  };
+  try {
+    return await merge(hooks);
+  } catch (err) {
+    if (!saved) throw err;
+    const reason = err instanceof Error ? err.message : String(err);
+    const line = unknown
+      ? `the outcome of the final merge is unknown (${reason}); the run's rows are kept — check the case timeline for this import's note`
+      : `the final merge saved; its notice failed: ${reason} — the import is kept`;
+    await afterCommit(sink, caseId, label, "the commit report", () =>
+      sink.log(`[import] ${caseId} ${label}: ${line}`, caseId),
+    );
+    return saved;
   }
 }

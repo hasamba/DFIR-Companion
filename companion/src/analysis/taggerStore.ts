@@ -225,16 +225,38 @@ export class TaggerStore {
   }
 
   private async readActiveText(): Promise<Omit<ActiveRules, "revision">> {
+    const { packLabel: _packLabel, ...active } = await this.readActiveSource();
+    return active;
+  }
+
+  // The active text with, for a pack, the label from the same read (#3583).
+  private async readActiveSource(): Promise<Omit<ActiveRules, "revision"> & { packLabel?: string }> {
     const env = this.envPath();
     if (env) return { text: await readFile(env, "utf8"), source: "env", path: env };
     if (await exists(this.userRulesPath)) {
       return { text: await readFile(this.userRulesPath, "utf8"), source: "user", path: this.userRulesPath };
     }
     const pack = await this.activePack();
-    if (pack) return { text: pack.text, source: "pack", path: pack.path };
+    if (pack) return { text: pack.text, source: "pack", path: pack.path, packLabel: pack.label };
     const def = this.resolveDefaultPath();
     if (def) return { text: await readFile(def, "utf8"), source: "default", path: def };
     return { text: "", source: "default", path: this.userRulesPath };
+  }
+
+  /**
+   * One read of the active rules (#3583): their text, the compiled ruleset and the provenance label,
+   * so a record cannot pair one set's hash with another's label or grading. Throws as `load` does on
+   * an invalid file; a label that cannot be worked out is left undefined, never an error.
+   */
+  async snapshot(): Promise<{
+    text: string;
+    ruleset: CompiledRuleset & { source: RulesSource };
+    label: string | undefined;
+  }> {
+    const active = await this.readActiveSource();
+    const ruleset = { ...compileTextCached(active.text), source: active.source };
+    const label = await this.labelFor(active.source, active.packLabel).catch(() => undefined);
+    return { text: active.text, ruleset, label };
   }
 
   /** Load + compile the active ruleset. Throws (YAML/validation error) rather than partially load. */
@@ -349,11 +371,16 @@ export class TaggerStore {
    * (#2349) — the tagger's counterpart of the Sigma release stamp.
    */
   async provenance(): Promise<string> {
-    const active = await this.readActiveText();
-    if (active.source === "env") return "operator rules file (TAGGER_RULES_FILE)";
-    if (active.source === "default") return this.bundledLabel();
+    return this.labelFor((await this.readActiveText()).source);
+  }
+
+  // `packLabel`: the label read with a pack's text, so the two cannot come from different packs.
+  private async labelFor(source: RulesSource, packLabel?: string): Promise<string> {
+    if (source === "env") return "operator rules file (TAGGER_RULES_FILE)";
+    if (source === "default") return this.bundledLabel();
+    if (source === "pack" && packLabel !== undefined) return packLabel;
     const upstream = await this.upstream();
-    if (active.source === "pack") return upstream?.label ?? "rule pack";
+    if (source === "pack") return upstream?.label ?? "rule pack";
     return `analyst-edited rules (based on ${upstream?.label ?? "the bundled rules"})`;
   }
 

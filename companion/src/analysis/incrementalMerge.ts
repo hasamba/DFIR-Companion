@@ -154,26 +154,39 @@ export async function mergeIncrementally(
 
   const writes = await describeWrites(store, caseId, corr, held, limit, ctx);
   if (typeof writes === "string") return fallback(writes);
-  const applied = await applyOrExplain(store, caseId, {
-    generation: snap.generation,
-    overview: { ...merged, forensicTimeline: [], iocs: [] },
-    iocs: {
-      updates: iocPart.stored.map((r, i) => ({ rowId: r.rowId, version: r.version, entity: merged.iocs[i] })),
-      inserts: merged.iocs.slice(iocPart.stored.length),
+  const applied = await applyOrExplain(
+    store,
+    caseId,
+    {
+      generation: snap.generation,
+      overview: { ...merged, forensicTimeline: [], iocs: [] },
+      iocs: {
+        updates: iocPart.stored.map((r, i) => ({
+          rowId: r.rowId,
+          version: r.version,
+          entity: merged.iocs[i],
+        })),
+        inserts: merged.iocs.slice(iocPart.stored.length),
+      },
+      forensic: {
+        deletes: corr.deletes.map((r) => ({ rowId: r.rowId, version: r.version })),
+        placed: writes.placed,
+      },
+      meta: { stamp, stable: !writes.folds },
     },
-    forensic: {
-      deletes: corr.deletes.map((r) => ({ rowId: r.rowId, version: r.version })),
-      placed: writes.placed,
-    },
-    meta: { stamp, stable: !writes.folds },
-  });
+    merged,
+  );
   if (applied) return fallback(applied);
   return { ok: true, state: merged, read: corr.input.length, written: writes.placed.length };
 }
 
 /** An apply that failed in a way that does not say whether it committed (analysis/caseMerge.ts). */
 export class MergeCommitUnknown extends Error {
-  constructor(readonly cause: unknown) {
+  /** `state` is what the write would have stored: a caller can check the case against it (#3583). */
+  constructor(
+    readonly cause: unknown,
+    readonly state?: InvestigationState,
+  ) {
     super("the incremental merge's write may or may not have committed");
   }
 }
@@ -187,6 +200,7 @@ async function applyOrExplain(
   store: StateStore,
   caseId: string,
   plan: Parameters<StateStore["mergeApply"]>[1],
+  merged: InvestigationState,
 ): Promise<string | null> {
   try {
     await store.mergeApply(caseId, plan);
@@ -194,7 +208,7 @@ async function applyOrExplain(
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
     if (typeof code === "string" && REFUSALS.has(code)) return (err as Error).message;
-    throw new MergeCommitUnknown(err);
+    throw new MergeCommitUnknown(err, merged);
   }
 }
 

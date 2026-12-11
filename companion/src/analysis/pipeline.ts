@@ -7,7 +7,8 @@ import type { CaseStateReader } from "./hostScopeLoad.js";
 import { type ExecSummary, type ExplainEventResult, type RemediationPlan } from "./responseSchema.js";
 import type { mergeDelta, WindowContext } from "./stateMerge.js";
 import { mergeDeltaYielding } from "./mergeYielding.js";
-import { mergeIntoCase, type CaseMergeResult } from "./caseMerge.js";
+import { announceCaseMerge, mergeIntoCase, type CaseMergeResult } from "./caseMerge.js";
+import type { MergeCommitHooks } from "./mergeCommitCheck.js";
 
 import { checkConfiguredPromptDrift } from "./promptCapabilities.js";
 import { type SuggestOutcome } from "./taggerRuleSuggest.js";
@@ -111,7 +112,7 @@ export class AnalysisPipeline {
       withStateLock: (caseId, fn) => this.withStateLock(caseId, fn),
       mergeWithAliases: (state, delta, ctx) => this.mergeWithAliases(state, delta, ctx),
       ...(opts.incrementalMerge
-        ? { mergeIntoCase: (caseId, delta, ctx) => this.mergeIntoCase(caseId, delta, ctx) }
+        ? { mergeIntoCase: (caseId, delta, ctx, hooks) => this.mergeIntoCase(caseId, delta, ctx, hooks) }
         : {}),
     };
     this.aiCtx = {
@@ -148,22 +149,19 @@ export class AnalysisPipeline {
   }
 
   // An importer's merge + save + announce (#1874, analysis/caseMerge.ts), with the same IOC aliases as
-  // mergeWithAliases. An incremental merge returns part of the case, so the dashboards are told the
-  // case changed and load it themselves (only when one is watching) instead of being handed the part.
+  // mergeWithAliases. `hooks`: the caller's commit point is the save, not the announce (#3583).
   private async mergeIntoCase(
     caseId: string,
     delta: Parameters<typeof mergeDelta>[1],
     ctx: WindowContext,
+    hooks?: MergeCommitHooks,
   ): Promise<CaseMergeResult> {
     const aliases = (await this.opts.iocAliasStore?.load(caseId))?.aliases;
     const withRefusals = await withDistinctBareHosts(this.opts.hostDuplicateDismissalStore, caseId, ctx);
     const withAliases = aliases ? { ...withRefusals, iocAliases: aliases } : withRefusals;
-    const out = await mergeIntoCase(this.opts.stateStore, caseId, delta, withAliases, (state) =>
-      mergeDeltaYielding(state, delta, withAliases),
-    );
-    if (out.complete) this.opts.onState?.(out.state);
-    else if (this.opts.onStateChanged) this.opts.onStateChanged(caseId);
-    else if (this.opts.onState) this.opts.onState(await this.opts.stateStore.load(caseId));
+    const merge = (state: InvestigationState) => mergeDeltaYielding(state, delta, withAliases);
+    const out = await mergeIntoCase(this.opts.stateStore, caseId, delta, withAliases, merge, hooks);
+    await announceCaseMerge(this.opts, caseId, out);
     return out;
   }
 

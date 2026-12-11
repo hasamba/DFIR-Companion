@@ -1,5 +1,6 @@
 import type { WindowContext, mergeDelta } from "../stateMerge.js";
 import type { CaseMergeResult } from "../caseMerge.js";
+import type { MergeCommitHooks } from "../mergeCommitCheck.js";
 import type { InvestigationState } from "../stateTypes.js";
 import type { StateStore } from "../stateStore.js";
 import type { SuperTimelineStore } from "../superTimelineStore.js";
@@ -93,6 +94,7 @@ export interface ImportContext {
     caseId: string,
     delta: Parameters<typeof mergeDelta>[1],
     ctx: WindowContext,
+    hooks?: MergeCommitHooks,
   ): Promise<CaseMergeResult>;
 }
 
