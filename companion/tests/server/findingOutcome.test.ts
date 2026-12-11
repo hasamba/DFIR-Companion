@@ -149,7 +149,8 @@ describe("finding-outcome routes", () => {
     const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-fout-state500-")));
     const { StateStore } = await import("../../src/analysis/stateStore.js");
     const stateStore = new StateStore(store);
-    stateStore.load = async () => {
+    // #3547: the claim key reads the findings-only overview.
+    stateStore.loadOverviewWithoutIocs = async () => {
       throw new Error("EIO: state unreadable");
     };
     const findingOutcomeStore = new FindingOutcomeStore(store);

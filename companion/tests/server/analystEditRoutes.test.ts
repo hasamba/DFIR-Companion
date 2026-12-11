@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,5 +172,49 @@ describe("key-question answers", () => {
           .send({ aiStatus: "answered", aiAnswer: "x" })
       ).status,
     ).toBe(409);
+  });
+});
+
+// #3547: an edit reads and saves the overview only. The forensic rows and the IOCs come back exactly
+// as they were, and neither a whole-case load nor a whole-case save runs.
+describe("analyst edits leave the rest of the case untouched (#3547)", () => {
+  it("every edit route keeps forensic rows and IOCs and skips the whole-case read and write", async () => {
+    const { app, stateStore } = await makeApp();
+    const s = await stateStore.load("c1");
+    const ev = (id: string) => ({
+      id,
+      timestamp: "2026-01-01T00:00:00Z",
+      description: `row ${id}`,
+      severity: "High" as const,
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    });
+    await stateStore.save({
+      ...s,
+      forensicTimeline: [ev("e1"), ev("e2")],
+      iocs: [{ id: "i1", type: "ip", value: "198.51.100.7", firstSeen: "2026-01-01T00:00:00Z" }],
+    });
+    const before = await stateStore.load("c1");
+    const load = vi.spyOn(stateStore, "load");
+    const save = vi.spyOn(stateStore, "save");
+    for (const [path, body] of [
+      ["/attack-path", { attackerPath: "My path" }],
+      ["/narrative", { narrativeTimeline: "My story" }],
+      ["/questions/q1/answer", { answer: "My answer", status: "answered" }],
+    ] as const) {
+      const res = await request(app).put(`/cases/c1${path}`).send(body);
+      expect(res.status, `${path}: ${res.text}`).toBe(200);
+    }
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    load.mockRestore();
+    save.mockRestore();
+    const after = await stateStore.load("c1");
+    expect(after.forensicTimeline).toEqual(before.forensicTimeline);
+    expect(after.iocs).toEqual(before.iocs);
+    expect(after.attackerPath).toBe("My path");
+    expect(after.narrativeTimeline).toBe("My story");
+    expect(after.keyQuestions[0].answer).toBe("My answer");
   });
 });
