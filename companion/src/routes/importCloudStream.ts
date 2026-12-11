@@ -9,6 +9,7 @@ import {
   type CloudStreamDisclosure,
 } from "../analysis/cloudStreamDisclosure.js";
 import { readTaggerSettings } from "../analysis/taggerRun.js";
+import { hashManifestValue } from "../analysis/analysisRunHash.js";
 import type { CompiledRuleset } from "../analysis/taggerRules.js";
 import type { ImportBase, RouteContext } from "./context.js";
 import { emitImportDebug } from "./importDebugEmit.js";
@@ -71,12 +72,38 @@ export function streamedImportMeta(
   return d ? { linesIn: d.records, streamDisclosure: describeCloudStreamDisclosure(d) } : {};
 }
 
-/** The tagger's ruleset when its severity rules may raise a forensic grade (TAGGER_AUTO on, scope not super-only). */
-async function preGradeRules(ctx: SettleContext): Promise<CompiledRuleset | null> {
+// The hash of the rules each streamed import pre-graded with (#3591), keyed and evicted exactly as
+// the disclosures are: the import's run record names the rules the import used, and an entry no
+// record consumes (a failed or resumed import) is never lent to the next import of the case.
+const rulesHashes = new Map<string, string>();
+
+function stashRulesHash(caseId: string, storedName: string, hash: string | undefined): void {
+  for (const k of rulesHashes.keys()) if (k.startsWith(`${caseId}\n`)) rulesHashes.delete(k);
+  if (hash !== undefined) rulesHashes.set(keyOf(caseId, storedName), hash);
+}
+
+/** The hash of the rules that import's pre-grader read, once; undefined when it used none. */
+export function consumeCloudStreamRulesHash(caseId: string, storedName: string): string | undefined {
+  const hash = rulesHashes.get(keyOf(caseId, storedName));
+  rulesHashes.delete(keyOf(caseId, storedName));
+  return hash;
+}
+
+interface PreGrade {
+  ruleset: CompiledRuleset;
+  rulesHash: string;
+}
+
+/**
+ * The tagger's ruleset when its severity rules may raise a forensic grade (TAGGER_AUTO on, scope not
+ * super-only), with the hash of the same read (#3591) so the run record names the rules that graded.
+ */
+async function preGradeRules(ctx: SettleContext): Promise<PreGrade | null> {
   const settings = readTaggerSettings();
   if (!settings.auto || settings.scope === "super" || !ctx.options.taggerStore) return null;
   try {
-    return await ctx.options.taggerStore.load();
+    const snap = await ctx.options.taggerStore.snapshot();
+    return { ruleset: snap.ruleset, rulesHash: hashManifestValue(snap.text) };
   } catch {
     return null; // an invalid hand-edited ruleset: the settle tagger skips it too
   }
@@ -98,6 +125,7 @@ async function importCloudFileLogged(
   log.info(formatImportStart({ caseId, label: storedName, kind, bytes }), { caseId });
   const startedAt = Date.now();
   const settle = routeSettleDeps(ctx);
+  const preGrade = await preGradeRules(ctx);
   try {
     const { state, disclosure } = await options.pipeline.importCloudFile(caseId, kind, storedPath, {
       label: base.label,
@@ -114,12 +142,13 @@ async function importCloudFileLogged(
         void (
           base.onParseProgress?.(done, total, `reading ${kind} records`) ?? base.onProgress?.(done, total)
         ),
-      preGradeRules: await preGradeRules(ctx),
+      preGradeRules: preGrade?.ruleset ?? null,
       onSuperRows:
         base.cloudBatch?.superRows ??
         (settle ? async (rows) => void (await settle.autoTagImported(caseId, rows)) : undefined),
     });
     stashDisclosure(caseId, storedName, disclosure);
+    stashRulesHash(caseId, storedName, preGrade?.rulesHash);
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "succeeded");
     return state;
