@@ -20,10 +20,10 @@
  * HEAVY_READ_ABANDONED_MAX_HOLD_MS, so a hung load cannot leak it. The handlers stop early on their
  * own (http/requestAbort.ts).
  *
- * NORMAL USE NEVER SEES A 503. One case open fires 39 of these reads (#2119, #2121, #2127, #3195,
- * #3235, #3267, #3509, #3527; #3503 took the chain out); the caps hold two such fan-outs together
- * (tests/composition/heavyReadGate.test.ts pins it, with 2 places to spare: one more case-open gated
- * path means HEAVY_READ_QUEUE_LIMIT has to move).
+ * NORMAL USE NEVER SEES A 503. One case open fires 38 of these reads (#2119, #2121, #2127, #3195,
+ * #3235, #3267, #3509, #3527; #3503 took the chain out, #3546 host-duplicates); the caps hold two such
+ * fan-outs together (tests/composition/heavyReadGate.test.ts pins it, with 4 places to spare: three
+ * more case-open gated paths mean HEAVY_READ_QUEUE_LIMIT has to move).
  * The numbers are constants, not settings, for the same reason as READ_WORKER_COUNT: they size the
  * server, not the analyst's workflow.
  *
@@ -126,7 +126,8 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   "/playbook-match",
   "/hypotheses",
   "/host-scope",
-  "/host-duplicates",
+  // Not /host-duplicates (#3546): its network-identity half reads only the forensic logon rows now, and
+  // its blocking half the same memoized host scan /host-duplicates/blocking runs ungated (#3531).
   "/second-look/preview",
   "/known-unknowns",
   "/login-graph",

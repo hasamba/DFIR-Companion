@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import request from "supertest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -99,11 +99,14 @@ describe("POST /cases/:id/false-positive/suggest", () => {
   });
 
   it("returns deterministic candidates for a finding anchor, excluding the anchor itself", async () => {
+    const load = vi.spyOn(stateStore, "load"); // #3547: a finding anchor reads the findings only
     const res = await request(app)
       .post("/cases/c1/false-positive/suggest")
       .send({ kind: "finding", ref: "f1" });
     expect(res.status).toBe(200);
     expect(res.body.candidates.map((c: { id: string }) => c.id)).toEqual(["f2"]);
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
   });
 
   it("returns aiUnavailable:true alongside deterministic candidates when no AI provider is configured", async () => {

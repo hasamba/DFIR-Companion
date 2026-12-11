@@ -22,6 +22,7 @@ import { sanitizeRuleInput } from "../analysis/iocWhitelist.js";
 import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
+import { caseOpenState } from "./caseOpenState.js";
 
 /**
  * Findings domain: the analyst-annotation & organization layer — the per-case side files that let
@@ -287,7 +288,13 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
       const ref = String(req.body?.ref ?? "").trim();
       if (!kind || !ref)
         return res.status(400).json({ error: "kind ('event'|'finding') and ref are required" });
-      const state = await options.stateStore.load(req.params.id);
+      // #3547: a finding anchor ranks findings only, so it reads no forensic row or IOC; an event
+      // anchor reads the panels' shared case-open copy (read-only, no signal: a client leaving
+      // still lets the request run to the end, as before).
+      const state =
+        kind === "finding"
+          ? await options.stateStore.loadOverviewWithoutIocs(req.params.id)
+          : await caseOpenState(ctx.store, options.stateStore).load(req.params.id);
       const similar = similarCandidates(state, kind, ref);
       if (!similar) return res.status(404).json({ error: `${kind} ${ref} not found` });
       const { anchorId, deterministic, anchorLabel, rest } = similar;

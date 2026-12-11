@@ -39,7 +39,8 @@ export function registerHostDuplicateRoutes(app: Express, ctx: RouteContext): vo
   }
 
   // Only the GET passes a signal; merge, dismiss and undo read this list around a write (#2128).
-  // The GET also reads the shared case-open state (#2126).
+  // The GET goes through the shared case-open reader (#2126), whose targeted logon read (#3546) feeds
+  // the network-identity pairs without a whole-case load.
   async function pending(caseId: string, signal?: AbortSignal): Promise<NearDuplicate[]> {
     return loadHostDuplicatePanelCandidates(
       {

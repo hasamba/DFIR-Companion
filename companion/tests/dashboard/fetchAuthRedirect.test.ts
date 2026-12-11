@@ -216,6 +216,7 @@ describe("case password dialog — Save asks for the new password at once (#3129
     const elements: Record<string, unknown> = Object.fromEntries(ids.map((id) => [id, el(id)]));
     elements.caseId = el("caseId", { value: "c1" });
     elements.cpNewPassword = el("cpNewPassword", { value: "hunter22" });
+    elements.cpConfirmPassword = el("cpConfirmPassword", { value: "hunter22" });
     const prompted: string[] = [];
     const window: Record<string, unknown> = {};
     const sandbox: Record<string, unknown> = {

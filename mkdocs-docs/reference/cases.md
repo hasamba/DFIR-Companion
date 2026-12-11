@@ -131,7 +131,8 @@ The toolbar also shows a disk-space warning if the cases folder is running low.
 ## Case Password Protection
 
 **☰ Case lifecycle → 🔒 Password…** sets a password on a case: opening it in the dashboard then
-requires that password. A **"remember on this computer"** checkbox skips the prompt on later visits
+requires that password. You type the new password twice; the dialog saves nothing until both
+match, because a forgotten password has no reset flow. A **"remember on this computer"** checkbox skips the prompt on later visits
 from the same browser; leave it unchecked and the case re-locks the moment you switch away, refresh,
 or close the tab.
 
