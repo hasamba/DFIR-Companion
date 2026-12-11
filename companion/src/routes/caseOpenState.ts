@@ -2,9 +2,9 @@
 //
 // Opening a case fires about fifteen panel GETs that each need the full forensic state (ioc-risk,
 // customer-exposure, cockpit, sessions, campaign-scope, served-exposure, kerberoast-chain, tls-graph,
-// sensitive-access, playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview,
-// known-unknowns). Each used to run its own StateStore.load: a full copy of every forensic row, two
-// at a time. They now go through the same ReportLiteCache the report-lite projections use (#2057),
+// sensitive-access, playbook-match, hypotheses, host-scope, second-look/preview, known-unknowns;
+// host-duplicates read it too until #3546 gave it a targeted logon-row read). Each used to run its
+// own StateStore.load: a full copy of every forensic row, two at a time. They now go through the same ReportLiteCache the report-lite projections use (#2057),
 // over the FULL state. #3506 added three more readers: GET collect-requests, GET main-source and
 // GET remediation's high-water mark (read only when a boundary holds a receipt).
 //
@@ -40,8 +40,9 @@ import type { Response } from "express";
 import { requestAbortSignal } from "../http/requestAbort.js";
 import { onCaseForgotten } from "../storage/caseKeyedState.js";
 import type { CaseStore } from "../storage/caseStore.js";
-import type { InvestigationState } from "../analysis/stateTypes.js";
+import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import type { CaseStateReader } from "../analysis/hostScopeLoad.js";
+import { readForensicLogonEvents } from "../analysis/forensicLogonRead.js";
 import { ReportLiteCache, caseReadRevision } from "../reports/reportLiteCache.js";
 import type { RouteContext } from "./context.js";
 
@@ -55,6 +56,8 @@ export interface CaseOpenStateSource {
 /** A shared, read-only case reader: `load` honours only `signal`; it never takes a write path. */
 export interface CaseOpenStateReader extends CaseStateReader {
   forensicHostsInOrder?(caseId: string): Promise<string[]>;
+  /** #3546: the duplicate-host panel's logon rows, a targeted read past the shared whole-case one. */
+  forensicLogonEvents(caseId: string): Promise<ForensicEvent[]>;
   /**
    * #3351: the case's exact read revision (caseReadRevision), or null when it cannot be known. A
    * GET that keeps its own derived answer keys it on this; the shared state above already is.
@@ -115,6 +118,12 @@ export function caseOpenState(cases: CaseStore, source: CaseOpenStateSource): Ca
     ...(source.forensicHostsInOrder
       ? { forensicHostsInOrder: (caseId: string) => source.forensicHostsInOrder!(caseId) }
       : {}),
+    // A case with no state in its database yet falls back to the shared load above (it migrates).
+    forensicLogonEvents: (caseId) =>
+      readForensicLogonEvents(
+        { databasePath: (id) => source.databasePath(id), load: (id) => cache.load(id, read(id)) },
+        caseId,
+      ),
   };
 }
 
