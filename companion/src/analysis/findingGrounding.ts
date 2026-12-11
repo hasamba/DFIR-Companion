@@ -23,7 +23,13 @@ import {
   type Severity,
   type NextStep,
 } from "./stateTypes.js";
-import { classifyVerdict, iocHasBehavioralEvent, shortHost } from "./iocAnchors.js";
+import {
+  buildBehavioralIndex,
+  classifyVerdict,
+  iocHasBehavioralEventIn,
+  shortHost,
+  type BehavioralIndex,
+} from "./iocAnchors.js";
 import { intelOrigins } from "./intelLineage.js";
 import { actionableAssertions } from "./intelViews.js";
 import { SEVERITY_RANK } from "./forensicGate.js";
@@ -536,6 +542,14 @@ export interface IntelCapInput {
   hostNames: ReadonlySet<string>; // the case's own host short-names (see iocAnchors.shortHost)
 }
 
+// #3571: one behavioral index per call, built on the first lookup (was one timeline scan per verdict
+// IOC per finding). The function form also skips the lookup for a conflicted IOC, whose class never
+// reads it — the same answer.
+function lazyBehavioralIndex(events: readonly ForensicEvent[]): () => BehavioralIndex {
+  let index: BehavioralIndex | undefined;
+  return () => (index ??= buildBehavioralIndex(events));
+}
+
 // The intel-only classification for ONE finding: null when it's not an over-graded intel-only finding,
 // else the verdict-carrying IOCs it rests on and whether any verdict conflicts with the case's own
 // infrastructure. Shared by the cap (below) and the corroborate-nextStep builder so the two never drift.
@@ -547,7 +561,7 @@ interface IntelOnlyVerdict {
 function classifyIntelOnlyFinding(
   f: Finding,
   iocById: ReadonlyMap<string, IOC>,
-  scopedEvents: readonly ForensicEvent[],
+  behavioral: () => BehavioralIndex,
   hostNames: ReadonlySet<string>,
 ): IntelOnlyVerdict | null {
   if (SEV_ORDER[f.severity] > SEV_ORDER.High) return null; // only High/Critical can be over-graded by intel
@@ -560,7 +574,10 @@ function classifyIntelOnlyFinding(
     .filter((i) => i.enrichments.some((e) => e.verdict === "malicious" || e.verdict === "suspicious"));
   if (!verdictIocs.length) return null; // not intel-driven
   const classes = verdictIocs.map((i) =>
-    classifyVerdict(i, { hasBehavioralEvent: iocHasBehavioralEvent(i.value, scopedEvents), hostNames }),
+    classifyVerdict(i, {
+      hasBehavioralEvent: () => iocHasBehavioralEventIn(i.value, behavioral()),
+      hostNames,
+    }),
   );
   const intelOnly = classes.every((c) => c === "lone-intel" || c === "multi-origin" || c === "conflicted");
   const behavioralGrounding =
@@ -576,8 +593,9 @@ function classifyIntelOnlyFinding(
 export function capIntelOnlyFindings(input: IntelCapInput): Finding[] {
   const { findings, iocs, scopedEvents, hostNames } = input;
   const iocById = new Map(iocs.map((i) => [i.id, i] as const));
+  const behavioral = lazyBehavioralIndex(scopedEvents);
   return findings.map((f) => {
-    const v = classifyIntelOnlyFinding(f, iocById, scopedEvents, hostNames);
+    const v = classifyIntelOnlyFinding(f, iocById, behavioral, hostNames);
     if (!v) return f;
     const note = v.hasConflict
       ? "capped: rests on a threat-intel verdict about the case's OWN infrastructure — most likely stale/wrong, verify before acting"
@@ -601,9 +619,10 @@ export function capIntelOnlyFindings(input: IntelCapInput): Finding[] {
 export function buildIntelCorroborationSteps(input: IntelCapInput): NextStep[] {
   const { findings, iocs, scopedEvents, hostNames } = input;
   const iocById = new Map(iocs.map((i) => [i.id, i] as const));
+  const behavioral = lazyBehavioralIndex(scopedEvents);
   const steps: NextStep[] = [];
   for (const f of findings) {
-    const v = classifyIntelOnlyFinding(f, iocById, scopedEvents, hostNames);
+    const v = classifyIntelOnlyFinding(f, iocById, behavioral, hostNames);
     if (!v) continue;
     const values = [...new Set(v.verdictIocs.map((i) => i.value))].slice(0, 3);
     const list = values.join(", ");
