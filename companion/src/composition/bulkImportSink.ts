@@ -21,6 +21,11 @@ import {
 } from "../analysis/ingest/velociraptorBulk.js";
 import { forgetRunTags, runTagIds } from "../analysis/ingest/bulkRunTagLedger.js";
 
+/** How many times a rollback tries to remove the run's tagger tags before it reports them left (#3589). */
+export const TAG_CLEANUP_ATTEMPTS = 3;
+/** The wait before the first retry of that step; it doubles before each later retry (#3589). */
+export const TAG_CLEANUP_RETRY_MS = 250;
+
 /**
  * Binds the batched Velociraptor driver (analysis/ingest/velociraptorBulk.ts, #1439) to the live
  * stores. Everything here is the same collaborator the whole-file seam uses, reached through its
@@ -45,6 +50,36 @@ export interface BulkImportSinkDeps {
   env?: NodeJS.ProcessEnv;
   /** The import memory guard: a forensic run re-checks its section's admission as it grows (#2812). */
   importMemory?: Pick<ImportMemoryGuard, "openSectionCheck">;
+  /** The first tag-cleanup retry wait (#3589); default TAG_CLEANUP_RETRY_MS. Tests pass 0. */
+  tagCleanupRetryMs?: number;
+}
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Removes the run's tagger tags by id, up to TAG_CLEANUP_ATTEMPTS times (#3589): a busy database
+ * on the first try must not leave them behind. The ids stay in the run's ledger until a removal
+ * succeeds. Resolves to the removed count, or to the last error, prefixed with the attempt count.
+ */
+async function removeRunTags(
+  tagsStore: TagsStore,
+  caseId: string,
+  run: BulkRunHandle,
+  tagIds: readonly string[],
+  firstRetryMs: number,
+): Promise<{ tags: number } | { tagsError: string }> {
+  let lastError = "";
+  for (let attempt = 1; attempt <= TAG_CLEANUP_ATTEMPTS; attempt++) {
+    if (attempt > 1) await wait(firstRetryMs * 2 ** (attempt - 2));
+    try {
+      const tags = await tagsStore.removeTaggerTagsById(caseId, tagIds);
+      forgetRunTags(run);
+      return { tags };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  return { tagsError: `after ${TAG_CLEANUP_ATTEMPTS} attempt(s): ${lastError}` };
 }
 
 export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | undefined {
@@ -145,9 +180,9 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
   // Both kinds in one transaction, by the run's own batch id; then the tags the run's tagger created
   // (#3582) — by tag id, never by the deleted rows: the tagger tags a batch before the row budget cuts
   // it and the cap can evict the run's own rows, and a row the run re-inserted may carry a tag from
-  // before it. The tags step is kept apart on purpose: the rows are already gone when it runs, and a
-  // failure there is reported, not thrown — tagger tags on missing rows are inert and "Clear tagger
-  // tags" removes them.
+  // before it. The tags step is kept apart on purpose: the rows are already gone when it runs. It is
+  // retried a bounded number of times (#3589); a failure after the last try is reported, not thrown —
+  // tagger tags on missing rows are inert.
   const rollback = async (caseId: string, run: BulkRunHandle): Promise<BulkRollbackSummary> => {
     const kinds =
       run.mode === "forensic"
@@ -161,13 +196,8 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
     };
     const tagIds = runTagIds(run);
     if (!deps.tagsStore || !tagIds.length) return summary;
-    try {
-      const tags = await deps.tagsStore.removeTaggerTagsById(caseId, tagIds);
-      forgetRunTags(run);
-      return { ...summary, tags };
-    } catch (err) {
-      return { ...summary, tagsError: (err as Error).message };
-    }
+    const retryMs = deps.tagCleanupRetryMs ?? TAG_CLEANUP_RETRY_MS;
+    return { ...summary, ...(await removeRunTags(deps.tagsStore, caseId, run, tagIds, retryMs)) };
   };
 
   const { importMemory } = deps;

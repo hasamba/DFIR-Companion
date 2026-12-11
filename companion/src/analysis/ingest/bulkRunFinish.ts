@@ -141,7 +141,7 @@ export async function rollbackBulkRun(
       `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason} — rolled back ${undone.forensic} forensic / ${undone.super} super row(s)` +
         (undone.tags ? `, ${undone.tags} tag(s)` : "") +
         (undone.tagsError
-          ? `; tag cleanup FAILED: ${undone.tagsError} — the run's tagger tags remain (Clear tagger tags removes them)`
+          ? `; tag cleanup FAILED ${undone.tagsError} — this run's tagger tags remain; they point at no event (Clear tagger tags would also remove earlier imports' tagger tags)`
           : ""),
       caseId,
     );
