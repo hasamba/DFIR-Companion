@@ -2,6 +2,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import type { SearchPrefilterPlan } from "./searchFoldPrefilter.js";
+import { abortError } from "./abortable.js";
 
 // The super-timeline's paged worker scan, split out of superTimelineStore.ts (#3507).
 
@@ -48,14 +49,20 @@ export function searchPrefilterQuery(search: SearchPrefilterPlan | null): Record
     : {};
 }
 
-/** Every page of one scan, in the store's order, as the worker returns it. */
+/**
+ * Every page of one scan, in the store's order, as the worker returns it. Once `signal` aborts
+ * (#3551) no further page is requested and the scan throws an AbortError; a page already being
+ * read finishes in the worker but is not handed on.
+ */
 export async function* superScanPages(
   dbPath: string,
   query: Record<string, unknown>,
   batchSize: number,
+  signal?: AbortSignal,
 ): AsyncGenerator<SuperScanResult> {
   let cursor: SuperScanCursor | null = null;
   do {
+    if (signal?.aborted) throw abortError();
     const result: SuperScanResult = await caseSqliteWorker.request<SuperScanResult>({
       op: "scanSuper",
       dbPath,
@@ -67,6 +74,7 @@ export async function* superScanPages(
         limit: Math.max(1, Math.min(MAX_QUERY_PAGE, Math.floor(batchSize))),
       },
     });
+    if (signal?.aborted) throw abortError();
     yield result;
     cursor = result.nextCursor;
   } while (cursor);

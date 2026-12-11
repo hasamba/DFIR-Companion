@@ -199,6 +199,10 @@ export function createSuperEvictionTally(): SuperEvictionTally {
   };
 }
 
+const throwIfAborted = (signal: AbortSignal | undefined): void => {
+  if (signal?.aborted) throw abortError();
+};
+
 export class SuperTimelineStore {
   private readonly scanMemo: SuperScanMemo;
 
@@ -399,7 +403,9 @@ export class SuperTimelineStore {
    */
   async query(caseId: string, q: SuperQuery = {}, labels?: SuperLabelSource): Promise<SuperQueryResult> {
     const startedAt = performance.now();
+    throwIfAborted(q.signal); // #3551: a client already gone starts no read
     await this.ensureMigrated(caseId);
+    throwIfAborted(q.signal);
     const offset = Math.max(0, Math.floor(q.offset ?? 0));
     const requestedLimit = q.limit == null ? DEFAULT_SUPER_QUERY_LIMIT : Math.max(0, Math.floor(q.limit));
     const limit = Math.min(requestedLimit, MAX_QUERY_PAGE);
@@ -486,6 +492,7 @@ export class SuperTimelineStore {
       { from: q.from, to: q.to, offset: 0, limit: 0 },
       source,
     );
+    throwIfAborted(q.signal);
     const fromTags = isTagTableLabels(answered);
     const labelMap = fromTags ? undefined : answered;
     const plan = q.search ? searchPrefilterPlan(q.search.toLowerCase()) : null;
@@ -500,7 +507,7 @@ export class SuperTimelineStore {
     let lowerBound = false;
 
     const time = { from: q.from, to: q.to };
-    for await (const row of this.scan(caseId, time, SCAN_BATCH_SIZE, plan, fromTags)) {
+    for await (const row of this.scan(caseId, time, SCAN_BATCH_SIZE, plan, fromTags, q.signal)) {
       const event = row.event;
       // An event tag wins over the sidecar, as an id in a map does.
       const labels = row.tagLabels?.length ? row.tagLabels : (labelMap?.[event.id] ?? row.labels);
@@ -762,9 +769,10 @@ export class SuperTimelineStore {
     batchSize = SCAN_BATCH_SIZE,
     search: SearchPrefilterPlan | null = null,
     tagLabels = false,
+    signal?: AbortSignal,
   ): AsyncGenerator<SuperScanRow> {
     const query = { from: time.from, to: time.to, tagLabels, ...searchPrefilterQuery(search) };
-    for await (const page of superScanPages(this.databasePath(caseId), query, batchSize))
+    for await (const page of superScanPages(this.databasePath(caseId), query, batchSize, signal))
       for (const row of page.rows) yield { ...row, event: upgradeForensicEvent(row.event) };
   }
 }
