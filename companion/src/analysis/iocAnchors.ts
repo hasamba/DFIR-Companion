@@ -137,12 +137,15 @@ export interface VerdictInput {
 
 export function classifyVerdict(
   ioc: VerdictInput,
-  opts: { hasBehavioralEvent: boolean; hostNames: ReadonlySet<string> },
+  // A function form is asked only when the answer can change the class (#3556): after a hit and the
+  // conflicted check, where the boolean has always been read.
+  opts: { hasBehavioralEvent: boolean | (() => boolean); hostNames: ReadonlySet<string> },
 ): VerdictClass {
   const hits = (ioc.enrichments ?? []).filter((e) => e.verdict === "malicious" || e.verdict === "suspicious");
   if (!hits.length) return "none";
   if (isKnownHostAsset(ioc.value, opts.hostNames) || isInternalAddress(ioc.value)) return "conflicted";
-  if (opts.hasBehavioralEvent) return "corroborated";
+  const behavioral = opts.hasBehavioralEvent;
+  if (typeof behavioral === "function" ? behavioral() : behavioral) return "corroborated";
   if (intelOrigins(hits).origins.length >= 2) return "multi-origin";
   return "lone-intel";
 }
@@ -158,6 +161,69 @@ export function iocHasBehavioralEvent(value: string, events: readonly ForensicEv
     const fields = [e.dstIp, e.srcIp, e.path, e.sha256, e.md5, e.processName, e.parentName];
     if (fields.some((f) => f && String(f).trim().toLowerCase() === v)) return true;
     if (mentions((e.description ?? "").toLowerCase(), v)) return true;
+  }
+  return false;
+}
+
+// #3556: scoreIocs asked iocHasBehavioralEvent once per IOC, so a case paid IOCs x events (4,000 x
+// 70,000 took minutes). The index is one pass over the Medium+ events that answers the same question:
+// the structured values as a set, and every description lowercased ON ITS OWN (context-sensitive
+// casing unchanged) joined by NUL. A value without NUL cannot match across two descriptions, and at a
+// description edge the IPv4 boundary test sees NUL where it saw "" before — neither a digit nor a dot,
+// so `mentions` answers the same. Past MAX_JOINED_CHARS the text is not kept and the description test
+// falls back to the per-event scan, so a huge timeline never builds an oversized string. A row the
+// index cannot read the way the scan does (a non-string description, a value whose String() throws)
+// turns the index off for the call: every lookup then runs the original ordered scan, so a malformed
+// row behind an earlier match is still never reached (#3556 review).
+const MAX_JOINED_CHARS = 64 * 1024 * 1024;
+const DESCRIPTION_JOIN = "\u0000";
+export interface BehavioralIndex {
+  readonly events: readonly ForensicEvent[];
+  readonly exact: boolean; // false: the original per-event scan answers every lookup
+  readonly fieldValues: ReadonlySet<string>;
+  readonly text: string | null; // null: over the cap, scan the descriptions instead
+}
+export function buildBehavioralIndex(
+  events: readonly ForensicEvent[],
+  maxChars: number = MAX_JOINED_CHARS,
+): BehavioralIndex {
+  try {
+    return indexEvents(events, maxChars);
+  } catch {
+    return { events, exact: false, fieldValues: new Set(), text: null };
+  }
+}
+function indexEvents(events: readonly ForensicEvent[], maxChars: number): BehavioralIndex {
+  const fieldValues = new Set<string>();
+  const parts: string[] = [];
+  let chars = 0;
+  for (const e of events) {
+    if (!BEHAVIORAL_SEVERITIES.has(e.severity)) continue;
+    for (const f of [e.dstIp, e.srcIp, e.path, e.sha256, e.md5, e.processName, e.parentName]) {
+      if (f) fieldValues.add(String(f).trim().toLowerCase());
+    }
+    const raw: unknown = e.description;
+    if (raw != null && typeof raw !== "string") return { events, exact: false, fieldValues, text: null };
+    if (chars > maxChars) continue;
+    const d = (raw ?? "").toLowerCase();
+    chars += d.length + 1;
+    parts.push(d);
+  }
+  return { events, exact: true, fieldValues, text: chars > maxChars ? null : parts.join(DESCRIPTION_JOIN) };
+}
+/** iocHasBehavioralEvent answered from a prebuilt index — the same boolean (#3556). */
+export function iocHasBehavioralEventIn(value: string, index: BehavioralIndex): boolean {
+  if (!index.exact) return iocHasBehavioralEvent(value, index.events);
+  const v = value.trim().toLowerCase();
+  if (!v) return false;
+  if (index.fieldValues.has(v)) return true;
+  if (index.text === null || v.includes(DESCRIPTION_JOIN)) return descriptionMentions(v, index.events);
+  return mentions(index.text, v);
+}
+function descriptionMentions(v: string, events: readonly ForensicEvent[]): boolean {
+  for (const e of events) {
+    if (BEHAVIORAL_SEVERITIES.has(e.severity) && mentions((e.description ?? "").toLowerCase(), v))
+      return true;
   }
   return false;
 }

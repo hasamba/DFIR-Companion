@@ -137,3 +137,30 @@ describe("case-open panels never write into the shared full state (#2126)", () =
     expect(caseSqliteWorker.writeSequence(dbPath)).toBe(before);
   }, 60_000);
 });
+
+// #3547: two analyst actions read the same shared copy, read-only: the Mark-as-FP "find similar" for
+// an event anchor and the Cockpit card actions. On a warm case neither costs a whole-case load.
+describe("analyst actions on the shared case-open state (#3547)", () => {
+  it("FP suggest (event) and a Cockpit card action answer over the frozen shared state with no load", async () => {
+    const cockpit = await request(app).get(`/cases/${CASE}/cockpit`);
+    expect(cockpit.status).toBe(200);
+    const { sections, parked } = cockpit.body as {
+      sections: Record<string, { id: string }[]>;
+      parked: { id: string }[];
+    };
+    const card = [...Object.values(sections).flat(), ...parked][0];
+    expect(card, "the demo case must show a cockpit card").toBeDefined();
+    const event = (await stateStore.queryForensicTimeline(CASE, { limit: 1 })).entities[0];
+    const { load } = spyLoads();
+    const suggest = await request(app)
+      .post(`/cases/${CASE}/false-positive/suggest`)
+      .send({ kind: "event", ref: event.id });
+    expect(suggest.status, suggest.text).toBe(200);
+    const patch = await request(app)
+      .patch(`/cases/${CASE}/cockpit/cards/${encodeURIComponent(card.id)}`)
+      .send({ action: "dismiss" });
+    expect(patch.status, patch.text).toBe(200);
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
+  }, 60_000);
+});

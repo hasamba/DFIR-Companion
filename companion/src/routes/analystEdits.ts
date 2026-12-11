@@ -87,8 +87,11 @@ export function registerAnalystEditRoutes(app: Express, ctx: RouteContext): void
     const caseId = req.params.id;
     try {
       const saved = await runUnfrozenExclusive(ctx, caseId, async () => {
-        const next = change(await stateStore.load(caseId));
-        await stateStore.save(next);
+        // #3547: the overview only. Every edit here changes case text or key questions, never a
+        // forensic row, so the rows are neither read nor rewritten (saveOverview leaves them as
+        // stored). The broadcast below reads only the case id.
+        const next = change(await stateStore.loadOverview(caseId));
+        await stateStore.saveOverview(next);
         return next;
       });
       options.onState?.(saved);
