@@ -305,9 +305,11 @@ describe("importVelociraptor on the bulk path with real stores", () => {
     const line = logs.at(-1)!;
     expect(line).toMatch(
       new RegExp(
-        `rolled back 1 forensic / 20 super row\\(s\\); tag cleanup FAILED after ${TAG_CLEANUP_ATTEMPTS} attempt\\(s\\): tags.json locked — this run's tagger tags remain; they point at no event`,
+        `rolled back 1 forensic / 20 super row\\(s\\); tag cleanup FAILED after ${TAG_CLEANUP_ATTEMPTS} attempt\\(s\\): tags.json locked — this run's tagger tags may remain, possibly on events kept from earlier imports`,
       ),
     );
+    // A super-only re-import can reuse stable event ids, so a leftover tag is not called harmless.
+    expect(line).not.toMatch(/point at no event/);
     // The advice is scoped to the run: Clear tagger tags is named only with its case-wide warning.
     expect(line).not.toMatch(/Clear tagger tags removes them/);
     expect(line).toMatch(/Clear tagger tags would also remove earlier imports' tagger tags/);
