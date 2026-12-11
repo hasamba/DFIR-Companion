@@ -743,7 +743,7 @@ async function dispatch(message) {
     case "pruneEntitiesBefore": return pruneEntitiesBefore(message.dbPath, message.kind, message.beforeMs);
     case "entityRowIdMark": return entityRowIdMark(message.dbPath);
     case "rollbackImportBatch": return rollbackImportBatch(message.dbPath, message.kinds, message.afterRowId, message.importBatchId);
-    case "migrateSuper": return migrateSuper(message.dbPath, message.eventsPath, message.labelsPath, message.tagsPath, message.excludeAuthorPrefix, message.max, message.setAsideMarkers, message.setAsideVersion);
+    case "migrateSuper": return migrateSuper(message.dbPath, message.eventsPath, message.labelsPath, message.tagsPath, message.excludeAuthorPrefix, message.max, message.setAsideMarkers, message.setAsideVersion, message.held === true);
     case "appendSuper": return appendSuper(message.dbPath, message.events, message.max, message.setAsideMarkers, message.relinkCandidates === true, message.holdRowId);
     case "capSuper": return capSuper(message.dbPath, message.max);
     case "superMissingOfRun": return superMissingOfRun(message.dbPath, message.afterRowId, message.importBatchId);

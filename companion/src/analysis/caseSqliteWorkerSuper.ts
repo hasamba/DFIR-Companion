@@ -221,7 +221,8 @@ function superSetAsideFloor(db, cap) {
 
 // The case's durable record of what the cap dropped (#1535). Written HERE, not at the append site,
 // because the cap also runs when an analyst unstars a row or when protection is reconciled from the
-// tag table — an eviction the import summary never sees. A caller that reports per-import numbers
+// tag table — an eviction the import summary never sees (outside an open batched import: inside
+// one, those passes wait for its commit cap pass, #3572). A caller that reports per-import numbers
 // reads the atomic result of its own append; this is the complete total.
 function recordSuperEviction(db, evicted) {
   if (!evicted || !evicted.count) return;
@@ -422,7 +423,8 @@ function reconcileSuperProtection(db, excludeAuthorPrefix, max) {
   });
 }
 
-function migrateSuper(dbPath, eventsPath, labelsPath, tagsPath, excludeAuthorPrefix, max, setAsideMarkers, setAsideVersion) {
+// held (#3572): the re-derive evicts nothing (SuperTimelineStore.ensureMigrated says when).
+function migrateSuper(dbPath, eventsPath, labelsPath, tagsPath, excludeAuthorPrefix, max, setAsideMarkers, setAsideVersion, held) {
   const db = openDatabase(dbPath);
   try {
     // The tags first (#1874): protection below — the reconcile and the legacy migration's cap — reads
@@ -433,7 +435,7 @@ function migrateSuper(dbPath, eventsPath, labelsPath, tagsPath, excludeAuthorPre
       // and on the open that upgrades a case the relation is still empty — the legacy rows the
       // backfill is about to claim would be evicted as ordinary telemetry before it ever ran.
       reconcileSetAside(db, setAsideMarkers, setAsideVersion);
-      reconcileSuperProtection(db, excludeAuthorPrefix, max);
+      reconcileSuperProtection(db, excludeAuthorPrefix, held ? Number.MAX_SAFE_INTEGER : max);
       ensureSuperContentStamp(db);
       return;
     }
@@ -706,7 +708,8 @@ function protectSuper(dbPath, eventId) {
   }
 }
 
-// Releasing a row can put the unprotected population over the cap, so the cap runs here too.
+// Releasing a row can put the unprotected population over the cap, so the cap runs here too —
+// unless a batched import holds its evictions: the store then passes no cap (#3572).
 function unprotectSuper(dbPath, eventId, max) {
   if (!existsSync(dbPath)) return;
   const db = openDatabase(dbPath);

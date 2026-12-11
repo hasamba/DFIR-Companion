@@ -645,8 +645,88 @@ describe("runVelociraptorBulk — the super-timeline cap waits for the run's com
   it("a sink with no commit step is given no hold, so its cap behaves as it always did", async () => {
     const sink = memorySink({ batchRows: 10 });
     delete sink.commitSuperCap;
+    let opened = 0;
+    sink.holdSuperEvictions = () => {
+      opened++;
+      return () => {};
+    };
     await runVelociraptorBulk(sink, "c1", thirty(), baseOpts(), "super-only");
     expect(sink.holds).toEqual([undefined, undefined, undefined]);
+    expect(opened).toBe(0); // #3572: nor are the case's unstar evictions held
+  });
+
+  // #3572: while a fenced run is open the case's unstar evictions are held — through every batch
+  // and any rollback — and released once the commit point passed, BEFORE the commit cap pass.
+  function trackHold(sink: MemorySink): { held: () => boolean; seen: string[] } {
+    let open = 0;
+    const seen: string[] = [];
+    sink.holdSuperEvictions = () => {
+      open++;
+      let done = false;
+      return () => {
+        if (!done) open--;
+        done = true;
+      };
+    };
+    const append = sink.appendSuper.bind(sink);
+    sink.appendSuper = (c, e, h) => (seen.push(`append:${open}`), append(c, e, h));
+    const rollback = sink.rollback.bind(sink);
+    sink.rollback = (c, r) => (seen.push(`rollback:${open}`), rollback(c, r));
+    const commit = sink.commitSuperCap!.bind(sink);
+    sink.commitSuperCap = (c) => (seen.push(`commit:${open}`), commit(c));
+    return { held: () => open > 0, seen };
+  }
+
+  it("super-only: the hold covers every batch and ends before the commit pass", async () => {
+    const sink = memorySink({ batchRows: 10 });
+    const t = trackHold(sink);
+    await runVelociraptorBulk(sink, "c1", thirty(), baseOpts(), "super-only");
+    expect(t.seen).toEqual(["append:1", "append:1", "append:1", "commit:0"]);
+    expect(t.held()).toBe(false);
+  });
+
+  it.each(["forensic", "super-only"] as const)(
+    "%s: a failed run keeps the hold through its rollback, then ends it",
+    async (mode) => {
+      const sink = memorySink({ batchRows: 10, gate: "Info" });
+      const t = trackHold(sink);
+      const { ctx } = await contextWithStore();
+      const run =
+        mode === "forensic"
+          ? importVelociraptorBulk(ctx, sink, "c1", truncatedArray(30), baseOpts())
+          : runVelociraptorBulk(sink, "c1", truncatedArray(30), baseOpts(), mode);
+      await expect(run).rejects.toThrow(/unterminated array element/);
+      expect(t.seen).toEqual(["append:1", "append:1", "rollback:1"]);
+      expect(t.held()).toBe(false);
+    },
+  );
+
+  it("forensic: the hold lasts until the final merge saved, and ends before the commit pass", async () => {
+    const { ctx, stateStore } = await contextWithStore();
+    const sink = memorySink({ batchRows: 10, gate: "Info" });
+    sink.appendForensic = (caseId, events) => stateStore.appendForensicEvents(caseId, events);
+    const t = trackHold(sink);
+    let heldInMerge = false;
+    const merge = ctx.mergeWithAliases.bind(ctx);
+    ctx.mergeWithAliases = (...a: Parameters<typeof merge>) => ((heldInMerge = t.held()), merge(...a));
+    await importVelociraptorBulk(ctx, sink, "c1", thirty(), baseOpts());
+    expect(heldInMerge).toBe(true);
+    expect(t.seen).toEqual(["append:1", "append:1", "append:1", "commit:0"]);
+    expect(t.held()).toBe(false);
+  });
+
+  it("forensic: a merge failure keeps the hold through the rollback, then ends it", async () => {
+    const { ctx } = await contextWithStore();
+    const sink = memorySink({ batchRows: 10, gate: "Info" });
+    const t = trackHold(sink);
+    ctx.mergeWithAliases = async () => {
+      throw new Error("merge exploded");
+    };
+    await expect(importVelociraptorBulk(ctx, sink, "c1", thirty(), baseOpts())).rejects.toThrow(
+      /merge exploded/,
+    );
+    expect(t.seen).toEqual(["append:1", "append:1", "append:1", "rollback:1"]);
+    expect(t.held()).toBe(false);
   });
 });
 

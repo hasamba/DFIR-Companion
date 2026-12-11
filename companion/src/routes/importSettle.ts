@@ -137,7 +137,8 @@ export interface SettledImport {
    * What the super-timeline's cap dropped to make room for this import (#1535). Undefined when no
    * store is wired or the store cannot report it; `count: 0` when the cap took nothing. This is
    * per-import; a case's complete eviction record is `SuperTimelineStore.meta().evictedTotal`,
-   * which also covers evictions no import caused (unstarring a row releases protection).
+   * which also covers evictions no import caused (unstarring a row releases protection; during an
+   * open batched import that eviction waits for the import's commit pass, #3572).
    */
   superTimelineEvicted?: SuperEviction;
   /** Forensic-timeline diff against the baseline, computed post-demote. */
