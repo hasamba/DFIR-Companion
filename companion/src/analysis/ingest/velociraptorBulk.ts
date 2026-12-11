@@ -24,6 +24,7 @@ import {
 import type { ImportContext } from "./importContext.js";
 import { abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import { reportBulkEviction } from "./bulkEvictionReport.js";
+import { commitBulkSuperCap, withBulkSuperHold } from "./bulkSuperHold.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SectionMemoryCheck } from "../importMemoryGuard.js";
 
@@ -126,6 +127,8 @@ export interface BulkImportSink {
    * sink has this, so a sink without it keeps the cap's per-append behaviour.
    */
   commitSuperCap?(caseId: string): Promise<SuperEviction>;
+  /** #3572: hold the case's unstar evictions while a fenced run is open — see withBulkSuperHold. */
+  holdSuperEvictions?(caseId: string): () => void;
   /** The run's forensic rows its cap passes dropped, which the settle puts back (#2816). */
   superMissingOfRun?(caseId: string, run: BulkRunHandle): Promise<number>;
   openTagger(caseId: string, mode: "forensic" | "super-only"): Promise<BatchTagger | null>;
@@ -208,7 +211,8 @@ export interface BulkImportResult {
  * throws on its last row, and a retry mints a new id prefix and lands the same rows twice. The
  * rollback removes only this run's rows (see BulkRunHandle) and the tagger tags written for them.
  * Nothing else needs restoring (#2816): while the run is open the super cap evicts only the run's
- * own rows, and the rows the case held before it wait for `commitBulkSuperCap` at the commit point.
+ * own rows — an analyst's unstar included (#3572) — and the rows the case held before it wait for
+ * `commitBulkSuperCap` at the commit point.
  * The ORIGINAL error is always the one the caller sees — a rollback failure is logged beside it.
  */
 export async function rollbackBulkRun(
@@ -237,31 +241,6 @@ export async function rollbackBulkRun(
       `[import] ${caseId} ${label}: bulk FAILED ${where}: ${reason}; rollback FAILED: ${detail} — the run's rows remain (importBatchId ${run.importBatchId})`,
       caseId,
     );
-  }
-}
-
-/**
- * The run's commit step for the super-timeline cap (#2816): the evictions its appends held are
- * carried out now that nothing can roll the run back. A failure is logged, not thrown — the rows
- * are safely imported, and the store only sits above its cap until the next append or cap pass.
- */
-async function commitBulkSuperCap(
-  sink: BulkImportSink,
-  caseId: string,
-  label: string,
-): Promise<SuperEviction | undefined> {
-  if (!sink.commitSuperCap) return undefined;
-  try {
-    const evicted = await sink.commitSuperCap(caseId);
-    if (evicted.count) sink.onSuperTimeline?.(caseId);
-    return evicted;
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    sink.log(
-      `[import] ${caseId} ${label}: super-timeline cap pass FAILED: ${detail} — the super-timeline stays above its cap until the next import`,
-      caseId,
-    );
-    return undefined;
   }
 }
 
@@ -448,12 +427,24 @@ async function mapBatch(
  * state lock for the whole run: a concurrent whole-state save truncates the forensic table to its
  * own array length and would drop rows these batches appended.
  */
-export async function runVelociraptorBulk(
+export function runVelociraptorBulk(
   sink: BulkImportSink,
   caseId: string,
   input: string | BulkRowSource,
   opts: BulkImportOpts,
   mode: "forensic" | "super-only",
+): Promise<BulkImportResult | null> {
+  if (mode === "forensic") return runBulk(sink, caseId, input, opts, mode); // held by its caller
+  return withBulkSuperHold(sink, caseId, (release) => runBulk(sink, caseId, input, opts, mode, release));
+}
+
+async function runBulk(
+  sink: BulkImportSink,
+  caseId: string,
+  input: string | BulkRowSource,
+  opts: BulkImportOpts,
+  mode: "forensic" | "super-only",
+  release = (): void => {},
 ): Promise<BulkImportResult | null> {
   const source = asSource(input);
   const stream = source.open();
@@ -654,6 +645,7 @@ export async function runVelociraptorBulk(
   }
   // A super-only run commits here (#2816); a forensic run's commit point is its caller's final merge.
   if (mode === "super-only") {
+    release();
     const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
     if (atCommit?.count) totals.superEvicted = mergeEvictions(totals.superEvicted, atCommit);
   }
@@ -720,65 +712,68 @@ export async function importVelociraptorBulk(
   input: string | BulkRowSource,
   opts: BulkImportOpts,
 ): Promise<InvestigationState | null> {
-  return ctx.withStateLock(caseId, async () => {
-    const result = await runVelociraptorBulk(sink, caseId, input, opts, "forensic");
-    if (!result) return null;
-    const delta = deltaSchema.parse({
-      findings: [],
-      iocs: result.iocs.map((c, i) => ({
-        id: `${opts.idPrefix}i${i + 1}`,
-        type: c.type,
-        value: c.value,
-        ...(c.extractedFrom ? { extractedFrom: c.extractedFrom } : {}),
-        ...(c.provenance ? { provenance: c.provenance } : {}), // "mentioned" survives into the case (#1555)
-      })),
-      mitreTechniques: [],
-      forensicEvents: [],
-      threadsOpened: [],
-      threadsClosed: [],
-      // The case's rename ledger grows through the same merge as every other import's (#1495).
-      ...(result.hostRenames.length ? { hostRenames: result.hostRenames } : {}),
-      ...(result.collectorHostnames.length ? { collectorHostnames: result.collectorHostnames } : {}),
-      timelineNote:
-        `Velociraptor import (${result.format}, bulk path: ${result.batches} batch(es) of ${sink.batchRows} rows): ` +
-        `${result.events} event(s) from ${result.rows} row(s); ${result.forensicKept} kept in the forensic timeline, ` +
-        `${result.superAppended} in the super-timeline` +
-        (result.detections > 0 ? `, ${result.detections} detection(s)` : "") +
-        (result.dropped > 0 ? `, ${result.dropped} graded row(s) omitted at the event cap` : "") +
-        (result.hostname ? ` (host ${result.hostname})` : ""),
-      summary: "",
-    });
-    // The run's commit point (#1480): the appended rows are only kept once this merge has saved.
-    let state: InvestigationState;
-    try {
-      abortIfCancelled(opts.signal);
-      state = await mergeAndSaveDelta(ctx, caseId, delta, {
-        windowSequence: -1,
-        timestamp: opts.importedAt,
-        sourceScreenshots: [opts.label],
+  return ctx.withStateLock(caseId, () =>
+    withBulkSuperHold(sink, caseId, async (release) => {
+      const result = await runVelociraptorBulk(sink, caseId, input, opts, "forensic");
+      if (!result) return null;
+      const delta = deltaSchema.parse({
+        findings: [],
+        iocs: result.iocs.map((c, i) => ({
+          id: `${opts.idPrefix}i${i + 1}`,
+          type: c.type,
+          value: c.value,
+          ...(c.extractedFrom ? { extractedFrom: c.extractedFrom } : {}),
+          ...(c.provenance ? { provenance: c.provenance } : {}), // "mentioned" survives into the case (#1555)
+        })),
+        mitreTechniques: [],
+        forensicEvents: [],
+        threadsOpened: [],
+        threadsClosed: [],
+        // The case's rename ledger grows through the same merge as every other import's (#1495).
+        ...(result.hostRenames.length ? { hostRenames: result.hostRenames } : {}),
+        ...(result.collectorHostnames.length ? { collectorHostnames: result.collectorHostnames } : {}),
+        timelineNote:
+          `Velociraptor import (${result.format}, bulk path: ${result.batches} batch(es) of ${sink.batchRows} rows): ` +
+          `${result.events} event(s) from ${result.rows} row(s); ${result.forensicKept} kept in the forensic timeline, ` +
+          `${result.superAppended} in the super-timeline` +
+          (result.detections > 0 ? `, ${result.detections} detection(s)` : "") +
+          (result.dropped > 0 ? `, ${result.dropped} graded row(s) omitted at the event cap` : "") +
+          (result.hostname ? ` (host ${result.hostname})` : ""),
+        summary: "",
       });
-    } catch (err) {
-      await rollbackBulkRun(
-        sink,
-        caseId,
-        opts.label,
-        result.run,
-        err,
-        "after the batches, in the final merge",
-      );
-      throw err;
-    }
-    // Committed: the cap may now evict the earlier rows this run's appends held (#2816).
-    const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
-    if (atCommit?.count) {
-      sink.log(
-        `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
-        caseId,
-      );
-    }
-    // The caller gets the state only, and its settle cannot see rows already gone: report them here.
-    await reportBulkEviction(sink, caseId, opts, result, atCommit);
-    opts.onProgress?.(1, 1);
-    return state;
-  });
+      // The run's commit point (#1480): the appended rows are only kept once this merge has saved.
+      let state: InvestigationState;
+      try {
+        abortIfCancelled(opts.signal);
+        state = await mergeAndSaveDelta(ctx, caseId, delta, {
+          windowSequence: -1,
+          timestamp: opts.importedAt,
+          sourceScreenshots: [opts.label],
+        });
+      } catch (err) {
+        await rollbackBulkRun(
+          sink,
+          caseId,
+          opts.label,
+          result.run,
+          err,
+          "after the batches, in the final merge",
+        );
+        throw err;
+      }
+      // Committed: the cap may now evict the earlier rows this run's appends held (#2816).
+      release();
+      const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
+      if (atCommit?.count) {
+        sink.log(
+          `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
+          caseId,
+        );
+      }
+      // The caller gets the state only, and its settle cannot see rows already gone: report them here.
+      await reportBulkEviction(sink, caseId, opts, result, atCommit);
+      opts.onProgress?.(1, 1);
+      return state;
+    }),
+  );
 }
