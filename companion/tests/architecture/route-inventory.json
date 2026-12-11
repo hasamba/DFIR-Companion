@@ -923,6 +923,7 @@
     "ROUTE GET /js/dashboard-velo-hunt-cancel.js",
     "ROUTE GET /js/dashboard-velo-collect.js",
     "ROUTE GET /js/dashboard-velo-collector.js",
+    "ROUTE GET /js/dashboard-velo-manual.js",
     "ROUTE GET /js/dashboard-velo-os.js",
     "ROUTE GET /js/dashboard-velo-triage.js",
     "ROUTE GET /js/dashboard-busy-retry.js",

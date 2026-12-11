@@ -22,8 +22,6 @@ import { HuntSpecError } from "../integrations/velociraptor/huntSpec.js";
 import { CollectorRequestError } from "./veloCollectorBuild.js";
 import { manualCollector, manualHuntAnswer } from "./veloManualVqlPlan.js";
 
-const base = "/cases/:id/velociraptor/bundles/:bundleId";
-
 export function registerVeloManualVqlRoutes(
   app: Express,
   ctx: RouteContext,
@@ -40,7 +38,7 @@ export function registerVeloManualVqlRoutes(
     return bundle;
   };
 
-  app.get(`${base}/manual-vql-options`, async (req, res) => {
+  app.get("/cases/:id/velociraptor/bundles/:bundleId/manual-vql-options", async (req, res) => {
     const bundle = await loadBundle(req, res);
     if (!bundle) return;
     return res.status(200).json({
@@ -51,7 +49,7 @@ export function registerVeloManualVqlRoutes(
     });
   });
 
-  app.post(`${base}/manual-vql`, async (req: Request, res: Response) => {
+  app.post("/cases/:id/velociraptor/bundles/:bundleId/manual-vql", async (req: Request, res: Response) => {
     const bundle = await loadBundle(req, res);
     if (!bundle) return;
     const caseId = req.params.id;
