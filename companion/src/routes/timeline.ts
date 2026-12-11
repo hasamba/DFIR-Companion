@@ -237,9 +237,12 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
           // The analyst's page only: a broad term stops counting at the forensic search's ceiling
           // and reports "10,000+" (#2069). Internal callers need the exact total and omit it.
           countCeiling: SEARCH_TOTAL_CEILING,
+          // #3551: a client that left (a superseded panel load, a case switch) stops the text scan.
+          signal: requestAbortSignal(res),
         },
         labelSource,
       );
+      if (clientGone(res)) return;
       // Mark rows already pulled into the forensic timeline (promote's mergeDelta dedups by id, so
       // "promoted" means this event's id is already there) so the UI can show persistent state instead
       // of a fire-and-forget button that gives no lasting feedback.
@@ -258,8 +261,10 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       }));
       // The automatic tagger's labels for this page's rows (#2059) — the tag list no longer carries them.
       const eventTaggerTags = await taggerTagsForRows(options.tagsStore, aliases, req.params.id, rowIds);
+      if (clientGone(res)) return;
       return res.status(200).json({ ...result, events, eventTaggerTags });
     } catch (err) {
+      if (clientGone(res)) return; // only a confirmed disconnect is silent
       return res.status(500).json({ error: (err as Error).message });
     }
   });
