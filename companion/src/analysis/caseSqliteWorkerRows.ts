@@ -204,6 +204,28 @@ function forensicHostsInOrder(dbPath) {
   }
 }
 
+// The forensic rows the network-identity duplicate-host check reads (#3546), in timeline order:
+// every row whose canonical envelope is not at trustedVersion (a missing, older or unknown envelope is
+// upgraded and judged on the caller thread, exactly as a full load would), plus every trustedVersion
+// row that is a successful logon. At trustedVersion the read-time upgrade only re-stamps provenance,
+// so a row left out here is one buildHostBindingIndex would have skipped. null when this file holds
+// no state yet: the caller then takes the whole-case load, which migrates. Same connection for both.
+function forensicLogonRows(dbPath, trustedVersion) {
+  if (!existsSync(dbPath)) return null;
+  const db = openDatabase(dbPath);
+  try {
+    if (!db.prepare("SELECT 1 AS x FROM storage_meta WHERE key='investigation'").get()) return null;
+    return db.prepare(
+      "SELECT payload FROM entities WHERE kind='forensicTimeline' " +
+      "AND (json_extract(payload, '$.canonical.schemaVersion') IS NOT ? " +
+      "OR (json_extract(payload, '$.canonical.event.type') = 'logon' " +
+      "AND json_extract(payload, '$.canonical.event.outcome') = 'success')) ORDER BY ordinal"
+    ).all(String(trustedVersion)).map((row) => JSON.parse(row.payload));
+  } finally {
+    db.close();
+  }
+}
+
 function updateEntityRows(dbPath, kind, rows) {
   refuseSuperRows("updateEntityRows", kind);
   const out = { updated: 0, missing: [], conflicts: [] };
@@ -386,6 +408,7 @@ function dispatchRows(message) {
     case "forensicRowsGradePending": return forensicRowsGradePending(message.dbPath);
     case "distinctHosts": return distinctHosts(message.dbPath, message.kind);
     case "forensicHostsInOrder": return forensicHostsInOrder(message.dbPath);
+    case "forensicLogonRows": return forensicLogonRows(message.dbPath, message.trustedVersion);
     case "updateEntityRows": return updateEntityRows(message.dbPath, message.kind, message.rows);
     case "deleteEntityRows": return deleteEntityRows(message.dbPath, message.kind, message.rowIds);
     case "patchStateMeta": return patchStateMeta(message.dbPath, message.patch);

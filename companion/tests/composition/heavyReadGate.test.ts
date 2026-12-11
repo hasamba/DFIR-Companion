@@ -273,14 +273,14 @@ describe("heavy read gate (#1915)", () => {
     // with their own whole-case load: ioc-risk, customer-exposure, cockpit, sessions,
     // campaign-scope, served-exposure, kerberoast-chain, tls-graph, sensitive-access,
     // playbook-match, hypotheses, host-scope, host-duplicates, second-look/preview, known-unknowns
-    // and login-graph. compliance, handoff and intel-retirement moved to the overview load (#2127)
+    // and login-graph (#3546 took host-duplicates out: a targeted logon-row read, no whole-case load). compliance, handoff and intel-retirement moved to the overview load (#2127)
     // and are no longer gated. 2 more since #3195: trusted-activity and attribution-gap-leads (the
     // latter fetched inside the adversary-hints loader). 2 more since #3267: main-source and
     // remediation. 3 more by #3527: data-leaving (#3235) and playbook (#3509) were gated without
     // moving this count, and collect-requests (fired from every render) joins them. Two such
-    // fan-outs together must still fit, so an analyst never sees "server busy": 2 x 39 = 78 of the
-    // 80 places. One more case-open gated path means HEAVY_READ_QUEUE_LIMIT has to move.
-    const DASHBOARD_FANOUT = 39;
+    // fan-outs together must still fit, so an analyst never sees "server busy": 2 x 38 = 76 of the
+    // 80 places. Three more case-open gated paths mean HEAVY_READ_QUEUE_LIMIT has to move.
+    const DASHBOARD_FANOUT = 38;
     expect(HEAVY_READ_CONCURRENCY + HEAVY_READ_QUEUE_LIMIT).toBeGreaterThanOrEqual(2 * DASHBOARD_FANOUT);
     const gate = new HeavyReadGate();
     const app = express();
@@ -369,7 +369,7 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
       // #2121: the case-open panel loaders that call stateStore.load() (or scan the super-timeline).
       ...["/ioc-risk", "/customer-exposure", "/cockpit", "/sessions"],
       ...["/campaign-scope", "/served-exposure", "/kerberoast-chain", "/tls-graph"],
-      ...["/sensitive-access", "/playbook-match", "/hypotheses", "/host-scope", "/host-duplicates"],
+      ...["/sensitive-access", "/playbook-match", "/hypotheses", "/host-scope"],
       ...["/second-look/preview", "/known-unknowns", "/login-graph"],
       // #3195: the remaining whole-case loads and the two super-timeline cross-upload scans.
       ...["/stats", "/trusted-activity", "/proxy-host-identity-matches", "/resolver-endpoint-matches"],
@@ -396,6 +396,10 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     // query with its own count ceiling (#2069): neither waits behind the case-open fan-out.
     for (const path of ["/report/report.md", "/report/report.html", "/super-timeline"])
       expect(HEAVY_READ_PATHS.has(path), path).toBe(false);
+    // #3546: the duplicate-host list reads only the forensic logon rows, not the whole case, so it never
+    // queues behind the case-open fan-out (like /host-duplicates/blocking, #3531).
+    for (const path of ["/host-duplicates", "/host-duplicates/blocking"])
+      expect(isHeavyReadPath(path), path).toBe(false);
     // The overview load, no forensic rows (#2127): a findings-only panel does not queue behind the
     // case-open fan-out. Re-adding one here is a deliberate change, not drift.
     for (const path of ["/compliance", "/handoff", "/intel-retirement"])
@@ -641,7 +645,7 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     const gate = admit.mock.contexts[0] as HeavyReadGate; // the app's own gate
     const reads = vi.spyOn(stateStore as unknown as { loadState: () => Promise<unknown> }, "loadState");
     const port = await listen(app);
-    const paths = ["/host-scope", "/host-duplicates", "/second-look/preview", "/known-unknowns"];
+    const paths = ["/host-scope", "/second-look/preview", "/known-unknowns"];
     const busy = [deferred(), deferred()];
     const holders = busy.map((b) => wholeCaseLoads.run(() => b.promise));
     try {
@@ -659,6 +663,36 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     }
     expect(reads).not.toHaveBeenCalled();
     for (const path of paths) expect((await get(port, `/cases/c1${path}`).reply).status, path).toBe(200);
+  });
+
+  // #3546: the duplicate-host list reads only the forensic logon rows, so a saturated whole-case load
+  // limiter (an import's revision churn) no longer holds it up, and the gate never admits it.
+  it("host-duplicates answers while every whole-case load slot is busy, without a whole-case load (#3546)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-heavy-hostdup-"));
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const admit = vi.spyOn(HeavyReadGate.prototype, "admit");
+    const app = createApp(store, {
+      stateStore,
+      superTimelineStore: new SuperTimelineStore(store),
+      assetOverridesStore: new AssetOverridesStore(store),
+      hostDuplicateDismissalStore: new HostDuplicateDismissalStore(store),
+    });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    await stateStore.save(emptyState("c1"));
+    const reads = vi.spyOn(stateStore as unknown as { loadState: () => Promise<unknown> }, "loadState");
+    const port = await listen(app);
+    const busy = [deferred(), deferred()];
+    const holders = busy.map((b) => wholeCaseLoads.run(() => b.promise));
+    try {
+      const res = await get(port, "/cases/c1/host-duplicates").reply;
+      expect(res.status).toBe(200);
+      expect(admit).not.toHaveBeenCalled();
+    } finally {
+      busy.forEach((b) => b.resolve());
+      await Promise.all(holders);
+    }
+    expect(reads).not.toHaveBeenCalled();
   });
 
   // #2126: the case-open panels share one full-state load. The load is tracked work on the request

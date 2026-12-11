@@ -58,6 +58,7 @@ const READ_OPS = new Set([
   "forensicRowsGradePending", // #2891: start-up recovery's query (analysis/gradeMark.ts)
   "distinctHosts",
   "forensicHostsInOrder",
+  "forensicLogonRows", // #3546: the network-identity duplicate check's logon rows
   // #1874: the tag list (caseSqliteWorkerTags.ts); it asks the writer to migrate tags.json first when needed
   "tagsList",
   "tagsQuery", // #2059: analyst-only list, tagger page, tagger tags of named rows

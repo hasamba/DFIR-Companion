@@ -80,8 +80,7 @@ export const COALESCED_PATHS: ReadonlySet<string> = new Set([
   "/playbook-match",
   "/hypotheses",
   "/host-scope",
-  "/host-duplicates",
-  "/second-look/preview",
+  "/second-look/preview", // not /host-duplicates: no longer gated (#3546)
   "/known-unknowns",
 ]);
 
