@@ -5,7 +5,14 @@ import type { HostAliasIndex, NearDuplicate } from "./hostAlias.js";
 import type { Hypothesis } from "./hypothesis.js";
 import type { ImportMeta } from "./importMeta.js";
 import type { Job } from "./jobRegistry.js";
-import type { InvestigationState, Finding, Severity, CollectDirective, StepPriority } from "./stateTypes.js";
+import type {
+  InvestigationState,
+  Finding,
+  ForensicEvent,
+  Severity,
+  CollectDirective,
+  StepPriority,
+} from "./stateTypes.js";
 import type { SynthMeta } from "./synthMeta.js";
 import type { ContainmentCounts } from "./containment.js";
 
@@ -193,11 +200,28 @@ function isAfter(value: string | undefined, threshold: string | null): boolean {
   return Number.isFinite(time) && time > (Number.isFinite(floor) ? floor : 0);
 }
 
+// #3547: finding id -> ids of the events citing it, in timeline order, built once per timeline
+// rather than scanning every event for every finding. Same ids and order as the per-finding filter.
+const citingEvents = new WeakMap<readonly ForensicEvent[], Map<string, string[]>>();
+
+function citingEventIds(timeline: readonly ForensicEvent[], findingId: string): readonly string[] {
+  let index = citingEvents.get(timeline);
+  if (!index) {
+    index = new Map();
+    for (const event of timeline)
+      for (const id of new Set(event.relatedFindingIds)) {
+        const ids = index.get(id);
+        if (ids) ids.push(event.id);
+        else index.set(id, [event.id]);
+      }
+    citingEvents.set(timeline, index);
+  }
+  return index.get(findingId) ?? [];
+}
+
 function evidenceForFinding(state: InvestigationState, finding: Finding): string[] {
   const direct = finding.relatedEventIds ?? [];
-  const reverse = state.forensicTimeline
-    .filter((event) => event.relatedFindingIds.includes(finding.id))
-    .map((event) => event.id);
+  const reverse = citingEventIds(state.forensicTimeline, finding.id);
   return [...new Set([...direct, ...reverse])];
 }
 
