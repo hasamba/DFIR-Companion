@@ -342,14 +342,15 @@ export class CaseSqliteWorkerPool {
     const run = this.exclusiveChain.then(async () => {
       try {
         await Promise.all([previousHold, ...draining]);
-        const promise = this.writer.request<T>(message);
-        this.trackWriteTail(message, promise);
-        return await promise;
+        return await this.writer.request<T>(message);
       } finally {
         release();
       }
     });
     this.exclusiveChain = run.then(settle, settle);
+    // #3578: the tail is recorded at submission, like writeRequest's. Recorded at dispatch it replaced
+    // a write submitted after this op (held behind it), and a read posted during the op skipped it.
+    this.trackWriteTail(message, run);
     return run;
   }
 }
