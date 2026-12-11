@@ -142,11 +142,9 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     const stateStore = options.stateStore;
     if (!stateStore) throw new Error("state store not configured");
     const investigator = await resolveInvestigator(caseId, requestedInvestigator);
-    // Only the GET passes a signal, and only the GET reads the shared case-open state (#2126); the
-    // card action loads its own.
-    const state = signal
-      ? await caseOpenState(store, stateStore).load(caseId, { signal })
-      : await stateStore.load(caseId);
+    // Every caller reads the shared case-open state (#2126), read-only. Only the GET passes a signal;
+    // the card action (#3547) reads it with none, so it still runs to the end if its client leaves.
+    const state = await caseOpenState(store, stateStore).load(caseId, signal ? { signal } : undefined);
     if (signal?.aborted) return null; // #2121: the caller has gone, derive nothing for it
     const [
       hypotheses,

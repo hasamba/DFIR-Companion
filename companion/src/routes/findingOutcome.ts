@@ -115,9 +115,11 @@ function registerSimulationOverrideRoute(app: Express, ctx: RouteContext): void 
         // The flag inside the lock, after the closed-case re-check (#3347), so a refused write
         // leaves no override behind. A synthesis persisting later reads it under the same lock.
         await meta.setSimulationOverride(caseId, treatAsReal, by);
-        const state = await stateStore.load(caseId);
+        const state = await stateStore.load(caseId); // the verdict reads the forensic rows
         const applied = reconcileSimulationVerdict(state, { treatAsReal, aliasIndex });
-        if (applied !== state) await stateStore.save({ ...applied, updatedAt: new Date().toISOString() });
+        // #3547: only findings change, so the forensic rows are left exactly as stored.
+        if (applied !== state)
+          await stateStore.saveOverview({ ...applied, updatedAt: new Date().toISOString() });
         return applied;
       });
       options.onState?.(next);
@@ -150,7 +152,8 @@ async function claimKeyOf(
   if (!stateStore) return { key: "" };
   let findings;
   try {
-    findings = (await stateStore.load(caseId)).findings;
+    // #3547: the findings only — no forensic row or IOC is read to find one finding's claim key.
+    findings = (await stateStore.loadOverviewWithoutIocs(caseId)).findings;
   } catch (err) {
     return { status: 500, error: `could not read case state: ${(err as Error).message}` };
   }
