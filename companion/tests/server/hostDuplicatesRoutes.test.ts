@@ -13,6 +13,7 @@ import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js
 import { registerHostDuplicateRoutes } from "../../src/routes/hostDuplicates.js";
 import type { RouteContext } from "../../src/routes/context.js";
 import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
+import { loadHostDuplicatePanelCandidates } from "../../src/analysis/hostScopeLoad.js";
 
 let app: ReturnType<typeof createApp>;
 let assetOverridesStore: AssetOverridesStore;
@@ -488,5 +489,92 @@ describe("auto-run ignores non-blocking network-identity candidates (#1167)", ()
       .send({ canonical: "ws-043", other: "10.0.0.6" });
     expect(third.body.pending).toEqual([]);
     expect(kick).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("merge / dismiss / undo read only the logon rows (#3562)", () => {
+  async function mixedCase() {
+    const root = await mkdtemp(join(tmpdir(), "dfir-hostdup-writes-"));
+    const cases = new CaseStore(root);
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const stateStore = new StateStore(cases);
+    const s = emptyState("c1");
+    s.forensicTimeline.push(
+      ev("a", "WIN11"),
+      ev("b", "WIN11.corp.example"),
+      ev("c", "10.0.0.5"),
+      logonEvent("d", "fs-01", "ws-042", "10.0.0.5"),
+    );
+    await stateStore.save(s);
+    const assetOverridesStore = new AssetOverridesStore(cases);
+    const dismissals = new HostDuplicateDismissalStore(cases);
+    const kick = vi.fn();
+    const writeApp = express();
+    writeApp.use(express.json());
+    registerHostDuplicateRoutes(writeApp, {
+      store: cases,
+      options: { stateStore, assetOverridesStore, hostDuplicateDismissalStore: dismissals },
+      resynthesizeInBackground: kick,
+    } as unknown as RouteContext);
+    // The whole-case answer, read through a separate store so the spy below sees only the routes.
+    const reference = new StateStore(cases);
+    const wholeCase = () =>
+      loadHostDuplicatePanelCandidates(
+        { state: { load: (id) => reference.load(id) }, assetOverrides: assetOverridesStore, dismissals },
+        "c1",
+      );
+    const load = vi.spyOn(stateStore, "load");
+    return { writeApp, kick, load, wholeCase };
+  }
+
+  it("answers merge, dismiss and undo without a whole-case load, with the whole-case pending list", async () => {
+    const { writeApp, kick, load, wholeCase } = await mixedCase();
+
+    const merge = await request(writeApp)
+      .post("/cases/c1/host-duplicates/merge")
+      .send({ canonical: "ws-042", other: "10.0.0.5" });
+    expect(merge.status).toBe(200);
+    expect(merge.body.pending).toEqual(await wholeCase());
+    expect(merge.body.pending.map((p: { reason: string }) => p.reason)).toEqual(["shortname-fqdn"]);
+    expect(kick).not.toHaveBeenCalled();
+
+    const dismiss = await request(writeApp)
+      .post("/cases/c1/host-duplicates/dismiss")
+      .send({ canonical: "win11.corp.example", other: "win11" });
+    expect(dismiss.status).toBe(200);
+    expect(dismiss.body.pending).toEqual([]);
+    expect(await wholeCase()).toEqual([]);
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    const undo = await request(writeApp)
+      .delete("/cases/c1/host-duplicates/dismiss")
+      .send({ canonical: "win11.corp.example", other: "win11" });
+    expect(undo.status).toBe(200);
+    expect(undo.body.pending).toEqual(await wholeCase());
+    expect(undo.body.pending.map((p: { reason: string }) => p.reason)).toEqual(["shortname-fqdn"]);
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("keeps the network-identity pair and the resynthesis transition when the blocking pair is dismissed", async () => {
+    const { writeApp, kick, load, wholeCase } = await mixedCase();
+    const resolve = await request(writeApp)
+      .post("/cases/c1/host-duplicates/dismiss")
+      .send({ canonical: "win11.corp.example", other: "win11" });
+    expect(resolve.status).toBe(200);
+    expect(resolve.body.pending).toEqual(await wholeCase());
+    expect(resolve.body.pending[0]).toMatchObject({
+      reason: "network-identity",
+      canonical: "ws-042",
+      other: "10.0.0.5",
+    });
+    expect(kick).toHaveBeenCalledTimes(1);
+    const again = await request(writeApp)
+      .post("/cases/c1/host-duplicates/dismiss")
+      .send({ canonical: "win11.corp.example", other: "win11" });
+    expect(again.status).toBe(200);
+    expect(kick).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
   });
 });

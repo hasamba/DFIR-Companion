@@ -54,7 +54,8 @@ export interface HostScopeSources {
     forensicHostsInOrder?(caseId: string): Promise<string[]>;
     /**
      * Every forensic row buildHostBindingIndex would index, in timeline order, without the whole-case
-     * load (#3546, forensicLogonRead.ts; routes/caseOpenState.ts wires it). Without it the panel reads `load`.
+     * load (#3546, forensicLogonRead.ts; routes/caseOpenState.ts wires it for the GET, writePathLogonReader
+     * for merge/dismiss/undo, #3562). Without it the panel reads `load`.
      */
     forensicLogonEvents?(caseId: string): Promise<ForensicEvent[]>;
   };
