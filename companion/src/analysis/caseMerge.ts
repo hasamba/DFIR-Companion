@@ -11,6 +11,7 @@ import { readBack } from "./incrementalMergeRows.js";
 import { fixedPointsYielding } from "./mergeYielding.js";
 import { mapYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { mergeIndexEntry } from "./mergeIndex.js";
+import { settleFailedWrite, type MergeCommitHooks } from "./mergeCommitCheck.js";
 
 /**
  * Merge an importer's delta into a case and save it (#1874) — the incremental merge when it can show
@@ -55,35 +56,57 @@ export async function mergeIntoCase(
   delta: AnalysisDelta,
   ctx: WindowContext,
   fullMerge: (state: InvestigationState) => InvestigationState | Promise<InvestigationState>,
+  hooks?: MergeCommitHooks,
 ): Promise<CaseMergeResult> {
   const log = getServerLogger();
   const stamp = mergeStampFor(ctx.distinctBareHosts);
   const incremental = supportsIncremental(store);
   if (incremental) {
+    let result: Awaited<ReturnType<typeof mergeIncrementally>> | undefined;
     try {
-      const result = await mergeIncrementally(store, caseId, delta, ctx, stamp);
-      if (result.ok) {
-        log.debug(`[merge] incremental: read ${result.read} row(s), placed ${result.written}`, { caseId });
-        return { state: result.state, complete: false };
-      }
-      log.info(`[merge] full-state merge: ${result.reason}`, { caseId });
+      result = await mergeIncrementally(store, caseId, delta, ctx, stamp);
     } catch (err) {
       // An apply whose outcome is unknown (it may have committed) is never followed by a second
-      // merge of the same delta: the import fails, as a failed save always made it.
-      if (err instanceof MergeCommitUnknown) throw err.cause;
+      // merge of the same delta: the import fails, as a failed save always made it — unless the
+      // caller asked for the case to be checked and it shows the write landed (#3583).
+      if (err instanceof MergeCommitUnknown) {
+        if (!err.state) throw err.cause;
+        await settleFailedWrite(store, caseId, err.state, delta, ctx, hooks, err.cause);
+        return { state: err.state, complete: false };
+      }
       // Anything else was thrown before the apply, by a step that only reads: nothing was written.
       const reason = err instanceof Error ? err.message : String(err);
       log.warn(`[merge] incremental merge stopped (${reason}); taking the full-state merge`, { caseId });
     }
+    if (result?.ok) {
+      hooks?.onSaved(result.state);
+      log.debug(`[merge] incremental: read ${result.read} row(s), placed ${result.written}`, { caseId });
+      return { state: result.state, complete: false };
+    }
+    if (result) log.info(`[merge] full-state merge: ${result.reason}`, { caseId });
   }
   const merged = await fullMerge(await store.load(caseId));
   if (!incremental) {
-    await store.save(merged);
+    try {
+      await store.save(merged);
+    } catch (err) {
+      await settleFailedWrite(store, caseId, merged, delta, ctx, hooks, err);
+      return { state: merged, complete: true };
+    }
+    hooks?.onSaved(merged);
     return { state: merged, complete: true };
   }
   // Saved with the index marked unsettled: until indexAfterFullSave says otherwise, the next merge
   // is a full one too.
-  const saved = await store.saveFull(merged, true);
+  let saved: number;
+  try {
+    saved = await store.saveFull(merged, true);
+  } catch (err) {
+    // Committed after all: the index stays unsettled, so the next merge is a full one.
+    await settleFailedWrite(store, caseId, merged, delta, ctx, hooks, err);
+    return { state: merged, complete: true };
+  }
+  hooks?.onSaved(merged);
   try {
     await indexAfterFullSave(store, caseId, merged, saved, stamp, ctx);
   } catch (err) {
@@ -91,6 +114,25 @@ export async function mergeIntoCase(
     log.warn(`[merge] could not index the case after a full merge (${reason})`, { caseId });
   }
   return { state: merged, complete: true };
+}
+
+/**
+ * Tell the dashboards about a merge (#1874). An incremental merge returns part of the case, so they
+ * are told the case changed and load it themselves (only when one is watching) instead of being
+ * handed the part.
+ */
+export async function announceCaseMerge(
+  opts: {
+    stateStore: Pick<StateStore, "load">;
+    onState?: (state: InvestigationState) => void;
+    onStateChanged?: (caseId: string) => void;
+  },
+  caseId: string,
+  out: CaseMergeResult,
+): Promise<void> {
+  if (out.complete) opts.onState?.(out.state);
+  else if (opts.onStateChanged) opts.onStateChanged(caseId);
+  else if (opts.onState) opts.onState(await opts.stateStore.load(caseId));
 }
 
 /**

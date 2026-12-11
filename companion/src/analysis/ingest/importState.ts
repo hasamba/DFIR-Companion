@@ -19,6 +19,7 @@ import type { StoredAuthObservation } from "../authObservationStore.js";
 import type { ImportContext } from "./importContext.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { WindowContext } from "../stateMerge.js";
+import { settleFailedWrite, type MergeCommitHooks } from "../mergeCommitCheck.js";
 
 /**
  * The two shared tails every deterministic importer ends in (#418).
@@ -100,16 +101,26 @@ export async function commitDelta(
  * can show the result is the full merge's, and the returned state then holds the case metadata, the
  * IOCs it touched and the forensic rows it wrote — not the whole timeline. Without it (minimal and
  * test wirings) this is the full load → merge → save it always was, and returns the whole case.
+ * `hooks` (analysis/mergeCommitCheck.ts) is for a caller whose commit point is the save (#3583).
  */
 export async function mergeAndSaveDelta(
   ctx: ImportContext,
   caseId: string,
   delta: ReturnType<typeof deltaSchema.parse>,
   windowCtx: WindowContext,
+  hooks?: MergeCommitHooks,
 ): Promise<InvestigationState> {
-  if (ctx.mergeIntoCase) return (await ctx.mergeIntoCase(caseId, delta, windowCtx)).state;
+  if (ctx.mergeIntoCase) return (await ctx.mergeIntoCase(caseId, delta, windowCtx, hooks)).state;
   const state = await ctx.mergeWithAliases(await ctx.opts.stateStore.load(caseId), delta, windowCtx);
-  await ctx.opts.stateStore.save(state);
+  let acknowledged = false;
+  try {
+    await ctx.opts.stateStore.save(state);
+    acknowledged = true;
+  } catch (err) {
+    // Rethrows unless the caller passed hooks and the case shows the save landed (#3583).
+    await settleFailedWrite(ctx.opts.stateStore, caseId, state, delta, windowCtx, hooks, err);
+  }
+  if (acknowledged) hooks?.onSaved(state);
   ctx.opts.onState?.(state);
   return state;
 }
