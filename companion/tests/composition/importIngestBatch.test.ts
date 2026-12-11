@@ -10,7 +10,7 @@ import { ImportLock } from "../../src/analysis/importLock.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
 import { TagsStore } from "../../src/analysis/tags.js";
-import { TaggerStore } from "../../src/analysis/taggerStore.js";
+import { TaggerStore, type PackRulesProvider } from "../../src/analysis/taggerStore.js";
 import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { CloudCoverageStore } from "../../src/analysis/cloudCoverage.js";
 import { CloudWeaknessStore } from "../../src/analysis/cloudWeaknessStore.js";
@@ -32,6 +32,7 @@ import type { AppOptions } from "../../src/composition/appOptions.js";
 import type { ImporterRegistry } from "../../src/analysis/importerStore.js";
 import { sans504Records } from "../analysis/fixtures/sans504Lab.js";
 import { readImportRows } from "../../src/storage/importRowsLog.js";
+import { hashManifestValue } from "../../src/analysis/analysisRunHash.js";
 
 // #2540 — a drop-folder batch of small CloudTrail files leaves the case as importing the same files
 // one at a time does: forensic timeline, IOCs, super-timeline rows and tags, coverage and weaknesses
@@ -72,7 +73,15 @@ function resolveImportKind(_name: string, text: string): string {
   return text.includes('"Records"') ? "aws" : "unknown";
 }
 
-async function harness(opts: { lock?: ImportLock; tagFailsOnce?: boolean; marker?: DropBatchMarker } = {}) {
+async function harness(
+  opts: {
+    lock?: ImportLock;
+    tagFailsOnce?: boolean;
+    marker?: DropBatchMarker;
+    pack?: PackRulesProvider;
+    onTag?: () => void;
+  } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-batch-"));
   roots.push(root);
   const store = new CaseStore(root);
@@ -95,7 +104,11 @@ async function harness(opts: { lock?: ImportLock; tagFailsOnce?: boolean; marker
     superTimelineStore: new SuperTimelineStore(store),
     forensicGateControlStore: new ForensicGateControlStore(store),
     tagsStore: new TagsStore(store),
-    taggerStore: new TaggerStore(join(root, "user.yaml"), [join(root, "rules.yaml")]),
+    taggerStore: new TaggerStore(
+      join(root, "user.yaml"),
+      [join(root, "rules.yaml")],
+      opts.pack ? { pack: opts.pack } : undefined,
+    ),
     cloudRecordStore: new CloudRecordStore(store),
     importMetaStore: new ImportMetaStore(store),
     analysisRunStore: new AnalysisRunStore(store, { appVersion: "test" }),
@@ -106,6 +119,7 @@ async function harness(opts: { lock?: ImportLock; tagFailsOnce?: boolean; marker
   let tagFails = opts.tagFailsOnce ?? false;
   const offered: string[] = []; // every row id the tagger was handed, once it ran
   const autoTagImported: typeof tagger = async (caseId, added) => {
+    opts.onTag?.();
     if (tagFails) {
       tagFails = false;
       throw new Error("tagger store unavailable");
@@ -357,6 +371,29 @@ describe("drop-folder batch ≡ one at a time (#2540)", () => {
     expect(runs.filter((r) => r.kind === "deterministic")).toHaveLength(1);
     // The crash marker is gone once the tail finished.
     await expect(readFile(join(h.store.stateDir("c1"), DROP_BATCH_MARKER), "utf8")).rejects.toThrow();
+  });
+
+  it("names the rules its streamed files pre-graded with, though the pack switched before the record (#3591)", async () => {
+    const packA = `${RULES}# rule pack A\n`;
+    const packB = `${RULES}# rule pack B\n`;
+    let active = packA;
+    const pack: PackRulesProvider = {
+      async activeRules() {
+        return { text: active, path: "/packs/p.yaml", id: "pack", label: "rule pack (2026-09-01)" };
+      },
+    };
+    // The first tagger call is the batch's settle, after every file pre-graded: the pack switches there.
+    const h = await harness({ pack, onTag: () => void (active = packB) });
+    const files = h.files.slice(0, 2);
+    await h.batch.ingestDiskBatch("c1", { kind: "aws", assetHost: "", files, bytes: 1 }, () => {});
+    const runs = await (h.options as unknown as { analysisRunStore: AnalysisRunStore }).analysisRunStore.list(
+      "c1",
+    );
+    const imports = runs.filter((r) => r.kind === "import");
+    expect(imports).toHaveLength(1);
+    expect(imports[0].input.artifacts).toHaveLength(2);
+    expect(active).toBe(packB);
+    expect(imports[0].versions.rules).toBe(hashManifestValue(packA));
   });
 
   it("hands every file back, untouched, when the batch cannot start", async () => {

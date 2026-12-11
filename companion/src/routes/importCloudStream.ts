@@ -72,14 +72,23 @@ export function streamedImportMeta(
   return d ? { linesIn: d.records, streamDisclosure: describeCloudStreamDisclosure(d) } : {};
 }
 
-// The hash of the rules each streamed import pre-graded with (#3591), keyed and evicted exactly as
-// the disclosures are: the import's run record names the rules the import used, and an entry no
-// record consumes (a failed or resumed import) is never lent to the next import of the case.
+// The hash of the rules each streamed import pre-graded with (#3591), keyed by (case, stored file) so
+// the run record names the rules its files used. Unlike the disclosures, a stash never clears the
+// case's other entries: a drop-folder batch streams up to 100 files before its one record consumes
+// them all. An entry no record consumes (a failed or resumed import) is keyed by a stored name no
+// later import reuses, and the oldest entries are evicted past RULES_HASH_STASH_MAX, so it never grows.
+const RULES_HASH_STASH_MAX = 1024; // ten full drop-folder batches (DROP_BATCH_MAX_FILES = 100)
 const rulesHashes = new Map<string, string>();
 
 function stashRulesHash(caseId: string, storedName: string, hash: string | undefined): void {
-  for (const k of rulesHashes.keys()) if (k.startsWith(`${caseId}\n`)) rulesHashes.delete(k);
-  if (hash !== undefined) rulesHashes.set(keyOf(caseId, storedName), hash);
+  const key = keyOf(caseId, storedName);
+  rulesHashes.delete(key); // re-set below at the newest end, or left unset when no rules were used
+  if (hash === undefined) return;
+  rulesHashes.set(key, hash);
+  for (const k of rulesHashes.keys()) {
+    if (rulesHashes.size <= RULES_HASH_STASH_MAX) break;
+    rulesHashes.delete(k); // Map order is insertion order: the oldest go first
+  }
 }
 
 /** The hash of the rules that import's pre-grader read, once; undefined when it used none. */

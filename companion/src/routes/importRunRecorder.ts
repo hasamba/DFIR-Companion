@@ -88,8 +88,10 @@ async function importedArtifacts(
 }
 
 /**
- * The rules a streamed cloud import pre-graded with (#3591): every file must have one and they must
- * agree, else undefined. Every file's entry is consumed either way, so none is left behind.
+ * The rules a streamed cloud import pre-graded with (#3591): every file the record names must have
+ * one and they must agree, else undefined and the record falls back to the rules active now. The
+ * fallback covers a batch whose files pre-graded with different packs (the pack switched mid-batch)
+ * or mixed streamed and unstreamed files. Exactly these files' entries are consumed either way.
  */
 function streamedRulesHash(input: ImportRunRecord): string | undefined {
   const hashes = (input.storedNames ?? [input.storedName]).map((name) =>
