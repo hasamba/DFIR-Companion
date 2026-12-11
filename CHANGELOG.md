@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saved imports stay imported** — an import whose save landed is no longer reported failed when its notice or store reply fails, so a retry does not import it twice (closes #3587)
+- **Tagger run records match their grading** — the automatic tagger takes its rules hash, rule-pack label and rules from one read (closes #3588)
+- **Run tagger records match their grading** — the manual Run tagger takes its rules hash, label and rules from one read (closes #3590)
+- **Tagger replay refuses changed rules** — a replay grades with the rules it records and refuses when the rules changed since the check (closes #3592)
+- **Cloud-stream imports name their starting rules** — a streamed cloud import's history entry names the rules that pre-graded its rows (closes #3591)
+- **Rolled-back import tag cleanup retries** — a failed batched import retries its tag cleanup, and its log no longer advises a button that clears other imports' tags (closes #3589)
+- **Faster synthesis context with many flagged IOCs** — synthesis, Watson, reports and the intel-only cap search the timeline once instead of once per IOC (closes #3571)
+- **Faster Duplicate hosts actions** — Merge, Dismiss and Undo read only the logon rows instead of the whole case (closes #3562)
 - **Cancelling the password prompt closes the open case** — after a password is set, Cancel no longer leaves the case readable on screen
 - **Panels say "Loading" on a case's first open** — Attacker Sessions and 37 other case panels show "Loading this case's data…" instead of a bare "—" while a big case loads
 - **Case password asks you to type it twice** — a mistyped password can no longer lock you out of the case

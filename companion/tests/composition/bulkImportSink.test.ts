@@ -10,7 +10,7 @@ import { TaggerStore } from "../../src/analysis/taggerStore.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
 import { MockProvider } from "../../src/providers/provider.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
-import { buildBulkImportSink } from "../../src/composition/bulkImportSink.js";
+import { buildBulkImportSink, TAG_CLEANUP_ATTEMPTS } from "../../src/composition/bulkImportSink.js";
 import { settleForensicImport } from "../../src/routes/importSettle.js";
 
 // The batched Velociraptor import wired to the REAL stores (#1439): sqlite state store, sqlite
@@ -92,6 +92,7 @@ function sinkWith(env: NodeJS.ProcessEnv) {
     forensicGateControlStore: gateStore,
     log: (m) => logs.push(m),
     env: { ...process.env, ...env },
+    tagCleanupRetryMs: 0, // #3589: no real backoff in tests
   });
 }
 
@@ -236,10 +237,56 @@ describe("importVelociraptor on the bulk path with real stores", () => {
     ).toBe(false);
   });
 
-  it("when the tag cleanup fails, the rows are still gone and the line says which tags remain", async () => {
+  // #3589: one busy moment must not leave the run's tags behind — the step is retried.
+  it("a tag cleanup that fails once is retried, and the case's tags match the state before the import", async () => {
     const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "10" })!;
     const pipeline = pipelineWith(sink);
+    await superStore.append("c1", [
+      {
+        id: "old-1",
+        timestamp: IMPORTED_AT,
+        description: "earlier evidence",
+        severity: "Info",
+        sources: ["x"],
+        importBatchId: "run-old",
+      } as never,
+    ]);
+    await tagsStore.add("c1", {
+      targetType: "event",
+      targetId: "old-1",
+      author: "alice",
+      label: "key-evidence",
+    });
+    const before = await tagsStore.load("c1");
+    const real = tagsStore.removeTaggerTagsById.bind(tagsStore);
+    let calls = 0;
+    tagsStore.removeTaggerTagsById = async (caseId, ids) => {
+      calls += 1;
+      if (calls === 1) throw new Error("database is locked");
+      return real(caseId, ids);
+    };
+    const rows = Array.from({ length: 30 }, (_, i) => mftRow(i + 1));
+    rows[5] = mftRow(6, PROMOTED_PATH);
+    const full = JSON.stringify(rows);
+    await expect(
+      pipeline.importVelociraptor("c1", full.slice(0, full.length - 40), {
+        label: "0019_velo-flow_Windows.NTFS.MFT.json",
+        idPrefix: "19",
+        importedAt: IMPORTED_AT,
+      }),
+    ).rejects.toThrow(/row 30: unterminated array element/);
+    expect(await tagsStore.load("c1")).toEqual(before);
+    expect(calls).toBe(2);
+    expect(logs.at(-1)).toMatch(/rolled back 1 forensic \/ 20 super row\(s\), 1 tag\(s\)/);
+    expect(logs.at(-1)).not.toMatch(/tag cleanup FAILED/);
+  });
+
+  it("when the tag cleanup keeps failing, the rows are still gone and the line says which tags remain", async () => {
+    const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "10" })!;
+    const pipeline = pipelineWith(sink);
+    let calls = 0;
     tagsStore.removeTaggerTagsById = async () => {
+      calls += 1;
       throw new Error("tags.json locked");
     };
     const rows = Array.from({ length: 30 }, (_, i) => mftRow(i + 1));
@@ -252,11 +299,20 @@ describe("importVelociraptor on the bulk path with real stores", () => {
         importedAt: IMPORTED_AT,
       }),
     ).rejects.toThrow(/unterminated array element/);
+    expect(calls).toBe(TAG_CLEANUP_ATTEMPTS);
     expect((await stateStore.load("c1")).forensicTimeline).toEqual([]);
     expect((await superStore.query("c1", { limit: 1000 })).total).toBe(0);
-    expect(logs.at(-1)).toMatch(
-      /rolled back 1 forensic \/ 20 super row\(s\); tag cleanup FAILED: tags.json locked — the run's tagger tags remain/,
+    const line = logs.at(-1)!;
+    expect(line).toMatch(
+      new RegExp(
+        `rolled back 1 forensic / 20 super row\\(s\\); tag cleanup FAILED after ${TAG_CLEANUP_ATTEMPTS} attempt\\(s\\): tags.json locked — this run's tagger tags may remain, possibly on events kept from earlier imports`,
+      ),
     );
+    // A super-only re-import can reuse stable event ids, so a leftover tag is not called harmless.
+    expect(line).not.toMatch(/point at no event/);
+    // The advice is scoped to the run: Clear tagger tags is named only with its case-wide warning.
+    expect(line).not.toMatch(/Clear tagger tags removes them/);
+    expect(line).toMatch(/Clear tagger tags would also remove earlier imports' tagger tags/);
     expect((await tagsStore.load("c1")).map((t) => t.targetId)).toEqual(["19e6"]);
   });
 

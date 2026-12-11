@@ -11,7 +11,9 @@ import {
   buildConnectiveIocDigest,
   shortHost,
   classifyVerdict,
-  iocHasBehavioralEvent,
+  buildBehavioralIndex,
+  iocHasBehavioralEventIn,
+  type BehavioralIndex,
 } from "./iocAnchors.js";
 import { scoreIocs, RISK_TIER_RANK } from "./iocRiskScore.js";
 import { buildIocProvenanceChains } from "./iocProvenanceChain.js";
@@ -552,6 +554,8 @@ export function buildSynthesisContext(
   // when an IOC has such a hit, and only once.
   let chains: ReturnType<typeof buildIocProvenanceChains> | undefined;
   const nowIso = new Date().toISOString();
+  // #3571: one lazy index answers every verdict IOC (was one timeline scan per IOC), as in scoreIocs.
+  let behavioral: BehavioralIndex | undefined;
   for (const i of state.iocs) {
     const hit =
       (i.enrichments ?? []).find((x) => x.verdict === "malicious") ??
@@ -564,13 +568,14 @@ export function buildSynthesisContext(
     // it is not behavioral corroboration — the tag stays lone-intel / multi-origin and the line says
     // where the string sits and that no file with the hash was observed.
     // #1471: a mentioned NETWORK IOC (ip / domain / url, #1461) gets the same treatment, for the
-    // same reason: iocHasBehavioralEvent matches by description substring, so the Medium/High
+    // same reason: the behavioral test matches by description substring, so the Medium/High
     // command line that names the address was its own corroboration and the line read
     // "[corroborated]" with nothing saying the host was only TOLD about it. Its note is the
     // network one ("referenced in free text; no network record").
     const mentioned = isMentionedHash(i) || isMentionedIoc(i);
     const cls = classifyVerdict(i, {
-      hasBehavioralEvent: !mentioned && iocHasBehavioralEvent(i.value, scopedEvents),
+      hasBehavioralEvent: () =>
+        !mentioned && iocHasBehavioralEventIn(i.value, (behavioral ??= buildBehavioralIndex(scopedEvents))),
       hostNames,
     });
     if (cls === "none") continue;

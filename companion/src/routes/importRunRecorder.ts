@@ -11,6 +11,7 @@ import type { InvestigationState, Severity } from "../analysis/stateTypes.js";
 import type { ManifestValue } from "../analysis/analysisRunTypes.js";
 import type { RouteContext } from "./context.js";
 import { withEvidenceRule } from "../analysis/ai/evidenceRule.js";
+import { consumeCloudStreamRulesHash } from "./importCloudStream.js";
 
 export interface ImportRunRecord {
   caseId: string;
@@ -46,7 +47,7 @@ export async function recordImportRun(ctx: ImportRunContext, input: ImportRunRec
   // #3238: hashed as sent, with the evidence rule the AI-call gate adds.
   const raw = input.kind === "csv" ? getCsvPrompt() : input.kind === "log" ? getLogPrompt() : null;
   const prompt = raw === null ? null : withEvidenceRule(raw);
-  const rules = await activeRulesHash(ctx);
+  const rules = streamedRulesHash(input) ?? (await activeRulesHash(ctx));
   const receipt = await importReceiptOfCase(ctx, stateStore, input.caseId, input.baseline);
   await options.analysisRunStore.record(input.caseId, {
     kind: "import",
@@ -86,7 +87,24 @@ async function importedArtifacts(
   return out;
 }
 
-/** The hash of the tagger rules active now — what a settle that runs now applies. */
+/**
+ * The rules a streamed cloud import pre-graded with (#3591): every file the record names must have
+ * one and they must agree, else undefined and the record falls back to the rules active now. The
+ * fallback covers a batch whose files pre-graded with different packs (the pack switched mid-batch)
+ * or mixed streamed and unstreamed files. Exactly these files' entries are consumed either way.
+ */
+function streamedRulesHash(input: ImportRunRecord): string | undefined {
+  const hashes = (input.storedNames ?? [input.storedName]).map((name) =>
+    consumeCloudStreamRulesHash(input.caseId, name),
+  );
+  const [first] = hashes;
+  return first !== undefined && hashes.every((h) => h === first) ? first : undefined;
+}
+
+/**
+ * The hash of the tagger rules active now — what a settle that runs now applies. The fallback for an
+ * import that used no rules itself (anything but a streamed cloud import with the pre-grader on).
+ */
 export async function activeRulesHash(ctx: Pick<RouteContext, "options">): Promise<string | undefined> {
   const { taggerStore } = ctx.options;
   return taggerStore ? hashManifestValue((await taggerStore.readActive()).text) : undefined;

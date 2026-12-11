@@ -182,7 +182,7 @@ export interface BulkRollbackSummary {
   forensic: number;
   super: number;
   tags: number;
-  /** The rows are gone but the tagger tags on them could not be removed — set when that step failed. */
+  /** The rows are gone but their tagger tags could not be removed, retries spent: "after N attempt(s): <error>". */
   tagsError?: string;
 }
 

@@ -19,7 +19,7 @@ import type { StoredAuthObservation } from "../authObservationStore.js";
 import type { ImportContext } from "./importContext.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { WindowContext } from "../stateMerge.js";
-import { settleFailedWrite, type MergeCommitHooks } from "../mergeCommitCheck.js";
+import { settleFailedWrite, withSaveAsCommitPoint, type MergeCommitHooks } from "../mergeCommitCheck.js";
 
 /**
  * The two shared tails every deterministic importer ends in (#418).
@@ -110,17 +110,54 @@ export async function mergeAndSaveDelta(
   windowCtx: WindowContext,
   hooks?: MergeCommitHooks,
 ): Promise<InvestigationState> {
+  // No hooks of the caller's own: "saved" is still the commit point (#3587).
+  if (!hooks)
+    return saveAsCommitPoint(caseId, windowCtx, (h) => mergeAndSaveDelta(ctx, caseId, delta, windowCtx, h));
   if (ctx.mergeIntoCase) return (await ctx.mergeIntoCase(caseId, delta, windowCtx, hooks)).state;
   const state = await ctx.mergeWithAliases(await ctx.opts.stateStore.load(caseId), delta, windowCtx);
+  return saveWithHooks(ctx, caseId, state, delta, windowCtx, hooks);
+}
+
+/**
+ * Save a state an importer merged itself (it loaded the whole case to weigh the import against it)
+ * and announce it, with "saved" as the commit point (#3587): a notice that throws after the save, or
+ * a save that committed and then lost its reply, keeps the import.
+ */
+export function saveMergedState(
+  ctx: ImportContext,
+  caseId: string,
+  state: InvestigationState,
+  delta: ReturnType<typeof deltaSchema.parse>,
+  windowCtx: WindowContext,
+): Promise<InvestigationState> {
+  return saveAsCommitPoint(caseId, windowCtx, (h) => saveWithHooks(ctx, caseId, state, delta, windowCtx, h));
+}
+
+function saveAsCommitPoint(
+  caseId: string,
+  windowCtx: WindowContext,
+  run: (hooks: MergeCommitHooks) => Promise<InvestigationState>,
+): Promise<InvestigationState> {
+  return withSaveAsCommitPoint(caseId, windowCtx.sourceScreenshots[0] ?? "import", run);
+}
+
+async function saveWithHooks(
+  ctx: ImportContext,
+  caseId: string,
+  state: InvestigationState,
+  delta: ReturnType<typeof deltaSchema.parse>,
+  windowCtx: WindowContext,
+  hooks: MergeCommitHooks,
+): Promise<InvestigationState> {
   let acknowledged = false;
   try {
     await ctx.opts.stateStore.save(state);
     acknowledged = true;
   } catch (err) {
-    // Rethrows unless the caller passed hooks and the case shows the save landed (#3583).
+    // Rethrows unless the case shows the save landed (#3583).
     await settleFailedWrite(ctx.opts.stateStore, caseId, state, delta, windowCtx, hooks, err);
   }
-  if (acknowledged) hooks?.onSaved(state);
+  if (acknowledged) hooks.onSaved(state);
   ctx.opts.onState?.(state);
   return state;
 }

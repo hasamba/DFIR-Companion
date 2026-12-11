@@ -31,6 +31,7 @@ import {
   noteEmptyImport,
   abortIfCancelled,
   mergeAndSaveDelta,
+  saveMergedState,
 } from "./importState.js";
 import { bulkPathApplies, importVelociraptorBulk, type BulkImportOpts } from "./velociraptorBulk.js";
 import { veloArtifactFromLabel } from "./velociraptorFileImport.js";
@@ -443,13 +444,8 @@ export async function importWer(
       summary: "",
     });
 
-    state = await ctx.mergeWithAliases(state, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    await ctx.opts.stateStore.save(state);
-    ctx.opts.onState?.(state);
+    const at = { windowSequence: -1, timestamp: opts.importedAt, sourceScreenshots: [opts.label] };
+    state = await saveMergedState(ctx, caseId, await ctx.mergeWithAliases(state, delta, at), delta, at);
     opts.onProgress?.(1, 1);
     return state;
   });
@@ -567,13 +563,8 @@ export async function importLinuxPersist(
       summary: "",
     });
 
-    state = await ctx.mergeWithAliases(state, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    await ctx.opts.stateStore.save(state);
-    ctx.opts.onState?.(state);
+    const at = { windowSequence: -1, timestamp: opts.importedAt, sourceScreenshots: [opts.label] };
+    state = await saveMergedState(ctx, caseId, await ctx.mergeWithAliases(state, delta, at), delta, at);
     opts.onProgress?.(1, 1);
     return state;
   });
@@ -632,13 +623,8 @@ export async function importMacosPersist(
       summary: "",
     });
 
-    state = await ctx.mergeWithAliases(state, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    await ctx.opts.stateStore.save(state);
-    ctx.opts.onState?.(state);
+    const at = { windowSequence: -1, timestamp: opts.importedAt, sourceScreenshots: [opts.label] };
+    state = await saveMergedState(ctx, caseId, await ctx.mergeWithAliases(state, delta, at), delta, at);
     opts.onProgress?.(1, 1);
     return state;
   });
@@ -758,13 +744,8 @@ export async function importRclone(
       summary: "",
     });
 
-    state = await ctx.mergeWithAliases(state, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    await ctx.opts.stateStore.save(state);
-    ctx.opts.onState?.(state);
+    const at = { windowSequence: -1, timestamp: opts.importedAt, sourceScreenshots: [opts.label] };
+    state = await saveMergedState(ctx, caseId, await ctx.mergeWithAliases(state, delta, at), delta, at);
     opts.onProgress?.(1, 1);
     return state;
   });

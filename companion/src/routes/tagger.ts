@@ -112,8 +112,11 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
     const { scope } = readTaggerSettings();
     try {
       const startedAt = new Date().toISOString();
-      const activeRules = await options.taggerStore.readActive();
-      const ruleset = await options.taggerStore.load(); // throws on an invalid ruleset → 400 below
+      // ONE read (#3590): the rules that grade, their hash and their rule-pack label (#2349) cannot
+      // come from different sets. Throws on an invalid ruleset → 400 below; a label that cannot be
+      // worked out is left off the run record.
+      const snap = await options.taggerStore.snapshot();
+      const ruleset = snap.ruleset;
       if (!ruleset.rules.length)
         return res.status(200).json({ scope, totalMatched: 0, tagsWritten: 0, mutatedCount: 0, perRule: [] });
 
@@ -156,7 +159,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
           finishedAt: new Date().toISOString(),
           versions: {
             schema: "tagger/v1",
-            rules: hashManifestValue(activeRules.text),
+            rules: hashManifestValue(snap.text),
           },
           input: {
             artifacts: [],
@@ -168,7 +171,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
             parameters: {
               analyzer: "tagger",
               mode: "manual",
-              rulePack: await options.taggerStore.provenance(),
+              ...(snap.label !== undefined ? { rulePack: snap.label } : {}),
             },
             filteringPolicy: { scope },
           },

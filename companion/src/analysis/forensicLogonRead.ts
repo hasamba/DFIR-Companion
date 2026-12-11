@@ -78,3 +78,34 @@ async function readOnce(source: ForensicLogonSource, caseId: string): Promise<Fo
   if (rows === null) return (await source.load(caseId)).forensicTimeline ?? [];
   return rows.map(upgradeForensicEvent);
 }
+
+/** What writePathLogonReader needs: a StateStore, or a test double with its own fallback. */
+export interface WritePathStateSource {
+  load(caseId: string, opts?: { signal?: AbortSignal }): Promise<InvestigationState>;
+  databasePath?(caseId: string): string;
+  forensicHostsInOrder?(caseId: string): Promise<string[]>;
+}
+
+/**
+ * #3562: the reader the Duplicate hosts panel's merge, dismiss and undo use around their write. It
+ * gives them the targeted logon read the GET has (#3546), so a click no longer waits on a whole-case
+ * load. No readRevision: each read around a write runs its own worker query and never shares one
+ * started before the write. A source without databasePath keeps the whole-case path.
+ */
+export function writePathLogonReader(source: WritePathStateSource): WritePathStateSource & {
+  forensicLogonEvents?(caseId: string): Promise<ForensicEvent[]>;
+} {
+  const databasePath = source.databasePath?.bind(source);
+  return {
+    load: (caseId, opts) => source.load(caseId, opts),
+    ...(source.forensicHostsInOrder
+      ? { forensicHostsInOrder: (caseId: string) => source.forensicHostsInOrder!(caseId) }
+      : {}),
+    ...(databasePath
+      ? {
+          forensicLogonEvents: (caseId: string) =>
+            readForensicLogonEvents({ databasePath, load: (id) => source.load(id) }, caseId),
+        }
+      : {}),
+  };
+}

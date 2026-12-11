@@ -5,6 +5,7 @@ import { canonicalHostName, NEAR_DUPLICATE_BLOCKING, type NearDuplicate } from "
 import { loadHostDuplicatePanelCandidates, loadPendingHostDuplicates } from "../analysis/hostScopeLoad.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
+import { writePathLogonReader } from "../analysis/forensicLogonRead.js";
 
 /**
  * Near-duplicate host review — the pre-synthesis merge gate's UI surface.
@@ -40,11 +41,14 @@ export function registerHostDuplicateRoutes(app: Express, ctx: RouteContext): vo
 
   // Only the GET passes a signal; merge, dismiss and undo read this list around a write (#2128).
   // The GET goes through the shared case-open reader (#2126), whose targeted logon read (#3546) feeds
-  // the network-identity pairs without a whole-case load.
+  // the network-identity pairs without a whole-case load. The write actions get the same targeted
+  // read without the shared revision cache (#3562), so each read around a write is its own query.
   async function pending(caseId: string, signal?: AbortSignal): Promise<NearDuplicate[]> {
     return loadHostDuplicatePanelCandidates(
       {
-        state: signal ? caseOpenState(ctx.store, options.stateStore!) : options.stateStore!,
+        state: signal
+          ? caseOpenState(ctx.store, options.stateStore!)
+          : writePathLogonReader(options.stateStore!),
         assetOverrides: options.assetOverridesStore!,
         dismissals: options.hostDuplicateDismissalStore!,
         ...(options.velociraptorClientStore ? { fleet: options.velociraptorClientStore } : {}),

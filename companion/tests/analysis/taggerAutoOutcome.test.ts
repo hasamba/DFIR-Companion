@@ -72,7 +72,7 @@ describe("autoTagNewEvents outcome (#2891)", () => {
   });
 
   it("an internal failure leaves every row it was handed unfinished, and says so at WARN", async () => {
-    vi.spyOn(taggerStore, "load").mockRejectedValue(new Error("bad yaml"));
+    vi.spyOn(taggerStore, "snapshot").mockRejectedValue(new Error("bad yaml"));
     expect(await autoTagNewEvents(deps(), "c1", ROWS())).toEqual({ ungraded: ["e1", "e2"] });
     expect(warn.mock.calls.some(([m]: unknown[]) => /auto-tag failed.*bad yaml/.test(String(m)))).toBe(true);
   });

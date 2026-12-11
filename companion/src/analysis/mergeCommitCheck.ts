@@ -79,3 +79,40 @@ export async function settleFailedWrite(
   log.warn(`[merge] the write reported an error (${reason}) but the case holds it: it committed`, { caseId });
   hooks.onSaved(merged);
 }
+
+/**
+ * Run a merge whose caller passed no hooks of its own with "saved" as its commit point (#3587), as
+ * the batched import's final merge already is (#3583). A throw after the write committed — the
+ * dashboards' notice, the reload behind it — is logged and the saved state returned, so the import
+ * reports success and is not imported a second time. A write that did not commit, or whose outcome
+ * could not be checked, still throws.
+ */
+export async function withSaveAsCommitPoint(
+  caseId: string,
+  label: string,
+  run: (hooks: MergeCommitHooks) => Promise<InvestigationState>,
+): Promise<InvestigationState> {
+  let saved: InvestigationState | undefined;
+  let unknown = false;
+  const hooks: MergeCommitHooks = {
+    onSaved: (state) => {
+      saved = state;
+    },
+    onUnknown: () => {
+      unknown = true;
+    },
+  };
+  try {
+    return await run(hooks);
+  } catch (err) {
+    if (unknown || !saved) throw err;
+    const reason = err instanceof Error ? err.message : String(err);
+    getServerLogger().warn(
+      `[import] ${caseId} ${label}: saved; its notice failed: ${reason} — the import is kept`,
+      {
+        caseId,
+      },
+    );
+    return saved;
+  }
+}
