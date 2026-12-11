@@ -31,6 +31,8 @@ import {
   bulkRunSummary,
   logBulkDone,
   recordBulkDebug,
+  commitFinalMerge,
+  FinalMergeOutcomeUnknown,
   rollbackBulkRun,
   type BulkRunTotals,
 } from "./bulkRunFinish.js";
@@ -91,6 +93,8 @@ export interface BatchTagger {
     onTagIds?: (ids: readonly string[]) => void,
   ): Promise<{ events: ForensicEvent[]; matched: number }>;
   rulesHash: string;
+  /** The rules' provenance label, read with the hash (#3583); absent when it could not be worked out. */
+  rulePack?: string;
 }
 
 export interface BulkRunSummary {
@@ -104,6 +108,7 @@ export interface BulkRunSummary {
   batches: number;
   tagged: number;
   rulesHash: string | null;
+  rulePack?: string;
   startedAt: string;
   finishedAt: string;
 }
@@ -606,7 +611,7 @@ async function runBulk(
     result = bulkResult(totals, vrCtx, resolvedLinks, stream.format, run);
     if (mode === "forensic") {
       // A forensic run's commit point is its caller's final merge, which writes the record.
-      record = bulkRunSummary(opts.label, mode, totals, tagger?.rulesHash ?? null, startedAt, nowIso());
+      record = bulkRunSummary(opts.label, mode, totals, tagger, startedAt, nowIso());
       logBulkDone(sink, caseId, opts.label, totals, t0);
       if (totals.tagged > 0) sink.onTags?.(caseId);
     }
@@ -620,7 +625,7 @@ async function runBulk(
     const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
     forgetRunTags(run);
     if (atCommit?.count) totals.superEvicted = mergeEvictions(totals.superEvicted, atCommit);
-    record = bulkRunSummary(opts.label, mode, totals, tagger?.rulesHash ?? null, startedAt, nowIso());
+    record = bulkRunSummary(opts.label, mode, totals, tagger, startedAt, nowIso());
     await afterCommit(sink, caseId, opts.label, "the closing log line", () =>
       logBulkDone(sink, caseId, opts.label, totals, t0),
     );
@@ -715,12 +720,13 @@ export async function importVelociraptorBulk(
           summary: "",
         });
         abortIfCancelled(opts.signal);
-        state = await mergeAndSaveDelta(ctx, caseId, delta, {
-          windowSequence: -1,
-          timestamp: opts.importedAt,
-          sourceScreenshots: [opts.label],
-        });
+        const at = { windowSequence: -1, timestamp: opts.importedAt, sourceScreenshots: [opts.label] };
+        // Saved is committed (#3583): only a merge that did not save reaches the rollback below.
+        state = await commitFinalMerge(sink, caseId, opts.label, (hooks) =>
+          mergeAndSaveDelta(ctx, caseId, delta, at, hooks),
+        );
       } catch (err) {
+        if (err instanceof FinalMergeOutcomeUnknown) throw err; // rows kept, nothing committed after (#3583)
         await rollbackBulkRun(
           sink,
           caseId,

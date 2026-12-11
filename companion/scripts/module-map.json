@@ -1131,6 +1131,7 @@
     "iocMergeSupport.ts": "analysis/timeline",
     "caseMerge.ts": "analysis/timeline",
     "incrementalMerge.ts": "analysis/timeline",
+    "mergeCommitCheck.ts": "analysis/timeline",
     "incrementalMergeRows.ts": "analysis/timeline",
     "incrementalMergeBulkTail.ts": "analysis/timeline",
     "incrementalMergeCoverage.ts": "analysis/timeline",
