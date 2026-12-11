@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CaseSqliteWorkerPool, READ_OPS } from "../../src/analysis/caseSqliteWorkerPool.js";
 import { isQuickRead, QUICK_READ_ITEM_CAP } from "../../src/analysis/caseSqliteQuickReads.js";
 
@@ -101,13 +104,13 @@ describe("CaseSqliteWorkerPool quick-read lane (#3558)", () => {
       pool.request({ op: "loadState", dbPath: "/b" }),
       pool.request({ op: "loadEventAliases", dbPath: "/c" }),
     ]);
+    let heavySettled = 0;
     const heavy = [
       pool.request<number>({ op: "loadState", dbPath: "/a", holdMs: HEAVY_MS }),
       pool.request<number>({ op: "scanSuper", dbPath: "/b", holdMs: HEAVY_MS }),
-    ];
-    const t0 = Date.now();
+    ].map((p) => p.finally(() => heavySettled++));
     const quick = await pool.request<number>({ op: "loadEventAliases", dbPath: "/c" });
-    expect(Date.now() - t0).toBeLessThan(HEAVY_MS / 2);
+    expect(heavySettled).toBe(0); // answered while both long reads still hold their threads
     const heavyThreads = await Promise.all(heavy);
     expect(new Set(heavyThreads).size).toBe(2);
     expect(heavyThreads).not.toContain(quick);
@@ -127,11 +130,12 @@ describe("CaseSqliteWorkerPool quick-read lane (#3558)", () => {
 
   it("a quick read retried after initialisation stays on the quick lane", async () => {
     const pool = new CaseSqliteWorkerPool(SLOW);
+    const fresh = join(await mkdtemp(join(tmpdir(), "dfir-quicklane-")), "investigation.sqlite");
     const first = await pool.request<number>({ op: "loadEventAliases", dbPath: "/q" });
     const retried = await pool.request<number>({
       op: "tagsQuery",
       query: { scope: "analyst" },
-      dbPath: "/new",
+      dbPath: fresh,
       needsInitOnce: true,
     });
     expect(retried).toBe(first);
