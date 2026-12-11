@@ -302,7 +302,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.get("/cases/:id/geo-map", async (req: Request, res: Response) => {
     if (!options.reportWriter) return res.status(501).json({ error: "report writer not configured" });
     try {
-      const body = await options.reportWriter.geoMap(req.params.id);
+      const body = await options.reportWriter.geoMap(req.params.id, requestAbortSignal(res));
       return clientGone(res) ? undefined : res.status(200).json(body); // #2119
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
@@ -313,7 +313,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.get("/cases/:id/geo-map.csv", async (req: Request, res: Response) => {
     if (!options.reportWriter) return res.status(501).json({ error: "report writer not configured" });
     try {
-      const csv = await options.reportWriter.geoMapCsv(req.params.id);
+      const csv = await options.reportWriter.geoMapCsv(req.params.id, requestAbortSignal(res));
       if (clientGone(res)) return; // #2119
       res.type("text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", 'attachment; filename="geo-map.csv"');

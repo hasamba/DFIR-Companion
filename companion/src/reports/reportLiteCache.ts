@@ -34,7 +34,7 @@ import type { CaseStore } from "../storage/caseStore.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import { caseSqliteWorker } from "../analysis/caseSqliteWorker.js";
 import { FILTERED_STATE_SIDE_FILES } from "./filteredState.js";
-import { CaseLoadCoalescer } from "./stateLoadGate.js";
+import { CaseLoadCoalescer, type CaseRead } from "./stateLoadGate.js";
 import { JoinedSignal, abortError, untilAborted } from "../analysis/abortable.js";
 import { trackedWork } from "../analysis/pendingWork.js";
 
@@ -70,6 +70,9 @@ export async function caseReadRevision(
     fileIdentity(cases.caseMetaPath(caseId)),
     ...FILTERED_STATE_SIDE_FILES.map((name) => fileIdentity(join(stateDir, name))),
   ]);
+  // #3548: a write submitted while the stats ran may not have touched any file yet (WAL). The
+  // revision is then not known: nothing is served from or stored in a cache under it.
+  if (caseSqliteWorker.writeSequence(dbPath) !== seq) return null;
   return [dbPath, seq, db, ...parts].join("|");
 }
 
@@ -109,11 +112,11 @@ export class ReportLiteCache<T> {
     return this.entry ? 1 : 0;
   }
 
-  load(caseId: string, read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  load(caseId: string, read: CaseRead<T>, signal?: AbortSignal): Promise<T> {
     return trackedWork(() => this.lookup(caseId, read, signal));
   }
 
-  private async lookup(caseId: string, read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private async lookup(caseId: string, read: CaseRead<T>, signal?: AbortSignal): Promise<T> {
     const revision = await this.safeRevision(caseId);
     if (signal?.aborted) throw abortError();
     if (revision === null) return this.loads.load(caseId, read, signal);
@@ -131,7 +134,7 @@ export class ReportLiteCache<T> {
     return untilAborted(miss.promise, signal);
   }
 
-  private startMiss(key: string, caseId: string, revision: string, read: () => Promise<T>): Miss<T> {
+  private startMiss(key: string, caseId: string, revision: string, read: CaseRead<T>): Miss<T> {
     const forget = (): void => {
       if (this.misses.get(key) === miss) this.misses.delete(key);
     };
@@ -142,12 +145,7 @@ export class ReportLiteCache<T> {
     return miss;
   }
 
-  private async miss(
-    caseId: string,
-    revision: string,
-    read: () => Promise<T>,
-    signal: AbortSignal,
-  ): Promise<T> {
+  private async miss(caseId: string, revision: string, read: CaseRead<T>, signal: AbortSignal): Promise<T> {
     const value = await this.loads.load(caseId, read, signal);
     // Stored only when nothing changed during the load: a write that raced it is never cached.
     if ((await this.safeRevision(caseId)) === revision) {

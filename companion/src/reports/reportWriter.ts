@@ -3,16 +3,12 @@ import { ReportGeneration } from "./reportGeneration.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import { NO_SCOPE, type ScopeStore } from "../analysis/scope.js";
-import { projectScope } from "../analysis/scopeProject.js";
 import { loadFilteredState } from "./filteredState.js";
 import { withAiAgentRuns } from "./aiAgentCaseRuns.js";
-import { CaseLoadCoalescer } from "./stateLoadGate.js";
+import { FullFilteredStates } from "./filteredStateCache.js";
+import type { CaseStateReader } from "../analysis/hostScopeLoad.js";
 import { liteStateCache } from "./reportLiteCache.js";
-import {
-  applyFalsePositive,
-  filterFalsePositiveEvents,
-  type FalsePositiveStore,
-} from "../analysis/falsePositive.js";
+import type { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { countsOnlyContainment, renderReportContents } from "./reportContents.js";
 import type { HostScopeLedger } from "../analysis/hostScope.js";
 import type { HuntReportData } from "../analysis/huntReport.js";
@@ -49,7 +45,8 @@ import {
   type PresentationBranding,
   type PresentationDeck,
 } from "../analysis/presentation.js";
-import { buildGeoMap, geoMapEnvOptions, type GeoMapData } from "../analysis/geoMap.js";
+import type { GeoMapData } from "../analysis/geoMap.js";
+import { geoMapFromState } from "./geoMapState.js";
 import {
   detectTimelineAnomalies,
   anomalyEnvOptions,
@@ -156,6 +153,7 @@ export interface ReportWriterOptions {
   custodyStore?: CustodyStore; // #231 chain-of-custody appendix
   /** Signs the custody manifest that travels with a redacted package. Without it, none is produced. */
   instanceSecret?: Buffer;
+  sharedState?: CaseStateReader; // case-open panels' reader (routes/caseOpenState.ts), #3548
 }
 
 export class ReportWriter {
@@ -183,7 +181,7 @@ export class ReportWriter {
   private readonly complianceControl?: ComplianceControlStore;
   private readonly custodyStore?: CustodyStore;
   private readonly instanceSecret?: Buffer;
-  private readonly filteredLoads = new CaseLoadCoalescer<InvestigationState>();
+  private readonly fullLoads: FullFilteredStates;
   private readonly filteredLiteLoads = liteStateCache(() => ({ cases: this.cases, state: this.state }));
 
   constructor(
@@ -215,6 +213,7 @@ export class ReportWriter {
     this.complianceControl = opts.complianceControl;
     this.clockSkew = opts.clockSkew;
     this.hostDuplicateDismissals = opts.hostDuplicateDismissals;
+    this.fullLoads = new FullFilteredStates(() => this.filteredSources(), opts.sharedState);
   }
 
   // Second-look collection leads (investigation-guidance #11, deferred): requests the raw re-query made
@@ -262,14 +261,18 @@ export class ReportWriter {
     return tpl ?? defaultReportTemplate();
   }
 
-  // The case state with the deterministic report filters (scope, client-confirmed FPs: filteredState.ts),
-  // so every export agrees even before AI re-synthesis. Concurrent calls share a load and slim ones are
-  // cached (reportLiteCache.ts); `signal` ends only this caller's wait, never a shared load (#1915).
-  private loadFilteredState(caseId: string, slim = false, signal?: AbortSignal): Promise<InvestigationState> {
+  private filteredSources() {
     const { state, cases, clockSkew, scope, falsePositives, hostDuplicateDismissals: dismissals } = this;
-    const read = () =>
-      loadFilteredState({ state, cases, clockSkew, scope, falsePositives, dismissals }, caseId, { slim });
-    return (slim ? this.filteredLiteLoads : this.filteredLoads).load(caseId, read, signal);
+    return { state, cases, clockSkew, scope, falsePositives, dismissals };
+  }
+
+  // The case state with the deterministic report filters (scope, client-confirmed FPs: filteredState.ts),
+  // so every export agrees even before AI re-synthesis. Kept per case revision, slim (reportLiteCache.ts)
+  // and full (filteredStateCache.ts, #3548); `signal` ends only this caller's wait, never a shared load.
+  private loadFilteredState(caseId: string, slim = false, signal?: AbortSignal): Promise<InvestigationState> {
+    if (!slim) return this.fullLoads.load(caseId, signal);
+    const read = () => loadFilteredState(this.filteredSources(), caseId, { slim });
+    return this.filteredLiteLoads.load(caseId, read, signal);
   }
 
   private async loadNotebook(caseId: string): Promise<NotebookEntry[] | undefined> {
@@ -513,29 +516,16 @@ export class ReportWriter {
     });
   }
 
-  // Geographic IP map (#133): markers for the case's geo-located IP IOCs (derived on read). Scope filter +
-  // false-positive-EVENT + false-positive-FINDING filters applied, but false-positive IOCs are KEPT and
-  // rendered gray (so whitelisted infra still shows). This prevents a false-positive Critical/High finding
-  // from inflating a whitelisted IP's severity label on the map.
-  async geoMap(caseId: string): Promise<GeoMapData> {
-    const loaded = await this.state.load(caseId);
-    const scoped = projectScope(loaded, this.scope ? await this.scope.load(caseId) : NO_SCOPE);
-    const markers = this.falsePositives ? await this.falsePositives.load(caseId) : [];
-    const falsePositiveValues = markers.filter((m) => m.kind === "ioc").map((m) => m.ref);
-    // applyFalsePositive drops false-positive events (via the timeline we pass) + findings + IOCs.
-    // We then RESTORE the scoped IOCs so whitelisted IPs still appear — rendered gray by
-    // `falsePositiveValues` — instead of vanishing. (Their severity no longer reflects a
-    // false-positive finding.)
-    const filtered = applyFalsePositive(
-      { ...scoped, forensicTimeline: filterFalsePositiveEvents(scoped.forensicTimeline, markers) },
-      markers,
-    );
-    const state: InvestigationState = { ...filtered, iocs: scoped.iocs };
-    return buildGeoMap(state, { ...geoMapEnvOptions(), falsePositiveValues });
+  // Geographic IP map (#133): markers for the case's geo-located IP IOCs (derived on read), over the RAW
+  // state shared with the case-open panels (#3548); its own scope/false-positive projection: geoMapState.ts.
+  async geoMap(caseId: string, signal?: AbortSignal): Promise<GeoMapData> {
+    const loaded = await this.fullLoads.raw(caseId, signal);
+    const scope = this.scope ? await this.scope.load(caseId) : NO_SCOPE;
+    return geoMapFromState(loaded, scope, this.falsePositives ? await this.falsePositives.load(caseId) : []);
   }
 
-  async geoMapCsv(caseId: string): Promise<string> {
-    return geoMapCsv(await this.geoMap(caseId));
+  async geoMapCsv(caseId: string, signal?: AbortSignal): Promise<string> {
+    return geoMapCsv(await this.geoMap(caseId, signal));
   }
 
   // Build a clean IOC block-list for network/firewall teams (same scope/legitimate filtering as the

@@ -45,6 +45,12 @@ interface CaseLoads<T> {
 
 const ignore = (): void => undefined;
 
+/**
+ * Reads the case for one cohort. `signal` aborts only when every caller of the cohort has left
+ * (#3548): a read that waits on other shared work passes it on, so that wait can be dropped too.
+ */
+export type CaseRead<T> = (signal: AbortSignal) => Promise<T>;
+
 export class CaseLoadCoalescer<T> {
   private readonly cases = new Map<string, CaseLoads<T>>();
 
@@ -55,11 +61,11 @@ export class CaseLoadCoalescer<T> {
     return this.cases.size;
   }
 
-  load(caseId: string, read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  load(caseId: string, read: CaseRead<T>, signal?: AbortSignal): Promise<T> {
     return trackedWork(() => this.join(caseId, read, signal));
   }
 
-  private join(caseId: string, read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private join(caseId: string, read: CaseRead<T>, signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) return Promise.reject(abortError());
     const entry = this.cases.get(caseId) ?? this.open(caseId);
     const cohort = entry.queued ?? this.queue(caseId, entry, read);
@@ -67,7 +73,7 @@ export class CaseLoadCoalescer<T> {
     return untilAborted(cohort.promise, signal);
   }
 
-  private queue(caseId: string, entry: CaseLoads<T>, read: () => Promise<T>): Cohort<T> {
+  private queue(caseId: string, entry: CaseLoads<T>, read: CaseRead<T>): Cohort<T> {
     const previous = entry.reading;
     // Every caller left while it was still queued: stop handing it out, so a newcomer starts afresh.
     const joiners = new JoinedSignal(() => {
@@ -80,7 +86,7 @@ export class CaseLoadCoalescer<T> {
         // Holding a permit: from here this load reads the case and stops being joinable.
         entry.queued = undefined;
         entry.reading = promise;
-        return read();
+        return read(joiners.signal);
       }, joiners.signal);
     })();
     const cohort: Cohort<T> = { promise, joiners };
