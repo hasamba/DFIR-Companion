@@ -125,15 +125,22 @@ describe("GET /cases/:id/host-duplicates/blocking (#3531)", () => {
     ]);
   });
 
-  it("answers without a whole-case load, which the full list still needs", async () => {
+  it("answers without a whole-case load, and since #3546 so does the full list", async () => {
     const noLoad = new NoWholeCaseLoad(cases);
     const app = createApp(cases, { ...stores, stateStore: noLoad });
     const blocking = await request(app).get("/cases/c1/host-duplicates/blocking");
     expect(blocking.status).toBe(200);
     expect(blocking.body.pending).toHaveLength(2);
     expect(noLoad.wholeCaseLoads).toBe(0);
+    // #3546: the network-identity half reads only the forensic logon rows.
     const full = await request(app).get("/cases/c1/host-duplicates");
-    expect(full.status).toBe(500);
+    expect(full.status).toBe(200);
+    expect(full.body.pending.map((p: { reason: string }) => p.reason).sort()).toEqual([
+      "network-identity",
+      "shortname-fqdn",
+      "shortname-fqdn",
+    ]);
+    expect(noLoad.wholeCaseLoads).toBe(0);
   });
 
   it("refuses a case that does not exist without creating it", async () => {

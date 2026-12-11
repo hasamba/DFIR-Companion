@@ -397,6 +397,7 @@
     "forensicRows.ts": "storage",
     "forensicRowRewrite.ts": "storage",
     "forensicEventInsert.ts": "storage",
+    "forensicLogonRead.ts": "storage",
     "caseSqliteWorkerSuper.ts": "storage",
     "caseSqliteWorkerSuperQuery.ts": "storage",
     "caseSqliteWorkerSuperRelink.ts": "storage",

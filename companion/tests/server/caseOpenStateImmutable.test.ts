@@ -41,7 +41,7 @@ const CASE_OPEN_FULL_STATE_ROUTES = [
   "/playbook-match",
   "/hypotheses",
   "/host-scope",
-  "/host-duplicates",
+  // Not /host-duplicates since #3546: it reads only the forensic logon rows (tests/analysis/hostDuplicateLogonRead.test.ts).
   "/second-look/preview",
   "/known-unknowns",
   // #3506: these three read the shared state too (remediation only when a boundary has a receipt).
