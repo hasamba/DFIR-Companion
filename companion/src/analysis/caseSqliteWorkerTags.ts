@@ -1,4 +1,7 @@
 import {
+  PROTECTED_TAG_TARGETS_SQL,
+  SUPER_PROTECTED_JOIN_COUNT_SQL,
+  SUPER_PROTECTED_WALK_COUNT_SQL,
   TAGGER_EVENT_SQL,
   TAGGER_PREFIX_SQL,
   TRUSTED_EVENT_SQL,
@@ -21,6 +24,18 @@ export const TAGS_WORKER_SOURCE =
 const TAGS_TAGGER_PREFIX = ` +
   JSON.stringify(TAGGER_PREFIX_SQL) +
   String.raw`;
+// #3549: the super-timeline fragment's protection reads (caseSqliteWorkerSuper.ts), spliced here
+// beside the tag constants they are built from. See caseSqliteSchema.ts.
+const SUPER_PROTECTED_TARGETS = ` +
+  JSON.stringify(PROTECTED_TAG_TARGETS_SQL) +
+  String.raw`;
+const SUPER_PROTECTED_JOIN_COUNT = ` +
+  JSON.stringify(SUPER_PROTECTED_JOIN_COUNT_SQL) +
+  String.raw`;
+const SUPER_PROTECTED_WALK_COUNT = ` +
+  JSON.stringify(SUPER_PROTECTED_WALK_COUNT_SQL) +
+  String.raw`;
+const SUPER_PROTECTED_ROWS = "SELECT count(*) AS n FROM super_protected";
 // The writer thread that planned an in-flight analyst event tag (tags_protect_pending).
 const TAGS_WORKER_BOOT = randomUUID();
 const TAG_FIELDS = ["id", "targetType", "targetId", "label", "author", "createdAt"];

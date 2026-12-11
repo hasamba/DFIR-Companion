@@ -91,6 +91,19 @@ const ANALYST_EVENT = (row: string): string =>
 // condition the query states. Existing cases build it once, on the first writer open, through
 // IF NOT EXISTS: no SCHEMA_VERSION bump, and nothing names it, so a case without it reads as before.
 export const TAGGER_EVENT_SQL = `target_type = 'event' AND substr(author, 1, ${TAGGER_PREFIX_SQL.length}) = '${TAGGER_PREFIX_SQL}'`;
+// #3549: the protection re-derive's analyst event targets (caseSqliteWorkerSuper.ts readProtectedTagIds,
+// excluding "tagger:"). Stating TAGGER_EVENT_SQL verbatim lets tags_analyst_idx serve it; the unary +
+// keeps the planner off tags_target_idx (target_type=?), which walked every tagger event tag. Same rows
+// as target_type='event' AND substr(author, 1, 7) <> 'tagger:'.
+export const PROTECTED_TAG_TARGETS_SQL = `SELECT target_id FROM tags WHERE NOT (${TAGGER_EVENT_SQL}) AND +target_type = 'event' AND target_id <> ''`;
+// #3549: the cap's protected-row count driven from super_protected (event_id is its key, so each
+// super row joins at most once: the count of super rows holding a protected id, as the EXISTS walk
+// over every super row counted). enforceSuperCap uses it while protection is the smaller side.
+export const SUPER_PROTECTED_JOIN_COUNT_SQL =
+  "SELECT count(*) AS n FROM super_protected p CROSS JOIN entities e ON e.kind='superTimeline' AND p.event_id=e.entity_id";
+// The same count walking every super row (the pre-#3549 statement), for a case where most rows are protected.
+export const SUPER_PROTECTED_WALK_COUNT_SQL =
+  "SELECT count(*) AS n FROM entities e WHERE e.kind='superTimeline' AND EXISTS (SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id)";
 export const TAGS_READ_INDEX_SQL = `CREATE INDEX IF NOT EXISTS tags_analyst_idx ON tags(seq) WHERE NOT (${TAGGER_EVENT_SQL});`;
 // #3520: the trusted-activity list (GET /cases/:id/trusted-activity, after every star or tag on a
 // case with a friendly mark) reads the tagger's `tagger:trusted-activity:*` tags. A partial index over
