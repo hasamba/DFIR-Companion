@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bundle CPU limit** — each Velociraptor bundle carries a hunt CPU limit (10–100%), changeable per run on Fleet Collection
 - **Refresh labels button** — the bundle run form re-reads the client list on demand; one "no labels" note instead of two
 - **Hunt Workbench time limit setting** — `DFIR_HUNT_QUERY_TIMEOUT_MS` (default 5000, max 60000) and a timeout message that shows how to narrow the query (closes #3457)
+- **Copy as VQL** — a bundle's hunt or offline collector as VQL to paste into a Velociraptor notebook, for when DFIR Companion cannot reach the server
 
 ### Changed
 

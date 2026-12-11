@@ -33,6 +33,8 @@ function renderVeloRunList(bundles) {
         const runBtn = `<button class="velo-run-btn" data-id="${escAttr(b.id)}" title="Run this bundle as a hunt on the configured Velociraptor server, into the connected case">▶ Run</button>`;
         // #3336: an offline collector for an endpoint the server cannot reach (js/dashboard-velo-collector.js).
         const colBtn = `<button class="velo-col-btn" data-id="${escAttr(b.id)}" title="Build an offline Velociraptor collector from this bundle, for an endpoint the server cannot reach">Create collector</button>`;
+        // No connection to the server at all: the hunt or collector as VQL to paste into a notebook.
+        const vqlBtn = `<button class="velo-vql-btn" data-id="${escAttr(b.id)}" title="No connection from DFIR Companion to the Velociraptor server? Get this bundle's hunt or offline collector as VQL to paste into a Velociraptor notebook">Copy as VQL</button>`;
         const badge = b.builtIn
           ? ` <span data-safe-style='color:var(--accent);font-size:11px'>built-in${b.customized ? " · edited" : ""}</span>`
           : "";
@@ -41,7 +43,7 @@ function renderVeloRunList(bundles) {
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <div><strong>${esc(b.name)}</strong>${badge}${osLabel}</div>
-          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="velo-card-msg" role="alert" data-id="${escAttr(b.id)}" data-safe-style="font-size:12px;color:var(--tag-orange-text)"></span>${runBtn}${colBtn}</div>
+          <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="velo-card-msg" role="alert" data-id="${escAttr(b.id)}" data-safe-style="font-size:12px;color:var(--tag-orange-text)"></span>${runBtn}${colBtn}${vqlBtn}</div>
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}
         <details class="velo-artifacts" data-safe-style="margin-top:4px">
@@ -50,6 +52,7 @@ function renderVeloRunList(bundles) {
         </details>
         <div class="velo-run-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>
         <div class="velo-collector-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>
+        <div class="velo-manual-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>
       </div>`;
       })
       .join("") +
@@ -57,6 +60,10 @@ function renderVeloRunList(bundles) {
   el.querySelectorAll(".velo-run-btn").forEach(
     (btn) =>
       (btn.onclick = () => veloCardAction(btn.dataset.id, toggleVeloRunForm)),
+  );
+  // Copy as VQL needs a case but no server (js/dashboard-velo-manual.js).
+  el.querySelectorAll(".velo-vql-btn").forEach(
+    (btn) => (btn.onclick = () => veloManualCardAction(btn.dataset.id)),
   );
   el.querySelectorAll(".velo-col-btn").forEach(
     (btn) =>
@@ -78,6 +85,14 @@ function veloCardAction(id, open) {
   if (reason) return false;
   open(id);
   return true;
+}
+
+// Copy as VQL's press: the form opens with only a case connected; otherwise say why on the card.
+function veloManualCardAction(id) {
+  const reason = veloManualBlockedReason(veloCaseId());
+  const msg = [...document.querySelectorAll(".velo-card-msg")].find((m) => m.dataset.id === id);
+  if (msg) msg.textContent = reason ? `⚠ ${reason}` : "";
+  if (!reason) toggleVeloManualForm(id);
 }
 
 // The run form's CPU limit choices: no limit, then 10–100% in steps of 10, starting at the bundle's own

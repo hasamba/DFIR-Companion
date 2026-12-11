@@ -1230,6 +1230,36 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   while the server was building records nothing, and a case closed while a download was being read
   from the server refuses it (nothing is recorded or sent). The Velociraptor API user needs the
   `COLLECT_SERVER` permission.
+- **Copy as VQL** — the third button on each bundle card, for when the Companion has no connection
+  to the Velociraptor server but you can open the Velociraptor GUI. It needs a connected case, not
+  the Velociraptor API. Pick **Hunt** or **Offline collector**, fill in the form (expiry, CPU limit,
+  OS or labels and time window for a hunt; CPU type, Generic and password for a collector; labels
+  are typed, because there is no client list to pick from) and press **Make VQL**. The card shows numbered steps, any warnings, and the program with
+  **Copy VQL**. Paste it into a cell of a Velociraptor notebook and run it there:
+  - The program checks which of the bundle's artifacts the server has. A table lists the ones it
+    does not; they are left out, with their parameters, and the rest still run. If none are there,
+    nothing starts.
+  - **Hunt** starts the hunt **▶ Run** would start (expiry, CPU limit, OS or labels, timeout,
+    per-artifact parameters) and shows its hunt ID. When it is done, download its results zip from
+    the hunt's Overview tab and import it into the case (the **Import** button or the drop folder).
+    The Companion does not follow, collect or analyse this hunt by itself. A bundle set to
+    super-timeline only gets a warning: a hunt export zip does not carry that setting, so its rows
+    go into the forensic timeline. Use the offline collector with a random password to keep it.
+  - **Offline collector** builds the collector **Create collector** would build, as a server
+    collection, and shows its flow ID. Download the collector from **Server Artifacts** → that
+    `Server.Utils.CreateCollector` flow → **Uploaded Files**. Tick **Generic collector** for a large
+    bundle (the cell log says "too large to embed" otherwise); macOS always uses it. The case keeps a
+    record of the collector, so a **random password** is saved and opens the returned zip on
+    import, and the bundle's super-timeline-only setting applies. The record shows on the Create
+    collector card as built by hand, with no download: the Companion never had the file.
+  - **What you lose without the connection:** a time window reaches only artifacts whose date
+    parameters are saved on the bundle (the Companion cannot read the others' parameters); hunt
+    filters and the minimum severity are not applied (an imported zip holds every row); LTH
+    artifacts are not updated and no LTH notebooks are built. Run the pasted program once: running
+    it again starts a second hunt or build. Each collector **Make VQL** adds a collector record to the
+    case, which keeps its newest 50.
+  - **The password is in the program**, base64-encoded but not encrypted. Anyone who can read the
+    notebook can read it: delete the cell or the notebook after the build.
 - **Import external hunt/flow** — paste a hunt id, a flow id or a Velociraptor GUI URL to import a
   collection launched outside the Companion. If the hunt or flow is already in the case, the panel
   says when it was pulled in and imports nothing yet. It lists the artifacts that need importing

@@ -24,7 +24,6 @@ import {
   normalizeClientRow,
   type VeloClientRecord,
 } from "./clientInventory.js";
-import { normalizeCpuLimitPercent } from "../../analysis/huntCpuLimit.js";
 import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
@@ -36,7 +35,13 @@ import { buildHuntArtifact, oneLine } from "./huntArtifactYaml.js";
 import * as tgt from "./huntTarget.js"; // labels win over the OS (#3387)
 // Re-exported: moved to analysis/ so Watson's launch check runs on exactly the text launched.
 export { sanitizeVqlDurations, splitVqlStatements } from "../../analysis/vqlStatements.js";
-import { buildHuntSpec, HuntSpecError, type HuntSpecCheck } from "./huntSpec.js";
+import type { HuntSpecCheck } from "./huntSpec.js";
+import {
+  bundleHuntParts,
+  bundleHuntProgram,
+  DEFAULT_HUNT_EXPIRY_SECONDS,
+  normalizeHuntExpirySeconds,
+} from "./huntProgram.js";
 import { parseHuntClientCounts, type HuntClientCounts } from "./huntClientCounts.js";
 export type { HuntClientCounts } from "./huntClientCounts.js";
 import { parseReachedClients, reachedClientsVql, type HuntReachedClient } from "./huntReachedClients.js";
@@ -134,20 +139,9 @@ export function parseVqlOutput(stdout: string): unknown[] {
 export const HUNT_EXPIRY_HOUR = 3600;
 export const HUNT_EXPIRY_DAY = 86_400;
 export const HUNT_EXPIRY_WEEK = 604_800;
-export const DEFAULT_HUNT_EXPIRY_SECONDS = HUNT_EXPIRY_HOUR;
-const MAX_HUNT_EXPIRY_SECONDS = 2_592_000; // 30 days — a sane ceiling
-const MIN_HUNT_EXPIRY_SECONDS = 60;
-
-// Resolve a requested hunt expiry (seconds) to a positive integer, falling back to the one-hour default
-// and clamping to [60s, 30d]. Non-finite / non-positive input → the fallback.
-export function normalizeHuntExpirySeconds(
-  v: unknown,
-  fallback: number = DEFAULT_HUNT_EXPIRY_SECONDS,
-): number {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.min(MAX_HUNT_EXPIRY_SECONDS, Math.max(MIN_HUNT_EXPIRY_SECONDS, Math.floor(n)));
-}
+export { DEFAULT_HUNT_EXPIRY_SECONDS };
+// The expiry clamp lives with the hunt builder (huntProgram.ts); re-exported for existing callers.
+export { normalizeHuntExpirySeconds };
 
 // Transient process-spawn failures: the velociraptor binary is briefly locked when we try to launch it
 // — antivirus real-time scan, a syncing client (Dropbox/OneDrive), or a concurrent spawn of the same
@@ -1045,26 +1039,9 @@ export class VelociraptorClient {
       expirySeconds?: number;
     } = {},
   ): Promise<ArtifactHuntLaunchResult> {
-    const names = (artifacts ?? []).map((a) => String(a ?? "").trim()).filter(Boolean);
-    if (names.length === 0) throw new Error("no artifacts to hunt");
-    for (const n of names) {
-      if (!ARTIFACT_RE.test(n)) throw new HuntSpecError(`invalid artifact name: ${n}`);
-    }
-    const expires = normalizeHuntExpirySeconds(opts.expirySeconds); // relative; defaults to one hour
-    const clauses = [
-      `description='${oneLine("DFIR Companion: " + description)}'`,
-      `artifacts=[${names.map((n) => `'${n}'`).join(", ")}]`,
-      `expires=now() + ${expires}`,
-    ];
-    const targeting = tgt.huntTargetClauses(target); // labels win over the OS (#3387)
-    clauses.push(...targeting.clauses);
-    const timeout = Number(opts.timeoutSeconds);
-    if (Number.isFinite(timeout) && timeout > 0) clauses.push(`timeout=${Math.floor(timeout)}`); // collection timeout (s)
-    const cpu = normalizeCpuLimitPercent(opts.cpuLimit); // a number only — never raw input in VQL
-    if (cpu !== undefined) clauses.push(`cpu_limit=${cpu}`);
-    const spec = buildHuntSpec(names, opts.params, opts.paramCheck); // per-artifact parameters (e.g. Hayabusa RuleLevel/RuleStatus)
-    if (spec) clauses.push(spec);
-    const program = `SELECT hunt(${clauses.join(", ")}) AS Hunt FROM scope()`;
+    const parts = bundleHuntParts({ artifacts, description, target, ...opts }); // shared with Copy as VQL
+    const { names, targeting } = parts;
+    const program = bundleHuntProgram(parts);
     const { rows, reason } = await this.runRawLogged(program);
     const hunt = (rows[0] as { Hunt?: Record<string, unknown> })?.Hunt ?? {};
     const huntId = String(hunt.HuntId ?? hunt.hunt_id ?? "");

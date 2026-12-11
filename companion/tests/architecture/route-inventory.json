@@ -226,6 +226,8 @@
     "ROUTE DELETE /cases/:id/velociraptor/collector-builds/:buildId",
     "ROUTE GET /cases/:id/velociraptor/collector-builds/:buildId/download",
     "ROUTE GET /cases/:id/velociraptor/collector-builds/:buildId/program",
+    "ROUTE GET /cases/:id/velociraptor/bundles/:bundleId/manual-vql-options",
+    "ROUTE POST /cases/:id/velociraptor/bundles/:bundleId/manual-vql",
     "ROUTE GET /ai-agent/rules",
     "ROUTE GET /ai-agent/sweeps",
     "ROUTE POST /ai-agent/runs",

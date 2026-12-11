@@ -56,7 +56,7 @@ function rethrowUnreachable(e: unknown): never {
 export const NO_OS_REASON = "Set this bundle's OS in Settings → Velociraptor";
 const MAX_PASSWORD = 256;
 
-function analystPassword(raw: unknown): string {
+export function analystPassword(raw: unknown): string {
   const pw = typeof raw === "string" ? raw : "";
   if (!pw)
     throw new CollectorRequestError(400, "My own password was chosen for this collector: enter the password");
@@ -68,14 +68,17 @@ function analystPassword(raw: unknown): string {
 const ENCRYPTION_MODES: readonly CollectorEncryption[] = ["auto", "analyst", "none"];
 
 /** The build's password mode: the form's choice when sent, else the bundle's (#3378). */
-function buildEncryption(raw: unknown, bundle: { encryption: CollectorEncryption }): CollectorEncryption {
+export function buildEncryption(
+  raw: unknown,
+  bundle: { encryption: CollectorEncryption },
+): CollectorEncryption {
   if (raw === undefined || raw === null || raw === "") return bundle.encryption;
   if (!ENCRYPTION_MODES.includes(raw as CollectorEncryption))
     throw new CollectorRequestError(400, "Unknown password choice: use auto, analyst or none");
   return raw as CollectorEncryption;
 }
 
-function resolveWindow(raw: unknown) {
+export function resolveWindow(raw: unknown) {
   try {
     return resolveTimeScope(raw as Parameters<typeof resolveTimeScope>[0]);
   } catch (e) {
