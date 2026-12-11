@@ -1,5 +1,6 @@
 import type { SuperEviction } from "../superTimelineStore.js";
 import type { BulkImportSink } from "./velociraptorBulk.js";
+import { afterCommit } from "./bulkRunFinish.js";
 
 type HoldSink = Pick<BulkImportSink, "commitSuperCap" | "holdSuperEvictions">;
 type CommitSink = Pick<BulkImportSink, "commitSuperCap" | "log" | "onSuperTimeline">;
@@ -37,16 +38,24 @@ export async function commitBulkSuperCap(
   label: string,
 ): Promise<SuperEviction | undefined> {
   if (!sink.commitSuperCap) return undefined;
+  let evicted: SuperEviction;
   try {
-    const evicted = await sink.commitSuperCap(caseId);
-    if (evicted.count) sink.onSuperTimeline?.(caseId);
-    return evicted;
+    evicted = await sink.commitSuperCap(caseId);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    sink.log(
-      `[import] ${caseId} ${label}: super-timeline cap pass FAILED: ${detail} — the super-timeline stays above its cap until the next import`,
-      caseId,
+    // Guarded: a logger that throws must not fail an import whose rows are already kept (#3576).
+    await afterCommit(sink, caseId, label, "the cap pass report", () =>
+      sink.log(
+        `[import] ${caseId} ${label}: super-timeline cap pass FAILED: ${detail} — the super-timeline stays above its cap until the next import`,
+        caseId,
+      ),
     );
     return undefined;
   }
+  // The pass ran: a failed refresh notice must not discard what it evicted (#3576).
+  if (evicted.count)
+    await afterCommit(sink, caseId, label, "the super-timeline refresh notice", () =>
+      sink.onSuperTimeline?.(caseId),
+    );
+  return evicted;
 }

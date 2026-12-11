@@ -25,7 +25,13 @@ import type { ImportContext } from "./importContext.js";
 import { abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import { reportBulkEviction } from "./bulkEvictionReport.js";
 import { commitBulkSuperCap, withBulkSuperHold } from "./bulkSuperHold.js";
-import type { ImportDebugRecorder } from "../importDebug.js";
+import {
+  afterCommit,
+  bulkRunSummary,
+  logBulkDone,
+  recordBulkDebug,
+  type BulkRunTotals,
+} from "./bulkRunFinish.js";
 import type { SectionMemoryCheck } from "../importMemoryGuard.js";
 
 /**
@@ -137,6 +143,7 @@ export interface BulkImportSink {
   log(msg: string, caseId?: string): void;
   onSuperTimeline?(caseId: string): void;
   onTags?(caseId: string): void;
+  /** Called only once the run has committed (#3576): a rolled-back run leaves no record. */
   recordRun?(caseId: string, summary: BulkRunSummary): Promise<void>;
   /**
    * The import memory guard's re-check for this import (#2812), or null when there is nothing to
@@ -203,6 +210,8 @@ export interface BulkImportResult {
   collectorHostnames: string[];
   /** For the caller's own commit point: what to roll back if its merge/save fails (#1480). */
   run: BulkRunHandle;
+  /** The run record (#3576). Super-only writes it at its own commit; forensic leaves it to the caller's. */
+  record: BulkRunSummary;
 }
 
 /**
@@ -337,31 +346,6 @@ function compactIocLinks(sink: Map<string, SiemIoc>, resolved: Map<string, strin
   }
 }
 
-// The bulk run's decisions for the import debug record (#1736): the per-row tally the mapper kept,
-// then what the floor, the forensic gate and the event cap removed. Counts only.
-function recordBulkDebug(
-  debug: ImportDebugRecorder | undefined,
-  vrCtx: ReturnType<typeof vrBulkInternals.newVrCtx>,
-  t: {
-    rows: number;
-    forensicKept: number;
-    superAppended: number;
-    dropped: number;
-    belowFloor: number;
-    gateDemoted: number;
-  },
-  mode: "forensic" | "super-only",
-): void {
-  if (!debug) return;
-  vrCtx.dbg.flush();
-  debug.fallback("bulk_path");
-  if (t.belowFloor) debug.omitted("below_severity_floor", t.belowFloor);
-  if (t.dropped) debug.omitted("over_event_cap", t.dropped);
-  if (t.gateDemoted) debug.observed("super_timeline_only", t.gateDemoted);
-  const kept = mode === "forensic" ? t.forensicKept : t.superAppended;
-  debug.counts({ total: t.rows, kept, dropped: t.belowFloor + t.dropped });
-}
-
 function yieldToLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
@@ -475,12 +459,12 @@ async function runBulk(
   const toolStores = mode === "forensic" && gate ? createToolStoreCollector() : null;
   const nextIndex = { n: 0 };
   const resolvedLinks = new Map<string, string>();
-  const totals = {
+  const totals: BulkRunTotals = {
     rows: 0,
     events: 0,
     forensicKept: 0,
     superAppended: 0,
-    superEvicted: undefined as SuperEviction | undefined,
+    superEvicted: undefined,
     batches: 0,
     tagged: 0,
     detections: 0,
@@ -643,48 +627,63 @@ async function runBulk(
     );
     throw err;
   }
-  // A super-only run commits here (#2816); a forensic run's commit point is its caller's final merge.
-  if (mode === "super-only") {
+  // Every step after the batches that comes before the commit point is inside a rollback scope of
+  // its own (#3576): a failure there leaves the case as it was, and no run record is written.
+  let result: Omit<BulkImportResult, "superEvicted" | "record">;
+  let record: BulkRunSummary | undefined;
+  try {
+    opts.onProgress?.(totals.rows, totals.rows);
+    recordBulkDebug(vr.debug, vrCtx, totals, mode);
+    abortIfCancelled(opts.signal); // a Cancel during the tail batch or the last progress tick
+    result = bulkResult(totals, vrCtx, resolvedLinks, stream.format, run);
+    if (mode === "forensic") {
+      // A forensic run's commit point is its caller's final merge, which writes the record.
+      record = bulkRunSummary(opts.label, mode, totals, tagger?.rulesHash ?? null, startedAt, nowIso());
+      logBulkDone(sink, caseId, opts.label, totals, t0);
+      if (totals.tagged > 0) sink.onTags?.(caseId);
+    }
+  } catch (err) {
+    await rollbackBulkRun(sink, caseId, opts.label, run, err, "after the batches");
+    throw err;
+  }
+  if (!record) {
+    // A super-only run commits here (#2816). Past this point nothing can be rolled back to.
     release();
     const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
     if (atCommit?.count) totals.superEvicted = mergeEvictions(totals.superEvicted, atCommit);
+    record = bulkRunSummary(opts.label, mode, totals, tagger?.rulesHash ?? null, startedAt, nowIso());
+    await afterCommit(sink, caseId, opts.label, "the closing log line", () =>
+      logBulkDone(sink, caseId, opts.label, totals, t0),
+    );
+    if (totals.tagged > 0)
+      await afterCommit(sink, caseId, opts.label, "the tags notice", () => sink.onTags?.(caseId));
+    const summary = record;
+    await afterCommit(sink, caseId, opts.label, "the run record", () => sink.recordRun?.(caseId, summary));
   }
-  opts.onProgress?.(totals.rows, totals.rows);
-  recordBulkDebug(vr.debug, vrCtx, totals, mode);
+  return { ...result, superEvicted: totals.superEvicted, record };
+}
 
-  const hostname = [...vrCtx.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  const finishedAt = new Date().toISOString();
-  sink.log(
-    `[import] ${caseId} ${opts.label}: bulk done — ${totals.rows} row(s) → ${totals.events} event(s) in ${totals.batches} batch(es); forensic +${totals.forensicKept}, super +${totals.superAppended}${totals.superEvicted?.count ? `/-${totals.superEvicted.count} at the super-timeline cap (${totals.superEvicted.setAside} set aside by a rule)` : ""}, tagger matched ${totals.tagged}${totals.dropped ? `, ${totals.dropped} graded row(s) over the event cap` : ""} (${Math.round((performance.now() - t0) / 1000)} s)`,
-    caseId,
-  );
-  if (totals.tagged > 0) sink.onTags?.(caseId);
-  await sink.recordRun?.(caseId, {
-    label: opts.label,
-    path: "bulk",
-    mode,
-    rows: totals.rows,
-    events: totals.events,
-    forensicKept: totals.forensicKept,
-    superAppended: totals.superAppended,
-    batches: totals.batches,
-    tagged: totals.tagged,
-    rulesHash: tagger?.rulesHash ?? null,
-    startedAt,
-    finishedAt,
-  });
+const nowIso = (): string => new Date().toISOString();
+
+// What the run hands its caller, apart from the eviction total its commit may still add to.
+function bulkResult(
+  totals: BulkRunTotals,
+  vrCtx: ReturnType<typeof vrBulkInternals.newVrCtx>,
+  resolvedLinks: Map<string, string>,
+  format: string,
+  run: BulkRunHandle,
+): Omit<BulkImportResult, "superEvicted" | "record"> {
   return {
     rows: totals.rows,
     events: totals.events,
     forensicKept: totals.forensicKept,
     superAppended: totals.superAppended,
-    superEvicted: totals.superEvicted,
     batches: totals.batches,
     dropped: totals.dropped,
-    hostname,
+    hostname: [...vrCtx.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
     hostRenames: mergeHostRenameRecords(vrCtx.aliases.records(), vrCtx.renames.records()),
     collectorHostnames: vrCtx.renames.collectorHostnames(),
-    format: stream.format,
+    format,
     iocs: [...vrCtx.iocSink.values()].map((c) => {
       const ids = c.sourceAggKeys
         ? [...new Set(c.sourceAggKeys.map((k) => resolvedLinks.get(k)).filter((x): x is string => !!x))]
@@ -763,18 +762,26 @@ export async function importVelociraptorBulk(
         );
         throw err;
       }
-      // Committed: the cap may now evict the earlier rows this run's appends held (#2816).
+      // Committed: the run record is written now, never for a run that rolled back (#3576).
+      await afterCommit(sink, caseId, opts.label, "the run record", () =>
+        sink.recordRun?.(caseId, result.record),
+      );
+      // The cap may now evict the earlier rows this run's appends held (#2816).
       release();
       const atCommit = await commitBulkSuperCap(sink, caseId, opts.label);
       if (atCommit?.count) {
-        sink.log(
-          `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
-          caseId,
+        await afterCommit(sink, caseId, opts.label, "the cap report", () =>
+          sink.log(
+            `[import] ${caseId} ${opts.label}: the super-timeline cap dropped ${atCommit.count} older row(s) (${atCommit.setAside} set aside by a rule) now that the import is complete`,
+            caseId,
+          ),
         );
       }
       // The caller gets the state only, and its settle cannot see rows already gone: report them here.
-      await reportBulkEviction(sink, caseId, opts, result, atCommit);
-      opts.onProgress?.(1, 1);
+      await afterCommit(sink, caseId, opts.label, "the eviction report", () =>
+        reportBulkEviction(sink, caseId, opts, result, atCommit),
+      );
+      await afterCommit(sink, caseId, opts.label, "the final progress report", () => opts.onProgress?.(1, 1));
       return state;
     }),
   );

@@ -268,9 +268,10 @@ describe("runVelociraptorBulk — forensic mode", () => {
     expect(progress[progress.length - 1]).toEqual([12_000, 12_000]);
     // The tagger ruleset is loaded once per import, not once per batch.
     expect(sink.taggerOpened).toBe(1);
-    // One run record for the whole import, not one per event id.
-    expect(sink.runs).toHaveLength(1);
-    expect(sink.runs[0]).toMatchObject({
+    // One run record for the whole import, not one per event id — handed to the caller, which writes
+    // it only once its final merge has committed (#3576).
+    expect(sink.runs).toEqual([]);
+    expect(res!.record).toMatchObject({
       path: "bulk",
       mode: "forensic",
       rows: 12_000,
@@ -340,7 +341,7 @@ describe("runVelociraptorBulk — forensic mode", () => {
     expect(sink.forensic).toHaveLength(0);
     expect(sink.superRows.length).toBeGreaterThan(0);
     expect(res!.forensicKept).toBe(0);
-    expect(sink.runs[0].rulesHash).toBeNull();
+    expect(res!.record.rulesHash).toBeNull();
   });
 
   it("returns null for a shape the row reader cannot stream", async () => {
@@ -897,7 +898,10 @@ describe("importVelociraptorBulk — what the cap dropped reaches the import's c
     const { ctx } = await contextWithStore();
     const reported: SuperEviction[] = [];
     const opts = { ...baseOpts(), onSuperEvicted: (e: SuperEviction) => reported.push(e) };
-    await importVelociraptorBulk(ctx, memorySink({ batchRows: 10 }), "c1", fifteen(), opts);
+    const committed = memorySink({ batchRows: 10 });
+    await importVelociraptorBulk(ctx, committed, "c1", fifteen(), opts);
+    expect(committed.runs).toHaveLength(1); // written after the final merge saved (#3576)
+    expect(committed.runs[0]).toMatchObject({ mode: "forensic", rows: 15 });
 
     const failing = memorySink({ batchRows: 10 });
     failing.appendSuper = async (_c, events) => ({
@@ -915,6 +919,7 @@ describe("importVelociraptorBulk — what the cap dropped reaches the import's c
     );
     expect(failing.rollbacks).toHaveLength(1);
     expect(reported).toEqual([]);
+    expect(failing.runs).toEqual([]); // a rolled-back run leaves no run record (#3576)
   });
 });
 
