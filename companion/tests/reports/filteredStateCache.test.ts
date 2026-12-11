@@ -10,6 +10,8 @@ import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
 import { emptyState, type ForensicEvent, type IOC } from "../../src/analysis/stateTypes.js";
 import { caseOpenState } from "../../src/routes/caseOpenState.js";
 import { runReadOnly } from "../../src/storage/readOnlyScope.js";
+import { caseReadRevision } from "../../src/reports/reportLiteCache.js";
+import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
 
 // #3548: the analysis panels that read the full report projection (asset graph, evidence graph,
 // phases, anomalies, ...) and the geo map used to load the whole case on EVERY open. They now keep
@@ -161,5 +163,16 @@ describe("full report projection kept per case read revision (#3548)", () => {
     await plain.anomalies("c1");
     await plain.geoMap("c1");
     expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("a write submitted while the revision is being read leaves it unknown: no hit, nothing kept", async () => {
+    const dbPath = stateStore.databasePath("c1");
+    expect(await caseReadRevision(caseStore, dbPath, "c1")).not.toBeNull();
+    const real = caseSqliteWorker.writeSequence.bind(caseSqliteWorker);
+    let calls = 0;
+    vi.spyOn(caseSqliteWorker, "writeSequence").mockImplementation((p: string) =>
+      calls++ === 0 ? real(p) : real(p) + 1,
+    );
+    expect(await caseReadRevision(caseStore, dbPath, "c1")).toBeNull();
   });
 });

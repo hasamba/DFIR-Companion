@@ -70,6 +70,9 @@ export async function caseReadRevision(
     fileIdentity(cases.caseMetaPath(caseId)),
     ...FILTERED_STATE_SIDE_FILES.map((name) => fileIdentity(join(stateDir, name))),
   ]);
+  // #3548: a write submitted while the stats ran may not have touched any file yet (WAL). The
+  // revision is then not known: nothing is served from or stored in a cache under it.
+  if (caseSqliteWorker.writeSequence(dbPath) !== seq) return null;
   return [dbPath, seq, db, ...parts].join("|");
 }
 
