@@ -15,6 +15,7 @@ import { compactEventProvenance } from "./canonicalProvenanceCompact.js";
 import type { OperationalMetricsStore, QueryIndex, QueryOperation } from "./operationalMetrics.js";
 import { IocJournalReader, type IocOutline } from "./iocJournal.js";
 import { asStateLoadCorruption, readingStateStore } from "./stateLoadCorrupt.js";
+import { parseForensicPage, type WorkerForensicPage } from "./forensicPagePayloads.js";
 import {
   EMPTY_OUTLINE,
   type ForensicOutline,
@@ -150,14 +151,6 @@ export interface IocProvenanceCandidates {
 }
 
 const NO_IOC_CANDIDATES: IocProvenanceCandidates = { forensic: [], super: [], candidates: 0 };
-
-interface WorkerEntityPage<T> {
-  entities: T[];
-  /** Row ordinals parallel to `entities`, so a post-filtered page can resume from the right row. */
-  ordinals?: number[];
-  nextCursor: number | null;
-  total: number;
-}
 
 function queryIndex(query: EntityQuery): QueryIndex {
   if (query.ioc) return "ioc";
@@ -376,7 +369,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
     const startedAt = performance.now();
     await this.ensureMigrated(caseId);
     const indexValue = query.ioc ?? query.technique;
-    const page = await caseSqliteWorker.requestBuildingIndex<WorkerEntityPage<ForensicEvent>>({
+    const page = await caseSqliteWorker.requestBuildingIndex<WorkerForensicPage<ForensicEvent>>({
       op: "queryEntities",
       dbPath: this.databasePath(caseId),
       kind: "forensicTimeline",
@@ -396,9 +389,11 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         searchFoldNeedle: query.searchFoldNeedle,
         searchEdgeObserved: query.searchEdgeObserved,
         includeTotal: query.includeTotal,
+        rawPayloads: true, // #3560: the rows' stored JSON text, parsed on this thread
       },
     });
-    const result = { ...page, entities: page.entities.map(upgradeForensicEvent) };
+    const parsed = parseForensicPage(page);
+    const result = { ...parsed, entities: parsed.entities.map(upgradeForensicEvent) };
     this.recordQuery("forensic_timeline", queryIndex(query), startedAt, result.entities.length);
     return result;
   }
