@@ -3,9 +3,8 @@ import { canonicalHostName } from "./hostAlias.js";
 import {
   buildHostBindingIndex,
   isIdentifyingClientName,
+  ipResolverFor,
   isIdentifyingIp,
-  resolveIpAtTime,
-  type HostBindingIndex,
 } from "./hostBinding.js";
 import {
   eventAsset,
@@ -92,10 +91,22 @@ class CaseHosts {
     }
   }
 
+  // #3557: resolve() is a pure function of the name once the case hosts are built, and a read asks
+  // it for the same few names tens of thousands of times.
+  private readonly resolved = new Map<string, string | undefined>();
+
+  resolve(raw: string | undefined): string | undefined {
+    const name = raw ?? "";
+    if (this.resolved.has(name)) return this.resolved.get(name);
+    const host = this.resolveName(name);
+    this.resolved.set(name, host);
+    return host;
+  }
+
   // Exact name first; else a short-name match, only when one side is a bare short name and exactly
   // one case host fits (so "srv.a.example" never collapses onto "srv.b.example").
-  resolve(raw: string | undefined): string | undefined {
-    const key = canonicalHostName(raw ?? "");
+  private resolveName(raw: string): string | undefined {
+    const key = canonicalHostName(raw);
     if (!key) return undefined;
     const exact = this.byName.get(key);
     if (exact) return exact;
@@ -105,6 +116,8 @@ class CaseHosts {
     return fits.length === 1 ? this.byName.get(fits[0]) : undefined;
   }
 }
+
+type IpResolver = ReturnType<typeof ipResolverFor>;
 
 interface Source {
   host?: string; // undefined = unresolved or in doubt
@@ -116,11 +129,11 @@ interface Source {
 
 function resolveAddress(
   hosts: CaseHosts,
-  bindings: HostBindingIndex,
+  resolveIp: IpResolver,
   ip: string,
   at: string,
 ): { host?: string; evidence: string[]; doubt: boolean } {
-  const found = resolveIpAtTime(bindings, ip, at, BINDING_TOLERANCE_MS);
+  const found = resolveIp(ip, at, BINDING_TOLERANCE_MS);
   if (!found.length) return { evidence: [], doubt: false };
   const named = new Set<string>();
   for (const b of found) {
@@ -134,7 +147,7 @@ function resolveAddress(
 
 // The source a record names: Workstation Name, source hostname, edge-observed source IP. All that
 // are present must agree on one case host.
-function sourceOf(hosts: CaseHosts, bindings: HostBindingIndex, e: ForensicEvent): Source {
+function sourceOf(hosts: CaseHosts, resolveIp: IpResolver, e: ForensicEvent): Source {
   const c = e.canonical;
   const net = c?.network?.source;
   const names = [c?.session?.terminal, net?.hostname]
@@ -153,7 +166,7 @@ function sourceOf(hosts: CaseHosts, bindings: HostBindingIndex, e: ForensicEvent
   // Only an edge-observed address can name the source; an unstamped one is still "stated".
   const ip = net?.provenance === "edge-observed" && isIdentifyingIp(address) ? address : "";
   if (ip) {
-    const r = resolveAddress(hosts, bindings, ip, e.timestamp);
+    const r = resolveAddress(hosts, resolveIp, ip, e.timestamp);
     if (r.doubt || (!r.host && !names.length)) return doubt;
     if (r.host) candidates.add(r.host);
     // The binding records are cited only when the IP is what named the source; when a name on the
@@ -231,14 +244,14 @@ function collectEvidence(
   fullTimeline: readonly ForensicEvent[],
 ): Evidence[] {
   const hosts = new CaseHosts(fullTimeline);
-  const bindings = buildHostBindingIndex(fullTimeline);
+  const resolveIp = ipResolverFor(buildHostBindingIndex(fullTimeline)); // #3557: index never edited after
   const out: Evidence[] = [];
   const logonsByTarget = new Map<string, LogonSighting[]>();
   for (const e of timeline) {
     const account = networkLogonAccount(e);
     const target = hosts.resolve(eventAsset(e));
     if (!account || !target) continue;
-    const src = sourceOf(hosts, bindings, e);
+    const src = sourceOf(hosts, resolveIp, e);
     const source = src.host && src.host !== target ? src.host : undefined;
     const list = logonsByTarget.get(target) ?? [];
     list.push({ time: timeOf(e.timestamp), source: src.host, event: e, evidence: src.evidence });
@@ -260,12 +273,15 @@ function collectEvidence(
     const target = hosts.resolve(eventAsset(e));
     if (!target) continue;
     const service = remoteExecService(e);
-    const own: Source = service ? sourceOf(hosts, bindings, e) : { evidence: [], stated: false };
+    const note = service ? undefined : corroboration(e);
+    // #3557: a record that is neither a remote-exec service nor corroboration yields nothing, so it
+    // never needs the nearby-logon search below (checked first; the outcome is the same).
+    if (!service && !note) continue;
+    const own: Source = service ? sourceOf(hosts, resolveIp, e) : { evidence: [], stated: false };
     // A nearby logon may name the source only when this record names none of its own.
     const paired = own.stated ? undefined : pairedSource(logonsByTarget.get(target), timeOf(e.timestamp));
     const source = own.host ?? paired?.[0].source;
-    const note = service ? undefined : corroboration(e);
-    if (!source || source === target || (!service && !note)) continue;
+    if (!source || source === target) continue;
     const base = {
       from: source,
       to: target,

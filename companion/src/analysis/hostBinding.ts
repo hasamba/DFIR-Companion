@@ -352,6 +352,77 @@ function resolveAtTime(
   });
 }
 
+// #3557: one binding list's sample times parsed once, its parseable positions ordered by time. Lists
+// are sorted by the sampleTime STRING, which is time order only when every spelling is alike, so the
+// time order is kept separately (`inOrder` = it is the list's own order, nothing unparseable).
+interface TimeOrder {
+  list: readonly HostBinding[]; // a copy taken when the order was built
+  times: Float64Array; // parsed sampleTime per list position (NaN when unparseable)
+  order: Int32Array; // positions with a finite time, ascending by time (stable)
+  inOrder: boolean;
+}
+
+function timeOrderOf(source: readonly HostBinding[]): TimeOrder {
+  const list = [...source];
+  const times = Float64Array.from(list, (b) => Date.parse(b.sampleTime));
+  const positions: number[] = [];
+  for (let i = 0; i < times.length; i++) if (Number.isFinite(times[i])) positions.push(i);
+  let inOrder = positions.length === list.length;
+  for (let k = 1; inOrder && k < positions.length; k++)
+    inOrder = times[positions[k - 1]] <= times[positions[k]];
+  if (!inOrder) positions.sort((a, b) => times[a] - times[b] || a - b);
+  return { list, times, order: Int32Array.from(positions), inOrder };
+}
+
+// First k in [0, order.length] where pred(times[order[k]]) holds, for a pred that turns from false to
+// true once along ascending time.
+function firstWhere(o: TimeOrder, pred: (t: number) => boolean): number {
+  let lo = 0;
+  let hi = o.order.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (pred(o.times[o.order[mid]])) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+// resolveAtTime over a time order: same bindings, same order. |t - at| <= tol is exactly
+// (at - t <= tol) && (t - at <= tol); along ascending t the first half turns true once and the second
+// turns false once, so the matches are one run of the time order.
+function resolveInOrder(o: TimeOrder, atTime: string, toleranceMs: number): HostBinding[] {
+  const at = Date.parse(atTime);
+  if (!Number.isFinite(at)) return [];
+  const lo = firstWhere(o, (t) => at - t <= toleranceMs);
+  const hi = firstWhere(o, (t) => !(t - at <= toleranceMs));
+  if (hi <= lo) return [];
+  if (o.inOrder) return o.list.slice(o.order[lo], o.order[hi - 1] + 1);
+  const hits = Array.from(o.order.subarray(lo, hi)).sort((a, b) => a - b);
+  return hits.map((i) => o.list[i]);
+}
+
+/**
+ * #3557: `resolveIpAtTime` for a caller that asks one index many times — each address's samples are
+ * parsed and time-ordered once, on its first lookup, and searched instead of scanned after that. Same
+ * answer as `resolveIpAtTime` for an index nobody edits after this is made (the lists are copied on
+ * first lookup; a binding record edited later is not seen). For an index built and read inside one
+ * pure computation, such as lateral-movement direction.
+ */
+export function ipResolverFor(
+  index: HostBindingIndex,
+): (ip: string, atTime: string, toleranceMs: number) => HostBinding[] {
+  const orders = new Map<string, TimeOrder | undefined>();
+  return (ip, atTime, toleranceMs) => {
+    const key = canonicalIp(ip);
+    if (!orders.has(key)) {
+      const list = index.byIp.get(key);
+      orders.set(key, list ? timeOrderOf(list) : undefined);
+    }
+    const o = orders.get(key);
+    return o ? resolveInOrder(o, atTime, toleranceMs) : [];
+  };
+}
+
 export function resolveIpAtTime(
   index: HostBindingIndex,
   ip: string,
