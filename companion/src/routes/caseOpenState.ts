@@ -121,7 +121,11 @@ export function caseOpenState(cases: CaseStore, source: CaseOpenStateSource): Ca
     // A case with no state in its database yet falls back to the shared load above (it migrates).
     forensicLogonEvents: (caseId) =>
       readForensicLogonEvents(
-        { databasePath: (id) => source.databasePath(id), load: (id) => cache.load(id, read(id)) },
+        {
+          databasePath: (id) => source.databasePath(id),
+          load: (id) => cache.load(id, read(id)),
+          readRevision: (id) => caseReadRevision(cases, source.databasePath(id), id),
+        },
         caseId,
       ),
   };

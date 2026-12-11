@@ -15,6 +15,7 @@ import { loadHostDuplicatePanelCandidates, loadHostAliasIndex } from "../../src/
 import { buildHostBindingIndex } from "../../src/analysis/hostBinding.js";
 import { CANONICAL_EVENT_SCHEMA_VERSION, createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
+import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
 import { runReadOnly, readOnlyStateOverlay } from "../../src/storage/readOnlyScope.js";
 import { caseOpenState } from "../../src/routes/caseOpenState.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -298,6 +299,30 @@ describe("network-identity pairs from the targeted logon read (#3546)", () => {
       expect(load).not.toHaveBeenCalled();
     } finally {
       load.mockRestore();
+    }
+  });
+
+  it("overlapping reads of one revision share one worker query; a new revision reads afresh", async () => {
+    const request = vi.spyOn(caseSqliteWorker, "request");
+    const logonQueries = () => request.mock.calls.filter(([m]) => m.op === "forensicLogonRows").length;
+    let revision = "r1";
+    const source = {
+      databasePath: (id: string) => stateStore.databasePath(id),
+      load: (id: string) => stateStore.load(id),
+      readRevision: async () => revision,
+    };
+    try {
+      const [a, b] = await Promise.all([
+        readForensicLogonEvents(source, CASE),
+        readForensicLogonEvents(source, CASE),
+      ]);
+      expect(logonQueries()).toBe(1);
+      expect(b).toEqual(a);
+      revision = "r2";
+      await readForensicLogonEvents(source, CASE);
+      expect(logonQueries()).toBe(2);
+    } finally {
+      request.mockRestore();
     }
   });
 

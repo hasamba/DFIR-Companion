@@ -30,7 +30,15 @@ export interface ForensicLogonSource {
   databasePath(caseId: string): string;
   /** The whole-case load: the answer for a case whose state is not in its database yet. */
   load(caseId: string): Promise<InvestigationState>;
+  /**
+   * The case's exact read revision (routes/caseOpenState.ts), or null when it cannot be known. With
+   * it, overlapping reads of one revision share one worker query; without it each read runs its own.
+   */
+  readRevision?(caseId: string): Promise<string | null>;
 }
+
+/** Reads still running, by database file and revision: a burst of panel GETs runs one query. */
+const inFlight = new Map<string, Promise<ForensicEvent[]>>();
 
 /**
  * Every forensic row buildHostBindingIndex would index, in timeline order, upgraded as the whole-case
@@ -44,6 +52,21 @@ export async function readForensicLogonEvents(
 ): Promise<ForensicEvent[]> {
   const staged = readOnlyStateOverlay()?.get(caseId) as InvestigationState | undefined;
   if (staged) return staged.forensicTimeline ?? [];
+  const revision = source.readRevision ? await source.readRevision(caseId) : null;
+  if (revision === null) return readOnce(source, caseId);
+  const key = `${source.databasePath(caseId)}\0${revision}`;
+  const running = inFlight.get(key);
+  if (running) return running;
+  const read = readOnce(source, caseId);
+  inFlight.set(key, read);
+  const forget = () => {
+    if (inFlight.get(key) === read) inFlight.delete(key);
+  };
+  read.then(forget, forget);
+  return read;
+}
+
+async function readOnce(source: ForensicLogonSource, caseId: string): Promise<ForensicEvent[]> {
   const rows = await readingStateStore(
     caseId,
     caseSqliteWorker.request<ForensicEvent[] | null>({
