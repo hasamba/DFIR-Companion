@@ -24,6 +24,7 @@ import {
 import { eventMatchesExclude, eventMatchesSearch } from "./searchFilter.js";
 import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRows.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
+import { openSuperEvictionHold, superEvictionsHeld } from "./superEvictionHold.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
 import {
   MAX_QUERY_PAGE,
@@ -84,15 +85,17 @@ interface MigrateSuperResult {
 // (whether or not they still had the tier) —
 // `appendReporting` returns it for the append that caused it, and `meta().evictedTotal` /
 // `meta().lastEviction` are the case's durable record, including evictions caused by unstarring a
-// row, which no import summary ever sees.
+// row with no batched import open, which no import summary ever sees.
 //
 // A BATCHED IMPORT HOLDS ITS EVICTIONS UNTIL IT COMMITS (#2816). Its appends pass the run's
 // rollback fence (`holdRowId`), and the cap then evicts only that run's own rows: what the case
 // held before the run stays in place until `enforceCap` runs at the run's commit point. A run that
 // fails and rolls back therefore leaves the store exactly as it found it. The cost is that the
-// store can sit ABOVE the cap — by up to one cap of rows — while such a run is open; any ordinary
-// cap pass in that time (an analyst unstarring a row, a second import) evicts as usual. A star or
-// an analyst tag is not one: it releases no protection, so it evicts nothing (#3561).
+// store can sit ABOVE the cap — by up to one cap of rows — while such a run is open; a second
+// import's cap pass in that time evicts as usual. An analyst's star or tag releases no protection,
+// so it evicts nothing (#3561). Nor does an unstar while the run is open (#3572): the run holds
+// the case's evictions (`holdEvictions`, in memory like the fence) and its commit pass does them;
+// after a rollback the store sits above the cap by the unstarred rows until the next cap pass.
 //
 // PROTECTION (#958). A row the analyst starred or tagged is protected and is never evicted. The
 // relation (`super_protected`) lives in the case database beside the rows, is written only for a
@@ -103,7 +106,8 @@ interface MigrateSuperResult {
 // protection to the retained row with the same content. The tags file stays the authority: it is
 // written and snapshotted apart from the database, so whenever it changed since the last sync
 // (a restore, a crash between the two writes, a case indexed before #958) the worker re-derives
-// the exact set from it. Releasing a row — by unstar or by that sync — enforces the cap at once.
+// the exact set from it. Releasing a row — by unstar or by that sync — enforces the cap at once,
+// unless a batched import holds the case's evictions (#3572): then its commit pass does.
 export const DEFAULT_SUPER_MAX = 100_000;
 export const DEFAULT_SUPER_QUERY_LIMIT = 500;
 const SCAN_BATCH_SIZE = 1_000;
@@ -245,8 +249,11 @@ export class SuperTimelineStore {
 
   // #2129: a READ op first, so a settled case's reads never post a writer op (the pool counts every
   // writer op as a write, which moves the case read revision). migrateSuper only when one is due.
-  private async ensureMigrated(caseId: string): Promise<void> {
+  // `held` (#3572): the protection re-derive evicts nothing — always while a batched import holds
+  // its evictions, and for the commit pass, whose own cap pass right after reports what it evicts.
+  private async ensureMigrated(caseId: string, held = this.held(caseId)): Promise<void> {
     const message = {
+      held,
       dbPath: this.databasePath(caseId),
       eventsPath: this.eventsPath(caseId),
       labelsPath: this.labelsPath(caseId),
@@ -311,7 +318,7 @@ export class SuperTimelineStore {
    * evictions. Returns what it dropped; the case's durable eviction record gets it too.
    */
   async enforceCap(caseId: string): Promise<SuperEviction> {
-    await this.ensureMigrated(caseId);
+    await this.ensureMigrated(caseId, true);
     const evicted = await caseSqliteWorker.request<SuperEviction>({
       op: "capSuper",
       dbPath: this.databasePath(caseId),
@@ -689,14 +696,26 @@ export class SuperTimelineStore {
     });
   }
 
+  // While a batched import holds its evictions (#3572) the release evicts nothing: the import's
+  // commit cap pass does it, and a rollback finds every row the case held before the run.
   async unprotect(caseId: string, eventId: string): Promise<void> {
-    await this.ensureMigrated(caseId);
+    const held = this.held(caseId);
+    await this.ensureMigrated(caseId, held);
     await caseSqliteWorker.request<void>({
       op: "unprotectSuper",
       dbPath: this.databasePath(caseId),
       eventId,
-      max: this.max,
+      max: held ? Number.MAX_SAFE_INTEGER : this.max,
     });
+  }
+
+  /** #3572: hold the case's analyst-driven evictions for an open batched import (see RETENTION). */
+  holdEvictions(caseId: string): () => void {
+    return openSuperEvictionHold(this.databasePath(caseId));
+  }
+
+  private held(caseId: string): boolean {
+    return superEvictionsHeld(this.databasePath(caseId));
   }
 
   /**
