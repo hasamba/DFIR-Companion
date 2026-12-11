@@ -30,7 +30,7 @@ function events(count: number): ForensicEvent[] {
     mitreTechniques: i % 3 ? ["T1059.001"] : [],
     nested: { list: [1, -0, { deep: [i, "x"] }], empty: {} },
     ...(i === 4 ? JSON.parse('{"__proto__": {"polluted": true}}') : {}),
-  })) as unknown as ForensicEvent[];
+  }));
 }
 
 describe("forensic page read returns raw payloads parsed on the main thread (#3560)", () => {

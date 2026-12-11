@@ -5,6 +5,7 @@
 //   npx tsx --expose-gc scripts/bench-case-open-state.ts [--events=27000] [--iocs=5000] [--rounds=3]
 //   ROOT=<dir> seeds the case there once and reuses it on the next run (compare checkouts on one file).
 //   OUT=<file> writes every answer as JSON.
+//   TEXT=wide seeds multiline event text and a non-Latin-1 host name (JSON escapes, two-byte strings).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,7 +26,8 @@ const EVENTS = arg("events", 27_000);
 const IOCS = arg("iocs", 5_000);
 const ROUNDS = arg("rounds", 3);
 const OUT = process.env.OUT;
-const HOSTS = Array.from({ length: 40 }, (_, i) => `WS-${String(i).padStart(3, "0")}`);
+const WIDE = process.env.TEXT === "wide";
+const HOSTS = Array.from({ length: 40 }, (_, i) => `${WIDE ? "端末" : "WS"}-${String(i).padStart(3, "0")}`);
 const SEVS = ["Low", "Medium", "High", "Critical"];
 
 function event(i: number): Record<string, unknown> {
@@ -37,6 +39,9 @@ function event(i: number): Record<string, unknown> {
     source: i % 3 ? "Sysmon" : "Security",
     severity: SEVS[i % 4],
     description:
+      (WIDE
+        ? "An account was successfully logged on.\r\n\r\nSubject:\r\n\tSecurity ID:\t\tS-1-5-18\r\n\t"
+        : "") +
       `Process started C:\\Windows\\Temp\\tool${i % 9}.exe -enc ${"QQBCAEMA".repeat(12)} ` +
       `by CORP\\u${i % 50} on ${host} parent=C:\\Windows\\System32\\cmd.exe`,
     mitreTechniques: i % 5 === 0 ? ["T1059.001", "T1078"] : ["T1059.001"],
@@ -99,7 +104,9 @@ async function seed(root: string): Promise<void> {
 function resetPeak(): void {
   try {
     writeFileSync("/proc/self/clear_refs", "5");
-  } catch {}
+  } catch {
+    // not Linux: the peak then reads as the process's lifetime peak
+  }
 }
 function peakRss(): number {
   try {
