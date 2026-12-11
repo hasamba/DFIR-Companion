@@ -289,17 +289,22 @@ describe("batched import — a write whose outcome is unknown is checked, not gu
     await expectKept(before);
   });
 
-  it("an outcome that cannot be checked keeps the rows and says so", async () => {
+  it("an outcome that cannot be checked keeps the rows, records no run and reports failed", async () => {
     await seedIndexedCase(makePipeline({ incremental: true }));
     const before = await snapshot();
     faultFinalWrite("mergeApply", "before", "disk I/O error");
     vi.spyOn(stateStore, "loadOverviewWithoutIocs").mockRejectedValue(new Error("database is locked"));
-    await runImport(makePipeline({ incremental: true }));
+    const capPass = vi.spyOn(sink, "commitSuperCap");
+    await expect(runImport(makePipeline({ incremental: true }))).rejects.toThrow(
+      /final save could not be confirmed \(disk I\/O error\); its rows are kept/,
+    );
     vi.restoreAllMocks();
     const after = await snapshot();
     expect(after.superTotal).toBe(before.superTotal + 60);
     expect(after.forensicPaths).toEqual([...before.forensicPaths, PROMOTED_PATH]);
-    expect(logs.some((l) => /bulk FAILED/.test(l))).toBe(false);
-    expect(logs.some((l) => /outcome of the final merge is unknown/.test(l))).toBe(true);
+    expect(after.runs).toBe(before.runs); // no record claims a commit that may not have happened
+    expect(capPass).not.toHaveBeenCalled(); // and no cap pass evicts older rows for it
+    expect(logs.some((l) => /rolled back/.test(l))).toBe(false);
+    expect(logs.some((l) => /final save could not be confirmed/.test(l))).toBe(true);
   });
 });

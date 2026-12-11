@@ -117,13 +117,26 @@ export async function afterCommit(
 }
 
 /**
+ * The final merge threw and the case could not be read to tell whether it saved (#3583). The run's
+ * rows are kept — deleting rows whose note and IOCs may be stored is the inconsistency this guards
+ * against — but nothing that assumes a commit runs: no run record and no super-timeline cap pass,
+ * which could evict older rows for an import that never landed. The import reports failed.
+ */
+export class FinalMergeOutcomeUnknown extends Error {
+  constructor(reason: string) {
+    super(
+      `the import's final save could not be confirmed (${reason}); its rows are kept — check the case timeline for this import's note before importing the file again`,
+    );
+    this.name = "FinalMergeOutcomeUnknown";
+  }
+}
+
+/**
  * The forensic run's commit point (#1480): `merge` saves the import's timeline note and IOCs, and
  * "saved" is the commit (#3583). A failure after the save — the dashboards' notice, the reload behind
  * it — is logged and the import kept, as every other step after the commit is. A write that threw is
  * checked against the case (analysis/mergeCommitCheck.ts): it landed → kept; the case cannot be read
- * → the rows are kept and the log says the outcome is unknown, since deleting rows whose note may be
- * stored is the inconsistency this guards against. Only a merge that did not save is rethrown, for
- * the caller to roll back.
+ * → FinalMergeOutcomeUnknown. Any other failure is rethrown as is, for the caller to roll back.
  */
 export async function commitFinalMerge(
   sink: LogSink,
@@ -137,21 +150,27 @@ export async function commitFinalMerge(
     onSaved: (state) => {
       saved = state;
     },
-    onUnknown: (state) => {
-      saved = state;
+    onUnknown: () => {
       unknown = true;
     },
   };
   try {
     return await merge(hooks);
   } catch (err) {
-    if (!saved) throw err;
     const reason = err instanceof Error ? err.message : String(err);
-    const line = unknown
-      ? `the outcome of the final merge is unknown (${reason}); the run's rows are kept — check the case timeline for this import's note`
-      : `the final merge saved; its notice failed: ${reason} — the import is kept`;
+    if (unknown) {
+      const outcome = new FinalMergeOutcomeUnknown(reason);
+      await afterCommit(sink, caseId, label, "the outcome report", () =>
+        sink.log(`[import] ${caseId} ${label}: bulk FAILED: ${outcome.message}`, caseId),
+      );
+      throw outcome;
+    }
+    if (!saved) throw err;
     await afterCommit(sink, caseId, label, "the commit report", () =>
-      sink.log(`[import] ${caseId} ${label}: ${line}`, caseId),
+      sink.log(
+        `[import] ${caseId} ${label}: the final merge saved; its notice failed: ${reason} — the import is kept`,
+        caseId,
+      ),
     );
     return saved;
   }

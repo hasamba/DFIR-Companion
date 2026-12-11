@@ -31,6 +31,7 @@ import {
   logBulkDone,
   recordBulkDebug,
   commitFinalMerge,
+  FinalMergeOutcomeUnknown,
   type BulkRunTotals,
 } from "./bulkRunFinish.js";
 import type { SectionMemoryCheck } from "../importMemoryGuard.js";
@@ -756,6 +757,7 @@ export async function importVelociraptorBulk(
           mergeAndSaveDelta(ctx, caseId, delta, at, hooks),
         );
       } catch (err) {
+        if (err instanceof FinalMergeOutcomeUnknown) throw err; // rows kept, nothing committed after (#3583)
         await rollbackBulkRun(
           sink,
           caseId,
