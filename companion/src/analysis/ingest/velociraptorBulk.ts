@@ -716,34 +716,36 @@ export async function importVelociraptorBulk(
     withBulkSuperHold(sink, caseId, async (release) => {
       const result = await runVelociraptorBulk(sink, caseId, input, opts, "forensic");
       if (!result) return null;
-      const delta = deltaSchema.parse({
-        findings: [],
-        iocs: result.iocs.map((c, i) => ({
-          id: `${opts.idPrefix}i${i + 1}`,
-          type: c.type,
-          value: c.value,
-          ...(c.extractedFrom ? { extractedFrom: c.extractedFrom } : {}),
-          ...(c.provenance ? { provenance: c.provenance } : {}), // "mentioned" survives into the case (#1555)
-        })),
-        mitreTechniques: [],
-        forensicEvents: [],
-        threadsOpened: [],
-        threadsClosed: [],
-        // The case's rename ledger grows through the same merge as every other import's (#1495).
-        ...(result.hostRenames.length ? { hostRenames: result.hostRenames } : {}),
-        ...(result.collectorHostnames.length ? { collectorHostnames: result.collectorHostnames } : {}),
-        timelineNote:
-          `Velociraptor import (${result.format}, bulk path: ${result.batches} batch(es) of ${sink.batchRows} rows): ` +
-          `${result.events} event(s) from ${result.rows} row(s); ${result.forensicKept} kept in the forensic timeline, ` +
-          `${result.superAppended} in the super-timeline` +
-          (result.detections > 0 ? `, ${result.detections} detection(s)` : "") +
-          (result.dropped > 0 ? `, ${result.dropped} graded row(s) omitted at the event cap` : "") +
-          (result.hostname ? ` (host ${result.hostname})` : ""),
-        summary: "",
-      });
       // The run's commit point (#1480): the appended rows are only kept once this merge has saved.
+      // Building the import's record is inside it too (#3574): its validation failing is a failed
+      // import like any other, and leaves the case as it was (#2816).
       let state: InvestigationState;
       try {
+        const delta = deltaSchema.parse({
+          findings: [],
+          iocs: result.iocs.map((c, i) => ({
+            id: `${opts.idPrefix}i${i + 1}`,
+            type: c.type,
+            value: c.value,
+            ...(c.extractedFrom ? { extractedFrom: c.extractedFrom } : {}),
+            ...(c.provenance ? { provenance: c.provenance } : {}), // "mentioned" survives into the case (#1555)
+          })),
+          mitreTechniques: [],
+          forensicEvents: [],
+          threadsOpened: [],
+          threadsClosed: [],
+          // The case's rename ledger grows through the same merge as every other import's (#1495).
+          ...(result.hostRenames.length ? { hostRenames: result.hostRenames } : {}),
+          ...(result.collectorHostnames.length ? { collectorHostnames: result.collectorHostnames } : {}),
+          timelineNote:
+            `Velociraptor import (${result.format}, bulk path: ${result.batches} batch(es) of ${sink.batchRows} rows): ` +
+            `${result.events} event(s) from ${result.rows} row(s); ${result.forensicKept} kept in the forensic timeline, ` +
+            `${result.superAppended} in the super-timeline` +
+            (result.detections > 0 ? `, ${result.detections} detection(s)` : "") +
+            (result.dropped > 0 ? `, ${result.dropped} graded row(s) omitted at the event cap` : "") +
+            (result.hostname ? ` (host ${result.hostname})` : ""),
+          summary: "",
+        });
         abortIfCancelled(opts.signal);
         state = await mergeAndSaveDelta(ctx, caseId, delta, {
           windowSequence: -1,
