@@ -1,6 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { loadDatabaseSync } from "./sqliteRuntime.js";
 import { beginCaseWrite } from "../storage/caseIncarnation.js";
+import { isQuickRead } from "./caseSqliteQuickReads.js";
 
 // #1454: the main-thread client for the case SQLite worker source in caseSqliteWorker.ts.
 //
@@ -22,9 +23,13 @@ import { beginCaseWrite } from "../storage/caseIncarnation.js";
 //     releases — in `finally`, so a failure cannot leave the pool blocked.
 //
 // The pool size is a constant, not a setting: nothing an analyst could tune.
+//
+// #3558: plus one reader reserved for short, bounded reads (caseSqliteQuickReads.ts), so a tag list
+// or a status check never queues behind two whole-case loads or super-timeline searches. Heavy reads
+// never use it: they keep exactly READ_WORKER_COUNT threads, so their concurrency is unchanged.
 const READ_WORKER_COUNT = 2;
 
-const READ_OPS = new Set([
+export const READ_OPS: ReadonlySet<string> = new Set([
   "stateExists",
   "loadState",
   "loadEventAliases", // #2059: the lineage alone (caseSqliteWorker.ts)
@@ -190,6 +195,7 @@ function pathKey(message: WorkerMessage): string | null {
 export class CaseSqliteWorkerPool {
   private readonly writer: WorkerLane;
   private readonly readers: WorkerLane[];
+  private readonly quickReader: WorkerLane;
   // Per file: the last write posted (settled either way), so a later read can wait for it.
   private readonly writeTails = new Map<string, Promise<undefined>>();
   // Per file: an initialisation in flight on the writer, shared by concurrent reads that need it.
@@ -207,6 +213,7 @@ export class CaseSqliteWorkerPool {
   constructor(source: string) {
     this.writer = new WorkerLane(source, "write");
     this.readers = Array.from({ length: READ_WORKER_COUNT }, () => new WorkerLane(source, "read"));
+    this.quickReader = new WorkerLane(source, "read");
   }
 
   /** Writes submitted for `path` since this process started (monotonic; never moved by a read). */
@@ -287,12 +294,14 @@ export class CaseSqliteWorkerPool {
     const tail = key ? this.writeTails.get(key) : undefined;
     await this.held;
     await tail;
+    // The lane is chosen at dispatch, for the retry too; everything above applies to both lanes.
+    const lane = (): WorkerLane => (isQuickRead(message) ? this.quickReader : this.leastBusyReader());
     try {
-      return await this.leastBusyReader().request<T>(message);
+      return await lane().request<T>(message);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== NEEDS_INIT || !key) throw error;
       await this.ensureDatabase(key);
-      return await this.leastBusyReader().request<T>(message);
+      return await lane().request<T>(message);
     }
   }
 

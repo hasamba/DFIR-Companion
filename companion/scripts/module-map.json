@@ -390,6 +390,7 @@
     "cfurlBookmarkReader.ts": "analysis/ingest",
     "caseSqliteSchema.ts": "storage",
     "caseSqliteWorker.ts": "storage",
+    "caseSqliteQuickReads.ts": "storage",
     "caseSqliteWorkerPool.ts": "storage",
     "caseSqliteWorkerRows.ts": "storage",
     "caseSqliteWorkerGrade.ts": "storage",
