@@ -70,12 +70,25 @@
   }
   // The analyst said no (Cancel, or a click on the backdrop): the switch is over, so a late unlock
   // answer must not connect, and the box goes back to naming the case on screen.
+  //
+  // A prompt for the case ON SCREEN is different: its password was just set, or a panel fetch found
+  // it locked. That case is already drawn, so closing the prompt alone left every panel readable.
+  // There is no single "blank every panel" step, so the page reloads with no case in the URL;
+  // restoreCaseFromUrl then only pre-fills the picker, and Connect asks for the password again.
   function cancelCaseUnlock() {
     const overlay = document.getElementById("caseUnlockOverlay");
     dismissedCaseId = (overlay && overlay.dataset.caseId) || null;
     closeCaseUnlock();
     switchGen++;
+    if (dismissedCaseId && dismissedCaseId === caseOnScreen()) {
+      location.replace(location.pathname);
+      return;
+    }
     if (typeof clearCasePick === "function") clearCasePick();
+  }
+  function caseOnScreen() {
+    const input = document.getElementById("caseId");
+    return input ? String(input.value || "").trim() : "";
   }
   async function doCaseUnlock() {
     const overlay = document.getElementById("caseUnlockOverlay");
@@ -149,9 +162,7 @@
   // Only for the case on screen, and only once: a burst of panel fetches all answer "locked", and
   // reopening the prompt for each would reset the switch generation and what the analyst typed.
   function promptLockedCase(caseId) {
-    const input = document.getElementById("caseId");
-    const current = input ? String(input.value || "").trim() : "";
-    if (!caseId || caseId !== current || caseId === dismissedCaseId) return;
+    if (!caseId || caseId !== caseOnScreen() || caseId === dismissedCaseId) return;
     const overlay = document.getElementById("caseUnlockOverlay");
     if (!overlay || overlay.classList.contains("open")) return;
     promptCaseUnlock(caseId);

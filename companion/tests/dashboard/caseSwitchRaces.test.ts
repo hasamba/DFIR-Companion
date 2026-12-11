@@ -84,7 +84,12 @@ interface UnlockApi {
 
 type FetchFn = (url: string, init?: { method?: string }) => Promise<unknown>;
 
-function unlockPage(fetchImpl: FetchFn, unlocked: string | null = null, remembered = true) {
+function unlockPage(
+  fetchImpl: FetchFn,
+  unlocked: string | null = null,
+  remembered = true,
+  onScreenCase = "",
+) {
   const ids = [
     "cuPassword",
     "cuRemember",
@@ -95,8 +100,12 @@ function unlockPage(fetchImpl: FetchFn, unlocked: string | null = null, remember
     "cuCancel",
   ];
   const els = new Map(ids.map((id) => [id, el(id)]));
+  const caseIdEl = el("caseId");
+  caseIdEl.value = onScreenCase;
+  els.set("caseId", caseIdEl);
   const get = (id: string) => els.get(id)!;
   const proceedConnect = vi.fn();
+  const replace = vi.fn();
   const clearCasePick = vi.fn();
   const fetch = vi.fn(fetchImpl);
   const mod = loadDashboardModule<UnlockApi>("dashboard-case-unlock.js", [], {
@@ -106,6 +115,7 @@ function unlockPage(fetchImpl: FetchFn, unlocked: string | null = null, remember
     clearCasePick,
     activeUnlockedCaseId: unlocked,
     activeUnlockRemembered: remembered,
+    location: { pathname: "/dashboard", search: `?caseId=${onScreenCase}`, hash: "", replace },
   });
   mod.initCaseUnlock();
   const overlay = get("caseUnlockOverlay");
@@ -115,6 +125,7 @@ function unlockPage(fetchImpl: FetchFn, unlocked: string | null = null, remember
     fetch,
     proceedConnect,
     clearCasePick,
+    replace,
     overlay,
     clickUnlock: () => get("cuUnlock").handlers.get("click")!({}),
     clickCancel: () => get("cuCancel").handlers.get("click")!({}),
@@ -287,6 +298,41 @@ describe("a lock-status answer for an abandoned switch is dropped (#2442)", () =
     h.picks.push("C");
     h.connect();
     expect(h.page.overlay.classes.has("open")).toBe(false);
+  });
+});
+
+describe("Cancel on the prompt for the case on screen takes that case off the screen", () => {
+  // Setting a password locks the browser that set it, and a panel fetch can find the lock too. The
+  // case is already drawn, so a Cancel that only closed the prompt left every panel readable.
+  it("Cancel reloads the dashboard with no case loaded", () => {
+    const p = unlockPage(async () => okUnlock(), null, true, "c1");
+    p.mod.promptCaseUnlock("c1");
+    p.clickCancel();
+    expect(p.replace).toHaveBeenCalledTimes(1);
+    expect(p.replace).toHaveBeenCalledWith("/dashboard");
+    expect(p.overlay.classes.has("open")).toBe(false);
+  });
+
+  it("a click on the backdrop does the same", () => {
+    const p = unlockPage(async () => okUnlock(), null, true, "c1");
+    p.mod.promptCaseUnlock("c1");
+    p.clickBackdrop();
+    expect(p.replace).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("Cancel on the prompt for a case being switched to leaves the case on screen", () => {
+    const p = unlockPage(async () => okUnlock(), "A", true, "A");
+    p.mod.promptCaseUnlock("B");
+    p.clickCancel();
+    expect(p.replace).not.toHaveBeenCalled();
+    expect(p.clearCasePick).toHaveBeenCalledTimes(1);
+  });
+
+  it("Cancel with no case loaded (a deep link into a locked case) reloads nothing", () => {
+    const p = unlockPage(async () => okUnlock());
+    p.mod.promptCaseUnlock("B");
+    p.clickCancel();
+    expect(p.replace).not.toHaveBeenCalled();
   });
 });
 

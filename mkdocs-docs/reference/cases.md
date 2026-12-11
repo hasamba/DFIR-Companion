@@ -152,7 +152,7 @@ wrong password is tried only once, so the extension cannot lock you out of your 
 that use a push key keep working on a locked case. Setting or changing a password does not auto-unlock the browser that set it;
 you're prompted for it straight away, the same as anyone else. A dashboard or present/mobile view that
 meets a locked case asks for the password (or says the case is password-protected); it never sends
-you to a sign-in page. Leaving a case you unlocked without "remember" forgets the unlock in this browser only. To shut out every browser that has unlocked the case, including one that saved a copy of the unlock, change the password. Dashboards that already have the case open are disconnected at once. **Remove password** is only available when the case is
+you to a sign-in page. Pressing **Cancel** on that prompt for the case you have open closes the case: the dashboard reloads with nothing loaded, the picker keeps the case's name, and **Connect** asks for the password again. Cancelling the prompt for a case you were switching to keeps the case you were on. Leaving a case you unlocked without "remember" forgets the unlock in this browser only. To shut out every browser that has unlocked the case, including one that saved a copy of the unlock, change the password. Dashboards that already have the case open are disconnected at once. **Remove password** is only available when the case is
 currently unlocked and has a password set.
 
 !!! warning "A damaged case file is not a locked case"

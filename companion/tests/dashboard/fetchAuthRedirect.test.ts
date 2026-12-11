@@ -41,6 +41,7 @@ function makeResponse(reply: Reply) {
 
 function harness(opts: { teamAuth: boolean; onScreenCase?: string; replies: Record<string, Reply> }) {
   const assigned: string[] = [];
+  const replaced: string[] = [];
   const prompted: string[] = [];
   const handlers: Record<string, () => void> = {};
   const on = (id: string) => (_type: string, fn: () => void) => void (handlers[id] = fn);
@@ -100,6 +101,7 @@ function harness(opts: { teamAuth: boolean; onScreenCase?: string; replies: Reco
       pathname: "/dashboard",
       search: "",
       assign: (u: string) => assigned.push(u),
+      replace: (u: string) => replaced.push(u),
     },
     document: {
       readyState: "complete",
@@ -122,6 +124,7 @@ function harness(opts: { teamAuth: boolean; onScreenCase?: string; replies: Reco
   return {
     fetch: wrapped,
     assigned,
+    replaced,
     prompted,
     cancel: () => handlers.cuCancel(),
     beginCaseSwitch: window.beginCaseSwitch as () => number,
@@ -181,6 +184,9 @@ describe("dashboard fetch wrapper — 401 handling (#3129)", () => {
     const h = harness({ teamAuth: false, onScreenCase: "c1", replies: { "/cases/c1/jobs": LOCKED } });
     await h.fetch("/cases/c1/jobs");
     h.cancel();
+    // The locked case is on screen, so Cancel takes it off: the page reloads with no case loaded.
+    expect(h.replaced).toEqual(["/dashboard"]);
+    // Until that reload lands, the panel fetches still in flight must not reopen the prompt.
     await h.fetch("/cases/c1/jobs");
     await h.fetch("/cases/c1/jobs");
     expect(h.prompted).toEqual(["c1"]);
