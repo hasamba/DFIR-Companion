@@ -12,6 +12,7 @@
       return;
     }
     document.getElementById("cpNewPassword").value = "";
+    document.getElementById("cpConfirmPassword").value = "";
     const msg = document.getElementById("cpMsg");
     msg.textContent = "";
     const saveBtn = document.getElementById("cpSave");
@@ -47,6 +48,11 @@
     const newPassword = document.getElementById("cpNewPassword").value;
     if (newPassword.length < 6) {
       msg.textContent = "password must be at least 6 characters";
+      return;
+    }
+    // There is no reset flow, so a typo here locks the analyst out of their own case.
+    if (newPassword !== document.getElementById("cpConfirmPassword").value) {
+      msg.textContent = "passwords do not match";
       return;
     }
     try {
