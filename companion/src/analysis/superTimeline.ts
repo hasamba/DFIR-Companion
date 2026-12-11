@@ -60,6 +60,9 @@ export interface SuperQuery {
   // the total as a floor (#2069). The dashboard route passes it; internal callers (Jev review/build
   // window, viewSummary) must not — they page or disclose truncation by the exact total.
   countCeiling?: number;
+  // The client's abort signal (#3551): a text search stops between worker pages once it fires. Not
+  // part of the question — the answer for a caller that stays is unchanged.
+  signal?: AbortSignal;
 }
 
 export interface SuperQueryResult {
