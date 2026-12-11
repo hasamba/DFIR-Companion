@@ -329,7 +329,9 @@ function queryEntities(dbPath, kind, query) {
     const buildOps = staleQueryIndexes(db, kind, query); // #3456/#3470: the writer builds them first
     if (buildOps.length) return { needsIndex: true, buildOps };
     query = planHuntFieldQuery(kind, query); // #3470: caseSqliteWorkerHuntFields.ts
-    if (!wantsIocText(kind, query)) return queryEntityPage(db, kind, query);
+    // #3560: rawPayloads answers each row's stored JSON text for the caller to parse, so this worker
+    // neither parses the page nor structured-clones its objects. The ioc= merge keeps objects.
+    if (!wantsIocText(kind, query)) return queryEntityPage(db, kind, query, query.rawPayloads === true);
     const structured = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "ioc" }));
     const text = queryEntityPage(db, kind, Object.assign({}, query, { indexName: "iocText" }));
     return mergeIocTextPages(structured, text, query);
@@ -338,7 +340,7 @@ function queryEntities(dbPath, kind, query) {
   }
 }
 
-function queryEntityPage(db, kind, query) {
+function queryEntityPage(db, kind, query, rawPayloads) {
   const hasIndex = !!(query && typeof query.indexName === "string" &&
     typeof query.indexValue === "string");
   const fromClause = hasIndex
@@ -423,9 +425,10 @@ function queryEntityPage(db, kind, query) {
   ).all(...pageParams, limit + 1);
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
-  const entities = pageRows.map((row) => JSON.parse(row.payload));
   return {
-    entities,
+    ...(rawPayloads
+      ? { payloads: pageRows.map((row) => row.payload) }
+      : { entities: pageRows.map((row) => JSON.parse(row.payload)) }),
     // Parallel to entities: a post-filtering caller resumes from the row it stopped on (#928).
     ordinals: pageRows.map((row) => row.ordinal),
     nextCursor: hasMore && pageRows.length ? pageRows[pageRows.length - 1].ordinal : null,
