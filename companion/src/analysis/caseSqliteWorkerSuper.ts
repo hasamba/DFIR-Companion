@@ -405,7 +405,8 @@ function tagsFingerprint(db) {
 // before #958, or one whose sync still holds the old tags-file fingerprint), and whenever an
 // in-flight record belongs to a writer that no longer exists (the step after it never ran): the
 // exact analyst set is protected, everything else released, and the cap enforced over what was
-// released.
+// released. Only over that (#3561): a star or tag releases nothing, and an unheld pass then would
+// evict the rows an open batched import is holding back (#2816) — the count and generation only.
 function reconcileSuperProtection(db, excludeAuthorPrefix, max) {
   const synced = db.prepare("SELECT value FROM storage_meta WHERE key='super_protected_sync'").get();
   const stale = db.prepare("SELECT 1 AS x FROM tags_protect_pending WHERE boot<>? LIMIT 1").get(TAGS_WORKER_BOOT);
@@ -413,9 +414,9 @@ function reconcileSuperProtection(db, excludeAuthorPrefix, max) {
   withTransaction(db, () => {
     db.prepare("DELETE FROM tags_protect_pending WHERE boot<>?").run(TAGS_WORKER_BOOT);
     const ids = readProtectedTagIds(db, excludeAuthorPrefix);
-    db.prepare("DELETE FROM super_protected WHERE event_id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids));
+    const released = db.prepare("DELETE FROM super_protected WHERE event_id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids)).changes;
     protectSuperRows(db, ids, null);
-    enforceSuperCap(db, max);
+    enforceSuperCap(db, released > 0 ? max : Number.MAX_SAFE_INTEGER); // no excess: nothing evicted
     db.prepare("INSERT INTO storage_meta(key,value) VALUES('super_protected_sync',?) " +
       "ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(tagsFingerprint(db));
   });

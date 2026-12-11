@@ -19,8 +19,10 @@ import type { ForensicEvent, IOC, InvestigationState } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./forensicGate.js";
 import { buildAssetGraph } from "./assetGraph.js";
 import {
+  buildBehavioralIndex,
   classifyVerdict,
-  iocHasBehavioralEvent,
+  iocHasBehavioralEventIn,
+  type BehavioralIndex,
   looksSuspiciousDomain,
   shortHost,
   type VerdictClass,
@@ -212,11 +214,15 @@ export function scoreIocs(
   const independent = deriveIocIndependentTools(iocs, events);
   const sevRank = deriveIocSeverityRank(iocs, events);
   const out: Record<string, IocRisk> = {};
+  let behavioral: BehavioralIndex | undefined; // built on first need, once per call (#3556)
   for (const ioc of iocs) {
     const mentionedHash = isMentionedHash(ioc);
     const mentionedNetwork = isMentionedIoc(ioc);
     const verdictClass = classifyVerdict(ioc, {
-      hasBehavioralEvent: !mentionedHash && !mentionedNetwork && iocHasBehavioralEvent(ioc.value, events),
+      hasBehavioralEvent: () =>
+        !mentionedHash &&
+        !mentionedNetwork &&
+        iocHasBehavioralEventIn(ioc.value, (behavioral ??= buildBehavioralIndex(events))),
       hostNames: ctx.hostNames,
     });
     const norm = normalizeHash(ioc.value);

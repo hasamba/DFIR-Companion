@@ -91,7 +91,8 @@ interface MigrateSuperResult {
 // held before the run stays in place until `enforceCap` runs at the run's commit point. A run that
 // fails and rolls back therefore leaves the store exactly as it found it. The cost is that the
 // store can sit ABOVE the cap — by up to one cap of rows — while such a run is open; any ordinary
-// cap pass in that time (an analyst unstarring a row, a second import) evicts as usual.
+// cap pass in that time (an analyst unstarring a row, a second import) evicts as usual. A star or
+// an analyst tag is not one: it releases no protection, so it evicts nothing (#3561).
 //
 // PROTECTION (#958). A row the analyst starred or tagged is protected and is never evicted. The
 // relation (`super_protected`) lives in the case database beside the rows, is written only for a
