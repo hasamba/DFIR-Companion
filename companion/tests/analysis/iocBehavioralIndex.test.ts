@@ -9,6 +9,7 @@ import {
   iocHasBehavioralEvent,
   iocHasBehavioralEventIn,
 } from "../../src/analysis/iocAnchors.js";
+import { scoreIocs } from "../../src/analysis/iocRiskScore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(p: Partial<ForensicEvent>): ForensicEvent {
@@ -94,6 +95,35 @@ describe("buildBehavioralIndex / iocHasBehavioralEventIn (#3556)", () => {
     ];
     for (const v of ["evil.example", "203.0.113.8", "203.0.113.80", "missing"]) same(v, events, 10);
     expect(iocHasBehavioralEventIn("evil.example", buildBehavioralIndex(events, 10))).toBe(true);
+  });
+
+  it("turns itself off for a malformed row, so the ordered scan still stops at an earlier match", () => {
+    const bad = ev({ description: 0 as unknown as string });
+    const events = [ev({ description: "beacon to evil.example" }), bad];
+    const index = buildBehavioralIndex(events);
+    expect(index.exact).toBe(false);
+    expect(iocHasBehavioralEventIn("evil.example", index)).toBe(true);
+    expect(() => iocHasBehavioralEventIn("missing.example", index)).toThrow();
+    expect(() => iocHasBehavioralEvent("missing.example", events)).toThrow();
+  });
+
+  it("scoreIocs gives the same answer as the per-IOC scan when a malformed row follows a match", () => {
+    const bad = [{ source: "VT", verdict: "malicious" as const, fetchedAt: "2026-01-01T00:00:00Z" }];
+    const iocs = [
+      {
+        id: "i1",
+        type: "domain",
+        value: "evil.example",
+        firstSeen: "2026-01-01T00:00:00Z",
+        enrichments: bad,
+      },
+    ];
+    const events = [
+      ev({ description: "beacon to evil.example" }),
+      ev({ description: 0 as unknown as string }),
+    ];
+    const risk = scoreIocs(iocs as never, events, { hostNames: new Set() });
+    expect(risk.i1.factors.join(" ")).toContain("carried by a Medium+ event");
   });
 
   it("agrees with the per-event scan on randomized events", () => {

@@ -171,18 +171,29 @@ export function iocHasBehavioralEvent(value: string, events: readonly ForensicEv
 // casing unchanged) joined by NUL. A value without NUL cannot match across two descriptions, and at a
 // description edge the IPv4 boundary test sees NUL where it saw "" before — neither a digit nor a dot,
 // so `mentions` answers the same. Past MAX_JOINED_CHARS the text is not kept and the description test
-// falls back to the per-event scan, so a huge timeline never builds an oversized string.
+// falls back to the per-event scan, so a huge timeline never builds an oversized string. A row the
+// index cannot read the way the scan does (a non-string description, a value whose String() throws)
+// turns the index off for the call: every lookup then runs the original ordered scan, so a malformed
+// row behind an earlier match is still never reached (#3556 review).
 const MAX_JOINED_CHARS = 64 * 1024 * 1024;
 const DESCRIPTION_JOIN = "\u0000";
 export interface BehavioralIndex {
   readonly events: readonly ForensicEvent[];
+  readonly exact: boolean; // false: the original per-event scan answers every lookup
   readonly fieldValues: ReadonlySet<string>;
-  readonly text: string | null; // null: over the cap, scan the events instead
+  readonly text: string | null; // null: over the cap, scan the descriptions instead
 }
 export function buildBehavioralIndex(
   events: readonly ForensicEvent[],
   maxChars: number = MAX_JOINED_CHARS,
 ): BehavioralIndex {
+  try {
+    return indexEvents(events, maxChars);
+  } catch {
+    return { events, exact: false, fieldValues: new Set(), text: null };
+  }
+}
+function indexEvents(events: readonly ForensicEvent[], maxChars: number): BehavioralIndex {
   const fieldValues = new Set<string>();
   const parts: string[] = [];
   let chars = 0;
@@ -191,15 +202,18 @@ export function buildBehavioralIndex(
     for (const f of [e.dstIp, e.srcIp, e.path, e.sha256, e.md5, e.processName, e.parentName]) {
       if (f) fieldValues.add(String(f).trim().toLowerCase());
     }
+    const raw: unknown = e.description;
+    if (raw != null && typeof raw !== "string") return { events, exact: false, fieldValues, text: null };
     if (chars > maxChars) continue;
-    const d = (e.description ?? "").toLowerCase();
+    const d = (raw ?? "").toLowerCase();
     chars += d.length + 1;
     parts.push(d);
   }
-  return { events, fieldValues, text: chars > maxChars ? null : parts.join(DESCRIPTION_JOIN) };
+  return { events, exact: true, fieldValues, text: chars > maxChars ? null : parts.join(DESCRIPTION_JOIN) };
 }
 /** iocHasBehavioralEvent answered from a prebuilt index — the same boolean (#3556). */
 export function iocHasBehavioralEventIn(value: string, index: BehavioralIndex): boolean {
+  if (!index.exact) return iocHasBehavioralEvent(value, index.events);
   const v = value.trim().toLowerCase();
   if (!v) return false;
   if (index.fieldValues.has(v)) return true;
