@@ -52,6 +52,11 @@ export interface HostScopeSources {
   state: CaseStateReader & {
     /** Each distinct forensic host in the order of its first row — without reading the rows (#1874). */
     forensicHostsInOrder?(caseId: string): Promise<string[]>;
+    /**
+     * Every forensic row buildHostBindingIndex would index, in timeline order, without the whole-case
+     * load (#3546, forensicLogonRead.ts; routes/caseOpenState.ts wires it). Without it the panel reads `load`.
+     */
+    forensicLogonEvents?(caseId: string): Promise<ForensicEvent[]>;
   };
   superTimeline: HostEvidenceSource;
   decisions: Pick<HostScopeStore, "load">;
@@ -217,11 +222,14 @@ export async function loadPendingHostDuplicates(
 /**
  * PANEL DISPLAY ONLY — the union of blocking (shortname-fqdn) and non-blocking (network-identity)
  * candidates. The panel paints its blocking pairs first from loadPendingHostDuplicates (GET
- * /host-duplicates/blocking, #3531): this whole-case load is only for the network-identity half,
- * and during an import it can take tens of seconds. Both halves read the same host list through
- * loadDuplicateCheckHostNames and pendingNearDuplicates, so the two answers agree on the blocking pairs. NOT used by the AI-synthesis gate, the cockpit blocker card, or the AI status pill:
- * those keep calling loadPendingHostDuplicates() above, unchanged, so this ships with zero
- * behavior change to the existing hard gate (#1163).
+ * /host-duplicates/blocking, #3531). The network-identity half reads the forensic timeline's logon
+ * rows through the targeted forensicLogonEvents read when the reader has it (#3546): the whole-case
+ * load it replaces could take tens of seconds during an import. Both reads feed the same
+ * buildHostBindingIndex the same rows in the same order, so the pairs are the same (pinned by
+ * tests/analysis/hostDuplicateLogonRead.test.ts). Both halves read the same host list through
+ * loadDuplicateCheckHostNames and pendingNearDuplicates, so the two answers agree on the blocking
+ * pairs. NOT used by the AI-synthesis gate, the cockpit blocker card, or the AI status pill: those
+ * keep calling loadPendingHostDuplicates() above, unchanged (#1163).
  */
 export async function loadHostDuplicatePanelCandidates(
   sources: Pick<HostScopeSources, "state" | "assetOverrides" | "fleet"> & {
@@ -231,8 +239,9 @@ export async function loadHostDuplicatePanelCandidates(
   caseId: string,
   opts: { signal?: AbortSignal } = {},
 ): Promise<NearDuplicate[]> {
-  const [state, index, dismissals] = await Promise.all([
-    sources.state.load(caseId, { signal: opts.signal }),
+  if (opts.signal?.aborted) throw abortError();
+  const [logons, index, dismissals] = await Promise.all([
+    loadForensicLogons(sources.state, caseId, opts.signal),
     loadHostAliasIndex(sources, caseId),
     sources.dismissals.load(caseId),
   ]);
@@ -240,11 +249,21 @@ export async function loadHostDuplicatePanelCandidates(
   // (#1881), so it never takes the signal: one caller leaving must not cancel it for the rest (#2128).
   if (opts.signal?.aborted) throw abortError();
   const hostNames = await loadDuplicateCheckHostNames(sources, caseId, index);
-  const bindingIndex = buildHostBindingIndex(state.forensicTimeline ?? [], index);
+  const bindingIndex = buildHostBindingIndex(logons, index);
   return [
     ...pendingNearDuplicates(hostNames, index, dismissals),
     ...pendingNetworkIdentityDuplicates(hostNames, index, bindingIndex, dismissals),
   ];
+}
+
+/** The binding index's input: the targeted logon read when the reader has it, else the whole case. */
+async function loadForensicLogons(
+  state: HostScopeSources["state"],
+  caseId: string,
+  signal: AbortSignal | undefined,
+): Promise<readonly ForensicEvent[]> {
+  if (state.forensicLogonEvents) return state.forensicLogonEvents(caseId);
+  return (await state.load(caseId, { signal })).forensicTimeline ?? [];
 }
 
 export async function loadHostScopeLedger(

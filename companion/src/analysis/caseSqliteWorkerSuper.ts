@@ -137,10 +137,10 @@ function enforceSuperCap(db, max, holdRowId) {
   const hold = Number.isFinite(holdRowId) ? Number(holdRowId) : -1; // row ids are positive
   const cap = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 100000;
   const count = Number(db.prepare("SELECT count(*) AS n FROM entities WHERE kind='superTimeline'").get().n);
-  const protectedCount = Number(db.prepare(
-    "SELECT count(*) AS n FROM entities e WHERE e.kind='superTimeline' " +
-    "AND EXISTS (SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id)"
-  ).get().n);
+  // #3549: with no more rows than the cap nothing is evicted, whatever is protected. Otherwise the
+  // count is driven from the smaller side: super_protected (the usual few hundred) or the rows.
+  const few = count > cap && Number(db.prepare(SUPER_PROTECTED_ROWS).get().n) <= count / 2;
+  const protectedCount = count <= cap ? 0 : Number(db.prepare(few ? SUPER_PROTECTED_JOIN_COUNT : SUPER_PROTECTED_WALK_COUNT).get().n);
   const excess = Math.max(0, count - protectedCount - cap);
   let deleted = 0; // eviction policy: superTimelineStore.ts "Retention"
   let evicted = { count: 0, setAside: 0, from: "", to: "" };
@@ -381,10 +381,9 @@ function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCa
 // count too, so a re-derive that runs between the two steps never releases them.
 function readProtectedTagIds(db, excludeAuthorPrefix) {
   const prefix = typeof excludeAuthorPrefix === "string" ? excludeAuthorPrefix : "";
-  const ids = new Set(db.prepare(
-    "SELECT target_id FROM tags WHERE target_type='event' AND target_id <> '' " +
-    "AND (?1 = '' OR substr(author, 1, length(?1)) <> ?1)"
-  ).all(prefix).map((row) => row.target_id));
+  const ids = new Set((prefix === TAGS_TAGGER_PREFIX ? db.prepare(SUPER_PROTECTED_TARGETS).all() : db.prepare( // #3549
+    "SELECT target_id FROM tags WHERE target_type='event' AND target_id <> '' AND (?1 = '' OR substr(author, 1, length(?1)) <> ?1)"
+  ).all(prefix)).map((row) => row.target_id));
   for (const row of db.prepare("SELECT target_id FROM tags_protect_pending WHERE boot=? AND target_id <> ''").all(TAGS_WORKER_BOOT)) {
     ids.add(row.target_id);
   }
@@ -406,7 +405,8 @@ function tagsFingerprint(db) {
 // before #958, or one whose sync still holds the old tags-file fingerprint), and whenever an
 // in-flight record belongs to a writer that no longer exists (the step after it never ran): the
 // exact analyst set is protected, everything else released, and the cap enforced over what was
-// released.
+// released. Only over that (#3561): a star or tag releases nothing, and an unheld pass then would
+// evict the rows an open batched import is holding back (#2816) — the count and generation only.
 function reconcileSuperProtection(db, excludeAuthorPrefix, max) {
   const synced = db.prepare("SELECT value FROM storage_meta WHERE key='super_protected_sync'").get();
   const stale = db.prepare("SELECT 1 AS x FROM tags_protect_pending WHERE boot<>? LIMIT 1").get(TAGS_WORKER_BOOT);
@@ -414,9 +414,9 @@ function reconcileSuperProtection(db, excludeAuthorPrefix, max) {
   withTransaction(db, () => {
     db.prepare("DELETE FROM tags_protect_pending WHERE boot<>?").run(TAGS_WORKER_BOOT);
     const ids = readProtectedTagIds(db, excludeAuthorPrefix);
-    db.prepare("DELETE FROM super_protected WHERE event_id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids));
+    const released = db.prepare("DELETE FROM super_protected WHERE event_id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids)).changes;
     protectSuperRows(db, ids, null);
-    enforceSuperCap(db, max);
+    enforceSuperCap(db, released > 0 ? max : Number.MAX_SAFE_INTEGER); // no excess: nothing evicted
     db.prepare("INSERT INTO storage_meta(key,value) VALUES('super_protected_sync',?) " +
       "ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(tagsFingerprint(db));
   });
