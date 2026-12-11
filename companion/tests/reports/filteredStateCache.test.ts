@@ -12,6 +12,10 @@ import { caseOpenState } from "../../src/routes/caseOpenState.js";
 import { runReadOnly } from "../../src/storage/readOnlyScope.js";
 import { caseReadRevision } from "../../src/reports/reportLiteCache.js";
 import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
+import { ClockSkewStore } from "../../src/analysis/clockSkewStore.js";
+import { seedDemoCase } from "../../src/analysis/seedDemoCase.js";
+import request from "supertest";
+import { createApp } from "../../src/server.js";
 
 // #3548: the analysis panels that read the full report projection (asset graph, evidence graph,
 // phases, anomalies, ...) and the geo map used to load the whole case on EVERY open. They now keep
@@ -46,14 +50,22 @@ async function seed(ids: string[]): Promise<void> {
   const state = emptyState("c1");
   ids.forEach((id, i) =>
     state.forensicTimeline.push(
-      event(id, `2026-06-01T1${i}:00:00Z`, { srcIp: "10.0.0.5", dstIp: "198.51.100.7" }),
+      event(id, `2026-06-01T1${i}:00:00Z`, {
+        srcIp: "10.0.0.5",
+        dstIp: "198.51.100.7",
+        asset: `WS-${i % 2}`,
+      }),
     ),
   );
   state.iocs.push(ioc);
   await stateStore.save(state);
 }
 
-const opts = () => ({ scope: new ScopeStore(caseStore), falsePositives: new FalsePositiveStore(caseStore) });
+const opts = () => ({
+  scope: new ScopeStore(caseStore),
+  falsePositives: new FalsePositiveStore(caseStore),
+  clockSkew: new ClockSkewStore(caseStore),
+});
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-fscache-"));
@@ -174,5 +186,53 @@ describe("full report projection kept per case read revision (#3548)", () => {
       calls++ === 0 ? real(p) : real(p) + 1,
     );
     expect(await caseReadRevision(caseStore, dbPath, "c1")).toBeNull();
+  });
+
+  it("with clock alignment shifting rows, the kept projection equals an uncached one", async () => {
+    const skew = new ClockSkewStore(caseStore);
+    await skew.save("c1", { ...(await skew.load("c1")), alignEnabled: true, overrides: { "ws-1": 600_000 } });
+    const shared = await writer.filteredState("c1");
+    expect(shared.forensicTimeline.some((e) => e.originalTimestamp !== undefined)).toBe(true);
+    expect(JSON.stringify(shared)).toBe(JSON.stringify(await plain.filteredState("c1")));
+    expect(JSON.stringify(await writer.geoMap("c1"))).toBe(JSON.stringify(await plain.geoMap("c1")));
+  });
+
+  it("the seeded demo case projects identically through the shared reader", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-fscache-demo-"));
+    await seedDemoCase(root, { caseId: "demo" });
+    const cases = new CaseStore(root);
+    const state = new StateStore(cases);
+    const o = { scope: new ScopeStore(cases), falsePositives: new FalsePositiveStore(cases) };
+    const shared = new ReportWriter(cases, state, { ...o, sharedState: caseOpenState(cases, state) });
+    const fresh = new ReportWriter(cases, state, o);
+    expect(JSON.stringify(await shared.filteredState("demo"))).toBe(
+      JSON.stringify(await fresh.filteredState("demo")),
+    );
+    expect(JSON.stringify(await shared.geoMap("demo"))).toBe(JSON.stringify(await fresh.geoMap("demo")));
+  }, 60_000);
+
+  it("a mixed burst over two cases (full, slim, geo, case-open) settles", async () => {
+    await caseStore.createCase({ caseId: "c2", name: "n", investigator: "i", aiProvider: null });
+    await stateStore.save({ ...emptyState("c2"), forensicTimeline: [event("z", "2026-06-01T10:00:00Z")] });
+    const reader = caseOpenState(caseStore, stateStore);
+    const burst = ["c1", "c2"].flatMap((id) => [
+      writer.filteredState(id),
+      writer.filteredState(id, true),
+      writer.phases(id),
+      writer.geoMap(id),
+      reader.load(id, { signal: new AbortController().signal }),
+      writer.anomalies(id),
+    ]);
+    const results = await Promise.allSettled(burst);
+    expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+  });
+
+  it("over HTTP, a case-open panel then three analysis panels load the case once", async () => {
+    const app = createApp(caseStore, { stateStore, reportWriter: writer });
+    const load = vi.spyOn(stateStore, "load");
+    for (const path of ["ioc-risk", "phases", "anomalies", "geo-map"]) {
+      expect((await request(app).get(`/cases/c1/${path}`)).status).toBe(200);
+    }
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

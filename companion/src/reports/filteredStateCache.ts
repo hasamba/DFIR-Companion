@@ -11,10 +11,13 @@
 // move while it ran; one case is kept, dropped after REPORT_LITE_IDLE_MS idle and when the case is
 // deleted. No revision, no keeping. A cached projection is never older than the case.
 //
-// NO SECOND WHOLE-CASE COPY. A miss reads the raw state through the case-open panels' shared reader
+// MEMORY. A miss reads the raw state through the case-open panels' shared reader
 // (routes/caseOpenState.ts, handed in by composition), which already holds the viewed case. The
-// projection reuses the raw state's row objects (only rows it shifts or strips are new), so keeping it
-// costs its own arrays, not another copy of every row.
+// projection reuses the raw state's row objects (only rows it shifts or strips are new): measured on a
+// 20,000-event case, keeping it next to the raw state added nothing measurable. The bound: after a
+// write, until a panel asks again (or REPORT_LITE_IDLE_MS passes), the kept projection still pins the
+// previous generation's rows while the shared reader holds the new one — at most one extra
+// whole-case copy, for one case, the same way the slim cache keeps its previous result.
 //
 // NO PERMIT WHILE WAITING. The projection's own coalescer runs under an unbounded limiter. The raw
 // read takes its whole-case permit inside the shared reader; holding a second permit around it while
