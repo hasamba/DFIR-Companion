@@ -21,10 +21,12 @@ interface DeferApi {
     flushRevealed(): void;
     reset(caseId?: string | null): void;
     panels(): Record<string, [string, string]>;
+    maskOnly(): Record<string, [string]>;
     retiresBeforeSkip(): string[];
     actionLive(caseId: string): () => boolean;
   };
   loadHostRanking(caseId: string): void;
+  loadActivityLog(caseId: string): void;
 }
 
 interface FakeEl {
@@ -169,6 +171,14 @@ function page(
       f(`/cases/${caseId}/cloud-weaknesses`)
         .then((r) => r.json())
         .then(() => paints.push(`weak:${caseId}`))
+        .catch(() => {});
+    },
+    // An eager panel outside the deferral: it never asks skip(), it just loads.
+    loadActivityLog(caseId: string) {
+      const f = sb.fetch as (u: string) => Promise<{ json(): Promise<unknown> }>;
+      f(`/cases/${caseId}/activity`)
+        .then((r) => r.json())
+        .then(() => paints.push(`activity:${caseId}`))
         .catch(() => {});
     },
     loadD3fend(caseId: string) {
@@ -556,7 +566,7 @@ describe("a panel visible at a case switch is masked until this case's load pain
     return p;
   }
 
-  it("the first case open on the page masks nothing", async () => {
+  it("the first case open on the page is unmasked once its answer painted", async () => {
     const p = await loadedForA();
     expect(p.section(SEC).dataset.panelStale).toBeUndefined();
   });
@@ -657,6 +667,163 @@ describe("a panel visible at a case switch is masked until this case's load pain
       globalThis.fetch = nodeFetch;
       sandbox.fetch = own;
     }
+  });
+});
+
+// First-load mask: on a big case a panel could sit on its "—" placeholder for minutes on the FIRST case open
+// of the page, because the mask only covered a section holding another case's content. A shown
+// panel's first load now says it is loading too; a failure then hands the panel back to its own
+// failure text (there is nothing from another case to hide), and a cancel says it stopped.
+describe("a panel's first load on the page says it is loading", () => {
+  type Entry = [string, () => void];
+  const SEC = "sec-hostranking";
+  const ACT = "sec-activity";
+  function open(p: ReturnType<typeof page>, caseId: string): Entry[] {
+    p.switchCase(caseId);
+    return p.d.eagerOnly<Entry>([
+      ["custody", () => {}],
+      ["hostRanking", () => p.api.loadHostRanking(caseId)],
+      ["activityLog", () => p.api.loadActivityLog(caseId)],
+    ]);
+  }
+  const runAll = (entries: Entry[]) => entries.forEach(([, run]) => run());
+
+  it("the first case open masks a shown panel until its answer painted", async () => {
+    const p = page();
+    const kept = open(p, "CASE-A");
+    expect(kept.map(([k]) => k)).toEqual(["custody", "hostRanking", "activityLog"]);
+    expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/);
+    runAll(kept);
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/); // out, nothing painted yet
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a failed first load lifts the mask so the panel's own failure text shows", async () => {
+    for (const answer of [{ ok: false, status: 503 }, { fail: true }]) {
+      const p = page();
+      runAll(open(p, "CASE-A"));
+      p.requests[0].answer(answer);
+      await flushAll();
+      expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    }
+  });
+
+  it("a 501 first load is an answer and lifts the mask", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests[0].answer({ ok: false, status: 501 });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a cancel during the first load says it stopped, not that it is loading", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.switchCase("");
+    expect(p.section(SEC).dataset.panelStale).toMatch(/stopped/);
+  });
+
+  it("a section hidden at the first open is not masked, and says it is loading when revealed", async () => {
+    const p = page({ hidden: [SEC] });
+    const kept = open(p, "CASE-A");
+    expect(kept.map(([k]) => k)).toEqual(["custody", "activityLog"]);
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    p.show(SEC);
+    expect(p.urls()).toEqual(["/cases/CASE-A/host-ranking"]);
+    expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/);
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a failed first reveal load lifts the mask too", async () => {
+    const p = page({ hidden: [SEC] });
+    open(p, "CASE-A");
+    p.show(SEC);
+    p.requests[0].answer({ ok: false, status: 503 });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+  });
+
+  it("a failed load over ANOTHER case's content still keeps the failure line", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    runAll(open(p, "CASE-B"));
+    p.requests[2].answer({ ok: false, status: 503 });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toMatch(/could not be loaded/);
+  });
+
+  it("a case open after a failed load says it is loading again, not that it failed", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests[0].answer({ body: { ranks: [] } });
+    await flushAll();
+    runAll(open(p, "CASE-B"));
+    p.requests[2].answer({ ok: false, status: 503 });
+    await flushAll();
+    expect(p.section(SEC).dataset.panelStale).toMatch(/could not be loaded/);
+    open(p, "CASE-C");
+    expect(p.section(SEC).dataset.panelStale).toMatch(/Loading/);
+  });
+
+  it("an eager panel outside the deferral is masked on its first load and unmasked by its answer", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    expect(p.section(ACT).dataset.panelStale).toMatch(/Loading/);
+    p.requests[1].answer({ body: {} });
+    await flushAll();
+    expect(p.paints).toContain("activity:CASE-A");
+    expect(p.section(ACT).dataset.panelStale).toBeUndefined();
+  });
+
+  it("an eager panel outside the deferral is masked at a switch while it holds another case's content", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests.forEach((r) => r.answer({ body: {} }));
+    await flushAll();
+    runAll(open(p, "CASE-B"));
+    expect(p.section(ACT).dataset.panelStale).toMatch(/Loading/);
+    p.requests[3].answer({ body: {} });
+    await flushAll();
+    expect(p.section(ACT).dataset.panelStale).toBeUndefined();
+  });
+
+  it("an eager panel outside the deferral is never left masked by a failure, even over another case", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests.forEach((r) => r.answer({ body: {} }));
+    await flushAll();
+    runAll(open(p, "CASE-B"));
+    p.requests[3].answer({ ok: false, status: 503 });
+    await flushAll();
+    expect(p.section(ACT).dataset.panelStale).toBeUndefined();
+    p.api.loadActivityLog("CASE-B"); // its next reload paints in plain sight
+    p.requests[4].answer({ body: {} });
+    await flushAll();
+    expect(p.paints).toContain("activity:CASE-B");
+  });
+
+  it("a hidden eager panel outside the deferral still loads at open, unmasked", () => {
+    const p = page({ hidden: [ACT] });
+    const kept = open(p, "CASE-A");
+    expect(kept.map(([k]) => k)).toEqual(["custody", "hostRanking", "activityLog"]);
+    expect(p.section(ACT).dataset.panelStale).toBeUndefined();
+  });
+
+  it("reopening the case whose panels already painted masks nothing", async () => {
+    const p = page();
+    runAll(open(p, "CASE-A"));
+    p.requests.forEach((r) => r.answer({ body: {} }));
+    await flushAll();
+    open(p, "CASE-A");
+    expect(p.section(SEC).dataset.panelStale).toBeUndefined();
+    expect(p.section(ACT).dataset.panelStale).toBeUndefined();
   });
 });
 
@@ -1016,6 +1183,16 @@ describe("the deferral is wired into every deferred loader and every reveal path
       "superTimeline",
     ]) {
       expect(panels[key], key).toBeUndefined();
+    }
+  });
+
+  it("every mask-only key is a case-open loader, never deferred, and its section is on the page", () => {
+    const connect = read("dashboard-case-connect.js");
+    const html = readFileSync(new URL("../dashboard.html", JS), "utf8");
+    for (const [key, [sec]] of Object.entries(p.d.maskOnly())) {
+      expect(connect, key).toMatch(new RegExp(`\\["${key}", \\(\\) =>`));
+      expect(panels[key], key).toBeUndefined();
+      expect(html, sec).toContain(`<section id="${sec}"`);
     }
   });
 

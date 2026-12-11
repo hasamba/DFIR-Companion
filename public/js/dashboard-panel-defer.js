@@ -24,6 +24,11 @@
 // timers (sec-d3fend), stays masked until all of them are in. A failed answer keeps the
 // mask and says so instead of exposing the old case. The same holds for a panel that is VISIBLE
 // when the case changes (#2894): the case-open fan-out masks it and tracks its load in place.
+//
+// THE FIRST LOAD. A shown panel's first load on the page is masked the same way ("Loading this
+// case's data…"), at case open or first reveal, so a big case no longer leaves a bare "—" up for
+// minutes. With nothing to hide, a failure lifts the mask and the panel's own error text shows.
+// MASK_ONLY adds eager panels (never deferred) to the mask; a failure always unmasks them.
 (function () {
   "use strict";
 
@@ -62,6 +67,27 @@
     customerExposure: ["sec-exposure", "loadCustomerExposure"],
     relatedCases: ["sec-related-cases", "loadRelatedCases"],
   };
+  // Eager panels that are never deferred but share the mask: key -> [section id]. A first load (or
+  // one over another case's content) shows "Loading" instead of a bare "—" placeholder, which on a
+  // large case read as "nothing here" for minutes. Left out: the cockpit and the IOC reads (other
+  // sections read their data mid-load), Second Look and Duplicate hosts (their own placeholders and
+  // gates), and the super-timeline (it draws its own "Loading super-timeline…").
+  const MASK_ONLY = {
+    assetGraph: ["sec-assets"],
+    cloudCollect: ["sec-cloud-collect"],
+    aiAgent: ["sec-aiagent"],
+    huntCase: ["sec-hunt-case"],
+    clientBaseline: ["sec-client-baseline"],
+    falsePositives: ["sec-false-positive"],
+    sourceTrust: ["sec-source-trust"],
+    activityLog: ["sec-activity"],
+    notebook: ["sec-notebook"],
+    hypotheses: ["sec-hypotheses"],
+    playbook: ["sec-playbook"],
+    huntProfile: ["sec-huntprofile"],
+  };
+  const sectionOf = (key) => (PANELS[key] || MASK_ONLY[key] || [null])[0];
+  const MASKED_KEYS = [...Object.keys(PANELS), ...Object.keys(MASK_ONLY)];
   const LOADING = "Loading this case's data…";
   const FAILED = "This panel could not be loaded for this case. It retries on the next update.";
   // #2900: a cancelled (or failed) case load leaves nothing loading, so the mask must not say it is.
@@ -73,6 +99,10 @@
 
   const pending = new Set(); // keys skipped while hidden, loaded on reveal
   const loadedOnPage = new Set(); // sections some load has started for on this page
+  // Masked sections that hold no other case's content (nothing, or the "—" placeholder). Their
+  // failed load lifts the mask so the panel's own failure text (and Retry) shows; a mask over
+  // another case's content keeps it with the failure line instead.
+  const firstLoad = new Set();
   // Per PANEL, not per section: sec-d3fend holds two panels, and each one's retries run on their own.
   const owner = new Map(); // key -> the case whose tracked load of this panel last succeeded
   const loadGen = new Map(); // key -> generation; a newer tracked load or a reset moves it on
@@ -161,6 +191,7 @@
     const el = sectionEl(id);
     if (!el || !el.dataset) return;
     delete el.dataset.panelStale;
+    firstLoad.delete(id);
     const msg = msgOf(el);
     if (msg && typeof msg.remove === "function") msg.remove();
   }
@@ -178,6 +209,19 @@
   function isMasked(id) {
     const el = sectionEl(id);
     return !!(el && el.dataset && el.dataset.panelStale !== undefined);
+  }
+  // A shown panel is about to load for this case: say so unless what it shows is already this
+  // case's. Remembers whether the section holds another case's content (see firstLoad).
+  function maskForLoad(key, caseId, opening) {
+    const sec = sectionOf(key);
+    if (owner.get(key) === caseId && !isMasked(sec)) return;
+    const masked = isMasked(sec);
+    const foreign = (masked && !firstLoad.has(sec)) || (loadedOnPage.has(sec) && owner.get(key) !== caseId);
+    // A reveal or retry keeps a mask already up as it is (its failure line stays); a case open
+    // starts every load afresh.
+    if (!masked || opening) setMask(sec, LOADING);
+    if (foreign) firstLoad.delete(sec);
+    else firstLoad.add(sec);
   }
   function queueFlush() {
     if (flushQueued) return;
@@ -226,8 +270,8 @@
   // The case-open fan-out keeps only the panels that will really load, so the strip's "N of M
   // panels loaded" counts real loads. A dropped panel loads when its section is shown.
   //
-  // A SHOWN panel whose section holds another case's content (#2894) — it loaded for an earlier
-  // case on this page, or was masked while hidden — is masked here, at the switch, and its load
+  // A SHOWN panel that has not painted for this case — its first load, or (#2894) a section holding
+  // another case's content, loaded for an earlier case or masked while hidden — is masked here, and its load
   // stays in the fan-out, tracked in place: same moment, same lanes, same abort signal, same strip
   // count. Its own successful paint for this case lifts the mask; a failure shows the failure line.
   // This runs after the case's saved view is applied, so "shown" is the new case's layout.
@@ -235,15 +279,21 @@
     const caseId = caseOnScreen();
     const kept = [];
     for (const entry of Array.isArray(entries) ? entries : []) {
-      const def = PANELS[entry[0]];
-      if (!def) kept.push(entry);
-      else if (!isShown(def[0])) defer(entry[0], def[0], caseId);
-      else if (!isMasked(def[0]) && !(loadedOnPage.has(def[0]) && owner.get(entry[0]) !== caseId))
-        kept.push(entry);
+      const key = entry[0];
+      const sec = sectionOf(key);
+      if (!sec) kept.push(entry);
+      else if (!isShown(sec)) {
+        if (PANELS[key]) defer(key, sec, caseId);
+        else {
+          loadedOnPage.add(sec); // a hidden eager panel still loads, untracked
+          kept.push(entry);
+        }
+      } else if (!isMasked(sec) && owner.get(key) === caseId) kept.push(entry);
       else {
-        setMask(def[0], LOADING);
-        pending.delete(entry[0]);
-        kept.push([entry[0], trackedRun(entry[0], caseId, entry[1]), ...entry.slice(2)]);
+        maskForLoad(key, caseId, true);
+        loadedOnPage.add(sec);
+        pending.delete(key);
+        kept.push([key, trackedRun(key, caseId, entry[1]), ...entry.slice(2)]);
       }
     }
     return kept;
@@ -267,7 +317,7 @@
   // comes off only when EVERY panel of the section has succeeded for the case on screen, so a
   // section whose two panels retry on separate timers stays masked while either is failed or out.
   function sectionSettled(sec, caseId) {
-    return Object.keys(PANELS).every((k) => PANELS[k][0] !== sec || owner.get(k) === caseId);
+    return MASKED_KEYS.every((k) => sectionOf(k) !== sec || owner.get(k) === caseId);
   }
   function finish(rec) {
     const done = () => {
@@ -279,7 +329,13 @@
       if (!rec.failed) owner.set(rec.key, rec.caseId);
       else if (!painted) owner.delete(rec.key);
       if (isMasked(rec.sec)) {
-        if (rec.failed && !painted) setMask(rec.sec, FAILED);
+        if (rec.failed && !painted) {
+          // Nothing to hide (first load), or an eager panel: those never call skip(), so no later
+          // tracked load would lift a failure line and their next reload would paint beneath it.
+          // Either way the panel's own failure text shows, as before the mask covered them.
+          if (firstLoad.has(rec.sec) || MASK_ONLY[rec.key]) clearMask(rec.sec);
+          else setMask(rec.sec, FAILED);
+        }
         else if (sectionSettled(rec.sec, rec.caseId)) clearMask(rec.sec);
       }
       // A push (or reveal) that waited for this load: fetch the latest data once, for this case.
@@ -346,7 +402,7 @@
   function newRecord(key, caseId) {
     const gen = (loadGen.get(key) || 0) + 1;
     loadGen.set(key, gen);
-    const rec = { key, sec: PANELS[key][0], gen, caseId, left: 0, failed: false, sealed: false, startedAt: now() };
+    const rec = { key, sec: sectionOf(key), gen, caseId, left: 0, failed: false, sealed: false, startedAt: now() };
     active.set(key, rec);
     return rec;
   }
@@ -426,6 +482,7 @@
       }
       const loader = globalThis[PANELS[key][1]];
       if (typeof loader !== "function") continue;
+      maskForLoad(key, caseId); // a first reveal says it is loading too
       const rec = newRecord(key, caseId);
       records.push(rec);
       try {
@@ -454,7 +511,7 @@
     const id = opening ? String(caseId).trim() : null;
     if (id === null || id !== lastOpen) openGen++;
     lastOpen = id;
-    for (const sec of new Set(Object.values(PANELS).map((def) => def[0]))) {
+    for (const sec of new Set(MASKED_KEYS.map(sectionOf))) {
       const text = isMasked(sec) ? sectionEl(sec).dataset.panelStale : null;
       if (!opening && text === LOADING) setMask(sec, STOPPED);
       else if (opening && text === STOPPED) setMask(sec, LOADING);
@@ -492,6 +549,7 @@
     actionLive,
     stoppedText: STOPPED,
     panels: () => JSON.parse(JSON.stringify(PANELS)),
+    maskOnly: () => JSON.parse(JSON.stringify(MASK_ONLY)),
     retiresBeforeSkip: () => [...RETIRES_BEFORE_SKIP],
   };
 })();
