@@ -2,7 +2,7 @@
 // that moment — neither the unprotect's own cap pass nor the protection re-derive the tag delete
 // triggers. The import's commit cap pass carries out what the unstar would have evicted; a rollback
 // leaves every row the case held before the import. With no import open, an unstar caps at once.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { TagsStore } from "../../src/analysis/tags.js";
 import { openSuperEvictionHold, superEvictionsHeld } from "../../src/analysis/superEvictionHold.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
+import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const CAP = 100;
@@ -138,6 +139,33 @@ describe("an unstar during a held batched import (#3572)", () => {
     const meta = await c.runStore.meta(c.caseId);
     expect(meta.rows).toBe(10);
     expect(meta.evictedTotal).toBe(1);
+  });
+
+  it("an unstar already under way when the import opens its hold evicts nothing after it", async () => {
+    const c = await openCase();
+    await c.runStore.appendReporting(c.caseId, rows("old", 1, 100, "run-old"));
+    const starred = await star(c, "old70");
+    await c.runStore.appendReporting(c.caseId, rows("old", 101, 1, "run-old")); // at the cap, plus the star
+    const before = superIds(c.db);
+    expect(before).toHaveLength(101);
+    // The run opens its hold while the unstar waits on its migration check — after the unstar
+    // started, before its writes are posted.
+    let release: (() => void) | null = null;
+    const request = caseSqliteWorker.request.bind(caseSqliteWorker);
+    const spy = vi.spyOn(caseSqliteWorker, "request").mockImplementation((message) => {
+      if (!release && (message as { op?: string }).op === "superMigrateNeeded")
+        release = c.runStore.holdEvictions(c.caseId);
+      return request(message);
+    });
+    try {
+      await c.tags.remove(c.caseId, starred.id);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(release).not.toBeNull();
+    expect(superIds(c.db)).toEqual(before);
+    expect((await c.runStore.meta(c.caseId)).evictedTotal).toBe(0);
+    release!();
   });
 
   it("a hold is counted per case database and its release is idempotent", () => {

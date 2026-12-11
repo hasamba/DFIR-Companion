@@ -249,11 +249,12 @@ export class SuperTimelineStore {
 
   // #2129: a READ op first, so a settled case's reads never post a writer op (the pool counts every
   // writer op as a write, which moves the case read revision). migrateSuper only when one is due.
-  // `held` (#3572): the protection re-derive evicts nothing — always while a batched import holds
-  // its evictions, and for the commit pass, whose own cap pass right after reports what it evicts.
-  private async ensureMigrated(caseId: string, held = this.held(caseId)): Promise<void> {
+  // #3572: the protection re-derive evicts nothing while a batched import holds the case's
+  // evictions, or for the commit pass (`noCap`), whose own cap pass right after reports it. The hold
+  // is read as the write is posted: the writer is FIFO, so a write posted before the run opened its
+  // hold runs before the run's fence is read, and one posted after it sees the hold.
+  private async ensureMigrated(caseId: string, noCap = false): Promise<void> {
     const message = {
-      held,
       dbPath: this.databasePath(caseId),
       eventsPath: this.eventsPath(caseId),
       labelsPath: this.labelsPath(caseId),
@@ -266,6 +267,7 @@ export class SuperTimelineStore {
     if (!(await caseSqliteWorker.request<boolean>({ ...message, op: "superMigrateNeeded" }))) return;
     const result = await caseSqliteWorker.request<MigrateSuperResult | undefined>({
       ...message,
+      held: noCap || this.held(caseId),
       op: "migrateSuper",
     });
     // #3185: once — the migration sets its marker either way, so this path does not run again.
@@ -699,13 +701,12 @@ export class SuperTimelineStore {
   // While a batched import holds its evictions (#3572) the release evicts nothing: the import's
   // commit cap pass does it, and a rollback finds every row the case held before the run.
   async unprotect(caseId: string, eventId: string): Promise<void> {
-    const held = this.held(caseId);
-    await this.ensureMigrated(caseId, held);
+    await this.ensureMigrated(caseId);
     await caseSqliteWorker.request<void>({
       op: "unprotectSuper",
       dbPath: this.databasePath(caseId),
       eventId,
-      max: held ? Number.MAX_SAFE_INTEGER : this.max,
+      max: this.held(caseId) ? Number.MAX_SAFE_INTEGER : this.max, // read as posted: see ensureMigrated
     });
   }
 
