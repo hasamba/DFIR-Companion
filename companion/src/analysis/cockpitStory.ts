@@ -132,9 +132,11 @@ function stageHeadline(ordered: readonly ForensicEvent[]): CockpitStoryHeadline 
   };
 }
 
-function linkedToStage(finding: Finding, events: readonly ForensicEvent[], eventIds: Set<string>): boolean {
+// `citing`: every finding id any of the stage's events names, gathered once per stage (#3547) rather
+// than scanning the stage's events for each finding. Same answer as asking each event in turn.
+function linkedToStage(finding: Finding, citing: Set<string>, eventIds: Set<string>): boolean {
   if ((finding.relatedEventIds ?? []).some((id) => eventIds.has(id))) return true;
-  return events.some((event) => (event.relatedFindingIds ?? []).includes(finding.id));
+  return citing.has(finding.id);
 }
 
 // Worst severity first; a confirmed finding beats an open one; then the one seen first; then the
@@ -161,8 +163,9 @@ function stageFinding(
   findings: readonly Finding[],
 ): CockpitStoryFinding | null {
   const eventIds = new Set(events.map((event) => event.id));
+  const citing = new Set(findings.length ? events.flatMap((event) => event.relatedFindingIds ?? []) : []);
   const linked = findings
-    .filter((finding) => finding.status !== "dismissed" && linkedToStage(finding, events, eventIds))
+    .filter((finding) => finding.status !== "dismissed" && linkedToStage(finding, citing, eventIds))
     .sort(compareFindings);
   const top = linked[0];
   return top ? { id: top.id, title: top.title, severity: top.severity } : null;

@@ -800,3 +800,37 @@ describe("deriveCockpit — story so far (#1487)", () => {
     expect(result.story.staleEventCount).toBe(1);
   });
 });
+
+// #3547: the events citing each finding are indexed once per render. The cards keep the old order:
+// the finding's own ids first, then citing events in timeline order, each id once.
+describe("deriveCockpit — evidence for a finding (#3547)", () => {
+  const ev = (id: string, relatedFindingIds: string[]) => ({
+    id,
+    timestamp: "2026-07-30T09:15:00.000Z",
+    description: `row ${id}`,
+    severity: "High" as const,
+    mitreTechniques: [],
+    relatedFindingIds,
+    sourceScreenshots: [],
+  });
+
+  it("lists direct ids, then citing events in timeline order, deduplicated", () => {
+    const result = deriveCockpit({
+      state: state({
+        findings: [finding("f1", "Critical", { relatedEventIds: ["e-direct", "e-3"] }), finding("f2")],
+        forensicTimeline: [
+          ev("e-3", ["f1"]),
+          ev("e-1", ["f1", "f1"]), // a repeated id names the event once
+          ev("e-2", ["f2"]),
+          ev("e-1", ["f1"]), // a duplicate stored row
+          ev("e-4", ["f2", "f1"]),
+        ],
+      }),
+      investigator: "Alice",
+      now: NOW,
+    });
+    const lead = (id: string) => result.sections.leads.find((card) => card.id === `lead:finding:${id}`);
+    expect(lead("f1")?.evidenceIds).toEqual(["e-direct", "e-3", "e-1", "e-4"]);
+    expect(lead("f2")?.evidenceIds).toEqual(["e-f2", "e-2", "e-4"]);
+  });
+});
