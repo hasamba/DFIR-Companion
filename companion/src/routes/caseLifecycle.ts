@@ -10,7 +10,7 @@ import {
   CaseReopenedError,
 } from "../storage/caseStore.js";
 import { saveCreationMainSource } from "./caseMainSource.js";
-import { validateCaseCreateBody } from "./caseCreateBody.js";
+import { creationPasswordHash, validateCaseCreateBody } from "./caseCreateBody.js";
 import { applyCreationSeeds } from "./caseCreationSeeds.js"; // #2772
 import { createCaseListServerSets } from "./caseListServerSets.js";
 import { sanitizeCaseMeta } from "../analysis/casePassword.js";
@@ -136,8 +136,9 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     try {
       const { caseId, name, investigator, aiProvider, templateId, incidentTypeId, serverSetId, mainSource } =
         req.body ?? {};
+      const password = req.body?.password; // optional: the New case dialog's case password
       const invalid = validateCaseCreateBody(
-        { caseId, name, investigator, aiProvider, serverSetId, mainSource },
+        { caseId, name, investigator, aiProvider, serverSetId, mainSource, password },
         (id) => !!options.serverSetStore?.has(id),
       );
       if (invalid) return res.status(400).json({ error: invalid });
@@ -150,6 +151,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         name: String(name).trim(),
         investigator: requestAuthentication(req)?.identity.displayName ?? investigator ?? "unknown",
         aiProvider: aiProvider ?? null,
+        password: await creationPasswordHash(password), // hashed before the claim: born locked
         // A deleted case with this id may have left roles behind if its cleanup failed (#1831).
         onClaimed: () =>
           options.teamAuth?.store.deleteCaseAccess(caseId, requestAuthentication(req)?.identity),

@@ -19,6 +19,10 @@
       localStorage.getItem("dfir.investigator") || ""
     ).trim();
     document.getElementById("ncMsg").textContent = "";
+    for (const pwId of ["ncPassword", "ncPasswordConfirm"]) {
+      const pw = document.getElementById(pwId);
+      if (pw) pw.value = ""; // never carry a typed password into the next dialog
+    }
     document.getElementById("ncTemplateDesc").style.display = "none";
     const mainSourcePick = document.getElementById("ncMainSource");
     if (mainSourcePick) mainSourcePick.value = ""; // #2594 — Automatic by default
@@ -204,6 +208,19 @@
     }
     if (error) alert(`The case was created, but linking it to the client failed: ${error}. Link it in the Client Baseline panel.`);
   }
+  const MIN_CASE_PASSWORD_LENGTH = 6; // the server's minimum (analysis/casePassword.ts)
+  // A failure is not fatal: connect() then shows the normal unlock prompt.
+  async function unlockCreatedCase(caseId, password) {
+    try {
+      await fetch(`/cases/${encodeURIComponent(caseId)}/unlock`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password, remember: false }),
+      });
+    } catch {
+      /* the unlock prompt on connect covers it */
+    }
+  }
   function closeNewCase() {
     document.getElementById("newCaseOverlay").classList.remove("open");
   }
@@ -223,6 +240,17 @@
       msg.textContent = "case id and name are required";
       return;
     }
+    const pwEl = document.getElementById("ncPassword");
+    const pwConfirmEl = document.getElementById("ncPasswordConfirm");
+    const password = pwEl ? pwEl.value : "";
+    if (password && password.length < MIN_CASE_PASSWORD_LENGTH) {
+      msg.textContent = `the case password must be at least ${MIN_CASE_PASSWORD_LENGTH} characters`;
+      return;
+    }
+    if (password !== (pwConfirmEl ? pwConfirmEl.value : "")) {
+      msg.textContent = "the two passwords do not match";
+      return;
+    }
     msg.textContent = "creating…";
     try {
       const res = await fetch("/cases", {
@@ -237,6 +265,7 @@
           incidentTypeId: picked.kind === "type" ? picked.id : undefined,
           serverSetId, // undefined → the server links the default set
           mainSource: mainSource || undefined, // #2594 — blank = Automatic (from evidence)
+          password: password || undefined, // blank = no case password; saved with the case itself
         }),
       });
       if (res.status === 201) {
@@ -248,6 +277,9 @@
         // could not be applied — say what was left out instead of failing the create.
         if (created.seedError)
           alert(created.seedError.charAt(0).toUpperCase() + created.seedError.slice(1) + ".");
+        // The case was born locked. The creator just typed the password twice, so this browser is
+        // unlocked for the session (not remembered) before the client link and connect() need it.
+        if (password) await unlockCreatedCase(caseId, password);
         if (huntClientId) await linkHuntClient(caseId, huntClientId);
         closeNewCase();
         // A pick; connect() below loads it and only then does #caseId change (#2399).
@@ -327,11 +359,13 @@
     document.getElementById("newCaseOverlay").addEventListener("click", (e) => {
       if (e.target.id === "newCaseOverlay") closeNewCase();
     });
-    ["ncCaseId", "ncName", "ncInvestigator"].forEach((id) =>
-      document.getElementById(id).addEventListener("keydown", (e) => {
-        if (e.key === "Enter") createNewCase();
-      }),
-    );
+    ["ncCaseId", "ncName", "ncInvestigator", "ncPassword", "ncPasswordConfirm"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el)
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") createNewCase();
+        });
+    });
   }
 
   window.openNewCase = openNewCase;
