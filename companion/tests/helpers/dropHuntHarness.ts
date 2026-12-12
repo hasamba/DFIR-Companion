@@ -2,6 +2,7 @@
  * Shared wiring for the hunt-export drop tests (#2714): a real CaseStore and drop folder, the real
  * import-kind detection, and a recording ingest stub. Synthetic data only.
  */
+import type { ImportHostInput } from "../../src/routes/context.js";
 import { vi } from "vitest";
 import { mkdtemp, readdir, readFile, stat, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -107,14 +108,14 @@ function build(h: Harness): DropFolder {
       name: string,
       _min?: undefined,
       _prov?: undefined,
-      host?: string,
+      host?: ImportHostInput, // a hunt member's host is always a declared string
     ) => {
       if (h.hangAfter !== null && h.calls.length >= h.hangAfter) {
         h.hangAfter = null;
         return new Promise<never>(() => undefined); // abandoned with the "dead" process
       }
       if (h.failOn.has(name)) throw new Error(`synthetic parse failure in ${name}`);
-      h.calls.push({ kind, name, text, host });
+      h.calls.push({ kind, name, text, host: typeof host === "string" ? host : undefined });
       await h.onIngest?.(h.calls.length);
       // Each ingest settles one event; a name holding "high" grades it High (#2982).
       const highCritical = /high/i.test(name) ? 1 : 0;

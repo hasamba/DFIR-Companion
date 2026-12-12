@@ -6,6 +6,7 @@ import type { RegisteredJob } from "../analysis/jobManager.js";
 import { hasParseProgress } from "./importKinds.js";
 import type { createImportJobTracking } from "./importJobTracking.js";
 import type { ImportBase } from "./context.js";
+import { kapeFolderFields } from "../analysis/kapeHost.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 
 /**
@@ -38,6 +39,7 @@ export function importJobParameters(o: {
   minSeverity: Severity | undefined;
   streaming: boolean;
   req: Request;
+  input?: { openedPath?: string }; // /import-file's opened path (#3610)
 }): Record<string, string | number | boolean | null> {
   const assetHost =
     typeof o.req.body?.assetHost === "string" && o.req.body.assetHost ? o.req.body.assetHost : null;
@@ -49,6 +51,8 @@ export function importJobParameters(o: {
     minSeverity: o.minSeverity ?? null,
     streaming: o.streaming,
     assetHost,
+    // An /import-file KAPE CSV's folder candidate (#3610): re-matched to the case's hosts on resume.
+    kapeFolderHost: kapeFolderFields(o.kind, o.input?.openedPath).kapeFolderHost ?? null,
   };
 }
 
@@ -63,6 +67,8 @@ export function buildImportBase(o: {
   req: Request;
   /** The attempt's recorder when the route made one first, to record detection (#1736). */
   debug?: ImportDebugRecorder;
+  /** The server-side path /import-file opened (#3610); inline and uploaded bodies have none. */
+  openedPath?: string;
 }): ImportBase {
   const trailerProfile =
     o.kind === "combinedlog" ? resolveTrailerProfile(o.req.body?.webLogFormat) : undefined;
@@ -81,5 +87,6 @@ export function buildImportBase(o: {
     ...(typeof o.req.body?.assetHost === "string" && o.req.body.assetHost
       ? { assetHost: o.req.body.assetHost }
       : {}),
+    ...kapeFolderFields(o.kind, o.openedPath), // the opened path's KAPE folder (#3610)
   };
 }

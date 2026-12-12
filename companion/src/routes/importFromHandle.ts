@@ -58,6 +58,8 @@ export interface ImportFromHandleInput {
   save: (storedName: string) => Promise<{ bytes: number } | null>;
   /** The SHA-256 on the custody receipt, when one was written: a copy made elsewhere must match it. */
   receiptedSha256?: string;
+  /** The server-side path /import-file opened, for a KAPE file's folder host (#3610). Never a body field. */
+  openedPath?: string;
 }
 
 export async function importFromHandle(
@@ -175,7 +177,16 @@ export async function importFromHandle(
       cancellable: aiDependent || cancellableByParse(kind, streaming), // Plaso streams, never cancels
       resumable: true,
       maxRetries: 2,
-      parameters: importJobParameters({ kind, storedName, seq, importedAt, minSeverity, streaming, req }),
+      parameters: importJobParameters({
+        kind,
+        storedName,
+        seq,
+        importedAt,
+        minSeverity,
+        streaming,
+        req,
+        input,
+      }),
     });
     await job?.durable;
     res.status(202).json({ accepted: true, kind, ...body });
@@ -197,6 +208,7 @@ export async function importFromHandle(
       job,
       req,
       debug,
+      openedPath: input.openedPath,
     });
     options.onAiStatus?.(caseId, {
       status: "analyzing",

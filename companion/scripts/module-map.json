@@ -233,6 +233,7 @@
     "huntCpuLimit.ts": "analysis/ingest",
     "collectorBuildStore.ts": "analysis/ingest",
     "assetHost.ts": "shared",
+    "kapeHost.ts": "analysis/ingest",
     "atharRaise.ts": "analysis/findings",
     "accountNoise.ts": "analysis/detect",
     "assetGraph.ts": "analysis/detect",

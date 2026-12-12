@@ -149,6 +149,31 @@
             body: f,
           });
         };
+        // KAPE / EZ Tools CSVs name no host (#3610): ONE question covers every such file in this
+        // import — asked at the first one, its answer reused. Read from the file's first 64 KB only,
+        // so a large $J export is asked about too. "" = leave hostless; null = skip those files.
+        let kapeBatchAnswer; // undefined until asked
+        // The bounded head, decoded as the server reads it: a UTF-16 BOM decides the encoding.
+        const headText = async (f) => {
+          const part = f.slice(0, 65536);
+          if (typeof part.arrayBuffer !== "function" || typeof TextDecoder !== "function") return part.text();
+          const b = new Uint8Array(await part.arrayBuffer());
+          const le = b[0] === 0xff && b[1] === 0xfe;
+          const be = b[0] === 0xfe && b[1] === 0xff;
+          return new TextDecoder(le ? "utf-16le" : be ? "utf-16be" : "utf-8").decode(b);
+        };
+        const kapeBatchHostFor = async (f) => {
+          if (typeof probeHostlessKapeCsv !== "function" || /\.gz$/i.test(f.name)) return "";
+          if (typeof f.slice !== "function") return "";
+          if (!probeHostlessKapeCsv(await headText(f))) return "";
+          if (kapeBatchAnswer === undefined) {
+            hideImportProgress();
+            statusEl.textContent = "waiting for your answer — which host did the KAPE files in this import come from?";
+            kapeBatchAnswer = await askImportAssetHost(`${f.name} and every other KAPE CSV in this import`, []);
+            showImportProgressIndeterminate();
+          }
+          return kapeBatchAnswer;
+        };
         const kinds = {};
         let dataFail = 0,
           aiOffSkipped = 0;
@@ -167,12 +192,18 @@
           }
           try {
             let r;
+            const kapeHost = looksLikeBinaryImportName(f.name) ? "" : await kapeBatchHostFor(f);
+            if (kapeHost === null) {
+              dataFail++;
+              refused.push(`${f.name}: skipped by you`);
+              continue;
+            }
             // A gzip export (a CloudTrail `.json.gz` as downloaded, #2303) is read by the server, which
             // decompresses it while it streams — the browser would read its bytes as text.
             const gz = /\.gz$/i.test(f.name);
             if (f.size > LARGE_FILE_MB * 1024 * 1024 || gz) {
               // Sent as the raw request body (#2336) without being read into a string here.
-              r = await uploadRaw(f, "");
+              r = await uploadRaw(f, kapeHost);
             } else if (looksLikeBinaryImportName(f.name)) {
               // A binary plist (macOS login items, #1301): sent as bytes — reading it as text would
               // corrupt it. Same base64-in-JSON envelope the tool run-upload path uses.
@@ -190,7 +221,7 @@
               // A Windows log export that names no collector (#1496): ask which host THIS file came
               // from — per file, never carried to the next one. Blank keeps the record names; the
               // third button skips the file. Large and binary uploads above are never probed.
-              let assetHost = "";
+              let assetHost = kapeHost;
               const probe = typeof probeBareWindowsExport === "function" ? probeBareWindowsExport(text) : null;
               if (probe && probe.bare) {
                 // The run is parked on the analyst, not importing (#1772): say so, and stop the

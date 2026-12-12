@@ -1,3 +1,4 @@
+import { stampKapeHost, type KapeHost } from "../kapeHost.js";
 import { parseChainsawReportGated, type ChainsawImportOptions } from "../chainsawImport.js";
 import { parseCybertriage, type CybertriageImportOptions } from "../cybertriageImport.js";
 import { parseKapeCsvGated, type KapeImportOptions } from "../kapeImport.js";
@@ -305,6 +306,7 @@ export async function importKape(
     idPrefix: string; // unique per import (e.g. "k3") so ids never collide
     importedAt: string;
     kape?: KapeImportOptions;
+    kapeHost?: KapeHost; // #3610: the declared host, or the KAPE folder matched to a case host
     minSeverity?: Severity; // gate-aware import floor (unified Import button) — see applySeverityFloor
     onProgress?: (done: number, total: number) => void;
     debug?: ImportDebugRecorder; // this attempt's decision recorder (#1736)
@@ -319,7 +321,10 @@ export async function importKape(
     debug: opts.debug,
     ...ledgerOpt(ledgerPlan),
   });
-  const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
+  // #3610: a file naming any host of its own keeps its names — judged on the whole file, before the floor.
+  const kapeHost = parsedRaw.events.some((e) => e.asset) ? undefined : opts.kapeHost;
+  const floored = applySeverityFloor(parsedRaw.events, opts.minSeverity);
+  const parsed = { ...parsedRaw, events: stampKapeHost(floored, kapeHost) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
