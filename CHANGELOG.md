@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Large Hayabusa timelines import from the drop folder** — a Hayabusa JSON Lines file over the size cap (such as a held Velociraptor hunt result after Import anyway) is read line by line instead of moved to `_failed/` (closes #3594)
 - **Saved imports stay imported** — an import whose save landed is no longer reported failed when its notice or store reply fails, so a retry does not import it twice (closes #3587)
 - **Tagger run records match their grading** — the automatic tagger takes its rules hash, rule-pack label and rules from one read (closes #3588)
 - **Run tagger records match their grading** — the manual Run tagger takes its rules hash, label and rules from one read (closes #3590)

@@ -14,7 +14,13 @@ import type { RouteContext } from "./context.js";
 import { buildImportBase, evictedInImport, importJobParameters } from "./importBase.js";
 import { cloudStream } from "./importCloudStream.js";
 import { decideVeloDiskStream, type VeloDiskDecision } from "./importVeloStream.js";
-import { decideWindowsLogDiskStream, windowsLogWholeReadHint } from "./importWindowsLogStream.js";
+import {
+  decideHayabusaDiskStream,
+  decideWindowsLogDiskStream,
+  streamedImportHint,
+  windowsLogWholeReadHint,
+} from "./importWindowsLogStream.js";
+import { maxImportFileBytes } from "../analysis/ingest/importFileCap.js";
 import { sniffImportFileHeadDetail, readImportFileBounded } from "./importFileHead.js";
 import { CHANGED_WHILE_IMPORTING } from "./receiptedFile.js";
 import { cancellableByParse, isAiDependent, refuseAiOffImport, refuseDetectedImport } from "./importKinds.js";
@@ -105,7 +111,10 @@ export async function importFromHandle(
   let winlog: boolean; // a large SIEM JSON Lines / Windows Event XML export reads in parts (#2823)
   try {
     velo = await decideVeloDiskStream({ kind, handle, size, gzip, sinkWired: !!options.bulkImportSink });
-    winlog = await decideWindowsLogDiskStream({ kind, handle, size, gzip });
+    winlog =
+      (await decideWindowsLogDiskStream({ kind, handle, size, gzip })) ||
+      // A Hayabusa JSON Lines timeline over the whole-read cap reads line by line too (#3594).
+      (await decideHayabusaDiskStream({ kind, handle, size, gzip }, maxImportFileBytes()));
   } catch (err) {
     return res.status(400).json({ error: `cannot read file: ${(err as Error).message}` });
   }
@@ -203,7 +212,10 @@ export async function importFromHandle(
     // Plaso streams from disk; everything else dispatches the in-memory string.
     const run = async (): Promise<unknown> => {
       await tracking.start();
-      const hint = streaming ? saved.bytes : windowsLogWholeReadHint(kind, saved.bytes); // charged by size (#2823)
+      // Charged by size: a whole SIEM / EVTX XML read (#2823), a streamed Hayabusa timeline (#3594).
+      const hint = streaming
+        ? streamedImportHint(kind, saved.bytes)
+        : windowsLogWholeReadHint(kind, saved.bytes);
       section = await beginImportSection(
         importLock,
         caseId,

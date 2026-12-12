@@ -100,6 +100,36 @@ describe("drop folder — hunt zip results over the size limits (#2755)", () => 
     expect((await listFiles(h.dropDir)).some((f) => f.startsWith("_held/"))).toBe(false);
   });
 
+  it("#3594: a held hunt-wide Hayabusa result over the drop cap imports on Import anyway, read from disk", async () => {
+    process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.1";
+    process.env.DFIR_HUNT_ARTIFACT_TOTAL_MAX_MB = "0.1";
+    const tree = huntTree("huntWide");
+    const name = "results/All Windows.EventLogs.Hayabusa.json";
+    const line = (i: number) =>
+      JSON.stringify({
+        ...{
+          ClientId: "C.0000000000000001",
+          Fqdn: "ws-alpha.example.test",
+          Computer: "ws-alpha.example.test",
+        },
+        ...{ Timestamp: "2026-01-02 03:04:05.000 +00:00", Channel: "Sec", EventID: 4624, RecordID: i },
+        ...{ Level: "high", RuleTitle: "Synthetic Rule", Details: "TgtUser: user1" },
+      }) + "\n";
+    tree[name] = Array.from({ length: 1200 }, (_, i) => line(i)).join(""); // ~250 KB
+    const h = await makeHarness({ dropMaxBytes: 150 * 1024, diskIngest: true });
+    await writeFile(join(h.dropDir, "hunt.zip"), await buildZip(tree));
+    await settle(h);
+    const before = h.calls.length;
+    const r = await decide(h, `_held/hunt/${name}`, "import");
+    expect(r.to).toBe(`hunt/${name}`);
+    await settle(h);
+    expect(h.calls).toHaveLength(before + 1);
+    expect(h.calls[before]).toMatchObject({ kind: "hayabusa", name: "All Windows.EventLogs.Hayabusa.json" });
+    const files = await listFiles(h.dropDir);
+    expect(files.some((f) => f.startsWith("_failed/") || f.startsWith("_held/"))).toBe(false);
+    expect(files).toContain(`_processed/hunt/${name}`);
+  });
+
   it("Skip moves it to _skipped/; moving it back into drop/ imports it", async () => {
     process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.1";
     const h = await makeHarness();

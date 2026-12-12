@@ -30,11 +30,11 @@ export function hasParseProgress(kind: unknown): boolean {
 export function cancellableByParse(kind: unknown, streaming: unknown): boolean {
   if (hasParseProgress(kind)) return true;
   // A Velociraptor JSON Lines file streamed from disk checks the signal per batch too (#2705), and a
-  // SIEM JSON Lines file per chunk read (#2823).
+  // SIEM JSON Lines file per chunk read (#2823), and a Hayabusa JSON Lines file the same way (#3594).
   return (
     streaming === true &&
     typeof kind === "string" &&
-    (isStreamKind(kind) || kind === "velociraptor" || kind === "siem")
+    (isStreamKind(kind) || kind === "velociraptor" || kind === "siem" || kind === "hayabusa")
   );
 }
 

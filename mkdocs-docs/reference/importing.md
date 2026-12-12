@@ -3287,6 +3287,9 @@ Audit Log shape), and a name is shown at most 64 characters long, without bracke
 export or a Plaso super-timeline over that size is streamed instead of refused, and a `.gz` cloud
 export is decompressed while it is read, at any size. The streamed import's note (which budgets were
 reached, whether the file was gzip) is written to `drop-log.txt` and the *last import* banner. A
+Hayabusa timeline saved as JSON Lines (one detection per line, as a Velociraptor hunt's Hayabusa
+result is) is read line by line when it is over the cap, and imports exactly as a smaller copy would;
+a Hayabusa CSV or pretty-printed JSON timeline over the cap is still refused. A
 `.gz` file of any other kind is refused with *"gzip uploads are read only for cloud audit exports"*
 and moved to `_failed/`; decompress it and drop it again. Any other file over the cap is refused and
 moved to `_failed/`; import it from its path on the server instead. A file that is still being written

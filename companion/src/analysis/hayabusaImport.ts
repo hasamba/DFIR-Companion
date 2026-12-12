@@ -437,18 +437,31 @@ function artifactMapRows(text: string): Row[] | null {
   return keys.flatMap((k) => (root[k] as unknown[]).filter(isObject));
 }
 
+/**
+ * JSON rows → records, with split PowerShell 4104 script blocks rejoined — the JSON branch below,
+ * shared with the from-disk JSON Lines reader (analysis/hayabusaJsonLinesFile.ts, #3594).
+ */
+export function hayabusaJsonRecords(rows: readonly Row[]): HayabusaRecord[] {
+  // Rejoin any PowerShell 4104 script block Windows split across several events, so one script
+  // yields one alert carrying the whole text instead of one alert per fragment.
+  return consolidateHayabusaScriptBlocks(rows.map(jsonRecord));
+}
+
+/** Records ready to map, and the format the timeline was read as. */
+export interface HayabusaExtracted {
+  records: HayabusaRecord[];
+  format: string;
+}
+
 // JSON/JSONL → records (Details already an object). CSV → records (Details a parsed map).
-function extractHayabusaRecords(text: string): { records: HayabusaRecord[]; format: string } {
+function extractHayabusaRecords(text: string): HayabusaExtracted {
   const trimmed = text.trim();
   if (!trimmed) return { records: [], format: "empty" };
 
   // A JSON timeline (array or NDJSON) starts with [ or { (or NDJSON of objects).
   if (trimmed[0] === "[" || trimmed[0] === "{") {
     const rows = (trimmed[0] === "{" ? artifactMapRows(trimmed) : null) ?? extractRecords(trimmed).records;
-    const out = rows.map(jsonRecord);
-    // Rejoin any PowerShell 4104 script block Windows split across several events, so one script
-    // yields one alert carrying the whole text instead of one alert per fragment.
-    return { records: consolidateHayabusaScriptBlocks(out), format: "json" };
+    return { records: hayabusaJsonRecords(rows), format: "json" };
   }
 
   // CSV timeline.
@@ -499,8 +512,7 @@ interface ParseRun {
   tally: DecisionTally | undefined;
 }
 
-function startParse(text: string, opts: HayabusaImportOptions): ParseRun | null {
-  const { records, format } = extractHayabusaRecords(text);
+function startParse({ records, format }: HayabusaExtracted, opts: HayabusaImportOptions): ParseRun | null {
   if (records.length === 0) return null;
   // The file's own rename evidence, read before any record is attributed (#1489). Only a
   // Velociraptor-wrapped row carries the raw `_Event` the rules read; a plain Hayabusa timeline
@@ -550,7 +562,7 @@ function mapOne(run: ParseRun, item: HayabusaRecord): void {
 }
 
 export function parseHayabusaTimeline(text: string, opts: HayabusaImportOptions = {}): HayabusaParseResult {
-  const run = startParse(text, opts);
+  const run = startParse(extractHayabusaRecords(text), opts);
   if (!run) return emptyResult();
   for (const item of run.records) mapOne(run, item);
   return finishParse(run);
@@ -565,7 +577,15 @@ export async function parseHayabusaTimelineYielding(
   text: string,
   opts: HayabusaImportOptions & { recordLedger?: LineRecordLedger } = {},
 ): Promise<HayabusaParseResult> {
-  const run = startParse(text, opts);
+  return parseHayabusaRecordsYielding(extractHayabusaRecords(text), opts);
+}
+
+/** The yielding parse from records already extracted — by the text path or from disk (#3594). */
+export async function parseHayabusaRecordsYielding(
+  extracted: HayabusaExtracted,
+  opts: HayabusaImportOptions & { recordLedger?: LineRecordLedger } = {},
+): Promise<HayabusaParseResult> {
+  const run = startParse(extracted, opts);
   if (!run) return emptyResult();
   await yieldToEventLoop(); // extraction is one block; let queued requests in before mapping starts
   const clock = createSliceClock();
