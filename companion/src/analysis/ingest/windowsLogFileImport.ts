@@ -34,6 +34,10 @@ export interface WindowsLogFileOptions {
   debug?: ImportDebugRecorder;
   signal?: AbortSignal;
   startBatch?: number;
+  /** The analyst-declared host: a Hayabusa timeline's host fallback (#3594). SIEM / EVTX XML ignore it. */
+  assetHost?: string;
+  /** A Hayabusa result pulled from Velociraptor: titled "Velociraptor Hayabusa" (#3594). */
+  fromVelociraptor?: boolean;
 }
 
 export async function importWindowsLogFile(
@@ -43,7 +47,16 @@ export async function importWindowsLogFile(
   storedPath: string,
   opts: WindowsLogFileOptions,
 ): Promise<InvestigationState> {
-  if (kind === "hayabusa") return importHayabusaFile(ctx, caseId, storedPath, opts);
+  if (kind === "hayabusa") {
+    const { assetHost, fromVelociraptor, ...rest } = opts;
+    return importHayabusaFile(ctx, caseId, storedPath, {
+      ...rest,
+      hayabusa: {
+        ...(assetHost ? { hostFallback: assetHost, hostFallbackBasis: "analyst" as const } : {}),
+        ...(fromVelociraptor ? { fromVelociraptor: true } : {}),
+      },
+    });
+  }
   const siem = { debug: opts.debug };
   if (kind === "siem") {
     const parsed =

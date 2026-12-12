@@ -62,6 +62,15 @@ export async function decideWindowsLogDiskStream(
  * The guard's hint for a file that is read whole: for these two kinds the file's size is charged too
  * (analysis/importMemoryGuard.ts), since their memory follows the file. Every other kind: the size alone.
  */
+/**
+ * The guard's hint for an import read from disk. A streamed Hayabusa timeline keeps every record until
+ * it is aggregated, so its memory follows the file like a whole read (#3594): charged by size. Every
+ * other streamed kind holds far less than its file and passes the size alone, as before.
+ */
+export function streamedImportHint(kind: string, bytes: number): ImportAdmissionHint {
+  return kind === "hayabusa" ? { incomingBytes: bytes, wholeRead: true } : { incomingBytes: bytes };
+}
+
 export function windowsLogWholeReadHint(kind: string, bytes: number): ImportAdmissionHint {
   return STREAM_KINDS.has(kind) ? { incomingBytes: bytes, wholeRead: true } : { incomingBytes: bytes };
 }
@@ -92,6 +101,10 @@ export async function importWindowsLogFileLogged(
       onProgress: base.onProgress,
       onParseProgress: base.onParseProgress,
       startBatch: base.startBatch,
+      // The analyst-declared host, as the whole-text Hayabusa dispatch passes it (#3594); SIEM and
+      // EVTX XML ignore it there too.
+      ...(base.assetHost ? { assetHost: base.assetHost } : {}),
+      ...(base.fromVelociraptor ? { fromVelociraptor: true } : {}),
     });
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "parsed"); // as dispatchImport: the caller still settles

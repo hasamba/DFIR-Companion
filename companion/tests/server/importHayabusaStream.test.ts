@@ -13,7 +13,7 @@ import {
   parseHayabusaTimelineYielding,
 } from "../../src/analysis/hayabusaImport.js";
 import { readHayabusaJsonLinesFile } from "../../src/analysis/hayabusaJsonLinesFile.js";
-import { decideHayabusaDiskStream } from "../../src/routes/importWindowsLogStream.js";
+import { decideHayabusaDiskStream, streamedImportHint } from "../../src/routes/importWindowsLogStream.js";
 import { createDropStreamer } from "../../src/composition/dropStreamed.js";
 import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
 
@@ -187,4 +187,58 @@ describe("POST /cases/:id/import-file — a Hayabusa JSON Lines file over the im
     expect(fileTwin).toHaveBeenCalledTimes(1);
     expect(wholeText).not.toHaveBeenCalled();
   }, 90_000);
+});
+
+describe("streamedImportHint (#3594)", () => {
+  it("charges a streamed Hayabusa timeline by its size, as a whole read is, and nothing else", () => {
+    expect(streamedImportHint("hayabusa", 300)).toEqual({ incomingBytes: 300, wholeRead: true });
+    expect(streamedImportHint("siem", 300)).toEqual({ incomingBytes: 300 });
+    expect(streamedImportHint("velociraptor", 300)).toEqual({ incomingBytes: 300 });
+  });
+});
+
+describe("a declared host reaches a Hayabusa timeline above and below the cap alike (#3594)", () => {
+  afterEach(() => {
+    delete process.env.DFIR_MAX_IMPORT_FILE_MB;
+  });
+
+  async function importAssets(capMb: string): Promise<string[]> {
+    process.env.DFIR_MAX_IMPORT_FILE_MB = capMb;
+    const root = await mkdtemp(join(tmpdir(), "dfir-hayabusa-host-"));
+    const store = new CaseStore(join(root, "cases"));
+    const stateStore = new StateStore(store);
+    const pipeline = buildRuntimePipeline({
+      provider: undefined,
+      synthesisProvider: undefined,
+      stateStore,
+      store,
+      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+    });
+    const app = createApp(store, { pipeline, stateStore, importMetaStore: new ImportMetaStore(store) });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    // Hostless rows: only the declaration can name the PC.
+    const lines = Array.from({ length: 30 }, (_, i) => {
+      const { ClientId: _c, Fqdn: _f, Computer: _p, ...r } = row(i);
+      return JSON.stringify(r);
+    });
+    const path = join(root, "hayabusa-timeline.jsonl");
+    await writeFile(path, lines.join("\n") + "\n");
+    const res = await request(app).post("/cases/c1/import-file").send({ path, assetHost: "WS-DECLARED" });
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    const end = Date.now() + 60_000;
+    for (;;) {
+      const state = await stateStore.load("c1");
+      if (JSON.stringify(state).includes("Hayabusa import (json)"))
+        return [...new Set(state.forensicTimeline.map((e) => e.asset ?? ""))].sort();
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  it("gives the same hosts streamed (over the cap) as read whole", async () => {
+    const streamed = await importAssets("0.001");
+    const whole = await importAssets("256");
+    expect(streamed).toEqual(whole);
+    expect(streamed).toContain("WS-DECLARED");
+  }, 120_000);
 });

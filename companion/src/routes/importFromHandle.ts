@@ -17,6 +17,7 @@ import { decideVeloDiskStream, type VeloDiskDecision } from "./importVeloStream.
 import {
   decideHayabusaDiskStream,
   decideWindowsLogDiskStream,
+  streamedImportHint,
   windowsLogWholeReadHint,
 } from "./importWindowsLogStream.js";
 import { maxImportFileBytes } from "../analysis/ingest/importFileCap.js";
@@ -211,7 +212,10 @@ export async function importFromHandle(
     // Plaso streams from disk; everything else dispatches the in-memory string.
     const run = async (): Promise<unknown> => {
       await tracking.start();
-      const hint = streaming ? saved.bytes : windowsLogWholeReadHint(kind, saved.bytes); // charged by size (#2823)
+      // Charged by size: a whole SIEM / EVTX XML read (#2823), a streamed Hayabusa timeline (#3594).
+      const hint = streaming
+        ? streamedImportHint(kind, saved.bytes)
+        : windowsLogWholeReadHint(kind, saved.bytes);
       section = await beginImportSection(
         importLock,
         caseId,

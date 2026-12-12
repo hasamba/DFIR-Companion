@@ -27,6 +27,7 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { ImportBase } from "../routes/context.js";
 import { runDiskImport, streamedImportMeta } from "../routes/importCloudStream.js";
+import { streamedImportHint } from "../routes/importWindowsLogStream.js";
 import type { AppOptions } from "./appOptions.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
 import { settleStreamedImport, type StreamedSettleDeps } from "./importIngestSettle.js";
@@ -121,7 +122,7 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
       ...(assetHost ? { assetHost } : {}),
     };
     let disclosure: string[] = [];
-    const counts = await importLock.runSized(caseId, { incomingBytes: saved.bytes }, async () => {
+    const counts = await importLock.runSized(caseId, streamedImportHint(kind, saved.bytes), async () => {
       const baseline = await baselineOf(caseId);
       try {
         await runDiskImport(diskCtx, kind, caseId, saved.path, storedName, base);
