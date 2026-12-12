@@ -104,6 +104,7 @@ import { registerHuntClientRoutes } from "../routes/huntClient.js";
 import { registerHuntRegradeRoutes } from "../routes/huntRegrade.js";
 import { registerClientProfileRoutes } from "../routes/clientProfiles.js";
 import { registerCollectionPlanRoutes } from "../routes/collectionPlan.js";
+import { registerKevEntryPointRoutes } from "../routes/kevEntryPoints.js";
 import { registerHostScopeRoutes } from "../routes/hostScope.js";
 import { registerContainmentRoutes } from "../routes/containment.js";
 import { registerEvidenceAttestationRoutes } from "../routes/evidenceAttestation.js";
@@ -290,6 +291,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerHuntRegradeRoutes(app, ctx); // #2670
   registerClientProfileRoutes(app, ctx); // #2670
   registerCollectionPlanRoutes(app, ctx);
+  registerKevEntryPointRoutes(app, ctx);
   registerHostScopeRoutes(app, ctx);
   registerContainmentRoutes(app, ctx); // #3230 analyst-recorded containment per host / account
   registerEvidenceAttestationRoutes(app, ctx);

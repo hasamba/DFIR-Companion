@@ -846,6 +846,8 @@
     "kev.ts": "analysis/intel",
     "kevStore.ts": "analysis/intel",
     "kevEventCves.ts": "analysis/findings",
+    "kevEntryCandidates.ts": "analysis/findings",
+    "kevProductFingerprints.ts": "analysis/findings",
     "knownPlaybooksData.ts": "analysis/intel",
     "knownUnknowns.ts": "analysis/workflow",
     "lateralPathDismiss.ts": "analysis/detect",

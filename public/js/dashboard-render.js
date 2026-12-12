@@ -58,7 +58,8 @@
     // Keep the raw state FIRST — this is the page's ONLY writer of lastState, and every
     // `if (DfirState.lastState()) render(...)` refresh is a silent no-op until it has run once.
     DfirState.setLastState(rawState);
-    if (typeof renderCollectionPlan === "function") renderCollectionPlan(); // fire-and-forget (it reads the plan from the server). Guarded: it ships as its own separate script file, and a ReferenceError here aborted the whole of render() — into a bare `catch {}` on case load and into an uncaught ws.onmessage on every state push.
+    if (typeof renderCollectionPlan === "function") renderCollectionPlan();
+    if (typeof renderKevEntryPoints === "function") renderKevEntryPoints(); // #3598, fire-and-forget like the collection plan // fire-and-forget (it reads the plan from the server). Guarded: it ships as its own separate script file, and a ReferenceError here aborted the whole of render() — into a bare `catch {}` on case load and into an uncaught ws.onmessage on every state push.
     const state = DfirScope.project(rawState);
     // The three AI-prose panels — Executive Summary, Attack Path, Narrative Timeline — render
     // through proseHtml (js/dashboard-fragments.js): escaped paragraphs inside a .prose container,

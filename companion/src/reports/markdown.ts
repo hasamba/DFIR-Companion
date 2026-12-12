@@ -80,6 +80,7 @@ import type { ComplianceControl } from "../analysis/complianceControl.js";
 import { hasExposureFinding, type CustomerExposureSummary } from "../analysis/customerExposure.js";
 import { extractCveIds, matchKevEntries, sigmaKevNote, type KevCatalog } from "../analysis/kev.js";
 import { eventCveIdsForDisplay, sigmaKevRuleTitles } from "../analysis/kevEventCves.js";
+import { kevEntryCandidatesMd } from "./kevEntryCandidatesMd.js";
 import type { NotebookEntry } from "../analysis/notebookStore.js";
 import type { Hypothesis } from "../analysis/hypothesis.js";
 import { hypothesesSection } from "./hypothesisReport.js";
@@ -687,6 +688,7 @@ function kevCorrelation(
   const matches = matchKevEntries(cveIds, catalog);
   if (matches.length === 0) {
     lines.push("_No CVEs found in this case match the CISA Known Exploited Vulnerabilities catalog._", "");
+    kevEntryCandidatesMd(state.forensicTimeline, catalog, lines); // #3598: candidates need no CVE in evidence
     return;
   }
   lines.push(
@@ -708,6 +710,7 @@ function kevCorrelation(
     lines.push(`- ${oneLineMd(`${e.cveID}: ${sigmaKevNote(sigmaTitles.get(e.cveID) ?? [])}.`)}`);
   }
   lines.push("");
+  kevEntryCandidatesMd(state.forensicTimeline, catalog, lines);
 }
 
 function investigation(
