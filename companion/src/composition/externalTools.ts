@@ -32,6 +32,7 @@ import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
 import { dropDirOf } from "./dropFolder.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
+import { kapeFolderHostCandidate } from "../analysis/kapeHost.js";
 import {
   loadAllToolConfigs,
   toolForExtension,
@@ -55,7 +56,7 @@ import { createSocratesJobRunner } from "./socratesJobRunner.js";
 import { createCaseNotifier } from "./caseNotifier.js";
 import type { Severity } from "../analysis/stateTypes.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
-import type { DropToolRun, StreamedIngestResult } from "../routes/context.js";
+import type { DropToolRun, ImportHostInput, StreamedIngestResult } from "../routes/context.js";
 
 export interface ExternalToolsDeps {
   store: CaseStore;
@@ -68,7 +69,7 @@ export interface ExternalToolsDeps {
     originalName: string,
     minSeverity?: Severity,
     provenance?: ArtifactProvenance,
-    assetHost?: string, // the analyst-declared host for the output (#1496)
+    assetHost?: ImportHostInput, // declared (#1496), or with a KAPE folder candidate (#3610)
     modelCall?: undefined,
     debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
     undoLabel?: string, // set → the ingest pushes the undo checkpoint inside its own section (#3340)
@@ -251,10 +252,14 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     // A raw file under drop/asset=<HOST>/ carries the analyst's declared host through the tool run
     // (#1496); derived from the validated relpath, never stored beside it, so "Run pending" agrees.
     const assetHost = dropRelpath !== undefined ? assetHostFromDropRelpath(dropRelpath) : "";
+    // No declaration: the raw file's KAPE folder (`<HOST>\C\$Extend\$J`) for its output to match (#3610).
+    const kapeFolderHost =
+      !assetHost && dropRelpath !== undefined ? kapeFolderHostCandidate(dropRelpath) : "";
     const r = await runToolAndIngest(caseId, toolId, target, {
       cache,
       ...(dropRelpath !== undefined ? { dropRelpath } : {}),
       ...(assetHost ? { assetHost } : {}),
+      ...(kapeFolderHost ? { kapeFolderHost } : {}),
       ...(debug ? { debug } : {}),
     });
     if (!r.analyzed)
@@ -276,6 +281,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       preserveOriginal?: { bytes: Buffer; originalName: string };
       cache?: ToolRunCache;
       assetHost?: string; // the analyst-declared host for the tool's output (#1496)
+      kapeFolderHost?: string; // the raw file's KAPE folder candidate, when it declares no host (#3610)
       debug?: ImportDebugRecorder; // the caller's attempt recorder (#1736)
       dropRelpath?: string; // the drop path it came from, for the tool-run ledger (#3175)
     } = {},
@@ -362,7 +368,9 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
         trigger: `tool:${toolId}`,
         source: describeToolRun(provenance) + (preservedName ? ` | original ${preservedName}` : ""),
       },
-      opts.assetHost,
+      opts.kapeFolderHost
+        ? { declared: opts.assetHost, kapeFolderHost: opts.kapeFolderHost }
+        : opts.assetHost,
       undefined,
       opts.debug,
       opts.undoLabel,

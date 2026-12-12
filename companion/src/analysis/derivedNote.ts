@@ -23,6 +23,7 @@ export const WIDE_DESCRIPTION_BASE_MAX = 1600;
 export const DERIVED_NOTE_BASE_CLIPS: readonly number[] = [DESCRIPTION_BASE_MAX, WIDE_DESCRIPTION_BASE_MAX];
 
 export const DERIVED_NOTE_NAMES: readonly string[] = [
+  "host source", // kapeHost.ts (#3610): where an EZ Tools row's host came from
   "confirmed exfiltration",
   "initial access",
   "unexpected parent",

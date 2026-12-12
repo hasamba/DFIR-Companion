@@ -39,6 +39,8 @@ const importParametersSchema = z.object({
   // The analyst-declared host (#1496); absent on jobs saved before it existed. Re-validated on
   // resume: the saved file is data, and a malformed value is dropped, never applied.
   assetHost: z.string().nullable().optional(),
+  // An /import-file KAPE CSV's folder candidate (#3610), re-matched to the case's hosts on resume.
+  kapeFolderHost: z.string().nullable().optional(),
 });
 
 export function registerImportResumeHandler(ctx: RouteContext): void {
@@ -57,6 +59,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
       const minSeverity = parseMinSeverity(parameters.minSeverity);
       const declared = parseAssetHost(parameters.assetHost ?? undefined);
       const assetHost = declared.ok ? declared.host : "";
+      const folder = parseAssetHost(parameters.kapeFolderHost ?? undefined); // data, re-validated (#3610)
+      const kapeFolderHost = folder.ok ? folder.host : "";
       const warn = async (action: string, error: unknown): Promise<void> => {
         const message = error instanceof Error ? error.message : String(error);
         await options.jobManager?.warn(job.id, `${action}: ${message}`);
@@ -99,6 +103,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           importedAt: parameters.importedAt,
           ...(minSeverity ? { minSeverity } : {}),
           ...(assetHost ? { assetHost } : {}), // the same declaration the interrupted import ran with (#1496)
+          ...(kapeFolderHost ? { kapeFolderHost } : {}),
           ...(signal ? { signal } : {}),
           ...(resumeFrom ? { resumeFrom } : { startBatch }),
           onProgress: async (done, total, cursor) => {

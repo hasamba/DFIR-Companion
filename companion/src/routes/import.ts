@@ -521,6 +521,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       originalName: basename(filePath),
       minSeverity,
       via: "from path",
+      openedPath: filePath, // a KAPE file's folder host comes from the path opened, never the body (#3610)
       save: (storedName) => saveReceiptedImport(store, caseId, storedName, src, res, filePath),
     });
   });

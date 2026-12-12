@@ -254,6 +254,28 @@
     }
     return { bare: anyRecord, computers };
   }
+  // A KAPE / EZ Tools CSV that names no host (#3610): the header carries an EZ tool's columns (the
+  // server's own kapeSig in importDetect.ts) and no ComputerName/Host column. `head` is the start
+  // of the file — the header line is all this reads. A UX hint only: the server detects for itself.
+  function probeHostlessKapeCsv(head) {
+    const line = String(head || "").replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] || "";
+    const h = new Set(parseCsvLine(line).map((x) => x.trim().toLowerCase()));
+    if (h.has("computername") || h.has("host")) return false;
+    const has = (...ks) => ks.every((k) => h.has(k));
+    return (
+      has("executablename", "runcount") ||
+      has("fullpath", "sha1") ||
+      has("fullpath", "filekeylastwritetimestamp") ||
+      (has("path", "lastmodifiedtimeutc") && (h.has("executed") || h.has("cacheentryposition"))) ||
+      has("updatereasons", "updatetimestamp") ||
+      (has("parentpath", "filename") && (h.has("created0x10") || h.has("lastmodified0x10"))) ||
+      has("bytessent", "bytesreceived") ||
+      has("deletedon", "filename") ||
+      (h.has("absolutepath") && (h.has("lastinteracted") || h.has("firstinteracted"))) ||
+      has("targetcreated", "arguments") ||
+      has("appid", "path", "targetcreated")
+    );
+  }
   // Ask which host ONE bare file came from. Resolves the host name ("" = leave the names inside
   // the records), or null when the analyst cancelled this file.
   // ONE AT A TIME, same as askMinSeverity: one shared overlay, handlers overwritten by a second
@@ -301,6 +323,7 @@
 
   window.askMinSeverity = askMinSeverity;
   window.probeBareWindowsExport = probeBareWindowsExport;
+  window.probeHostlessKapeCsv = probeHostlessKapeCsv;
   window.askImportAssetHost = askImportAssetHost;
   window.setImportSevPref = setImportSevPref;
   window.syncImportSevDefaultSelect = syncImportSevDefaultSelect;

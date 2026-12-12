@@ -5,6 +5,7 @@ import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { parseKapeCsv } from "../../src/analysis/kapeImport.js";
+import { stampKapeHost } from "../../src/analysis/kapeHost.js";
 import { buildKevCatalog } from "../../src/analysis/kev.js";
 import { buildKevEntryCandidates } from "../../src/analysis/kevEntryCandidates.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -209,6 +210,21 @@ describe("SharePoint ToolShell write → Possible Entry Points (KEV) panel (#360
   it("a High ToolShell name in a copied tree is not graded, so it lists nothing", () => {
     const graded = sysmonWrite(POWERSHELL, `D:\\Backup\\SP01${LAYOUTS_16.slice(2)}\\spinstall0.aspx`).event;
     expect(buildKevEntryCandidates([graded], catalog)).toEqual([]);
+  });
+
+  // #3610: a USN journal row names no host, so it could not be listed — until the import gives it one.
+  it("a USN-only ToolShell create lists SharePoint once the import gave the row its host", () => {
+    const csv = [
+      "Name,Extension,EntryNumber,ParentPath,UpdateReasons,UpdateTimestamp",
+      `spinstall0.aspx,.aspx,5,${USN_PARENT},FileCreate,2025-07-18 18:06:41`,
+    ].join("\n");
+    const parsed = parseKapeCsv(csv).events;
+    expect(buildKevEntryCandidates([tag(parsed[0]).event], catalog)).toEqual([]); // hostless: nothing
+    const [hosted] = stampKapeHost(parsed, { host: "SP-01", basis: "folder" });
+    const graded = tag(hosted);
+    expect(graded.severity).toBe("High"); // the host note does not stop the rule firing
+    const rows = buildKevEntryCandidates([graded.event], catalog);
+    expect(rows.map((r) => [r.productId, r.host])).toEqual([["ms-sharepoint", "SP-01"]]);
   });
 
   it("an ungraded servicing write lists nothing", () => {

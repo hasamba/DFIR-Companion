@@ -26,7 +26,8 @@ import { Buffer } from "node:buffer";
 import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
 import type { ImportLock } from "../analysis/importLock.js";
-import type { ImportBase } from "../routes/context.js";
+import type { ImportBase, ImportHostInput } from "../routes/context.js";
+import { importHostFields, importKapeOnHost } from "./kapeImportHost.js";
 import { dispatchCrowdstrike } from "./crowdstrikeDispatch.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { ImporterRunStat } from "../analysis/diagnostics.js";
@@ -129,7 +130,7 @@ export interface ImportIngest {
     originalName: string,
     minSeverity?: Severity,
     provenance?: ArtifactProvenance,
-    assetHost?: string,
+    assetHost?: ImportHostInput,
     modelCall?: ModelCallHooks,
     /**
      * The attempt's debug recorder (#1736). A caller that detected the kind itself passes the one it
@@ -306,8 +307,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importSiem(caseId, text, base));
       case "evtxxml":
         return observe(pipeline.importEvtxXml(caseId, text, base));
-      // The analyst-declared host (#1496) reaches only the Windows-log importers, as their collector
-      // fallback with basis "analyst"; every other kind ignores base.assetHost.
+      // The declared host (#1496): Windows-log importers as their collector fallback; KAPE (#3610) too.
       case "chainsaw":
         return observe(pipeline.importChainsaw(caseId, text, { ...base, chainsaw: declaredHost(base) }));
       case "hayabusa":
@@ -332,7 +332,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       case "network":
         return observe(pipeline.importNetwork(caseId, text, base));
       case "kape":
-        return observe(pipeline.importKape(caseId, text, base));
+        return observe(importKapeOnHost((...a) => pipeline.importKape(...a), options, caseId, text, base));
       case "cybertriage":
         return observe(pipeline.importCybertriage(caseId, text, base));
       case "m365":
@@ -578,7 +578,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     originalName: string,
     minSeverity?: Severity,
     provenance?: ArtifactProvenance,
-    assetHost?: string, // the analyst-declared host (#1496): a drop subfolder named asset=<HOST>
+    assetHost?: ImportHostInput, // declared (#1496: asset=<HOST>) or a KAPE folder candidate (#3610)
     modelCall?: ModelCallHooks,
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
     undoLabel?: string,
@@ -652,7 +652,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         minSeverity,
         superEvictions,
         debug, // dispatchImport writes its succeeded / cancelled line
-        ...(assetHost ? { assetHost } : {}),
+        ...importHostFields(assetHost),
         ...(signal ? { signal } : {}),
       });
       await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
