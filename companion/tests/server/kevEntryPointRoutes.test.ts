@@ -51,7 +51,7 @@ const FEED = {
   ],
 };
 
-async function makeApp(opts: { catalog?: boolean } = {}) {
+async function makeApp(opts: { catalog?: boolean; events?: ForensicEvent[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-kevep-"));
   const store = new CaseStore(join(root, "cases"));
   const stateStore = new StateStore(store);
@@ -66,7 +66,7 @@ async function makeApp(opts: { catalog?: boolean } = {}) {
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const s = await stateStore.load("c1");
-  await stateStore.save({ ...s, forensicTimeline: [SHELL_ROW] });
+  await stateStore.save({ ...s, forensicTimeline: opts.events ?? [SHELL_ROW] });
   return app;
 }
 
@@ -84,7 +84,41 @@ describe("GET /cases/:id/kev-entry-points", () => {
   it("says the catalog is not loaded instead of listing nothing silently", async () => {
     const app = await makeApp({ catalog: false });
     const res = await request(app).get("/cases/c1/kev-entry-points");
-    expect(res.body).toEqual({ catalogLoaded: false, rows: [] });
+    expect(res.body).toEqual({ catalogLoaded: false, rows: [], sigmaMatches: [] });
+  });
+
+  // #3601: the CVEs a matched Sigma rule names, marked "on CISA KEV" per event.
+  const SIGMA_ROW: ForensicEvent = {
+    id: "s1",
+    timestamp: "2023-05-02T10:00:00Z",
+    description: "Sigma: Exchange ProxyLogon - IIS POST /owa/auth/x.js",
+    message:
+      "POST /owa/auth/x.js\nSigma rule: Exchange ProxyLogon [r1] — level high, status test, associated CVEs: CVE-2021-26855, CVE-2099-0001, SigmaHQ r1, https://example.invalid/r1.yml",
+    severity: "High",
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    canonical: {
+      producer: { tool: "IIS", ruleVersions: ["sigma:r1:abc"] },
+    } as unknown as ForensicEvent["canonical"],
+  };
+
+  it("marks a Sigma rule's KEV-listed CVE on its event, with no entry-point row", async () => {
+    const app = await makeApp({ events: [SIGMA_ROW] });
+    const res = await request(app).get("/cases/c1/kev-entry-points");
+    expect(res.body.rows).toEqual([]);
+    expect(res.body.sigmaMatches).toHaveLength(1);
+    expect(res.body.sigmaMatches[0].eventId).toBe("s1");
+    expect(res.body.sigmaMatches[0].cves).toEqual([
+      expect.objectContaining({ cveID: "CVE-2021-26855", knownRansomware: true }),
+    ]);
+  });
+
+  it("an entry-point candidate event gets no Sigma KEV match", async () => {
+    const app = await makeApp();
+    const res = await request(app).get("/cases/c1/kev-entry-points");
+    expect(res.body.rows).toHaveLength(1);
+    expect(res.body.sigmaMatches).toEqual([]);
   });
 });
 

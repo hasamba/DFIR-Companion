@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **On CISA KEV in event details** — a CVE a matched Sigma rule names is marked "on CISA KEV" (with known ransomware use) in the event's details, with a small KEV badge on its timeline row (closes #3601)
 - **KAPE imports carry a host** — the Import button asks once per import which machine its hostless KAPE CSVs came from, and a KAPE output folder named after a host the case already knows supplies it; USN-only webshell writes now reach Possible Entry Points (closes #3610)
 - **SharePoint LAYOUTS webshell writes** — a page dropped in SharePoint's LAYOUTS folder by the IIS worker or a script host, or a ToolShell page name (`spinstall0.aspx`), is graded High/Medium, and the Possible Entry Points (KEV) panel now lists SharePoint (closes #3603)
 - **KEV product coverage check** — a weekly job opens one issue when KEV entries arrive for server products the Possible Entry Points panel does not recognise yet (closes #3606)

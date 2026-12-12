@@ -2466,10 +2466,17 @@ export const FEATURES: Feature[] = [
   },
   {
     // Possible Entry Points (KEV) panel (#3598): renders the server's derived rows and keeps the
-    // event-id index the timeline details read for the per-event note.
+    // event-id index the timeline details read for the per-event note; #3601 adds the per-event KEV
+    // matches (the "on CISA KEV" note and row badge), bound to the case they were fetched for.
     file: "dashboard-kev-entry-points.js",
-    publish: ["renderKevEntryPoints", "kevEntryNoteHtml", "kevEntryAddTask"],
-    private: ["lastSignature", "requestGen", "byEvent"],
+    publish: [
+      "renderKevEntryPoints",
+      "kevEntryNoteHtml",
+      "kevEntryAddTask",
+      "kevMatchNoteHtml",
+      "kevMatchBadgeHtml",
+    ],
+    private: ["lastSignature", "requestGen", "byEvent", "kevByEvent", "indexedCase"],
   },
   {
     // Host scope & clearance. Owns two pieces of view state (the loaded ledger and the status

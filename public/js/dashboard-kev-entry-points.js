@@ -7,6 +7,10 @@
 // to confirm the build and updates as of the incident, and "Add as task" puts that step in the
 // Playbook (the server builds the task text from its own rows; the browser sends the row id only).
 //
+// It also carries the KEV MATCHES (#3601): per event, the CVEs its matched Sigma rules name that are on
+// CISA KEV — an "on CISA KEV" note in the event's details and a KEV badge on its timeline row. Those
+// are KEV matches; the entry-point candidates are not, so the two never share a class or wording.
+//
 // AN IIFE classic script, like js/dashboard-collection-plan.js: it owns state (the last rows and the
 // event-id index the timeline details read), which must not leak into the page's global scope.
 (function () {
@@ -17,6 +21,15 @@
   // eventId -> rows whose evidence includes that event; read by kevEntryNoteHtml() while the
   // timeline renders an event's details.
   let byEvent = new Map();
+  // eventId -> { cveID, knownRansomware, note }[] — the #3601 KEV matches (server-built note wording).
+  let kevByEvent = new Map();
+  // The case both indexes were fetched for: while another case's response is pending, they answer "".
+  let indexedCase = "";
+
+  function rowsFor(map, e) {
+    if (!e || indexedCase !== caseIdNow()) return [];
+    return map.get(e.id) || [];
+  }
 
   function caseIdNow() {
     const el = document.getElementById("caseId");
@@ -98,7 +111,11 @@
     }
     if (gen !== requestGen || caseIdNow() !== caseId) return; // superseded, or the case changed
     const rows = data && Array.isArray(data.rows) ? data.rows : [];
+    const matches =
+      data && Array.isArray(data.sigmaMatches) ? data.sigmaMatches : [];
     byEvent = indexByEvent(rows);
+    kevByEvent = new Map(matches.map((m) => [m.eventId, m.cves || []]));
+    indexedCase = caseId;
     sec.dataset.gateOpen = rows.length ? "1" : "";
     el.innerHTML = rows.length
       ? `<div class="kep-caveat">Inferred from the product behind exploitation-shaped activity — not a CVE named in the evidence. KEV gives no affected versions: confirm the build and updates as of the incident before citing any of these as the entry point.</div>` +
@@ -107,9 +124,14 @@
     applySectionsVis();
     // The timeline may have rendered before these rows arrived: re-render once when they change, so
     // the note appears on the triggering events. The signature stops a fetch → render → fetch loop.
-    const signature = JSON.stringify(
+    const signature = JSON.stringify([
+      caseId,
       rows.map((r) => [r.id, r.evidence.map((e) => e.eventId), r.taskId]),
-    );
+      matches.map((m) => [
+        m.eventId,
+        (m.cves || []).map((c) => [c.cveID, !!c.knownRansomware, c.note]),
+      ]),
+    ]);
     if (signature !== lastSignature) {
       lastSignature = signature;
       const st =
@@ -120,7 +142,7 @@
 
   // The note in an event's expanded details; "" for an event that is no row's evidence.
   function kevEntryNoteHtml(e) {
-    const rows = (e && byEvent.get(e.id)) || [];
+    const rows = rowsFor(byEvent, e);
     if (!rows.length) return "";
     return rows
       .map(
@@ -134,6 +156,35 @@
           `${r.candidateTotal > 3 ? esc(` +${r.candidateTotal - 3} more`) : ""} (see Possible Entry Points)</span>`,
       )
       .join("<br>");
+  }
+
+  function matchCveLabel(c) {
+    return c.cveID + (c.knownRansomware ? " (ransomware: known)" : "");
+  }
+
+  // #3601: the "on CISA KEV" note in an event's expanded details; "" for an event with no KEV match.
+  function kevMatchNoteHtml(e) {
+    const cves = rowsFor(kevByEvent, e);
+    if (!cves.length) return "";
+    return cves
+      .map(
+        (c) =>
+          `<span class="kev-match-note" title="A CVE the matched Sigma rule names, listed in the CISA KEV catalog">` +
+          `${esc(c.cveID)} on CISA KEV${c.knownRansomware ? " (ransomware: known)" : ""}` +
+          ` — ${esc(c.note || "")}</span>`,
+      )
+      .join("<br>");
+  }
+
+  // #3601: the small KEV badge on the event's timeline row; "" for an event with no KEV match.
+  function kevMatchBadgeHtml(e) {
+    const cves = rowsFor(kevByEvent, e);
+    if (!cves.length) return "";
+    const tip =
+      "On CISA KEV, named by the matched Sigma rule: " +
+      cves.map(matchCveLabel).join(", ") +
+      " — may indicate an exploitation attempt, not proof (see details)";
+    return ` <span class="ev-badge-kev" title="${escAttr(tip)}">KEV</span>`;
   }
 
   async function kevEntryAddTask(btn) {
@@ -163,4 +214,6 @@
   window.renderKevEntryPoints = renderKevEntryPoints;
   window.kevEntryNoteHtml = kevEntryNoteHtml;
   window.kevEntryAddTask = kevEntryAddTask;
+  window.kevMatchNoteHtml = kevMatchNoteHtml;
+  window.kevMatchBadgeHtml = kevMatchBadgeHtml;
 })();
