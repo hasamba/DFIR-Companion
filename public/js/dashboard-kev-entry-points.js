@@ -11,6 +11,9 @@
 // event-id index the timeline details read), which must not leak into the page's global scope.
 (function () {
   let lastSignature = "";
+  // Bumped per request: a response for an older request — or for a case the analyst has left —
+  // is dropped instead of painting another case's candidates (#3598 review).
+  let requestGen = 0;
   // eventId -> rows whose evidence includes that event; read by kevEntryNoteHtml() while the
   // timeline renders an event's details.
   let byEvent = new Map();
@@ -23,20 +26,35 @@
   function cveText(c) {
     const tags = [];
     if (c.knownRansomware) tags.push("ransomware");
-    if (c.listedAfterEvidence) tags.push("listed by CISA after the first evidence");
-    return esc(c.cveID) + (tags.length ? ` <span class="kep-tag">(${esc(tags.join("; "))})</span>` : "");
+    if (c.listedAfterEvidence)
+      tags.push("listed by CISA after the first evidence");
+    return (
+      esc(c.cveID) +
+      (tags.length
+        ? ` <span class="kep-tag">(${esc(tags.join("; "))})</span>`
+        : "")
+    );
   }
 
-  function rowHtml(r) {
-    const more = r.candidateTotal > r.candidates.length ? `, +${r.candidateTotal - r.candidates.length} more` : "";
+  function rowHtml(r, caseId) {
+    const more =
+      r.candidateTotal > r.candidates.length
+        ? `, +${r.candidateTotal - r.candidates.length} more`
+        : "";
     const cves = r.candidates.map(cveText).join(", ") + esc(more);
     const ev = r.evidence
-      .map((e) => `<a class="finding-jump" data-act="kepJump" data-eid="${escAttr(e.eventId)}" title="${escAttr(e.value)}">${esc(e.eventId)}</a>`)
+      .map(
+        (e) =>
+          `<a class="finding-jump" data-act="kepJump" data-eid="${escAttr(e.eventId)}" title="${escAttr(e.value)}">${esc(e.eventId)}</a>`,
+      )
       .join(", ");
-    const evMore = r.evidenceTotal > r.evidence.length ? esc(` +${r.evidenceTotal - r.evidence.length} more`) : "";
+    const evMore =
+      r.evidenceTotal > r.evidence.length
+        ? esc(` +${r.evidenceTotal - r.evidence.length} more`)
+        : "";
     const task = r.taskId
       ? `<span class="kep-task">In Playbook</span>`
-      : `<button type="button" data-act="kepAddTask" data-row="${escAttr(r.id)}">Add as task</button>`;
+      : `<button type="button" data-act="kepAddTask" data-case="${escAttr(caseId)}" data-row="${escAttr(r.id)}">Add as task</button>`;
     return (
       `<div class="kep-row">` +
       `<div><strong>${esc(r.host)}</strong> — ${esc(r.productLabel)} · ${r.candidateTotal} KEV CVE(s)` +
@@ -51,10 +69,11 @@
   function indexByEvent(rows) {
     const m = new Map();
     for (const r of rows) {
-      for (const e of r.evidence) {
-        const list = m.get(e.eventId) || [];
+      // Every triggering event, not just the five linked in the panel.
+      for (const id of r.noteEventIds || r.evidence.map((e) => e.eventId)) {
+        const list = m.get(id) || [];
         list.push(r);
-        m.set(e.eventId, list);
+        m.set(id, list);
       }
     }
     return m;
@@ -65,29 +84,36 @@
     const el = document.getElementById("kevEntryPoints");
     if (!sec || !el) return;
     const caseId = caseIdNow();
+    const gen = ++requestGen;
     let data = null;
     if (caseId) {
       try {
-        const r = await fetch(`/cases/${encodeURIComponent(caseId)}/kev-entry-points`);
+        const r = await fetch(
+          `/cases/${encodeURIComponent(caseId)}/kev-entry-points`,
+        );
         data = r.ok ? await r.json() : null;
       } catch {
         data = null;
       }
     }
+    if (gen !== requestGen || caseIdNow() !== caseId) return; // superseded, or the case changed
     const rows = data && Array.isArray(data.rows) ? data.rows : [];
     byEvent = indexByEvent(rows);
     sec.dataset.gateOpen = rows.length ? "1" : "";
     el.innerHTML = rows.length
       ? `<div class="kep-caveat">Inferred from the product behind exploitation-shaped activity — not a CVE named in the evidence. KEV gives no affected versions: confirm the build and updates as of the incident before citing any of these as the entry point.</div>` +
-        rows.map(rowHtml).join("")
+        rows.map((r) => rowHtml(r, caseId)).join("")
       : "—";
     applySectionsVis();
     // The timeline may have rendered before these rows arrived: re-render once when they change, so
     // the note appears on the triggering events. The signature stops a fetch → render → fetch loop.
-    const signature = JSON.stringify(rows.map((r) => [r.id, r.evidence.map((e) => e.eventId), r.taskId]));
+    const signature = JSON.stringify(
+      rows.map((r) => [r.id, r.evidence.map((e) => e.eventId), r.taskId]),
+    );
     if (signature !== lastSignature) {
       lastSignature = signature;
-      const st = typeof DfirState !== "undefined" ? DfirState.lastState() : null;
+      const st =
+        typeof DfirState !== "undefined" ? DfirState.lastState() : null;
       if (st && typeof render === "function") render(st);
     }
   }
@@ -101,26 +127,36 @@
         (r) =>
           `<span class="kep-note" title="Unverified: inferred from the product, not a CVE named in the evidence">` +
           `KEV entry-point candidates to verify — ${esc(r.productLabel)} on ${esc(r.host)}: ` +
-          `${r.candidates.slice(0, 3).map((c) => esc(c.cveID)).join(", ")}` +
+          `${r.candidates
+            .slice(0, 3)
+            .map((c) => esc(c.cveID))
+            .join(", ")}` +
           `${r.candidateTotal > 3 ? esc(` +${r.candidateTotal - 3} more`) : ""} (see Possible Entry Points)</span>`,
       )
       .join("<br>");
   }
 
   async function kevEntryAddTask(btn) {
-    const caseId = caseIdNow();
-    if (!caseId || !btn || !btn.dataset.row) return;
+    // The case that rendered the row, never whichever case is open by the time of the click.
+    const caseId = btn && btn.dataset.case;
+    if (!caseId || caseId !== caseIdNow() || !btn.dataset.row) return;
     btn.disabled = true;
     try {
       const r = await fetch(
         `/cases/${encodeURIComponent(caseId)}/kev-entry-points/${encodeURIComponent(btn.dataset.row)}/task`,
         { method: "POST" },
       );
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+      if (!r.ok)
+        throw new Error(
+          (await r.json().catch(() => ({}))).error || "HTTP " + r.status,
+        );
       await renderKevEntryPoints();
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = "Add as task (failed: " + (err && err.message ? err.message : "error") + ")";
+      btn.textContent =
+        "Add as task (failed: " +
+        (err && err.message ? err.message : "error") +
+        ")";
     }
   }
 

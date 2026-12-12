@@ -24,7 +24,8 @@ const ROW = {
       value: '-ap "MSExchangeOWAAppPool"',
     },
   ],
-  evidenceTotal: 1,
+  evidenceTotal: 7,
+  noteEventIds: ["e1", "e2", "e3", "e4", "e5", "e6", "e7"],
   candidates: [
     { cveID: "CVE-2021-26855", vulnerabilityName: "x", dateAdded: "2021-11-03", knownRansomware: true },
     {
@@ -43,7 +44,7 @@ const ROW = {
   taskId: null,
 };
 
-function load(rows: unknown[]) {
+function load(rows: unknown[], fetchImpl?: () => Promise<unknown>) {
   const win: Record<string, unknown> = {};
   const els: Record<string, { innerHTML: string; dataset: Record<string, string>; value?: string }> = {
     caseId: { innerHTML: "", dataset: {}, value: "c1" },
@@ -53,7 +54,7 @@ function load(rows: unknown[]) {
   const sandbox: Record<string, unknown> = {
     window: win,
     document: { getElementById: (id: string) => els[id] ?? null },
-    fetch: async () => ({ ok: true, json: async () => ({ catalogLoaded: true, rows }) }),
+    fetch: fetchImpl ?? (async () => ({ ok: true, json: async () => ({ catalogLoaded: true, rows }) })),
     applySectionsVis: () => undefined,
     encodeURIComponent,
     JSON,
@@ -77,7 +78,7 @@ describe("Possible Entry Points (KEV) panel", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain('CVE-2021-26855 <span class="kep-tag">(ransomware)</span>');
     expect(html).toContain("listed by CISA after the first evidence");
-    expect(html).toContain('data-act="kepAddTask" data-row="host-a|ms-exchange"');
+    expect(html).toContain('data-act="kepAddTask" data-case="c1" data-row="host-a|ms-exchange"');
   });
 
   it("notes the triggering event in its details, and only that event", async () => {
@@ -86,12 +87,39 @@ describe("Possible Entry Points (KEV) panel", () => {
     const note = win.kevEntryNoteHtml as (e: { id: string }) => string;
     expect(note({ id: "e1" })).toContain("KEV entry-point candidates to verify");
     expect(note({ id: "e1" })).toContain("CVE-2021-26855, CVE-2024-21410");
-    expect(note({ id: "e2" })).toBe("");
+    expect(note({ id: "e7" })).toContain("KEV entry-point candidates to verify");
+    expect(note({ id: "e8" })).toBe("");
   });
 
   it("keeps the section closed with no rows", async () => {
     const { win, els } = load([]);
     await (win.renderKevEntryPoints as () => Promise<void>)();
     expect(els["sec-kev-entry-points"].dataset.gateOpen).toBe("");
+  });
+
+  it("drops a response that arrives after the analyst switched case", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const { win, els } = load([ROW], async () => {
+      await gate;
+      return { ok: true, json: async () => ({ catalogLoaded: true, rows: [ROW] }) };
+    });
+    const pending = (win.renderKevEntryPoints as () => Promise<void>)();
+    els.caseId.value = "c2";
+    release();
+    await pending;
+    expect(els.kevEntryPoints.innerHTML).toBe("");
+    expect((win.kevEntryNoteHtml as (e: { id: string }) => string)({ id: "e1" })).toBe("");
+  });
+
+  it("an Add-as-task button from another case does nothing", async () => {
+    const calls: string[] = [];
+    const { win } = load([ROW], async () => {
+      calls.push("fetch");
+      return { ok: true, json: async () => ({}) };
+    });
+    const btn = { dataset: { case: "c-old", row: "host-a|ms-exchange" }, disabled: false, textContent: "" };
+    await (win.kevEntryAddTask as (b: unknown) => Promise<void>)(btn);
+    expect(calls).toEqual([]);
   });
 });

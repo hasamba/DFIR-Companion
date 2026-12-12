@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildKevEntryCandidates,
   collectStepText,
+  kevEntryTaskDescription,
   MAX_CANDIDATES_PER_ROW,
-  renderedParentCommandLine,
 } from "../../src/analysis/kevEntryCandidates.js";
 import { buildKevCatalog, type KevEntry } from "../../src/analysis/kev.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -60,7 +60,9 @@ function procEvent(
     path: SHELL,
     processName: "cmd.exe",
     parentName: "w3wp.exe",
-    canonical: { process: { name: "cmd.exe", parent: { name: "w3wp.exe", executable: parentExe } } },
+    canonical: {
+      process: { name: "cmd.exe", parent: { name: "w3wp.exe", executable: parentExe, commandLine: cmd } },
+    },
     ...rest,
   } as ForensicEvent;
 }
@@ -205,12 +207,59 @@ describe("buildKevEntryCandidates — negatives", () => {
   });
 });
 
+describe("buildKevEntryCandidates — evidence provenance (#3598 review)", () => {
+  it("a row with no structured parent command line offers no app-pool evidence, whatever its text says", () => {
+    const e = procEvent();
+    const legacy = {
+      ...e,
+      canonical: {
+        process: {
+          name: "cmd.exe",
+          parent: { name: "w3wp.exe", executable: "C:\\Windows\\System32\\inetsrv\\w3wp.exe" },
+        },
+      },
+    } as ForensicEvent;
+    expect(legacy.description).toContain("MSExchangeOWAAppPool");
+    expect(buildKevEntryCandidates([legacy], CATALOG)).toEqual([]);
+  });
+
+  it("a T1505.003 row that is not a file create never offers its path as a written file", () => {
+    const e = writeEvent(
+      "C:\\Program Files\\Microsoft\\Exchange Server\\V15\\FrontEnd\\HttpProxy\\owa\\x.exe",
+      {
+        description:
+          "Process create (EID 1) - Image=C:\\Program Files\\Microsoft\\Exchange Server\\V15\\FrontEnd\\HttpProxy\\owa\\x.exe",
+      },
+    );
+    expect(buildKevEntryCandidates([e], CATALOG)).toEqual([]);
+  });
+
+  it("a USN FileCreate row counts as a write", () => {
+    const e = writeEvent("C:\\MOVEitTransfer\\wwwroot\\human2.aspx", {
+      description: "UsnJrnl: human2.aspx FileCreate C:\\MOVEitTransfer\\wwwroot\\human2.aspx",
+    });
+    expect(buildKevEntryCandidates([e], CATALOG).map((r) => r.productId)).toEqual([
+      "progress-moveit-transfer",
+    ]);
+  });
+
+  it("keeps every triggering event for the per-event note, beyond the five linked", () => {
+    const events = Array.from({ length: 7 }, (_, i) =>
+      procEvent({ id: `e${i}`, timestamp: `2023-05-0${i + 1}T00:00:00Z` }),
+    );
+    const [row] = buildKevEntryCandidates(events, CATALOG);
+    expect(row.evidence).toHaveLength(5);
+    expect(row.noteEventIds).toEqual(["e0", "e1", "e2", "e3", "e4", "e5", "e6"]);
+  });
+});
+
 describe("helpers", () => {
-  it("renderedParentCommandLine reads the last rendered field up to the next field or host", () => {
-    expect(
-      renderedParentCommandLine("A - ParentCommandLine=one - ParentCommandLine=two -x - User=u @ H"),
-    ).toBe("two -x");
-    expect(renderedParentCommandLine("no field here")).toBe("");
+  it("the Playbook task text names no CVE and no KEV candidate (the AI reads task text)", () => {
+    const [row] = buildKevEntryCandidates([procEvent()], CATALOG);
+    const text = `${row.taskTitle}\n${kevEntryTaskDescription(row)}`;
+    expect(text).not.toMatch(/CVE-\d{4}-\d+/);
+    expect(text).not.toMatch(/\bKEV\b/);
+    expect(row.taskTitle).toBe("Collect Microsoft Exchange Server build and installed updates on HOST-A");
   });
 
   it("collectStepText falls back to 'as of the incident' without a readable time", () => {

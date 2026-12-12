@@ -73,12 +73,13 @@ export function registerKevEntryPointRoutes(app: Express, ctx: RouteContext): vo
     try {
       const row = (await rowsFor(caseId)).rows.find((r) => r.id === req.params.rowId);
       if (!row) return res.status(404).json({ error: "no such entry-point candidate in this case" });
-      const existing = (await taskIdsByTitle(caseId)).get(row.taskTitle);
-      if (existing) return res.status(200).json({ taskId: existing, created: false });
-      const task = await options.playbookStore.add(caseId, {
-        title: row.taskTitle,
-        description: kevEntryTaskDescription(row),
-      });
+      // Checked and written under the Playbook lock, so two tabs (or a retry) add it once.
+      const { task, created } = await options.playbookStore.addUnlessPresent(
+        caseId,
+        { title: row.taskTitle, description: kevEntryTaskDescription(row) },
+        (existing, input) => existing.title === input.title,
+      );
+      if (!created) return res.status(200).json({ taskId: task.id, created: false });
       options.onPlaybook?.(caseId);
       void logActivity(options.activityLogStore, options.onActivity, caseId, {
         category: "playbook",

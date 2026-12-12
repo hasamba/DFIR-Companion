@@ -23,6 +23,16 @@ const SHELL_ROW: ForensicEvent = {
   relatedFindingIds: [],
   sourceScreenshots: [],
   asset: "HOST-A",
+  canonical: {
+    process: {
+      name: "cmd.exe",
+      parent: {
+        name: "w3wp.exe",
+        executable: "C:\\Windows\\System32\\inetsrv\\w3wp.exe",
+        commandLine: 'c:\\windows\\system32\\inetsrv\\w3wp.exe -ap "MSExchangeOWAAppPool"',
+      },
+    },
+  } as ForensicEvent["canonical"],
 };
 
 const FEED = {
@@ -92,14 +102,23 @@ describe("POST /cases/:id/kev-entry-points/:rowId/task", () => {
     const { tasks } = (await request(app).get("/cases/c1/playbook")).body as {
       tasks: { title: string; description?: string }[];
     };
-    const task = tasks.find((t) => t.title.includes("KEV entry-point check"));
-    expect(task?.title).toBe(
-      "Collect Microsoft Exchange Server build and updates on host-a (KEV entry-point check)",
-    );
-    expect(task?.description).toContain("CVE-2021-26855 (known ransomware use)");
-    expect(task?.description).toContain("unverified candidates");
+    const task = tasks.find((t) => t.title.startsWith("Collect Microsoft Exchange Server"));
+    expect(task?.title).toBe("Collect Microsoft Exchange Server build and installed updates on host-a");
+    expect(task?.description).toContain("as of 2023-05-02");
+    expect(`${task?.title} ${task?.description}`).not.toMatch(/CVE-|\bKEV\b/);
     const listed = await request(app).get("/cases/c1/kev-entry-points");
     expect(listed.body.rows[0].taskId).toBe(first.body.taskId);
+  });
+
+  it("two concurrent adds create one task", async () => {
+    const app = await makeApp();
+    const rowId = encodeURIComponent("host-a|ms-exchange");
+    const [a, b] = await Promise.all([
+      request(app).post(`/cases/c1/kev-entry-points/${rowId}/task`),
+      request(app).post(`/cases/c1/kev-entry-points/${rowId}/task`),
+    ]);
+    expect(a.body.taskId).toBe(b.body.taskId);
+    expect([a.body.created, b.body.created].sort()).toEqual([false, true]);
   });
 
   it("404s an unknown row", async () => {

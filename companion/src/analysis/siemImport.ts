@@ -957,6 +957,9 @@ export function mapWindows(
                     ...(str(getCI(ed, "ParentImage")).trim()
                       ? { executable: str(getCI(ed, "ParentImage")).trim() }
                       : {}),
+                    ...(str(getCI(ed, "ParentCommandLine")).trim()
+                      ? { commandLine: str(getCI(ed, "ParentCommandLine")).trim() }
+                      : {}),
                   },
                 }
               : {}),

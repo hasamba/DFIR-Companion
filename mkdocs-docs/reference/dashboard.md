@@ -394,7 +394,7 @@ The product is identified only from the server's own process or the written file
 | Atlassian Confluence | the worker runs from the Confluence install folder |
 | Progress MOVEit Transfer | a file is written under the MOVEit Transfer folder |
 
-A bare web-server worker with no product behind it lists nothing. Each row shows the host, the product, that product's KEV CVEs (known ransomware use first; a CVE CISA listed after the first evidence is marked, not hidden) and links to the triggering events. The same note appears in those events' details.
+A bare web-server worker with no product behind it lists nothing. The app-pool check reads the parent command line Sysmon recorded, so Sysmon logs imported before this version must be imported again to count. Each row shows the host, the product, that product's KEV CVEs (known ransomware use first; a CVE CISA listed after the first evidence is marked, not hidden) and links to the triggering events. The same note appears in those events' details.
 
 These are **unverified candidates**, not CVE matches: KEV gives no affected versions. **Add as task** puts the collection step — the product's build number and installed updates as of the incident — in the Playbook. The candidates never count as finding corroboration, never raise IOC risk, and are not sent to the AI. The report lists them in §4.5.1 under *Candidate entry-point CVEs to verify*.
 

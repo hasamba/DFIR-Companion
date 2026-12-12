@@ -4,6 +4,7 @@ import { emptyReportMeta } from "../../src/reports/reportMeta.js";
 import { defaultReportTemplate } from "../../src/reports/reportTemplate.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { buildKevCatalog } from "../../src/analysis/kev.js";
+import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
 
 // #3598: report §4.5.1 lists KEV entry-point candidates even when no CVE is named in the evidence,
 // under a caveat that they are inferred from the product and unverified.
@@ -32,6 +33,16 @@ const event = (over: Partial<ForensicEvent> = {}): ForensicEvent => ({
   relatedFindingIds: [],
   sourceScreenshots: [],
   asset: "HOST-A",
+  canonical: createCanonicalEvent({
+    event: { category: "process", type: "start" },
+    time: { observed: "2023-05-02T10:00:00.000Z", normalized: "2023-05-02T10:00:00.000Z" },
+    evidence: { rawRecords: [{ source: "sysmon", locator: "evtx:1" }] },
+    producer: { importer: "evtx", parserVersion: "1", mappingVersion: "v1" },
+    process: {
+      name: "cmd.exe",
+      parent: { name: "w3wp.exe", commandLine: 'w3wp.exe -ap "MSExchangeOWAAppPool"' },
+    },
+  }),
   ...over,
 });
 

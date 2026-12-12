@@ -2468,7 +2468,7 @@ export const FEATURES: Feature[] = [
     // event-id index the timeline details read for the per-event note.
     file: "dashboard-kev-entry-points.js",
     publish: ["renderKevEntryPoints", "kevEntryNoteHtml", "kevEntryAddTask"],
-    private: ["lastSignature", "byEvent"],
+    private: ["lastSignature", "requestGen", "byEvent"],
   },
   {
     // Host scope & clearance. Owns two pieces of view state (the loaded ledger and the status

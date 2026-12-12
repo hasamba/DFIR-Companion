@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ForensicEvent } from "./stateTypes.js";
 import { restampEdgeObserved } from "./canonicalProvenanceRestamp.js";
@@ -97,6 +96,7 @@ const canonicalProcessSchema = z.object({
       pid: z.number().int().positive().optional(),
       name: z.string().optional(),
       executable: z.string().optional(),
+      commandLine: z.string().optional(), // the parent's own command line (#3598: an IIS app pool)
     })
     .optional(),
 });
@@ -558,27 +558,8 @@ export function canonicalConformanceIssues(envelope: unknown): string[] {
   return issues;
 }
 
-export function sourceArtifactHash(text: string): string {
-  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
-}
-
-export function stampSourceArtifactHash<T extends { canonical?: CanonicalEventEnvelope }>(
-  events: readonly T[],
-  text: string,
-  hash = sourceArtifactHash(text), // precomputed by a streamed import that never held the text (#2823)
-): T[] {
-  return events.map((event) =>
-    event.canonical
-      ? {
-          ...event,
-          canonical: {
-            ...event.canonical,
-            evidence: { ...event.canonical.evidence, sourceArtifactHash: hash },
-          },
-        }
-      : { ...event },
-  );
-}
+// The source-artifact hash helpers live in their own module (#3598 kept this file under its size cap).
+export { sourceArtifactHash, stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 
 interface LegacyLogon {
   account: string;

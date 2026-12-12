@@ -53,6 +53,8 @@ export interface KevEntryCandidateRow {
   firstSeen: string;
   evidence: KevEntryEvidence[];
   evidenceTotal: number;
+  /** Every triggering event (capped high), for the note in each event's details. */
+  noteEventIds: string[];
   candidates: KevCandidateCve[];
   candidateTotal: number;
   ransomwareTotal: number;
@@ -66,36 +68,26 @@ export const MAX_EVIDENCE_PER_ROW = 5;
 export const MAX_CANDIDATES_PER_ROW = 8;
 const VALUE_CAP = 160;
 const EXPLOIT_TECHNIQUES = ["T1190", "T1505.003"] as const;
-const PARENT_CMD_KEY = "ParentCommandLine=";
-// A rendered subject field ends where the next " - Key=" begins, or at " @ host" / end of text.
-const NEXT_FIELD = / - [A-Za-z]+=| @ /;
+// A webshell-write row's path is the written file only when the record is a file CREATE — the same
+// provenance the tagger's web-root rules require (a Sysmon 11 row, a USN FileCreate).
+const FILE_CREATE = /\(EID 11\) - Image=|^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b/i;
+/** Every triggering event id is kept for the per-event note, up to this many per row. */
+export const MAX_NOTE_EVENTS_PER_ROW = 1000;
 
 function hasTechnique(e: CandidateEvent, t: string): boolean {
   return e.mitreTechniques.some((m) => m === t || m.startsWith(`${t}.`));
-}
-
-/**
- * The web-server worker's command line as the Sysmon renderer wrote it. The LAST occurrence is read:
- * the parent's field is rendered after the child's command line, so text an attacker typed into the
- * child cannot place a "ParentCommandLine=" after the real one.
- */
-export function renderedParentCommandLine(text: string | undefined): string {
-  if (!text) return "";
-  const at = text.lastIndexOf(PARENT_CMD_KEY);
-  if (at === -1) return "";
-  const rest = text.slice(at + PARENT_CMD_KEY.length);
-  const end = rest.search(NEXT_FIELD);
-  return (end === -1 ? rest : rest.slice(0, end)).trim();
 }
 
 function evidenceFields(e: CandidateEvent): Partial<Record<FingerprintField, string>> {
   const out: Partial<Record<FingerprintField, string>> = {};
   const parentExe = e.canonical?.process?.parent?.executable;
   if (parentExe) out.parentExecutable = parentExe;
-  const parentCmd = renderedParentCommandLine(e.description) || renderedParentCommandLine(e.message);
+  // Structured only (#3598 review): a command line rendered into text can be imitated by the child's
+  // own arguments, so a row imported before the field existed simply offers no app-pool evidence.
+  const parentCmd = e.canonical?.process?.parent?.commandLine;
   if (parentCmd) out.parentCommandLine = parentCmd;
-  // Only a webshell-write row's path is the written file; on a process row it is the child image.
-  if (hasTechnique(e, "T1505.003") && e.path) out.writtenPath = e.path;
+  // Only a webshell-write CREATE row's path is the written file; on a process row it is the child.
+  if (hasTechnique(e, "T1505.003") && e.path && FILE_CREATE.test(e.description)) out.writtenPath = e.path;
   return out;
 }
 
@@ -200,32 +192,26 @@ export function buildKevEntryCandidates(
       firstSeen,
       evidence: evidence.slice(0, MAX_EVIDENCE_PER_ROW),
       evidenceTotal: evidence.length,
+      noteEventIds: evidence.slice(0, MAX_NOTE_EVENTS_PER_ROW).map((e) => e.eventId),
       candidates: ranked.slice(0, MAX_CANDIDATES_PER_ROW),
       candidateTotal: ranked.length,
       ransomwareTotal: ranked.filter((c) => c.knownRansomware).length,
       collectStep: collectStepText(g.fp.label, g.host, firstSeen),
-      taskTitle: `Collect ${g.fp.label} build and updates on ${g.host} (KEV entry-point check)`,
+      taskTitle: `Collect ${g.fp.label} build and installed updates on ${g.host}`,
     });
   }
   return rows.sort((a, b) => a.host.localeCompare(b.host) || a.productLabel.localeCompare(b.productLabel));
 }
 
-/** The Playbook task description: the step, then the candidates it is meant to settle. */
+/**
+ * The Playbook task description. It names no CVE and no KEV candidate: a done or skipped task's
+ * title reaches synthesis as prior work and its text reaches the Playbook hunt prompt, and the user
+ * decided the AI does not see the candidates (#3598). The list stays in the panel.
+ */
 export function kevEntryTaskDescription(row: KevEntryCandidateRow): string {
-  const cves = row.candidates.map(
-    (c) => `- ${c.cveID}${c.knownRansomware ? " (known ransomware use)" : ""} — ${c.vulnerabilityName}`,
-  );
-  const more =
-    row.candidateTotal > row.candidates.length
-      ? [`- … ${row.candidateTotal - row.candidates.length} more`]
-      : [];
   return [
-    row.collectStep,
+    row.collectStep.replace(/, and confirm which of these CVEs applied then\.$/, "."),
     "",
-    `${row.productLabel} KEV entries to check (unverified candidates inferred from the product, not a CVE match in the evidence):`,
-    ...cves,
-    ...more,
-    "",
-    `Evidence: ${row.evidence.map((e) => e.eventId).join(", ")}`,
+    `Opened from the Possible Entry Points panel; the events that raised it: ${row.evidence.map((e) => e.eventId).join(", ")}.`,
   ].join("\n");
 }

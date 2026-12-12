@@ -258,6 +258,15 @@ describe("parseSiemExport — Windows Event Log mapping", () => {
     expect(r.events[0].description).toContain("WINDMILL\\martin");
   });
 
+  it("records the parent's own command line in the event envelope (#3598: an IIS app pool lives there)", () => {
+    const e = parseSiemExport(elastic(SYSMON_PROC)).events[0];
+    expect(e.canonical?.process?.parent).toMatchObject({
+      name: "svchost.exe",
+      executable: "C:\\Windows\\System32\\svchost.exe",
+      commandLine: "svchost.exe -k netsvcs",
+    });
+  });
+
   it("sets sha256 + processName/parentName on Sysmon process-create events", () => {
     const r = parseSiemExport(elastic(SYSMON_PROC));
     const e = r.events[0];
