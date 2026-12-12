@@ -253,6 +253,19 @@ describe("buildKevEntryCandidates — evidence provenance (#3598 review)", () =>
   });
 });
 
+describe("KEV product spellings (#3606)", () => {
+  it("an Exchange entry CISA filed as plain 'Exchange' is an Exchange candidate too", () => {
+    const catalog = buildKevCatalog([kev("CVE-2021-42321", "Microsoft", "Exchange")]);
+    const [row] = buildKevEntryCandidates([procEvent()], catalog);
+    expect(row.candidates.map((c) => c.cveID)).toEqual(["CVE-2021-42321"]);
+  });
+
+  it("does not take Exchange Online Protection or other Exchange-named products", () => {
+    const catalog = buildKevCatalog([kev("CVE-2099-0001", "Microsoft", "Exchange Online Protection")]);
+    expect(buildKevEntryCandidates([procEvent()], catalog)).toEqual([]);
+  });
+});
+
 describe("helpers", () => {
   it("the Playbook task text names no CVE and no KEV candidate (the AI reads task text)", () => {
     const [row] = buildKevEntryCandidates([procEvent()], CATALOG);

@@ -13,6 +13,11 @@
 // Each entry needs a real on-disk fingerprint that the companion's exploitation rules can reach, and
 // positive + negative examples in tests/analysis/kevEntryCandidates.test.ts. A bare w3wp.exe,
 // tomcat9.exe or java.exe is NOT a product: with no product path behind it, nothing is listed.
+//
+// KEPT DEPENDENCY-FREE: the weekly KEV coverage check (#3606) loads this file under plain
+// `node --experimental-strip-types` to learn which KEV products are covered, through the same
+// kevFingerprintMatches the panel uses. Server products that are not covered yet are listed in
+// companion/data/kev-product-coverage.json.
 
 export type FingerprintField = "parentExecutable" | "parentCommandLine" | "writtenPath";
 
@@ -33,7 +38,7 @@ export const KEV_PRODUCT_FINGERPRINTS: readonly KevProductFingerprint[] = [
     id: "ms-exchange",
     label: "Microsoft Exchange Server",
     kevVendor: "Microsoft",
-    kevProduct: /^exchange server$/i,
+    kevProduct: /^exchange(?: server)?$/i, // CISA files one (CVE-2021-42321) as plain "Exchange"
     evidence: [
       // IIS worker started for an Exchange app pool: w3wp.exe -ap "MSExchangeOWAAppPool" …
       { field: "parentCommandLine", pattern: /(?:^|\s)-ap\s+"?MSExchange\w*AppPool\b/i },
@@ -60,3 +65,14 @@ export const KEV_PRODUCT_FINGERPRINTS: readonly KevProductFingerprint[] = [
     evidence: [{ field: "writtenPath", pattern: /[\\/]MOVEitTransfer[\\/]/i }],
   },
 ];
+
+/** True when a KEV entry's vendor + product is this fingerprint's product (the panel and #3606 share it). */
+export function kevFingerprintMatches(
+  fp: KevProductFingerprint,
+  vendorProject: string,
+  product: string,
+): boolean {
+  return (
+    vendorProject.trim().toLowerCase() === fp.kevVendor.toLowerCase() && fp.kevProduct.test(product.trim())
+  );
+}

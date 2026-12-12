@@ -1,0 +1,124 @@
+name: KEV product coverage check
+
+# Weekly check (#3606) of the CISA KEV feed against the products the Possible Entry Points (KEV)
+# panel recognises (#3598). The CVEs under a covered product refresh with the catalog by themselves;
+# the product LIST is hand-written, so this tells a person when KEV entries arrive that nobody has
+# reviewed: a watched server product with no fingerprint, a product in no bucket yet, or two rules
+# claiming one product. It never changes fingerprints or the coverage file. A person acts on the
+# issue, then records the review with `--accept` (see the issue body) and commits it.
+#
+# Logic: companion/scripts/kevCoverageDiff.mjs (tested); I/O: companion/scripts/kev-coverage-check.mjs;
+# state: companion/data/kev-product-coverage.json. Run it locally with `--dry-run`.
+
+on:
+  schedule:
+    # Tuesdays 05:47 UTC. Off the hour on purpose: GitHub's scheduler is busiest on the hour.
+    - cron: "47 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: kev-coverage-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compare KEV products with the panel's list
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 22 runs the panel's dependency-free fingerprint file directly with
+      # --experimental-strip-types, so the check uses the panel's own product matcher. No npm ci.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # A feed that cannot be fetched or trusted fails this step: it never reports "nothing new".
+      - name: Compare
+        id: diff
+        run: >-
+          node --experimental-strip-types --disable-warning=ExperimentalWarning
+          companion/scripts/kev-coverage-check.mjs --body-file "$RUNNER_TEMP/kev-coverage-body.md"
+
+      # Only the CURRENT default-branch revision may touch the issue (#3606 review): a re-run of an
+      # old run, or a manual run from a branch, carries another snapshot and could close or rewrite
+      # the live issue. Those runs stop after the comparison above, read-only.
+      - name: Check this run may update the issue
+        id: gate
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          head=$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)
+          if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] && [ "$head" = "$GITHUB_SHA" ]; then
+            echo "authoritative=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Read-only run: $GITHUB_REF at $GITHUB_SHA is not the current $DEFAULT_BRANCH ($head)."
+            echo "authoritative=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # One issue, ever, found by its exact title over every open issue. Rewritten only when the
+      # body changed (the body holds only what is to review, never the live catalog version), so a
+      # week with nothing new leaves it untouched. When nothing is left to review (someone ran
+      # --accept and committed it), the open issue is closed.
+      - name: Open, update or close the issue
+        if: steps.gate.outputs.authoritative == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.diff.outputs.changed }}
+          TITLE: ${{ steps.diff.outputs.title }}
+          BODY_FILE: ${{ runner.temp }}/kev-coverage-body.md
+        run: |
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sort -n | head -1)
+          if [ "$CHANGED" != "true" ]; then
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "Nothing is left to review against the current KEV feed. Closing."
+              gh issue close "$existing"
+            else
+              echo "Nothing to review."
+            fi
+            exit 0
+          fi
+          if [ -n "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$existing" --jq .body > "$RUNNER_TEMP/current-body.md"
+            if diff -q <(sed -e 's/[[:space:]]*$//' "$RUNNER_TEMP/current-body.md") \
+                       <(sed -e 's/[[:space:]]*$//' "$BODY_FILE") >/dev/null; then
+              echo "Issue #$existing is already up to date."
+            else
+              gh issue edit "$existing" --body-file "$BODY_FILE"
+            fi
+            exit 0
+          fi
+          # Resolve the label first, then create exactly once: no blind retry that could file twice.
+          label_args=()
+          if gh label create kev --color d93f0b --description "CISA KEV coverage" 2>/dev/null \
+             || gh label list --search kev --json name --jq '.[].name' | grep -qx kev; then
+            label_args=(--label kev)
+          fi
+          gh issue create --title "$TITLE" --body-file "$BODY_FILE" "${label_args[@]}"
+
+      # A weekly job nobody watches rots. A failed run (feed moved or malformed, coverage file broken)
+      # opens one issue; later failures comment on it. Manual runs report too.
+      - name: Open an issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="KEV coverage check failed"
+          existing=$(TITLE="$title" gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sort -n | head -1)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "The KEV coverage check failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The weekly KEV coverage check could not run. The CISA feed may have moved or changed shape, or companion/data/kev-product-coverage.json may be malformed.
+
+          Run: $RUN_URL"
+          fi
