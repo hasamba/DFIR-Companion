@@ -946,6 +946,7 @@ export const FEATURES: Feature[] = [
     publish: [
       "askMinSeverity",
       "probeBareWindowsExport",
+      "probeHostlessKapeCsv",
       "askImportAssetHost",
       "setImportSevPref",
       "syncImportSevDefaultSelect",
