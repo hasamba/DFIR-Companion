@@ -382,6 +382,12 @@ Distinct from [Evidence Gaps](#evidence-gaps) above: that panel is AI-derived fr
 
 ---
 
+## KEV matches on timeline events
+
+When a [CISA KEV catalog](settings.md#kev) is loaded and an event's matched Sigma rule names a CVE that is on KEV, the forensic-timeline row shows a small **KEV** badge (hidden with the other row badges in **Settings → General → Timeline row display**), and the event's details say "*CVE* on CISA KEV", plus "(ransomware: known)" when KEV records ransomware use. The wording matches report §4.5.1: the rule association may indicate an exploitation attempt; the match alone does not show which CVE was attempted or that it succeeded. Loading or clearing the catalog updates the timeline straight away.
+
+This is a KEV match — a CVE the rule itself names. It is kept apart from the muted *KEV entry-point candidates to verify* note below, which is an unverified product-level guess and never a match.
+
 ## Possible Entry Points (KEV)
 
 Shown when the case holds exploitation-shaped activity on a host whose product has entries in the [CISA KEV catalog](settings.md#kev) (load it in **Settings → KEV**). Exploitation-shaped means an event graded as exploiting a public-facing application (ATT&CK T1190 — e.g. a web-server worker spawning a shell) or as a webshell (T1505.003 — e.g. a script written into a web root).

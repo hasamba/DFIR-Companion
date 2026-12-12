@@ -15,6 +15,10 @@
 // to be a real global by the time the inline script runs, which is what a synchronous classic
 // script in <head> guarantees. See js/dashboard-escape.js for the full argument.
 
+// A catalog load or clear changes which timeline events are KEV matches (#3601) and which entry-point
+// candidates exist (#3598), so each success also re-runs renderKevEntryPoints — guarded, as that
+// module ships as its own script.
+
 // --- CISA KEV catalog (#99) — global CVE cross-reference, Settings → KEV ---------------------
 function loadKev() {
   const status = document.getElementById("kevStatus");
@@ -37,7 +41,7 @@ function kevImportUrl() {
   msg.textContent = "fetching from CISA…";
   fetch("/kev/import-url", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
     .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); return r.json(); })
-    .then(j => { msg.textContent = `loaded ${j.total.toLocaleString()} CVEs`; loadKev(); })
+    .then(j => { msg.textContent = `loaded ${j.total.toLocaleString()} CVEs`; loadKev(); if (typeof renderKevEntryPoints === "function") renderKevEntryPoints(); })
     .catch(e => { msg.textContent = "failed: " + e.message + " — check server outbound connectivity or use a local file."; });
 }
 
@@ -48,7 +52,7 @@ function kevImportFile() {
   msg.textContent = "loading…";
   fetch("/kev/import-file", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) })
     .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); return r.json(); })
-    .then(j => { msg.textContent = `loaded ${j.total.toLocaleString()} CVEs`; document.getElementById("kevFilePath").value = ""; loadKev(); })
+    .then(j => { msg.textContent = `loaded ${j.total.toLocaleString()} CVEs`; document.getElementById("kevFilePath").value = ""; loadKev(); if (typeof renderKevEntryPoints === "function") renderKevEntryPoints(); })
     .catch(e => { msg.textContent = "failed: " + e.message; });
 }
 
@@ -58,7 +62,7 @@ function kevClear() {
   msg.textContent = "clearing…";
   fetch("/kev", { method: "DELETE" })
     .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status); return r.json(); })
-    .then(() => { msg.textContent = "cleared"; loadKev(); })
+    .then(() => { msg.textContent = "cleared"; loadKev(); if (typeof renderKevEntryPoints === "function") renderKevEntryPoints(); })
     .catch(e => { msg.textContent = "failed: " + e.message; });
 }
 

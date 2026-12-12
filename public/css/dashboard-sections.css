@@ -84,7 +84,7 @@
   #sec-kev-entry-points .kep-caveat{color:var(--text-muted);font-size:12px;padding:4px 8px 8px}
   #sec-kev-entry-points .kep-row{display:flex;flex-direction:column;gap:3px;padding:8px;border-bottom:1px solid var(--border-subtle)} #sec-kev-entry-points .kep-row:last-child{border-bottom:none}
   #sec-kev-entry-points .kep-tag,#sec-kev-entry-points .kep-task{color:var(--text-muted);font-size:12px}
-  .ev-details-panel .kep-note{color:var(--text-muted)}
+  .ev-details-panel .kep-note{color:var(--text-muted)} .ev-details-panel .kev-match-note{border-left:3px solid var(--info-border);padding-left:6px} /* #3601: a KEV match, distinct from the muted candidate note */
   #sec-collection-plan .cp-mark{width:16px;flex:0 0 16px;text-align:center}
   #sec-collection-plan .cp-label{font-weight:600}
   #sec-collection-plan .cp-next{color:var(--badge-warning-text)}

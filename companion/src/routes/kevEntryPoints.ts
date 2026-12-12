@@ -8,6 +8,9 @@ import {
   kevEntryTaskDescription,
   type KevEntryCandidateRow,
 } from "../analysis/kevEntryCandidates.js";
+import { buildKevSigmaEventMatches } from "../analysis/kevSigmaEventMatches.js";
+import type { KevCatalog } from "../analysis/kev.js";
+import type { ForensicEvent } from "../analysis/stateTypes.js";
 import { filterEventsByScope, ScopeStore } from "../analysis/scope.js";
 import type { RouteContext } from "./context.js";
 
@@ -20,11 +23,22 @@ import type { RouteContext } from "./context.js";
  * The task text is built here from the server's own rows (the #1578 precedent): the browser sends an
  * id only. Events are the forensic timeline after the case scope and the false-positive filter, as
  * synthesis reads it; the super-timeline is never read.
+ *
+ * The GET also carries `sigmaMatches` (#3601): per event, the CVEs its matched Sigma rules name that
+ * are on KEV — a KEV match, unlike the candidates. Built from the whole forensic timeline (a fact about
+ * each event, as report §4.5.1 reads it), on the GET path only.
  */
 export function registerKevEntryPointRoutes(app: Express, ctx: RouteContext): void {
   const { options, store } = ctx;
 
-  async function rowsFor(caseId: string): Promise<{ catalogLoaded: boolean; rows: KevEntryCandidateRow[] }> {
+  interface Derived {
+    catalogLoaded: boolean;
+    rows: KevEntryCandidateRow[];
+    catalog?: KevCatalog;
+    timeline?: readonly ForensicEvent[];
+  }
+
+  async function rowsFor(caseId: string): Promise<Derived> {
     const catalog = options.kevStore ? await options.kevStore.loadCatalog() : undefined;
     if (!catalog || catalog.size === 0) return { catalogLoaded: false, rows: [] };
     const [state, markers, scope, aliasIndex] = await Promise.all([
@@ -43,7 +57,7 @@ export function registerKevEntryPointRoutes(app: Express, ctx: RouteContext): vo
     const rows = buildKevEntryCandidates(events, catalog, {
       ...(aliasIndex ? { resolveHost: (raw: string) => resolveHost(aliasIndex, raw) } : {}),
     });
-    return { catalogLoaded: true, rows };
+    return { catalogLoaded: true, rows, catalog, timeline: state.forensicTimeline };
   }
 
   async function taskIdsByTitle(caseId: string): Promise<Map<string, string>> {
@@ -55,11 +69,12 @@ export function registerKevEntryPointRoutes(app: Express, ctx: RouteContext): vo
   app.get("/cases/:id/kev-entry-points", async (req: Request, res: Response) => {
     if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     try {
-      const { catalogLoaded, rows } = await rowsFor(req.params.id);
+      const { catalogLoaded, rows, catalog, timeline } = await rowsFor(req.params.id);
       const tasks = await taskIdsByTitle(req.params.id).catch(() => new Map<string, string>());
       return res.status(200).json({
         catalogLoaded,
         rows: rows.map((r) => ({ ...r, taskId: tasks.get(r.taskTitle) ?? null })),
+        sigmaMatches: catalog && timeline ? buildKevSigmaEventMatches(timeline, catalog) : [],
       });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
