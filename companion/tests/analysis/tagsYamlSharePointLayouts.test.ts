@@ -159,6 +159,9 @@ describe("bundled data/tags.yaml — SharePoint LAYOUTS writes (#3603)", () => {
     [POWERSHELL, `${LAYOUTS_16}\\core.js`],
     [W3WP, `${LAYOUTS_16}\\styles\\theme.css`],
     [POWERSHELL, "C:\\Users\\a\\Desktop\\TEMPLATE\\LAYOUTS\\spinstall0.aspx"],
+    // A backup or restore that keeps the tree is not a live SharePoint server (#3603 review).
+    [POWERSHELL, `D:\\Backup\\SP01${LAYOUTS_16.slice(2)}\\spinstall0.aspx`],
+    [POWERSHELL, `E:\\restore${LAYOUTS_16.slice(2)}\\a1b2.aspx`],
     [
       W3WP,
       "C:\\Program Files\\Common Files\\microsoft shared\\Web Server Extensions\\14\\TEMPLATE\\LAYOUTS\\x.aspx",
@@ -201,6 +204,11 @@ describe("SharePoint ToolShell write → Possible Entry Points (KEV) panel (#360
     const rows = buildKevEntryCandidates([graded], catalog);
     expect(rows.map((r) => [r.productId, r.host])).toEqual([["ms-sharepoint", "SP-01"]]);
     expect(rows[0].candidates.map((c) => c.cveID)).toEqual(["CVE-2025-53770", "CVE-2023-29357"]);
+  });
+
+  it("a High ToolShell name in a copied tree is not graded, so it lists nothing", () => {
+    const graded = sysmonWrite(POWERSHELL, `D:\\Backup\\SP01${LAYOUTS_16.slice(2)}\\spinstall0.aspx`).event;
+    expect(buildKevEntryCandidates([graded], catalog)).toEqual([]);
   });
 
   it("an ungraded servicing write lists nothing", () => {

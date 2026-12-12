@@ -347,7 +347,9 @@ web_root_script_created:
 # webshell on the whole farm — ToolShell (CVE-2025-53770/53771) wrote spinstall0.aspx there from encoded
 # PowerShell that w3wp.exe spawned. It is not under any web root the rules above know, so those writes
 # stayed Info. The path is matched in both spellings (Sysmon can log the 8.3 form, WEBSER~1), hives 15
-# and 16 only. SharePoint writes LAYOUTS pages ITSELF when it is serviced or a solution is deployed
+# and 16 only, and ANCHORED at the install root (C:\Program Files\Common Files\microsoft shared\..., or
+# .\Program Files\... as the USN journal writes it): a backup or restore that copies the tree elsewhere
+# is not a live SharePoint server. SharePoint writes LAYOUTS pages ITSELF when it is serviced or a solution is deployed
 # (msiexec/setup for a CU, OWSTIMER/WSSADMIN for a WSP), so a create there is NOT suspicious on its own:
 # only three shapes are graded, and every other create is tag-only, with no technique.
 #
@@ -355,7 +357,7 @@ web_root_script_created:
 sharepoint_layouts_script_write:
   description: IIS worker (w3wp.exe) writing a page into SharePoint LAYOUTS (webshell upload)
   all:
-    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: path, regex: '^(?:[a-z]:|\.)?[\\/](?:program files|progra~\d)[\\/](?:common files|common~\d)[\\/](?:microsoft shared|micros~\d)[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
     - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/]w3wp\.exe - TargetFilename=', flags: 'i' }
   tags: ['webshell-write', 'persistence', 'sharepoint']
   mitre: ['T1505.003']
@@ -367,7 +369,7 @@ sharepoint_layouts_script_write:
 sharepoint_toolshell_file:
   description: ToolShell webshell page created in SharePoint LAYOUTS (spinstall*.aspx, info3.aspx)
   all:
-    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/](?:[^\n]*[\\/])?(?:spinstall[0-9a-z]*|info3)\.aspx$', flags: 'i' }
+    - { field: path, regex: '^(?:[a-z]:|\.)?[\\/](?:program files|progra~\d)[\\/](?:common files|common~\d)[\\/](?:microsoft shared|micros~\d)[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/](?:[^\n]*[\\/])?(?:spinstall[0-9a-z]*|info3)\.aspx$', flags: 'i' }
   any:
     - { field: description, regex: '\(EID 11\) - Image=', flags: 'i' }
     - { field: description, regex: '^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b', flags: 'i' }
@@ -382,7 +384,7 @@ sharepoint_toolshell_file:
 sharepoint_layouts_scripthost_write:
   description: Script host writing a page into SharePoint LAYOUTS (possible webshell drop)
   all:
-    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: path, regex: '^(?:[a-z]:|\.)?[\\/](?:program files|progra~\d)[\\/](?:common files|common~\d)[\\/](?:microsoft shared|micros~\d)[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
     - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/](?:powershell|pwsh|cmd|cscript|wscript|mshta|certutil|bitsadmin)\.exe - TargetFilename=', flags: 'i' }
   tags: ['webshell-write', 'persistence', 'sharepoint']
   mitre: ['T1505.003']
@@ -394,7 +396,7 @@ sharepoint_layouts_scripthost_write:
 sharepoint_layouts_page_created:
   description: Page created in SharePoint LAYOUTS
   all:
-    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: path, regex: '^(?:[a-z]:|\.)?[\\/](?:program files|progra~\d)[\\/](?:common files|common~\d)[\\/](?:microsoft shared|micros~\d)[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
   any:
     - { field: description, regex: '\(EID 11\) - Image=', flags: 'i' }
     - { field: description, regex: '^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b', flags: 'i' }

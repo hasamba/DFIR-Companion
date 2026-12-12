@@ -75,7 +75,9 @@ export const KEV_PRODUCT_FINGERPRINTS: readonly KevProductFingerprint[] = [
     evidence: [
       {
         field: "writtenPath",
-        pattern: /[\\/](?:Web Server Extensions|WEBSER~\d)[\\/]1[56][\\/]TEMPLATE[\\/]LAYOUTS[\\/]/i,
+        // Anchored at the install root, like the tagger rules: a copied tree is not a live server.
+        pattern:
+          /^(?:[a-z]:|\.)?[\\/](?:Program Files|PROGRA~\d)[\\/](?:Common Files|COMMON~\d)[\\/](?:Microsoft Shared|MICROS~\d)[\\/](?:Web Server Extensions|WEBSER~\d)[\\/]1[56][\\/]TEMPLATE[\\/]LAYOUTS[\\/]/i,
       },
     ],
   },
