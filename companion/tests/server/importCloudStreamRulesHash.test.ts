@@ -13,6 +13,7 @@ import { TagsStore } from "../../src/analysis/tags.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { TaggerStore, type PackRulesProvider } from "../../src/analysis/taggerStore.js";
 import { AnalysisRunStore } from "../../src/analysis/analysisRunStore.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
 import type { AnalysisRunManifest } from "../../src/analysis/analysisRunTypes.js";
 import { hashManifestValue } from "../../src/analysis/analysisRunHash.js";
 
@@ -35,6 +36,7 @@ const PACK_B = `never-matches:
 
 let dir: string;
 let packReads: number;
+let importLock: ImportLock | undefined;
 
 // A rule pack switched from A to B right after its first read — the open of the import.
 const switchingPack: PackRulesProvider = {
@@ -84,7 +86,13 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.TAGGER_AUTO;
-  await rm(dir, { recursive: true, force: true });
+  // The import's record appears before its continuation (deobfuscation over the case database)
+  // finishes; it holds the import section until the very end. Deleting the case under it is the
+  // Windows EBUSY of #3604, so drain first, then remove with retries for transient contention.
+  const until = Date.now() + 15_000;
+  while (importLock?.isBusy("c1") && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+  importLock = undefined;
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function makeApp() {
@@ -92,6 +100,7 @@ async function makeApp() {
   const stateStore = new StateStore(cases);
   const superTimelineStore = new SuperTimelineStore(cases);
   const runStore = new AnalysisRunStore(cases, { appVersion: "0.0.0" });
+  importLock = new ImportLock();
   const def = join(dir, "default.yaml");
   await writeFile(def, PACK_B);
   const pipeline = buildRuntimePipeline({
@@ -109,6 +118,7 @@ async function makeApp() {
     superTimelineStore,
     taggerStore: new TaggerStore(join(dir, "user.yaml"), [def], { pack: switchingPack }),
     analysisRunStore: runStore,
+    importLock,
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   return { app, runStore };
