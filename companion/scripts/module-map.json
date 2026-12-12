@@ -672,6 +672,7 @@
     "graphContext.ts": "analysis/detect",
     "hayabusaAct.ts": "analysis/ingest",
     "hayabusaImport.ts": "analysis/ingest",
+    "hayabusaJsonLinesFile.ts": "analysis/ingest",
     "absorbedHighRows.ts": "analysis/findings",
     "highSeverityFindings.ts": "analysis/findings",
     "ruleFindingReasons.ts": "shared",

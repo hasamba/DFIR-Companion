@@ -6,6 +6,7 @@ import { decodeImportedText } from "../../ingest/decodeText.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import type { ImportContext } from "./importContext.js";
+import { importHayabusaFile } from "./hayabusaIngest.js";
 import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./platformImports.js";
 
 /**
@@ -20,7 +21,8 @@ import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./p
  * parsed whole here after all — the whole-text importer's last-resort branch, which needs the text.
  */
 
-export type WindowsLogStreamKind = "siem" | "evtxxml";
+// "hayabusa" (#3594): a Hayabusa JSON Lines timeline over the whole-read cap — see hayabusaJsonLinesFile.ts.
+export type WindowsLogStreamKind = "siem" | "evtxxml" | "hayabusa";
 
 export interface WindowsLogFileOptions {
   label: string;
@@ -41,6 +43,7 @@ export async function importWindowsLogFile(
   storedPath: string,
   opts: WindowsLogFileOptions,
 ): Promise<InvestigationState> {
+  if (kind === "hayabusa") return importHayabusaFile(ctx, caseId, storedPath, opts);
   const siem = { debug: opts.debug };
   if (kind === "siem") {
     const parsed =

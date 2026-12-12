@@ -62,7 +62,11 @@ describe("cancellableByParse — parse-driven cancellability (#2337)", () => {
 
   it("does not key on streaming alone: a streaming Plaso import stays non-cancellable", () => {
     expect(cancellableByParse("plaso", true)).toBe(false);
-    expect(cancellableByParse("hayabusa", true)).toBe(false);
+  });
+
+  it("is true for a Hayabusa JSON Lines file streamed from disk, false on its whole-file path (#3594)", () => {
+    expect(cancellableByParse("hayabusa", true)).toBe(true);
+    expect(cancellableByParse("hayabusa", false)).toBe(false);
   });
 
   it("is true for a Velociraptor JSON Lines file streamed from disk, false on its whole-file path (#2705)", () => {

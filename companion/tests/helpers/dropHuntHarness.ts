@@ -46,6 +46,8 @@ export interface Harness {
   dropWholeReadSafeBytes?: number;
   /** Every notification the sweep sent (#2982: the "import finished" message). */
   notified: NotificationEvent[];
+  /** Streamed (from-disk) imports are recorded in `calls` too, not refused (#3594). */
+  diskIngest?: boolean;
   /** The case's activity log, when the test passed one (#3368). */
   activity?: ActivityLogStore;
 }
@@ -56,6 +58,8 @@ export async function makeHarness(
     jobManager?: JobManager;
     dropWholeReadSafeBytes?: number;
     activity?: ActivityLogStore;
+    /** Record streamed (from-disk) imports in `calls` instead of refusing them (#3594). */
+    diskIngest?: boolean;
   } = {},
 ): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-hunt-"));
@@ -77,6 +81,7 @@ export async function makeHarness(
     ...(opts.jobManager ? { jobManager: opts.jobManager } : {}),
     ...(opts.activity ? { activity: opts.activity } : {}),
     ...(opts.dropWholeReadSafeBytes ? { dropWholeReadSafeBytes: opts.dropWholeReadSafeBytes } : {}),
+    ...(opts.diskIngest ? { diskIngest: true } : {}),
     sweep: async () => {
       await h.drops.scanCaseDrops("c1");
     },
@@ -138,7 +143,12 @@ function build(h: Harness): DropFolder {
     },
     ingestStreamed,
     ingestMacLoginItemBinary: refuse,
-    ingestDiskFile: refuse,
+    ingestDiskFile: h.diskIngest
+      ? async (_caseId, kind, handle, name, host) => {
+          h.calls.push({ kind, name, text: (await handle.readFile()).toString("utf8"), host });
+          return { storedName: "s", addedEvents: 1, addedIocs: 0, disclosure: [] };
+        }
+      : refuse,
     liveToolConfigs: () => new Map(),
     resolveToolForExt: () => null,
     rawExtClaimed: () => false,

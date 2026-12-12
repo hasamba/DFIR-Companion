@@ -13,9 +13,13 @@
  */
 import {
   looksLikeHayabusaNamedExport,
+  parseHayabusaRecordsYielding,
   parseHayabusaTimelineYielding,
   type HayabusaImportOptions,
+  type HayabusaParseResult,
 } from "../hayabusaImport.js";
+import { readHayabusaJsonLinesFile } from "../hayabusaJsonLinesFile.js";
+import type { LineRecordLedger } from "../lineRecordGate.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
@@ -31,26 +35,63 @@ import { recordParsedImport } from "./parsedDebug.js";
 import { importVelociraptor } from "./endpointImports.js";
 import { maxImportFileBytes } from "./importFileCap.js";
 
+export interface HayabusaIngestOptions {
+  label: string;
+  idPrefix: string; // unique per import (e.g. "h3") so ids never collide
+  importedAt: string;
+  hayabusa?: HayabusaImportOptions; // filtering overrides (aggregate, minSeverity, maxEvents…)
+  minSeverity?: Severity; // gate-aware import floor (unified Import button) — see applySeverityFloor
+  veloUrl?: string; // the Velociraptor hunt/flow GUI link, when the result was pulled from one (#1756)
+  partlyReadArtifact?: string; // the pull read had no source list: stamp every event (#1651)
+  onProgress?: (done: number, total: number) => void;
+  debug?: ImportDebugRecorder; // this attempt's decision recorder (#1736)
+  signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
+}
+
+type HayabusaParse = (
+  opts: HayabusaImportOptions & { recordLedger?: LineRecordLedger },
+) => Promise<HayabusaParseResult | null>;
+
 // Import a Hayabusa (Yamato Security) detection timeline — JSON/JSONL or CSV. Like the
 // other deterministic paths there is no AI call: the matched Sigma rule's level drives
 // severity, its title leads the description, its tactics/tags become MITRE, and IOCs /
 // asset / process-chain come from the rendered detail fields. Tagged Hayabusa as source.
-export async function importHayabusa(
+export function importHayabusa(
   ctx: ImportContext,
   caseId: string,
   text: string,
-  opts: {
-    label: string;
-    idPrefix: string; // unique per import (e.g. "h3") so ids never collide
-    importedAt: string;
-    hayabusa?: HayabusaImportOptions; // filtering overrides (aggregate, minSeverity, maxEvents…)
-    minSeverity?: Severity; // gate-aware import floor (unified Import button) — see applySeverityFloor
-    veloUrl?: string; // the Velociraptor hunt/flow GUI link, when the result was pulled from one (#1756)
-    partlyReadArtifact?: string; // the pull read had no source list: stamp every event (#1651)
-    onProgress?: (done: number, total: number) => void;
-    debug?: ImportDebugRecorder; // this attempt's decision recorder (#1736)
-    signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
-  },
+  opts: HayabusaIngestOptions,
+): Promise<InvestigationState> {
+  return importHayabusaParsed(ctx, caseId, (o) => parseHayabusaTimelineYielding(text, o), opts);
+}
+
+/**
+ * A Hayabusa JSON Lines timeline from the stored evidence file, read line by line (#3594): the file is
+ * over the whole-read cap. The same mapping and commit as `importHayabusa`, so the case gets what a
+ * whole-text import of the same file would give.
+ */
+export function importHayabusaFile(
+  ctx: ImportContext,
+  caseId: string,
+  storedPath: string,
+  opts: HayabusaIngestOptions,
+): Promise<InvestigationState> {
+  return importHayabusaParsed(
+    ctx,
+    caseId,
+    async (o) => {
+      const extracted = await readHayabusaJsonLinesFile(storedPath, { signal: opts.signal });
+      return extracted && parseHayabusaRecordsYielding(extracted, o);
+    },
+    opts,
+  );
+}
+
+async function importHayabusaParsed(
+  ctx: ImportContext,
+  caseId: string,
+  parse: HayabusaParse,
+  opts: HayabusaIngestOptions,
 ): Promise<InvestigationState> {
   const known = await knownHostIdentity(ctx, caseId); // the case's rename ledger seeds the parse (#1495)
   // #3361: a group that names the parser — see planLogRecords.
@@ -60,12 +101,13 @@ export async function importHayabusa(
     opts.idPrefix,
     recordParserGroupPrefix("hayabusa", opts.idPrefix),
   );
-  const parsedRaw = await parseHayabusaTimelineYielding(text, {
+  const parsedRaw = await parse({
     ...known,
     ...opts.hayabusa,
     debug: opts.debug,
     ...ledgerOpt(ledgerPlan),
   });
+  if (!parsedRaw) throw new Error("the Hayabusa file could not be read as JSON Lines");
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);

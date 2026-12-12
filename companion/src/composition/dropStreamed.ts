@@ -7,6 +7,7 @@
  * is a refusal — gzip, or over the drop cap — not only past the routes' 32 MB threshold. A gzip of
  * any other kind gets the routes' own GZIP_ONLY_CLOUD refusal. A Velociraptor JSON Lines export over
  * the drop cap streams the same way (#2705); any other Velociraptor shape keeps the oversize refusal.
+ * So does a Hayabusa JSON Lines timeline over the drop cap (#3594).
  */
 import { basename } from "node:path";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -18,7 +19,7 @@ import { openNoFollow } from "../storage/noFollowRead.js";
 import { sniffImportFileHeadDetail } from "../routes/importFileHead.js";
 import { GZIP_ONLY_CLOUD, readsFromDisk } from "../routes/importCloudStream.js";
 import { decideVeloDiskStream, veloDiskStreamThreshold } from "../routes/importVeloStream.js";
-import { decideWindowsLogDiskStream } from "../routes/importWindowsLogStream.js";
+import { decideHayabusaDiskStream, decideWindowsLogDiskStream } from "../routes/importWindowsLogStream.js";
 import { CLOUD_STREAM_MIN_BYTES } from "../analysis/cloudStreamLimits.js";
 import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
@@ -94,9 +95,13 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
         veloThreshold,
       );
       if (velo.refuse) return { ok: false, reason: velo.refuse };
+      // A Hayabusa JSON Lines timeline over the drop cap reads line by line (#3594) — a held hunt-wide
+      // Velociraptor Hayabusa result is always over it at the default limits.
+      const hayabusa = await decideHayabusaDiskStream({ kind, handle, size, gzip }, dropMaxBytes);
       const streams =
         velo.streams ||
         winlog ||
+        hayabusa ||
         readsFromDisk(kind, size, gzip) ||
         (isStreamKind(kind) && size > dropMaxBytes);
       if (!streams) return gzip ? { ok: false, reason: GZIP_ONLY_CLOUD } : null;
