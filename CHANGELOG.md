@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Possible Entry Points (KEV)** — exploitation-shaped activity on a host running Exchange, Confluence or MOVEit Transfer lists that product's KEV CVEs as unverified candidates, with a collect-the-build step (closes #3598)
 - **KEV match from Sigma CVE rules** — a matched Sigma rule written for a CVE now links it to CISA KEV in the AI digest and report, even when no log line names the CVE (closes #3597)
 - **Case password in the New case dialog** — optional, typed twice; the case is created already locked and opens unlocked in the creator's browser for that session
 - **GUID temp folders shortened in the Client Baseline confirm list** — `\temp\{GUID}` instead of the full random folder name

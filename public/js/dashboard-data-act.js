@@ -115,6 +115,9 @@
       el.textContent = d.hidden ? "[details ▶]" : "[details ▼]";
     },
     zoomToTimeWindow: (el) => zoomToTimeWindow(el.dataset.from, el.dataset.to),
+    // Possible Entry Points (KEV) panel (#3598) — js/dashboard-kev-entry-points.js
+    kepAddTask: (el) => kevEntryAddTask(el),
+    kepJump: (el) => jumpToEvent(el.dataset.eid, "That event is not in the loaded forensic timeline."),
     // Evidence trail in row details (#3234) — js/dashboard-evidence-trail.js
     evTrailCustody: (el) => evTrailCheckCustody(el),
     evTrailRecords: (el) => evTrailLoadRecords(el),

@@ -1,0 +1,62 @@
+// Curated product fingerprints for KEV entry-point candidates (#3598).
+//
+// The CISA KEV feed has no behaviour data, so an exploitation-shaped event (a web-server worker
+// spawning a shell, a webshell written into a web root) reaches KEV only through the PRODUCT behind
+// it. This table says how a product shows itself on such an event, and how it is spelled in KEV.
+//
+// Evidence is read only from what describes the SERVER, never from what the attacker typed:
+//   • parentExecutable — the web-server worker's own image path (structured, Sysmon ParentImage);
+//   • parentCommandLine — the worker's own command line (an IIS app pool name lives here);
+//   • writtenPath — the file a webshell-write event created (only on T1505.003 rows).
+// A child command line, and the image path of a renamed shell, are never evidence.
+//
+// Each entry needs a real on-disk fingerprint that the companion's exploitation rules can reach, and
+// positive + negative examples in tests/analysis/kevEntryCandidates.test.ts. A bare w3wp.exe,
+// tomcat9.exe or java.exe is NOT a product: with no product path behind it, nothing is listed.
+
+export type FingerprintField = "parentExecutable" | "parentCommandLine" | "writtenPath";
+
+export interface KevProductFingerprint {
+  id: string;
+  /** How the analyst reads it: "Microsoft Exchange Server". */
+  label: string;
+  /** KEV `vendorProject`, compared case-insensitively. */
+  kevVendor: string;
+  /** Matches KEV `product` spellings for this product. */
+  kevProduct: RegExp;
+  /** Any one match on its field is product evidence. */
+  evidence: readonly { field: FingerprintField; pattern: RegExp }[];
+}
+
+export const KEV_PRODUCT_FINGERPRINTS: readonly KevProductFingerprint[] = [
+  {
+    id: "ms-exchange",
+    label: "Microsoft Exchange Server",
+    kevVendor: "Microsoft",
+    kevProduct: /^exchange server$/i,
+    evidence: [
+      // IIS worker started for an Exchange app pool: w3wp.exe -ap "MSExchangeOWAAppPool" …
+      { field: "parentCommandLine", pattern: /(?:^|\s)-ap\s+"?MSExchange\w*AppPool\b/i },
+      { field: "parentExecutable", pattern: /[\\/]Exchange Server[\\/]V1[45][\\/]/i },
+      // ProxyLogon/ProxyShell drops: OWA/ECP folders of the Exchange front end.
+      {
+        field: "writtenPath",
+        pattern: /[\\/](?:FrontEnd[\\/]HttpProxy[\\/](?:owa|ecp)|ClientAccess[\\/](?:ecp|owa))[\\/]/i,
+      },
+    ],
+  },
+  {
+    id: "atlassian-confluence",
+    label: "Atlassian Confluence",
+    kevVendor: "Atlassian",
+    kevProduct: /confluence/i,
+    evidence: [{ field: "parentExecutable", pattern: /[\\/]Atlassian[\\/]Confluence[\\/]/i }],
+  },
+  {
+    id: "progress-moveit-transfer",
+    label: "Progress MOVEit Transfer",
+    kevVendor: "Progress",
+    kevProduct: /^moveit transfer$/i,
+    evidence: [{ field: "writtenPath", pattern: /[\\/]MOVEitTransfer[\\/]/i }],
+  },
+];

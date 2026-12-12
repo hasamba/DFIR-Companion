@@ -2464,6 +2464,13 @@ export const FEATURES: Feature[] = [
     private: ["CP_MARK"],
   },
   {
+    // Possible Entry Points (KEV) panel (#3598): renders the server's derived rows and keeps the
+    // event-id index the timeline details read for the per-event note.
+    file: "dashboard-kev-entry-points.js",
+    publish: ["renderKevEntryPoints", "kevEntryNoteHtml", "kevEntryAddTask"],
+    private: ["lastSignature", "requestGen", "byEvent"],
+  },
+  {
     // Host scope & clearance. Owns two pieces of view state (the loaded ledger and the status
     // filter), which is why it is an IIFE rather than bare declarations: a top-level `let` here
     // would join the shared global lexical environment. All five published names are plain

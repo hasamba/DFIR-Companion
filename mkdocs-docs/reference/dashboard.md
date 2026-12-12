@@ -382,6 +382,24 @@ Distinct from [Evidence Gaps](#evidence-gaps) above: that panel is AI-derived fr
 
 ---
 
+## Possible Entry Points (KEV)
+
+Shown when the case holds exploitation-shaped activity on a host whose product has entries in the [CISA KEV catalog](settings.md#kev) (load it in **Settings → KEV**). Exploitation-shaped means an event graded as exploiting a public-facing application (ATT&CK T1190 — e.g. a web-server worker spawning a shell) or as a webshell (T1505.003 — e.g. a script written into a web root).
+
+The product is identified only from the server's own process or the written file, never from what the attacker typed:
+
+| Product | Evidence |
+|---|---|
+| Microsoft Exchange Server | the IIS worker runs an Exchange app pool (`MSExchange…AppPool`), or a file is written under Exchange's OWA/ECP folders |
+| Atlassian Confluence | the worker runs from the Confluence install folder |
+| Progress MOVEit Transfer | a file is written under the MOVEit Transfer folder |
+
+A bare web-server worker with no product behind it lists nothing. The app-pool check reads the parent command line Sysmon recorded, so Sysmon logs imported before this version must be imported again to count. Each row shows the host, the product, that product's KEV CVEs (known ransomware use first; a CVE CISA listed after the first evidence is marked, not hidden) and links to the triggering events. The same note appears in those events' details.
+
+These are **unverified candidates**, not CVE matches: KEV gives no affected versions. **Add as task** puts the collection step — the product's build number and installed updates as of the incident — in the Playbook. The candidates never count as finding corroboration, never raise IOC risk, and are not sent to the AI. The report lists them in §4.5.1 under *Candidate entry-point CVEs to verify*.
+
+---
+
 ## Deep Pass
 
 A section (and toolbar button) between **Findings** and the **Forensic Timeline** for an analyst-triggered, batched AI pass that reads **every** graded event at or above a chosen severity floor — full coverage of a large, multi-host case a single synthesis prompt can't show.
