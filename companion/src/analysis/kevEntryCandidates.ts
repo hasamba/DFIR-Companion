@@ -17,6 +17,7 @@
 import type { KevCatalog, KevEntry } from "./kev.js";
 import {
   KEV_PRODUCT_FINGERPRINTS,
+  kevFingerprintMatches,
   type FingerprintField,
   type KevProductFingerprint,
 } from "./kevProductFingerprints.js";
@@ -107,10 +108,7 @@ function matchProduct(
 const isoDay = (s: string): string => (/^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : "");
 
 function kevForProduct(fp: KevProductFingerprint, catalog: KevCatalog): KevEntry[] {
-  const vendor = fp.kevVendor.toLowerCase();
-  return [...catalog.values()].filter(
-    (e) => e.vendorProject.trim().toLowerCase() === vendor && fp.kevProduct.test(e.product.trim()),
-  );
+  return [...catalog.values()].filter((e) => kevFingerprintMatches(fp, e.vendorProject, e.product));
 }
 
 function rankCandidates(entries: readonly KevEntry[], firstSeen: string): KevCandidateCve[] {
