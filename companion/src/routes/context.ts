@@ -91,9 +91,12 @@ export type ImportBase = {
   // Analyst-declared web-log trailer profile (#993) — read only by the "combinedlog" importer;
   // every other kind ignores it.
   combinedLog?: CombinedLogImportOptions;
-  // Analyst-declared host for this import (#1496) — read only by the Windows-log importers
-  // (Chainsaw, Hayabusa, Velociraptor) as the collector fallback; every other kind ignores it.
+  // Analyst-declared host for this import (#1496) — read by the Windows-log importers (Chainsaw,
+  // Hayabusa, Velociraptor) as the collector fallback, and by KAPE for its hostless rows (#3610).
   assetHost?: string;
+  // The machine-name slot of the KAPE output path the file came from (#3610) — read only by the KAPE
+  // import, and used only when it matches a host the case already knows (composition/kapeImportHost.ts).
+  kapeFolderHost?: string;
   // This attempt's debug recorder (#1736): importers report column mapping, skipped-row reasons and
   // fallbacks to it. Owned by whoever started the attempt; see analysis/importDebug.ts.
   debug?: ImportDebugRecorder;
@@ -113,6 +116,12 @@ export type ImportBase = {
   // then titles its rows "Velociraptor Hayabusa:".
   fromVelociraptor?: boolean;
 };
+
+/**
+ * Where an ingestStreamed import's host comes from: a declared host (#1496), or a drop file's KAPE
+ * folder candidate when its path declares none (#3610, composition/kapeImportHost.ts dropImportHost).
+ */
+export type ImportHostInput = string | { declared?: string; kapeFolderHost?: string };
 
 /**
  * A job-bound caller's hooks for the model call (#1629). Used only for an AI kind (csv/log) and only
@@ -230,7 +239,7 @@ export interface RouteContext {
     originalName: string,
     minSeverity?: Severity,
     provenance?: ArtifactProvenance,
-    assetHost?: string,
+    assetHost?: ImportHostInput,
     modelCall?: ModelCallHooks,
     debug?: ImportDebugRecorder, // this attempt's recorder (#1736)
     undoLabel?: string, // names the undo checkpoint pushed inside the import section (#3339)

@@ -6,6 +6,7 @@ import type { RegisteredJob } from "../analysis/jobManager.js";
 import { hasParseProgress } from "./importKinds.js";
 import type { createImportJobTracking } from "./importJobTracking.js";
 import type { ImportBase } from "./context.js";
+import { kapeFolderFields } from "../analysis/kapeHost.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 
 /**
@@ -49,6 +50,8 @@ export function importJobParameters(o: {
     minSeverity: o.minSeverity ?? null,
     streaming: o.streaming,
     assetHost,
+    // An /import-file KAPE CSV's folder candidate (#3610): re-matched to the case's hosts on resume.
+    kapeFolderHost: kapeFolderFields(o.kind, o.req.body?.path).kapeFolderHost ?? null,
   };
 }
 
@@ -81,5 +84,6 @@ export function buildImportBase(o: {
     ...(typeof o.req.body?.assetHost === "string" && o.req.body.assetHost
       ? { assetHost: o.req.body.assetHost }
       : {}),
+    ...kapeFolderFields(o.kind, o.req.body?.path), // the server-side path's KAPE folder (#3610)
   };
 }

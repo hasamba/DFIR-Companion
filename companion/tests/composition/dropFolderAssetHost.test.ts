@@ -6,6 +6,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { detectImportWithCustom } from "../../src/analysis/importDecision.js";
 import { createDropFolder, dropDirOf } from "../../src/composition/dropFolder.js";
+import type { ImportHostInput } from "../../src/routes/context.js";
 
 // #1496: a drop subfolder named asset=<HOST> declares the host its files came from. The sweep
 // hands that host to ingestStreamed for a text file; a raw file (EVTX → external tool) derives it
@@ -36,7 +37,7 @@ async function seed(files: Record<string, string>) {
     await writeFile(join(dropDir, ...rel.split("/")), text, "utf8");
   }
   const ingestStreamed = vi.fn(
-    async (..._args: [string, string, string, string, undefined?, undefined?, string?]) => ({
+    async (..._args: [string, string, string, string, undefined?, undefined?, ImportHostInput?]) => ({
       storedName: "s",
       addedEvents: 1,
       addedIocs: 0,
@@ -81,5 +82,16 @@ describe("drop folder — asset=<HOST> subfolder (#1496)", () => {
     const ingest = await seed({ "tools/chainsaw.json": BARE, "asset=-bad/chainsaw.json": BARE });
     expect(ingest).toHaveBeenCalledTimes(2);
     for (const call of ingest.mock.calls) expect(call[6]).toBeUndefined();
+  });
+
+  // #3610: a KAPE CSV under `<HOST>\<Category>\` declares nothing, but carries the folder candidate
+  // for the KAPE import to match against the case's known hosts; asset=HOST/ still wins.
+  it("hands a KAPE output folder's machine name over as a candidate, never as a declaration", async () => {
+    const usn =
+      "Name,Extension,EntryNumber,ParentPath,UpdateReasons,UpdateTimestamp\na.aspx,.aspx,5,.\\x,FileCreate,2025-07-18 18:06:41\n";
+    const ingest = await seed({ "SP-01/FileSystem/20250720_MFTECmd_$J_Output.csv": usn });
+    expect(ingest.mock.calls[0][6]).toEqual({ kapeFolderHost: "SP-01" });
+    const declared = await seed({ "asset=WS-7/SP-01/FileSystem/20250720_MFTECmd_$J_Output.csv": usn });
+    expect(declared.mock.calls[0][6]).toBe("WS-7");
   });
 });

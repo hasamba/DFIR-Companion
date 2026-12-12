@@ -150,6 +150,51 @@ describe("dashboard uploads large and .gz files as the raw body (#2336)", () => 
     expect(h.status.textContent).toContain("skipped by you");
   });
 
+  // #3610: KAPE CSVs name no host — one question for the whole import, its answer on every KAPE file.
+  describe("KAPE CSVs with no host (#3610)", () => {
+    const USN_HEAD = "Name,Extension,EntryNumber,ParentPath,UpdateReasons,UpdateTimestamp\n";
+    const kapeFile = (name: string, size: number) => ({
+      name,
+      type: "text/csv",
+      size,
+      slice: () => ({ text: async () => USN_HEAD }),
+    });
+    const kapeHarness = (fetch: ReturnType<typeof vi.fn>, answer: string | null) => {
+      const ask = vi.fn(async () => answer);
+      const h = harness(fetch, {
+        probeHostlessKapeCsv: (head: string) => head.includes("UpdateReasons"),
+        probeBareWindowsExport: () => ({ bare: false, computers: [] }),
+        askImportAssetHost: ask,
+      });
+      return { ...h, ask };
+    };
+    const hostOf = (fetch: ReturnType<typeof vi.fn>, i: number) => {
+      const url = (fetch.mock.calls[i] as unknown as [string])[0];
+      return new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("assetHost");
+    };
+
+    it("asks once and sends the answer with every KAPE file, a large one included", async () => {
+      const fetch = vi.fn(async () => reply(202, { kind: "kape" }));
+      const h = kapeHarness(fetch, "SP-01");
+      await h.pick([kapeFile("a_$J_Output.csv", 10), kapeFile("b_$J_Output.csv", 300 * MB)]);
+      expect(h.ask).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect([hostOf(fetch, 0), hostOf(fetch, 1)]).toEqual(["SP-01", "SP-01"]);
+    });
+
+    it("a blank answer imports them with no host; cancel skips them", async () => {
+      const blank = vi.fn(async () => reply(202, { kind: "kape" }));
+      await kapeHarness(blank, "").pick([kapeFile("a_$J_Output.csv", 10)]);
+      expect(hostOf(blank, 0)).toBeNull();
+      const cancel = vi.fn(async () => reply(202, { kind: "kape" }));
+      const h = kapeHarness(cancel, null);
+      await h.pick([kapeFile("a_$J_Output.csv", 10), kapeFile("b_$J_Output.csv", 10)]);
+      expect(h.ask).toHaveBeenCalledOnce();
+      expect(cancel).not.toHaveBeenCalled();
+      expect(h.status.textContent).toContain("skipped by you");
+    });
+  });
+
   it("shows the server's over-cap sentence for the file", async () => {
     const error = "upload exceeds the 2048 MB limit — raise DFIR_MAX_UPLOAD_MB and restart the companion";
     const fetch = vi.fn(async () => reply(413, { error }));

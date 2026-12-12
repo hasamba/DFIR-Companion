@@ -7,6 +7,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 interface ProbeApi {
   probeBareWindowsExport: (text: string) => { bare: boolean; computers: string[] };
+  probeHostlessKapeCsv: (head: string) => boolean;
 }
 
 const api = loadDashboardModule<ProbeApi>("dashboard-import-severity.js", [], {
@@ -71,5 +72,24 @@ describe("probeBareWindowsExport", () => {
   it("lists at most five distinct names, case-insensitively", () => {
     const rows = ["A", "a", "B", "C", "D", "E", "F", "G"].map((c) => JSON.stringify({ Computer: c }));
     expect(api.probeBareWindowsExport(rows.join("\n")).computers).toEqual(["A", "B", "C", "D", "E"]);
+  });
+});
+
+// #3610: a KAPE / EZ Tools CSV names no host, so the import asks once per batch which machine its
+// KAPE files came from. The probe reads the header line only.
+describe("probeHostlessKapeCsv", () => {
+  it("a USN journal or MFT CSV with no host column asks", () => {
+    expect(
+      api.probeHostlessKapeCsv("Name,Extension,EntryNumber,ParentPath,UpdateReasons,UpdateTimestamp\nx"),
+    ).toBe(true);
+    expect(api.probeHostlessKapeCsv("\uFEFFEntryNumber,ParentPath,FileName,Created0x10\r\n1,.,a,b")).toBe(
+      true,
+    );
+  });
+
+  it("a CSV that names its own host, or no EZ tool's columns, does not ask", () => {
+    expect(api.probeHostlessKapeCsv("ComputerName,ExecutableName,RunCount\nWS-7,a.exe,1")).toBe(false);
+    expect(api.probeHostlessKapeCsv("a,b\n1,2")).toBe(false);
+    expect(api.probeHostlessKapeCsv("")).toBe(false);
   });
 });

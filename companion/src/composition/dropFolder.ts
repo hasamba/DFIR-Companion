@@ -52,7 +52,7 @@ import { createHuntZipHandler, isZipCandidate } from "./dropHuntZip.js";
 import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
 import { withOfflineCollections } from "./dropOfflineCollection.js";
 import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
-import type { OfflineCollectionsPort } from "../routes/context.js";
+import type { ImportHostInput, OfflineCollectionsPort } from "../routes/context.js";
 import type { IngestArtifactFile, IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
@@ -82,7 +82,7 @@ import {
 } from "../analysis/dropScan.js";
 import { createSweepRecorder } from "./dropIncremental.js";
 import { createDropLinkReporter, type DropLink } from "./dropLinkReport.js";
-import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
+import { dropImportHost } from "./kapeImportHost.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { dropActivityHook, notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -122,7 +122,7 @@ export interface DropFolderDeps {
     originalName: string,
     minSeverity?: undefined,
     provenance?: undefined,
-    assetHost?: string, // the declared host of a file under drop/asset=<HOST>/ (#1496)
+    assetHost?: ImportHostInput, // declared (asset=<HOST>/, #1496) or a KAPE folder candidate (#3610)
     modelCall?: ModelCallHooks, // names the sweep job's model when a CSV/log runs one (#1629)
     debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
   ) => Promise<StreamedIngestResult>;
@@ -589,8 +589,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
             unknownImportHintFor(name, text) ?? "unrecognized file type (not a supported import format)",
         };
       }
-      // A file under drop/asset=<HOST>/ imports with that host declared (#1496).
-      const assetHost = assetHostFromDropRelpath(file.relpath);
+      // asset=<HOST>/ declares the host (#1496); else a KAPE `<HOST>\<Category>\` folder is a candidate (#3610).
+      const assetHost = dropImportHost(file.relpath);
       const r = await ingestStreamed(
         caseId,
         kind,
@@ -598,7 +598,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         name,
         undefined,
         undefined,
-        assetHost || undefined,
+        assetHost,
         modelCall,
         debug,
       );

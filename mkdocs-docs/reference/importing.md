@@ -39,6 +39,34 @@ valid computer name or FQDN; anything else is refused with the reason. The decla
 recorded on the import's analysis run and in the case's rename ledger as an **analyst** assertion,
 kept apart from what a collector or the machine itself wrote.
 
+### KAPE / EZ Tools CSVs
+
+Most EZ Tools CSVs name no machine at all (only Prefetch rows can carry a `ComputerName`). A
+webshell write seen only in a USN journal is still graded, but with no host it cannot appear in
+anything that works per host: the Hosts list, the host graph and **Possible Entry Points (KEV)**.
+A KAPE file gets its host in one of two ways, and every row it gives a host to says which:
+
+- **The host you declare.** When the Import button reads KAPE CSVs that name no host, it asks
+  once **for the whole import**: one answer covers every such KAPE file you picked, large files
+  included. **Import as this host** puts the host on every row; **Import as-is** leaves the rows
+  with no host; **Skip** skips those KAPE files. In the drop folder, `asset=<HOST>/` does the same.
+  The row's description ends `[host … declared for this import]`.
+- **The KAPE output folder's name, only when the case already knows that machine.** KAPE writes
+  module output to `<destination>\<machine>\<category>\` (for example `SP-01\FileSystem\`) and a
+  collection to `<destination>\<machine>\C\…`. A file imported from such a folder (from the drop
+  folder, by path, or as an external tool's output from a raw `$J`) takes that folder's name as its
+  host **only** if the case already has a host by that name from other evidence (its event logs,
+  for example). A name the case has never seen — a case name, a mistyped `%m`, the workstation KAPE
+  ran on — is not used, and the rows keep no host. The row's description ends
+  `[host … from the KAPE output folder name, matching a host in the case]`.
+
+A declared host wins over the folder. A file whose own rows name a host is left as it is. The
+format's own **Import KAPE/EZ** button does not ask; use the Import button or the drop folder.
+
+To place rows of a KAPE file you imported before this version, import it again with the host: the
+new rows carry the host and appear beside the old ones, which you can remove by undoing the earlier
+import.
+
 ## Supported Formats
 
 | Category | Formats |
@@ -3611,7 +3639,9 @@ declares the host every file under it came from — the drop-folder form of the 
 *Which host did this file come from?* prompt (above). It applies to Windows log exports with no
 collector name inside (Chainsaw, Hayabusa, Velociraptor GUI downloads), including a raw `.evtx`
 handed to an external tool; a file that names its own collector is never overridden, and any other
-kind of file ignores it. An invalid host name declares nothing.
+kind of file ignores it. An invalid host name declares nothing. A KAPE / EZ Tools CSV takes the
+declared host too, and with no `asset=` folder can take its KAPE output folder's name when the case
+already knows that machine — see [KAPE / EZ Tools CSVs](#kape-ez-tools-csvs).
 
 Every auto-processed file's outcome (imported / failed / pending, with reason) is appended to a
 running `drop-log.txt` in the same `drop/` folder — including the terminal outcome once a
