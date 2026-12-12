@@ -8,11 +8,6 @@
   ],
   "watch": [
     {
-      "vendor": "Microsoft",
-      "product": "^sharepoint( server)?$",
-      "note": "needs SharePoint LAYOUTS webshell writes graded first (#3603)"
-    },
-    {
       "vendor": "Adobe",
       "product": "^coldfusion$",
       "note": "Windows/Linux app server; install folder identifies it"

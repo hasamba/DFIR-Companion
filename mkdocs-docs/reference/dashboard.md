@@ -393,6 +393,7 @@ The product is identified only from the server's own process or the written file
 | Microsoft Exchange Server | the IIS worker runs an Exchange app pool (`MSExchange…AppPool`), or a file is written under Exchange's OWA/ECP folders |
 | Atlassian Confluence | the worker runs from the Confluence install folder |
 | Progress MOVEit Transfer | a file is written under the MOVEit Transfer folder |
+| Microsoft SharePoint Server | a webshell-shaped page is created in SharePoint's LAYOUTS folder (the IIS worker or a script host writing it, or a known ToolShell page name such as `spinstall0.aspx`) |
 
 A bare web-server worker with no product behind it lists nothing. The app-pool check reads the parent command line Sysmon recorded, so Sysmon logs imported before this version must be imported again to count. Each row shows the host, the product, that product's KEV CVEs (known ransomware use first; a CVE CISA listed after the first evidence is marked, not hidden) and links to the triggering events. The same note appears in those events' details.
 

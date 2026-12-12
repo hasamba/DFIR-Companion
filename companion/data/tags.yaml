@@ -343,6 +343,64 @@ web_root_script_created:
   severity: Medium
   view: 'Webshell writes'
 
+# SharePoint's LAYOUTS folder (#3603) is served to every site as /_layouts/, so a page dropped there is a
+# webshell on the whole farm — ToolShell (CVE-2025-53770/53771) wrote spinstall0.aspx there from encoded
+# PowerShell that w3wp.exe spawned. It is not under any web root the rules above know, so those writes
+# stayed Info. The path is matched in both spellings (Sysmon can log the 8.3 form, WEBSER~1), hives 15
+# and 16 only. SharePoint writes LAYOUTS pages ITSELF when it is serviced or a solution is deployed
+# (msiexec/setup for a CU, OWSTIMER/WSSADMIN for a WSP), so a create there is NOT suspicious on its own:
+# only three shapes are graded, and every other create is tag-only, with no technique.
+#
+# High: w3wp.exe itself writing a page there — a site never writes its own pages at run time.
+sharepoint_layouts_script_write:
+  description: IIS worker (w3wp.exe) writing a page into SharePoint LAYOUTS (webshell upload)
+  all:
+    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/]w3wp\.exe - TargetFilename=', flags: 'i' }
+  tags: ['webshell-write', 'persistence', 'sharepoint']
+  mitre: ['T1505.003']
+  severity: High
+  view: 'Webshell writes'
+
+# High: a documented ToolShell page name created there, by any writer — from USN alone too, since the
+# journal is often the only record left. spinstall0.aspx and its variants (spinstallb.aspx …), info3.aspx.
+sharepoint_toolshell_file:
+  description: ToolShell webshell page created in SharePoint LAYOUTS (spinstall*.aspx, info3.aspx)
+  all:
+    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/](?:[^\n]*[\\/])?(?:spinstall[0-9a-z]*|info3)\.aspx$', flags: 'i' }
+  any:
+    - { field: description, regex: '\(EID 11\) - Image=', flags: 'i' }
+    - { field: description, regex: '^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b', flags: 'i' }
+  tags: ['webshell-write', 'persistence', 'sharepoint', 'toolshell']
+  mitre: ['T1505.003']
+  severity: High
+  view: 'Webshell writes'
+
+# Medium: a script host or download LOLBin writing a page there — ToolShell's own writer. Supported
+# SharePoint deployment never writes LAYOUTS pages from one; an admin copying a page by hand is the rare
+# legitimate case, dismissed once through the FP workflow. w3wp is left to the High rule above.
+sharepoint_layouts_scripthost_write:
+  description: Script host writing a page into SharePoint LAYOUTS (possible webshell drop)
+  all:
+    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/](?:powershell|pwsh|cmd|cscript|wscript|mshta|certutil|bitsadmin)\.exe - TargetFilename=', flags: 'i' }
+  tags: ['webshell-write', 'persistence', 'sharepoint']
+  mitre: ['T1505.003']
+  severity: Medium
+  view: 'Webshell writes'
+
+# Any other page created there: tag only, NO technique (a T1505.003 would make an ungraded servicing write
+# look exploitation-shaped to the KEV entry-points panel). Searchable in the super-timeline.
+sharepoint_layouts_page_created:
+  description: Page created in SharePoint LAYOUTS
+  all:
+    - { field: path, regex: '[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+  any:
+    - { field: description, regex: '\(EID 11\) - Image=', flags: 'i' }
+    - { field: description, regex: '^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b', flags: 'i' }
+  tags: ['sharepoint-layouts-write']
+  view: 'Webshell writes'
+
 # Web vulnerability scanners (#1964). Offensive tooling, not routine admin enumeration, so Medium —
 # unlike the tag-only host discovery in reconTechniques.ts. The tool must be an argv token (after
 # start, whitespace, a quote or a path separator) FOLLOWED by an argument (-flag, an IP or a URL),

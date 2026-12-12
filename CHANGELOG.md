@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **SharePoint LAYOUTS webshell writes** — a page dropped in SharePoint's LAYOUTS folder by the IIS worker or a script host, or a ToolShell page name (`spinstall0.aspx`), is graded High/Medium, and the Possible Entry Points (KEV) panel now lists SharePoint (closes #3603)
 - **KEV product coverage check** — a weekly job opens one issue when KEV entries arrive for server products the Possible Entry Points panel does not recognise yet (closes #3606)
 - **Possible Entry Points (KEV)** — exploitation-shaped activity on a host running Exchange, Confluence or MOVEit Transfer lists that product's KEV CVEs as unverified candidates, with a collect-the-build step (closes #3598)
 - **KEV match from Sigma CVE rules** — a matched Sigma rule written for a CVE now links it to CISA KEV in the AI digest and report, even when no log line names the CVE (closes #3597)

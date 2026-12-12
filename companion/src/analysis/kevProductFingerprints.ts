@@ -64,6 +64,21 @@ export const KEV_PRODUCT_FINGERPRINTS: readonly KevProductFingerprint[] = [
     kevProduct: /^moveit transfer$/i,
     evidence: [{ field: "writtenPath", pattern: /[\\/]MOVEitTransfer[\\/]/i }],
   },
+  {
+    // #3603: a page created in LAYOUTS (ToolShell's spinstall0.aspx), in both path spellings. The
+    // tagger grades only the suspicious shapes of that write with T1505.003. The IIS app-pool name is
+    // NOT used: SharePoint pools are named by the admin, so a prefix would match unrelated pools.
+    id: "ms-sharepoint",
+    label: "Microsoft SharePoint Server",
+    kevVendor: "Microsoft",
+    kevProduct: /^sharepoint(?: server)?$/i,
+    evidence: [
+      {
+        field: "writtenPath",
+        pattern: /[\\/](?:Web Server Extensions|WEBSER~\d)[\\/]1[56][\\/]TEMPLATE[\\/]LAYOUTS[\\/]/i,
+      },
+    ],
+  },
 ];
 
 /** True when a KEV entry's vendor + product is this fingerprint's product (the panel and #3606 share it). */
