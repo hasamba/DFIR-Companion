@@ -8,6 +8,7 @@ import {
   compileCoverage,
   hasChanges,
   renderReport,
+  reviewId,
   serializeCoverage,
   validateFeed,
   type CoverageFile,
@@ -68,7 +69,13 @@ describe("validateFeed", () => {
   it.each([
     ["no array", { vulnerabilities: null }, /no vulnerabilities array/],
     ["an empty feed", { vulnerabilities: [] }, /empty/],
-    ["a count mismatch", { count: 5, vulnerabilities: [row("CVE-2026-0001", "A", "B")] }, /count says 5/],
+    ["a count mismatch", { count: 5, vulnerabilities: [row("CVE-2026-0001", "A", "B")] }, /count is 5/],
+    [
+      "a missing count",
+      { count: undefined, vulnerabilities: [row("CVE-2026-0001", "A", "B")] },
+      /count is undefined/,
+    ],
+    ["a string count", { count: "1", vulnerabilities: [row("CVE-2026-0001", "A", "B")] }, /count is "1"/],
     [
       "a duplicate CVE",
       { vulnerabilities: [row("CVE-2026-0001", "A", "B"), row("CVE-2026-0001", "A", "B")] },
@@ -82,7 +89,10 @@ describe("validateFeed", () => {
       /invalid dateAdded/,
     ],
   ])("refuses %s", (_name, json, error) => {
-    expect(() => validateFeed(json)).toThrow(error);
+    const rows = (json as { vulnerabilities?: unknown }).vulnerabilities;
+    // A correct count unless the case sets its own, so each case fails on the thing it names.
+    const counted = { count: Array.isArray(rows) ? rows.length : undefined, ...json };
+    expect(() => validateFeed(counted)).toThrow(error);
   });
 });
 
@@ -183,6 +193,43 @@ describe("buildReport", () => {
     expect(a.unclassified.map((g) => g.vendor)).toEqual(["Alpha", "Beta"]);
     const b = buildReport(feed([...rows].reverse()), compiled, isCovered);
     expect(renderReport(b)).toBe(renderReport(a));
+  });
+});
+
+describe("reviewId (#3606 review)", () => {
+  const compiled = compileCoverage(COVERAGE);
+
+  it("ignores the catalog version and entries nobody has to review", () => {
+    const a = buildReport(feed(BASE_ROWS), compiled, isCovered);
+    const b = buildReport(
+      feed([...BASE_ROWS, row("CVE-2026-9001", "Microsoft", "Exchange Server")], {
+        catalogVersion: "2027.01.01",
+      }),
+      compiled,
+      isCovered,
+    );
+    expect(reviewId(b)).toBe(reviewId(a));
+    expect(renderReport(b)).toBe(renderReport(a));
+  });
+
+  it("changes when an entry to review is added or turns ransomware-linked", () => {
+    const base = reviewId(buildReport(feed(BASE_ROWS), compiled, isCovered));
+    const added = buildReport(
+      feed([...BASE_ROWS, row("CVE-2026-9002", "Adobe", "ColdFusion")]),
+      compiled,
+      isCovered,
+    );
+    expect(reviewId(added)).not.toBe(base);
+    const flipped = BASE_ROWS.map((r) =>
+      r.cveID === "CVE-2026-1002" ? { ...r, knownRansomwareCampaignUse: "Known" } : r,
+    );
+    expect(reviewId(buildReport(feed(flipped), compiled, isCovered))).not.toBe(base);
+  });
+
+  it("is printed in the issue with the accept command bound to it", () => {
+    const r = buildReport(feed(BASE_ROWS), compiled, isCovered);
+    expect(renderReport(r)).toContain(`--accept ${reviewId(r)}`);
+    expect(renderReport(r)).not.toContain("2026.12.20");
   });
 });
 

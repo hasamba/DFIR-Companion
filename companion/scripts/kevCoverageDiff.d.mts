@@ -55,3 +55,4 @@ export function hasChanges(report: Report): boolean;
 export function renderReport(report: Report): string;
 export function acceptSnapshot<T extends CoverageFile>(cov: T, feed: Feed): T;
 export function serializeCoverage(cov: CoverageFile): string;
+export function reviewId(report: Report): string;

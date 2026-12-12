@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * Weekly KEV product-coverage check (#3606) — the pure half. The I/O is in kev-coverage-check.mjs.
  *
@@ -42,8 +44,9 @@ export function validateFeed(json) {
   }
   const rows = json.vulnerabilities;
   if (rows.length === 0) throw new Error("KEV feed: the vulnerabilities array is empty");
-  if (typeof json.count === "number" && json.count !== rows.length) {
-    throw new Error(`KEV feed: count says ${json.count}, the array holds ${rows.length}`);
+  // A truncated or reshaped feed must not pass as "nothing new" (#3606 review): count is required.
+  if (!Number.isInteger(json.count) || json.count !== rows.length) {
+    throw new Error(`KEV feed: count is ${JSON.stringify(json.count)}, the array holds ${rows.length}`);
   }
   const seen = new Set();
   const entries = rows.map((r, i) => {
@@ -186,6 +189,22 @@ export function buildReport(feed, compiled, isCovered) {
   };
 }
 
+/**
+ * Identity of what the issue asks a person to review: only the actionable content, never the live
+ * catalog version, so a feed change that adds nothing to review neither edits the issue nor
+ * invalidates an --accept (#3606 review).
+ */
+export function reviewId(r) {
+  const pick = (groups) =>
+    groups.map((g) => [g.vendor, g.product, g.cves.map((c) => [c.cveID, c.ransomware, c.flipped])]);
+  const canonical = JSON.stringify([
+    pick(r.watch),
+    pick(r.unclassified),
+    r.conflicts.map((c) => [c.vendor, c.product, c.by.map((b) => [b.bucket, b.label])]),
+  ]);
+  return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
+}
+
 export const hasChanges = (r) => r.watch.length > 0 || r.unclassified.length > 0 || r.conflicts.length > 0;
 
 // KEV text goes inside fenced blocks, so Markdown and @mentions in it stay inert. Backticks and
@@ -223,7 +242,7 @@ export function renderReport(r) {
     "The weekly KEV product-coverage check (#3606) found KEV entries nobody has reviewed against the " +
       "Possible Entry Points (KEV) panel's product list.",
     "",
-    `Feed catalog version **${literal(r.catalogVersion)}**; last reviewed snapshot **${literal(r.reviewedVersion)}**.`,
+    `Review id **${reviewId(r)}**; last reviewed snapshot **${literal(r.reviewedVersion)}**.`,
     "Covered products need nothing (their CVEs reach the panel by themselves) and excluded products are " +
       "left out on purpose, so neither appears here.",
   ];
@@ -268,10 +287,12 @@ export function renderReport(r) {
     "",
     "## When done",
     "",
-    "Add any fingerprint, update the coverage file, then record the review and commit it:",
+    "First record the review: the command refuses if the live feed now holds anything this issue did not " +
+      "show, or if `watch`/`exclude` were edited first. Then add any fingerprint and file the unclassified " +
+      "products under `watch` or `exclude`, and commit everything together:",
     "",
     "```sh",
-    "node --experimental-strip-types companion/scripts/kev-coverage-check.mjs --accept",
+    `node --experimental-strip-types companion/scripts/kev-coverage-check.mjs --accept ${reviewId(r)}`,
     "```",
     "",
     "The next weekly run closes this issue once nothing is left to review.",

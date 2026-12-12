@@ -9,9 +9,9 @@
  *       print what is left to review; write nothing
  *   node --experimental-strip-types companion/scripts/kev-coverage-check.mjs --body-file <path>
  *       also write the issue body to <path>, and `changed` / `title` to $GITHUB_OUTPUT
- *   node --experimental-strip-types companion/scripts/kev-coverage-check.mjs --accept
- *       after a person has acted on the issue: record the current feed as reviewed in
- *       data/kev-product-coverage.json (watch and exclude are never touched)
+ *   node --experimental-strip-types companion/scripts/kev-coverage-check.mjs --accept <review id>
+ *       record the feed as reviewed in data/kev-product-coverage.json, only if the live feed still
+ *       yields exactly the list the issue showed (its review id); watch and exclude are never touched
  *
  * Any failure to fetch or trust the feed exits non-zero: it never reports "nothing new" for a feed
  * it could not read.
@@ -24,6 +24,7 @@ import {
   compileCoverage,
   hasChanges,
   renderReport,
+  reviewId,
   serializeCoverage,
   validateFeed,
 } from "./kevCoverageDiff.mjs";
@@ -65,6 +66,20 @@ async function main() {
   const [feed, isCovered] = await Promise.all([fetchFeed(), loadMatcher()]);
 
   if (process.argv.includes("--accept")) {
+    // Bound to what the issue showed (#3606 review): re-reading the live feed must not record as
+    // reviewed an entry CISA added after the issue was written.
+    const expected = arg("--accept");
+    const live = reviewId(buildReport(feed, compiled, isCovered));
+    if (!expected || expected.startsWith("--")) {
+      throw new Error(`--accept needs the review id from the issue (the live feed's is ${live})`);
+    }
+    if (expected !== live) {
+      throw new Error(
+        `review id ${expected} does not match the live feed (${live}): the feed or the coverage file ` +
+          "changed since the issue was written. Run --dry-run and review what is new, or run --accept " +
+          "before editing watch/exclude.",
+      );
+    }
     writeFileSync(COVERAGE, serializeCoverage(acceptSnapshot(coverage, feed)));
     console.log(`Recorded ${feed.entries.length} KEV entries (catalog ${feed.catalogVersion}) as reviewed.`);
     return;
@@ -73,7 +88,9 @@ async function main() {
   const report = buildReport(feed, compiled, isCovered);
   const changed = hasChanges(report);
   const body = renderReport(report);
-  console.log(changed ? body : `Nothing to review (catalog ${feed.catalogVersion}).`);
+  // The live catalog version goes to the log, not the issue body, so it alone never edits the issue.
+  console.log(`catalog ${feed.catalogVersion}; review id ${reviewId(report)}`);
+  console.log(changed ? body : "Nothing to review.");
 
   const bodyFile = arg("--body-file");
   if (bodyFile && !process.argv.includes("--dry-run")) {

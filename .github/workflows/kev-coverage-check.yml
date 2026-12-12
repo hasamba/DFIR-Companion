@@ -29,8 +29,6 @@ jobs:
     name: Compare KEV products with the panel's list
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      TITLE_MARKER: "[kev-coverage]"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,18 +47,36 @@ jobs:
           node --experimental-strip-types --disable-warning=ExperimentalWarning
           companion/scripts/kev-coverage-check.mjs --body-file "$RUNNER_TEMP/kev-coverage-body.md"
 
-      # One issue, ever: found by the constant title marker. Rewritten only when the title or body
-      # changed, so a week with nothing new leaves it untouched. When nothing is left to review
-      # (someone ran --accept and committed it), the open issue is closed.
+      # Only the CURRENT default-branch revision may touch the issue (#3606 review): a re-run of an
+      # old run, or a manual run from a branch, carries another snapshot and could close or rewrite
+      # the live issue. Those runs stop after the comparison above, read-only.
+      - name: Check this run may update the issue
+        id: gate
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          head=$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)
+          if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] && [ "$head" = "$GITHUB_SHA" ]; then
+            echo "authoritative=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Read-only run: $GITHUB_REF at $GITHUB_SHA is not the current $DEFAULT_BRANCH ($head)."
+            echo "authoritative=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # One issue, ever, found by its exact title over every open issue. Rewritten only when the
+      # body changed (the body holds only what is to review, never the live catalog version), so a
+      # week with nothing new leaves it untouched. When nothing is left to review (someone ran
+      # --accept and committed it), the open issue is closed.
       - name: Open, update or close the issue
+        if: steps.gate.outputs.authoritative == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGED: ${{ steps.diff.outputs.changed }}
           TITLE: ${{ steps.diff.outputs.title }}
           BODY_FILE: ${{ runner.temp }}/kev-coverage-body.md
         run: |
-          existing=$(gh issue list --state open --limit 500 --json number,title \
-            --jq "map(select(.title | contains(\"$TITLE_MARKER\"))) | sort_by(.number) | .[0].number // empty")
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sort -n | head -1)
           if [ "$CHANGED" != "true" ]; then
             if [ -n "$existing" ]; then
               gh issue comment "$existing" --body "Nothing is left to review against the current KEV feed. Closing."
@@ -71,18 +87,22 @@ jobs:
             exit 0
           fi
           if [ -n "$existing" ]; then
-            current=$(gh issue view "$existing" --json title,body --jq '.title + "\n" + .body')
-            wanted=$(printf '%s\n' "$TITLE"; cat "$BODY_FILE")
-            if [ "$(printf '%s' "$current" | sed -e 's/[[:space:]]*$//')" = "$(printf '%s' "$wanted" | sed -e 's/[[:space:]]*$//')" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$existing" --jq .body > "$RUNNER_TEMP/current-body.md"
+            if diff -q <(sed -e 's/[[:space:]]*$//' "$RUNNER_TEMP/current-body.md") \
+                       <(sed -e 's/[[:space:]]*$//' "$BODY_FILE") >/dev/null; then
               echo "Issue #$existing is already up to date."
-              exit 0
+            else
+              gh issue edit "$existing" --body-file "$BODY_FILE"
             fi
-            gh issue edit "$existing" --title "$TITLE" --body-file "$BODY_FILE"
             exit 0
           fi
-          gh label create kev --color d93f0b --description "CISA KEV coverage" 2>/dev/null || true
-          gh issue create --title "$TITLE" --body-file "$BODY_FILE" --label kev \
-            || gh issue create --title "$TITLE" --body-file "$BODY_FILE"
+          # Resolve the label first, then create exactly once: no blind retry that could file twice.
+          label_args=()
+          if gh label create kev --color d93f0b --description "CISA KEV coverage" 2>/dev/null \
+             || gh label list --search kev --json name --jq '.[].name' | grep -qx kev; then
+            label_args=(--label kev)
+          fi
+          gh issue create --title "$TITLE" --body-file "$BODY_FILE" "${label_args[@]}"
 
       # A weekly job nobody watches rots. A failed run (feed moved or malformed, coverage file broken)
       # opens one issue; later failures comment on it. Manual runs report too.
@@ -93,8 +113,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="KEV coverage check failed"
-          existing=$(gh issue list --state open --limit 500 --json number,title \
-            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          existing=$(TITLE="$title" gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sort -n | head -1)
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "The KEV coverage check failed again: $RUN_URL"
           else
