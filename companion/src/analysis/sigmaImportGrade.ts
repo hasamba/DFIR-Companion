@@ -21,6 +21,7 @@ import {
 } from "./sigmaRuleSet.js";
 import type { MappedEvent } from "./siemImport.js";
 import { clipKeepingClientHint } from "./awsClientHint.js";
+import { extractCveIds } from "./kev.js";
 
 type Row = Record<string, unknown>;
 
@@ -125,15 +126,23 @@ export function unionSigmaMatches(lists: readonly (readonly SigmaRuleRef[])[]): 
  * matching (kevEventCves.ts) reads this segment back, and only a grading rule may corroborate.
  */
 function cveSegment(r: SigmaRuleRef, graded: boolean): string {
-  if (!r.cves?.length) return "";
-  return `, associated CVEs${graded ? "" : " (rule did not grade this row)"}: ${r.cves.join(", ")}`;
+  // A CVE named only in the title gets the segment too, so every line that offers a CVE records
+  // whether its own rule graded the row (Codex review: a sibling rule's grade must not lend it weight).
+  const ids = [...new Set([...(r.cves ?? []), ...extractCveIds(r.title)])];
+  if (!ids.length) return "";
+  return `, associated CVEs${graded ? "" : " (rule did not grade this row)"}: ${ids.join(", ")}`;
 }
+
+/** Rule metadata is free YAML text: a multi-line author or title must not break the line apart. */
+const flat = (s: string): string => s.replace(/\s*[\r\n]+\s*/g, " ");
 
 function messageLine(r: SigmaRuleRef, graded: boolean): string {
   const author = r.author ? `, author ${r.author}` : "";
   const modified = r.modified ? `, modified ${r.modified}` : "";
   const hunting = r.huntingOnly ? ", threat-hunting rule (labels only, never grades)" : "";
-  return `Sigma rule: ${r.title} [${r.id}] — level ${r.level}, status ${r.status}${cveSegment(r, graded)}${modified}${hunting}${author}, ${r.origin ?? "SigmaHQ"} ${r.release}, ${r.url}`;
+  return flat(
+    `Sigma rule: ${r.title} [${r.id}] — level ${r.level}, status ${r.status}${cveSegment(r, graded)}${modified}${hunting}${author}, ${r.origin ?? "SigmaHQ"} ${r.release}, ${r.url}`,
+  );
 }
 
 /** #2386: the head of the line that says why a matched rule did not set the severity. */

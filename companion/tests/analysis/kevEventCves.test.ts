@@ -128,6 +128,31 @@ describe("sigmaCveHits", () => {
   });
 });
 
+describe("Codex code review regressions (#3597)", () => {
+  it("a multi-line author keeps the rule on one line, so a label-only CVE never corroborates", () => {
+    const e = graded([
+      ref("a", "medium", { author: "First Author\nSecond Author", cves: ["CVE-2021-26858"] }),
+    ]);
+    expect(e.message?.split("\n").filter((l) => l.startsWith("Sigma rule:"))).toHaveLength(1);
+    expect(eventCveIdsForDisplay(e)).toEqual(["CVE-2021-26858"]);
+    expect(eventCveIdsForCorroboration(e)).toEqual([]);
+  });
+
+  it("a title-only CVE rule that did not grade stays out even when a sibling rule graded the row", () => {
+    const e = toEvent(
+      applySigmaMatches(
+        mapped(),
+        [ref("crit", "critical"), ref("t", "high", { title: "CVE-2023-46747 Exploitation Activity" })],
+        { ...SNAP, minLevel: "critical" },
+      ),
+    );
+    expect(e.severity).toBe("Critical");
+    expect(e.message).toContain("associated CVEs (rule did not grade this row): CVE-2023-46747");
+    expect(eventCveIdsForCorroboration(e)).toEqual([]);
+    expect(eventCveIdsForDisplay(e)).toEqual(["CVE-2023-46747"]);
+  });
+});
+
 describe("eventCveIdsForDisplay / eventCveIdsForCorroboration", () => {
   it("display reads the description plus every trusted Sigma CVE, not the raw message", () => {
     const e = {

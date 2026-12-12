@@ -87,7 +87,12 @@ export function eventCveIdsForCorroboration(e: CveEvent): string[] {
   if (!sigmaStamped(e)) {
     return [...new Set([...extractCveIds(e.description), ...extractCveIds(e.message ?? "")])];
   }
-  const { rest } = trailingSigmaBlock(e.message);
+  // A Sigma-looking line outside the trailing block (overlay text the block parse could not place)
+  // never falls through to the literal scan, where its not-graded mark would be lost.
+  const rest = trailingSigmaBlock(e.message)
+    .rest.split("\n")
+    .filter((l) => !SIGMA_LINE.test(l))
+    .join("\n");
   const base = splitSigmaOverlay(e.description, e.message).description;
   const sigma = sigmaCveHits(e)
     .filter((h) => h.corroborates)
