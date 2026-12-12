@@ -57,8 +57,14 @@
             setExcludeTerms(DfirTimelineView.excludeTerms().slice(0, -1)); // Backspace on empty input pops the last chip
           } else if (e.key === "Escape") {
             exIn.value = "";
+            exIn.dispatchEvent(new Event("input"));
             exIn.blur();
           }
+        });
+        exIn.addEventListener("input", () => {
+          if (exClearBtn)
+            exClearBtn.hidden =
+              !exIn.value && DfirTimelineView.excludeTerms().length === 0;
         });
         exIn.addEventListener("blur", () => {
           if (exIn.value.trim()) {
@@ -78,7 +84,10 @@
         });
       }
       if (exClearBtn)
-        exClearBtn.addEventListener("click", () => setExcludeTerms([]));
+        exClearBtn.addEventListener("click", () => {
+          if (exIn) exIn.value = "";
+          setExcludeTerms([]);
+        });
 
       function applySearch() {
         DfirTimelineView.setSearch(gs.value);

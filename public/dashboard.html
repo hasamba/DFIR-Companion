@@ -4102,9 +4102,11 @@
     <div class="sf-sep"></div>
     <span>Exclude:</span>
     <div class="sf-exclude-wrap">
-      <input id="excludeInput" type="text" placeholder="term to hide, Enter to add…" title="Hide events/IOCs/findings matching this text (case-insensitive, can be a multi-word phrase). Press Enter to add — you can add several terms; a row is hidden if it matches ANY of them. This is a view-only filter, it does not change the case." autocomplete="off" />
+      <div class="sf-search-wrap">
+        <input id="excludeInput" type="text" placeholder="term to hide, Enter to add…" title="Hide events/IOCs/findings matching this text (case-insensitive, can be a multi-word phrase). Press Enter to add — you can add several terms; a row is hidden if it matches ANY of them. This is a view-only filter, it does not change the case." autocomplete="off" />
+        <button id="clearExcludeBtn" type="button" title="Clear all exclude terms" hidden>✕</button>
+      </div>
       <div id="excludeChips"></div>
-      <button id="clearExcludeBtn" type="button" title="Clear all exclude terms" hidden>Clear</button>
     </div>
     <div class="sf-sep"></div>
     <span>Time range:</span>
@@ -5314,7 +5316,7 @@
       box.innerHTML = DfirTimelineView.excludeTerms().map((t, i) =>
         `<span class="exclude-chip"><span title="${escAttr(t)}">${esc(t)}</span><button type="button" data-i="${i}" title="Remove this exclude term">✕</button></span>`
       ).join("");
-      if (clearBtn) clearBtn.hidden = DfirTimelineView.excludeTerms().length === 0;
+      if (clearBtn) clearBtn.hidden = DfirTimelineView.excludeTerms().length === 0 && !(document.getElementById("excludeInput")?.value);
     }
     // Corroboration lens (#35): 0 = off; 2/3 = show only items observed by ≥N distinct tools. A LENS,
     // not a gate — it narrows the view but never drops state, so single-source evidence (a Sysmon-only

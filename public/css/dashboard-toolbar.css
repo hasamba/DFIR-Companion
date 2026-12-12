@@ -544,13 +544,13 @@ body { padding-bottom: var(--preflight-banner-h, 0px); }
 #globalSearch { font-size: 12px; padding: 4px 26px 4px 8px; width: 240px;
   background: var(--bg-elevated); color: var(--text-bright); border: 1px solid var(--border-color); border-radius: 5px; }
 #globalSearch:focus { outline: none; border-color: var(--accent-solid); }
-#clearSearch { position: absolute; right: 3px; background: transparent; border: none;
+#clearSearch, #clearExcludeBtn { position: absolute; right: 3px; background: transparent; border: none;
   color: var(--text-faint); cursor: pointer; padding: 0 3px; font-size: 13px; line-height: 1; }
-#clearSearch:hover { color: var(--badge-danger-text); }
+#clearSearch:hover, #clearExcludeBtn:hover { color: var(--badge-danger-text); }
 .sf-sep { width: 1px; align-self: stretch; background: var(--border-color); margin: 0 2px; }
 /* Exclude filter (#216): hide events/IOCs/findings matching any of several terms — a view-only lens. */
 .sf-exclude-wrap { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-#excludeInput { font-size: 12px; padding: 4px 8px; width: 180px;
+#excludeInput { font-size: 12px; padding: 4px 26px 4px 8px; width: 180px;
   background: var(--bg-elevated); color: var(--text-bright); border: 1px solid var(--border-color); border-radius: 5px; }
 #excludeInput:focus { outline: none; border-color: var(--badge-danger-text); }
 #excludeChips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -561,9 +561,6 @@ body { padding-bottom: var(--preflight-banner-h, 0px); }
 .exclude-chip button { background: transparent; border: none; color: inherit; cursor: pointer;
   padding: 0 3px; font-size: 12px; line-height: 1; opacity: 0.75; }
 .exclude-chip button:hover { opacity: 1; }
-#clearExcludeBtn { background: transparent; border: 1px solid var(--border-color); border-radius: 4px;
-  color: var(--text-muted); cursor: pointer; padding: 2px 7px; font-size: 11px; }
-#clearExcludeBtn:hover { color: var(--badge-danger-text); border-color: var(--badge-danger-text); }
 #filterFrom, #filterTo { font-size: 12px; padding: 3px 5px; background: var(--bg-elevated);
   color: var(--text-bright); border: 1px solid var(--border-color); border-radius: 5px; }
 #clearFiltersBtn { background: transparent; border: 1px solid var(--border-color); border-radius: 4px;
