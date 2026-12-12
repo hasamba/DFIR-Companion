@@ -321,8 +321,10 @@ export async function importKape(
     debug: opts.debug,
     ...ledgerOpt(ledgerPlan),
   });
+  // #3610: a file naming any host of its own keeps its names — judged on the whole file, before the floor.
+  const kapeHost = parsedRaw.events.some((e) => e.asset) ? undefined : opts.kapeHost;
   const floored = applySeverityFloor(parsedRaw.events, opts.minSeverity);
-  const parsed = { ...parsedRaw, events: stampKapeHost(floored, opts.kapeHost) }; // hostless rows only (#3610)
+  const parsed = { ...parsedRaw, events: stampKapeHost(floored, kapeHost) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)

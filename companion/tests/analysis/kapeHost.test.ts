@@ -6,6 +6,7 @@ import {
   stampKapeHost,
 } from "../../src/analysis/kapeHost.js";
 import { buildHostAliasIndex } from "../../src/analysis/hostAlias.js";
+import { cleanDescription } from "../../src/analysis/correlate.js";
 
 // #3610: a KAPE / EZ Tools CSV names no host, so the import gives its rows the declared host, or the
 // KAPE output folder's machine name when the case already knows that machine.
@@ -77,7 +78,7 @@ describe("stampKapeHost — hostless rows only, with a note on where the host ca
     const out = stampKapeHost(rows, { host: "SP-01", basis: "declared" });
     expect(out.map((e) => e.asset)).toEqual(["SP-01", "SP-01"]);
     expect(out[0].description).toBe(
-      "UsnJrnl: spinstall0.aspx FileCreate [host SP-01 declared for this import]",
+      "UsnJrnl: spinstall0.aspx FileCreate [host source: SP-01 declared for this import]",
     );
     expect(rows[0].asset).toBeUndefined(); // the input is not mutated
   });
@@ -85,7 +86,7 @@ describe("stampKapeHost — hostless rows only, with a note on where the host ca
   it("says when the host came from the folder name", () => {
     const out = stampKapeHost(rows, { host: "SP-01", basis: "folder" });
     expect(out[0].description).toContain(
-      "[host SP-01 from the KAPE output folder name, matching a host in the case]",
+      "[host source: SP-01 from the KAPE output folder name, a host in the case]",
     );
   });
 
@@ -95,6 +96,13 @@ describe("stampKapeHost — hostless rows only, with a note on where the host ca
       { description: "derived lead", asset: undefined },
     ];
     expect(stampKapeHost(own, { host: "SP-01", basis: "declared" })).toEqual(own);
+  });
+
+  it("is a registered derived note, so the dedup key ignores where the host came from", () => {
+    const declared = stampKapeHost(rows, { host: "SP-01", basis: "declared" })[0].description;
+    const folder = stampKapeHost(rows, { host: "SP-01", basis: "folder" })[0].description;
+    expect(cleanDescription(declared)).toBe(cleanDescription(folder));
+    expect(cleanDescription(declared)).toBe(rows[0].description);
   });
 
   it("changes nothing without a host", () => {

@@ -13,6 +13,7 @@
 // A file whose own rows name a host is left exactly as it is.
 
 import { parseAssetHost } from "./assetHost.js";
+import { appendDerivedNote } from "./derivedNote.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { shortHostName } from "./hostIdentity.js";
 
@@ -106,9 +107,13 @@ export function matchKnownHost(candidate: string, known: readonly string[], inde
   return machines.size === 1 ? same[0] : "";
 }
 
+/** A registered derived note (derivedNote.ts): stripped from the dedup key, so the same row imported
+ * once from a matched folder and once with the host declared stays one row, not two. */
+export const KAPE_HOST_NOTE_MARKER = "[host source:";
+
 const NOTE: Record<KapeHostBasis, (host: string) => string> = {
-  declared: (host) => ` [host ${host} declared for this import]`,
-  folder: (host) => ` [host ${host} from the KAPE output folder name, matching a host in the case]`,
+  declared: (host) => `${host} declared for this import`,
+  folder: (host) => `${host} from the KAPE output folder name, a host in the case`,
 };
 
 /**
@@ -122,5 +127,9 @@ export function stampKapeHost<T extends { asset?: string; description: string }>
 ): T[] {
   if (!host?.host || events.some((e) => e.asset)) return [...events];
   const note = NOTE[host.basis](host.host);
-  return events.map((e) => ({ ...e, asset: host.host, description: `${e.description}${note}` }));
+  return events.map((e) => ({
+    ...e,
+    asset: host.host,
+    description: appendDerivedNote(e.description, KAPE_HOST_NOTE_MARKER, note),
+  }));
 }

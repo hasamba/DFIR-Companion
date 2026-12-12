@@ -162,6 +162,7 @@ describe("dashboard uploads large and .gz files as the raw body (#2336)", () => 
     const kapeHarness = (fetch: ReturnType<typeof vi.fn>, answer: string | null) => {
       const ask = vi.fn(async () => answer);
       const h = harness(fetch, {
+        TextDecoder,
         probeHostlessKapeCsv: (head: string) => head.includes("UpdateReasons"),
         probeBareWindowsExport: () => ({ bare: false, computers: [] }),
         askImportAssetHost: ask,
@@ -179,6 +180,24 @@ describe("dashboard uploads large and .gz files as the raw body (#2336)", () => 
       await h.pick([kapeFile("a_$J_Output.csv", 10), kapeFile("b_$J_Output.csv", 300 * MB)]);
       expect(h.ask).toHaveBeenCalledOnce();
       expect(fetch).toHaveBeenCalledTimes(2);
+      expect([hostOf(fetch, 0), hostOf(fetch, 1)]).toEqual(["SP-01", "SP-01"]);
+    });
+
+    it("reads a UTF-16 KAPE export's header as the server does, so it is asked about too", async () => {
+      const fetch = vi.fn(async () => reply(202, { kind: "kape" }));
+      const h = kapeHarness(fetch, "SP-01");
+      const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(USN_HEAD, "utf16le")]);
+      const wide = {
+        name: "c_$J_Output.csv",
+        type: "text/csv",
+        size: 10,
+        slice: () => ({
+          text: async () => utf16.toString("latin1"), // what Blob.text() would wrongly give
+          arrayBuffer: async () => utf16.buffer.slice(utf16.byteOffset, utf16.byteOffset + utf16.length),
+        }),
+      };
+      await h.pick([kapeFile("a_$J_Output.csv", 10), wide]);
+      expect(h.ask).toHaveBeenCalledOnce();
       expect([hostOf(fetch, 0), hostOf(fetch, 1)]).toEqual(["SP-01", "SP-01"]);
     });
 

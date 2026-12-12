@@ -92,7 +92,7 @@ describe("KAPE imports carry a host (#3610)", { timeout: POLL_TIMEOUT_MS * 3 }, 
     expect(res.status, JSON.stringify(res.body)).toBe(202);
     const row = await toolshellRow(stateStore);
     expect(row.asset).toBe("SP-01");
-    expect(row.description).toContain("[host SP-01 declared for this import]");
+    expect(row.description).toContain("[host source: SP-01 declared for this import]");
   });
 
   it("the dashboard's upload route lands it on the host the analyst answered", async () => {
@@ -120,6 +120,38 @@ describe("KAPE imports carry a host (#3610)", { timeout: POLL_TIMEOUT_MS * 3 }, 
     expect(row.description).toContain("from the KAPE output folder name");
   });
 
+  // Codex review: the folder host comes only from a path the server opened, never a body field.
+  it("ignores a path in an inline import's body — that file was never read from there", async () => {
+    const { app, stateStore } = await makeApp();
+    await knowSp01(app, stateStore);
+    const res = await request(app).post("/cases/c1/import").send({
+      filename: "20250720_MFTECmd_$J_Output.csv",
+      text: USN_CSV,
+      path: "/evidence/mout/SP-01/FileSystem/20250720_MFTECmd_$J_Output.csv",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    expect((await toolshellRow(stateStore)).asset ?? "").toBe("");
+  });
+
+  it("the same file from the matched folder, then with the host declared, stays one row", async () => {
+    const { app, stateStore } = await makeApp();
+    await knowSp01(app, stateStore);
+    const root = await mkdtemp(join(tmpdir(), "dfir-kape-evidence-"));
+    const dir = join(root, "mout", "SP-01", "FileSystem");
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, "20250720_MFTECmd_$J_Output.csv");
+    await writeFile(path, USN_CSV);
+    expect((await request(app).post("/cases/c1/import-file").send({ path })).status).toBe(202);
+    await toolshellRow(stateStore);
+    const again = { filename: "x_$J_Output.csv", text: USN_CSV, assetHost: "SP-01" };
+    expect((await request(app).post("/cases/c1/import").send(again)).status).toBe(202);
+    await new Promise((r) => setTimeout(r, 1500)); // let the second import settle
+    const rows = (await stateStore.load("c1")).forensicTimeline.filter((e) =>
+      e.path?.endsWith("spinstall0.aspx"),
+    );
+    expect(rows.map((e) => e.asset)).toEqual(["SP-01"]);
+  });
+
   it("leaves the rows hostless when the folder names a machine the case has never seen", async () => {
     const { app, stateStore } = await makeApp();
     const root = await mkdtemp(join(tmpdir(), "dfir-kape-evidence-")); // outside case storage
@@ -131,7 +163,7 @@ describe("KAPE imports carry a host (#3610)", { timeout: POLL_TIMEOUT_MS * 3 }, 
     expect((await request(app).post("/cases/c1/import-file").send({ path })).status).toBe(202);
     const row = await toolshellRow(stateStore);
     expect(row.asset ?? "").toBe("");
-    expect(row.description).not.toContain("[host ");
+    expect(row.description).not.toContain("[host source:");
   });
 
   // The fix for an existing case: re-import with the host. The placed row is added beside the old

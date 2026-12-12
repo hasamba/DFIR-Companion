@@ -50,7 +50,7 @@ A KAPE file gets its host in one of two ways, and every row it gives a host to s
   once **for the whole import**: one answer covers every such KAPE file you picked, large files
   included. **Import as this host** puts the host on every row; **Import as-is** leaves the rows
   with no host; **Skip** skips those KAPE files. In the drop folder, `asset=<HOST>/` does the same.
-  The row's description ends `[host … declared for this import]`.
+  The row's description ends `[host source: … declared for this import]`.
 - **The KAPE output folder's name, only when the case already knows that machine.** KAPE writes
   module output to `<destination>\<machine>\<category>\` (for example `SP-01\FileSystem\`) and a
   collection to `<destination>\<machine>\C\…`. A file imported from such a folder (from the drop
@@ -58,7 +58,7 @@ A KAPE file gets its host in one of two ways, and every row it gives a host to s
   host **only** if the case already has a host by that name from other evidence (its event logs,
   for example). A name the case has never seen — a case name, a mistyped `%m`, the workstation KAPE
   ran on — is not used, and the rows keep no host. The row's description ends
-  `[host … from the KAPE output folder name, matching a host in the case]`.
+  `[host source: … from the KAPE output folder name, a host in the case]`.
 
 A declared host wins over the folder. A file whose own rows name a host is left as it is. The
 format's own **Import KAPE/EZ** button does not ask; use the Import button or the drop folder.

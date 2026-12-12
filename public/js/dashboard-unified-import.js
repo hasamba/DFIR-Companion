@@ -153,10 +153,19 @@
         // import — asked at the first one, its answer reused. Read from the file's first 64 KB only,
         // so a large $J export is asked about too. "" = leave hostless; null = skip those files.
         let kapeBatchAnswer; // undefined until asked
+        // The bounded head, decoded as the server reads it: a UTF-16 BOM decides the encoding.
+        const headText = async (f) => {
+          const part = f.slice(0, 65536);
+          if (typeof part.arrayBuffer !== "function" || typeof TextDecoder !== "function") return part.text();
+          const b = new Uint8Array(await part.arrayBuffer());
+          const le = b[0] === 0xff && b[1] === 0xfe;
+          const be = b[0] === 0xfe && b[1] === 0xff;
+          return new TextDecoder(le ? "utf-16le" : be ? "utf-16be" : "utf-8").decode(b);
+        };
         const kapeBatchHostFor = async (f) => {
           if (typeof probeHostlessKapeCsv !== "function" || /\.gz$/i.test(f.name)) return "";
           if (typeof f.slice !== "function") return "";
-          if (!probeHostlessKapeCsv(await f.slice(0, 65536).text())) return "";
+          if (!probeHostlessKapeCsv(await headText(f))) return "";
           if (kapeBatchAnswer === undefined) {
             hideImportProgress();
             statusEl.textContent = "waiting for your answer — which host did the KAPE files in this import come from?";
