@@ -12,6 +12,13 @@ hunt button then use its language at once. Change it later with the **Change mai
 dropdown in the Suggested Fleet Hunts panel. See
 [Dashboard → Suggested Fleet Hunts](dashboard.md).
 
+**Case password** (optional, at the bottom of the dialog) creates the case already locked. Type it
+twice; nothing is created until both match and the password has at least 6 characters. Leave it
+blank for no password. The case is locked from the first moment. Your browser opens it unlocked for
+this session only, because you just typed the password; close the browser and you are asked for it
+like anyone else. Change or remove it later with
+**☰ Case lifecycle → 🔒 Password…** (see [Case Password Protection](#case-password-protection)).
+
 Cases live in the `cases/` folder (location configured by `DFIR_CASES_ROOT`).
 
 ## Opening a Case

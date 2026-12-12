@@ -49,7 +49,7 @@ import {
 // How long a delete, archive or reseed waits for writes already admitted to the case folder (#1855).
 const WRITE_QUIESCE_MS = 30_000;
 
-export interface CreateCaseInput {
+export interface CreateCaseInput extends Pick<CaseMeta, "password"> {
   caseId: string;
   name: string;
   investigator: string;
@@ -451,6 +451,7 @@ export class CaseStore {
       investigator: input.investigator,
       aiProvider: input.aiProvider,
       ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.password ? { password: input.password } : {}), // New case dialog: written locked
     };
     // Resolved once: caseDir() is existsSync-based, so re-resolving it after the mkdir below would
     // answer a different question than the one the claim is made against.

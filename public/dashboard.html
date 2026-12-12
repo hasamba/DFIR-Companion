@@ -1127,6 +1127,11 @@
       <label id="ncHuntClientRow" hidden data-safe-style="display:block; font-size:12px; margin-bottom:8px;">Client (optional)
         <select id="ncHuntClient" data-safe-style="width:100%; box-sizing:border-box; padding:5px; margin-top:3px; background:var(--bg-tertiary); color:var(--text-primary); border:1px solid #444;"></select>
         <span data-safe-style="display:block; color:var(--text-muted); font-size:11px; margin-top:3px;">Links the hunt to the client. The client's default server set fills the Servers box, unless you already chose one.</span></label>
+      <label data-safe-style="display:block; font-size:12px; margin-bottom:8px;">Case password (optional)
+        <input id="ncPassword" type="password" autocomplete="new-password" placeholder="leave blank for no password" data-safe-style="width:100%; box-sizing:border-box; padding:5px; margin-top:3px;" /></label>
+      <label data-safe-style="display:block; font-size:12px; margin-bottom:8px;">Confirm password
+        <input id="ncPasswordConfirm" type="password" autocomplete="new-password" data-safe-style="width:100%; box-sizing:border-box; padding:5px; margin-top:3px;" /></label>
+      <div data-safe-style="color:var(--text-muted); font-size:11px; margin:-4px 0 8px;">At least 6 characters. Everyone else who opens this case is asked for it; this browser stays unlocked until you close it. It cannot be recovered — change or remove it later with Case lifecycle → Password.</div>
       <div data-safe-style="margin-top:10px; display:flex; gap:8px; align-items:center;">
         <button id="ncCreate">Create case</button>
         <button id="ncCancel" data-safe-style="background:var(--border-color);color:var(--text-primary);">Cancel</button>
