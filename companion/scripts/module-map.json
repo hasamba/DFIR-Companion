@@ -845,6 +845,7 @@
     "diskImageAcquisitionLog.ts": "analysis/ingest",
     "kev.ts": "analysis/intel",
     "kevStore.ts": "analysis/intel",
+    "kevEventCves.ts": "analysis/findings",
     "knownPlaybooksData.ts": "analysis/intel",
     "knownUnknowns.ts": "analysis/workflow",
     "lateralPathDismiss.ts": "analysis/detect",

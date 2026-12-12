@@ -78,7 +78,8 @@ import { buildComplianceView, type ComplianceMappingView } from "../analysis/com
 import { segmentSessions, sessionEnvOptions, UNKNOWN_HOST } from "../analysis/sessionSegmentation.js";
 import type { ComplianceControl } from "../analysis/complianceControl.js";
 import { hasExposureFinding, type CustomerExposureSummary } from "../analysis/customerExposure.js";
-import { extractCveIds, matchKevEntries, type KevCatalog } from "../analysis/kev.js";
+import { extractCveIds, matchKevEntries, sigmaKevNote, type KevCatalog } from "../analysis/kev.js";
+import { eventCveIdsForDisplay, sigmaKevRuleTitles } from "../analysis/kevEventCves.js";
 import type { NotebookEntry } from "../analysis/notebookStore.js";
 import type { Hypothesis } from "../analysis/hypothesis.js";
 import { hypothesesSection } from "./hypothesisReport.js";
@@ -656,7 +657,8 @@ function customerExposure(exposure: CustomerExposureSummary | undefined, lines: 
 // Returns CVE ids found in the case data that CISA confirms are actively exploited.
 function gatherCaseCveIds(state: InvestigationState, exposure?: CustomerExposureSummary): string[] {
   const ids = new Set<string>();
-  for (const e of state.forensicTimeline) extractCveIds(e.description).forEach((id) => ids.add(id));
+  // #3597: plus the CVEs a matched Sigma rule is associated with (its cve.* tags).
+  for (const e of state.forensicTimeline) eventCveIdsForDisplay(e).forEach((id) => ids.add(id));
   for (const ioc of state.iocs) extractCveIds(ioc.value).forEach((id) => ids.add(id));
   // Shodan exposure: CVEs come through as "vuln:CVE-xxxx-xxxx" in exposedData.
   if (exposure) {
@@ -698,6 +700,12 @@ function kevCorrelation(
     lines.push(
       `| ${cellMd(e.cveID)} | ${cellMd(`${e.vendorProject} ${e.product}`)} | ${cellMd(e.vulnerabilityName)} | ${cellMd(e.dateAdded)} | ${ransomware} | ${cellMd(e.requiredAction)} |`,
     );
+  }
+  const sigmaTitles = sigmaKevRuleTitles(state.forensicTimeline);
+  const sigmaNotes = matches.filter((e) => sigmaTitles.get(e.cveID)?.length);
+  if (sigmaNotes.length) lines.push("");
+  for (const e of sigmaNotes) {
+    lines.push(`- ${oneLineMd(`${e.cveID}: ${sigmaKevNote(sigmaTitles.get(e.cveID) ?? [])}.`)}`);
   }
   lines.push("");
 }

@@ -102,13 +102,30 @@ export function matchKevEntries(cveIds: readonly string[], catalog: KevCatalog):
   return out;
 }
 
+// The wording for a CVE that a matched Sigma rule is associated with (#3597): a rule match can be a
+// probe or a failed attempt, and a multi-CVE rule does not say which one was tried.
+export function sigmaKevNote(titles: readonly string[]): string {
+  const shown = titles
+    .slice(0, 2)
+    .map((t) => `"${t}"`)
+    .join(", ");
+  const more = titles.length > 2 ? ` (+${titles.length - 2} more)` : "";
+  return `associated with Sigma rule ${shown}${more} matched in this case — may indicate an exploitation attempt; the match alone does not show which CVE was attempted or that it succeeded`;
+}
+
 // Build a compact KEV digest block for the synthesis prompt. Returned string is empty when
-// there are no matches (costs no tokens on a case with no exploited CVEs).
-export function buildKevDigest(matches: KevEntry[]): string {
+// there are no matches (costs no tokens on a case with no exploited CVEs). `sigmaTitles` maps a CVE
+// to the Sigma rules that associated it (#3597), so those lines say what the match does and does not prove.
+export function buildKevDigest(
+  matches: KevEntry[],
+  sigmaTitles?: ReadonlyMap<string, readonly string[]>,
+): string {
   if (!matches.length) return "";
   const lines = matches.map((e) => {
     const ransomNote = e.knownRansomwareCampaignUse === "Known" ? " [RANSOMWARE CAMPAIGN]" : "";
-    return `- ${e.cveID} (${e.vendorProject} ${e.product})${ransomNote} — ${e.vulnerabilityName}. Patch: ${e.requiredAction}`;
+    const titles = sigmaTitles?.get(e.cveID);
+    const sigma = titles?.length ? ` (${sigmaKevNote(titles)})` : "";
+    return `- ${e.cveID} (${e.vendorProject} ${e.product})${ransomNote}${sigma} — ${e.vulnerabilityName}. Patch: ${e.requiredAction}`;
   });
   return `KEV-MATCHED CVEs (CISA Known Exploited Vulnerabilities — actively exploited in the wild):\n${lines.join("\n")}\n\n`;
 }

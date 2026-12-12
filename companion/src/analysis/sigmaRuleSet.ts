@@ -21,7 +21,7 @@ import {
   sourceResolver,
   type SigmaLogSourceDef,
 } from "./sigmaLogSources.js";
-import { parseSigmaRule } from "./sigmaRule.js";
+import { cveIdsFromTags, parseSigmaRule } from "./sigmaRule.js";
 import {
   compileSigmaExclusions,
   isSigmaExcluded,
@@ -94,6 +94,8 @@ export interface SigmaRuleRef {
   /** Its source's own minimum level to raise severity (#2499: Suzaku); absent = the snapshot's. */
   gradeFloor?: SigmaLevel;
   mitre: string[];
+  /** CVE ids from the rule's `cve.*` tags (#3597); absent when it names none. */
+  cves?: string[];
   /** The rule's own `modified` (or `date`) — versions the match (#2204). */
   modified?: string;
   /** Under rules-threat-hunting/: low-fidelity by design, so it only ever tags (#2204). */
@@ -291,6 +293,7 @@ function classify(
   }
   if (reasons.length || !compiled || !level)
     return { entry: { ...head, source: def.id, outcome: "refused", reasons } };
+  const cves = cveIdsFromTags(rule.tags);
   const ref: SigmaRuleRef = {
     id: head.id,
     title: rule.title,
@@ -305,6 +308,7 @@ function classify(
     ...(origin ? { origin: origin.name } : {}),
     ...(origin?.minLevel ? { gradeFloor: origin.minLevel } : {}),
     mitre: rule.mitreTechniques,
+    ...(cves.length ? { cves } : {}),
     ...(rule.modified || rule.date ? { modified: rule.modified ?? rule.date } : {}),
     huntingOnly: file.path.startsWith(`${SIGMA_HUNTING_DIR}/`),
     fields: valueFields(rule),

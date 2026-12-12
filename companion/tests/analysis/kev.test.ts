@@ -174,4 +174,13 @@ describe("buildKevDigest", () => {
     expect(digest).toContain("CVE-2021-44228");
     expect(digest).toContain("CVE-2024-38094");
   });
+
+  it("says a Sigma-associated CVE is a rule association, not proof of compromise (#3597)", () => {
+    const digest = buildKevDigest([ENTRY_A, ENTRY_B], new Map([["CVE-2024-38094", ["SharePoint Probe"]]]));
+    const line = digest.split("\n").find((l) => l.includes("CVE-2024-38094")) ?? "";
+    expect(line).toContain('Sigma rule "SharePoint Probe"');
+    expect(line).toContain("may indicate an exploitation attempt");
+    const other = digest.split("\n").find((l) => l.includes("CVE-2021-44228")) ?? "";
+    expect(other).not.toContain("Sigma");
+  });
 });

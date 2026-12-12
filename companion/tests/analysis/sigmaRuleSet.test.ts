@@ -79,6 +79,22 @@ describe("buildSigmaRuleSet", () => {
     ]);
   });
 
+  it("records a rule's cve.* tags as normalised CVE ids on its ref (#3597)", () => {
+    const text = ruleText({
+      id: "cve",
+      detection: "  sel:\n    eventSource: cloudtrail.amazonaws.com\n    eventName: StopLogging",
+    }).replace(
+      "tags:\n",
+      "tags:\n  - cve.2021-26858\n  - cve.2022-26134\n  - cve.2021-26858\n  - cve.bogus\n",
+    );
+    const set = buildSigmaRuleSet([file("rules/cloud/aws/cloudtrail/cve.yml", text)], META);
+    const m = matchSigmaRecord(set, "aws-cloudtrail", {
+      eventSource: "cloudtrail.amazonaws.com",
+      eventName: "StopLogging",
+    });
+    expect(m.matches[0].ref.cves).toEqual(["CVE-2021-26858", "CVE-2022-26134"]);
+  });
+
   it("filters out experimental rules by default", () => {
     const exp = file(
       "x.yml",

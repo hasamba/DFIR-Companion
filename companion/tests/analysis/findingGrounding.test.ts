@@ -539,6 +539,31 @@ describe("groundAndScoreFindings — verdict-first / hunt-artifact / KEV signals
   });
 });
 
+describe("groundAndScoreFindings — Sigma-associated KEV CVEs (#3597)", () => {
+  const stamped = { producer: { tool: "IIS", ruleVersions: ["sigma:r:abc:test:high:none"] } } as never;
+  const line = (level: string, graded: boolean) =>
+    `GET /ecp/x\nSigma rule: Reset Pattern [r1] — level ${level}, status test, associated CVEs${graded ? "" : " (rule did not grade this row)"}: CVE-2021-26858, SigmaHQ r, https://x`;
+  const run = (message: string) =>
+    groundAndScoreFindings({
+      findings: [f({ id: "f1", relatedEventIds: ["e1"] })],
+      scopedEvents: [
+        ev({ id: "e1", severity: "High", message, sources: ["T"], asset: "H", canonical: stamped }),
+      ],
+      iocs: [],
+      graphLinkedEventIds: new Set(),
+      kevCveIds: new Set(["CVE-2021-26858"]),
+    })[0].corroboration?.kevLinked;
+
+  it("a high rule that graded the row links its associated CVE", () => {
+    expect(run(line("high", true))).toBe(true);
+  });
+
+  it("a rule that only labelled the row, or a medium one, does not", () => {
+    expect(run(line("high", false))).toBe(false);
+    expect(run(line("medium", true))).toBe(false);
+  });
+});
+
 describe("groundAndScoreFindings — decoy binary gate (#1502)", () => {
   const MIMI_DESC =
     "Chainsaw/Sigma: Binary Rename - Sysmon Process create (EID 1) - Image=C:\\T\\mimikatz.exe - CommandLine=mimikatz.exe privilege::debug sekurlsa::logonpasswords [renamed binary: mimikatz.exe is really Cmd.Exe]";

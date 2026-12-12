@@ -26,6 +26,7 @@ import { backfillScriptC2Findings } from "../scriptBlockC2Findings.js";
 import type { HostAliasIndex } from "../hostAlias.js";
 import { shortHost } from "../iocAnchors.js";
 import { extractCveIds, matchKevEntries, type KevCatalog } from "../kev.js";
+import { eventCveIdsForCorroboration } from "../kevEventCves.js";
 import type { PlaybookTask } from "../playbook.js";
 import { demoteCompletedNextSteps } from "../priorWork.js";
 import {
@@ -718,10 +719,8 @@ function collectKevCveIds(
 ): Set<string> | undefined {
   if (!kevCatalog || kevCatalog.size === 0) return undefined;
   const cveIds = new Set<string>();
-  for (const e of inScope) {
-    extractCveIds(e.description).forEach((id) => cveIds.add(id));
-    if (e.message) extractCveIds(e.message).forEach((id) => cveIds.add(id));
-  }
+  // #3597: a Sigma rule's associated CVE counts only when that rule graded the row high/critical.
+  for (const e of inScope) eventCveIdsForCorroboration(e).forEach((id) => cveIds.add(id));
   for (const i of iocs) extractCveIds(i.value).forEach((id) => cveIds.add(id));
   return new Set(matchKevEntries([...cveIds], kevCatalog).map((m) => m.cveID));
 }

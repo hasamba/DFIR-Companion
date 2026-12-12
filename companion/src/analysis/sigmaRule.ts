@@ -150,6 +150,23 @@ function techniquesFromTags(tags: readonly string[]): string[] {
   return out;
 }
 
+const CVE_TAG = /^cve\.((?:1999|20\d{2})-\d{4,})$/i;
+
+/**
+ * The CVE ids a rule names in its `cve.YYYY-NNNN` tags (#3597), normalised to `CVE-YYYY-NNNN`, in
+ * tag order, once each. A rule written for a specific vulnerability carries it here even when its
+ * title does not ("ProxyLogon Reset Virtual Directories Based On IIS Log" → cve.2021-26858).
+ */
+export function cveIdsFromTags(tags: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const tag of tags) {
+    const m = CVE_TAG.exec(tag.trim());
+    const id = m ? `CVE-${m[1]}` : "";
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 function readLogsource(doc: Plain, out: Refusals): SigmaLogsource | null {
   const raw = doc.logsource;
   if (!isPlain(raw)) {
