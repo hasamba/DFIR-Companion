@@ -6,6 +6,7 @@ import { buildAttackPhases } from "./burstDetect.js";
 import { buildAssetGraph } from "./assetGraph.js";
 import type { HostAliasIndex } from "./hostAlias.js";
 import { extractCveIds, matchKevEntries, buildKevDigest, type KevCatalog } from "./kev.js";
+import { eventCveIdsForDisplay, sigmaKevRuleTitles } from "./kevEventCves.js";
 import {
   rankConnectiveIocs,
   buildConnectiveIocDigest,
@@ -608,10 +609,10 @@ export function buildSynthesisContext(
   let kevBlock = "";
   if (kevCatalog && kevCatalog.size > 0) {
     const cveIds = new Set<string>();
-    for (const e of scopedEvents) extractCveIds(e.description).forEach((id) => cveIds.add(id));
+    for (const e of scopedEvents) eventCveIdsForDisplay(e).forEach((id) => cveIds.add(id));
     for (const ioc of state.iocs) extractCveIds(ioc.value).forEach((id) => cveIds.add(id));
     const kevMatches = matchKevEntries([...cveIds], kevCatalog);
-    kevBlock = buildKevDigest(kevMatches);
+    kevBlock = buildKevDigest(kevMatches, sigmaKevRuleTitles(scopedEvents));
   }
 
   // Connective indicators (#200): rank IOCs by cross-host / multi-tool reach so the model anchors

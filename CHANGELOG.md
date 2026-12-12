@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **KEV match from Sigma CVE rules** — a matched Sigma rule written for a CVE now links it to CISA KEV in the AI digest and report, even when no log line names the CVE (closes #3597)
 - **Case password in the New case dialog** — optional, typed twice; the case is created already locked and opens unlocked in the creator's browser for that session
 - **GUID temp folders shortened in the Client Baseline confirm list** — `\temp\{GUID}` instead of the full random folder name
 - **Client Baseline confirm list layout** — the table fits the screen with set column widths, wrapped paths and a compact Hosts cell

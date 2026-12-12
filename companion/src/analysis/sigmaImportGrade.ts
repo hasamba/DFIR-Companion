@@ -120,11 +120,20 @@ export function unionSigmaMatches(lists: readonly (readonly SigmaRuleRef[])[]): 
   return [...seen.values()];
 }
 
-function messageLine(r: SigmaRuleRef): string {
+/**
+ * #3597: the CVEs the rule is written for, and whether THIS rule set the row's severity — KEV
+ * matching (kevEventCves.ts) reads this segment back, and only a grading rule may corroborate.
+ */
+function cveSegment(r: SigmaRuleRef, graded: boolean): string {
+  if (!r.cves?.length) return "";
+  return `, associated CVEs${graded ? "" : " (rule did not grade this row)"}: ${r.cves.join(", ")}`;
+}
+
+function messageLine(r: SigmaRuleRef, graded: boolean): string {
   const author = r.author ? `, author ${r.author}` : "";
   const modified = r.modified ? `, modified ${r.modified}` : "";
   const hunting = r.huntingOnly ? ", threat-hunting rule (labels only, never grades)" : "";
-  return `Sigma rule: ${r.title} [${r.id}] — level ${r.level}, status ${r.status}${modified}${hunting}${author}, ${r.origin ?? "SigmaHQ"} ${r.release}, ${r.url}`;
+  return `Sigma rule: ${r.title} [${r.id}] — level ${r.level}, status ${r.status}${cveSegment(r, graded)}${modified}${hunting}${author}, ${r.origin ?? "SigmaHQ"} ${r.release}, ${r.url}`;
 }
 
 /** #2386: the head of the line that says why a matched rule did not set the severity. */
@@ -188,7 +197,7 @@ export function applySigmaMatches(
   const mitre = [...stamped.mitre];
   for (const t of matches.flatMap((r) => r.mitre)) if (!mitre.includes(t)) mitre.push(t);
   const lines = [
-    ...byLevel.map(messageLine),
+    ...byLevel.map((r) => messageLine(r, graded.includes(r))),
     ...(graded.length ? [] : [`${NOT_GRADED_NOTE}${notGradedReason(lead, minLevel, vetoed)}`]),
     ...(note ? [`Sigma note: ${note}`] : []),
     ...(vetoed && veto ? [`Sigma note: ${veto.note}`] : []),

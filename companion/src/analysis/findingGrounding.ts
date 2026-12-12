@@ -34,6 +34,7 @@ import { intelOrigins } from "./intelLineage.js";
 import { actionableAssertions } from "./intelViews.js";
 import { SEVERITY_RANK } from "./forensicGate.js";
 import { extractCveIds } from "./kev.js";
+import { eventCveIdsForCorroboration } from "./kevEventCves.js";
 import { trustForSources, type SourceTrustMap } from "./sourceTrust.js";
 import { deriveSemanticKey } from "./semanticKey.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
@@ -214,11 +215,11 @@ function findingIsKevLinked(
   kevCveIds: ReadonlySet<string>,
 ): boolean {
   if (!kevCveIds.size) return false;
-  const texts: string[] = [f.title, f.description];
+  // #3597: a supporting event offers its CVEs through the same gate that built the case-wide set.
   for (const e of supporting) {
-    texts.push(e.description);
-    if (e.message) texts.push(e.message);
+    for (const cve of eventCveIdsForCorroboration(e)) if (kevCveIds.has(cve)) return true;
   }
+  const texts: string[] = [f.title, f.description];
   for (const id of f.relatedIocs ?? []) {
     const i = iocById.get(id);
     if (i) texts.push(i.value);
