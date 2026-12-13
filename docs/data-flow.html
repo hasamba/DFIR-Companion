@@ -501,7 +501,7 @@ const NODES = [
       ]},
       { h:"What else it is given", items:[
         "Existing findings: up to 150. On the first run these are the findings the importers and correlation rules created; the most severe come with detail, the rest by title only.",
-        "Case context: compromised assets, threat-intel verdicts on IOCs, CISA KEV matches.",
+        "Case context: compromised assets, threat-intel verdicts on IOCs, CISA KEV matches (including CVEs a matched Sigma rule is written for).",
         "Rule-built structure: the attack graph (process spawns, file lineage, lateral movement, network), beacon candidates, host activity spikes, attack phases.",
         "Leads: entry candidates (programs started just before each host's first script write, plus console-history downloads marked time unknown), C2 settings found in logged script blocks, and an adversary-emulation note when a Caldera agent is seen.",
         "Gaps: silent periods, ATT&CK phases with no evidence, what the collection and cloud logs can and cannot answer.",
@@ -727,6 +727,7 @@ const PANEL_GROUPS = [
   ]},
   { name:"Hosts, accounts & scope", panels:[
     ["Host & Account Ranking","Which hosts and accounts carry the attack, scored by signal rather than volume. No AI.",["detectors"]],
+    ["Possible Entry Points (KEV)","Exploitation-shaped activity on a host running Exchange, SharePoint, Confluence or MOVEit Transfer, with that product's CISA KEV entries as candidates to confirm by build and patch level. Never a CVE match. No AI.",["detectors","refdata"]],
     ["Scope & Clearance","What is affected, what was never collected, and what you have cleared. Cleared means no evidence found, not clean. Also records containment per host and account.",["decisions","state"]],
     ["Duplicate Hosts","Hosts seen under more than one name; analysis waits until you confirm each pair as one machine or two.",["detectors"]],
     ["Collection Generation Diff","What changed between two collections of the same host's persistence, or two backups of the same device.",["detectors"]],

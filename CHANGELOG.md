@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-13
+
 ### Added
 
 - **On CISA KEV in event details** — a CVE a matched Sigma rule names is marked "on CISA KEV" (with known ransomware use) in the event's details, with a small KEV badge on its timeline row (closes #3601)
@@ -91,8 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dashboard at 1024 px** — no sideways scroll, long hashes wrap in timeline rows and cockpit cards, issue numbers gone from labels, raw-only uploads update the status line, no misleading restart hint in Query Translator errors (closes #3408)
 - **Watson header on screen** — expand and close buttons stay reachable with Velociraptor connected (closes #3410)
 - **Raw-evidence banner readable in the light theme** — its background now follows the theme instead of a fixed dark brown
-
 - **Scope panel loading text** — Scope & Clearance says "Loading scope…" while it waits its turn, not a bare "—"
+
 ## [0.49.0] - 2026-12-07
 
 ### Added
@@ -2112,7 +2114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Localhost companion server; evidence-first ingest; two-phase AI analysis; provider abstraction; investigation scope; CSV (Velociraptor/EDR) import.
 
-[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.46.0...v0.47.0

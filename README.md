@@ -237,6 +237,7 @@ list of known compromised hosts and users.
 - **Right-click "Send to DFIR-Companion"** - send a page's selected text, a nearby table, or a link's URL straight to the connected case from any page, not just recognized consoles
 - **Case management** - **+ New case** in dashboard (templates auto-load incident questions + import hints); captures to unknown case rejected
 - **Case password protection** - 🔒 Password… locks a case in the dashboard, enforced server-side for reads and imports; the extension asks for the case password and keeps screenshots queued until it has it; push-key webhooks keep working
+- **Case password in the New case dialog** - optionally create a case already locked; the password is typed twice
 - **Permanently delete a case** - 🗑️ Delete… in the case lifecycle menu removes a case's directory for good, with an optional ZIP/encrypted archive taken first; refuses to touch a directory that isn't a real case and won't delete an already-archived case's live folder out from under its archive
 - **Import screenshots** - multi-select PNG/JPEG/WebP; single **Import** button auto-detects artifact format (CSV/JSON/log)
 - **"Which host did this file come from?"** - a log export that names no collector asks for its host; old names fold in as former names
@@ -257,6 +258,7 @@ list of known compromised hosts and users.
 All importers are **deterministic (no AI call)**, read the artifact's own timestamps, and tag events with the real tool name for cross-source correlation. The same file can be re-imported without duplicating the timeline.
 
 - **Canonical forensic event schema** - versioned structured identities/provenance underpin imports; graph joins no longer depend on description wording
+- **KAPE imports carry a host** - the Import button asks once per import which machine hostless KAPE / EZ Tools CSVs came from, and a KAPE output folder named after a host the case already knows supplies it
 
 | Format | Key sources | Severity derived from |
 |---|---|---|
@@ -326,7 +328,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Network relationships** - TLS (Zeek `ssl`/`x509`, Suricata `tls`) becomes one row per relationship and per certificate; DNS answers are joined to the same client's later connections inside the TTL; web request chains join only through identifiers both records carry
 - **Mobile origin tags** - every iLEAPP / ALEAPP row says whether its content was recorded on this device, synced or received, from a registry pinned to upstream
 - **Masquerade and look-alike detection** (T1036.002) - a file name hiding a right-to-left override is High and shows as `<RLO>` in every view and export; a new account named one edit from a built-in or case account is High
-- **Remote access, webshells and web scanners** - AnyDesk/ScreenConnect/TeamViewer/Atera in Prefetch or Amcache → Medium (T1219); an IIS worker writing a page into a web root → High (T1505.003); sqlmap, dirsearch and similar scanners → Medium, exploit modes High
+- **Remote access, webshells and web scanners** - AnyDesk/ScreenConnect/TeamViewer/Atera in Prefetch or Amcache → Medium (T1219); an IIS worker writing a page into a web root, including SharePoint's LAYOUTS folder → High (T1505.003); sqlmap, dirsearch and similar scanners → Medium, exploit modes High
 - **SigmaHQ and Suzaku rules at import** - bundled rules grade CloudTrail, Entra, Microsoft 365, Azure Activity, GCP, Google Workspace and Apache/nginx/Squid logs (high/critical raise, lower levels tag); check, install and roll back releases, exclude benign values, re-grade an imported case, dry-run a pasted rule, and see per-source coverage in the Hunt Workbench
 - **Log4Shell shape** (T1190 / T1203) - a JVM LDAP/RMI lookup followed by the JVM spawning a shell → High
 - **Persistence executed** (T1547.001) - a process that runs a Run/RunOnce value already in the case is raised (High for script and proxy hosts)
@@ -425,6 +427,8 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **NSRL known-good hashes** (Settings) - flat hash set or direct SQLite DB query (~160 GB); auto-marks matching events/IOCs false-positive
 - **Payload deobfuscation** - auto-decodes base64 PowerShell (`-enc`, `[Convert]::FromBase64String`); extracts hidden IOCs; shows [Decoded] blocks
 - **CISA KEV integration** (Settings) - cross-reference CVEs against CISA catalog; strong initial-access signal
+- **Possible Entry Points (KEV)** - exploitation-shaped activity on a host running Exchange, SharePoint, Confluence or MOVEit Transfer lists that product's KEV CVEs as unverified candidates, with a collect-the-build step
+- **KEV match from Sigma CVE rules** - a matched Sigma rule written for a CVE links it to CISA KEV in the report and AI digest, and the event details say "on CISA KEV" with a KEV badge on the row
 - **Composite IOC risk score** - weighted critical/high/medium/low/benign tier per indicator, shown as a badge, filter lens, and report column
 - **IOC corroboration** - ⊕ N badge shows how many tools observed each indicator
 - **IOC provenance** - each IOC classed detection-linked (seen in a Low+ event) vs telemetry-only (Info only), distinct from the threat-intel verdict; per-IOC badge + All/Detection-linked/Telemetry-only filter
@@ -442,6 +446,8 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Internal Hunt Workbench** - typed field queries with Boolean logic, ranges, regex, grouping, saved hunts and entity pivots over the forensic or super-timeline; each saved hunt lists its past runs; raw hits stay out of AI until promoted
 - **Velociraptor triage bundles** - browse artifacts, save bundles (built-ins include **Hayabusa Full** and an **LTH Linux** threat-hunting bundle), run them as hunts, and auto-collect + import the results
 - **Offline collector from a bundle** - **Create collector** has the Velociraptor server build an offline collector for the bundle's OS and CPU type, with a once-shown password and a verified, hash-recorded download
+- **Copy as VQL** - copy a bundle's hunt or offline collector as VQL for a Velociraptor notebook when the Companion cannot reach the server
+- **Bundle CPU limit** - each bundle carries a hunt CPU limit (10–100%), changeable per run
 - **Clean up temporary Velociraptor artifacts** - preview and remove the query artifacts this install's finished hunts left on the server, on demand or daily
 - **AI Agent Forensics** - check chosen endpoints for tampered AI coding agents (poisoned instruction files, rogue MCP servers, hooks) with the ai-dfir-toolkit YARA/Sigma rules through Velociraptor; run status cards, findings filters, matched text kept away from the AI, and a report section
 - **AI-suggested fleet hunts** - AI proposes proactive fleet-sweep hunts grounded in the causal evidence graph (spawn chains, file lineage, lateral movement), so hunts target the relationship, not just the leaf indicator
@@ -486,6 +492,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Dark/light theme** - toggle or OS preference
 - **Text size and fonts** - choose the dashboard text size, body font and code font
 - **Attack Path views** - show the attacker path as a step list or as one swimlane per host
+- **Out-of-scope hosts labelled** - hosts ruled out of scope are labelled in the Attack Path, Now panel and Hosts view, and left out of the Now story
 - **Forensic timeline rows** - affected host + clickable finding links; report has Host column
 - **Manual add** - record missed events/IOCs (tagged `manual`, survives re-analysis)
 - **MITRE techniques** link to [attack.mitre.org](https://attack.mitre.org/)
