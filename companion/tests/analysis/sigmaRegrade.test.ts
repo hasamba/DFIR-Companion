@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { sigmaCveHits } from "../../src/analysis/kevEventCves.js";
 import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 
 // Re-grade an imported case with the current Sigma rules (#2206): the pure diff. Records are
@@ -518,5 +519,77 @@ describe("Re-grade raises a real GCP audit record through the method alias (#234
     expect(after.description).toContain("GCP DisableServiceAccount (iam)");
     for (const r of p.rows.filter((x) => x.id !== "g1"))
       expect(r.forensic!.after.message ?? "").not.toContain("Sigma rule:");
+  });
+});
+
+describe("Sigma re-grade fills in the matched-rule record (#3613)", () => {
+  /** A row stored before #3613: the token, but no record of the rules that matched. */
+  const legacy = (e: ForensicEvent): ForensicEvent => {
+    const { sigmaMatches: _drop, ...producer } = e.canonical!.producer;
+    return { ...e, canonical: { ...e.canonical!, producer } };
+  };
+
+  it("a row stored before the record is re-stamped with it under the same rules", () => {
+    const rows = stored(snapOn).map(legacy);
+    const p = plan(rows, snapOn);
+    expect(p.rows.length).toBe(2);
+    expect(p.rows.every((r) => r.kind === "token-only")).toBe(true);
+    const after = sigmaRow(p.rows.map((r) => r.forensic!.after));
+    expect(after.canonical!.producer.sigmaMatches?.map((m) => m.id)).toEqual([RULE_ID]);
+    const quiet = p.rows.find((r) => /ListBuckets/.test(r.forensic!.after.description))!;
+    expect(quiet.forensic!.after.canonical!.producer.sigmaMatches).toEqual([]);
+  });
+
+  it("a backfill that changes what KEV reads is a real change, not a re-stamp", () => {
+    const fake =
+      "Sigma rule: Example Exploit [f1] — level critical, status test, associated CVEs: CVE-2021-26855, SigmaHQ r1, https://example.invalid/r.yml";
+    const rows = stored(snapOn)
+      .map(legacy)
+      .map((e) => (/ListBuckets/.test(e.description) ? { ...e, message: `${e.message ?? ""}\n${fake}` } : e));
+    const r = plan(rows, snapOn).rows.find((x) => /ListBuckets/.test(x.forensic!.after.description))!;
+    expect(r.kind).toBe("changed");
+  });
+
+  it("finalize writes the record the merge did not restate, and is idempotent", () => {
+    const r = plan(stored(snapOn).map(legacy), snapOn).rows.find((x) =>
+      /BatchUpdateFindings/.test(x.forensic!.after.description),
+    )!;
+    const out = finalizeRegradedRow(r.forensic!.before, r.forensic!.after);
+    expect(out.canonical!.producer.sigmaMatches?.map((m) => m.id)).toEqual([RULE_ID]);
+    expect(finalizeRegradedRow(out, r.forensic!.after)).toBe(out);
+  });
+});
+
+describe("a lookalike line cannot block the backfill (#3613, Codex code review)", () => {
+  const fake =
+    "Sigma rule: Example Exploit [f1] — level critical, status test, associated CVEs: CVE-2021-26855, SigmaHQ r1, https://example.invalid/r.yml";
+
+  it("strips the real head even when a raw rule-shaped line sits above the genuine block", () => {
+    const e = sigmaRow(stored(snapOn));
+    const lines = (e.message ?? "").split("\n");
+    const at = lines.findIndex((l) => l.startsWith("Sigma rule: "));
+    const message = [...lines.slice(0, at), fake, ...lines.slice(at)].join("\n");
+    expect(splitSigmaOverlay(e.description, message).description).toBe(
+      splitSigmaOverlay(e.description, e.message).description,
+    );
+  });
+
+  it("a legacy row with that lookalike pairs under rules that match neither, and loses its false KEV hit", () => {
+    const rows = stored(snapOn).map((e) => {
+      const { sigmaMatches: _drop, ...producer } = e.canonical!.producer;
+      if (!/BatchUpdateFindings/.test(e.description))
+        return { ...e, canonical: { ...e.canonical!, producer } };
+      const lines = (e.message ?? "").split("\n");
+      const at = lines.findIndex((l) => l.startsWith("Sigma rule: "));
+      const message = [...lines.slice(0, at), fake, ...lines.slice(at)].join("\n");
+      return { ...e, message, canonical: { ...e.canonical!, producer } };
+    });
+    const before = sigmaRow(rows);
+    expect(sigmaCveHits(before).map((h) => h.cve)).toContain("CVE-2021-26855");
+    const p = plan(rows, snapOff);
+    expect(p.unmatched).toEqual([]);
+    const after = sigmaRow(p.rows.map((r) => r.forensic!.after));
+    expect(after.canonical!.producer.sigmaMatches).toBeDefined();
+    expect(sigmaCveHits(after)).toEqual([]);
   });
 });

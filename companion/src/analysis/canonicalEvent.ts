@@ -402,6 +402,18 @@ const envelopeObjectSchema = z.object({
     parserVersion: z.string().min(1),
     mappingVersion: z.string().min(1),
     ruleVersions: z.array(z.string()).optional(),
+    // #3613: the Sigma rules that matched this row (sigmaMatchRecord.ts); absent on rows stored before it.
+    sigmaMatches: z
+      .array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          level: z.string(),
+          cves: z.array(z.string()),
+          graded: z.boolean(),
+        }),
+      )
+      .optional(),
   }),
   fieldProvenance: z.record(storedFieldProvenanceSchema),
   fieldProvenanceDefaults: fieldProvenanceDefaultsSchema.optional(), // #1874: canonicalProvenanceCompact.ts

@@ -22,6 +22,7 @@ import {
 import type { MappedEvent } from "./siemImport.js";
 import { clipKeepingClientHint } from "./awsClientHint.js";
 import { extractCveIds } from "./kev.js";
+import type { SigmaMatchEntry } from "./sigmaMatchRecord.js";
 
 type Row = Record<string, unknown>;
 
@@ -122,13 +123,20 @@ export function unionSigmaMatches(lists: readonly (readonly SigmaRuleRef[])[]): 
 }
 
 /**
+ * The CVEs the rule is written for. A CVE named only in the title counts too, so every line that
+ * offers a CVE records whether its own rule graded the row (Codex review: a sibling rule's grade
+ * must not lend it weight).
+ */
+function ruleCves(r: SigmaRuleRef): string[] {
+  return [...new Set([...(r.cves ?? []), ...extractCveIds(r.title)])];
+}
+
+/**
  * #3597: the CVEs the rule is written for, and whether THIS rule set the row's severity — KEV
  * matching (kevEventCves.ts) reads this segment back, and only a grading rule may corroborate.
  */
 function cveSegment(r: SigmaRuleRef, graded: boolean): string {
-  // A CVE named only in the title gets the segment too, so every line that offers a CVE records
-  // whether its own rule graded the row (Codex review: a sibling rule's grade must not lend it weight).
-  const ids = [...new Set([...(r.cves ?? []), ...extractCveIds(r.title)])];
+  const ids = ruleCves(r);
   if (!ids.length) return "";
   return `, associated CVEs${graded ? "" : " (rule did not grade this row)"}: ${ids.join(", ")}`;
 }
@@ -160,20 +168,34 @@ function notGradedReason(lead: SigmaRuleRef, minLevel: SigmaLevel, vetoed: boole
   return `Sigma rules below the "${minLevel}" level label events but do not set severity (Settings → Sigma minimum level); any severity shown comes from the companion's other rules`;
 }
 
-/** The event with the snapshot's provenance token on its canonical producer (once). */
-function stamp(event: MappedEvent, token: string): MappedEvent {
+/**
+ * The event with the snapshot's provenance token on its canonical producer (once) and the record of
+ * the rules that matched it (#3613) — replaced, never merged: it is the verdict of this check.
+ */
+function stamp(event: MappedEvent, token: string, record: readonly SigmaMatchEntry[]): MappedEvent {
   // An envelope without a producer (older stored data) has nowhere to record provenance.
   if (!event.canonical?.producer) return event;
   const versions = event.canonical.producer.ruleVersions ?? [];
-  if (versions.includes(token)) return event;
   return {
     ...event,
     canonical: {
       ...event.canonical,
-      producer: { ...event.canonical.producer, ruleVersions: [...versions, token] },
+      producer: {
+        ...event.canonical.producer,
+        ruleVersions: versions.includes(token) ? versions : [...versions, token],
+        sigmaMatches: [...record],
+      },
     },
   };
 }
+
+const matchEntry = (r: SigmaRuleRef, graded: boolean): SigmaMatchEntry => ({
+  id: r.id,
+  title: r.title,
+  level: r.level,
+  cves: ruleCves(r),
+  graded,
+});
 
 /**
  * The event graded by one snapshot: the provenance token is always stamped (the event WAS checked,
@@ -187,8 +209,7 @@ export function applySigmaMatches(
   /** A log source's own veto on raising severity for this record (#2203: unanswered web requests). */
   veto?: { mayGrade: (ref: SigmaRuleRef) => boolean; note: string },
 ): MappedEvent {
-  const stamped = stamp(event, snapshot.token);
-  if (matches.length === 0) return stamped;
+  if (matches.length === 0) return stamp(event, snapshot.token, []);
   const minLevel = snapshot.minLevel;
   const byLevel = [...matches].sort((a, b) => rank(b.level) - rank(a.level));
   // A threat-hunting rule is low-fidelity by design: it tags, it never grades (#2204).
@@ -196,6 +217,11 @@ export function applySigmaMatches(
   const eligible = byLevel.filter((r) => !r.huntingOnly && rank(r.level) >= rank(r.gradeFloor ?? minLevel));
   const graded = veto ? eligible.filter(veto.mayGrade) : eligible;
   const vetoed = eligible.length > graded.length;
+  const stamped = stamp(
+    event,
+    snapshot.token,
+    byLevel.map((r) => matchEntry(r, graded.includes(r))),
+  );
   const lead = graded[0] ?? byLevel[0];
   const more = matches.length > 1 ? ` (+${matches.length - 1} more)` : "";
   // Only a rule that set the severity names itself in the description (#2486): a head on a row the
