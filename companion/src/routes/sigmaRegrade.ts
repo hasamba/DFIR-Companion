@@ -30,6 +30,7 @@ import { rewriteRows } from "../analysis/forensicRowRewrite.js";
 import { sigmaImportNote, sigmaSetLabel, type SigmaGradingSnapshot } from "../analysis/sigmaImportGrade.js";
 import {
   finalizeRegradedRow,
+  sigmaMatchedRow,
   regradeMergeRow,
   type RegradePlan,
   type RegradeRow,
@@ -258,9 +259,7 @@ export function registerSigmaRegradeRoutes(app: Express, ctx: RouteContext): voi
         `Sigma re-grade: ${c.raised} row(s) raised, ${c.lowered} lowered, ${c.unchanged} unchanged` +
         sigmaImportNote(
           snapshot,
-          plan.rows.filter((r) =>
-            /Sigma rule: /.test(r.forensic?.after.message ?? r.super?.after.message ?? ""),
-          ).length,
+          plan.rows.filter((r) => sigmaMatchedRow((r.forensic ?? r.super)!.after)).length,
         ),
     });
     const planned = new Map(work.map((r) => [r.id, r]));

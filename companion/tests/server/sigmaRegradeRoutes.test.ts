@@ -24,6 +24,7 @@ import { sigmaTokensOf, splitSigmaOverlay } from "../../src/analysis/sigmaRegrad
 import type { SigmaRuleSet } from "../../src/analysis/sigmaRuleSet.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { pollFor } from "../helpers/poll.js";
+import { rewriteRows } from "../../src/analysis/forensicRowRewrite.js";
 import { bundledSigmaDir, ruleFiles } from "../../src/analysis/sigmaBundledRules.js";
 import { SigmaRuleStore } from "../../src/analysis/sigmaRuleStore.js";
 import { createZip } from "../../src/analysis/zipArchive.js";
@@ -324,6 +325,37 @@ describe("POST /cases/:id/sigma/regrade — the apply (#2206)", () => {
     expect(res.body.counts).toMatchObject({ changed: 0, tokenOnly: 0 });
     expect((await stateStore.load("c1")).forensicTimeline).toEqual(before.forensicTimeline);
     expect((await meta.load("c1")).outOfDate ?? null).toBeNull();
+  });
+
+  it("fills in the matched-rule record on rows stored before it (#3613), then has no work left", async () => {
+    const app = build();
+    await importTrail(app);
+    const legacy = (e: ForensicEvent): ForensicEvent => {
+      const { sigmaMatches: _drop, ...producer } = e.canonical!.producer;
+      return { ...e, canonical: { ...e.canonical!, producer } };
+    };
+    const rows = await stateStore.forensicRowsById(
+      "c1",
+      (await stateStore.load("c1")).forensicTimeline.map((e) => e.id),
+    );
+    await rewriteRows(stateStore, "c1", rows, legacy);
+    const supers = (await superStore.query("c1", {})).events;
+    await superStore.rehome("c1", supers.map(legacy));
+    const stripped = target((await stateStore.load("c1")).forensicTimeline)!;
+    expect(stripped.canonical!.producer.sigmaMatches).toBeUndefined();
+
+    const preview = await request(app).get("/cases/c1/sigma/regrade");
+    expect(preview.body.counts.tokenOnly).toBeGreaterThan(0);
+    const res = await request(app).post("/cases/c1/sigma/regrade").send({});
+    expect(res.status).toBe(200);
+
+    const after = target((await stateStore.load("c1")).forensicTimeline)!;
+    expect(after.canonical!.producer.sigmaMatches?.map((m) => m.id)).toEqual([RULE_ID]);
+    const graded = supers.filter((e) => sigmaTokensOf(e).length);
+    expect(graded.length).toBe(2);
+    for (const e of graded) expect((await superRow(e.id))!.canonical!.producer.sigmaMatches).toBeDefined();
+    const again = await request(app).get("/cases/c1/sigma/regrade");
+    expect(again.body.counts).toMatchObject({ changed: 0, tokenOnly: 0 });
   });
 
   it("is refused for a closed case", async () => {

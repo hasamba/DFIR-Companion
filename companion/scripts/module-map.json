@@ -1091,6 +1091,7 @@
     "sigmaMainBranchClient.ts": "analysis/ingest",
     "sigmaUpdateCheck.ts": "analysis/ingest",
     "sigmaImportGrade.ts": "analysis/ingest",
+    "sigmaMatchRecord.ts": "analysis/findings",
     "sigmaOverlay.ts": "analysis/findings",
     "sigmaRegrade.ts": "analysis/ingest",
     "sigmaRegradeSources.ts": "analysis/ingest",

@@ -8,6 +8,11 @@
 // where the overlay always appends them. A Sigma-looking line inside raw record text (a script block,
 // a request) is read as plain text, exactly as before.
 //
+// #3613: that token is stamped on every row the overlay CHECKED, matched or not, so a raw line shaped
+// like a rule line could pass. A row graded since then carries the structured record of the rules
+// that matched (sigmaMatchRecord.ts) and is read from that alone; message lines are never trusted on
+// it. A row stored before the record keeps the line reader until a Sigma re-grade writes the record.
+//
 // Two readers, because the decision in #3597 separates them:
 //  • display (synthesis KEV digest, report §4.5.1): the description, plus every trusted Sigma CVE.
 //  • corroboration (finding grounding's `kevLinked`): the literal text as before, but a Sigma CVE
@@ -19,6 +24,7 @@
 
 import { extractCveIds } from "./kev.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
+import { sigmaHeadOf, sigmaMatchRecordOf, type SigmaMatchEntry } from "./sigmaMatchRecord.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 type CveEvent = Pick<ForensicEvent, "description" | "message" | "canonical">;
@@ -66,9 +72,22 @@ function hitsOfLine(line: string, noneGraded: boolean): SigmaCveHit[] {
   return [...new Set(ids)].map((cve) => ({ cve, ruleId, title, level, corroborates }));
 }
 
-/** Every CVE the overlay recorded on this row's Sigma lines; [] for a row it never stamped. */
+function hitsOfEntry(m: SigmaMatchEntry): SigmaCveHit[] {
+  const corroborates = m.graded && CORROBORATING_LEVELS.has(m.level.toLowerCase());
+  return [...new Set(m.cves)].map((cve) => ({
+    cve,
+    ruleId: m.id,
+    title: m.title,
+    level: m.level,
+    corroborates,
+  }));
+}
+
+/** Every CVE the overlay recorded for this row's matched rules; [] for a row it never stamped. */
 export function sigmaCveHits(e: CveEvent): SigmaCveHit[] {
   if (!sigmaStamped(e)) return [];
+  const record = sigmaMatchRecordOf(e);
+  if (record) return record.flatMap(hitsOfEntry);
   const { block } = trailingSigmaBlock(e.message);
   const noneGraded = block.some((l) => l.startsWith(NOT_GRADED_LINE));
   return block.flatMap((l) => hitsOfLine(l, noneGraded));
@@ -93,7 +112,14 @@ export function eventCveIdsForCorroboration(e: CveEvent): string[] {
     .rest.split("\n")
     .filter((l) => !SIGMA_LINE.test(l))
     .join("\n");
-  const base = splitSigmaOverlay(e.description, e.message).description;
+  const record = sigmaMatchRecordOf(e);
+  // A recorded row's head comes from the record: Sigma-shaped raw text cannot change what is stripped.
+  const head = record && sigmaHeadOf(record);
+  const base = record
+    ? head && e.description.startsWith(head)
+      ? e.description.slice(head.length)
+      : e.description
+    : splitSigmaOverlay(e.description, e.message).description;
   const sigma = sigmaCveHits(e)
     .filter((h) => h.corroborates)
     .map((h) => h.cve);

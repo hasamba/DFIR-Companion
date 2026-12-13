@@ -21,6 +21,8 @@ import type { ForensicEvent, Severity } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { currentCloudWording } from "./cloudRowWording.js";
+import { sameSigmaMatchRecord, sigmaMatchRecordOf } from "./sigmaMatchRecord.js";
+import { eventCveIdsForCorroboration, sigmaCveHits } from "./kevEventCves.js";
 
 // Moved to sigmaOverlay.ts (#2350) so the tagger can read it; re-exported for existing callers.
 export { splitSigmaOverlay };
@@ -165,7 +167,9 @@ export function regradeCopy(
     : mergedSeverity(stored, { severity: fresh.severity }, {}).severity;
   const oldTechniques = new Set<string>();
   const unresolved: string[] = [];
-  for (const id of old.ruleIds) {
+  // #3613: a recorded row names its rules in the record; message lines may be the record's own text.
+  const oldIds = sigmaMatchRecordOf(stored)?.map((m) => m.id) ?? old.ruleIds;
+  for (const id of oldIds) {
     const t = ruleMitre(id);
     if (t) for (const x of t) oldTechniques.add(x);
     else unresolved.push(id);
@@ -181,10 +185,13 @@ export function regradeCopy(
     stored.canonical?.producer && (stored.canonical.producer.ruleVersions || sigmaTokensOf(fresh).length)
       ? {
           ...stored.canonical,
-          producer: {
-            ...stored.canonical.producer,
-            ruleVersions: [...versions.filter((v) => !v.startsWith(TOKEN_PREFIX)), ...sigmaTokensOf(fresh)],
-          },
+          producer: withSigmaRecord(
+            {
+              ...stored.canonical.producer,
+              ruleVersions: [...versions.filter((v) => !v.startsWith(TOKEN_PREFIX)), ...sigmaTokensOf(fresh)],
+            },
+            fresh,
+          ),
         }
       : stored.canonical;
   const description = notes ? `${fresh.description} ${notes}` : fresh.description;
@@ -200,15 +207,32 @@ export function regradeCopy(
   return { event, unresolved };
 }
 
+type Producer = NonNullable<ForensicEvent["canonical"]>["producer"];
+
+/** The producer with `from`'s matched-rule record (#3613) in place of its own; none when `from` has none. */
+function withSigmaRecord(producer: Producer, from: Pick<ForensicEvent, "canonical">): Producer {
+  const { sigmaMatches: _old, ...rest } = producer;
+  const record = sigmaMatchRecordOf(from);
+  return record ? { ...rest, sigmaMatches: [...record] } : rest;
+}
+
+/** What KEV matching reads off a row (#3613): a record backfill that changes it is a real change. */
+const kevReading = (e: ForensicEvent): string =>
+  JSON.stringify([sigmaCveHits(e), eventCveIdsForCorroboration(e)]);
+
 /** What changed between two copies of one row. */
 export function regradeKind(before: ForensicEvent, after: ForensicEvent): RegradeKind {
   const visible =
     before.severity !== after.severity ||
     before.description !== after.description ||
     (before.message ?? "") !== (after.message ?? "") ||
-    !sameList(before.mitreTechniques, after.mitreTechniques);
+    !sameList(before.mitreTechniques, after.mitreTechniques) ||
+    kevReading(before) !== kevReading(after);
   if (visible) return "changed";
-  return sameList(sigmaTokensOf(before), sigmaTokensOf(after)) ? "unchanged" : "token-only";
+  return sameList(sigmaTokensOf(before), sigmaTokensOf(after)) &&
+    sameSigmaMatchRecord(sigmaMatchRecordOf(before), sigmaMatchRecordOf(after))
+    ? "unchanged"
+    : "token-only";
 }
 
 function pairFresh(rows: readonly SiemEvent[]): Map<string, SiemEvent[]> {
@@ -276,9 +300,15 @@ function fileStatus(rows: readonly StoredRow[], token: string): RegradeFileSumma
     : "other";
 }
 
+/** A rule matched this row: its record says so (#3613), or, before the record, its message lines do. */
+export function sigmaMatchedRow(e: Pick<ForensicEvent, "canonical" | "message">): boolean {
+  const record = sigmaMatchRecordOf(e);
+  return record ? record.length > 0 : /(?:^|\n)Sigma rule: /.test(e.message ?? "");
+}
+
 /** Rows whose re-parsed record a rule matches but that no stored row claimed. */
 function countNotKept(fresh: readonly SiemEvent[], claimed: ReadonlySet<SiemEvent>): number {
-  return fresh.filter((r) => !claimed.has(r) && /(?:^|\n)Sigma rule: /.test(r.message ?? "")).length;
+  return fresh.filter((r) => !claimed.has(r) && sigmaMatchedRow(r)).length;
 }
 
 /**
@@ -357,8 +387,8 @@ export function regradeMergeRow(r: RegradeRow): ForensicEvent {
 
 /**
  * After the merge, the fields it does not restate exactly: the merge unions ATT&CK techniques and
- * rule versions and keeps a message it is not handed, so the old Sigma techniques, lines and token
- * are replaced here. A row lifted from the super-timeline keeps its original import time. Returns
+ * rule versions and keeps a message it is not handed, so the old Sigma techniques, lines, token and
+ * matched-rule record (#3613) are replaced here. A row lifted from the super-timeline keeps its original import time. Returns
  * `e` itself when nothing differs (idempotent: rewriteRows may re-run it). Never sets `promotedAt`.
  */
 export function finalizeRegradedRow(
@@ -378,14 +408,21 @@ export function finalizeRegradedRow(
     changed = true;
   }
   const wanted = sigmaTokensOf(planned);
-  if (e.canonical?.producer && !sameList(sigmaTokensOf(e), wanted)) {
+  if (
+    e.canonical?.producer &&
+    (!sameList(sigmaTokensOf(e), wanted) ||
+      !sameSigmaMatchRecord(sigmaMatchRecordOf(e), sigmaMatchRecordOf(planned)))
+  ) {
     const versions = e.canonical.producer.ruleVersions ?? [];
     next.canonical = {
       ...e.canonical,
-      producer: {
-        ...e.canonical.producer,
-        ruleVersions: [...versions.filter((v) => !v.startsWith(TOKEN_PREFIX)), ...wanted],
-      },
+      producer: withSigmaRecord(
+        {
+          ...e.canonical.producer,
+          ruleVersions: [...versions.filter((v) => !v.startsWith(TOKEN_PREFIX)), ...wanted],
+        },
+        planned,
+      ),
     };
     changed = true;
   }

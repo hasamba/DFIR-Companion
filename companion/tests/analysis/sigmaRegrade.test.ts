@@ -520,3 +520,41 @@ describe("Re-grade raises a real GCP audit record through the method alias (#234
       expect(r.forensic!.after.message ?? "").not.toContain("Sigma rule:");
   });
 });
+
+describe("Sigma re-grade fills in the matched-rule record (#3613)", () => {
+  /** A row stored before #3613: the token, but no record of the rules that matched. */
+  const legacy = (e: ForensicEvent): ForensicEvent => {
+    const { sigmaMatches: _drop, ...producer } = e.canonical!.producer;
+    return { ...e, canonical: { ...e.canonical!, producer } };
+  };
+
+  it("a row stored before the record is re-stamped with it under the same rules", () => {
+    const rows = stored(snapOn).map(legacy);
+    const p = plan(rows, snapOn);
+    expect(p.rows.length).toBe(2);
+    expect(p.rows.every((r) => r.kind === "token-only")).toBe(true);
+    const after = sigmaRow(p.rows.map((r) => r.forensic!.after));
+    expect(after.canonical!.producer.sigmaMatches?.map((m) => m.id)).toEqual([RULE_ID]);
+    const quiet = p.rows.find((r) => /ListBuckets/.test(r.forensic!.after.description))!;
+    expect(quiet.forensic!.after.canonical!.producer.sigmaMatches).toEqual([]);
+  });
+
+  it("a backfill that changes what KEV reads is a real change, not a re-stamp", () => {
+    const fake =
+      "Sigma rule: Example Exploit [f1] — level critical, status test, associated CVEs: CVE-2021-26855, SigmaHQ r1, https://example.invalid/r.yml";
+    const rows = stored(snapOn)
+      .map(legacy)
+      .map((e) => (/ListBuckets/.test(e.description) ? { ...e, message: `${e.message ?? ""}\n${fake}` } : e));
+    const r = plan(rows, snapOn).rows.find((x) => /ListBuckets/.test(x.forensic!.after.description))!;
+    expect(r.kind).toBe("changed");
+  });
+
+  it("finalize writes the record the merge did not restate, and is idempotent", () => {
+    const r = plan(stored(snapOn).map(legacy), snapOn).rows.find((x) =>
+      /BatchUpdateFindings/.test(x.forensic!.after.description),
+    )!;
+    const out = finalizeRegradedRow(r.forensic!.before, r.forensic!.after);
+    expect(out.canonical!.producer.sigmaMatches?.map((m) => m.id)).toEqual([RULE_ID]);
+    expect(finalizeRegradedRow(out, r.forensic!.after)).toBe(out);
+  });
+});
