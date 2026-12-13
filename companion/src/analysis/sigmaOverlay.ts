@@ -31,14 +31,18 @@ export function splitSigmaOverlay(description: string, message: string | undefin
     const m = RULE_LINE.exec(l);
     return m ? [{ title: m[1], id: m[2], level: m[3] }] : [];
   });
-  const more = rules.length > 1 ? ` (+${rules.length - 1} more)` : "";
-  const heads = rules.flatMap((r) => [
-    `Sigma: ${r.title}${more} - `,
-    // Legacy heads: a rule that did not grade wrote one until #2486.
-    `Sigma (${r.level}, not graded): ${r.title}${more} - `,
-    // Rows imported before #2386 carry the old wording until a Sigma re-grade.
-    `Sigma (${r.level}, tag only): ${r.title}${more} - `,
-  ]);
+  // #3613: the "(+N more)" count is not taken from the line count — a raw line in the record's own
+  // text shaped like a rule line would inflate it, and the real head would then never be stripped.
+  const counts = rules.map((_, i) => (i ? ` (+${i} more)` : ""));
+  const heads = rules.flatMap((r) =>
+    counts.flatMap((more) => [
+      `Sigma: ${r.title}${more} - `,
+      // Legacy heads: a rule that did not grade wrote one until #2486.
+      `Sigma (${r.level}, not graded): ${r.title}${more} - `,
+      // Rows imported before #2386 carry the old wording until a Sigma re-grade.
+      `Sigma (${r.level}, tag only): ${r.title}${more} - `,
+    ]),
+  );
   const head = heads.find((h) => description.startsWith(h));
   return {
     description: head ? description.slice(head.length) : description,

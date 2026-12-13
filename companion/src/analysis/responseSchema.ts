@@ -674,12 +674,29 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
   };
 }
 
+type ModelCanonical = {
+  exporterFlow?: unknown;
+  producer?: { ruleVersions?: string[]; sigmaMatches?: unknown };
+};
+
 // #3235: nfdump's exporter-flow block carries a byte counter the Data leaving rollup reads, so a
 // model may not assert one through the envelope either.
-function withoutModelCounters<T extends { canonical?: { exporterFlow?: unknown } }>(e: T): T {
-  if (!e.canonical?.exporterFlow) return e;
+// #3613: nor a Sigma grading — the `sigma:` token and the matched-rule record are what KEV matching
+// trusts as a deterministic rule match, so only the import overlay and the re-grade may write them.
+function withoutModelCounters<T extends { canonical?: ModelCanonical }>(e: T): T {
+  const p = e.canonical?.producer;
+  const claimsSigma =
+    !!p && (p.sigmaMatches !== undefined || !!p.ruleVersions?.some((v) => v.startsWith("sigma:")));
+  if (!e.canonical || (!e.canonical.exporterFlow && !claimsSigma)) return e;
   const { exporterFlow: _dropped, ...canonical } = e.canonical;
-  return { ...e, canonical };
+  const producer = canonical.producer;
+  if (!producer) return { ...e, canonical };
+  const { sigmaMatches: _record, ruleVersions, ...rest } = producer;
+  const kept = ruleVersions?.filter((v) => !v.startsWith("sigma:"));
+  return {
+    ...e,
+    canonical: { ...canonical, producer: { ...rest, ...(kept ? { ruleVersions: kept } : {}) } },
+  };
 }
 
 // Management-facing executive summary of the whole case (plain-language, no T-codes/hashes).

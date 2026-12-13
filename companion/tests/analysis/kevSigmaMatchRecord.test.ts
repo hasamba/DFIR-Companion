@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { eventCveIdsForCorroboration, sigmaCveHits } from "../../src/analysis/kevEventCves.js";
 import { applySigmaMatches, applySigmaToRecordRows } from "../../src/analysis/sigmaImportGrade.js";
 import { sigmaMatchRecordOf } from "../../src/analysis/sigmaMatchRecord.js";
+import { stripAiExtractedFrom } from "../../src/analysis/responseSchema.js";
 import type { SigmaLevel, SigmaRuleRef } from "../../src/analysis/sigmaRuleSet.js";
 import type { MappedEvent } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -127,5 +128,25 @@ describe("KEV reads the record, not Sigma-shaped text (#3613)", () => {
     expect(sigmaCveHits(legacy).map((h) => h.cve)).toEqual(["CVE-2020-0001"]);
     const forged = { ...legacy, message: `x\n${FAKE()}` };
     expect(sigmaCveHits(forged).map((h) => h.cve)).toEqual(["CVE-2021-26855"]);
+  });
+});
+
+describe("a model cannot assert a Sigma match (#3613, Codex code review)", () => {
+  it("strips the sigma token and the matched-rule record from a model event", () => {
+    const e = check([ref("a", "critical", { cves: ["CVE-2021-26855"] })], mapped());
+    const delta = {
+      findings: [],
+      iocs: [],
+      mitreTechniques: [],
+      forensicEvents: [e],
+      threadsOpened: [],
+      threadsClosed: [],
+      timelineNote: "",
+      summary: "",
+    } as unknown as Parameters<typeof stripAiExtractedFrom>[0];
+    const out = stripAiExtractedFrom(delta).forensicEvents![0] as ForensicEvent;
+    expect(out.canonical!.producer.sigmaMatches).toBeUndefined();
+    expect(out.canonical!.producer.ruleVersions).toEqual([]);
+    expect(sigmaCveHits(out)).toEqual([]);
   });
 });
