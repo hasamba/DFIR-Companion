@@ -419,7 +419,15 @@ describe("nothing but the namespace escapes", () => {
   it("publishes no generic setter and no change subscription", () => {
     const { api } = loadScopeModule();
     const surface = Object.keys(api.DfirScope).sort();
-    expect(surface).toEqual(["confirm", "contains", "get", "isEmpty", "project", "receive"]);
+    expect(surface).toEqual([
+      "confirm",
+      "contains",
+      "get",
+      "isEmpty",
+      "project",
+      "receive",
+      "refreshPending",
+    ]);
   });
 });
 

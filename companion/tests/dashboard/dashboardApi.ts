@@ -562,6 +562,8 @@ export interface ScopeApi {
     project<T>(state: T): T;
     receive(start: unknown, end: unknown): void;
     confirm(start: unknown, end: unknown): void;
+    /** Repaint the chip and Apply after a date field changed, marking an unapplied edit. */
+    refreshPending(): void;
   };
 }
 

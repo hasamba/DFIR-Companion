@@ -235,6 +235,11 @@
 
     document.getElementById("aiToggle").onclick = toggleAi;
     document.getElementById("applyScope").onclick = applyScope;
+    // Mark an edit that has not been applied yet (a first Apply click can be eaten by Chrome's
+    // open calendar, which then only closes) — see DfirScope.refreshPending.
+    for (const id of ["scopeStart", "scopeEnd"])
+      for (const ev of ["input", "change"])
+        document.getElementById(id).addEventListener(ev, () => DfirScope.refreshPending());
     document.getElementById("clearScope").onclick = () => {
       document.getElementById("scopeStart").value = "";
       document.getElementById("scopeEnd").value = "";
