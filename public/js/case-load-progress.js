@@ -305,11 +305,8 @@ function hookAbandonment(signal) {
   signal.addEventListener("abort", announceAbandonment, { once: true });
 }
 
-// How many loader bodies are executing right now, across every run (#3620). A reload asked for
-// INSIDE one (render() inside a live push, a panel that reloads a neighbour) runs inline under that
-// loader's wrapper: its requests take their lanes there. Starting a second run would wrap the outer
-// wrapper, and a request granted a lane by the inner one would book a second lane through the outer
-// one — two lanes for one connection, and a full pool waiting on itself.
+// Loader bodies executing now, across every run (#3620). A reload asked for inside one runs inline
+// and takes its lanes there; a second run would book two lanes for one request through both wrappers.
 let loaderDepth = 0;
 
 /**
@@ -624,10 +621,8 @@ export function createPanelReloader(lanes) {
   let gen = typeof AbortController === "function" ? new AbortController() : null;
   let onScreen; // undefined: not told yet; null: no case; else the case id
   let latest = new Map(); // runLatest: key -> { trailing } while that panel's read is in flight
-  // An abandoned read never settles. retire() covers a case switch, but a read run inline under
-  // another run (a catch-up that the socket dropped again) is abandoned by THAT run's abort, with no
-  // retire. Any abandonment therefore forgets every in-flight panel: the worst case is one duplicate
-  // read, never a panel that ignores every later redraw.
+  // An abandoned read never settles, and one run inline under another run (a dropped catch-up) is
+  // abandoned with no retire(): any abandonment forgets every in-flight panel (worst case, one extra read).
   if (typeof globalThis.addEventListener === "function")
     globalThis.addEventListener(PANEL_REQUESTS_ABANDONED, () => {
       latest = new Map();
@@ -636,26 +631,19 @@ export function createPanelReloader(lanes) {
   function run(key, caseId, loader) {
     if (onScreen !== undefined && caseId !== onScreen) return;
     if (loaderDepth > 0) {
-      // Inside another loader's body: join its lanes (see loaderDepth). A throw is contained, as
-      // runPanelLoaders contains it, so it cannot fail the loader that asked.
       try {
-        loader();
+        loader(); // joins the running loader's lanes (loaderDepth); a throw is contained, as there
       } catch {
-        /* the panel draws nothing; its neighbour is unaffected */
+        /* the panel draws nothing; the loader that asked is unaffected */
       }
       return;
     }
     runPanelLoaders([[key, loader]], null, { lanes, signal: gen ? gen.signal : undefined });
   }
 
-  /**
-   * #3620: one read per panel in flight, plus ONE trailing run. ~25 panels call render() when their
-   * data lands, and render() re-reads the collection plan and the KEV entry points every time, so a
-   * case open put four copies of each on the wire at once. A call made while that panel's read is in
-   * flight is remembered instead; when the read settles the trailing run starts — after the last
-   * trigger, so the final paint is the one the last call would have produced. `loader` returns the
-   * promise of its read. An abandoned read never settles (runPanelLoaders), so retire() forgets it.
-   */
+  // #3620: one read per panel in flight plus ONE trailing run, started after the last trigger so the
+  // final paint is unchanged (render() re-read some panels on each of ~25 redraws while a case opened).
+  // `loader` returns its read's promise; retire() and abandonment forget reads that never settle.
   function runLatest(key, caseId, loader) {
     if (onScreen !== undefined && caseId !== onScreen) return;
     const busy = latest.get(key);
