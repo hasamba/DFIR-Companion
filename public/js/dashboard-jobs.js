@@ -154,6 +154,18 @@
   function isActiveJob(j) {
     return j.status === "running" || j.status === "queued";
   }
+  // #3620: the refresh's cockpit read lands as the case-load overlay closes, so it takes one of the
+  // page's four background lanes. Its answer is awaited: an abandoned read never settles, and
+  // resetJobsLoads releases the refresh then. A run the reloader drops never starts its loader.
+  function pooledCockpit(cid) {
+    const api = window.DfirCaseLoadProgress;
+    if (!api || typeof api.runPanelReload !== "function") return loadCockpit(cid);
+    let out = null;
+    api.runPanelReload("jobCockpit", cid, () => {
+      out = loadCockpit(cid);
+    });
+    return out || Promise.resolve();
+  }
   async function runJobUiRefresh() {
     _jobUiRefreshTimer = null;
     const cid = _jobUiRefreshCaseId;
@@ -166,7 +178,7 @@
     const gen = _jobUiRefreshGen;
     try {
       const jobsRead = _jobsPushCaseId === cid ? Promise.resolve() : loadJobs();
-      await Promise.all([jobsRead, loadCockpit(cid)]);
+      await Promise.all([jobsRead, pooledCockpit(cid)]);
       if (gen !== _jobUiRefreshGen) return; // released by an abandonment; a newer refresh owns this
       // #1447: the IOC-provenance panels park their reloads while an import runs; now that the
       // cache knows the current job set, let them fire if the import is gone.

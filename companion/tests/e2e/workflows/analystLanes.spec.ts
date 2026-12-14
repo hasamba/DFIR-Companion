@@ -29,7 +29,7 @@ function isBackgroundRead(req: Request, origin: string): boolean {
   return !STATIC.test(url.pathname);
 }
 
-type Phase = "boot" | "settled" | "afterMark";
+type Phase = "boot" | "afterOverlay" | "settled" | "afterMark";
 
 test("after a mark is saved, background reads stay within the four-lane cap (#3620)", async ({
   page,
@@ -42,6 +42,7 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
   let phase: Phase = "boot";
   const peaks: Record<Phase, { n: number; urls: string[] }> = {
     boot: { n: 0, urls: [] },
+    afterOverlay: { n: 0, urls: [] },
     settled: { n: 0, urls: [] },
     afterMark: { n: 0, urls: [] },
   };
@@ -93,8 +94,19 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     }
   };
 
+  // The case-load overlay covers the page until the case's state and lifecycle have loaded, so the
+  // analyst's first chance to click is the moment it closes.
+  const overlay = page.locator("#caseLoadingOverlay");
   await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
   await expect(page.locator("#caseId")).toHaveValue(demoCase);
+  await expect(overlay).toBeVisible({ timeout: 30_000 });
+  await expect(overlay).toBeHidden({ timeout: 60_000 });
+  // From here the analyst can click. What is still in flight counts, and so does what starts next.
+  phase = "afterOverlay";
+  peaks.afterOverlay = {
+    n: open.size,
+    urls: [...open].map((r) => new URL(r.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id")),
+  };
   await quiet(60_000); // the case open has drained
   phase = "settled";
   await page.waitForTimeout(6_000);
@@ -139,6 +151,7 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     `preview ${preview.status} in ${preview.ms} ms\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
   );
   expect(preview.status).toBe(200);
+  expect(peaks.afterOverlay.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.settled.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.afterMark.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
 });

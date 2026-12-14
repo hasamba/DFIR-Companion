@@ -117,7 +117,7 @@ describe("AI Agent Forensics panel", () => {
 
   it("asks Velociraptor automatically only for the newest run cards (#2898)", () => {
     expect(js).toContain("const AUTO_STATUS_CARDS = 3;");
-    expect(js).toContain("if (autoStatus) void checkStatus();");
+    expect(js).toContain("if (autoStatus) void checkStatus(get);"); // #3620: the render's reader (pooled at case open)
     expect(js).toContain('el("button", autoStatus ? "Check again" : "Check status")');
   });
 

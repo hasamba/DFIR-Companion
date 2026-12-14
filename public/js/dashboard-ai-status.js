@@ -406,6 +406,16 @@
     if (aiStateCase !== null && aiStateCase !== caseId) resetAiPill();
     aiStateCase = caseId;
     const seq = ++aiStateSeq;
+    // #3620: up to three callers ask at once while a case opens or a job ends (the socket opening,
+    // the job refresh, the case load), and on a large case each copy held a connection for minutes
+    // outside the page's four-lane cap — an analyst's click waited behind them. One read in flight
+    // plus one queued after it; only the newest call's answer paints (seq).
+    const lanes = window.DfirCaseLoadProgress;
+    if (lanes && typeof lanes.runLatestPanelReload === "function")
+      return void lanes.runLatestPanelReload("aiState", caseId, () => readAiState(caseId, seq));
+    return readAiState(caseId, seq);
+  }
+  async function readAiState(caseId, seq) {
     try {
       const r = await fetch(`/cases/${encodeURIComponent(caseId)}/ai-state`);
       if (!r.ok) return; // leave the pill as it is; a failed correction must not invent a state

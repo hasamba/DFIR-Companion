@@ -32,6 +32,7 @@
   const all = (sel) => Array.from(document.querySelectorAll(sel));
   const api = (caseId, path) => `/cases/${encodeURIComponent(caseId)}/watson${path}`;
   // The answer to a request started on `caseId` may still be shown: that case is still the open one.
+  if (typeof addEventListener === "function") addEventListener("dfir:panel-requests-abandoned", () => (wLoaded = null)); // #3620 a pooled read that never settles: reload
   const live = (caseId) => caseId === currentCase() && (!wCase || wCase === caseId);
   const act = (caseId, gen = wGen) => () => gen === wGen && live(caseId); // captured when an action starts
 
@@ -145,7 +146,7 @@
         if (seq !== wSeq || !c || id !== currentCase()) return;
         setNoAi(c.providerConfigured === false);
         renderWatson(c);
-        if (typeof watsonMirrorRefresh === "function") watsonMirrorRefresh(id); // #2647 Telegram mirror
+        if (typeof watsonMirrorRefresh === "function") (window.watsonPooled || ((k, i, f) => f()))("watsonMirrors", id, () => watsonMirrorRefresh(id)); // #2647
       })
       .catch(() => {});
   }
@@ -377,7 +378,7 @@
         wQuestions = st && Array.isArray(st.keyQuestions) ? st.keyQuestions : [];
         wEmpty = watsonCaseIsEmpty(st);
         renderWatson();
-        loadWatson(null, true); // a case opened with no live push still loads its chat (only once per case)
+        if (wLoaded !== currentCase()) (window.watsonPooled || ((k, id, f) => f()))("watson", currentCase(), () => loadWatson(null, true)); // a case opened with no push still loads its chat
       });
     }
     document.addEventListener("keydown", (e) => {
