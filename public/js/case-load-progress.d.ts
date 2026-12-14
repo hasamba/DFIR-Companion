@@ -126,6 +126,8 @@ export declare function createLanePool(limit: number): LanePool;
  *  the case now on screen (`null`: none), after which a reload for any other case is dropped. */
 export declare function createPanelReloader(lanes: LanePool): {
   run(key: string, caseId: string, loader: () => void): void;
+  /** #3620: one read per key in flight plus one trailing run; `loader` returns its read's promise. */
+  runLatest(key: string, caseId: string, loader: () => unknown): void;
   retire(caseId?: string | null): void;
 };
 

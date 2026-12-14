@@ -430,15 +430,27 @@
     const tick = () => {
       if (countBusy === tick || !onScreen()) return;
       countBusy = tick;
-      fetch(`/cases/${caseId}/captures/count`)
-        .then((r) => r.json())
-        .then((d) => {
-          if (countUpdate === tick && onScreen()) document.getElementById("captureCountNum").textContent = d.count;
-        })
-        .catch(() => {})
-        .then(() => {
-          if (countBusy === tick) countBusy = null;
-        });
+      let started = false;
+      const read = () => {
+        started = true;
+        fetch(`/cases/${caseId}/captures/count`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (countUpdate === tick && onScreen()) document.getElementById("captureCountNum").textContent = d.count;
+          })
+          .catch(() => {})
+          .then(() => {
+            if (countBusy === tick) countBusy = null;
+          });
+      };
+      // #3620: the 5 s tick read outside the page's four-lane cap, so it took one of the two
+      // connections kept free for the analyst's clicks. It now takes a lane (inline when the case
+      // load is already running it). A tick the reloader drops — the case it names is no longer the
+      // one on screen — never starts, and must not leave the poller marked busy for good.
+      const api = window.DfirCaseLoadProgress;
+      if (api && typeof api.runPanelReload === "function") api.runPanelReload("captureCount", caseId, read);
+      else read();
+      if (!started && countBusy === tick) countBusy = null;
     };
     countUpdate = tick;
     countUpdate();

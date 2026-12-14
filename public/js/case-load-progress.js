@@ -305,6 +305,10 @@ function hookAbandonment(signal) {
   signal.addEventListener("abort", announceAbandonment, { once: true });
 }
 
+// Loader bodies executing now, across every run (#3620). A reload asked for inside one runs inline
+// and takes its lanes there; a second run would book two lanes for one request through both wrappers.
+let loaderDepth = 0;
+
 /**
  * Run every panel loader, tallying each one as its requests settle.
  *
@@ -554,11 +558,13 @@ export function runPanelLoaders(entries, onProgress, options) {
   const startLoader = (name, fn) => {
     globalThis.fetch = patchedFetch;
     current = name;
+    loaderDepth++;
     try {
       fn();
     } catch {
       broke.add(name);
     } finally {
+      loaderDepth--;
       current = null;
       globalThis.fetch = originalFetch;
     }
@@ -614,13 +620,63 @@ export function runPanelLoaders(entries, onProgress, options) {
 export function createPanelReloader(lanes) {
   let gen = typeof AbortController === "function" ? new AbortController() : null;
   let onScreen; // undefined: not told yet; null: no case; else the case id
+  let latest = new Map(); // runLatest: key -> { trailing } while that panel's read is in flight
+  // An abandoned read never settles, and one run inline under another run (a dropped catch-up) is
+  // abandoned with no retire(): any abandonment forgets every in-flight panel (worst case, one extra read).
+  if (typeof globalThis.addEventListener === "function")
+    globalThis.addEventListener(PANEL_REQUESTS_ABANDONED, () => {
+      latest = new Map();
+    });
+
+  function run(key, caseId, loader) {
+    if (onScreen !== undefined && caseId !== onScreen) return;
+    if (loaderDepth > 0) {
+      try {
+        loader(); // joins the running loader's lanes (loaderDepth); a throw is contained, as there
+      } catch {
+        /* the panel draws nothing; the loader that asked is unaffected */
+      }
+      return;
+    }
+    runPanelLoaders([[key, loader]], null, { lanes, signal: gen ? gen.signal : undefined });
+  }
+
+  // #3620: one read per panel in flight plus ONE trailing run, started after the last trigger so the
+  // final paint is unchanged (render() re-read some panels on each of ~25 redraws while a case opened).
+  // `loader` returns its read's promise; retire() and abandonment forget reads that never settle.
+  function runLatest(key, caseId, loader) {
+    if (onScreen !== undefined && caseId !== onScreen) return;
+    const busy = latest.get(key);
+    if (busy) {
+      busy.trailing = { caseId, loader };
+      return;
+    }
+    const entry = { trailing: null };
+    const book = latest;
+    book.set(key, entry);
+    const done = () => {
+      if (book.get(key) !== entry) return; // retired meanwhile
+      book.delete(key);
+      if (entry.trailing) runLatest(key, entry.trailing.caseId, entry.trailing.loader);
+    };
+    run(key, caseId, () => {
+      let out;
+      try {
+        out = loader();
+      } catch (err) {
+        done();
+        throw err;
+      }
+      Promise.resolve(out).then(done, done);
+    });
+  }
+
   return {
-    run(key, caseId, loader) {
-      if (onScreen !== undefined && caseId !== onScreen) return;
-      runPanelLoaders([[key, loader]], null, { lanes, signal: gen ? gen.signal : undefined });
-    },
+    run,
+    runLatest,
     retire(caseId) {
       onScreen = caseId === undefined ? null : caseId;
+      latest = new Map();
       if (!gen) return;
       gen.abort();
       gen = new AbortController();
@@ -718,6 +774,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   window.DfirCaseLoadProgress = {
     panelLanes,
     runPanelReload: panelReloader.run,
+    runLatestPanelReload: panelReloader.runLatest, // #3620 one read per panel in flight + one trailing
     // #2854: a case switch or a cancelled load also drops the panels deferred while hidden.
     retirePanelReloads: (caseId) => {
       panelReloader.retire(caseId);

@@ -108,12 +108,24 @@
   const liveErrorsLogged = new Set();
   // `ctx` is only ever the reconnect catch-up's shared context (#1709, #3251); a real push passes
   // none, so it always reloads.
+  //
+  // #3620: a real push reloads ~15 panels straight from the handler, outside the page's four-lane
+  // cap, so with the case load they filled all six connections and an analyst's click (the
+  // false-positive preview) stalled for over a minute. A real push now runs as one panel reload:
+  // every request the handler starts takes a lane, and render() inside it joins those lanes. A
+  // catch-up's replay goes through the cap as well: it lands in a .then() after the catch-up runner's
+  // synchronous body, and inside that body it simply joins the runner's lanes.
   function deliverLive(msg, ctx) {
-    try {
-      liveOnMessage(msg, ctx);
-    } catch (err) {
-      reportLiveError(err, msg && msg.type);
-    }
+    const handle = () => {
+      try {
+        liveOnMessage(msg, ctx);
+      } catch (err) {
+        reportLiveError(err, msg && msg.type);
+      }
+    };
+    const api = window.DfirCaseLoadProgress;
+    if (!liveCaseId || !api || typeof api.runPanelReload !== "function") return handle();
+    api.runPanelReload("live:" + ((msg && msg.type) || "message"), liveCaseId, handle);
   }
   function reportLiveError(err, type) {
     const text = String((err && err.message) || err);

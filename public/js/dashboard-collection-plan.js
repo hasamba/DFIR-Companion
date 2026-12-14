@@ -77,6 +77,11 @@
       });
   }
 
+  // #3620 review: redraws now read the plan through the page's request cap, so a background read can
+  // be answered after the read an analyst's edit (Have it / N/A / Undo) started. An answer older than
+  // one already painted is dropped; a newer read that never answers (abandoned) does not block it.
+  let planGen = 0;
+  let planPaintedGen = 0;
   async function renderCollectionPlan() {
     const caseId = document.getElementById("caseId").value.trim();
     const sec = document.getElementById("sec-collection-plan");
@@ -86,6 +91,7 @@
       applySectionsVis();
       return;
     }
+    const gen = ++planGen;
     let data;
     try {
       const r = await fetch(
@@ -95,6 +101,8 @@
     } catch {
       data = null;
     }
+    if (gen < planPaintedGen) return;
+    planPaintedGen = gen;
     if (!data || !data.plan) {
       sec.dataset.gateOpen = "";
       applySectionsVis();

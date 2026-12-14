@@ -190,10 +190,18 @@
     if (body && !lastCockpit) showCockpitLoading(body);
   }
 
+  // #3620: refreshes wait for a lane in the page's request cap now, so two can be answered out of
+  // order. An answer (or failure) older than one already painted is dropped. A newer refresh that
+  // has not painted does not block an older one: it may have been abandoned (a case switch or a
+  // dropped catch-up), and its answer would then never come.
+  let cockpitSeq = 0;
+  let cockpitPaintedSeq = 0;
+
   async function loadCockpit(caseId) {
     caseId = caseId || document.getElementById("caseId").value.trim();
     const body = document.getElementById("cockpitBody");
     if (!caseId || !body) return;
+    const seq = ++cockpitSeq;
     const hasCurrentSnapshot = lastCockpit && lastCockpit.caseId === caseId;
     if (!hasCurrentSnapshot) showCockpitLoading(body);
     const investigator = investigatorName();
@@ -207,10 +215,11 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok)
         throw new Error(payload.error || `HTTP ${response.status}`);
-      if (caseId !== document.getElementById("caseId").value.trim()) return;
+      if (seq < cockpitPaintedSeq || caseId !== document.getElementById("caseId").value.trim()) return;
+      cockpitPaintedSeq = seq;
       renderCockpit(payload);
     } catch (err) {
-      if (caseId !== document.getElementById("caseId").value.trim()) return;
+      if (seq < cockpitPaintedSeq || caseId !== document.getElementById("caseId").value.trim()) return;
       if (!hasCurrentSnapshot) {
         body.innerHTML = `<div class="now-state"><strong>Cockpit could not load.</strong> ${esc(err.message || "Unknown error")} <button data-act="cockpitRetry">Retry</button><br><span>Use Import evidence, Findings, Jobs and Report workspaces directly while this is unavailable.</span></div>`;
       } else {
