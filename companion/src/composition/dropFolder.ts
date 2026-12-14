@@ -240,7 +240,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const seen = new CaseKeyedMap<Map<string, { size: number; mtimeMs: number }>>(() => store.casesRoot);
   const scanning = new CaseKeyedSet(() => store.casesRoot);
   // A waiting raw-tool file gets one PENDING log line (pendingLogged) and one sweep (#3624), not one per poll.
-  const parked = createDropParked(() => store.casesRoot, liveToolConfigs, !!options.toolRunner);
+  const parked = createDropParked(() => store.casesRoot, deps);
   const pendingLogged = new CaseKeyedMap<Set<string>>(() => store.casesRoot);
   const stuckFiles = createDropStuckTracker(() => store.casesRoot);
   const stuck = stuckFiles.stuck;
@@ -675,7 +675,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       await dropBatch
         ?.recoverDropBatch(caseId)
         .catch((e: unknown) => logLine(`[drop] batch recovery failed: ${(e as Error).message}`));
-      if (ready.length === 0 || parked.onlyParked(caseId, ready)) return;
+      const park = parked.check(caseId, ready); // routes read now, before the sweep (#3624)
+      if (ready.length === 0 || park.skip) return;
 
       // One "import" job per sweep, not cancellable: mixed importers thread no abort signal and an imported
       // file can't be un-imported. modelCallSignal (#1629/#1601): the row names the model once one runs.
@@ -732,11 +733,12 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
       const { imported, failed, pendingRawInputs } = tally;
-      parked.record(caseId, ready, pendingRawInputs);
       if (job) await options.jobManager?.finish(job.jobId);
-      if (imported.length === 0 && failed.length === 0 && pendingRawInputs.length === 0) return;
+      if (imported.length === 0 && failed.length === 0 && pendingRawInputs.length === 0)
+        return parked.forget(caseId);
       // Per-file writes already happened in the sweep; this settles anything left (a pending file).
       await recorder.flush(tally);
+      await parked.record(caseId, park, pendingRawInputs); // after the banner write it checks
 
       logLine(`[drop] ${caseId}: ${imported.length} imported, ${failed.length} failed`);
       notifyDropSweep(dispatchNotify, caseId, tally); // #2978: under the channel's imports toggle

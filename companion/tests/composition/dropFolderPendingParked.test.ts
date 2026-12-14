@@ -27,6 +27,9 @@ async function seed() {
   const jobs: string[] = [];
   const pushes: string[] = [];
   let tools = new Map<string, ToolConfig>();
+  // A custom tool's extension list lives outside the config map: routing can change with no config edit.
+  let claimedBy: string | null = null;
+  let onClaimCheck: () => void = () => {};
   const runTool = vi.fn(async () => ({ submitted: false }));
   const drops = createDropFolder({
     store,
@@ -49,25 +52,30 @@ async function seed() {
     recordImportFailure: () => {},
     dispatchNotify: vi.fn(),
     resolveImportKind: () => "csv",
-    ingestStreamed: (async () => ({
+    ingestStreamed: async () => ({
       storedName: "s",
       addedEvents: 1,
       addedIocs: 0,
       analyzed: true,
-    })),
+    }),
     ingestMacLoginItemBinary: refuse,
     ingestDiskFile: refuse,
     liveToolConfigs: () => tools,
     resolveToolForExt: (ext: string, configured: Map<string, ToolConfig>) =>
-      ext === ".rawimg" && configured.has("imgtool") ? "imgtool" : null,
-    rawExtClaimed: (ext: string) => ext === ".rawimg",
+      ext === ".rawimg" && configured.has("imgtool") ? "imgtool" : ext === ".rawimg" ? claimedBy : null,
+    rawExtClaimed: (ext: string) => {
+      onClaimCheck();
+      return ext === ".rawimg";
+    },
     runDropToolAndIngest: runTool,
     indexCaptureText: refuse,
     captureBuffers: new Map(),
     flush: refuse,
   });
   const setTools = (t: Map<string, ToolConfig>) => (tools = t);
-  return { dropDir, dropStatusStore, drops, jobs, pushes, runTool, setTools };
+  const setClaimedBy = (id: string | null) => (claimedBy = id);
+  const duringClaimCheck = (fn: () => void) => (onClaimCheck = fn);
+  return { dropDir, dropStatusStore, drops, jobs, pushes, runTool, setTools, setClaimedBy, duringClaimCheck };
 }
 
 const pendingOf = async (s: DropStatusStore) => (await s.load("c1")).pendingRawInputs.map((p) => p.relpath);
@@ -127,5 +135,56 @@ describe("a drop file waiting for a tool is not re-swept every poll (#3624)", ()
     await drops.scanCaseDrops("c1"); // changed: settles first
     await drops.scanCaseDrops("c1"); // settled: evaluated again
     expect(jobs).toHaveLength(2);
+  });
+
+  const autoTool = () =>
+    new Map([
+      ["imgtool", { id: "imgtool", binary: "", transport: "http", autoRun: true } as unknown as ToolConfig],
+    ]);
+
+  it("a tool switched on while the sweep runs is seen on the next poll", async () => {
+    const { dropDir, dropStatusStore, drops, runTool, setTools } = await seed();
+    const real = dropStatusStore.record.bind(dropStatusStore);
+    dropStatusStore.record = async (...a: Parameters<typeof real>) => {
+      // The file was just judged waiting; the analyst enables auto-run before the sweep ends.
+      if (a[1].pendingRawInputs?.length) setTools(autoTool());
+      return real(...a);
+    };
+    await writeFile(join(dropDir, "host-a.rawimg"), "RAWBYTES", "utf8");
+    await drops.scanCaseDrops("c1"); // settle pass
+    await drops.scanCaseDrops("c1"); // waiting; auto-run switched on mid-sweep
+    expect(runTool).not.toHaveBeenCalled();
+    await drops.scanCaseDrops("c1");
+    expect(runTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("a change to which tool claims the file's type, with no settings edit, is seen on the next poll", async () => {
+    const { dropDir, drops, jobs, setClaimedBy } = await seed();
+    await writeFile(join(dropDir, "host-a.rawimg"), "RAWBYTES", "utf8");
+    await drops.scanCaseDrops("c1");
+    await drops.scanCaseDrops("c1");
+    expect(jobs).toHaveLength(1);
+    setClaimedBy("customimg"); // a custom tool now lists the extension
+    await drops.scanCaseDrops("c1");
+    expect(jobs).toHaveLength(2);
+  });
+
+  it("a waiting file whose banner row failed to save is swept again until it is saved", async () => {
+    const { dropDir, dropStatusStore, drops, jobs } = await seed();
+    const real = dropStatusStore.record.bind(dropStatusStore);
+    let fail = true;
+    dropStatusStore.record = async (...a: Parameters<typeof real>) => {
+      if (fail) throw new Error("disk full");
+      return real(...a);
+    };
+    await writeFile(join(dropDir, "host-a.rawimg"), "RAWBYTES", "utf8");
+    await drops.scanCaseDrops("c1");
+    await drops.scanCaseDrops("c1"); // pending, but the banner row never reached disk
+    fail = false;
+    await drops.scanCaseDrops("c1"); // swept again: the row is saved now
+    expect(await pendingOf(dropStatusStore)).toEqual(["host-a.rawimg"]);
+    const after = jobs.length;
+    await drops.scanCaseDrops("c1");
+    expect(jobs).toHaveLength(after); // and from then on it is left alone
   });
 });
