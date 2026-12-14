@@ -233,3 +233,34 @@ describe("a /scope answer that is not an object is a failed read (#2929)", () =>
     expect(t.sb.DfirScope.get()).toEqual(B_WINDOW);
   });
 });
+
+// The Now panel is derived server-side from the scoped timeline, so a new window must re-read it —
+// no synthesis follows a scope change (#1599) to refresh it otherwise.
+describe("a new time window refreshes the Now panel", () => {
+  const withCockpitSpy = () => {
+    const t = scopePage();
+    const loads: string[] = [];
+    (t.sb as unknown as { loadCockpit: (id: string) => void }).loadCockpit = (id) => loads.push(id);
+    return { t, loads };
+  };
+
+  it("after this analyst's Apply is accepted", () => {
+    const { t, loads } = withCockpitSpy();
+    expect(t.sb.noteScopeConfirmed("CASE-A")).toBe(true);
+    expect(loads).toEqual(["CASE-A"]);
+  });
+
+  it("after another tab or analyst moves the window", () => {
+    const { t, loads } = withCockpitSpy();
+    t.sb.receiveScopePush("CASE-A", B_WINDOW);
+    expect(loads).toEqual(["CASE-A"]);
+  });
+
+  it("not for a case the analyst has left", () => {
+    const { t, loads } = withCockpitSpy();
+    t.p.switchCase("CASE-B");
+    t.sb.receiveScopePush("CASE-A", B_WINDOW);
+    expect(t.sb.noteScopeConfirmed("CASE-A")).toBe(false);
+    expect(loads).toEqual([]);
+  });
+});

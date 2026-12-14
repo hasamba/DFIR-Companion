@@ -186,7 +186,10 @@ describe("the shared Host Scope view over the routes", () => {
     expect((await request(app).get("/cases/c1/cockpit")).status).toBe(200);
     expect((await request(app).get("/cases/c1/cockpit")).status).toBe(200);
     await scopeGet(app);
-    expect(builds).toHaveBeenCalledTimes(1);
+    // The cockpit reads the time window for itself too (its story follows the scope), through its
+    // own store — so count only the reads made by the store that did the view's first build.
+    const viewStore = builds.mock.contexts[0];
+    expect(builds.mock.contexts.filter((store) => store === viewStore)).toHaveLength(1);
     builds.mockRestore();
   });
 

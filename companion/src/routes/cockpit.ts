@@ -21,6 +21,8 @@ import type { ContainmentCounts } from "../analysis/containment.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
 import { containmentSources } from "./containment.js";
 import { hostScopeViewLoader } from "./hostScope.js";
+import { NO_SCOPE, ScopeStore, type ScopeWindow } from "../analysis/scope.js";
+import { projectScope } from "../analysis/scopeProject.js";
 
 const CARD_ACTIONS = new Set<CockpitAction>(["pin", "unpin", "dismiss", "restore", "defer", "assign"]);
 
@@ -49,6 +51,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
   const falsePositives = new FalsePositiveStore(store); // #3342; peek only — a read never migrates
   const containmentSrc = containmentSources(ctx);
   const hostScopeView = hostScopeViewLoader(ctx);
+  const scopeStore = new ScopeStore(store);
 
   async function resolveInvestigator(caseId: string, requested: unknown): Promise<string> {
     const explicit = typeof requested === "string" ? requested.trim() : "";
@@ -158,6 +161,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       steps,
       markers,
       outOfScopeSpellings,
+      timeScope,
     ] = await Promise.all([
       options.hypothesisStore?.load(caseId) ?? Promise.resolve([]),
       options.findingWorkflowStore?.load(caseId) ?? Promise.resolve([]),
@@ -171,6 +175,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       falsePositives.peek(caseId),
       // Only the GET (the one caller with a signal) shows the story; a card action never reads it.
       signal ? outOfScopeFor(caseId, signal) : Promise.resolve(undefined),
+      timeScopeFor(caseId),
     ]);
     const sinceHandoff = await cockpitSinceHandoff(ctx, caseId, state, workflows, importMeta ?? null, () =>
       handoffCheckpoints.latest(caseId),
@@ -178,8 +183,10 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     const containment = await containmentCounts(caseId, state, aliasIndex);
     // #3342: every card judges the case without its false-positive events, findings and IOCs, as
     // the report does. Duplicate hosts, containment and the handoff digest keep the raw state.
+    // The time window (scope) narrows the story and the cards like every other derived panel;
+    // "is there evidence at all" stays case-wide, so an empty window never asks for an import.
     const snapshot = deriveCockpit({
-      state: stateWithoutFalsePositives(state, markers),
+      state: stateWithoutFalsePositives(projectScope(state, timeScope), markers),
       evidencePresent: state.forensicTimeline.length > 0 || state.timeline.length > 0,
       sinceHandoff,
       ...(options.hypothesisStore ? { hypotheses } : {}),
@@ -196,6 +203,19 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
       investigator,
     });
     return containment ? { ...snapshot, containment } : snapshot;
+  }
+
+  /**
+   * The case's time window, as the timeline and the report apply it. Fail-quiet like the loaders
+   * here: an unreadable window costs the narrowing (the scope chip says it could not be read), never
+   * the cockpit.
+   */
+  async function timeScopeFor(caseId: string): Promise<ScopeWindow> {
+    try {
+      return await scopeStore.load(caseId);
+    } catch {
+      return NO_SCOPE;
+    }
   }
 
   /**
