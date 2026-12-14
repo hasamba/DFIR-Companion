@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)
-- **Clicks no longer wait behind a case's opening reads** — the reads still running when the loading overlay closes (Watson, out-of-scope marks, the ATT&CK catalogue, the AI agent panel, the cockpit) and the AI status check stay within four connections; the status check is sent once at a time instead of up to three copies (part of #3620)
+- **Clicks no longer wait behind a case's opening reads** — the reads still running when the loading overlay closes (Watson, out-of-scope marks, the ATT&CK catalogue, the AI agent panel, the cockpit) and the AI status check stay within four connections; the AI status check keeps one copy in flight instead of up to three (part of #3620)
 
 ## [0.50.0] - 2026-12-13
 

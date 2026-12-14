@@ -412,20 +412,21 @@
     // outside the page's four-lane cap — an analyst's click waited behind them. One read in flight
     // plus one queued after it. A newer refresh no longer voids the read in flight (it would leave
     // the pill unpainted until the queued read lands); a push, a skip or a case switch still does.
-    const seq = aiStateSeq;
     const read = ++aiReadSeq;
     const lanes = window.DfirCaseLoadProgress;
     if (lanes && typeof lanes.runLatestPanelReload === "function")
-      return void lanes.runLatestPanelReload("aiState", caseId, () => readAiState(caseId, seq, read));
-    return readAiState(caseId, seq, read);
+      return void lanes.runLatestPanelReload("aiState", caseId, () => readAiState(caseId, read));
+    return readAiState(caseId, read);
   }
-  async function readAiState(caseId, seq, read) {
+  async function readAiState(caseId, read) {
+    const seq = aiStateSeq; // taken when the read starts: a push before that is older than its answer
     try {
       const r = await fetch(`/cases/${encodeURIComponent(caseId)}/ai-state`);
       if (!r.ok) return; // leave the pill as it is; a failed correction must not invent a state
       const s = await r.json();
       if (seq !== aiStateSeq || read < aiPaintedRead || caseId !== activeCaseId) return;
       aiPaintedRead = read;
+      aiStateSeq++; // a painted correction is newer than any held-skip answer still in flight
       paintAiState(s, caseId);
     } catch {
       // Never let the corrector be the thing that breaks the page it exists to fix.
