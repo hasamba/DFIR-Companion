@@ -95,6 +95,7 @@ import { admitIngest, CaseArchivingError } from "../analysis/caseIngestAdmission
 import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
 import { createDropStuckTracker, type DropFingerprint, type ProcessedVersion } from "./dropStuck.js";
 import { CaseKeyedMap, CaseKeyedSet, type PerCaseMap, type PerCaseSet } from "../storage/caseKeyedState.js";
+import { createDropParked } from "./dropParked.js";
 
 /** A case's drop inbox. Exported so the SO-CRATES hand-off can close its drop-log line (#416). */
 export function dropDirOf(store: CaseStore, caseId: string): string {
@@ -238,8 +239,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   // same-id successor, and its late `finally` never clears the successor's scanning mark.
   const seen = new CaseKeyedMap<Map<string, { size: number; mtimeMs: number }>>(() => store.casesRoot);
   const scanning = new CaseKeyedSet(() => store.casesRoot);
-  // Files logged as PENDING (relpath per case) so a still-waiting raw-tool file doesn't get a new
-  // PENDING line every poll — only once when first seen pending, cleared once it resolves.
+  // A waiting raw-tool file gets one PENDING log line (pendingLogged) and one sweep (#3624), not one per poll.
+  const parked = createDropParked(() => store.casesRoot, liveToolConfigs, !!options.toolRunner);
   const pendingLogged = new CaseKeyedMap<Set<string>>(() => store.casesRoot);
   const stuckFiles = createDropStuckTracker(() => store.casesRoot);
   const stuck = stuckFiles.stuck;
@@ -674,14 +675,10 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       await dropBatch
         ?.recoverDropBatch(caseId)
         .catch((e: unknown) => logLine(`[drop] batch recovery failed: ${(e as Error).message}`));
-      if (ready.length === 0) return;
+      if (ready.length === 0 || parked.onlyParked(caseId, ready)) return;
 
-      // One job per sweep, kind "import" (same panel row as the Import button). Non-cancellable: the
-      // sweep runs mixed importers that don't thread an abort signal, and a file already imported and
-      // moved to _processed/ can't be un-imported — so there's nothing safe to cancel mid-flight.
-      // modelCallSignal (#1629): the row names the text model once a CSV/log actually runs one, and
-      // the calls carry this job's signal so the served version (#1601) reaches the row. Still not
-      // cancellable. The file kind is known only after reading, hence the late pin.
+      // One "import" job per sweep, not cancellable: mixed importers thread no abort signal and an imported
+      // file can't be un-imported. modelCallSignal (#1629/#1601): the row names the model once one runs.
       job = options.jobManager?.register({
         caseId,
         kind: "import",
@@ -735,6 +732,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
       const { imported, failed, pendingRawInputs } = tally;
+      parked.record(caseId, ready, pendingRawInputs);
       if (job) await options.jobManager?.finish(job.jobId);
       if (imported.length === 0 && failed.length === 0 && pendingRawInputs.length === 0) return;
       // Per-file writes already happened in the sweep; this settles anything left (a pending file).
