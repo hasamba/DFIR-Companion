@@ -69,7 +69,7 @@
     if (!caseId || onScreen() !== caseId) return; // #3530: a refresh queued for a case left
     const gen = ++loadGen;
     currentCaseId = caseId;
-    read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
+    return read(`/cases/${encodeURIComponent(caseId)}/collect-requests`)
       .then((res) => {
         if (gen !== loadGen || caseId !== currentCaseId || onScreen() !== caseId) return;
         loadFail = !isList(res);
@@ -87,7 +87,18 @@
     if (caseId !== currentCaseId) resetForCase(caseId);
     paint();
     clearTimeout(timer);
-    timer = setTimeout(() => load(caseId), 400);
+    timer = setTimeout(() => loadLatest(caseId), 400);
+  }
+
+  // #3620: render() calls the refresh above on every redraw, and a case open redraws ~25 times. The
+  // read now goes through the page's four-lane cap, one in flight plus one trailing read, so it no
+  // longer stacks copies on the connections an analyst's click needs. Without the cap module (a
+  // cached old copy) it reads directly, as before.
+  function loadLatest(caseId) {
+    const api = window.DfirCaseLoadProgress;
+    if (caseId && api && typeof api.runLatestPanelReload === "function")
+      api.runLatestPanelReload("collectRequests", caseId, () => load(caseId));
+    else load(caseId);
   }
 
   // `live` (#3530): checked again before the textarea fallback, which runs after a rejected

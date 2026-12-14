@@ -326,7 +326,12 @@
     if (refreshTimer !== null && typeof clearTimeout === "function") clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
-      if (caseId === activeCase() && wanted() && !loadedForActive()) void fetchOwn(caseId);
+      if (!(caseId === activeCase() && wanted() && !loadedForActive())) return;
+      // #3620: through the page's four-lane cap, so the refresh does not take one of the two
+      // connections kept free for the analyst's clicks. `gen` already drops a superseded answer.
+      const api = typeof window !== "undefined" ? window.DfirCaseLoadProgress : null;
+      if (api && typeof api.runPanelReload === "function") api.runPanelReload("oosLedger", caseId, () => fetchOwn(caseId));
+      else void fetchOwn(caseId);
     }, LIVE_REFRESH_MS);
   }
 

@@ -190,10 +190,15 @@
     if (body && !lastCockpit) showCockpitLoading(body);
   }
 
+  // #3620: refreshes wait for a lane in the page's request cap now, so two can be answered out of
+  // order. Only the newest refresh paints; an older answer or failure arriving later is dropped.
+  let cockpitSeq = 0;
+
   async function loadCockpit(caseId) {
     caseId = caseId || document.getElementById("caseId").value.trim();
     const body = document.getElementById("cockpitBody");
     if (!caseId || !body) return;
+    const seq = ++cockpitSeq;
     const hasCurrentSnapshot = lastCockpit && lastCockpit.caseId === caseId;
     if (!hasCurrentSnapshot) showCockpitLoading(body);
     const investigator = investigatorName();
@@ -207,10 +212,10 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok)
         throw new Error(payload.error || `HTTP ${response.status}`);
-      if (caseId !== document.getElementById("caseId").value.trim()) return;
+      if (seq !== cockpitSeq || caseId !== document.getElementById("caseId").value.trim()) return;
       renderCockpit(payload);
     } catch (err) {
-      if (caseId !== document.getElementById("caseId").value.trim()) return;
+      if (seq !== cockpitSeq || caseId !== document.getElementById("caseId").value.trim()) return;
       if (!hasCurrentSnapshot) {
         body.innerHTML = `<div class="now-state"><strong>Cockpit could not load.</strong> ${esc(err.message || "Unknown error")} <button data-act="cockpitRetry">Retry</button><br><span>Use Import evidence, Findings, Jobs and Report workspaces directly while this is unavailable.</span></div>`;
       } else {

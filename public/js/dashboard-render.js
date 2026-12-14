@@ -44,6 +44,20 @@
     );
   }
 
+  // #3620: the collection plan and the KEV entry points read the server on EVERY render(), and ~25
+  // panels call render() when their data lands — a case open put four copies of each read on the
+  // wire at once, outside the page's four-lane cap, and an analyst's click waited behind them. They
+  // now read through the cap, one read per panel in flight plus one trailing read after the last
+  // render, so the final paint is unchanged. Guarded: both ship as their own script files, and
+  // without the cap module (a cached old copy) they run directly, as before.
+  // With no case open the panel only hides itself and reads nothing, so it runs directly.
+  function renderLatest(key, fn) {
+    const api = window.DfirCaseLoadProgress;
+    const caseId = document.getElementById("caseId").value.trim();
+    if (caseId && api && typeof api.runLatestPanelReload === "function") api.runLatestPanelReload(key, caseId, fn);
+    else fn();
+  }
+
   function render(rawState) {
     // Ignore a state response/WS push for a case the analyst has already left (#174) — otherwise
     // a slow response for an abandoned case load can silently overwrite the case now on screen.
@@ -58,8 +72,8 @@
     // Keep the raw state FIRST — this is the page's ONLY writer of lastState, and every
     // `if (DfirState.lastState()) render(...)` refresh is a silent no-op until it has run once.
     DfirState.setLastState(rawState);
-    if (typeof renderCollectionPlan === "function") renderCollectionPlan();
-    if (typeof renderKevEntryPoints === "function") renderKevEntryPoints(); // #3598, fire-and-forget like the collection plan // fire-and-forget (it reads the plan from the server). Guarded: it ships as its own separate script file, and a ReferenceError here aborted the whole of render() — into a bare `catch {}` on case load and into an uncaught ws.onmessage on every state push.
+    if (typeof renderCollectionPlan === "function") renderLatest("collectionPlan", renderCollectionPlan);
+    if (typeof renderKevEntryPoints === "function") renderLatest("kevEntryPoints", renderKevEntryPoints); // #3598, fire-and-forget like the collection plan // fire-and-forget (it reads the plan from the server). Guarded: it ships as its own separate script file, and a ReferenceError here aborted the whole of render() — into a bare `catch {}` on case load and into an uncaught ws.onmessage on every state push.
     const state = DfirScope.project(rawState);
     // The three AI-prose panels — Executive Summary, Attack Path, Narrative Timeline — render
     // through proseHtml (js/dashboard-fragments.js): escaped paragraphs inside a .prose container,
