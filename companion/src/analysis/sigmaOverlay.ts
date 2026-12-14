@@ -23,6 +23,41 @@ export interface SigmaOverlay {
   ruleIds: string[];
 }
 
+const HEAD_END = " - ";
+const MORE = /^ \(\+([1-9]\d*) more\) - /;
+
+/** The head wordings for one rule, in the order they are tried. */
+function headPrefixes(r: { title: string; level: string }): string[] {
+  return [
+    `Sigma: ${r.title}`,
+    // Legacy heads: a rule that did not grade wrote one until #2486.
+    `Sigma (${r.level}, not graded): ${r.title}`,
+    // Rows imported before #2386 carry the old wording until a Sigma re-grade.
+    `Sigma (${r.level}, tag only): ${r.title}`,
+  ];
+}
+
+/**
+ * The length of the Sigma head at the start of `description`, or 0. A head is a rule's prefix, then
+ * " - " or " (+i more) - " with 1 ≤ i < the number of rule lines. #3613: the count is not taken from
+ * the line count — a raw line in the record's own text shaped like a rule line would inflate it, and
+ * the real head would then never be stripped. #3616: checked per rule in a window no wider than the
+ * largest allowed count, not by listing every rule × count × wording head (3N², seconds of CPU on a
+ * record stuffed with rule-shaped lines). The first rule in line order whose head matches wins.
+ */
+function headLength(description: string, rules: readonly { title: string; level: string }[]): number {
+  const window = ` (+${rules.length - 1} more)${HEAD_END}`.length;
+  for (const r of rules) {
+    for (const prefix of headPrefixes(r)) {
+      if (!description.startsWith(prefix)) continue;
+      if (description.startsWith(HEAD_END, prefix.length)) return prefix.length + HEAD_END.length;
+      const more = MORE.exec(description.slice(prefix.length, prefix.length + window));
+      if (more && Number(more[1]) < rules.length) return prefix.length + more[0].length;
+    }
+  }
+  return 0;
+}
+
 /** The Sigma overlay split off a row's text (sigmaImportGrade.applySigmaMatches writes it). */
 export function splitSigmaOverlay(description: string, message: string | undefined): SigmaOverlay {
   const all = (message ?? "").split("\n");
@@ -31,21 +66,9 @@ export function splitSigmaOverlay(description: string, message: string | undefin
     const m = RULE_LINE.exec(l);
     return m ? [{ title: m[1], id: m[2], level: m[3] }] : [];
   });
-  // #3613: the "(+N more)" count is not taken from the line count — a raw line in the record's own
-  // text shaped like a rule line would inflate it, and the real head would then never be stripped.
-  const counts = rules.map((_, i) => (i ? ` (+${i} more)` : ""));
-  const heads = rules.flatMap((r) =>
-    counts.flatMap((more) => [
-      `Sigma: ${r.title}${more} - `,
-      // Legacy heads: a rule that did not grade wrote one until #2486.
-      `Sigma (${r.level}, not graded): ${r.title}${more} - `,
-      // Rows imported before #2386 carry the old wording until a Sigma re-grade.
-      `Sigma (${r.level}, tag only): ${r.title}${more} - `,
-    ]),
-  );
-  const head = heads.find((h) => description.startsWith(h));
+  const cut = headLength(description, rules);
   return {
-    description: head ? description.slice(head.length) : description,
+    description: description.slice(cut),
     message: all.filter((l) => !SIGMA_LINE.test(l)).join("\n"),
     lines,
     ruleIds: rules.map((r) => r.id),
