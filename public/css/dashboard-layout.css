@@ -104,6 +104,7 @@ header { padding: 10px 16px; background: var(--bg-elevated); display: flex; flex
   flex-basis: 100%; padding-top: 9px; border-top: 1px solid var(--border-color); min-height: 40px; }
 .scope-group input[type="datetime-local"] { font-size: 12px; padding: 4px; }
 .scope-group button { padding: 4px 9px; font-size: 12px; }
+.scope-group #applyScope.scope-pending { outline: 2px solid var(--sev-medium); outline-offset: 1px; }
 .scope-preset { background: transparent; color: var(--text-muted); border: 1px solid var(--border-color); }
 .scope-preset:hover { color: var(--sev-medium); border-color: var(--sev-medium); }
 .toolbar-sep { width: 1px; height: 16px; background: var(--border-color); margin: 0 4px; flex-shrink: 0; }

@@ -202,6 +202,26 @@
     // invisible, on the one indicator that tells an analyst they are looking at a filtered subset
     // of the evidence rather than all of it. The tokens resolve per theme and both clear AA.
     el.style.color = (s.start || s.end) ? "var(--sev-medium)" : "var(--text-dim)";
+    showPending(el, s);
+  }
+
+  /**
+   * Do the two date fields hold something other than the active window? Compared at the fields'
+   * own minute precision, so a saved window with seconds is not a change.
+   *
+   * Why it is shown: in Chrome, while the date-and-time calendar is open, the first click on Apply
+   * only closes the calendar and never reaches the button. The fields then show the new dates while
+   * the case is still filtered by the old window, and nothing on screen said so.
+   */
+  function isPending(s) {
+    const field = (id) => document.getElementById(id)?.value || "";
+    return field("scopeStart") !== isoToUtcInput(s.start) || field("scopeEnd") !== isoToUtcInput(s.end);
+  }
+
+  function showPending(el, s) {
+    const pending = isPending(s);
+    document.getElementById("applyScope")?.classList?.toggle("scope-pending", pending);
+    if (pending) el.textContent += " · new dates not applied — press Apply";
   }
 
   window.DfirScope = {
@@ -236,6 +256,16 @@
      */
     confirm(start, end) {
       commit(start, end);
+      renderInfo();
+    },
+
+    /**
+     * A date field changed: repaint the chip and Apply so an unapplied edit is visible. Leaves the
+     * "could not load the time window" chip (js/dashboard-scope-load.js) alone — it holds a Retry
+     * button, and the window it would repaint is not the case's.
+     */
+    refreshPending() {
+      if (document.getElementById("scopeInfo")?.children?.length) return;
       renderInfo();
     },
   };
