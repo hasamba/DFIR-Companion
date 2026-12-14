@@ -53,8 +53,14 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
   let caseOpenUrls: string[] = [];
   const isCaseRead = (req: Request) => /^\/cases\/[^/]+\//.test(new URL(req.url()).pathname);
 
+  // Every background read's start and end on one clock, so the peak after the overlay closes is
+  // computed from the moment it actually closed, not from when the test noticed.
+  const spans = new Map<Request, { start: number; end: number | null; url: string }>();
+  const short = (req: Request) => new URL(req.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id");
+
   page.on("request", (req) => {
     if (!isBackgroundRead(req, origin)) return;
+    spans.set(req, { start: Date.now(), end: null, url: short(req) });
     if (phase === "boot" && isCaseRead(req)) {
       caseOpen.add(req);
       if (caseOpen.size > caseOpenPeak) {
@@ -72,6 +78,8 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     }
   });
   const settle = (req: Request) => {
+    const span = spans.get(req);
+    if (span && span.end === null) span.end = Date.now();
     open.delete(req);
     caseOpen.delete(req);
   };
@@ -96,18 +104,49 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
 
   // The case-load overlay covers the page until the case's state and lifecycle have loaded, so the
   // analyst's first chance to click is the moment it closes.
+  // The page reports the close itself (polled every 10 ms), on the same clock as the spans.
+  let overlayClosedAt = 0;
+  await page.exposeFunction("__overlayClosed", () => {
+    if (!overlayClosedAt) overlayClosedAt = Date.now();
+  });
+  await page.addInitScript(() => {
+    let shown = false;
+    const t = setInterval(() => {
+      const o = document.getElementById("caseLoadingOverlay");
+      if (!o) return;
+      if (getComputedStyle(o).display !== "none") shown = true;
+      else if (shown) {
+        clearInterval(t);
+        (window as unknown as { __overlayClosed: () => void }).__overlayClosed();
+      }
+    }, 10);
+  });
   const overlay = page.locator("#caseLoadingOverlay");
   await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
   await expect(page.locator("#caseId")).toHaveValue(demoCase);
   await expect(overlay).toBeVisible({ timeout: 30_000 });
   await expect(overlay).toBeHidden({ timeout: 60_000 });
-  // From here the analyst can click. What is still in flight counts, and so does what starts next.
-  phase = "afterOverlay";
-  peaks.afterOverlay = {
-    n: open.size,
-    urls: [...open].map((r) => new URL(r.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id")),
-  };
   await quiet(60_000); // the case open has drained
+  const drainedAt = Date.now();
+  expect(overlayClosedAt, "the page never reported the overlay closing").toBeGreaterThan(0);
+  // From the close the analyst can click: what was still in flight counts, and so does what started
+  // next. Sweep every start and end in that window and keep the highest count.
+  const inWindow = [...spans.values()].filter(
+    (sp) => sp.start <= drainedAt && (sp.end ?? Infinity) > overlayClosedAt,
+  );
+  const marks = inWindow
+    .flatMap((sp) => [
+      { t: Math.max(sp.start, overlayClosedAt), d: 1, sp },
+      { t: sp.end ?? Infinity, d: -1, sp },
+    ])
+    .sort((a, b) => a.t - b.t || a.d - b.d);
+  const live = new Set<(typeof inWindow)[number]>();
+  for (const m of marks) {
+    if (m.d > 0) live.add(m.sp);
+    else live.delete(m.sp);
+    if (live.size > peaks.afterOverlay.n)
+      peaks.afterOverlay = { n: live.size, urls: [...live].map((x) => x.url) };
+  }
   phase = "settled";
   await page.waitForTimeout(6_000);
 

@@ -111,7 +111,11 @@ describe("case-open reads under the four-lane cap (#3620)", () => {
   it("the AI status read goes through the cap with one in flight and one queued, however many ask", () => {
     // A large case showed three copies in flight for minutes, outside the cap, starving a click.
     const st = src("dashboard-ai-status.js");
-    expect(st).toMatch(/runLatestPanelReload\("aiState", caseId, \(\) => readAiState\(caseId(, seq)?\)\)/);
+    expect(st).toMatch(/runLatestPanelReload\("aiState", caseId, \(\) => readAiState\(caseId, seq, read\)\)/);
+    // A newer refresh does not void the read in flight; only an older answer than the one painted drops.
+    expect(st).toMatch(
+      /if \(seq !== aiStateSeq \|\| read < aiPaintedRead \|\| caseId !== activeCaseId\) return;/,
+    );
     expect(st).toMatch(/async function readAiState\(caseId/);
   });
 });
