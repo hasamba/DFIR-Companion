@@ -63,3 +63,14 @@ describe("only the newest cockpit refresh paints (#3620)", () => {
     expect(h.body.innerHTML).not.toContain("could not load");
   });
 });
+
+describe("an abandoned newer refresh does not strand the cockpit (#3620 review)", () => {
+  it("an older answer still paints while the newer refresh never settles", async () => {
+    const h = harness();
+    const older = h.api.loadCockpit("c1");
+    void h.api.loadCockpit("c1"); // abandoned: its answer never comes
+    h.answers[0](ok(snap("triage")));
+    await older;
+    expect(h.body.innerHTML).toContain("now-grid");
+  });
+});

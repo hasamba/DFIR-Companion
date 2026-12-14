@@ -113,7 +113,8 @@
   // cap, so with the case load they filled all six connections and an analyst's click (the
   // false-positive preview) stalled for over a minute. A real push now runs as one panel reload:
   // every request the handler starts takes a lane, and render() inside it joins those lanes. A
-  // catch-up already runs inside its own capped run, so it is handled directly as before.
+  // catch-up's replay goes through the cap as well: it lands in a .then() after the catch-up runner's
+  // synchronous body, and inside that body it simply joins the runner's lanes.
   function deliverLive(msg, ctx) {
     const handle = () => {
       try {
@@ -123,7 +124,7 @@
       }
     };
     const api = window.DfirCaseLoadProgress;
-    if (ctx || !liveCaseId || !api || typeof api.runPanelReload !== "function") return handle();
+    if (!liveCaseId || !api || typeof api.runPanelReload !== "function") return handle();
     api.runPanelReload("live:" + ((msg && msg.type) || "message"), liveCaseId, handle);
   }
   function reportLiveError(err, type) {

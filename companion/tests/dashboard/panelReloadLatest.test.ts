@@ -135,7 +135,10 @@ describe("the leaking call sites go through the cap (#3620)", () => {
 
   it("a real live push runs its reloads under the page's lanes; a catch-up keeps its own run", () => {
     const body = fnBody(read("dashboard-live-socket.js"), "deliverLive");
-    expect(body).toMatch(/if \(ctx \|\| !liveCaseId \|\| .*\) return handle\(\);/);
+    // A catch-up's replay lands after its runner's synchronous body (a .then), so it goes through
+    // the cap too; inside the runner it joins the runner's lanes (loaderDepth).
+    expect(body).toMatch(/if \(!liveCaseId \|\| .*\) return handle\(\);/);
+    expect(body).not.toMatch(/if \(ctx/);
     expect(body).toMatch(/api\.runPanelReload\("live:" \+ .*, liveCaseId, handle\)/);
   });
 
@@ -168,5 +171,18 @@ describe("the out-of-scope ledger refresh after a live change reads through the 
     const start = src.indexOf("function outOfScopeLiveChange(");
     const body = src.slice(start, src.indexOf("\n  }\n", start));
     expect(body).toMatch(/api\.runPanelReload\("oosLedger", caseId, \(\) => fetchOwn\(caseId\)\)/);
+  });
+});
+
+describe("the collection plan paints only its newest read (#3620 review)", () => {
+  it("renderCollectionPlan drops an answer superseded by a later read", () => {
+    const src = readFileSync(
+      new URL("../../../public/js/dashboard-collection-plan.js", import.meta.url),
+      "utf8",
+    );
+    const start = src.indexOf("async function renderCollectionPlan(");
+    const body = src.slice(start, src.indexOf("\n  }\n", start));
+    expect(body).toMatch(/const gen = \+\+planGen;/);
+    expect(body).toMatch(/if \(gen !== planGen\) return;/);
   });
 });
