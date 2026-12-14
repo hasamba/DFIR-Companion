@@ -110,8 +110,11 @@
   // scope-narrowed subset, permanently dropping out-of-window events on the next widen/clear.
   // #3419: a new window can put a cleared host's decision up for review, and the Host Scope panel
   // paints from a ledger it already holds — so it reads the ledger again (it defers when hidden).
+  // The Now panel is built server-side from the scoped timeline too, and no synthesis follows a
+  // scope change (#1599) to refresh it — so it reads its snapshot again as well.
   function reloadHostScope(caseId) {
     if (typeof loadHostScope === "function") void loadHostScope(caseId);
+    if (typeof loadCockpit === "function") void loadCockpit(caseId);
   }
 
   function receiveScopePush(caseId, msg) {
