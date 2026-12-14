@@ -7,7 +7,11 @@
 //    ~25 render() calls during a case open no longer put 25 copies of a panel's read on the wire.
 import { readFileSync } from "node:fs";
 import { describe, it, expect, afterEach } from "vitest";
-import { createLanePool, createPanelReloader } from "../../../public/js/case-load-progress.js";
+import {
+  createLanePool,
+  createPanelReloader,
+  runPanelLoaders,
+} from "../../../public/js/case-load-progress.js";
 
 type Pending = { url: string; resolve: () => void };
 
@@ -175,7 +179,7 @@ describe("the out-of-scope ledger refresh after a live change reads through the 
 });
 
 describe("the collection plan paints only its newest read (#3620 review)", () => {
-  it("renderCollectionPlan drops an answer superseded by a later read", () => {
+  it("renderCollectionPlan drops an answer older than one already painted", () => {
     const src = readFileSync(
       new URL("../../../public/js/dashboard-collection-plan.js", import.meta.url),
       "utf8",
@@ -183,6 +187,45 @@ describe("the collection plan paints only its newest read (#3620 review)", () =>
     const start = src.indexOf("async function renderCollectionPlan(");
     const body = src.slice(start, src.indexOf("\n  }\n", start));
     expect(body).toMatch(/const gen = \+\+planGen;/);
-    expect(body).toMatch(/if \(gen !== planGen\) return;/);
+    expect(body).toMatch(/if \(gen < planPaintedGen\) return;\s*planPaintedGen = gen;/);
+  });
+});
+
+describe("a coalesced read abandoned by an outer run's abort does not wedge the panel (#3620 review)", () => {
+  it("the next call starts a fresh read", async () => {
+    // The page announces abandonment on window; node has no window, so give globalThis one.
+    const bus = new EventTarget();
+    const g = globalThis as unknown as Record<string, unknown>;
+    const saved = { add: g.addEventListener, dispatch: g.dispatchEvent };
+    g.addEventListener = bus.addEventListener.bind(bus);
+    g.dispatchEvent = bus.dispatchEvent.bind(bus);
+    try {
+      const { pending, fetchFn } = fakeFetch();
+      globalThis.fetch = fetchFn as unknown as typeof fetch;
+      const lanes = createLanePool(4);
+      const reloader = createPanelReloader(lanes);
+      let starts = 0;
+      const loader = () => {
+        starts++;
+        return fetch(`/plan?n=${starts}`).then((r) => r.json());
+      };
+      const outer = new AbortController();
+      // e.g. a catch-up whose loader redraws: the coalesced read runs inline, under the catch-up's signal
+      runPanelLoaders([["catchUp", () => reloader.runLatest("plan", "C1", loader)]], undefined, {
+        lanes,
+        signal: outer.signal,
+      });
+      await flush();
+      expect(starts).toBe(1);
+      outer.abort(); // the socket dropped again: no retire(), the read never settles
+      await flush();
+      reloader.runLatest("plan", "C1", loader);
+      await flush();
+      expect(starts).toBe(2);
+      expect(pending.length).toBe(2);
+    } finally {
+      g.addEventListener = saved.add;
+      g.dispatchEvent = saved.dispatch;
+    }
   });
 });

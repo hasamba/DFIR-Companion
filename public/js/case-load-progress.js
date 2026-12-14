@@ -624,6 +624,14 @@ export function createPanelReloader(lanes) {
   let gen = typeof AbortController === "function" ? new AbortController() : null;
   let onScreen; // undefined: not told yet; null: no case; else the case id
   let latest = new Map(); // runLatest: key -> { trailing } while that panel's read is in flight
+  // An abandoned read never settles. retire() covers a case switch, but a read run inline under
+  // another run (a catch-up that the socket dropped again) is abandoned by THAT run's abort, with no
+  // retire. Any abandonment therefore forgets every in-flight panel: the worst case is one duplicate
+  // read, never a panel that ignores every later redraw.
+  if (typeof globalThis.addEventListener === "function")
+    globalThis.addEventListener(PANEL_REQUESTS_ABANDONED, () => {
+      latest = new Map();
+    });
 
   function run(key, caseId, loader) {
     if (onScreen !== undefined && caseId !== onScreen) return;

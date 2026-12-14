@@ -31,7 +31,7 @@ function isBackgroundRead(req: Request, origin: string): boolean {
 
 type Phase = "boot" | "settled" | "afterMark";
 
-test("background reads never take the analyst's two connections (#3620)", async ({
+test("after a mark is saved, background reads stay within the four-lane cap (#3620)", async ({
   page,
   demoCase,
   baseURL,
@@ -46,8 +46,23 @@ test("background reads never take the analyst's two connections (#3620)", async 
     afterMark: { n: 0, urls: [] },
   };
 
+  // The case's own reads while it opens, apart from the page's global start-up checks.
+  const caseOpen = new Set<Request>();
+  let caseOpenPeak = 0;
+  let caseOpenUrls: string[] = [];
+  const isCaseRead = (req: Request) => /^\/cases\/[^/]+\//.test(new URL(req.url()).pathname);
+
   page.on("request", (req) => {
     if (!isBackgroundRead(req, origin)) return;
+    if (phase === "boot" && isCaseRead(req)) {
+      caseOpen.add(req);
+      if (caseOpen.size > caseOpenPeak) {
+        caseOpenPeak = caseOpen.size;
+        caseOpenUrls = [...caseOpen].map((r) =>
+          new URL(r.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id"),
+        );
+      }
+    }
     open.add(req);
     const p = peaks[phase];
     if (open.size > p.n) {
@@ -55,7 +70,10 @@ test("background reads never take the analyst's two connections (#3620)", async 
       p.urls = [...open].map((r) => new URL(r.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id"));
     }
   });
-  const settle = (req: Request) => open.delete(req);
+  const settle = (req: Request) => {
+    open.delete(req);
+    caseOpen.delete(req);
+  };
   page.on("requestfinished", settle);
   page.on("requestfailed", settle);
 
@@ -117,7 +135,9 @@ test("background reads never take the analyst's two connections (#3620)", async 
   const report = (Object.keys(peaks) as Phase[])
     .map((k) => `${k}: ${peaks[k].n}\n    ${peaks[k].urls.join("\n    ")}`)
     .join("\n");
-  console.log(`preview ${preview.status} in ${preview.ms} ms\n${report}`);
+  console.log(
+    `preview ${preview.status} in ${preview.ms} ms\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
+  );
   expect(preview.status).toBe(200);
   expect(peaks.settled.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.afterMark.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);

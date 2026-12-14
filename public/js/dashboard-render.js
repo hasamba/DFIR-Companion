@@ -53,7 +53,7 @@
   // With no case open the panel only hides itself and reads nothing, so it runs directly.
   function renderLatest(key, fn) {
     const api = window.DfirCaseLoadProgress;
-    const caseId = document.getElementById("caseId").value.trim();
+    const caseId = ((document.getElementById("caseId") || {}).value || "").trim();
     if (caseId && api && typeof api.runLatestPanelReload === "function") api.runLatestPanelReload(key, caseId, fn);
     else fn();
   }
