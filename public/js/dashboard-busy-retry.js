@@ -124,6 +124,7 @@
     if (method !== "GET" && method !== "HEAD") return response;
     const signal = (lanes && lanes.signal) || (init && init.signal);
     retrying++;
+    let cancelled = true;
     try {
       for (let attempt = 0; attempt < MAX_RETRIES && isServerBusy(response); attempt++) {
         showNote("Server busy — retrying…", false);
@@ -137,8 +138,11 @@
         throwIfAborted(signal);
         response = await baseFetch(input, init);
       }
+      cancelled = false;
     } finally {
       retrying--;
+      // A retry that ended in an abort (or a failed fetch) must not leave "retrying…" up (#3623).
+      if (cancelled && retrying === 0 && !gaveUp) hideNote();
     }
     if (isServerBusy(response)) {
       gaveUp = true; // stays up until the reload: a panel on screen is missing its data

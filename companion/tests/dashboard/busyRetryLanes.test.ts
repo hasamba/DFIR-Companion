@@ -213,6 +213,7 @@ describe("a server-busy retry gives its lane back while it waits (#3623)", () =>
     run.abort();
     await flush();
     expect(h.sleeping()).toBe(0);
+    expect(h.note()?.hidden).toBe(true);
     expect(h.calls).toEqual(["/a", "/b"]);
     // /b still holds its lane: a second free would have dropped this to 0.
     expect(lanes.snapshot()).toEqual({ cap: 1, running: 1, waiting: 0 });
@@ -234,9 +235,11 @@ describe("a server-busy retry gives its lane back while it waits (#3623)", () =>
     await flush();
     expect(lanes.snapshot()).toEqual({ cap: 1, running: 1, waiting: 1 });
 
+    expect(h.note()?.hidden).toBe(false);
     run.abort();
     await flush();
     expect(lanes.snapshot()).toEqual({ cap: 1, running: 1, waiting: 0 });
+    expect(h.note()?.hidden).toBe(true); // the last retry is gone: no "retrying…" left behind
     other.open();
     await flush();
     expect(h.calls).toEqual(["/a", "/b"]);
