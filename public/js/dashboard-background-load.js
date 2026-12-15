@@ -20,9 +20,17 @@
 // status: light, never gated, and made from a timer rather than a panel loader, so it takes none of
 // the four lanes the waiting panels hold. At most one is in flight, each is abandoned after
 // PROBE_TIMEOUT_MS, and an answer for a load the analyst has left is dropped.
+//
+// BACK-OFF (#3656). While a large case opens the server can stop answering for seconds at a time
+// (#3660), and a probe sent every 5 s that runs out its 4 s holds one of the browser's six
+// connections most of the time the chip is up. So after a probe runs out of time the next waits
+// longer — PROBE_BACKOFF_MS: 5 s, then 10 s, then 20 s at most — and any answer, even an error
+// status, puts it back to 5 s. A fetch that fails at once held no connection and changes nothing.
+// Hiding the chip (load done, cancelled, or another case opened) clears the back-off with the timer.
 (function () {
   const SHOW_DELAY_MS = 2000;
   const PROBE_EVERY_MS = 5000;
+  const PROBE_BACKOFF_MS = [PROBE_EVERY_MS, 10000, 20000];
   const PROBE_TIMEOUT_MS = 4000;
   const MAX_LISTED = 12;
   const CHIP_ID = "bgLoadChip";
@@ -100,6 +108,8 @@
   let showTimer = null;
   let probeTimer = null;
   let probeAbort = null;
+  let backoffStep = 0; // index into PROBE_BACKOFF_MS: how many probes in a row ran out of time
+  let probeDueAt = 0; // when the waiting probe is due, so a tab switch cannot skip a back-off wait
 
   function chip() {
     return typeof document !== "undefined" ? document.getElementById(CHIP_ID) : null;
@@ -143,30 +153,48 @@
     return el && typeof el.value === "string" ? el.value.trim() : "";
   }
 
-  function scheduleProbe(ms) {
+  /** Wait `ms`, then probe. `dueAt` overrides when the probe counts as due (a hidden tab's re-check). */
+  function scheduleProbe(ms, dueAt) {
     if (probeTimer !== null) clearTimeout(probeTimer);
+    probeDueAt = dueAt === undefined ? Date.now() + ms : dueAt;
     probeTimer = setTimeout(probe, ms);
+  }
+
+  function probeDelay() {
+    return PROBE_BACKOFF_MS[backoffStep];
   }
 
   function probe() {
     probeTimer = null;
     if (!shown || probeAbort) return;
     const caseId = caseOnScreen();
-    if (!caseId || (typeof document !== "undefined" && document.hidden)) return scheduleProbe(PROBE_EVERY_MS);
+    // Nothing to ask yet: look again in 5 s without sending anything. The due time stays where it
+    // was, so coming back to the tab probes at once if the back-off wait is already over.
+    if (!caseId || (typeof document !== "undefined" && document.hidden))
+      return scheduleProbe(PROBE_EVERY_MS, probeDueAt);
     const mine = gen;
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     const token = ctrl || { abort() {} };
     probeAbort = token;
-    const timeout = setTimeout(() => token.abort(), PROBE_TIMEOUT_MS);
-    const done = (wait) => {
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      token.abort();
+    }, PROBE_TIMEOUT_MS);
+    // `outcome` is "answer" (any HTTP response), or "failed" — ran out of time, or the fetch itself
+    // failed at once.
+    const done = (wait, outcome) => {
       clearTimeout(timeout);
-      if (probeAbort === token) probeAbort = null;
+      if (probeAbort !== token) return; // hide() abandoned it; a newer probe may own the slot now
+      probeAbort = null;
       if (mine !== gen || !shown) return; // the load it was for is gone
+      if (outcome === "answer") backoffStep = 0;
+      else if (timedOut) backoffStep = Math.min(backoffStep + 1, PROBE_BACKOFF_MS.length - 1);
       if (wait !== memoryWait) {
         memoryWait = wait;
         paintChip();
       }
-      scheduleProbe(PROBE_EVERY_MS);
+      scheduleProbe(probeDelay());
     };
     Promise.resolve()
       .then(() =>
@@ -177,8 +205,8 @@
         }),
       )
       .then(
-        (r) => done(!!r && !!r.headers && r.headers.get(MEMORY_HEADER) === "1"),
-        () => done(false), // no answer: say nothing about memory rather than something stale
+        (r) => done(!!r && !!r.headers && r.headers.get(MEMORY_HEADER) === "1", "answer"),
+        () => done(false, "failed"), // no answer: say nothing about memory rather than something stale
       );
   }
 
@@ -198,6 +226,8 @@
     if (showTimer !== null) clearTimeout(showTimer);
     showTimer = null;
     stopProbe();
+    backoffStep = 0;
+    probeDueAt = 0;
     announced = null;
     const live = typeof document !== "undefined" ? document.getElementById("bgLoadChipLive") : null;
     if (live) live.textContent = "";
@@ -223,7 +253,12 @@
 
   if (typeof document !== "undefined" && typeof document.addEventListener === "function")
     document.addEventListener("visibilitychange", () => {
-      if (shown && !document.hidden && !probeAbort) scheduleProbe(0);
+      // Back on the tab: probe now if one is due, but never cut short a back-off wait (#3656).
+      if (shown && !document.hidden && !probeAbort) {
+        // Clamped to the current back-off delay, so a wall clock set back cannot stretch the wait.
+        const left = Math.min(probeDelay(), Math.max(0, probeDueAt - Date.now()));
+        scheduleProbe(left, Date.now() + left);
+      }
     });
 
   window.DfirBackgroundLoad = { paint, hide, panelLabel, waitingPanels, chipLabel, chipCount, chipTip };

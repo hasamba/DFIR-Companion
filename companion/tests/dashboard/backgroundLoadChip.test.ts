@@ -5,7 +5,7 @@
 // they wait, lists them on hover, says when the server is short of memory, and goes away when every
 // panel has answered. It shows only once a load has been slow for two seconds, so small cases never
 // see it flash.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 class FakeEl {
@@ -38,7 +38,10 @@ interface Api {
   chipTip(names: string[], memory: boolean): string;
 }
 
-function harness(memoryAnswers: Array<boolean | "fail"> = []) {
+/** "hang" never answers: the probe's own 4 s timeout is what ends it, by aborting the request. */
+type Answer = boolean | "fail" | "hang" | 503;
+
+function harness(memoryAnswers: Answer[] = []) {
   const chip = new FakeEl();
   chip.kids[".bgl-label"] = new FakeEl();
   chip.kids[".bgl-count"] = new FakeEl();
@@ -48,11 +51,14 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
   const timers: Array<{ fn: () => void; ms: number; id: number; live: boolean }> = [];
   let nextId = 1;
   const probes: Array<{ url: string; init: RequestInit }> = [];
+  const listeners: Record<string, () => void> = {};
   const doc = {
     hidden: false,
     getElementById: (id: string) =>
       id === "bgLoadChip" ? chip : id === "caseId" ? caseBox : id === "bgLoadChipLive" ? live : null,
-    addEventListener: () => undefined,
+    addEventListener: (type: string, fn: () => void) => {
+      listeners[type] = fn;
+    },
   };
   const sandbox = loadDashboardModule<{ DfirBackgroundLoad: Api }>("dashboard-background-load.js", [], {
     document: doc,
@@ -65,10 +71,18 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
       const t = timers.find((x) => x.id === id);
       if (t) t.live = false;
     },
+    AbortController,
     fetch: async (url: string, init: RequestInit) => {
       probes.push({ url, init });
       const answer = memoryAnswers.shift() ?? false;
       if (answer === "fail") throw new Error("offline");
+      if (answer === "hang")
+        return new Promise<Response>((_, reject) => {
+          const signal = init.signal;
+          if (signal?.aborted) return reject(new Error("aborted"));
+          signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      if (answer === 503) return new Response(null, { status: 503 });
       return new Response(null, { status: 200, headers: answer ? { "X-DFIR-Read-Memory-Wait": "1" } : {} });
     },
   });
@@ -80,7 +94,20 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
     }
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
-  return { api: sandbox.DfirBackgroundLoad, chip, live, timers, probes, fire, settle };
+  /** The delays of the probe timers still waiting (the 2 s show timer and 4 s timeouts excluded). */
+  const pending = () => timers.filter((t) => t.live && t.ms !== 2000 && t.ms !== 4000).map((t) => t.ms);
+  return {
+    api: sandbox.DfirBackgroundLoad,
+    chip,
+    live,
+    timers,
+    probes,
+    fire,
+    settle,
+    pending,
+    doc,
+    listeners,
+  };
 }
 
 const tally = (names: string[], settled: string[] = []) => ({
@@ -207,5 +234,160 @@ describe("background load chip (#3626)", () => {
     fire(2000);
     expect(chip.hidden).toBe(false);
     expect(chip.classes.has("bgl-memory")).toBe(false);
+  });
+});
+
+// #3656: on a large case the server can freeze for seconds (#3660), so the probe ran out of its 4 s
+// and was sent again 5 s later, holding one of the browser's six connections much of the time the
+// chip was up. After a probe runs out of time the chip waits longer before the next one.
+describe("background load chip probe back-off (#3656)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Show the chip and send its first probe. */
+  async function start(h: ReturnType<typeof harness>) {
+    h.api.paint(tally(["geoMap"]));
+    h.fire(2000);
+    h.fire(0);
+    await h.settle();
+  }
+
+  /** Let the in-flight probe run out of time. */
+  async function timeOut(h: ReturnType<typeof harness>) {
+    h.fire(4000);
+    await h.settle();
+  }
+
+  it("waits 10 s after a timed-out probe, then 20 s, and never longer than 20 s", async () => {
+    const h = harness(["hang", "hang", "hang", false]);
+    await start(h);
+    expect(h.probes).toHaveLength(1);
+    await timeOut(h);
+    expect(h.pending()).toEqual([10000]);
+    h.fire(10000);
+    await h.settle();
+    expect(h.probes).toHaveLength(2);
+    await timeOut(h);
+    expect(h.pending()).toEqual([20000]);
+    h.fire(20000);
+    await h.settle();
+    await timeOut(h);
+    expect(h.pending()).toEqual([20000]); // capped
+    h.fire(20000);
+    await h.settle();
+    expect(h.probes).toHaveLength(4);
+    expect(h.pending()).toEqual([5000]); // the fourth answered: back to every 5 s
+  });
+
+  it("the timeout really aborts the request, and no second probe starts while one is out", async () => {
+    const h = harness(["hang"]);
+    await start(h);
+    const signal = h.probes[0].init.signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    expect(h.pending()).toEqual([]); // nothing queued while the probe is in flight
+    await timeOut(h);
+    expect(signal.aborted).toBe(true);
+    expect(h.probes).toHaveLength(1);
+  });
+
+  it("any answer resets the wait to 5 s, an error status included", async () => {
+    const h = harness(["hang", "hang", 503]);
+    await start(h);
+    await timeOut(h);
+    h.fire(10000);
+    await h.settle();
+    await timeOut(h);
+    expect(h.pending()).toEqual([20000]);
+    h.fire(20000);
+    await h.settle();
+    expect(h.pending()).toEqual([5000]);
+  });
+
+  it("a quick network failure neither lengthens nor resets the back-off", async () => {
+    const h = harness(["hang", "fail", "hang"]);
+    await start(h);
+    await timeOut(h);
+    h.fire(10000);
+    await h.settle(); // fails at once, holding no connection
+    expect(h.pending()).toEqual([10000]);
+    h.fire(10000);
+    await h.settle();
+    await timeOut(h);
+    expect(h.pending()).toEqual([20000]);
+  });
+
+  it("keeps the memory wording: a timeout drops it, an answer with the memory header brings it back", async () => {
+    const h = harness([true, "hang", true]);
+    await start(h);
+    expect(h.chip.kids[".bgl-label"].textContent).toBe(
+      "Server short of memory, panels load one at a time — ",
+    );
+    h.fire(5000);
+    await h.settle();
+    await timeOut(h);
+    expect(h.chip.kids[".bgl-label"].textContent).toBe("Loading in background — ");
+    expect(h.chip.classes.has("bgl-memory")).toBe(false);
+    h.fire(10000);
+    await h.settle();
+    expect(h.chip.kids[".bgl-label"].textContent).toBe(
+      "Server short of memory, panels load one at a time — ",
+    );
+    expect(h.chip.classes.has("bgl-memory")).toBe(true);
+  });
+
+  it("no probe after the chip hides while it is backed off", async () => {
+    const h = harness(["hang"]);
+    await start(h);
+    await timeOut(h);
+    expect(h.pending()).toEqual([10000]);
+    h.api.hide();
+    expect(h.pending()).toEqual([]);
+    expect(h.chip.hidden).toBe(true);
+  });
+
+  it("a case switch mid-probe aborts it, and its late end leaves the new case at 5 s", async () => {
+    const h = harness(["hang", "hang", false]);
+    await start(h);
+    await timeOut(h);
+    h.fire(10000);
+    await h.settle(); // second probe in flight, backed off to step 2 if it times out
+    const old = h.probes[1].init.signal as AbortSignal;
+    h.api.paint(tally(["hostRanking"])); // the analyst opened another case
+    expect(old.aborted).toBe(true);
+    await h.settle();
+    expect(h.pending()).toEqual([]); // the abandoned probe scheduled nothing
+    h.fire(2000);
+    h.fire(0);
+    await h.settle();
+    expect(h.probes).toHaveLength(3);
+    expect(h.pending()).toEqual([5000]); // the new case starts with no back-off
+  });
+
+  it("coming back to the tab does not skip a back-off wait that is not yet due", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(0);
+    const h = harness(["hang", false]);
+    await start(h);
+    await timeOut(h);
+    expect(h.pending()).toEqual([10000]);
+    vi.setSystemTime(3000);
+    h.listeners.visibilitychange();
+    expect(h.pending()).toEqual([7000]); // the rest of the wait, not an immediate probe
+    vi.setSystemTime(12000);
+    h.listeners.visibilitychange();
+    expect(h.pending()).toEqual([0]); // already due: probe now
+  });
+
+  it("a wall clock set back cannot stretch a back-off wait past its delay", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(100000);
+    const h = harness(["hang"]);
+    await start(h);
+    await timeOut(h);
+    expect(h.pending()).toEqual([10000]);
+    vi.setSystemTime(40000); // clock moved back a minute
+    h.listeners.visibilitychange();
+    expect(h.pending()).toEqual([10000]);
   });
 });
