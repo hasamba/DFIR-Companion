@@ -164,6 +164,12 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   "/collect-requests",
 ]);
 
+/**
+ * Gated GETs that never start on the floor (#3625): the on-demand Word report measured 5.1 GB on a
+ * 210,000-event synthetic case, far past the panel floor, so it waits for its full estimate.
+ */
+export const HEAVY_READ_FULL_ESTIMATE_PATHS: ReadonlySet<string> = new Set(["/report.docx"]);
+
 /** Covered GETs whose path carries an id, matched on the lowercased relative path (#3195). */
 export const HEAVY_READ_PATTERNS: readonly RegExp[] = [/^\/hunt-requirements\/[^/]+\/checklist$/];
 
@@ -200,6 +206,8 @@ interface Waiter {
   signal: AbortSignal;
   /** Estimated bytes it needs (0 without a budget). */
   need: number;
+  /** What it needs alone, after the idle hold (#3625). */
+  floor: number;
 }
 
 export class HeavyReadGate {
@@ -260,17 +268,19 @@ export class HeavyReadGate {
     return this.reserved;
   }
 
-  /** Admit a heavy read of `caseId`; with a budget its memory estimate is read first. */
-  admit(res: Response, next: NextFunction, caseId?: string): void {
-    if (!this.budget || !caseId) return this.enter(res, next, 0);
-    this.budget.estimate(caseId).then(
-      (need) => this.enter(res, next, need),
-      () => this.enter(res, next, Number.POSITIVE_INFINITY), // unknown size: it runs alone
+  /** Admit a heavy read of `caseId` at `path`; with a budget its memory estimate is read first. */
+  admit(res: Response, next: NextFunction, caseId?: string, path?: string): void {
+    const budget = this.budget;
+    if (!budget || !caseId) return this.enter(res, next, 0, 0);
+    const fullOnly = path !== undefined && HEAVY_READ_FULL_ESTIMATE_PATHS.has(path);
+    budget.estimate(caseId).then(
+      (need) => this.enter(res, next, need, fullOnly ? need : budget.floor(need)),
+      () => this.enter(res, next, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY), // unknown: alone
     );
   }
 
   /** Whether a read needing `need` may start now, and how. */
-  private admission(need: number): Admission {
+  private admission(need: number, floor: number): Admission {
     if (!this.budget) return this.running < this.limits.concurrency ? "shared" : false;
     if (this.running === 0) {
       // An unknown size (the count failed) has no estimate to wait for: it starts, and runs alone.
@@ -284,7 +294,7 @@ export class HeavyReadGate {
       // read that waited behind others still waits the full hold for memory.
       if (this.idleRefusedAt === 0) this.idleRefusedAt = Date.now();
       if (this.idleFor() < this.limits.idleHoldMs) return false;
-      return this.budget.fits(this.budget.floor(need), 0) ? "alone" : false;
+      return this.budget.fits(floor, 0) ? "alone" : false;
     }
     if (this.alone > 0 || !Number.isFinite(need)) return false;
     return this.running < this.limits.concurrency && this.budget.fits(need, this.reserved) ? "shared" : false;
@@ -296,18 +306,17 @@ export class HeavyReadGate {
   }
 
   /** After the gate gave up, a new read that cannot get its floor now is answered busy at once. */
-  private stillShort(need: number): boolean {
+  private stillShort(need: number, floor: number): boolean {
     if (!this.gaveUp || !this.budget || this.running > 0 || !Number.isFinite(need)) return false;
-    return !this.budget.fits(this.budget.floor(need), 0);
+    return !this.budget.fits(floor, 0);
   }
 
   /** The memory numbers behind a decision, for the session log (#3625): no case content. */
-  private numbers(need: number): string {
+  private numbers(need: number, floor: number): string {
     const m = process.memoryUsage();
     const mb = (n: number): number => Math.round(n / 1024 ** 2);
-    const floor = this.budget ? gb(this.budget.floor(need)) : "unknown";
     const budget = this.budget ? `, ${this.budget.describe()}` : "";
-    return `rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB${budget}; read estimate ${gb(need)}, floor ${floor}`;
+    return `rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB${budget}; read estimate ${gb(need)}, floor ${gb(floor)}`;
   }
 
   /**
@@ -331,20 +340,21 @@ export class HeavyReadGate {
     logLine(`[heavy-read] memory wait over after ${waited}s`);
   }
 
-  private enter(res: Response, next: NextFunction, need: number): void {
+  private enter(res: Response, next: NextFunction, need: number, floor: number): void {
     const signal = requestAbortSignal(res);
     if (signal.aborted) return; // the client is already gone: nothing to answer
     if (this.queue.length === 0) {
-      const admitted = this.admission(need);
-      if (admitted) return this.start(res, next, need, admitted === "alone");
-      if (this.stillShort(need)) return this.refuse(res);
+      const admitted = this.admission(need, floor);
+      if (admitted) return this.start(res, next, need, floor, admitted === "alone");
+      if (this.stillShort(need, floor)) return this.refuse(res);
     }
     if (this.queue.length >= this.limits.queueLimit) return this.refuse(res);
     const waiter: Waiter = {
-      start: (alone) => this.start(res, next, need, alone),
+      start: (alone) => this.start(res, next, need, floor, alone),
       refuse: () => this.refuse(res),
       signal,
       need,
+      floor,
     };
     this.queue.push(waiter);
     this.scheduleRecheck();
@@ -358,12 +368,12 @@ export class HeavyReadGate {
     );
   }
 
-  private start(res: Response, next: NextFunction, need: number, alone: boolean): void {
+  private start(res: Response, next: NextFunction, need: number, floor: number, alone: boolean): void {
     const held = Number.isFinite(need) ? need : 0;
     if (alone && Number.isFinite(need) && this.idleRefusedAt > 0) {
       const waited = Math.round(this.idleFor() / 1000);
       logLine(
-        `[heavy-read] starting a case read alone after waiting ${waited}s for memory (${this.numbers(need)})`,
+        `[heavy-read] starting a case read alone after waiting ${waited}s for memory (${this.numbers(need, floor)})`,
       );
     }
     this.idleRefusedAt = 0;
@@ -404,7 +414,7 @@ export class HeavyReadGate {
         this.queue.shift();
         continue;
       }
-      const admitted = this.admission(head.need);
+      const admitted = this.admission(head.need, head.floor);
       if (!admitted) {
         if (this.running === 0 && this.idleFor() >= this.limits.memoryGiveUpMs) return this.giveUp(head);
         if (this.budget && this.running < this.limits.concurrency) this.noteHeld(true, head);
@@ -426,7 +436,7 @@ export class HeavyReadGate {
     const waiters = this.queue.splice(0);
     const waited = Math.round(this.idleFor() / 1000);
     logLine(
-      `[heavy-read] not enough free memory after ${waited}s: ${waiters.length} case reads answered busy (${this.numbers(head.need)})`,
+      `[heavy-read] not enough free memory after ${waited}s: ${waiters.length} case reads answered busy (${this.numbers(head.need, head.floor)})`,
     );
     this.idleRefusedAt = 0;
     this.heldSince = 0;
@@ -462,7 +472,7 @@ export function mountHeavyReadGate(
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     const path = relPathOf(req);
     if (!isHeavyReadPath(path)) return next();
-    const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id);
+    const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id, path);
     if (!coalescer) return admit(next);
     coalescer.handle(req, res, path, next, admit);
   });

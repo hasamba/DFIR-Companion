@@ -387,6 +387,33 @@ describe("heavy read gate with a memory budget (#2846)", () => {
     }
   });
 
+  it("the Word report never starts on the floor: it waits for its full estimate, a panel does not", async () => {
+    const budget = stubBudget({ big: 50 }, 10, 0.1); // floor 5 fits, estimate 50 does not
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100, memoryGiveUpMs: 60_000 }, budget);
+    const h = harness(gate);
+    const docx = deferred();
+    let docxStarted = false;
+    h.app.get("/cases/:id/report.docx", async (_req: Request, res: Response) => {
+      docxStarted = true;
+      await docx.promise;
+      res.status(200).end();
+    });
+    const port = await listen(h.app);
+    const report = get(port, "/cases/big/report.docx");
+    await until(() => gate.waiting === 1);
+    await new Promise((r) => setTimeout(r, 100 + HEAVY_READ_BUDGET_RECHECK_MS * 1.5));
+    expect(docxStarted).toBe(false); // the hold is over and its floor would fit: still waits
+    budget.room = 60;
+    await until(() => docxStarted, HEAVY_READ_BUDGET_RECHECK_MS * 3);
+    docx.resolve();
+    expect(await report.reply).toBe(200);
+    budget.room = 10;
+    const panel = get(port, "/cases/big/state"); // same case, same memory: the panel starts on its floor
+    await until(() => h.order.length === 1, HEAVY_READ_BUDGET_RECHECK_MS * 3);
+    h.holds.get("big")!.resolve();
+    expect(await panel.reply).toBe(200);
+  });
+
   it("logs the memory numbers when a read starts on its floor after the hold", async () => {
     const lines: string[] = [];
     const real = getServerLogger();
