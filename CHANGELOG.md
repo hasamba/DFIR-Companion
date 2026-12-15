@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)
 - **Clicks no longer wait behind the dashboard's own reads** — every read the dashboard sends by itself (page start-up checks, a case's opening reads, the Watson and SO-CRATES polls) shares four of the browser's six connections, so a click goes out at once even while a large case opens (closes #3620)
+- **Switching cases mid-load keeps the loading overlay up** — picking a second case while the first is still loading no longer closes the new case's overlay before it has loaded (closes #3654)
 
 ## [0.50.0] - 2026-12-13
 

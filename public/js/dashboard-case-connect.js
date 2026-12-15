@@ -554,9 +554,9 @@
       () => clpStage("lifecycle"),
       () => clpStage("lifecycle"),
     );
-    Promise.allSettled([stateLoadPromise, lifecycleLoadPromise]).then(
-      hideCaseLoadingOverlay,
-    );
+    Promise.allSettled([stateLoadPromise, lifecycleLoadPromise]).then(() => {
+      if (!loadSignal.aborted) hideCaseLoadingOverlay(); // #3654: a superseded load leaves the newer overlay
+    });
     resetVeloHuntSuggest(); // clear AI-suggested fleet hunts; analyst regenerates per case on demand
     resetPlaybookHuntSuggest(); // clear AI-suggested playbook hunts (#70) too
     resetGapHypotheses(); // clear AI gap hypotheses (#96); analyst regenerates per case on demand
