@@ -190,6 +190,10 @@ describe("automatic call sites take a background lane; the analyst's own paths s
     expect(c).toMatch(/bgRead\("mainSource", loadMainSource, caseId\)/);
     expect(c).toMatch(/bgRead\("health", \(\) => fetch\("\/health"\)/);
     expect(c).toMatch(/bgRead\("updateCheck", loadUpdateCheck\)/);
+    // They queue ahead of the panel fan-out, not behind its ~60 reads.
+    expect(c.indexOf('bgRead("health"')).toBeLessThan(c.indexOf("const panelGen = ++_panelLoadGen;"));
+    expect(c.indexOf('bgRead("mainSource"')).toBeLessThan(c.indexOf("const panelGen = ++_panelLoadGen;"));
+    expect(c.indexOf('bgRead("capturesRecent"')).toBeLessThan(c.indexOf("const panelGen = ++_panelLoadGen;"));
     expect(c).toMatch(
       /bgRead\("capturesRecent", \(\) => fetch\("\/captures\/recent"\)[\s\S]{0,300}\.catch\(\(\) => \{\}\), caseId\);/,
     );
@@ -217,9 +221,10 @@ describe("automatic call sites take a background lane; the analyst's own paths s
     expect(src("dashboard-view-presets.js")).not.toMatch(/dfirBackgroundRead/);
   });
 
-  it("the held-files re-poll and trailing re-read take a page-wide lane; a decision's refresh does not", () => {
+  it("the held-files 30-second re-poll takes a page-wide lane; the trailing re-read and a decision's refresh do not", () => {
     const d = src("dashboard-drop-held.js");
-    expect(d).toMatch(/if \(heldStale\) return heldBackground\(caseId\);/);
+    // The trailing re-read may carry an analyst's Import or Dismiss refresh folded into the guard.
+    expect(d).toMatch(/if \(heldStale\) return loadDropHeld\(caseId\);/);
     expect(d).toMatch(/if \(open === caseId\) heldBackground\(caseId\);/);
     expect(d).toMatch(/dfirBackgroundRead\("dropHeld", \(\) => loadDropHeld\(caseId\)\)/);
   });
