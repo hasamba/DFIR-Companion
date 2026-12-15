@@ -236,6 +236,12 @@ function isSafeDocxLinkTarget(href: string): boolean {
   return isAbsoluteWebLink(href);
 }
 
+// Append one by one. `out.push(...items)` passes every item as a call argument, and a report-sized
+// list (one bullet or row per forensic event) overflows the call stack (#3633).
+function appendAll<T>(out: T[], items: readonly T[]): void {
+  for (const item of items) out.push(item);
+}
+
 // Inline tokens (strong/em/codespan/link/text) → docx run primitives. We accept the parent
 // formatting context (bold/italic) so nested marks compose, e.g. **_both_**. Code spans
 // carry monospace font; links emit ExternalHyperlink wrapping a styled run.
@@ -249,18 +255,18 @@ function inlineRuns(
       case "text": {
         const text = (t as Tokens.Text).text;
         if ((t as Tokens.Text).tokens && (t as Tokens.Text).tokens!.length > 0) {
-          out.push(...inlineRuns((t as Tokens.Text).tokens as Tokens.Generic[], ctx));
+          appendAll(out, inlineRuns((t as Tokens.Text).tokens as Tokens.Generic[], ctx));
         } else {
           out.push(new TextRun({ text, bold: ctx.bold, italics: ctx.italic }));
         }
         break;
       }
       case "strong": {
-        out.push(...inlineRuns((t as Tokens.Strong).tokens, { ...ctx, bold: true }));
+        appendAll(out, inlineRuns((t as Tokens.Strong).tokens, { ...ctx, bold: true }));
         break;
       }
       case "em": {
-        out.push(...inlineRuns((t as Tokens.Em).tokens, { ...ctx, italic: true }));
+        appendAll(out, inlineRuns((t as Tokens.Em).tokens, { ...ctx, italic: true }));
         break;
       }
       case "codespan": {
@@ -323,6 +329,15 @@ function inlineRuns(
   return out;
 }
 
+// The grid the docx library would default to — one 100-wide column per cell of the widest row —
+// computed with a loop. The library's own default spreads every row into Math.max, which
+// overflows the call stack on a report's timeline table of a large case (#3633).
+function defaultColumnWidths(rows: readonly TableRow[]): number[] {
+  let widest = 0;
+  for (const row of rows) widest = Math.max(widest, row.CellCount);
+  return Array<number>(widest).fill(100);
+}
+
 function tableCellsFor(row: Tokens.TableCell[], header: boolean): TableCell[] {
   return row.map(
     (c) =>
@@ -353,7 +368,7 @@ function listItemParagraphs(items: Tokens.ListItem[], ordered: boolean, level: n
       }),
     );
     for (const n of nested) {
-      out.push(...listItemParagraphs(n.items, !!n.ordered, level + 1));
+      appendAll(out, listItemParagraphs(n.items, !!n.ordered, level + 1));
     }
   }
   return out;
@@ -411,7 +426,7 @@ export function tokensToDocxChildren(tokens: TokensList): DocxChild[] {
       }
       case "list": {
         const l = tok as Tokens.List;
-        out.push(...listItemParagraphs(l.items, !!l.ordered, 0));
+        appendAll(out, listItemParagraphs(l.items, !!l.ordered, 0));
         break;
       }
       case "table": {
@@ -422,6 +437,7 @@ export function tokensToDocxChildren(tokens: TokensList): DocxChild[] {
         out.push(
           new Table({
             rows,
+            columnWidths: defaultColumnWidths(rows),
             width: { size: 100, type: WidthType.PERCENTAGE },
             borders: ALL_TABLE_BORDERS,
           }),
@@ -464,6 +480,29 @@ export function tokensToDocxChildren(tokens: TokensList): DocxChild[] {
     }
   }
   return out;
+}
+
+// The Word export builds one object per table cell and then a second, larger tree to pack it, so
+// its memory grows with the report's line count — about 50 KB per timeline row. A 60,000-line
+// report peaks near 3.3 GB on its own; a 210,000-event case ran the server out of an 8 GB heap
+// (#3633). Past this many Markdown lines the export is refused with a clear message instead.
+export const DOCX_MAX_REPORT_LINES = 50_000;
+
+/** The report is too large to build as a .docx without exhausting the server's memory (#3633). */
+export class DocxReportTooLargeError extends Error {
+  constructor(readonly lines: number) {
+    super(
+      `This case's report is too large for a Word export (${lines.toLocaleString("en-US")} lines; the limit is ` +
+        `${DOCX_MAX_REPORT_LINES.toLocaleString("en-US")}). Use the HTML or Markdown report instead.`,
+    );
+    this.name = "DocxReportTooLargeError";
+  }
+}
+
+function countLines(text: string): number {
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
+  return lines;
 }
 
 // Top-level renderer. Builds the canonical Markdown, lexes it, maps tokens to docx
@@ -527,6 +566,8 @@ ${renderScopeSection(hostScope)}`
       : md,
     caseDomains(state),
   );
+  const lineCount = countLines(mdWithScope);
+  if (lineCount > DOCX_MAX_REPORT_LINES) throw new DocxReportTooLargeError(lineCount);
   const marked = new Marked({ gfm: true });
   // Same autolink kill-switch as html.ts — a bare `www.` host must not become a hyperlink here
   // either, and the .docx is the copy an executive is most likely to click in.

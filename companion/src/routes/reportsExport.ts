@@ -5,6 +5,7 @@ import { atomicWrite } from "../storage/atomicWrite.js";
 import { CaseFileRefusedError, readCaseFile } from "../storage/caseFileRead.js";
 import { join } from "node:path";
 import { injectPrintTrigger } from "../reports/html.js";
+import { DocxReportTooLargeError } from "../reports/docx.js";
 import { ReportMetaStale } from "../reports/reportMeta.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
@@ -170,7 +171,9 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
       res.setHeader("Cache-Control", "private, no-cache");
       return res.send(buf);
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      if (clientGone(res)) return undefined;
+      const status = err instanceof DocxReportTooLargeError ? 413 : 500; // #3633
+      return res.status(status).json({ error: (err as Error).message });
     }
   });
 
