@@ -89,6 +89,31 @@ describe("asset graph load failure (#3634)", () => {
     expect(p.el(ERR).style.display).toBe("none");
   });
 
+  it("a good answer after a failure clears the 'Not loaded' text before the graph draws", async () => {
+    const p = fakePage("CASE-A");
+    p.globals.DfirTimelineView = { timeQuery: () => "" };
+    let renders = 0;
+    // The graph library draws into the container without clearing it, so text left there would sit
+    // over the drawing.
+    p.globals.DfirGraphView = {
+      createGraphView: () => ({ cy: null, loadView() {}, render: () => renders++, destroy() {} }),
+    };
+    const api = loadDashboardModule<Api>(
+      "dashboard-asset-graph.js",
+      ["dashboard-escape.js", "dashboard-load-error.js"],
+      p.globals,
+    );
+    api.loadAssetGraph("CASE-A");
+    p.requests[0].answer({ error: "boom" }, false, 500);
+    await drainAll();
+    expect(p.el("assetGraph").innerHTML).toMatch(/Not loaded/);
+    api.loadAssetGraph("CASE-A");
+    p.requests[1].answer(graph("a-host"));
+    await drainAll();
+    expect(renders).toBe(1);
+    expect(p.el("assetGraph").innerHTML).toBe("");
+  });
+
   it("a real empty answer still shows 'No assets yet' and no error", async () => {
     const { p, api, last } = setup();
     api.loadAssetGraph("CASE-A");

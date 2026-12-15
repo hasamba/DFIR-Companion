@@ -463,6 +463,9 @@
       countEl.textContent = assetIocView.show
         ? `showing ${shown.visible.length} of ${shown.total} IOCs`
         : `${shown.total} IOCs hidden`;
+    // With no drawing up, the container holds only a text line ("Loading…", "Not loaded…", "No
+    // assets yet…"); the graph library draws beside it rather than replacing it, so clear it first.
+    if (!gv.cy) el.innerHTML = "";
     gv.render();
   }
 
