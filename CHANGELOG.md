@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
+
 ### Fixed
 - **A large case no longer runs the server out of memory** — after the memory wait a case read starts only if what one read needs fits; if it never does, the panels answer busy instead of the server being killed (part of #3625)
 - **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is swept once, keeps its banner, and is looked at again only when it or the tool setup changes (closes #3624)

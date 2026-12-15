@@ -600,6 +600,8 @@ export class AnalysisPipeline {
   importSysdig(...args: ImporterArgs<typeof ingest.importSysdig>): Promise<InvestigationState> {
     return ingest.importSysdig(this.importCtx, ...args);
   }
+  importNuclei = (...a: ImporterArgs<typeof ingest.importNuclei>) =>
+    ingest.importNuclei(this.importCtx, ...a);
 
   importWazuh(...args: ImporterArgs<typeof ingest.importWazuh>): Promise<InvestigationState> {
     return ingest.importWazuh(this.importCtx, ...args);
