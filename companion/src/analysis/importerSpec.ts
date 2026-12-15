@@ -54,6 +54,7 @@ export const IMPORT_KINDS = [
   "auditd",
   "journald",
   "sysdig",
+  "nuclei",
   "wazuh",
   "thehive",
   "bashhistory",
