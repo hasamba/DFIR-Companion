@@ -43,7 +43,7 @@ import type { CaseStore } from "../storage/caseStore.js";
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import type { CaseStateReader } from "../analysis/hostScopeLoad.js";
 import { readForensicLogonEvents } from "../analysis/forensicLogonRead.js";
-import { ReportLiteCache, caseReadRevision } from "../reports/reportLiteCache.js";
+import { ReportLiteCache, caseReadRevision, revisionLikelyCurrent } from "../reports/reportLiteCache.js";
 import type { RouteContext } from "./context.js";
 
 /** The parts of StateStore the shared read uses. */
@@ -150,4 +150,14 @@ export function caseOpenStateOf(ctx: RouteContext): CaseOpenStateReader | undefi
 /** Cases whose full state is kept for `source` (0 or 1). For tests and diagnostics. */
 export function caseOpenStateHeld(source: CaseOpenStateSource): number {
   return caches.get(source)?.size ?? 0;
+}
+
+/**
+ * #3625: the revision of `caseId`'s shared state kept for `source`, or null when none is kept or the
+ * database was written since (reportLiteCache.ts revisionLikelyCurrent). For the heavy-read gate's warm
+ * charge, which compares it with the read's own revision; never a reason to serve.
+ */
+export function caseOpenStateHeldRevision(source: CaseOpenStateSource, caseId: string): string | null {
+  const revision = caches.get(source)?.heldRevision(caseId) ?? null;
+  return revisionLikelyCurrent(revision, source.databasePath(caseId)) ? revision : null;
 }

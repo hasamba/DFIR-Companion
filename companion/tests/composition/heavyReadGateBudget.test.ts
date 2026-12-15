@@ -46,6 +46,8 @@ function stubBudget(costs: Record<string, number>, room: number, floorShare = 1)
       return cost;
     },
     fits: (need, reserved) => need + reserved <= b.room,
+    revision: async () => null,
+    warmCost: () => undefined, // #3625: no kept copy here (heavyReadGateWarm.test.ts covers it)
   };
   return b;
 }

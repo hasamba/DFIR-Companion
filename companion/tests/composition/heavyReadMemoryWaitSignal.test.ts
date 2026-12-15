@@ -35,6 +35,8 @@ function stubBudget(costs: Record<string, number>, room: number): HeavyReadBudge
       return cost;
     },
     fits: (need: number, reserved: number) => need + reserved <= b.room,
+    revision: async () => null,
+    warmCost: () => undefined, // #3625: no kept copy here
   };
   return b;
 }
