@@ -349,32 +349,36 @@ describe("more files waiting than the banner lists (#3629)", () => {
     expect(log.split("\n").filter((l) => l.includes("PENDING") && l.includes(unlisted))).toHaveLength(2);
   }, 30_000);
 
-  it("a parked overflow file missing from the walk is a deletion only on ENOENT", async () => {
-    const dropDir = await mkdtemp(join(tmpdir(), "dfir-drop-overflow-"));
-    await writeFile(join(dropDir, "blocker"), "x", "utf8"); // lstat("blocker/...") fails with ENOTDIR
-    const rows = [...names(200), "blocker/unreadable.rawimg"];
-    const parked = createDropParked(() => "/cases", {
-      liveToolConfigs: () => new Map(),
-      rawExtClaimed: () => true,
-      resolveToolForExt: () => null,
-      options: {
-        dropStatusStore: {
-          load: async () => ({ pendingRawInputs: rows.slice(0, 200).map((relpath) => ({ relpath })) }),
-          prunePending: async () => false,
+  // Windows lstat reports ENOENT through a plain file, so the ENOTDIR stand-in for a transient error is POSIX-only.
+  it.skipIf(process.platform === "win32")(
+    "a parked overflow file missing from the walk is a deletion only on ENOENT",
+    async () => {
+      const dropDir = await mkdtemp(join(tmpdir(), "dfir-drop-overflow-"));
+      await writeFile(join(dropDir, "blocker"), "x", "utf8"); // lstat("blocker/...") fails with ENOTDIR
+      const rows = [...names(200), "blocker/unreadable.rawimg"];
+      const parked = createDropParked(() => "/cases", {
+        liveToolConfigs: () => new Map(),
+        rawExtClaimed: () => true,
+        resolveToolForExt: () => null,
+        options: {
+          dropStatusStore: {
+            load: async () => ({ pendingRawInputs: rows.slice(0, 200).map((relpath) => ({ relpath })) }),
+            prunePending: async () => false,
+          },
         },
-      },
-    });
-    const ready = rows.map((relpath) => ({ relpath, size: 8, mtimeMs: 1 }));
-    await parked.record(
-      "c1",
-      await parked.check("c1", ready),
-      rows.map((relpath) => ({ relpath })),
-    );
-    const listedOnly = ready.slice(0, 200);
-    expect((await parked.check("c1", listedOnly, dropDir)).skip).toBe(true); // transient: not gone
-    await rm(join(dropDir, "blocker"));
-    expect((await parked.check("c1", listedOnly, dropDir)).skip).toBe(false); // ENOENT: gone
-  });
+      });
+      const ready = rows.map((relpath) => ({ relpath, size: 8, mtimeMs: 1 }));
+      await parked.record(
+        "c1",
+        await parked.check("c1", ready),
+        rows.map((relpath) => ({ relpath })),
+      );
+      const listedOnly = ready.slice(0, 200);
+      expect((await parked.check("c1", listedOnly, dropDir)).skip).toBe(true); // transient: not gone
+      await rm(join(dropDir, "blocker"));
+      expect((await parked.check("c1", listedOnly, dropDir)).skip).toBe(false); // ENOENT: gone
+    },
+  );
 });
 
 // #3635: a waiting file removed from drop/ kept its banner row, because a poll with nothing ready (or
@@ -439,7 +443,7 @@ describe("a waiting file removed from the drop folder leaves the banner (#3635)"
     await writeFile(join(dropDir, "sub", "host-b.rawimg"), "RAWBYTES", "utf8");
     await waitFor(drops);
     const before = await dropStatusStore.load("c1");
-    expect(before.pendingRawInputs.map((p) => p.relpath)).toEqual(["sub/host-b.rawimg"]);
+    expect(before.pendingRawInputs.map((p) => p.relpath)).toEqual([join("sub", "host-b.rawimg")]);
     const pushed = pushes.length;
     for (let i = 0; i < 3; i++) await drops.scanCaseDrops("c1");
     expect((await dropStatusStore.load("c1")).lastSweepAt).toBe(before.lastSweepAt);
