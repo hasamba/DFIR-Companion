@@ -50,8 +50,9 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
   // Background reads only (#3620): the reads that stay direct by design are left out — the case's
   // state download and its lifecycle list (the overlay waits for both; the lifecycle read shares the
   // /cases URL with the picker's list, so every /cases list is left out), and the lock-status
-  // probes (the analyst's own pick, and the header chip's 4-second HEAD probe).
-  const DIRECT = /^\/(cases\/[^/]+\/(state|lock-status)|cases)$/;
+  // probes (the analyst's own pick, and the header chip's 4-second HEAD probe), and the saved
+  // dashboard layouts, which the case-open fan-out is chosen from.
+  const DIRECT = /^\/(cases\/[^/]+\/(state|lock-status)|cases|dashboard-views)$/;
   const bgOpen = new Set<Request>();
   let bgBootPeak = 0;
   let bgBootUrls: string[] = [];

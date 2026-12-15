@@ -682,7 +682,8 @@
       dismissed = localStorage.getItem(WIZ_DISMISS_KEY) === "1";
     } catch {}
     if (dismissed) return;
-    fetch("/health")
+    // #3620: a start-up check, so it takes one of the page's background lanes.
+    (typeof dfirBackgroundFetch === "function" ? dfirBackgroundFetch("/health") : fetch("/health"))
       .then((r) => r.json())
       .then((h) => {
         if (h && h.aiEnabled === false) openSetupWizard();

@@ -181,6 +181,7 @@ describe("automatic call sites take a background lane; the analyst's own paths s
     expect(src("dashboard-rule-pack.js")).toMatch(new RegExp(`${BG}\\("rulePack", loadRulePack\\)`));
     expect(src("dashboard-detection-rules.js")).toMatch(new RegExp(`${BG}\\("sigmaStatus", drLoadSigma\\)`));
     expect(src("dashboard-case-picker.js")).toMatch(/dfirBackgroundRead\("caseList", loadCaseList\)/);
+    expect(src("dashboard-setup-wizard.js")).toMatch(/dfirBackgroundFetch\("\/health"\)/);
   });
 
   it("case-open extras: case reads go through the case's reloader, global ones page-wide", () => {
