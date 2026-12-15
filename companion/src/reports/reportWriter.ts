@@ -275,11 +275,11 @@ export class ReportWriter {
     return this.filteredLiteLoads.load(caseId, read, signal);
   }
 
-  /** #3625: the kept full projection or slim state of `caseId` is likely current (a gate hint only). */
-  holdsKeptState(caseId: string, kind: "full" | "slim"): boolean {
-    if (kind === "full") return this.fullLoads.holdsCurrent(caseId);
+  /** #3625: the revision of the kept full projection or slim state while likely current (a gate hint). */
+  keptRevision(caseId: string, kind: "full" | "slim"): string | null {
+    if (kind === "full") return this.fullLoads.keptRevision(caseId);
     const held = this.filteredLiteLoads.heldRevision(caseId);
-    return revisionLikelyCurrent(held, this.state.databasePath(caseId));
+    return revisionLikelyCurrent(held, this.state.databasePath(caseId)) ? held : null;
   }
 
   private async loadNotebook(caseId: string): Promise<NotebookEntry[] | undefined> {

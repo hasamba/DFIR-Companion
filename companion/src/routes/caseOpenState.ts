@@ -153,10 +153,11 @@ export function caseOpenStateHeld(source: CaseOpenStateSource): number {
 }
 
 /**
- * #3625: whether the shared state of `caseId` kept for `source` is likely current: a synchronous hint
- * for the heavy-read gate's warm charge (reportLiteCache.ts revisionLikelyCurrent), never a reason to serve.
+ * #3625: the revision of `caseId`'s shared state kept for `source`, or null when none is kept or the
+ * database was written since (reportLiteCache.ts revisionLikelyCurrent). For the heavy-read gate's warm
+ * charge, which compares it with the read's own revision; never a reason to serve.
  */
-export function caseOpenStateHeldCurrent(source: CaseOpenStateSource, caseId: string): boolean {
+export function caseOpenStateHeldRevision(source: CaseOpenStateSource, caseId: string): string | null {
   const revision = caches.get(source)?.heldRevision(caseId) ?? null;
-  return revisionLikelyCurrent(revision, source.databasePath(caseId));
+  return revisionLikelyCurrent(revision, source.databasePath(caseId)) ? revision : null;
 }

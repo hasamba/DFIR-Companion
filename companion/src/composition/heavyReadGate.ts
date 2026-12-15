@@ -212,6 +212,8 @@ interface ReadAsk {
   floor: number;
   caseId?: string;
   path?: string;
+  /** The case's exact read revision when it arrived (#3625), or null when not known. */
+  revision?: string | null;
 }
 
 interface Waiter extends ReadAsk {
@@ -285,8 +287,10 @@ export class HeavyReadGate {
     const budget = this.budget;
     if (!budget || !caseId) return this.enter(res, next, { need: 0, floor: 0 });
     const fullOnly = path !== undefined && HEAVY_READ_FULL_ESTIMATE_PATHS.has(path);
-    budget.estimate(caseId).then(
-      (need) => this.enter(res, next, { need, floor: fullOnly ? need : budget.floor(need), caseId, path }),
+    // The exact revision is taken now, with the estimate: a warm charge needs the copy kept at it (#3625).
+    Promise.all([budget.estimate(caseId), budget.revision(caseId)]).then(
+      ([need, revision]) =>
+        this.enter(res, next, { need, floor: fullOnly ? need : budget.floor(need), caseId, path, revision }),
       () => this.enter(res, next, { need: Number.POSITIVE_INFINITY, floor: Number.POSITIVE_INFINITY }), // unknown: alone
     );
   }
@@ -299,7 +303,7 @@ export class HeavyReadGate {
     if (!this.budget || this.running > 0 || !ask.caseId || !ask.path) return undefined;
     if (this.warmMissed.has(ask.caseId)) return undefined;
     if (!Number.isFinite(ask.need) || !Number.isFinite(ask.floor)) return undefined;
-    const warm = this.budget.warmCost(ask.caseId, ask.path);
+    const warm = this.budget.warmCost(ask.caseId, ask.path, ask.revision);
     return warm !== undefined && this.budget.fits(warm, 0) ? warm : undefined;
   }
 

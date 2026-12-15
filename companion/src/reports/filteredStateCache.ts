@@ -90,10 +90,10 @@ export class FullFilteredStates {
     );
   }
 
-  /** Whether the kept projection of `caseId` is likely current (#3625: a hint for the heavy-read gate). */
-  holdsCurrent(caseId: string): boolean {
-    if (!this.sharing) return false;
-    return revisionLikelyCurrent(this.kept.heldRevision(caseId), this.src().state.databasePath(caseId));
+  /** The kept projection's revision for `caseId` while likely current, else null (#3625, a gate hint). */
+  keptRevision(caseId: string): string | null {
+    const held = this.sharing ? this.kept.heldRevision(caseId) : null;
+    return revisionLikelyCurrent(held, this.src().state.databasePath(caseId)) ? held : null;
   }
 
   /** The unfiltered state, as StateStore.load(caseId) returns it (the geo map's own projection). */

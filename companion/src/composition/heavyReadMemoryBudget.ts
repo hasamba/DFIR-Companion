@@ -51,9 +51,10 @@
  * (composition/heavyReadWarmRoutes.ts). While that copy is kept at the case's current revision such a
  * read only builds its answer on top, so it is charged HEAVY_READ_WARM_BYTES_PER_EVENT instead: with
  * nothing running it starts alone at once when that fits, instead of each one waiting the idle hold.
- * Whether the copy is kept is a synchronous hint (the database's write sequence); when it is wrong the
- * read would build a whole case, so the gate makes every whole-case build in it wait for the floor
- * first (analysis/wholeCaseLoadLimit.ts beforeWholeCaseBuild).
+ * The read's exact revision is taken when it arrives; it is charged warm only when the copy is kept at
+ * exactly that revision and the database has not been written since. A write that lands after that
+ * check would make it build a whole case, so the gate makes every whole-case build in a warm read wait
+ * for the floor first (analysis/wholeCaseLoadLimit.ts beforeWholeCaseBuild).
  *
  * The event count is read through the forensic index and kept per case for HEAVY_READ_COUNT_TTL_MS,
  * so a burst of 33 reads asks for it once.
@@ -103,11 +104,17 @@ export interface HeavyReadBudget {
   /** What a read estimated at `needBytes` realistically needs when it runs alone (#3625). */
   floor(needBytes: number): number;
   /**
-   * The warm charge of a read of `caseId` at `path` (#3625), or undefined when it has none: the path
-   * is not listed, the case was never counted, or its kept copy is not held at the current
-   * revision. Synchronous: the gate asks when the read can start, not when it arrives.
+   * The case's exact read revision (reports/reportLiteCache.ts caseReadRevision), or null when it
+   * cannot be known: taken when a read arrives, for warmCost (#3625).
    */
-  warmCost(caseId: string, path: string): number | undefined;
+  revision(caseId: string): Promise<string | null>;
+  /**
+   * The warm charge of a read of `caseId` at `path` (#3625), or undefined when it has none: the path
+   * is not listed, the case was never counted, or the copy it builds on is not kept at exactly
+   * `revision` (taken when the read arrived) with no database write since. Synchronous: the gate asks
+   * when the read can start, not when it arrives.
+   */
+  warmCost(caseId: string, path: string, revision: string | null | undefined): number | undefined;
   /** The numbers the decision used, for the session log: no case content. */
   describe(): string;
 }
@@ -115,8 +122,13 @@ export interface HeavyReadBudget {
 export interface HeavyReadBudgetDeps {
   countEvents(caseId: string): Promise<number>;
   probe?: () => HeavyReadMemorySnapshot;
-  /** Whether the kept copy a warm read builds on is held for `caseId` at its current revision (#3625). */
-  holdsCopy?: (caseId: string, copy: KeptCaseCopy) => boolean;
+  /** The case's exact read revision (#3625), or null when it cannot be known. */
+  readRevision?: (caseId: string) => Promise<string | null>;
+  /**
+   * The revision of the copy a warm read builds on, kept for `caseId`, or null when none is kept or the
+   * database was written since (#3625).
+   */
+  keptRevision?: (caseId: string, copy: KeptCaseCopy) => string | null;
   /** Memory admitted imports have reserved (analysis/importMemoryGuard.ts). */
   importReservedBytes?: () => number;
   now?: () => number;
@@ -163,14 +175,23 @@ export function createHeavyReadBudget(deps: HeavyReadBudgetDeps): HeavyReadBudge
       if (!(needBytes > 0)) return needBytes;
       return (needBytes / HEAVY_READ_BYTES_PER_EVENT) * HEAVY_READ_FLOOR_BYTES_PER_EVENT;
     },
-    warmCost(caseId, path) {
+    async revision(caseId) {
+      try {
+        return deps.readRevision ? await deps.readRevision(caseId) : null;
+      } catch {
+        return null; // unknown: no warm charge
+      }
+    },
+    warmCost(caseId, path, revision) {
       const copy = HEAVY_READ_WARM_ROUTES.get(path);
       // The last count read, even past its reuse time: a read queued behind a slow cold one asks here
       // after the TTL. It only scales this small charge (the floor the guard waits for was taken on
       // arrival, as before).
       const held = counts.get(caseId);
-      if (!copy || !deps.holdsCopy || !held) return undefined;
-      return deps.holdsCopy(caseId, copy) ? held.events * HEAVY_READ_WARM_BYTES_PER_EVENT : undefined;
+      if (!copy || !deps.keptRevision || !held || !revision) return undefined;
+      // Exactly the revision the read arrived at: a case.json or side-file edit moves it too.
+      if (deps.keptRevision(caseId, copy) !== revision) return undefined;
+      return held.events * HEAVY_READ_WARM_BYTES_PER_EVENT;
     },
     describe() {
       const imports = deps.importReservedBytes?.() ?? 0;

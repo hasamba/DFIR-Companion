@@ -11,22 +11,24 @@ import { HeavyReadGate, mountHeavyReadGate } from "./heavyReadGate.js";
 import { HeavyReadCoalescer } from "./heavyReadCoalescer.js";
 import { createHeavyReadBudget } from "./heavyReadMemoryBudget.js";
 import type { KeptCaseCopy } from "./heavyReadWarmRoutes.js";
-import { caseOpenStateHeldCurrent } from "../routes/caseOpenState.js";
+import { caseOpenState, caseOpenStateHeldRevision } from "../routes/caseOpenState.js";
 
 export function mountCaseHeavyReadGate(app: Express, ctx: RouteContext): void {
   const stateStore = ctx.options.stateStore;
   if (!stateStore) return mountHeavyReadGate(app);
   const guard = ctx.options.importMemoryGuard;
   const writer = ctx.options.reportWriter;
-  const holdsCopy = (caseId: string, copy: KeptCaseCopy): boolean =>
+  const keptRevision = (caseId: string, copy: KeptCaseCopy): string | null =>
     copy === "open"
-      ? caseOpenStateHeldCurrent(stateStore, caseId)
-      : (writer?.holdsKeptState(caseId, copy) ?? false);
+      ? caseOpenStateHeldRevision(stateStore, caseId)
+      : (writer?.keptRevision(caseId, copy) ?? null);
+  const readRevision = (caseId: string) => caseOpenState(ctx.store, stateStore).readRevision(caseId);
   const budget = createHeavyReadBudget({
     countEvents: async (caseId) =>
       (await stateStore.queryForensicTimeline(caseId, { limit: 1, includeTotal: true })).total,
     importReservedBytes: guard ? () => guard.reservedBytes() : undefined,
-    holdsCopy,
+    keptRevision,
+    readRevision,
   });
   mountHeavyReadGate(app, new HeavyReadGate(undefined, budget), new HeavyReadCoalescer());
 }

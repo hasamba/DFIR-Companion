@@ -49,7 +49,8 @@ function stubBudget(
     describe: () => `room ${b.room}`,
     estimate: async (caseId) => costs[caseId] ?? 0,
     fits: (need, reserved) => need + reserved <= b.room,
-    warmCost: (caseId) => b.warm[caseId],
+    revision: async () => "rev",
+    warmCost: (caseId, _path, revision) => (revision === "rev" ? b.warm[caseId] : undefined),
   };
   return b;
 }
