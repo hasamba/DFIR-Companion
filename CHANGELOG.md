@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No IP fragments in breach lookups** — an asset recorded as an IP address or reverse-DNS name no longer becomes a "customer domain" sent to breach providers (closes #3650)
 - **The anonymizer's account scan is faster** — it reads the word before an account with the same backward walk as #3619, output unchanged (closes #3651)
 - **The Geo Map source filter follows the case** — it lists the loaded case's sources and no longer keeps the previous case's (closes #3652)
+- **Switching cases mid-load keeps the loading overlay up** — picking a second case while the first is still loading no longer closes the new case's overlay before it has loaded (closes #3654)
 
 ## [0.50.0] - 2026-12-13
 
