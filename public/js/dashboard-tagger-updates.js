@@ -333,6 +333,8 @@ window.DfirTaggerUpdates = {
 
 // Self-start once the page is parsed; guarded so a page-less test context loads it cleanly.
 if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadTaggerUpdates, { once: true });
-  else loadTaggerUpdates();
+  // #3620: a start-up check, so it takes one of the page's background lanes.
+  const startTaggerUpdates = () => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("taggerUpdates", loadTaggerUpdates);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startTaggerUpdates, { once: true });
+  else startTaggerUpdates();
 }

@@ -101,7 +101,7 @@
 
   // The controls the inline block bound at module scope.
   function initPreflightBanner() {
-    loadPreflightBanner();
+    (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("preflight", loadPreflightBanner); // #3620 start-up check: a background lane
   }
 
   window.initPreflightBanner = initPreflightBanner;

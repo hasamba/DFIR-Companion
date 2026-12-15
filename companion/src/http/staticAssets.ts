@@ -344,6 +344,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   // Vim-style keyboard navigation for the Forensic Timeline.
   "/js/dashboard-busy-retry.js": "application/javascript; charset=utf-8",
   "/js/dashboard-background-load.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-background-reads.js": "application/javascript; charset=utf-8",
   "/js/dashboard-live-socket.js": "application/javascript; charset=utf-8",
   "/js/dashboard-case-connect.js": "application/javascript; charset=utf-8",
   "/js/dashboard-mitre-matrix.js": "application/javascript; charset=utf-8",

@@ -47,6 +47,15 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     afterMark: { n: 0, urls: [] },
   };
 
+  // Background reads only (#3620): the reads that stay direct by design are left out — the case's
+  // state download and its lifecycle list (the overlay waits for both; the lifecycle read shares the
+  // /cases URL with the picker's list, so every /cases list is left out), and the lock-status
+  // probes (the analyst's own pick, and the header chip's 4-second HEAD probe).
+  const DIRECT = /^\/(cases\/[^/]+\/(state|lock-status)|cases)$/;
+  const bgOpen = new Set<Request>();
+  let bgBootPeak = 0;
+  let bgBootUrls: string[] = [];
+
   // The case's own reads while it opens, apart from the page's global start-up checks.
   const caseOpen = new Set<Request>();
   let caseOpenPeak = 0;
@@ -70,6 +79,13 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
         );
       }
     }
+    if (phase === "boot" && !DIRECT.test(new URL(req.url()).pathname)) {
+      bgOpen.add(req);
+      if (bgOpen.size > bgBootPeak) {
+        bgBootPeak = bgOpen.size;
+        bgBootUrls = [...bgOpen].map(short);
+      }
+    }
     open.add(req);
     const p = peaks[phase];
     if (open.size > p.n) {
@@ -82,6 +98,7 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     if (span && span.end === null) span.end = Date.now();
     open.delete(req);
     caseOpen.delete(req);
+    bgOpen.delete(req);
   };
   page.on("requestfinished", settle);
   page.on("requestfailed", settle);
@@ -118,14 +135,30 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
       else if (shown) {
         clearInterval(t);
         (window as unknown as { __overlayClosed: () => void }).__overlayClosed();
+        // The analyst's first click: a false-positive preview, sent the moment the page is usable.
+        const caseId = (document.getElementById("caseId") as HTMLInputElement | null)?.value ?? "";
+        void fetch(`/cases/${encodeURIComponent(caseId)}/false-positive/preview?atClose=1`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            items: [{ kind: "finding", ref: "Synthetic finding" }],
+            reason: "known-good-tool",
+          }),
+        });
       }
     }, 10);
+  });
+  // How long that click waited in the browser for a free connection, apart from the server's time.
+  const atClose = page.waitForEvent("requestfinished", {
+    predicate: (r) => r.url().includes("/false-positive/preview?atClose=1"),
+    timeout: 90_000,
   });
   const overlay = page.locator("#caseLoadingOverlay");
   await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
   await expect(page.locator("#caseId")).toHaveValue(demoCase);
   await expect(overlay).toBeVisible({ timeout: 30_000 });
   await expect(overlay).toBeHidden({ timeout: 60_000 });
+  const clickQueuedMs = Math.round((await atClose).timing().requestStart);
   await quiet(60_000); // the case open has drained
   const drainedAt = Date.now();
   expect(overlayClosedAt, "the page never reported the overlay closing").toBeGreaterThan(0);
@@ -187,9 +220,14 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     .map((k) => `${k}: ${peaks[k].n}\n    ${peaks[k].urls.join("\n    ")}`)
     .join("\n");
   console.log(
-    `preview ${preview.status} in ${preview.ms} ms\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
+    `preview ${preview.status} in ${preview.ms} ms\nclick at overlay close queued ${clickQueuedMs} ms\n` +
+      `background boot: ${bgBootPeak}\n    ${bgBootUrls.join("\n    ")}\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
   );
   expect(preview.status).toBe(200);
+  // The analyst's click at the overlay's close never waited behind a (slowed) background read.
+  expect(clickQueuedMs, report).toBeLessThan(SLOW_READ_MS);
+  // Page start-up and case open together: background reads stay within the four lanes.
+  expect(bgBootPeak, bgBootUrls.join("\n")).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.afterOverlay.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.settled.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.afterMark.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);

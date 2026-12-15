@@ -169,6 +169,31 @@ describe("the working line and the stop icon", () => {
     expect(timers.size).toBe(0);
   });
 
+  it("a re-read still out skips the next tick, and the re-read takes a background lane (#3620)", async () => {
+    let release: (v: unknown) => void = () => {};
+    const lanes: string[] = [];
+    const { api, calls, timers } = setup(
+      (c) => (c.url === "/cases/c1/watson" ? new Promise((r) => (release = r)) : okChat),
+      {
+        crypto: insecureCrypto,
+        dfirBackgroundRead: (key: string, fn: () => unknown) => {
+          lanes.push(key);
+          return Promise.resolve(fn());
+        },
+      },
+    );
+    api.renderWatson(chatWith([], { running: running() }));
+    const tick = [...timers.values()][0];
+    tick();
+    tick(); // a large case: the first re-read has not answered yet
+    expect(calls.filter((c) => c.url === "/cases/c1/watson")).toHaveLength(1);
+    expect(lanes).toEqual(["watsonPoll"]);
+    release(okChat);
+    await new Promise((r) => setTimeout(r, 0));
+    tick();
+    expect(calls.filter((c) => c.url === "/cases/c1/watson")).toHaveLength(2);
+  });
+
   it("the timer ends on a case switch", async () => {
     const { api, timers, caseInput } = setup(runningGet);
     await api.loadWatson("c1");

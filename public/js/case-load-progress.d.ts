@@ -130,6 +130,8 @@ export declare function createPanelReloader(lanes: LanePool): {
   run(key: string, caseId: string, loader: () => void): void;
   /** #3620: one read per key in flight plus one trailing run; `loader` returns its read's promise. */
   runLatest(key: string, caseId: string, loader: () => unknown): void;
+  /** #3620: a page-wide background read under the same lanes; no case check, never abandoned. */
+  runFree(key: string, loader: () => void): void;
   retire(caseId?: string | null): void;
 };
 

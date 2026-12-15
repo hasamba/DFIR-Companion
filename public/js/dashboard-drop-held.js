@@ -60,11 +60,18 @@
   function afterHeldRead(caseId, seq) {
     if (heldBusySeq === seq) heldBusySeq = 0;
     if (seq !== heldSeq || !heldOnScreen(caseId)) return; // retired by a switch or a reset
-    if (heldStale) return loadDropHeld(caseId);
+    if (heldStale) return heldBackground(caseId);
     heldTimer = setTimeout(() => {
       const open = (document.getElementById("caseId").value || "").trim();
-      if (open === caseId) loadDropHeld(caseId);
+      if (open === caseId) heldBackground(caseId);
     }, 30000);
+  }
+  // #3620: the re-poll and the trailing re-read run by themselves, so they take a page-wide background
+  // lane (never abandoned: the single-flight guard above waits for the read to land). An analyst's
+  // Import or Dismiss still re-reads at once.
+  function heldBackground(caseId) {
+    if (typeof dfirBackgroundRead === "function") dfirBackgroundRead("dropHeld", () => loadDropHeld(caseId));
+    else loadDropHeld(caseId);
   }
   const heldMb = (n) => (Number(n) / 1048576).toFixed(Number(n) < 10485760 ? 1 : 0);
   function heldWhy(f) {

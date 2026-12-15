@@ -13,6 +13,7 @@
 // js/dashboard-case-unlock.js (adoptCaseUnlock, #2442).
 (function () {
   "use strict";
+  const bgRead = (k, fn, c) => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead(k, fn, c) : fn()); // #3620
 
   // The capture extension POSTs to /captures with ITS configured case; the server broadcasts a
   // `capture_ingest` to every dashboard. If captures are arriving for a case we're not viewing,
@@ -255,7 +256,7 @@
     retirePanelReloads(caseId);
     // The case's own server set decides its IRIS / Timesketch / Velociraptor controls (guarded: a
     // missing module costs the header label, never the case load).
-    if (typeof refreshCaseServers === "function") refreshCaseServers(caseId);
+    if (typeof refreshCaseServers === "function") bgRead("caseServers", () => refreshCaseServers(caseId), caseId);
     // Remember the case so a page refresh reconnects automatically.
     localStorage.setItem("dfir.caseId", caseId);
     if (typeof syncCasePicker === "function") syncCasePicker();
@@ -507,14 +508,14 @@
       hideCaseLoadingOverlay,
     );
     resetVeloHuntSuggest(); // clear AI-suggested fleet hunts; analyst regenerates per case on demand
-    if (typeof loadMainSource === "function") loadMainSource(); // #2559 the Hunts panel's main-source line
+    if (typeof loadMainSource === "function") bgRead("mainSource", loadMainSource, caseId); // #2559 Hunts main-source line
     resetPlaybookHuntSuggest(); // clear AI-suggested playbook hunts (#70) too
     resetGapHypotheses(); // clear AI gap hypotheses (#96); analyst regenerates per case on demand
     resetMemNextSteps(); // clear AI memory next-steps (#101); analyst regenerates per case on demand
     resetDeepPass(); // #204 — measurements and the last deep-pass result are per case
 
-    // Show whether AI analysis is configured at all.
-    fetch("/health")
+    // Show whether AI analysis is configured at all. Automatic reads take background lanes (#3620).
+    bgRead("health", () => fetch("/health")
       .then((r) => r.json())
       .then((h) => {
         // The pill is NOT set from /health any more. /health is server-wide — it knows whether a
@@ -549,18 +550,18 @@
         setDeepPassSynthesisEnabled(!!h.synthesisEnabled); // js/dashboard-deep-pass.js
         applyDeepPassGate();
       })
-      .catch(() => setAi("unknown", "unknown"));
-    loadUpdateCheck();
+      .catch(() => setAi("unknown", "unknown")));
+    bgRead("updateCheck", loadUpdateCheck);
 
-    // Check-on-connect: if screenshots recently arrived for a DIFFERENT case, warn right away
-    // (the live WS event only fires on the next capture, which may be a while off).
-    fetch("/captures/recent")
+    // Check-on-connect: if screenshots recently arrived for a DIFFERENT case, warn right away (the live
+    // WS event only fires on the next capture). A case's read: a switch abandons it, so it never warns late.
+    bgRead("capturesRecent", () => fetch("/captures/recent")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d && d.caseId && d.caseId !== caseId && d.ageMs < 120000)
           showCaseMismatch(d.caseId, caseId, "Screenshots");
       })
-      .catch(() => {});
+      .catch(() => {}), caseId);
 
     // The live socket, its reconnect and its catch-up live in js/dashboard-live-socket.js (#1675).
     if (typeof openCaseSocket === "function")

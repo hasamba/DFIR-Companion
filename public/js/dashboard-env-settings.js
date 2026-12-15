@@ -675,7 +675,7 @@
     // refuses, and it refused this on the first attempt.
     document.getElementById("env-DFIR_JEV_PROVIDER")?.addEventListener("change", paintJevKeyHint);
     document.getElementById("env-DFIR_JEV_KEY")?.addEventListener("input", paintJevKeyHint);
-    void refreshJevKeySource();
+    void (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("jevKeySource", refreshJevKeySource); // #3620 start-up check: a background lane
     document
       .getElementById("env-DFIR_PRESIDIO_URL")
       ?.addEventListener("input", renderPresidioLocalWarning);

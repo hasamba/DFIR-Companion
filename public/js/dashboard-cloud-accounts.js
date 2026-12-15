@@ -618,7 +618,7 @@
     document.querySelectorAll(".stab").forEach((tab) => {
       if (tab.dataset.stab === "cloud") tab.addEventListener("click", loadCloudAccounts);
     });
-    loadCloudAccounts();
+    (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("cloudAccounts", loadCloudAccounts); // #3620 start-up check: a background lane
   }
 
   window.initCloudAccounts = initCloudAccounts;

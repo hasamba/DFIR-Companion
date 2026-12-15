@@ -668,9 +668,14 @@ function initialize() {
     if (caseId() !== resultCase) clearResult();
     return loadSaved({ keep: false });
   };
+  // #3620: the reads a case switch or the page start sends by themselves take a page-wide background
+  // lane, so the analyst's first click finds a free connection. The old result is dropped at once.
+  const bg = (key, fn) =>
+    typeof globalThis.dfirBackgroundRead === "function" ? globalThis.dfirBackgroundRead(key, fn) : fn();
   document.getElementById("caseId")?.addEventListener("change", () => {
-    loadSavedForCase();
-    loadCatalog();
+    if (caseId() !== resultCase) clearResult();
+    bg("huntSaved", loadSavedForCase);
+    bg("huntCatalog", loadCatalog);
   });
 
   // Once per opened case. A failure is not retried until the case changes, so a broken route is
@@ -756,8 +761,8 @@ function initialize() {
       addPivotButtons();
       // New-case, demo-case and import set the case box without an input/change event. The
       // dashboard re-renders after any case opens, so this is where a silent switch is noticed.
-      if (caseId() !== requestedCase) loadSavedForCase();
-      if (caseId() !== catalogCase) loadCatalog();
+      if (caseId() !== requestedCase) bg("huntSaved", loadSavedForCase);
+      if (caseId() !== catalogCase) bg("huntCatalog", loadCatalog);
     });
   }).observe(document.body, { childList: true, subtree: true });
 
@@ -768,8 +773,8 @@ function initialize() {
   renderSuggestions();
   renderResults();
   updateActionState();
-  loadCatalog();
-  loadSaved();
+  bg("huntCatalog", loadCatalog);
+  bg("huntSaved", loadSaved);
   addPivotButtons();
 }
 
