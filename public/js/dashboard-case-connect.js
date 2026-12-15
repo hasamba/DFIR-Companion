@@ -271,6 +271,7 @@
     // a forced paint, so their labels appear BEFORE the thread locks up rather than after it
     // frees again. Reading the body by hand instead of r.json() is what makes the download the
     // one phase with a true percentage behind it (Content-Length).
+    const stage = (id) => loadSignal.aborted || clpStage(id); // #3654: a superseded load never moves the newer bar
     const stateLoadPromise = (async () => {
       try {
         const res = await fetch(`/cases/${caseId}/state`, {
@@ -279,12 +280,12 @@
         // Still busy after its retries (#1915): the busy note says so; never render the error as a case.
         if (typeof dfirServerBusy === "function" && dfirServerBusy(res)) throw new Error("server busy");
         if (!res.ok) throw new Error("HTTP " + res.status);
-        clpStage("query"); // headers are in — the server has finished querying
+        stage("query"); // headers are in — the server has finished querying
         const api = clpApi();
         const body = api
           ? await api.readBodyWithProgress(caseLoadState, res, clpPaint)
           : await res.text();
-        clpStage("download");
+        stage("download");
         await clpAfterPaint();
         const state = JSON.parse(body);
         clpEvents(
@@ -292,7 +293,7 @@
             ? state.forensicTimelineTotal
             : (state.forensicTimeline || []).length,
         );
-        clpStage("parse");
+        stage("parse");
         await clpAfterPaint();
         typeof render === "function" && render(state);
       } catch (e) {
@@ -304,7 +305,7 @@
         return;
       }
       try { jumpToEventFromHash(); } catch {} // a deep-link miss after a good render is not a failed load
-      clpStage("render");
+      stage("render");
     })();
     if (typeof verifyCustodyOnOpen === "function") verifyCustodyOnOpen(caseId); // never block a case connect
     // A new case is a different investigation, so no palette reveal survives into it (the set in
@@ -550,10 +551,7 @@
       }
     }
     const lifecycleLoadPromise = loadCaseLifecycle(caseId, loadSignal);
-    lifecycleLoadPromise.then(
-      () => clpStage("lifecycle"),
-      () => clpStage("lifecycle"),
-    );
+    lifecycleLoadPromise.then(() => stage("lifecycle"), () => stage("lifecycle"));
     Promise.allSettled([stateLoadPromise, lifecycleLoadPromise]).then(() => {
       if (!loadSignal.aborted) hideCaseLoadingOverlay(); // #3654: a superseded load leaves the newer overlay
     });

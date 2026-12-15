@@ -27,6 +27,16 @@ describe("a superseded case load never closes the newer load's overlay (#3654)",
     expect(after).not.toMatch(/\.then\(\s*hideCaseLoadingOverlay\s*,?\s*\)/);
   });
 
+  it("a superseded load never moves the newer load's progress bar", () => {
+    // Its lifecycle read settles on the abort; stamping that on the newer tracker showed 100% and
+    // "Case loaded" while the newer case's own reads were still out.
+    const body = fnBody("proceedConnect");
+    expect(body).toMatch(/const stage = \(id\) => loadSignal\.aborted \|\| clpStage\(id\);/);
+    expect(body).not.toMatch(/clpStage\("/); // no stage stamped past the guard
+    for (const s of ["query", "download", "parse", "render", "lifecycle"])
+      expect(body).toContain(`stage("${s}")`);
+  });
+
   it("a load the analyst gives up on still hides the overlay through its own path", () => {
     expect(fnBody("abandonCaseLoad")).toMatch(/hideCaseLoadingOverlay\(\)/);
   });
