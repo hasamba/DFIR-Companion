@@ -1314,11 +1314,11 @@ describe("dashboard.html — plain-English MCP investigations", () => {
     expect(html).toContain('id="caseLoadingBar"');
     expect(html).toContain('id="caseLoadingPct"');
     // Every stage the overlay claims is reported from the point that thing actually happened.
-    expect(html).toMatch(/clpStage\("query"\)/);
-    expect(html).toMatch(/clpStage\("download"\)/);
-    expect(html).toMatch(/clpStage\("parse"\)/);
-    expect(html).toMatch(/clpStage\("render"\)/);
-    expect(html).toMatch(/clpStage\("lifecycle"\)/);
+    expect(html).toMatch(/stage\("query"\)/);
+    expect(html).toMatch(/stage\("download"\)/);
+    expect(html).toMatch(/stage\("parse"\)/);
+    expect(html).toMatch(/stage\("render"\)/);
+    expect(html).toMatch(/stage\("lifecycle"\)/);
     // The body is read by hand rather than via r.json(): that is what yields a true download %.
     expect(html).toContain("readBodyWithProgress");
     // Arrow parens optional: this is the assertion that the r.json() shortcut has NOT come back, and
