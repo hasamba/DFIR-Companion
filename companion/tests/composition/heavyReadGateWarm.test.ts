@@ -236,7 +236,7 @@ describe("heavy read gate: the warm charge (#3625)", () => {
     expect((await plain).status).toBe(200);
   });
 
-  it("after a warm guess proved wrong, the case's next read gets no warm charge", async () => {
+  it("once a disproved warm guess has had its build let through, the next read is warm again", async () => {
     const budget = stubBudget({ big: 50 }, 6, { big: 1 }); // floor 5 fits: the build goes through
     const gate = new HeavyReadGate(limits, budget);
     const h = harness(gate);
