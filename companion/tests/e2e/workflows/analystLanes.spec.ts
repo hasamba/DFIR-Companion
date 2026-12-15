@@ -69,7 +69,9 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
 
   page.on("request", (req) => {
     if (!isBackgroundRead(req, origin)) return;
-    spans.set(req, { start: Date.now(), end: null, url: short(req) });
+    // The after-overlay sweep counts the same background set as the boot counter.
+    if (!DIRECT.test(new URL(req.url()).pathname))
+      spans.set(req, { start: Date.now(), end: null, url: short(req) });
     if (phase === "boot" && isCaseRead(req)) {
       caseOpen.add(req);
       if (caseOpen.size > caseOpenPeak) {

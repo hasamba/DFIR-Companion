@@ -105,7 +105,7 @@ describe("AI Agent Forensics panel", () => {
     expect(card).toContain("created Paused in Velociraptor on purpose"); // #2907
     // #2924: a Running card looks again by itself, and every card can be checked again.
     expect(card).toContain('st.body.state === "running" && card.isConnected');
-    expect(card).toContain("setTimeout(() => void checkStatus(), STATUS_RECHECK_MS)");
+    expect(card).toContain("setTimeout(() => card.isConnected && void checkStatus(bgRead), STATUS_RECHECK_MS)");
     expect(card).toContain('"Check again"');
     expect(card).toContain("Download report (Markdown)");
     expect(card).toContain("Download findings (spreadsheet)");

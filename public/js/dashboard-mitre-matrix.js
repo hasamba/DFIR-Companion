@@ -412,13 +412,11 @@
   let mmReturnFocus = null;
   let mmWired = false;
 
-  // #3620: the matrix asks for its catalogue while the case-load overlay closes, so the read goes
-  // through the page's four-lane cap. Fetched once per page; no case open means a direct read.
+  // #3620: the matrix asks for its catalogue while the case-load overlay closes, so the read takes a
+  // page-wide background lane. It belongs to no case: a case switch never abandons it mid-body.
   function loadCatalogue() {
     if (mmCatalogue || mmLoading) return;
-    const caseId = String((document.getElementById("caseId") || {}).value || "").trim();
-    const lanes = typeof window !== "undefined" ? window.DfirCaseLoadProgress : null;
-    if (caseId && lanes && typeof lanes.runPanelReload === "function") lanes.runPanelReload("attackCatalogue", caseId, readCatalogue);
+    if (typeof dfirBackgroundRead === "function") dfirBackgroundRead("attackCatalogue", readCatalogue);
     else readCatalogue();
   }
   // A pooled read abandoned by a case switch never settles: free the lock so the next paint asks again.

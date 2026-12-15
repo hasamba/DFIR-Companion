@@ -326,7 +326,7 @@
             // Clearing the LAST finding lifts the gate. The server kicks the held run, but that
             // kick emits nothing until it starts, so re-derive rather than leave the pill reading
             // "on hold" over a case that no longer is — the exact bug reported for this gate.
-            refreshAiState(caseId);
+            refreshAiState(caseId, { now: true });
             loadAnonEntities(caseId)
               .then(renderAutoEntities)
               .catch(() => {});
@@ -344,7 +344,7 @@
             if (!live()) return;
             presidioPending = d.pending || [];
             renderPresidioPending();
-            refreshAiState(caseId); // same reason as the approve path above
+            refreshAiState(caseId, { now: true }); // same reason as the approve path above
           })
           .catch(() => {});
       }),
@@ -432,7 +432,7 @@
         Promise.resolve(),
       )
       .then(() => live() && (renderPresidioPending(), true), () => live() && (loadPresidioPending(caseId), true))
-      .then((ok) => ok && (tellSkipped(), refreshAiState(caseId)));
+      .then((ok) => ok && (tellSkipped(), refreshAiState(caseId, { now: true })));
   }
   function renderCustomEntities() {
     document.getElementById("anonCustom").innerHTML = anonCustom.length

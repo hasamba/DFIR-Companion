@@ -173,7 +173,7 @@
         status.textContent =
           "Nothing skipped: the screenshots waiting for analysis changed. Check the AI status, then press Skip again.";
         hideHeldSkip();
-        refreshAiState(caseId);
+        refreshAiState(caseId, { now: true });
         return;
       }
       if (!r.ok) throw new Error(body.error || "HTTP " + r.status);
@@ -183,7 +183,7 @@
         `skipped AI analysis of ${body.skipped} screenshot(s) — kept as evidence` +
         (body.remaining ? `; ${body.remaining} still queued behind a newer screenshot` : "") +
         (body.warning ? `. The activity log entry could not be written: ${body.warning}` : "");
-      refreshAiState(caseId);
+      refreshAiState(caseId, { now: true });
     } catch (e) {
       if (live()) status.textContent = "Could not skip the screenshots: " + e.message;
     }
@@ -399,7 +399,9 @@
     aiStateCase = caseId;
     resetAiPill();
   }
-  async function refreshAiState(caseId) {
+  // `opts.now`: the read follows an analyst's own action (a skip, a Presidio decision, Synthesize), so
+  // it goes out at once instead of waiting for a background lane (#3620). The stale guards still apply.
+  async function refreshAiState(caseId, opts) {
     // An inactive case is rejected BEFORE the counter moves: a late call for a case the analyst left
     // must not invalidate a correction still in flight for the case on screen.
     if (!caseId || caseId !== activeCaseId) return;
@@ -414,7 +416,7 @@
     // the pill unpainted until the queued read lands); a push, a skip or a case switch still does.
     const read = ++aiReadSeq;
     const lanes = window.DfirCaseLoadProgress;
-    if (lanes && typeof lanes.runLatestPanelReload === "function")
+    if (!(opts && opts.now) && lanes && typeof lanes.runLatestPanelReload === "function")
       return void lanes.runLatestPanelReload("aiState", caseId, () => readAiState(caseId, read));
     return readAiState(caseId, read);
   }

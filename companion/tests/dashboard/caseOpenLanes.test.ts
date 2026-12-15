@@ -79,9 +79,10 @@ describe("case-open reads under the four-lane cap (#3620)", () => {
     expect(w).toMatch(/addEventListener\("dfir:panel-requests-abandoned", \(\) => \(wLoaded = null\)\)/);
   });
 
-  it("the ATT&CK catalogue read goes through the cap and an abandonment frees its lock", () => {
+  it("the ATT&CK catalogue read takes a page-wide lane (no case abandons it) and an abandonment frees its lock", () => {
     const m = src("dashboard-mitre-matrix.js");
-    expect(m).toMatch(/runPanelReload\("attackCatalogue"/);
+    expect(m).toMatch(/dfirBackgroundRead\("attackCatalogue", readCatalogue\)/);
+    expect(m).not.toMatch(/runPanelReload\("attackCatalogue"/);
     expect(m).toMatch(/addEventListener\("dfir:panel-requests-abandoned"[\s\S]{0,200}mmLoading = false/);
   });
 
@@ -121,5 +122,22 @@ describe("case-open reads under the four-lane cap (#3620)", () => {
     expect(st).toMatch(/async function readAiState\(caseId, read\) \{\s*const seq = aiStateSeq;/);
     expect(st).toMatch(/aiPaintedRead = read;\s*aiStateSeq\+\+;/);
     expect(st).toMatch(/async function readAiState\(caseId/);
+    // A read that follows the analyst's own action goes out at once.
+    expect(st).toMatch(
+      /if \(!\(opts && opts\.now\) && lanes && typeof lanes\.runLatestPanelReload === "function"\)/,
+    );
+    expect(st.match(/refreshAiState\(caseId, \{ now: true \}\)/g)).toHaveLength(2); // held-screenshot Skip, its 409
+    const pr = src("dashboard-presidio.js");
+    expect(pr.match(/refreshAiState\(caseId, \{ now: true \}\)/g)).toHaveLength(3); // Approve, Suppress, Skip all
+    expect(src("dashboard-search-scope.js")).toMatch(/refreshAiState\(caseId, \{ now: true \}\)/);
+  });
+
+  it("an AI agent run card's minute re-check takes a page-wide lane; Check again stays direct", () => {
+    const a = src("dashboard-ai-agent.js");
+    expect(a).toMatch(/dfirBackgroundRead\("aiAgentStatus", \(\) => call\(u\)\)/);
+    expect(a).toMatch(
+      /setTimeout\(\(\) => card\.isConnected && void checkStatus\(bgRead\), STATUS_RECHECK_MS\)/,
+    );
+    expect(a).toMatch(/again\.addEventListener\("click", \(\) => void checkStatus\(\)\)/);
   });
 });

@@ -461,6 +461,7 @@
     again.type = "button";
     statusLine.append(" ", again);
     let timer = null;
+    const bgRead = (u) => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead("aiAgentStatus", () => call(u)) : call(u));
     const checkStatus = async (read = call) => {
       clearTimeout(timer);
       statusText.textContent = "Status: checking Velociraptor…";
@@ -472,7 +473,10 @@
       const done = st.body.state === "finished";
       statusText.textContent = `Status: ${st.body.summary}${done && !sweep ? " — its hits go to the case's forensic timeline on their own; press Refresh results to list them here." : ""}`;
       again.textContent = "Check again";
-      if (st.body.state === "running" && card.isConnected) timer = setTimeout(() => void checkStatus(), STATUS_RECHECK_MS);
+      // #3620: the minute re-check runs by itself, so it takes a page-wide background lane; a card
+      // taken off the page meanwhile asks nothing. Check again stays direct.
+      if (st.body.state === "running" && card.isConnected)
+        timer = setTimeout(() => card.isConnected && void checkStatus(bgRead), STATUS_RECHECK_MS);
     };
     again.addEventListener("click", () => void checkStatus());
     if (autoStatus) void checkStatus(get);
