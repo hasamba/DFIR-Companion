@@ -115,7 +115,7 @@
     live.textContent = text;
   }
 
-  function render() {
+  function paintChip() {
     const el = chip();
     if (!el || !tally) return;
     announce(memoryWait ? chipTip([], true) : chipTip([], false));
@@ -164,7 +164,7 @@
       if (mine !== gen || !shown) return; // the load it was for is gone
       if (wait !== memoryWait) {
         memoryWait = wait;
-        render();
+        paintChip();
       }
       scheduleProbe(PROBE_EVERY_MS);
     };
@@ -186,7 +186,7 @@
     showTimer = null;
     if (!tally || waitingPanels(tally).length === 0) return;
     shown = true;
-    render();
+    paintChip();
     scheduleProbe(0);
   }
 
@@ -218,7 +218,7 @@
       showTimer = setTimeout(reveal, SHOW_DELAY_MS);
     }
     if (waitingPanels(tally).length === 0) return hide();
-    if (shown) render();
+    if (shown) paintChip();
   }
 
   if (typeof document !== "undefined" && typeof document.addEventListener === "function")
