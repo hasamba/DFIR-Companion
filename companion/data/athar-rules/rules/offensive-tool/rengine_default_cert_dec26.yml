@@ -1,0 +1,72 @@
+title: Offensive Tool - reNgine Default Certificate
+id: b4ba91a7-fb53-48b9-816b-840a104806bb
+related:
+  - id: 5d406d76-b089-4ee6-a1f2-c422cb855966   # Offensive Tool - reNgine Login Page
+    type: similar
+status: experimental
+description: |
+  Detects reNgine (yogeshojha/rengine), a web reconnaissance framework that
+  bundles subdomain discovery, port scanning, crawling and Nuclei, by the TLS
+  certificate its setup creates from the shipped .env. Left unchanged, the
+  server certificate has the subject "C=US, ST=Georgia, L=Atlanta,
+  O=reNgine, CN=rengine.example.com" and is issued by reNgine's own CA
+  "C=US, O=reNgine, CN=reNgine" (certs/entrypoint.sh). A server whose owner
+  changed only the domain name is still found by the issuer.
+references:
+  - https://github.com/yogeshojha/rengine/blob/de4199222cca5618f1255930ce78987e47d43a99/.env#L9-L15
+  - https://github.com/yogeshojha/rengine/blob/de4199222cca5618f1255930ce78987e47d43a99/certs/entrypoint.sh#L17-L20
+  - https://github.com/yogeshojha/rengine/blob/de4199222cca5618f1255930ce78987e47d43a99/certs/entrypoint.sh#L47-L51
+author: Hamed Khavari
+date: 2026-12-08
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: required
+detection:
+  selection_server:
+    tls.cert.subject.o: 'reNgine'
+    tls.cert.subject.cn: 'rengine.example.com'
+  selection_ca:
+    tls.cert.issuer.o: 'reNgine'
+    tls.cert.issuer.cn: 'reNgine'
+  condition: selection_server or selection_ca
+identifies:
+  product: reNgine
+  family: rengine
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Bug bounty hunters and penetration testers running reNgine (the tool is dual-use)
+tests:
+  # Subject and issuer as served on 2026-12-08 by reNgine v2.2.0 (commit
+  # de41992) set up on localhost with the shipped .env.
+  - name: Default server certificate
+    expect: match
+    response:
+      tls.cert.subject.o: ['reNgine']
+      tls.cert.subject.cn: 'rengine.example.com'
+      tls.cert.subject.dn: 'CN=rengine.example.com,O=reNgine,L=Atlanta,ST=Georgia,C=US'
+      tls.cert.issuer.o: ['reNgine']
+      tls.cert.issuer.cn: 'reNgine'
+      tls.cert.issuer.dn: 'CN=reNgine,O=reNgine,C=US'
+      tls.cert.san: ['rengine.example.com']
+  # Made-up samples.
+  - name: Own domain, default CA
+    expect: match
+    response:
+      tls.cert.subject.o: ['reNgine']
+      tls.cert.subject.cn: 'recon.example.org'
+      tls.cert.issuer.o: ['reNgine']
+      tls.cert.issuer.cn: 'reNgine'
+  - name: Article site with reNgine in the organisation
+    expect: no_match
+    response:
+      tls.cert.subject.o: ['reNgine Docs']
+      tls.cert.subject.cn: 'docs.example.org'
+      tls.cert.issuer.o: ["Let's Encrypt"]
+      tls.cert.issuer.cn: 'R11'

@@ -64,7 +64,7 @@ describe("the bundled Athar folder (#3168, AC12)", () => {
     expect(readFileSync(join(root, "LICENSE.Detection.Rules.md"), "utf8")).toMatch(
       /Detection Rule License \(DRL\) 1\.1/,
     );
-    expect(bundledCommit(root)).toBe("54b3bb1f15723d81f8bad065019f6bd8e6f3331a");
+    expect(bundledCommit(root)).toBe("1b61dba637c05fd9861b227a5f642c6dffcbaa07");
   });
 });
 

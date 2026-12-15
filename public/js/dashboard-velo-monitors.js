@@ -16,8 +16,27 @@
   // changes (a cancel too), never on a same-case reload; the shared buttons and lines are freed then.
   let veloMonGen = 0;
   const veloMonLive = (caseId, gen = veloMonGen) => () => gen === veloMonGen && veloCaseId() === caseId;
+  // #3642: a failed read is not "No live monitors" and must not take the LIVE badge down. It says so
+  // in #veloMonLoadErr (the shared js/dashboard-load-error.js line, with Retry) and keeps the list
+  // and badge this case already showed; veloMonListCase is the case whose real list is on screen.
+  let veloMonListCase = null;
+  const veloMonLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("veloMonLoadErr", ...a);
+  const veloMonRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u)
+    : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
+  function veloMonFailed(caseId, res) {
+    if (veloMonListCase !== caseId) {
+      const el = document.getElementById("veloMonitorList");
+      if (el) el.innerHTML = ""; // blank, not "No live monitors" — nothing was read
+    }
+    veloMonLE("show", "the live monitors", res, {
+      hasList: veloMonListCase === caseId,
+      onRetry: () => loadVeloMonitors(caseId),
+    });
+  }
   function veloMonNewOwner() {
     veloMonGen++;
+    veloMonListCase = null;
+    veloMonLE("clear");
     for (const id of ["veloMonStartBtn", "veloMonAutoBtn"]) {
       const b = document.getElementById(id);
       if (b) b.disabled = false;
@@ -34,7 +53,14 @@
     veloMonSeq++;
     veloMonNewOwner();
     veloMonCase = caseId;
-    renderVeloMonitors([]);
+    clearVeloMonitorList();
+  }
+  // #3648: the previous case's monitors and LIVE badge go, but the list is blank, not "No live
+  // monitors" — that text is an answer, and none has come (a reset may have no read coming at all).
+  function clearVeloMonitorList() {
+    renderVeloMonitorBadge([]);
+    const el = document.getElementById("veloMonitorList");
+    if (el) el.innerHTML = "";
   }
   function loadVeloMonitors(caseId) {
     // Populate the CLIENT_EVENT picker once when Velociraptor is on, so the dropdown isn't empty
@@ -46,15 +72,19 @@
     if (caseId && veloCaseId() !== caseId) return; // #2904: a late caller for a case the analyst left
     if (caseId) typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onVeloMonReset);
     // #2904: the previous case's monitors (and LIVE badge) go at once; only the newest load paints.
-    if (veloMonCase !== caseId || !caseId) renderVeloMonitors([]);
+    if (veloMonCase !== caseId || !caseId) clearVeloMonitorList();
     if (veloMonCase !== caseId) veloMonNewOwner();
     veloMonCase = caseId;
     if (!caseId) return;
     const seq = ++veloMonSeq;
-    fetch(`/cases/${encodeURIComponent(caseId)}/velociraptor/monitors`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((j) => {
-        if (seq === veloMonSeq && veloCaseId() === caseId) renderVeloMonitors(Array.isArray(j) ? j : []);
+    veloMonLE("busy");
+    veloMonRead(`/cases/${encodeURIComponent(caseId)}/velociraptor/monitors`)
+      .then((res) => {
+        if (seq !== veloMonSeq || veloCaseId() !== caseId) return;
+        if (!(res.r && res.r.ok && Array.isArray(res.d))) return veloMonFailed(caseId, res);
+        veloMonListCase = caseId;
+        veloMonLE("clear");
+        renderVeloMonitors(res.d);
       })
       .catch(() => {});
   }

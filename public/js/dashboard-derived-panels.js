@@ -27,6 +27,53 @@
       : run();
   };
 
+  // #3642: a failed read is not an empty result (the #3502 rule, js/dashboard-load-error.js). Every
+  // read below goes through one of these: only the newest read paints, and only for the case on
+  // screen; a failure keeps this case's rows and says so in the panel's own line with Retry; a
+  // failure before this case has any rows blanks the panel, so another case's rows are never shown
+  // as this case's "last successful load". Without the helper a failure still keeps or blanks — it
+  // never paints the empty text. The sessions shape (js/dashboard-sessions.js), once per read.
+  const loadErr = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn](...a);
+  const readJson = (u) => (typeof DfirLoadError !== "undefined"
+    ? DfirLoadError.read(u)
+    : fetch(u).then(r => r.json().then(d => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
+  const caseOnScreen = (caseId) => {
+    const shown = document.getElementById("caseId");
+    return !shown || shown.value.trim() === caseId;
+  };
+  // opts: { key, err, what, ok(d), apply(d, caseId), blank(), reload(caseId) }; key is the panel's
+  // js/dashboard-panel-defer.js key. Returns { run(caseId, url), owner() }.
+  function panelLoader(opts) {
+    let seq = 0, owner = null, errCase = null;
+    const clearErr = () => { errCase = null; loadErr("clear", opts.err); };
+    // A cancelled case load (reset to null) leaves nothing loading, so no error line either.
+    const onReset = (caseId) => { if (caseId === null || caseId !== errCase) clearErr(); };
+    function failed(caseId, res) {
+      if (owner !== caseId) { owner = null; opts.blank(); }
+      errCase = caseId;
+      loadErr("show", opts.err, opts.what, res, {
+        hasList: owner === caseId,
+        panel: opts.key,
+        onRetry: () => { if (caseOnScreen(caseId)) opts.reload(caseId); },
+      });
+    }
+    function run(caseId, url) {
+      if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function") DfirPanelDefer.onReset(onReset);
+      const mine = ++seq;
+      if (errCase !== null && errCase !== caseId) clearErr(); // A's line is not B's
+      loadErr("busy", opts.err);
+      return readJson(url).then(res => {
+        if (mine !== seq || !caseOnScreen(caseId)) return;
+        const d = res.r && res.r.ok ? res.d : null;
+        if (!(d && typeof d === "object" && opts.ok(d))) return failed(caseId, res);
+        owner = caseId;
+        clearErr();
+        opts.apply(d, caseId);
+      }).catch(() => {});
+    }
+    return { run, owner: () => owner };
+  }
+
   // ── Beacon Candidates (#82) ───────────────────────────────────────────────────────────
   // Periodic outbound channels (source → dest:port) whose inter-arrival jitter is low enough to
   // look like a C2 callback. Derived server-side (GET /cases/:id/beacon-candidates) from the
@@ -41,14 +88,19 @@
     "public-unproven": "public, source not recorded",
     internal: "internal",
   };
+  const blankPanel = (id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; };
   let beaconsData = [];
   let beaconsTimer = null;
+  const beaconsLoad = panelLoader({
+    key: "beacons", err: "beaconsLoadErr", what: "the beacon candidates",
+    ok: Array.isArray,
+    apply: (b) => { beaconsData = b; renderBeacons(); },
+    blank: () => { beaconsData = []; blankPanel("beacons"); },
+    reload: (caseId) => loadBeacons(caseId),
+  });
   function loadBeacons(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("beacons", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/beacon-candidates`).then(r => r.json()).then(b => {
-      beaconsData = Array.isArray(b) ? b : [];
-      renderBeacons();
-    }).catch(() => {});
+    beaconsLoad.run(caseId, `/cases/${caseId}/beacon-candidates`);
   }
   function scheduleBeaconsReload() {
     const caseId = document.getElementById("caseId").value.trim();
@@ -92,12 +144,16 @@
   // /cases/:id/known-unknowns returns the SAME structured items the synthesis prompt consumes.
   let evidenceGapsData = [];
   let evidenceGapsTimer = null;
+  const evidenceGapsLoad = panelLoader({
+    key: "evidenceGaps", err: "evidenceGapsLoadErr", what: "the evidence gaps",
+    ok: (j) => Array.isArray(j.items),
+    apply: (j) => { evidenceGapsData = j.items; renderEvidenceGaps(); },
+    blank: () => { evidenceGapsData = []; blankPanel("evidenceGaps"); },
+    reload: (caseId) => loadEvidenceGaps(caseId),
+  });
   function loadEvidenceGaps(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("evidenceGaps", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/known-unknowns`).then(r => r.json()).then(j => {
-      evidenceGapsData = (j && Array.isArray(j.items)) ? j.items : [];
-      renderEvidenceGaps();
-    }).catch(() => {});
+    evidenceGapsLoad.run(caseId, `/cases/${caseId}/known-unknowns`);
   }
   function scheduleEvidenceGapsReload() {
     const caseId = document.getElementById("caseId").value.trim();
@@ -160,26 +216,35 @@
   // The AWS account weaknesses (#2560), GET /cases/:id/cloud-weaknesses: a block under the table.
   let cloudWeaknessData = { read: false, items: [], limits: [] };
   let cloudCoverageTimer = null;
+  // #3642: two reads, two error lines. Until this case's coverage is read the table is not drawn
+  // (never "No cloud audit-log uploads"), and weaknesses show only under the case they belong to.
+  const NO_WEAKNESSES = { read: false, items: [], limits: [] };
+  const cloudCoverageLoad = panelLoader({
+    key: "cloudCoverage", err: "cloudCoverageLoadErr", what: "the cloud coverage",
+    ok: (j) => Array.isArray(j.items),
+    apply: (j) => { cloudCoverageData = { items: j.items, caveats: Array.isArray(j.caveats) ? j.caveats : [] }; renderCloudCoverage(); },
+    blank: () => { cloudCoverageData = { items: [], caveats: [] }; renderCloudCoverage(); },
+    reload: (caseId) => loadCloudCoverage(caseId),
+  });
+  const cloudWeaknessLoad = panelLoader({
+    key: "cloudCoverage", err: "cloudWeaknessLoadErr", what: "the AWS account weaknesses",
+    ok: (j) => typeof j.read === "boolean" && Array.isArray(j.items),
+    apply: (j, caseId) => {
+      cloudWeaknessData = { read: j.read, items: j.items, limits: Array.isArray(j.limits) ? j.limits : [], caseId };
+      renderCloudCoverage();
+    },
+    blank: () => { cloudWeaknessData = NO_WEAKNESSES; renderCloudCoverage(); },
+    reload: (caseId) => loadCloudCoverage(caseId),
+  });
   function loadCloudCoverage(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("cloudCoverage", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/cloud-coverage`).then(r => r.json()).then(j => {
-      cloudCoverageData = { items: (j && Array.isArray(j.items)) ? j.items : [], caveats: (j && Array.isArray(j.caveats)) ? j.caveats : [] };
-      renderCloudCoverage();
-    }).catch(() => {});
-    fetch(`/cases/${encodeURIComponent(caseId)}/cloud-weaknesses`).then(r => r.ok ? r.json() : null).then(j => {
-      cloudWeaknessData = {
-        read: !!(j && j.read),
-        items: (j && Array.isArray(j.items)) ? j.items : [],
-        limits: (j && Array.isArray(j.limits)) ? j.limits : [],
-        caseId,
-      };
-      renderCloudCoverage();
-    }).catch(() => {});
+    cloudCoverageLoad.run(caseId, `/cases/${caseId}/cloud-coverage`);
+    cloudWeaknessLoad.run(caseId, `/cases/${encodeURIComponent(caseId)}/cloud-weaknesses`);
   }
   // Every value here is from the evidence (a bucket is named by whoever made it): esc / escAttr only.
   function renderCloudWeaknesses() {
     const w = cloudWeaknessData;
-    if (!w.read) return "";
+    if (!w.read || !caseOnScreen(w.caseId)) return "";
     const cite = (c) => `<span class="cw-cite">${esc(c.role)} <code>${esc(c.eventId)}</code> at ${esc(c.time)} ` +
       `<a class="cw-st" data-act="superTimelineAt" data-time="${escAttr(c.time)}" title="Show the records at this second in the super-timeline">records at this second →</a></span>`;
     const items = w.items.length
@@ -205,6 +270,8 @@
     const el = document.getElementById("cloudCoverage");
     if (!el) return;
     const { items, caveats } = cloudCoverageData;
+    const ownerCase = cloudCoverageLoad.owner();
+    if (ownerCase === null || !caseOnScreen(ownerCase)) { el.innerHTML = renderCloudWeaknesses(); return; }
     if (!items.length) { el.innerHTML = "<span data-safe-style='color:var(--text-muted)'>No cloud audit-log uploads (CloudTrail/GCP/Azure/M365/Workspace) in this case yet.</span>" + renderCloudWeaknesses(); return; }
     const rows = items.map(it => {
       const scope = it.scope && it.scope.value ? `${esc(it.scope.kind)} ${esc(it.scope.value)}` : "<span data-safe-style='color:var(--text-muted)'>scope not recorded</span>";
@@ -245,12 +312,16 @@
   //     green that the analyst can't verify is worse than no step at all.
   let playbookMatchData = null;
   let playbookMatchTimer = null;
+  const playbookMatchLoad = panelLoader({
+    key: "playbookMatch", err: "playbookMatchLoadErr", what: "the playbook match",
+    ok: (d) => Array.isArray(d.observed) && Array.isArray(d.matches),
+    apply: (d) => { playbookMatchData = d; renderPlaybookMatch(); },
+    blank: () => { playbookMatchData = null; blankPanel("playbookMatch"); },
+    reload: (caseId) => loadPlaybookMatch(caseId),
+  });
   function loadPlaybookMatch(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("playbookMatch", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/playbook-match`).then(r => r.ok ? r.json() : null).then(d => {
-      playbookMatchData = (d && typeof d === "object") ? d : null;
-      renderPlaybookMatch();
-    }).catch(() => {});
+    playbookMatchLoad.run(caseId, `/cases/${caseId}/playbook-match`);
   }
   function schedulePlaybookMatchReload() {
     const caseId = document.getElementById("caseId").value.trim();
@@ -325,12 +396,16 @@
     el.innerHTML = caveat + meta + `<div class="pm-list">${cards}</div>`;
   }
 
+  const mitigationsLoad = panelLoader({
+    key: "attackMitigations", err: "mitigationsLoadErr", what: "the ATT&CK mitigations",
+    ok: (d) => Array.isArray(d.byMitigation),
+    apply: (d) => { mitigationsData = d; renderMitigations(); },
+    blank: () => { mitigationsData = null; blankPanel("mitigationsPanel"); },
+    reload: (caseId) => loadAttackMitigations(caseId),
+  });
   function loadAttackMitigations(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("attackMitigations", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/attack-mitigations`).then(r => r.json()).then(d => {
-      mitigationsData = (d && typeof d === "object") ? d : null;
-      renderMitigations();
-    }).catch(() => {});
+    mitigationsLoad.run(caseId, `/cases/${caseId}/attack-mitigations`);
   }
   function scheduleAttackMitigationsReload() {
     const caseId = document.getElementById("caseId").value.trim();

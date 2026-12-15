@@ -41,6 +41,7 @@ import { logImportActivity } from "./importActivity.js";
 import { formatDropLogLines, appendDropLog, type DropLogEntry } from "../analysis/dropLog.js";
 import { moveFailureNote, type DropFingerprint } from "../analysis/dropScan.js";
 import {
+  dropToolFor,
   toolForExtension,
   suggestedToolForExtension,
   type ToolConfig,
@@ -118,10 +119,10 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
   // Batch-run EVERY pending raw drop file through its matching tool — the "Run tools on these N files"
   // button on the drop banner (ONE confirmation for the whole batch). Each ran/failed file is moved out
   // of drop/ (to _processed/_failed); files with no configured tool stay pending. Updates the drop
-  // status so the banner reflects what's left. 501 tools/drop off. #211
+  // status so the banner reflects what's left. 501 drop off. #211
   app.post("/cases/:id/drop/run-pending", async (req: Request, res: Response) => {
     const caseId = req.params.id;
-    if (!options.toolRunner) return res.status(501).json({ error: "external tools not configured" });
+    // Not gated on the PROCESS SPAWNER: SO-CRATES needs none; spawn tools are checked per file (#3636).
     if (!options.dropStatusStore) return res.status(501).json({ error: "drop folder not enabled" });
     if (!(await store.caseExists(caseId)))
       return res.status(404).json({ error: `case ${caseId} does not exist` });
@@ -154,10 +155,17 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       const storedOutputs: string[] = []; // the batch's stored tool outputs: its ledger labels (#3372)
       const runCache = createToolRunCache();
       for (const p of pending) {
-        const toolId = resolveToolForExt(p.ext, configured);
+        const toolId = dropToolFor(p.ext, configured, resolveToolForExt); // the sweep's choice (#3636)
         if (!toolId) {
           skipped++;
           stillPending.push({ ...p, configured: false, suggestedTool: suggestedToolForExtension(p.ext) });
+          continue;
+        }
+        // A spawn tool needs the process spawner; with none, leave the file pending as it is — running it
+        // would throw and move the file to _failed/ (#3636).
+        if (configured.get(toolId)?.transport !== "http" && !options.toolRunner) {
+          skipped++;
+          stillPending.push(p);
           continue;
         }
         let processed: DropFingerprint | null = null;

@@ -77,8 +77,11 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
   // a split host ("WIN11" / "WIN11.windomain.local") from being counted as two distinct hosts for
   // the `minHosts` connective gate AND from double-incrementing connByHost below (both spellings
   // resolve to the same key, so an unresolved anchor would bump it twice).
+  // One asset graph serves both the connective ranking and the per-entity IOC ids below — it was
+  // built twice from the same input (#3619).
+  const graph = buildAssetGraph(state, undefined, aliasIndex);
   const connByHost = new Map<string, number>();
-  for (const a of rankConnectiveIocs(state, state.forensicTimeline, { max: 50, aliasIndex })) {
+  for (const a of rankConnectiveIocs(state, state.forensicTimeline, { max: 50, aliasIndex, graph })) {
     for (const h of a.hosts) {
       const key = resolve(h).toLowerCase();
       connByHost.set(key, (connByHost.get(key) ?? 0) + 1);
@@ -116,9 +119,7 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
 
   // Per-entity connected IOC ids (#237) — reuse the asset graph's already-computed linkage
   // (structured fields + related-finding IOCs + description matches) instead of re-deriving it.
-  const iocIdsByKey = new Map(
-    buildAssetGraph(state, undefined, aliasIndex).assets.map((a) => [a.id, a.iocIds] as const),
-  );
+  const iocIdsByKey = new Map(graph.assets.map((a) => [a.id, a.iocIds] as const));
 
   const ranks: EntityRank[] = [...map.values()]
     .map((a) => {

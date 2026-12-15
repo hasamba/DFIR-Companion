@@ -1,0 +1,96 @@
+title: Offensive Tool - DNSlog-GO Echo Fallback
+id: b3c832a2-b233-47ca-a0b0-9e512fa9e909
+related:
+  - id: c2901617-4ece-473c-a953-c08cbcf8ee12   # Offensive Tool - DNSlog-GO Web Interface
+    type: similar
+status: experimental
+description: |
+  Detects DNSlog-GO (lanyi1998/DNSlog-GO), a self-hosted DNS, HTTP, LDAP and
+  RMI callback logger, by the way its web port sorts connections. It reads
+  the first four bytes: an HTTP method goes to the web server, "JRMI" to its
+  RMI logger, an LDAP bind to its LDAP logger. Anything else gets one line
+  read and sent back as "Echo: <line>" (internal/handler/multi_protocol.go).
+  The rule sends a line of plain text and needs the echo, plus either the
+  web interface or the JSON 404 that / gives with the console turned off.
+  Only works in active scans.
+references:
+  - https://github.com/lanyi1998/DNSlog-GO/blob/e8bf900c125e8a46a78bc0d6dc7ff15a955568b7/internal/handler/multi_protocol.go#L86-L154
+  - https://github.com/lanyi1998/DNSlog-GO/blob/e8bf900c125e8a46a78bc0d6dc7ff15a955568b7/internal/handler/common.go#L42-L47
+author: Hamed Khavari
+date: 2026-12-07
+tags:
+  - attack.resource_development
+  - attack.t1583.002
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: none
+probes:
+  dnslog_go_echo:
+    protocol: tcp
+    send: 'athar-dnslog-go\n'
+    read: { max_bytes: 256, timeout_ms: 3000 }
+detection:
+  selection_echo:
+    probe: dnslog_go_echo
+    service.banner|startswith: 'Echo: athar-dnslog-go'
+  selection_console:
+    http.title: 'DNSLog'
+    http.body|contains: '/api/verifyToken'
+  selection_api_only:
+    http.status_code: 404
+    http.body: '{"message":"404 Not Found"}'
+  condition: selection_echo and (selection_console or selection_api_only)
+identifies:
+  product: DNSlog-GO
+  family: dnslog-go
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by penetration testers and bug bounty hunters (the tool is dual-use)
+tests:
+  # Baselines captured on 2026-12-07 from lanyi1998/dnslog-go:latest
+  # (sha256:ae871d2a…) on localhost. The echo follows the code: the same
+  # instance answered an LDAP search, which is not a bind, with "Echo: "
+  # and the request bytes up to the first 0x0a.
+  - name: Console turned on
+    expect: match
+    response:
+      http.title: 'DNSLog'
+      http.body: "<title>DNSLog</title><script>const res = await axios.post('/api/verifyToken', { token });</script>"
+    probes:
+      dnslog_go_echo:
+        service.banner: "Echo: athar-dnslog-go\n"
+  - name: Console turned off
+    expect: match
+    raw: |
+      HTTP/1.1 404 Not Found
+      Content-Type: application/json; charset=utf-8
+      Date: Mon, 07 Dec 2026 22:43:16 GMT
+      Content-Length: 27
+
+      {"message":"404 Not Found"}
+    probes:
+      dnslog_go_echo:
+        service.banner: "Echo: athar-dnslog-go\n"
+  # Made-up near misses.
+  - name: Generic JSON API without the echo
+    expect: no_match
+    raw: |
+      HTTP/1.1 404 Not Found
+      Content-Type: application/json; charset=utf-8
+      Content-Length: 27
+
+      {"message":"404 Not Found"}
+    probes:
+      dnslog_go_echo:
+        service.banner: "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request"
+  - name: Plain echo server
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: 'Echo'
+    probes:
+      dnslog_go_echo:
+        service.banner: "Echo: athar-dnslog-go\n"

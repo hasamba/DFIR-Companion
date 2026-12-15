@@ -1,0 +1,51 @@
+title: C2 - Virga
+id: 7bd0c6da-198d-47ae-b1b4-9320cb9ac0db
+status: experimental
+description: |
+  Detects the web UI of Virga, an LLM-driven command-and-control framework whose
+  beacon carries a local model, by the console page title "Virga C2 - Web UI".
+  The C2 server serves this UI over HTTP, so an engine that indexed the console
+  carries the title.
+references:
+  - https://github.com/r74tech/virga/blob/ee38989f1fc5844e74cde27a968611684477e2d0/web/index.html
+author: Gameel Ali (@MalGamy12)
+date: 2026-12-11
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: 'Virga C2 - Web UI'
+  condition: selection
+identifies:
+  product: Virga
+  family: virga
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror or static copy of the console page.
+tests:
+  # Reconstructed from web/index.html at the pinned commit (the <title> element).
+  - name: Virga C2 web UI
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'Virga C2 - Web UI'
+      http.body: '<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>Virga C2 - Web UI</title></head><body><div id="app"></div></body></html>'
+  - name: A different C2 web UI
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: 'Mythic'
+      http.body: '<html><head><title>Mythic</title></head><body></body></html>'
+  - name: An unrelated page that mentions Virga in prose
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: 'Weather glossary'
+      http.body: '<html><head><title>Weather glossary</title></head><body>Virga is rain that evaporates before it reaches the ground.</body></html>'

@@ -328,6 +328,11 @@ describe("TrailDiscover AWS rules — tag-only (#2345)", () => {
     ["td_aws_persistence", "cognito-idp.amazonaws.com", "RespondToAuthChallenge", false],
     ["td_aws_persistence", "cognito-idp.amazonaws.com", "SignUp", false],
     ["td_aws_credential_access", "ssm.amazonaws.com", "GetParameter", true],
+    // #3628 re-port (TrailDiscover c03df04 → dc1e5d9).
+    ["td_aws_discovery", "cloudtrail.amazonaws.com", "GetEventSelectors", true],
+    ["td_aws_discovery", "cloudtrail.amazonaws.com", "DescribeTrails", true],
+    ["td_aws_discovery", "iam.amazonaws.com", "ListPolicies", true],
+    ["td_aws_impact", "secretsmanager.amazonaws.com", "PutSecretValue", false],
   ];
   for (const [rule, source, name, readOnly] of TAG_ONLY) {
     it(`${rule}: ${name} is tagged and keeps the importer's grade`, () => {
@@ -364,6 +369,14 @@ describe("TrailDiscover AWS rules — tag-only (#2345)", () => {
     expect(tdRules(run("ssm.amazonaws.com", "GetParameterHistory", { readOnly: true }))).toEqual([]);
     expect(tdRules(run("kms.amazonaws.com", "ListKeyPolicies", { readOnly: true }))).toEqual([]);
     expect(tdRules(run("logs.amazonaws.com", "FilterLogEventsExample", { readOnly: true }))).toEqual([]);
+  });
+
+  it("#3628: leaves out S3 object-level CopyObject/ListObjectVersions", () => {
+    expect(tdRules(run("s3.amazonaws.com", "CopyObject", {}))).toEqual([]);
+    expect(tdRules(run("s3.amazonaws.com", "ListObjectVersions", { readOnly: true }))).toEqual([]);
+    expect(tdRules(run("cloudtrail.amazonaws.com", "DescribeTrailsExample", { readOnly: true }))).toEqual([]);
+    expect(tdRules(run("iam.amazonaws.com", "ListPolicyVersions", { readOnly: true }))).toEqual([]);
+    expect(tdRules(run("secretsmanager.amazonaws.com", "PutSecretValueExample", {}))).toEqual([]);
   });
 
   it("#2646: leaves out Bedrock Converse (model-invocation data plane, like InvokeModel)", () => {

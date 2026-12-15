@@ -38,7 +38,27 @@
   // #2940: so does another case opening, at the switch — a hidden section never loads for it, so after
   // A -> B -> A a load from the first visit to A would still be the newest. phasesOwner: the case asked for.
   let phasesSeq = 0, phasesOwner = null;
+  // #3642: a failed read is not "no dated events". The shared line (#phasesLoadErr,
+  // js/dashboard-load-error.js) says so, this case's last good phases stay, another case's never do.
+  // phasesErrCase: the case the failure belongs to, so a redraw for it never paints the empty text.
+  let phasesErrCase = null;
+  const phLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("phasesLoadErr", ...a);
+  const phRead = (u) =>
+    typeof DfirLoadError !== "undefined"
+      ? DfirLoadError.read(u)
+      : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null }));
+  function phasesFailed(caseId, res) {
+    const hasList = phasesCase === caseId;
+    if (!hasList) {
+      (phasesData = []), (phasesCase = ""), phOpen.clear();
+      const el = document.getElementById("phases");
+      if (el) el.innerHTML = "";
+    }
+    phasesErrCase = caseId;
+    phLE("show", "the attack phases", res, { hasList, panel: "phases", onRetry: () => loadPhases(caseId) });
+  }
   function onPhasesReset(c) {
+    if (c === null) (phasesErrCase = null), phLE("clear");
     if (c !== null && c === phasesOwner) return;
     phasesOwner = c;
     phasesSeq++;
@@ -53,13 +73,16 @@
     // (skip() says so); retiring it first left its answer unpainted, so the mask never lifted.
     // onPhasesReset still retires an older case's load at every switch.
     const seq = ++phasesSeq;
-    fetch(`/cases/${caseId}/phases`)
-      .then((r) => r.json())
-      .then((p) => {
+    if (phasesErrCase !== caseId) (phasesErrCase = null), phLE("clear"); // another case's line goes now
+    phLE("busy");
+    phRead(`/cases/${caseId}/phases`)
+      .then((res) => {
         if (seq !== phasesSeq || caseId !== caseOnScreen()) return; // superseded, or the analyst has left this case
+        if (!(res.r && res.r.ok && Array.isArray(res.d))) return phasesFailed(caseId, res);
+        (phasesErrCase = null), phLE("clear");
         if (caseId !== phasesCase) phOpen.clear(); // expansions belong to one case
         phasesCase = caseId;
-        phasesData = Array.isArray(p) ? p : [];
+        phasesData = res.d;
         renderPhases();
       })
       .catch(() => {});
@@ -79,6 +102,7 @@
     if (!el) return;
     const phases = phasesOnScreen();
     if (!phases.length) {
+      if (phasesErrCase && phasesErrCase === caseOnScreen()) return void (el.innerHTML = ""); // #3642 the line says why
       el.innerHTML =
         "<span data-safe-style='color:var(--text-muted)'>No dated events to group into phases yet.</span>";
       return;

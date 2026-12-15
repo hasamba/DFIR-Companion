@@ -1,0 +1,56 @@
+title: CMS - Umbraco Back Office Login
+id: 5b5d0132-6e33-44fc-b0a7-2b78b8d7ea5a
+status: experimental
+description: |
+  Detects the back office login page of Umbraco, an ASP.NET CMS, by the title
+  "Umbraco" together with the <umb-auth> web component that the login app
+  renders at /umbraco/login. A search engine that indexed that page carries
+  both markers. The public site is themed and is not identified; only the
+  back office is. The login route is served to unauthenticated visitors, and
+  /umbraco redirects there, so the page is reachable without credentials.
+references:
+  - https://github.com/umbraco/Umbraco-CMS/blob/9415168492d044784c5d4c30491edff02ef99c06/src/Umbraco.Cms.StaticAssets/umbraco/UmbracoLogin/Index.cshtml
+  - https://github.com/umbraco/Umbraco-CMS/blob/9415168492d044784c5d4c30491edff02ef99c06/src/Umbraco.Cms.Api.Management/Controllers/BackOfficeLoginController.cs
+author: Gameel Ali (@MalGamy12)
+date: 2026-12-09
+tags:
+  - category.cms
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Umbraco
+    http.body|contains: '<umb-auth'
+  condition: selection_page
+identifies:
+  product: Umbraco
+  vendor: Umbraco
+  family: umbraco
+  category: cms
+confidence: high
+falsepositives:
+  - A mirror or static copy of the login page.
+  - A page that embeds the <umb-auth> component and also carries the title "Umbraco".
+tests:
+  # Reconstructed from UmbracoLogin/Index.cshtml at the pinned commit: the
+  # login app renders <umb-auth> under the title "Umbraco". Field
+  # combinations are reconstructed, not captured.
+  - name: Back office login page
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: Umbraco
+      http.body: '<!DOCTYPE html><html lang="en"><head><base href="/umbraco/"><link rel="icon" href="/umbraco/management/api/v1/security/back-office/graphics/favicon"/><title>Umbraco</title></head><body class="uui-font uui-text"><umb-auth lang="en-US" return-url="/umbraco"></umb-auth></body></html>'
+  - name: Title only, no login component
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: Umbraco
+      http.body: '<html><head><title>Umbraco</title></head><body>A blog post about Umbraco CMS</body></html>'
+  - name: Component mentioned but a different title
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: Documentation
+      http.body: '<p>Embedding &lt;umb-auth&gt; in your own app</p>'

@@ -5,7 +5,7 @@ import { parseDocument } from "yaml";
 import { bundledAtharDir, loadAtharRules } from "../../../src/enrichment/athar/ruleLoader.js";
 import { evaluateRule, runExtract } from "../../../src/enrichment/athar/evaluate.js";
 import { shodanServiceFields } from "../../../src/enrichment/athar/shodanFields.js";
-import { fingerprintShodanServices } from "../../../src/enrichment/athar/fingerprint.js";
+import { fingerprintShodanServices, fingerprintVerdict } from "../../../src/enrichment/athar/fingerprint.js";
 import { SHODAN_SUPPLIED } from "../../../src/enrichment/athar/fields.js";
 import type { AtharRule, AtharRuleSet } from "../../../src/enrichment/athar/types.js";
 import { caseToBanner } from "./bundleFixtures.js";
@@ -98,8 +98,8 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
       "c2/sectoprat_http_dec26.yml",
       "offensive-tool/interactsh_body_nov26.yml",
     ]);
-    expect(set.activeOnly.length).toBe(21);
-    expect(set.rules.length).toBe(295);
+    expect(set.activeOnly.length).toBe(24);
+    expect(set.rules.length).toBe(303);
   });
 
   it("a rule whose only selection is a body SHA-256 produces no match and no error (AC3)", () => {
@@ -125,8 +125,47 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(artex).toBeDefined();
     expect(artex.author).toBeTruthy();
     expect(artex.ruleUrl).toMatch(
-      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/54b3bb1f15723d81f8bad065019f6bd8e6f3331a\/rules\//,
+      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/1b61dba637c05fd9861b227a5f642c6dffcbaa07\/rules\//,
     );
     expect(artex.licence).toBe("Detection Rule License 1.1");
+  });
+
+  it("names a Virga C2 web UI from a Shodan title, credits the author and calls it suspicious (#3628)", () => {
+    const fps = fingerprintShodanServices(set, [
+      {
+        port: 8080,
+        transport: "tcp",
+        timestamp: "2026-12-12T08:00:00.000000",
+        http: { title: "Virga C2 - Web UI", headers: {} },
+      },
+    ]);
+    const virga = fps.find((f) => f.family === "virga")!;
+    expect(virga).toBeDefined();
+    expect(virga.category).toBe("c2");
+    expect(virga.confidence).toBe("high");
+    expect(virga.author).toBe("Gameel Ali (@MalGamy12)");
+    expect(virga.ruleUrl).toBe(
+      "https://github.com/Athar-HQ/Athar/blob/1b61dba637c05fd9861b227a5f642c6dffcbaa07/rules/c2/virga_title_dec26.yml",
+    );
+    expect(fingerprintVerdict(fps)).toBe("suspicious");
+  });
+
+  it("names a ROOFDECK certificate issuer as a medium c2 match that does not make the host suspicious (#3628)", () => {
+    // The issuer CN is read from the bundled rule, not restated here.
+    const rule = set.rules.find((r) => r.path === "c2/roofdeck_mkcert_issuer_dec26.yml")!;
+    expect(rule).toBeDefined();
+    const term = [...rule.selections.values()].flat(2).find((t) => t.field === "tls.cert.issuer.cn")!;
+    const fps = fingerprintShodanServices(set, [
+      {
+        port: 443,
+        transport: "tcp",
+        timestamp: "2026-12-12T08:00:00.000000",
+        ssl: { cert: { issuer: { CN: term.values[0] }, subject: { CN: "example.test" } } },
+      },
+    ]);
+    const roofdeck = fps.find((f) => f.family === "roofdeck")!;
+    expect(roofdeck).toBeDefined();
+    expect(roofdeck.confidence).toBe("medium");
+    expect(fingerprintVerdict(fps)).toBe("unknown");
   });
 });

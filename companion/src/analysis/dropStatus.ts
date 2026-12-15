@@ -41,17 +41,22 @@ const pendingRawListSchema = z
     }),
   );
 
-export const dropStatusSchema = z.object({
-  lastSweepAt: z.string().catch(""),
-  dropPath: z.string().catch(""),
-  importedCount: z.number().catch(0),
-  failedCount: z.number().catch(0),
-  imported: z.array(z.string()).catch([]),
-  failed: z.array(failureSchema).catch([]),
-  pendingRawInputs: pendingRawListSchema,
-  // Imported, but the JSON kind was only guessed (#1824). Absent in records written before it: [].
-  warnings: z.array(failureSchema).catch([]),
-});
+export const dropStatusSchema = z
+  .object({
+    lastSweepAt: z.string().catch(""),
+    dropPath: z.string().catch(""),
+    importedCount: z.number().catch(0),
+    failedCount: z.number().catch(0),
+    imported: z.array(z.string()).catch([]),
+    failed: z.array(failureSchema).catch([]),
+    pendingRawInputs: pendingRawListSchema,
+    // Every waiting file, listed or not (#3647). Absent before it, and restored verbatim from an
+    // archive, so it is never trusted below the rows actually listed.
+    pendingCount: z.number().int().nonnegative().optional().catch(undefined),
+    // Imported, but the JSON kind was only guessed (#1824). Absent in records written before it: [].
+    warnings: z.array(failureSchema).catch([]),
+  })
+  .transform((s) => ({ ...s, pendingCount: Math.max(s.pendingCount ?? 0, s.pendingRawInputs.length) }));
 
 export type DropFailure = z.infer<typeof failureSchema>;
 export type PendingRawInput = z.infer<typeof pendingRawSchema>;
@@ -65,11 +70,25 @@ const EMPTY: DropStatus = {
   imported: [],
   failed: [],
   pendingRawInputs: [],
+  pendingCount: 0,
   warnings: [],
 };
 
-// One sweep can drop hundreds of files; cap the detail lists (the counts stay exact).
-const MAX_LISTED = 200;
+// One sweep can drop hundreds of files; cap the detail lists (the counts, the waiting total
+// included, stay exact).
+export const DROP_STATUS_MAX_LISTED = 200;
+const MAX_LISTED = DROP_STATUS_MAX_LISTED;
+
+/**
+ * The waiting rows the banner lists. Run tools acts only on these, so past the cap the rows with a
+ * configured tool come first (each group keeps its order): a runnable file is never stranded behind
+ * 200 that no tool takes. The parked-overflow stamp (#3629) is built from this same list.
+ */
+export function listedPending<T extends { configured?: boolean }>(pending: readonly T[]): T[] {
+  if (pending.length <= MAX_LISTED) return [...pending];
+  const runnable = pending.filter((p) => p.configured === true);
+  return [...runnable, ...pending.filter((p) => p.configured !== true)].slice(0, MAX_LISTED);
+}
 
 export interface DropSweep {
   dropPath: string;
@@ -103,11 +122,28 @@ export class DropStatusStore {
       failedCount: sweep.failed.length,
       imported: sweep.imported.slice(0, MAX_LISTED),
       failed: sweep.failed.slice(0, MAX_LISTED),
-      pendingRawInputs: (sweep.pendingRawInputs ?? []).slice(0, MAX_LISTED),
+      pendingRawInputs: listedPending(sweep.pendingRawInputs ?? []),
+      pendingCount: (sweep.pendingRawInputs ?? []).length,
       warnings: (sweep.warnings ?? []).slice(0, MAX_LISTED),
     };
     await atomicWrite(this.path(caseId), JSON.stringify(status, null, 2));
     return status;
+  }
+
+  /**
+   * Drop the waiting rows whose file left drop/ (#3635). Everything else is kept as stored — not via
+   * record(), which would recount from the capped lists. True only when a row was removed and written.
+   */
+  async prunePending(caseId: string, gone: readonly string[]): Promise<boolean> {
+    const drop = new Set(gone);
+    const status = await this.load(caseId);
+    const kept = status.pendingRawInputs.filter((p) => !drop.has(p.relpath));
+    const removed = status.pendingRawInputs.length - kept.length;
+    if (removed === 0) return false;
+    const pendingCount = Math.max(kept.length, status.pendingCount - removed);
+    const next = { ...status, pendingRawInputs: kept, pendingCount };
+    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+    return true;
   }
 
   async clear(caseId: string): Promise<DropStatus> {

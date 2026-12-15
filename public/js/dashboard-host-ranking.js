@@ -25,12 +25,47 @@
   let hostRankingData = null;
   let hostRankingTimer = null;
   let hostRankingExpanded = null; // "<type>:<name-lowercased>" of the one open row, or null (#237)
+  // #3642: only the newest read paints, and only for the case on screen. A failure is never "no host
+  // carries attack signal": the shared line (#hostRankingLoadErr, js/dashboard-load-error.js) says so,
+  // this case's last good ranking stays, another case's never does (the #3502 sessions shape).
+  let hostRankingSeq = 0, hostRankingCase = null, hostRankingErrCase = null;
+  const hrLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("hostRankingLoadErr", ...a);
+  const hrRead = (u) =>
+    typeof DfirLoadError !== "undefined"
+      ? DfirLoadError.read(u)
+      : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null }));
+  const hrOnScreen = (caseId) => {
+    const shown = document.getElementById("caseId");
+    return !shown || shown.value.trim() === caseId;
+  };
+  function onHostRankingReset(c) {
+    if (c === null) (hostRankingSeq++, (hostRankingErrCase = null), hrLE("clear"));
+  }
+  function hostRankingFailed(caseId, res) {
+    const hasList = hostRankingCase === caseId;
+    if (!hasList) {
+      (hostRankingData = null), (hostRankingCase = null), (hostRankingExpanded = null);
+      const el = document.getElementById("hostRanking");
+      if (el) el.innerHTML = "";
+    }
+    hostRankingErrCase = caseId;
+    hrLE("show", "the host and account ranking", res, { hasList, panel: "hostRanking", onRetry: () => loadHostRanking(caseId) });
+  }
   function loadHostRanking(caseId) {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(onHostRankingReset);
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("hostRanking", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/host-ranking`)
-      .then((r) => r.json())
-      .then((d) => {
-        hostRankingData = d && typeof d === "object" ? d : null;
+    const seq = ++hostRankingSeq;
+    if (hostRankingErrCase !== caseId) (hostRankingErrCase = null), hrLE("clear"); // another case's line goes now
+    hrLE("busy");
+    hrRead(`/cases/${caseId}/host-ranking`)
+      .then((res) => {
+        if (seq !== hostRankingSeq || !hrOnScreen(caseId)) return;
+        const d = res.d;
+        if (!(res.r && res.r.ok && d && typeof d === "object" && Array.isArray(d.ranks)))
+          return hostRankingFailed(caseId, res);
+        (hostRankingCase = caseId), (hostRankingErrCase = null), hrLE("clear");
+        hostRankingData = d;
         renderHostRanking();
       })
       .catch(() => {});

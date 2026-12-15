@@ -55,8 +55,18 @@
   // the previous case's rows at once (blank, not "No activity recorded yet", which is a claim).
   let activityCase = null;
   let activitySeq = 0;
+  // #3642: a failed read is not "No activity recorded yet." It says so in #activityLogLoadErr (the
+  // shared js/dashboard-load-error.js line, with Retry) and keeps the rows this case already showed;
+  // activityListCase is the case whose real list is on screen. Without the helper a failure leaves
+  // the panel as it is.
+  let activityListCase = null;
+  const activityLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("activityLogLoadErr", ...a);
+  const activityRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u)
+    : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
   function clearActivityLog(caseId) {
     activityCase = caseId;
+    activityListCase = null;
+    activityLE("clear");
     const el = document.getElementById("activityLogPanel");
     if (el) el.innerHTML = "";
   }
@@ -74,11 +84,20 @@
     const qs = activityFilterValue
       ? `?category=${encodeURIComponent(activityFilterValue)}`
       : "";
-    fetch(`/cases/${caseId}/activity-log${qs}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((entries) => {
+    activityLE("busy");
+    activityRead(`/cases/${caseId}/activity-log${qs}`)
+      .then((res) => {
         if (seq !== activitySeq || !activityOnScreen(caseId)) return;
-        renderActivityLog(Array.isArray(entries) ? entries : []);
+        if (!(res.r && res.r.ok && Array.isArray(res.d))) {
+          activityLE("show", "the activity log", res, {
+            hasList: activityListCase === caseId,
+            onRetry: () => loadActivityLog(caseId),
+          });
+          return;
+        }
+        activityListCase = caseId;
+        activityLE("clear");
+        renderActivityLog(res.d);
       })
       .catch(() => {});
   }

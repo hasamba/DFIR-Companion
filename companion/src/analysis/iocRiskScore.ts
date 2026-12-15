@@ -17,7 +17,6 @@
 
 import type { ForensicEvent, IOC, InvestigationState } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./forensicGate.js";
-import { buildAssetGraph } from "./assetGraph.js";
 import {
   buildBehavioralIndex,
   classifyVerdict,
@@ -306,7 +305,7 @@ export const RISK_TIER_RANK: Record<IocRiskTier, number> = {
 
 /**
  * Convenience for callers that only have the investigation state (report CSV/markdown, synthesis
- * context): derives the case's own host-names from the asset graph and scores every IOC. Pass the
+ * context): derives the case's own host-names (the asset graph's host assets) and scores every IOC. Pass the
  * KEV/NSRL/whitelist context when the caller has store access (the dashboard endpoint) for full
  * fidelity; omit it (report/synthesis) to score on verdict + severity + corroboration alone.
  */
@@ -318,11 +317,14 @@ export function scoreIocsFromState(
     whitelistRules?: readonly IocWhitelistRule[];
   } = {},
 ): Record<string, IocRisk> {
-  const hostNames = new Set(
-    buildAssetGraph(state)
-      .assets.filter((a) => a.type === "host")
-      .map((a) => shortHost(a.name)),
-  );
+  // The asset graph's host assets are the trimmed `asset` of every event that has one, kept in the
+  // first spelling seen; shortHost lowercases, so the spelling does not matter. Read them straight
+  // from the timeline instead of building the whole graph for its host names (#3619).
+  const hostNames = new Set<string>();
+  for (const e of state.forensicTimeline) {
+    const asset = e.asset?.trim();
+    if (asset) hostNames.add(shortHost(asset));
+  }
   return scoreIocs(state.iocs, state.forensicTimeline, {
     hostNames,
     kevCatalog: opts.kevCatalog,

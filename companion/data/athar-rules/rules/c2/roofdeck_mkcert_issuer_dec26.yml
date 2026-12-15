@@ -1,0 +1,57 @@
+title: C2 - ROOFDECK-associated TLS certificate issuer
+id: 31b9ac17-e0c1-4582-ae82-ea75ca782f27
+status: experimental
+description: |
+  Detects a TLS leaf certificate whose issuer common name matches the mkcert
+  identity reported on ROOFDECK infrastructure. Different leaf certificates
+  can share this issuer name.
+references:
+  - https://www.sentinelone.com/labs/dont-call-us-well-call-your-apis-tradertraitor-backdoors-resurface-on-victim-with-no-crypto-ties/
+  - https://michalkoczwara.substack.com/p/tracking-lazarus-group-tradertraitor
+author: '@Syndikalist'
+date: 2026-12-11
+tags:
+  - attack.command_and_control
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection_issuer:
+    tls.cert.issuer.cn|cased: 'mkcert ub@ub-Standard-PC-Q35-ICH9-2009'
+  condition: selection_issuer
+identifies:
+  product: ROOFDECK-associated TLS certificate issuer
+  family: roofdeck
+  category: c2
+confidence: medium
+falsepositives:
+  - A separate mkcert CA created with the same username and machine name can have the same issuer CN.
+tests:
+  # Certificate fields are reduced from the published issuer record.
+  - name: Reported issuer on a CA-issued leaf
+    expect: match
+    response:
+      tls.cert.issuer.cn: 'mkcert ub@ub-Standard-PC-Q35-ICH9-2009'
+      tls.cert.self_signed: false
+  - name: Same machine name with a different mkcert user
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'mkcert analyst@ub-Standard-PC-Q35-ICH9-2009'
+  - name: Reported name appears only in the subject
+    expect: no_match
+    response:
+      tls.cert.subject.cn: 'mkcert ub@ub-Standard-PC-Q35-ICH9-2009'
+      tls.cert.issuer.cn: 'Example Research CA'
+  - name: Longer issuer name
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'mkcert ub@ub-Standard-PC-Q35-ICH9-2009-backup'
+  - name: Different issuer capitalisation
+    expect: no_match
+    response:
+      tls.cert.issuer.cn: 'mkcert ub@ub-standard-pc-q35-ich9-2009'
+native:
+  censys: >-
+    host.services.cert.parsed.issuer.common_name="mkcert ub@ub-Standard-PC-Q35-ICH9-2009"
+    or web.cert.parsed.issuer.common_name="mkcert ub@ub-Standard-PC-Q35-ICH9-2009"

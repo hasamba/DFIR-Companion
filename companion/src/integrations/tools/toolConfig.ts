@@ -347,6 +347,17 @@ export function toolForExtension(ext: string, configured: Map<string, ToolConfig
   return null;
 }
 
+// Which configured tool a raw DROP file goes to: the tool that claims its extension, else SO-CRATES,
+// which YARA-scans anything (an extensionless binary is claimed by nobody). ONE definition shared by
+// the drop sweep and the "Run tools on these files" route, so the two cannot drift again (#3636).
+export function dropToolFor(
+  ext: string,
+  configured: Map<string, ToolConfig>,
+  resolveByExt: (ext: string, configured: Map<string, ToolConfig>) => string | null,
+): string | null {
+  return resolveByExt(ext, configured) ?? (configured.has("socrates") ? "socrates" : null);
+}
+
 // The default tool to SUGGEST for a raw extension even when none is configured (for the "Configure X"
 // banner). Null when the extension isn't a raw-tool input.
 export function suggestedToolForExtension(ext: string): ToolId | null {

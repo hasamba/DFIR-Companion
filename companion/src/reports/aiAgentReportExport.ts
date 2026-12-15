@@ -158,7 +158,8 @@ function hitsMarkdown(run: AiAgentRunView, r: AiAgentReport, h: string, maxHits:
     return lines;
   }
   lines.push(AI_AGENT_HASH_CAVEAT, "", HITS_HEADER, "|---|---|---|---|---|---|---|---|---|---|");
-  lines.push(...r.hits.slice(0, maxHits).map(hitLine));
+  // One line per hit: append in a loop, never push(...spread) — it overflows the stack (#3643).
+  for (const hit of r.hits.slice(0, maxHits)) lines.push(hitLine(hit));
   const more = r.hits.length - maxHits;
   if (more > 0)
     lines.push(
@@ -182,7 +183,7 @@ export function aiAgentRunBodyMarkdown(
   const lines = [...summaryLines(run), ""];
   if (!r) return [...lines, "Results have not been read yet."];
   lines.push(...endpointsMarkdown(r, h), "");
-  lines.push(...hitsMarkdown(run, r, h, opts.maxHits ?? Infinity));
+  for (const line of hitsMarkdown(run, r, h, opts.maxHits ?? Infinity)) lines.push(line); // #3643
   lines.push(...sigmaMarkdown(r, h));
   lines.push("", `${h} Rules not run, and why`, "");
   for (const g of r.notRun)

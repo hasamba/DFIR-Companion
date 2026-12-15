@@ -11,7 +11,7 @@
 
 import { isIPv6 } from "node:net";
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
-import { buildAssetGraph } from "./assetGraph.js";
+import { buildAssetGraph, type AssetGraph } from "./assetGraph.js";
 import { deriveIocIndependentTools, deriveIocSources } from "./iocCorroboration.js";
 import type { HostAliasIndex } from "./hostAlias.js";
 import { intelOrigins, type LineageInput } from "./intelLineage.js";
@@ -274,6 +274,10 @@ export interface RankConnectiveOptions {
   // Without this, one host spelled two ways counts as two hosts — and since the score is
   // `hosts.size * 4`, every IOC touching it is promoted on cross-host reach it does not have.
   aliasIndex?: HostAliasIndex;
+  // The asset graph of exactly these inputs — `buildAssetGraph({ ...state, forensicTimeline:
+  // scopedEvents }, undefined, aliasIndex)` — when the caller has already built it, so it is not
+  // built twice (#3619). Anything else gives a different answer.
+  graph?: AssetGraph;
 }
 
 // Rank the case's indicators by connective reach. Only indicators that are connective (touch ≥
@@ -287,7 +291,8 @@ export function rankConnectiveIocs(
   const minHosts = opts.minHosts ?? 2;
   const minTools = opts.minTools ?? 2;
 
-  const graph = buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, opts.aliasIndex);
+  const graph =
+    opts.graph ?? buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, opts.aliasIndex);
   const assetById = new Map(graph.assets.map((a) => [a.id, a] as const));
   const toolsByIocId = deriveIocSources(state.iocs, scopedEvents);
   const independentByIocId = deriveIocIndependentTools(state.iocs, scopedEvents); // #3244

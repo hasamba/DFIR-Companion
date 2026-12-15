@@ -32,7 +32,12 @@ import { xmlSafeText } from "./controlChars.js";
 import { isAbsoluteWebLink } from "./linkPolicy.js";
 import type { HostScopeLedger } from "../analysis/hostScope.js";
 import { emptyReportMeta, type ReportMeta } from "./reportMeta.js";
-import { DEFAULT_ACCENT, defaultReportTemplate, type ReportTemplate } from "./reportTemplate.js";
+import {
+  DEFAULT_ACCENT,
+  defaultReportTemplate,
+  isReportSectionEnabled,
+  type ReportTemplate,
+} from "./reportTemplate.js";
 
 // Render the canonical Markdown report as a Word (.docx) document. The Markdown produced
 // by `renderMarkdownReport` is the single source of truth — this file walks its tokens and
@@ -490,9 +495,14 @@ export const DOCX_MAX_REPORT_LINES = 50_000;
 
 /** The report is too large to build as a .docx without exhausting the server's memory (#3633). */
 export class DocxReportTooLargeError extends Error {
-  constructor(readonly lines: number) {
+  /** `atLeast` (#3644): `lines` is a lower bound (the timeline rows alone), not the exact count. */
+  constructor(
+    readonly lines: number,
+    readonly atLeast = false,
+  ) {
     super(
-      `This case's report is too large for a Word export (${lines.toLocaleString("en-US")} lines; the limit is ` +
+      `This case's report is too large for a Word export (${atLeast ? "at least " : ""}` +
+        `${lines.toLocaleString("en-US")} lines; the limit is ` +
         `${DOCX_MAX_REPORT_LINES.toLocaleString("en-US")}). Use the HTML or Markdown report instead.`,
     );
     this.name = "DocxReportTooLargeError";
@@ -541,6 +551,9 @@ export async function renderDocxReportChecked(
   hunt?: HuntReportData, // #2670: the Threat hunt summary's data
   dataLeaving?: DataLeavingSummary, // #3235
 ): Promise<{ buffer: Buffer; evidenceSafety: EvidenceSafetyFinding[] }> {
+  // #3644: one timeline row per forensic event, so a longer timeline is refused before the render.
+  if (isReportSectionEnabled(template, "timeline") && state.forensicTimeline.length > DOCX_MAX_REPORT_LINES)
+    throw new DocxReportTooLargeError(state.forensicTimeline.length, true);
   // Positional pass-through: the scoping statement is the 17th argument. The .docx must carry the
   // same canonical report as report.md — a Word deliverable that silently omits the scope section
   // is the one an executive actually reads.

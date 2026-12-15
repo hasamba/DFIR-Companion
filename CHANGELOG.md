@@ -15,14 +15,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
+- **Background-loading chip** — a header chip shows how many panels are still loading after the case opens, and says when the server is short of memory and loads them one at a time (closes #3626)
+- **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
 - **A large case no longer runs the server out of memory** — after the memory wait a case read starts only if what one read needs fits; if it never does, the panels answer busy instead of the server being killed (part of #3625)
 - **A large case opens faster on a machine short of memory** — panels that reuse the case copy the server already holds no longer each wait 30 s for memory (closes #3625)
 - **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is swept once, keeps its banner, and is looked at again only when it or the tool setup changes (closes #3624)
-
 - **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)
 - **Clicks no longer wait behind the dashboard's own reads** — every read the dashboard sends by itself (page start-up checks, a case's opening reads, the Watson and SO-CRATES polls) shares four of the browser's six connections, so a click goes out at once even while a large case opens (closes #3620)
+- **Sigma rule descriptions no longer stall the server** — the description head is stripped once per rule, not once per rule × count (closes #3616)
+- **The Now panel follows the case's time scope** — its story, stage and decision cards use the active window like every other panel; "is there evidence at all" stays case-wide (#3618)
+- **Unapplied scope dates are shown** — when the date fields differ from the active window, the scope chip says "new dates not applied — press Apply" and Apply is outlined (#3621)
+- **The asset graph says when it failed to load** — a failed load shows an error line with Retry instead of "No assets yet"; a failed refresh keeps the last good graph (closes #3634)
+- **The Word export no longer crashes on a large case** — a very large report gets a clear "too large for Word, use HTML or Markdown" answer instead of a stack overflow (closes #3633)
+- **Fifteen more panels say a failed load failed** — beacons, evidence gaps, cloud coverage, playbook match, attack phases, host ranking, anomalies, adversary hints, evidence graph, lateral paths, geo map, activity log, pinned strip, notebook and live monitors show "Could not load" with Retry, and never show the previous case's data (closes #3642)
+- **Panels stay blank while their read is out** — the notebook, live monitors and pinned strip no longer say "nothing here" before their answer arrives (closes #3648)
+- **Very large reports no longer overflow the stack** — the Markdown, HTML and Word reports and the AI agent run report build on a case with very many shared-host links (closes #3643)
+- **A too-large Word export is refused at once** — the refusal comes before the report is built, not after ~2 minutes, and no longer loses to "server busy" (closes #3644)
+- **A refused export stays on the dashboard** — Word, deck, timeline CSV, ATT&CK layer and STIX exports show the server's message on the status line instead of replacing the page with raw JSON (closes #3646)
+- **Report failures show the server's reason** — HTML, Markdown and PDF report errors show the server's text, not just "HTTP 500" (closes #3649)
+- **Past 200 waiting drop files, no import loop** — an idle poll no longer re-sweeps every waiting file once more than 200 wait (closes #3629)
+- **A removed drop file leaves the banner** — a waiting file deleted from drop/ is dropped from the banner on the next poll (closes #3635)
+- **The drop banner counts every waiting file** — "350 raw files dropped — showing the first 200" instead of a flat 200 (closes #3647)
+- **"Run tools on these files" picks tools like the drop sweep** — files only SO-CRATES can take go to SO-CRATES, and an SO-CRATES-only setup no longer answers 501 (closes #3636)
+- **A large case opens without seconds-long server stalls** — the customer-exposure domain scan, the account scan and duplicate asset-graph builds are cut down with identical results (closes #3619)
+- **No IP fragments in breach lookups** — an asset recorded as an IP address or reverse-DNS name no longer becomes a "customer domain" sent to breach providers (closes #3650)
+- **The anonymizer's account scan is faster** — it reads the word before an account with the same backward walk as #3619, output unchanged (closes #3651)
+- **The Geo Map source filter follows the case** — it lists the loaded case's sources and no longer keeps the previous case's (closes #3652)
 
 ## [0.50.0] - 2026-12-13
 

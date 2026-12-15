@@ -1,0 +1,65 @@
+title: Offensive Tool - PHALANX War Room dashboard
+id: b07c32e0-9bcd-4323-a590-237e1173b10f
+status: experimental
+description: |
+  Detects the PHALANX War Room by its dashboard title or by the branded
+  heading and missing-index message served at the root when the dashboard
+  file is absent.
+references:
+  - https://github.com/webxos/phalanx/blob/9b24f0a54c4b858c9a73e11dd2c2d2dcb0b53ec7/dashboard_server.py#L198-L211
+  - https://github.com/webxos/phalanx/blob/9b24f0a54c4b858c9a73e11dd2c2d2dcb0b53ec7/dashboard_server.py#L365-L379
+  - https://github.com/webxos/phalanx/blob/9b24f0a54c4b858c9a73e11dd2c2d2dcb0b53ec7/dashboard_server.py#L981-L985
+author: '@Syndikalist'
+date: 2026-12-11
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [3333]
+detection:
+  selection_title:
+    http.title: 'PHALANX War Room'
+  selection_missing_index:
+    http.body|contains|all:
+      - '<h1>PHALANX War Room</h1>'
+      - 'Index not found. Check ui/static/'
+  condition: selection_title or selection_missing_index
+identifies:
+  product: PHALANX War Room
+  family: phalanx
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the dashboard can serve the same HTML.
+tests:
+  # HTML excerpts from the dashboard generator and the GET / fallback.
+  - name: Generated dashboard
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>PHALANX War Room</title></head><body><h1>⚡ PHALANX War Room</h1></body></html>
+  - name: Missing index response without a title
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <h1>PHALANX War Room</h1><p>Index not found. Check ui/static/</p>
+  - name: Swagger UI for the War Room API
+    expect: no_match
+    response:
+      http.title: 'PHALANX War Room API - Swagger UI'
+  - name: Heading without the missing-index message
+    expect: no_match
+    response:
+      http.body: '<h1>PHALANX War Room</h1><p>Release notes</p>'
+  - name: Missing-index message on an unrelated dashboard
+    expect: no_match
+    response:
+      http.body: '<h1>Dashboard</h1><p>Index not found. Check ui/static/</p>'

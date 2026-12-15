@@ -17,6 +17,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { ReportWriter } from "../../src/reports/reportWriter.js";
 import { createApp } from "../../src/server.js";
+import { defaultReportTemplate } from "../../src/reports/reportTemplate.js";
 
 // #3633: a large case's Word export died with "Maximum call stack size exceeded". The report's
 // timeline table has one row per forensic event, and the docx library's Table constructor sized
@@ -108,4 +109,49 @@ describe("Word export size limit (#3633)", () => {
     expect(res.status).toBe(413);
     expect(res.body.error).toMatch(/too large for a Word export/);
   }, 60_000);
+});
+
+// #3644: a timeline longer than the limit is refused before the Markdown is rendered. Each filtered
+// forensic event is one timeline row, so the row count alone is a lower bound on the report's lines.
+function manyEventsState(caseId: string, events: number) {
+  const state = emptyState(caseId);
+  state.forensicTimeline = Array.from({ length: events }, (_, i) => ({
+    id: `evt-${i}`,
+    timestamp: "2026-01-01T00:00:00Z",
+    description: `synthetic event ${i}`,
+    severity: "High" as const,
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+  }));
+  return state;
+}
+
+describe("Word export timeline backstop (#3644)", () => {
+  it("refuses a timeline past the limit with the 'at least' message", async () => {
+    const err = await renderDocxReportChecked(manyEventsState("c1", DOCX_MAX_REPORT_LINES + 1)).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(DocxReportTooLargeError);
+    expect((err as Error).message).toMatch(/at least 50,001 lines/);
+    expect((err as Error).message).toMatch(/HTML or Markdown report/);
+  }, 60_000);
+
+  it("does not apply when the template leaves the timeline out", async () => {
+    const template = { ...defaultReportTemplate() };
+    template.sections = template.sections.map((s) => (s.key === "timeline" ? { ...s, enabled: false } : s));
+    const err = await renderDocxReportChecked(
+      manyEventsState("c1", DOCX_MAX_REPORT_LINES + 1),
+      undefined,
+      undefined,
+      template,
+    ).catch((e: unknown) => e);
+    // Other sections may still push it past the limit, but then only the exact post-render count decides.
+    if (err instanceof Error) expect(err.message).not.toMatch(/at least/);
+  }, 120_000);
+
+  it("keeps the exact form for the post-render count", () => {
+    expect(new DocxReportTooLargeError(60_000).message).toMatch(/\(60,000 lines;/);
+    expect(new DocxReportTooLargeError(60_000, true).message).toMatch(/\(at least 60,000 lines;/);
+  });
 });

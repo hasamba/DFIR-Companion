@@ -166,7 +166,7 @@ used in the wild. Its data is licensed under the Creative Commons Attribution 4.
 International licence (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/).
 
 Material used: from events/<Service>/<Event>.json at upstream commit
-c03df041ad2601e58b50bf55eeb11baeb5d57c48, the event names and sources, the
+dc1e5d948c01870cb5822940e9a11e5b90724760, the event names and sources, the
 "usedInWild" flag and the ATT&CK technique identifiers. Changes made: the events
 were filtered (only those used in the wild, and only those no other rule in this
 program already grades), grouped into tagger rules, and given severities and
@@ -235,7 +235,7 @@ Used in: companion/data/athar-rules/rules/ (#3168)
 
 The rules in the folder above are copied verbatim from Athar-HQ/Athar
 (https://github.com/Athar-HQ/Athar), folder rules/, at upstream commit
-54b3bb1f15723d81f8bad065019f6bd8e6f3331a (2026-12-06). They are licensed under the
+1b61dba637c05fd9861b227a5f642c6dffcbaa07 (2026-12-11). They are licensed under the
 Detection Rule License (DRL) 1.1; the licence text ships beside them as
 companion/data/athar-rules/LICENSE.Detection.Rules.md. As the DRL requires, every match
 the program shows names the rule's author and links the rule at that commit. The rule

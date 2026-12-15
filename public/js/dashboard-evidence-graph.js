@@ -73,31 +73,34 @@
   const EV_KC_NO_TACTIC = "#6b7585"; // node with no mapped tactic — degrade cleanly
   const evTacticColor = (tac) => (tac && EV_KC_COLOR[tac]) || EV_KC_NO_TACTIC;
 
+  // #3642: the two reads (seq tokens, owner cases, load-error lines) live in
+  // js/dashboard-evidence-graph-load.js; the data stays here and the reads reach it through hooks.
+  let evReads = null;
+  function evRead() {
+    if (!evReads && window.DfirEvGraphRead)
+      evReads = window.DfirEvGraphRead.create({
+        graph: { set: (g) => (evGraphData = g), paint: () => { renderEvidenceGraph(); renderEvidenceShared(); }, retry: loadEvidenceGraph },
+        paths: { set: (p) => (evPathsData = p), paint: () => renderEvidencePaths(), retry: loadLateralPaths },
+      });
+    return evReads;
+  }
+  // The text a panel shows while it holds no data for the case on screen ("" = draw as usual).
+  const evNoData = (which) => (evReads ? evReads[which].state() : "");
+  const evMuted = (t) => `<div data-safe-style='padding:16px;color:var(--text-muted)'>${esc(t)}</div>`;
   function loadEvidenceGraph(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("evidenceGraph", caseId)) return; // #2854 hidden: load on reveal
     const gv = evEnsureGV();
     if (gv) gv.loadView(); // restore this case's persisted view state (layout/dim/edge-style)
-    fetch(`/cases/${caseId}/evidence-graph${DfirTimelineView.timeQuery()}`)
-      .then((r) => r.json())
-      .then((g) => {
-        evGraphData = g;
-        renderEvidenceGraph();
-        renderEvidenceShared();
-      })
-      .catch(() => {});
+    const r = evRead();
+    if (r) r.graph.load(caseId, `/cases/${caseId}/evidence-graph${DfirTimelineView.timeQuery()}`);
     loadLateralPaths(caseId);
   }
   // Lateral chains, optionally including the ones the analyst dismissed (review/undo view).
   function loadLateralPaths(caseId) {
     const q = DfirTimelineView.timeQuery();
     const url = `/cases/${caseId}/lateral-paths${q}${evPathsShowDismissed ? (q ? "&" : "?") + "includeDismissed=1" : ""}`;
-    return fetch(url)
-      .then((r) => r.json())
-      .then((paths) => {
-        evPathsData = paths;
-        renderEvidencePaths();
-      })
-      .catch(() => {});
+    const r = evRead();
+    return r ? r.paths.load(caseId, url) : Promise.resolve();
   }
   // State changes (imports / synthesis) re-derive the graph — debounced.
   function scheduleEvidenceGraphReload() {
@@ -401,6 +404,13 @@
 
   function renderEvidenceGraph() {
     const el = document.getElementById("evGraph");
+    if (!evGraphData && evNoData("graph")) {
+      // #3642: a failed read is "Not loaded", never "No causal chains yet" — on a redraw too.
+      el.innerHTML = evMuted(evNoData("graph"));
+      if (evGV) evGV.destroy();
+      ["evSidePanel", "evKcLegendGroup"].forEach((id) => { const x = document.getElementById(id); if (x) x.style.display = "none"; });
+      return;
+    }
     if (!evGraphData || !evGraphData.edges || !evGraphData.edges.length) {
       el.innerHTML =
         "<div data-safe-style='padding:16px;color:var(--text-muted)'>No causal chains yet — import process-creation events (Sysmon EID 1, THOR, Velociraptor, Cyber Triage, Volatility/Rekall memory) or evidence spanning multiple hosts, then Synthesize.</div>";
@@ -427,6 +437,8 @@
       return;
     }
     renderEvKcLegend();
+    // The library draws beside a text line ("Loading…", "Not loaded…") rather than over it.
+    if (!gv.cy) el.innerHTML = "";
     gv.render();
   }
 
@@ -472,6 +484,10 @@
     const toggle = evPathsShowDismissed
       ? `<button type="button" id="evPathsHideDismissed" data-safe-style="${evPathBtnStyle}">Hide dismissed</button>`
       : `<button type="button" id="evPathsShowDismissed" data-safe-style="${evPathBtnStyle}">Show dismissed</button>`;
+    if (!evPathsData && evNoData("paths")) {
+      el.innerHTML = evMuted(evNoData("paths")).replace("16px", "8px 0");
+      return;
+    }
     if (!evPathsData || !evPathsData.length) {
       el.innerHTML =
         "<div data-safe-style='padding:8px 0;color:var(--text-muted)'>No lateral movement with a known source host yet. " +
@@ -563,7 +579,7 @@
   }
   function renderEvidenceShared() {
     const el = document.getElementById("evSharedList");
-    if (el) el.innerHTML = sharedHostLinksHtml(evGraphData && evGraphData.sharedHostLinks);
+    if (el) el.innerHTML = !evGraphData && evNoData("graph") ? "" : sharedHostLinksHtml(evGraphData && evGraphData.sharedHostLinks);
   }
 
   // Kill-chain legend (#93): swatches for the tactics that actually appear in the current graph,
