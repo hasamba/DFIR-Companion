@@ -395,7 +395,19 @@ describe("runPanelLoaders", () => {
     gates[0].resolve();
     gates[1].resolve();
     await new Promise((r) => setTimeout(r, 0));
-    expect(seen).toEqual([1, 2]);
+    // #3626: one report as the fan-out starts (nothing settled yet), so the header chip's two-second
+    // timer starts even when no panel ever answers; then one per panel.
+    expect(seen).toEqual([0, 1, 2]);
+  });
+
+  it("names its loaders on the tally, so the header chip can list the panels still waiting (#3626)", () => {
+    controllable();
+    const t = runPanelLoaders([
+      ["geoMap", () => void fetch("/a")],
+      ["hostRanking", () => void fetch("/b")],
+    ]);
+    expect(t.names).toEqual(["geoMap", "hostRanking"]);
+    expect(panelProgressOf(t).settled).toBe(0);
   });
 
   // ── Abandonment ──────────────────────────────────────────────────────────────────────────────

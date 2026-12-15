@@ -85,6 +85,11 @@ export const HEAVY_READ_ABANDONED_MAX_HOLD_MS = 120_000;
 /** Marks a 503 as "busy, retry" (not a broken feature), so the dashboard knows to retry it. */
 export const SERVER_BUSY_HEADER = "X-DFIR-Server-Busy";
 export const SERVER_BUSY_ERROR = "server busy — retry shortly";
+/**
+ * Set to "1" on a light (ungated) case read's answer while case reads wait for memory (#3626), so
+ * the dashboard's "loading in background" chip can say why its panels are slow without a gated read.
+ */
+export const READ_MEMORY_WAIT_HEADER = "X-DFIR-Read-Memory-Wait";
 
 /** The covered GETs, relative to /cases/:id: each loads the whole case. */
 export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
@@ -261,6 +266,16 @@ export class HeavyReadGate {
   /** Requests waiting for a slot. */
   get waiting(): number {
     return this.queue.length;
+  }
+
+  /**
+   * True while case reads are held back by memory rather than by the count cap (#3626): drain()
+   * marked the head held for memory with a slot free and a read still waits, or the gate gave up
+   * waiting and answers busy until a read starts again.
+   */
+  get memoryWait(): boolean {
+    if (this.gaveUp) return true;
+    return this.heldSince > 0 && this.queue.length > 0 && this.running < this.limits.concurrency;
   }
 
   /** Estimated bytes the running reads hold. */
@@ -471,7 +486,10 @@ export function mountHeavyReadGate(
   app.use("/cases/:id", function heavyReadGate(req: Request, res: Response, next: NextFunction) {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     const path = relPathOf(req);
-    if (!isHeavyReadPath(path)) return next();
+    if (!isHeavyReadPath(path)) {
+      if (gate.memoryWait) res.setHeader(READ_MEMORY_WAIT_HEADER, "1"); // #3626, light reads only
+      return next();
+    }
     const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id, path);
     if (!coalescer) return admit(next);
     coalescer.handle(req, res, path, next, admit);

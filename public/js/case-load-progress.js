@@ -355,6 +355,7 @@ let loaderDepth = 0;
 export function runPanelLoaders(entries, onProgress, options) {
   const list = Array.isArray(entries) ? entries : [];
   const tally = createPanelTally(list.length);
+  tally.names = list.map((entry) => entry[0]); // #3626 the header chip lists the panels still waiting
   const originalFetch = globalThis.fetch;
   const outstanding = new Map();
   const broke = new Set();
@@ -595,6 +596,7 @@ export function runPanelLoaders(entries, onProgress, options) {
   // Every loader starts now. There is no loader-level throttle any more and there should not be:
   // starting a loader costs nothing until it asks for a connection, and the lane semaphore above
   // is what gates those. One gate, on the resource that is actually scarce.
+  report(); // #3626 the chip's show timer starts with the fan-out, not with its first answer
   if (signal && signal.aborted) abandonRemaining();
   else while (next < list.length) startLoader(...list[next++]);
   return tally;
@@ -756,6 +758,7 @@ function paintPanelStrip(tally) {
   // Said once, then it goes away. A permanent bar reporting "5 unavailable" would nag about
   // routes that are 501 by design in this deployment.
   if (p.fraction >= 1) setTimeout(() => el.classList.remove("ppb-active"), 900);
+  if (window.DfirBackgroundLoad) window.DfirBackgroundLoad.paint(tally); // #3626 header chip
 }
 
 function hidePanelStrip() {
@@ -763,6 +766,7 @@ function hidePanelStrip() {
   if (!el) return;
   el.classList.remove("ppb-active", "ppb-failed");
   el.style.setProperty("--ppb-w", "0%");
+  if (window.DfirBackgroundLoad) window.DfirBackgroundLoad.hide();
 }
 
 // Guarded so the pure exports above can be imported in node (Vitest) with no DOM present.
