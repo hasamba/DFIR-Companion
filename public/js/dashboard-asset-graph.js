@@ -45,9 +45,42 @@
     const el = document.getElementById("assetGraph");
     if (el) el.innerHTML = `<div data-safe-style='padding:16px;color:var(--text-muted)'>${esc(text)}</div>`;
   }
+  // #3634: a failed read is not an empty case. The error line (#assetGraphLoadErr, the shared
+  // js/dashboard-load-error.js line with Retry) says the read failed; while no graph could be read,
+  // the graph area says "Not loaded" — never "No assets yet", even on a redraw (a layer toggle).
+  const ASSET_ERR = "assetGraphLoadErr";
+  const ASSET_NOT_LOADED = "Not loaded — the asset graph could not be read.";
+  let assetLoadFailed = false;
+  const assetLE = () => (typeof DfirLoadError === "undefined" ? null : DfirLoadError);
+  function clearAssetLoadError() {
+    assetLoadFailed = false;
+    if (assetLE()) assetLE().clear(ASSET_ERR);
+  }
+  // { r, d } like DfirLoadError.read: r null when the server did not answer, d null when not JSON.
+  function readAssetGraph(url) {
+    if (assetLE()) return assetLE().read(url);
+    return fetch(url).then(
+      (r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })),
+      () => ({ r: null, d: null }),
+    );
+  }
+  // Only a graph the renderer can draw replaces what is on screen.
+  function assetGraphUsable(res) {
+    const g = res && res.r && res.r.ok ? res.d : null;
+    return !!g && typeof g === "object" && Array.isArray(g.assets) && Array.isArray(g.edges) &&
+      (g.iocs === undefined || Array.isArray(g.iocs));
+  }
+  function showAssetLoadError(caseId, res) {
+    const le = assetLE();
+    if (le) le.show(ASSET_ERR, "the asset graph", res, {
+      hasList: !!assetGraphData,
+      onRetry: () => { if (assetOnScreen(caseId)) loadAssetGraph(caseId); },
+    });
+  }
   // A cancelled case load leaves nothing loading: the placeholder must not go on saying it is
   // (an aborted request never reaches this module's handlers — runPanelLoaders keeps it pending).
   function onAssetReset(caseId) {
+    if (caseId === null) clearAssetLoadError();
     if (caseId !== null || !assetPlaceholder) return;
     const stopped = typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.stoppedText;
     paintAssetPlaceholder(stopped || "Not loaded — the case load was stopped.");
@@ -57,7 +90,10 @@
     if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
       DfirPanelDefer.onReset(onAssetReset);
     if (assetOverridesCase !== caseId) assetOverridesData = null;
-    if (!assetPlaceholder && (!assetGraphData || assetGraphCase === caseId)) return;
+    // #3634: A's load error is not B's — the line goes, and A's "Not loaded" becomes "Loading".
+    const leftFailure = assetGraphCase !== caseId && assetLoadFailed;
+    if (assetGraphCase !== caseId) clearAssetLoadError();
+    if (!leftFailure && !assetPlaceholder && (!assetGraphData || assetGraphCase === caseId)) return;
     assetGraphData = null;
     if (assetGV) assetGV.destroy();
     assetPlaceholder = true;
@@ -79,32 +115,42 @@
     // when the user switches cases fast, an older request's late response (success OR failure)
     // must not overwrite or erase the newer case's graph. Only the latest load may mutate state.
     const seq = ++assetGraphLoadSeq;
+    if (assetLE()) assetLE().busy(ASSET_ERR); // a Retry on screen cannot stack another load
     // A non-2xx error body must never be cached as graph data (which hasAssetGraph() and
-    // renderAssetGraph() both trust). For the LATEST load, a failure clears the graph and repaints
-    // empty, so a case switch whose graph fails cannot leave the previous case's assets on screen.
-    // ONE helper for both failure arms: the HTTP-error branch and the rejection handler must
-    // degrade identically, because a network-level failure (the companion restarting mid-case-
-    // switch) or a malformed 2xx body REJECTS — it never reaches the fulfilled arm, and a bare
-    // `.catch(() => {})` there left exactly the stale cross-case graph this token exists to prevent.
-    const failed = () => {
-      if (seq !== assetGraphLoadSeq) return; // superseded by a newer load — ignore entirely
-      assetGraphData = null;
-      renderAssetGraph();
-      renderAssetList();
-    };
-    fetch(`/cases/${caseId}/asset-graph${DfirTimelineView.timeQuery()}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((g) => {
+    // renderAssetGraph() both trust). Every failure — an HTTP error, a network-level rejection (the
+    // companion restarting mid-case-switch), a malformed body — reaches ONE branch. For the LATEST
+    // load on the case on screen it says the read failed (#3634): a same-case refresh keeps this
+    // case's last good graph (clearAssetGraphFor already dropped any other case's at the switch), a
+    // first load paints "Not loaded", so a failed switch cannot leave the previous case's assets on
+    // screen either.
+    readAssetGraph(`/cases/${caseId}/asset-graph${DfirTimelineView.timeQuery()}`)
+      .then((res) => {
         if (seq !== assetGraphLoadSeq) return; // superseded by a newer load — ignore entirely
         // #2900: the case the analyst left (or a cancel) — clear rather than paint it.
-        if (!g || !Array.isArray(g.assets) || !assetOnScreen(caseId)) {
-          failed();
+        if (!assetOnScreen(caseId)) {
+          assetGraphData = null;
+          renderAssetGraph();
           return;
         }
-        assetGraphData = g;
+        if (!assetGraphUsable(res)) {
+          assetLoadFailed = !assetGraphData;
+          showAssetLoadError(caseId, res);
+          renderAssetGraph();
+          return;
+        }
+        clearAssetLoadError();
+        assetGraphData = res.d;
         renderAssetGraph();
       })
-      .catch(failed);
+      .catch(() => {
+        // The read never rejects, so this is a graph the renderer choked on: an unexpected answer,
+        // never a half-drawn graph or another case's (a stale load stays ignored).
+        if (seq !== assetGraphLoadSeq || !assetOnScreen(caseId)) return;
+        assetGraphData = null;
+        assetLoadFailed = true;
+        showAssetLoadError(caseId, { r: { ok: true }, d: null });
+        renderAssetGraph();
+      });
   }
   let assetOverridesSeq = 0;
   function loadAssetOverrides(caseId) {
@@ -381,6 +427,11 @@
     assetPlaceholder = false;
     renderAssetList();
     const el = document.getElementById("assetGraph");
+    if (!assetGraphData && assetLoadFailed) {
+      el.innerHTML = `<div data-safe-style='padding:16px;color:var(--text-muted)'>${esc(ASSET_NOT_LOADED)}</div>`;
+      if (assetGV) assetGV.destroy();
+      return;
+    }
     if (!assetGraphData || !assetGraphData.assets.length) {
       el.innerHTML =
         "<div data-safe-style='padding:16px;color:var(--text-muted)'>No assets yet — import evidence (THOR / CSV / SIEM-EDR JSON) or run Synthesize. Hosts come from each event's affected asset.</div>";
