@@ -143,8 +143,8 @@ and `companion/.prettierignore` (generated data, importer fixtures, the lockfile
 ledgers, `encoded_rules.yml`).
 
 Scope is `companion/` only — `extension/` is a separate package with its own CI job, and `public/`
-is served static assets. Markdown is deliberately **not** formatted: the README, USER_MANUAL and
-CHANGELOG are hand-laid-out prose with alignment Prettier would destroy.
+is served static assets. Markdown is deliberately **not** formatted: the README and CHANGELOG
+are hand-laid-out prose with alignment Prettier would destroy.
 
 ## `npm run check:size` — the file-size ratchet
 

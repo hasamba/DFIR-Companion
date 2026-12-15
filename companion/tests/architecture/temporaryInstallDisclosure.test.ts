@@ -44,13 +44,6 @@ function prosePattern(category: string): RegExp {
 
 const DOC_DIRS = [".", "extension", "mkdocs-docs", "mkdocs-docs/reference"];
 
-/**
- * USER_MANUAL.md is superseded by mkdocs-docs/ and is not maintained; CLAUDE.md says explicitly not
- * to update it. Gating on it would force an edit the project has decided against, so it is named
- * here rather than silently skipped by a pattern nobody can see.
- */
-const NOT_MAINTAINED = ["USER_MANUAL.md"];
-
 function docsTeachingTemporaryInstall(): string[] {
   const hits: string[] = [];
   for (const dir of DOC_DIRS) {
@@ -63,7 +56,7 @@ function docsTeachingTemporaryInstall(): string[] {
     }
     for (const name of entries) {
       const rel = dir === "." ? name : `${dir}/${name}`;
-      if (!name.endsWith(".md") || NOT_MAINTAINED.includes(name)) continue;
+      if (!name.endsWith(".md")) continue;
       if (!statSync(fileURLToPath(new URL(rel, root))).isFile()) continue;
       if (read(rel).includes("Load Temporary Add-on")) hits.push(rel);
     }

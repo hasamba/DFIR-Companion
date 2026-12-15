@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 // THE DOCUMENTED NODE FLOOR MUST BE THE REAL ONE (#474).
 //
-// USER_MANUAL.md told new users to install "Node 20 or later", framing 22.5 as an opt-in needed
+// The old root user manual told new users to install "Node 20 or later", framing 22.5 as an opt-in needed
 // only for the NSRL SQLite backend. That stopped being true when the indexed case store became the
 // primary backend: node:sqlite is now imported by case storage, auth and the job ledger, so the
 // server does not start below 22.5 at all.
@@ -50,7 +50,7 @@ function cmp(a: string, b: string): number {
 }
 
 /** Every doc that tells a reader which Node to install. */
-const INSTALL_DOCS = ["USER_MANUAL.md", "README.md", "companion/README.md", "mkdocs-docs/getting-started.md"];
+const INSTALL_DOCS = ["README.md", "companion/README.md", "mkdocs-docs/getting-started.md"];
 
 describe("the documented Node floor matches package.json engines", () => {
   it("declares a floor at all", () => {
