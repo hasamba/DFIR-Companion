@@ -74,6 +74,7 @@ import {
 } from "./heavyReadMemoryBudget.js";
 import { logLine } from "../logging/serverLogger.js";
 import { HeavyReadCoalescer, relPathOf } from "./heavyReadCoalescer.js";
+import { HEAVY_READ_WARM_ROUTES } from "./heavyReadWarmRoutes.js";
 
 /** Heavy reads running at once, across every case. Two read workers, plus room for cheap cache hits. */
 export const HEAVY_READ_CONCURRENCY = 4;
@@ -83,6 +84,8 @@ export const HEAVY_READ_QUEUE_LIMIT = 76;
 export const HEAVY_READ_RETRY_AFTER_SECONDS = 2;
 /** Safety net: the longest a disconnected request's slot waits for its abandoned work to settle. */
 export const HEAVY_READ_ABANDONED_MAX_HOLD_MS = 120_000;
+/** While reads wait for memory, the shortest time between two retakes of their case's revision (#3625). */
+export const HEAVY_READ_REVISION_RETAKE_MS = 250;
 /** Marks a 503 as "busy, retry" (not a broken feature), so the dashboard knows to retry it. */
 export const SERVER_BUSY_HEADER = "X-DFIR-Server-Busy";
 export const SERVER_BUSY_ERROR = "server busy — retry shortly";
@@ -234,6 +237,9 @@ export class HeavyReadGate {
   /** The gate gave up waiting for memory (#3625); cleared when any read starts. */
   private gaveUp = false;
   private recheck: NodeJS.Timeout | null = null;
+  /** A revision retake is in flight, and when the last one started (retakeRevisions). */
+  private retaking = false;
+  private retakenAt = 0;
   /** Cases whose warm guess a read just disproved (#3625): no warm charge until a read starts normally. */
   private readonly warmMissed = new Set<string>();
   private readonly queue: Waiter[] = [];
@@ -385,7 +391,7 @@ export class HeavyReadGate {
     if (this.queue.length >= this.limits.queueLimit) return this.refuse(res);
     const waiter: Waiter = {
       ...ask,
-      start: (mode) => this.start(res, next, ask, mode),
+      start: (mode) => this.start(res, next, waiter, mode), // its revision may have been retaken
       refuse: () => this.refuse(res),
       signal,
     };
@@ -509,6 +515,7 @@ export class HeavyReadGate {
       if (!admitted) {
         if (this.running === 0 && this.idleFor() >= this.limits.memoryGiveUpMs) return this.giveUp(head);
         if (this.startWarmBehind()) continue;
+        this.retakeRevisions();
         if (this.budget && this.running < this.limits.concurrency) this.noteHeld(true, head);
         return this.scheduleRecheck();
       }
@@ -530,6 +537,32 @@ export class HeavyReadGate {
     const [waiter] = this.queue.splice(at, 1);
     waiter.start("warm");
     return true;
+  }
+
+  /**
+   * While reads wait for memory with nothing running, the revision of each case a warm-listed read waits
+   * on is taken again (#3625), at most every HEAVY_READ_REVISION_RETAKE_MS, then the queue is looked at
+   * again. The revision a read took on arrival can be older than the copy a read ahead of it then built
+   * (the database file's identity can move with no write in between), and a warm charge needs an exact
+   * match. Only the revision is updated on the waiting read, in place: the queue keeps its identity.
+   */
+  private retakeRevisions(): void {
+    const budget = this.budget;
+    if (!budget || this.running > 0 || this.retaking) return;
+    if (Date.now() - this.retakenAt < HEAVY_READ_REVISION_RETAKE_MS) return;
+    const cases = new Set<string>();
+    for (const w of this.queue)
+      if (w.caseId && w.path && HEAVY_READ_WARM_ROUTES.has(w.path)) cases.add(w.caseId);
+    if (!cases.size) return;
+    this.retaking = true;
+    this.retakenAt = Date.now();
+    const taken = [...cases].map(async (caseId) => [caseId, await budget.revision(caseId)] as const);
+    void Promise.all(taken).then((revisions) => {
+      const latest = new Map(revisions);
+      for (const w of this.queue) if (w.caseId && latest.has(w.caseId)) w.revision = latest.get(w.caseId);
+      this.retaking = false;
+      this.drain();
+    });
   }
 
   /**

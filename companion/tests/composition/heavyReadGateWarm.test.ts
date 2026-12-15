@@ -34,6 +34,8 @@ interface StubBudget extends HeavyReadBudget {
   room: number;
   /** caseId -> warm charge; a case not listed has no kept copy. */
   warm: Record<string, number>;
+  /** The revision a read takes; the kept copies are at "rev". */
+  rev: string;
 }
 
 /** Each case's estimate comes from `costs`; its floor is a tenth of it. */
@@ -45,11 +47,12 @@ function stubBudget(
   const b: StubBudget = {
     room,
     warm,
+    rev: "rev",
     floor: (need) => need / 10,
     describe: () => `room ${b.room}`,
     estimate: async (caseId) => costs[caseId] ?? 0,
     fits: (need, reserved) => need + reserved <= b.room,
-    revision: async () => "rev",
+    revision: async () => b.rev,
     warmCost: (caseId, _path, revision) => (revision === "rev" ? b.warm[caseId] : undefined),
   };
   return b;
@@ -262,5 +265,21 @@ describe("heavy read gate: the warm charge (#3625)", () => {
     await until(() => gate.waiting === 1);
     await new Promise((r) => setTimeout(r, 2 * HEAVY_READ_BUDGET_RECHECK_MS));
     expect(h.order).toEqual([]);
+  });
+
+  it("a waiting read whose revision was taken before the copy was built retakes it, then goes warm", async () => {
+    const budget = stubBudget({ big: 50, cold: 50 }, 10, { big: 1 });
+    budget.rev = "before";
+    const gate = new HeavyReadGate(limits, budget); // a 60 s hold: only a warm read can start
+    const h = harness(gate);
+    const port = await listen(h.app);
+    void get(port, "/cases/cold/state");
+    await until(() => gate.waiting === 1);
+    const warm = get(port, "/cases/big/hypotheses"); // takes "before": no match, it queues
+    await until(() => gate.waiting === 2);
+    budget.rev = "rev"; // the case's revision now matches the kept copy
+    await until(() => h.order.includes("hyp:big:built"), 3 * HEAVY_READ_BUDGET_RECHECK_MS);
+    h.holds.get("hyp:big")!.resolve();
+    expect((await warm).status).toBe(200);
   });
 });
