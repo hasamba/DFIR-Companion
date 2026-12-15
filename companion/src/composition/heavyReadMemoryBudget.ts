@@ -37,17 +37,39 @@
  * memory. Imports do not see the reads' reservations (analysis/importMemoryGuard.ts reads free
  * memory, which a running read has already used): the sharing is one way.
  *
+ * THE FLOOR (#3625). After the idle hold a read used to start anyway, whatever was free: on a large
+ * case on a machine short of memory that start took the server past what the machine could give, and
+ * the kernel killed it. Now it starts only if its FLOOR fits: what one read realistically adds when it
+ * runs ALONE, HEAVY_READ_FLOOR_BYTES_PER_EVENT per event (measured, see the constant). The estimate
+ * above still decides sharing and reservations; the floor only decides whether a lone read may start
+ * after the hold. A read that cannot get even its floor waits until HEAVY_READ_MEMORY_GIVE_UP_MS, and
+ * then the gate answers every waiting read "busy" (composition/heavyReadGate.ts): the dashboard
+ * retries and then says some panels could not load. A slow or partial dashboard instead of a killed
+ * server, which loses every open view and any import in progress.
+ *
  * The event count is read through the forensic index and kept per case for HEAVY_READ_COUNT_TTL_MS,
  * so a burst of 33 reads asks for it once.
  */
 /** Estimated memory one heavy read builds, per forensic event in the case (see the header). */
 export const HEAVY_READ_BYTES_PER_EVENT = 42 * 1024;
+/**
+ * What one read needs when it runs alone, per forensic event (#3625). Measured on a synthetic case of
+ * 210,000 forensic events (and 100,000 super-timeline rows), one cold GET per fresh server, cgroup
+ * memory.peak less the idle baseline: host-ranking 3.18 GB and evidence-graph 3.16 GB (about 15.5 KB
+ * per event, the costliest panel reads), cockpit, ioc-risk, hypotheses, geo-map, asset-graph and
+ * timeline.jsonl 2.7-2.8 GB, swimlane 1.8 GB, state 0.3 GB. The floor is the costliest panel read,
+ * rounded up. Not the on-demand Word report (5.1 GB in that run, which then failed with a 500): a
+ * floor sized on it refused, under a 6 GB cap, five of six case-open reads master answered.
+ */
+export const HEAVY_READ_FLOOR_BYTES_PER_EVENT = 16 * 1024;
 /** How long a case's event count is reused before it is read again. */
 export const HEAVY_READ_COUNT_TTL_MS = 30_000;
 /** While a read waits only for memory, how often the gate looks again (memory frees as GC runs). */
 export const HEAVY_READ_BUDGET_RECHECK_MS = 1_000;
 /** With no heavy read running, the longest a read waits for memory before it starts anyway. */
 export const HEAVY_READ_IDLE_HOLD_MS = 30_000;
+/** With nothing running, the longest reads wait for their floor before they are all answered busy. */
+export const HEAVY_READ_MEMORY_GIVE_UP_MS = 90_000;
 
 /** What the process can allocate now. */
 export interface HeavyReadMemorySnapshot {
@@ -60,6 +82,10 @@ export interface HeavyReadBudget {
   estimate(caseId: string): Promise<number>;
   /** Whether a read needing `needBytes` fits next to `reservedBytes` already admitted. */
   fits(needBytes: number, reservedBytes: number): boolean;
+  /** What a read estimated at `needBytes` realistically needs when it runs alone (#3625). */
+  floor(needBytes: number): number;
+  /** The numbers the decision used, for the session log: no case content. */
+  describe(): string;
 }
 
 export interface HeavyReadBudgetDeps {
@@ -107,5 +133,18 @@ export function createHeavyReadBudget(deps: HeavyReadBudgetDeps): HeavyReadBudge
       const imports = deps.importReservedBytes?.() ?? 0;
       return needBytes <= probe().availableBytes - imports - reservedBytes;
     },
+    floor(needBytes) {
+      if (!(needBytes > 0)) return needBytes;
+      return (needBytes / HEAVY_READ_BYTES_PER_EVENT) * HEAVY_READ_FLOOR_BYTES_PER_EVENT;
+    },
+    describe() {
+      const imports = deps.importReservedBytes?.() ?? 0;
+      return `available ${gb(probe().availableBytes)}, imports reserved ${gb(imports)}`;
+    },
   };
+}
+
+/** Bytes as "N.N GB" for the session log. */
+export function gb(bytes: number): string {
+  return Number.isFinite(bytes) ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : "unknown";
 }

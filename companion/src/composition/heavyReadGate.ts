@@ -47,8 +47,12 @@
  * on a large case four of them took a server past what the machine could give. With a budget
  * (composition/heavyReadMemoryBudget.ts) a read also waits, in arrival order, until its estimated
  * memory fits next to the reads already running. When none is running and the read still does not
- * fit, it waits up to HEAVY_READ_IDLE_HOLD_MS for memory to come back, then starts anyway, so a large
- * case on a small machine opens slowly instead of never. A read held back only by the budget is
+ * fit, it waits up to HEAVY_READ_IDLE_HOLD_MS for memory to come back, then starts ALONE if its floor
+ * (what one read realistically needs by itself) fits, so a large case on a small machine opens slowly
+ * instead of never (#3625). If even the floor does not fit by HEAVY_READ_MEMORY_GIVE_UP_MS, every
+ * waiting read is answered busy, and so is each new one while the floor still does not fit, until a
+ * read starts again: forcing the read in is what took a server past the machine's memory and got it
+ * killed. A read held back only by the budget is
  * looked at again every HEAVY_READ_BUDGET_RECHECK_MS, as well as whenever a read finishes. The
  * session log gets one line when reads start waiting for memory and one when the queue has drained.
  *
@@ -63,6 +67,8 @@ import { WorkTracker } from "../analysis/pendingWork.js";
 import {
   HEAVY_READ_BUDGET_RECHECK_MS,
   HEAVY_READ_IDLE_HOLD_MS,
+  HEAVY_READ_MEMORY_GIVE_UP_MS,
+  gb,
   type HeavyReadBudget,
 } from "./heavyReadMemoryBudget.js";
 import { logLine } from "../logging/serverLogger.js";
@@ -158,6 +164,12 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   "/collect-requests",
 ]);
 
+/**
+ * Gated GETs that never start on the floor (#3625): the on-demand Word report measured 5.1 GB on a
+ * 210,000-event synthetic case, far past the panel floor, so it waits for its full estimate.
+ */
+export const HEAVY_READ_FULL_ESTIMATE_PATHS: ReadonlySet<string> = new Set(["/report.docx"]);
+
 /** Covered GETs whose path carries an id, matched on the lowercased relative path (#3195). */
 export const HEAVY_READ_PATTERNS: readonly RegExp[] = [/^\/hunt-requirements\/[^/]+\/checklist$/];
 
@@ -174,6 +186,8 @@ export interface HeavyReadLimits {
   abandonedMaxHoldMs?: number;
   /** With a budget: defaults to HEAVY_READ_IDLE_HOLD_MS. */
   idleHoldMs?: number;
+  /** With a budget: defaults to HEAVY_READ_MEMORY_GIVE_UP_MS (#3625). */
+  memoryGiveUpMs?: number;
 }
 
 const DEFAULT_LIMITS: HeavyReadLimits = {
@@ -183,11 +197,17 @@ const DEFAULT_LIMITS: HeavyReadLimits = {
   abandonedMaxHoldMs: HEAVY_READ_ABANDONED_MAX_HOLD_MS,
 };
 
+/** Whether a read may start now, and if so beside others or alone. */
+type Admission = false | "shared" | "alone";
+
 interface Waiter {
-  start: () => void;
+  start: (alone: boolean) => void;
+  refuse: () => void;
   signal: AbortSignal;
   /** Estimated bytes it needs (0 without a budget). */
   need: number;
+  /** What it needs alone, after the idle hold (#3625). */
+  floor: number;
 }
 
 export class HeavyReadGate {
@@ -197,8 +217,10 @@ export class HeavyReadGate {
   private heldSince = 0;
   /** When a read was first refused with nothing running (0 when none is); cleared when any starts. */
   private idleRefusedAt = 0;
-  /** Running reads of unknown size: nothing runs beside them. */
+  /** Running reads of unknown size, or started on their floor: nothing runs beside them. */
   private alone = 0;
+  /** The gate gave up waiting for memory (#3625); cleared when any read starts. */
+  private gaveUp = false;
   private recheck: NodeJS.Timeout | null = null;
   private readonly queue: Waiter[] = [];
   private readonly limits: Required<HeavyReadLimits>;
@@ -210,6 +232,7 @@ export class HeavyReadGate {
     const { concurrency, queueLimit, retryAfterSeconds } = limits;
     const abandonedMaxHoldMs = limits.abandonedMaxHoldMs ?? HEAVY_READ_ABANDONED_MAX_HOLD_MS;
     const idleHoldMs = limits.idleHoldMs ?? HEAVY_READ_IDLE_HOLD_MS;
+    const memoryGiveUpMs = limits.memoryGiveUpMs ?? HEAVY_READ_MEMORY_GIVE_UP_MS;
     if (!Number.isInteger(concurrency) || concurrency < 1)
       throw new Error(`heavy read concurrency must be a positive integer, got ${concurrency}`);
     if (!Number.isInteger(queueLimit) || queueLimit < 0)
@@ -218,7 +241,16 @@ export class HeavyReadGate {
     if (!(abandonedMaxHoldMs > 0))
       throw new Error(`abandoned max hold must be positive, got ${abandonedMaxHoldMs}`);
     if (!(idleHoldMs >= 0)) throw new Error(`idle hold must be non-negative, got ${idleHoldMs}`);
-    this.limits = { concurrency, queueLimit, retryAfterSeconds, abandonedMaxHoldMs, idleHoldMs };
+    if (!(memoryGiveUpMs >= idleHoldMs))
+      throw new Error(`memory give-up must be at least the idle hold, got ${memoryGiveUpMs}`);
+    this.limits = {
+      concurrency,
+      queueLimit,
+      retryAfterSeconds,
+      abandonedMaxHoldMs,
+      idleHoldMs,
+      memoryGiveUpMs,
+    };
   }
 
   /** Requests running now. */
@@ -236,31 +268,55 @@ export class HeavyReadGate {
     return this.reserved;
   }
 
-  /** Admit a heavy read of `caseId`; with a budget its memory estimate is read first. */
-  admit(res: Response, next: NextFunction, caseId?: string): void {
-    if (!this.budget || !caseId) return this.enter(res, next, 0);
-    this.budget.estimate(caseId).then(
-      (need) => this.enter(res, next, need),
-      () => this.enter(res, next, Number.POSITIVE_INFINITY), // unknown size: it runs alone
+  /** Admit a heavy read of `caseId` at `path`; with a budget its memory estimate is read first. */
+  admit(res: Response, next: NextFunction, caseId?: string, path?: string): void {
+    const budget = this.budget;
+    if (!budget || !caseId) return this.enter(res, next, 0, 0);
+    const fullOnly = path !== undefined && HEAVY_READ_FULL_ESTIMATE_PATHS.has(path);
+    budget.estimate(caseId).then(
+      (need) => this.enter(res, next, need, fullOnly ? need : budget.floor(need)),
+      () => this.enter(res, next, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY), // unknown: alone
     );
   }
 
-  /** Whether a read needing `need` may start now. */
-  private canStart(need: number): boolean {
-    if (!this.budget) return this.running < this.limits.concurrency;
+  /** Whether a read needing `need` may start now, and how. */
+  private admission(need: number, floor: number): Admission {
+    if (!this.budget) return this.running < this.limits.concurrency ? "shared" : false;
     if (this.running === 0) {
       // An unknown size (the count failed) has no estimate to wait for: it starts, and runs alone.
-      if (!Number.isFinite(need) || this.budget.fits(need, 0)) return true;
+      if (!Number.isFinite(need)) return "alone";
+      if (this.budget.fits(need, 0)) return "shared";
       // Nothing running and still no room: the memory is held by garbage the runtime has not handed
       // back yet, by an import, or by other programs. Wait for it, at most HEAVY_READ_IDLE_HOLD_MS:
-      // then one read starts anyway, so a case too large for the machine opens slowly, never not at
-      // all. The hold is the gate's, not the read's: it starts when a read is first refused with
-      // nothing running, so a read that waited behind others still waits the full hold for memory.
+      // then one read starts ALONE if its floor fits (#3625), so a case too large for the estimate
+      // opens slowly, never not at all, and never on memory the machine does not have. The hold is the
+      // gate's, not the read's: it starts when a read is first refused with nothing running, so a
+      // read that waited behind others still waits the full hold for memory.
       if (this.idleRefusedAt === 0) this.idleRefusedAt = Date.now();
-      return Date.now() - this.idleRefusedAt >= this.limits.idleHoldMs;
+      if (this.idleFor() < this.limits.idleHoldMs) return false;
+      return this.budget.fits(floor, 0) ? "alone" : false;
     }
     if (this.alone > 0 || !Number.isFinite(need)) return false;
-    return this.running < this.limits.concurrency && this.budget.fits(need, this.reserved);
+    return this.running < this.limits.concurrency && this.budget.fits(need, this.reserved) ? "shared" : false;
+  }
+
+  /** How long reads have waited for memory with nothing running (0 when they have not). */
+  private idleFor(): number {
+    return this.idleRefusedAt > 0 ? Date.now() - this.idleRefusedAt : 0;
+  }
+
+  /** After the gate gave up, a new read that cannot get its floor now is answered busy at once. */
+  private stillShort(need: number, floor: number): boolean {
+    if (!this.gaveUp || !this.budget || this.running > 0 || !Number.isFinite(need)) return false;
+    return !this.budget.fits(floor, 0);
+  }
+
+  /** The memory numbers behind a decision, for the session log (#3625): no case content. */
+  private numbers(need: number, floor: number): string {
+    const m = process.memoryUsage();
+    const mb = (n: number): number => Math.round(n / 1024 ** 2);
+    const budget = this.budget ? `, ${this.budget.describe()}` : "";
+    return `rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB${budget}; read estimate ${gb(need)}, floor ${gb(floor)}`;
   }
 
   /**
@@ -284,12 +340,22 @@ export class HeavyReadGate {
     logLine(`[heavy-read] memory wait over after ${waited}s`);
   }
 
-  private enter(res: Response, next: NextFunction, need: number): void {
+  private enter(res: Response, next: NextFunction, need: number, floor: number): void {
     const signal = requestAbortSignal(res);
     if (signal.aborted) return; // the client is already gone: nothing to answer
-    if (this.queue.length === 0 && this.canStart(need)) return this.start(res, next, need);
+    if (this.queue.length === 0) {
+      const admitted = this.admission(need, floor);
+      if (admitted) return this.start(res, next, need, floor, admitted === "alone");
+      if (this.stillShort(need, floor)) return this.refuse(res);
+    }
     if (this.queue.length >= this.limits.queueLimit) return this.refuse(res);
-    const waiter: Waiter = { start: () => this.start(res, next, need), signal, need };
+    const waiter: Waiter = {
+      start: (alone) => this.start(res, next, need, floor, alone),
+      refuse: () => this.refuse(res),
+      signal,
+      need,
+      floor,
+    };
     this.queue.push(waiter);
     this.scheduleRecheck();
     signal.addEventListener(
@@ -302,13 +368,19 @@ export class HeavyReadGate {
     );
   }
 
-  private start(res: Response, next: NextFunction, need: number): void {
-    const unknown = !Number.isFinite(need);
-    const held = unknown ? 0 : need;
+  private start(res: Response, next: NextFunction, need: number, floor: number, alone: boolean): void {
+    const held = Number.isFinite(need) ? need : 0;
+    if (alone && Number.isFinite(need) && this.idleRefusedAt > 0) {
+      const waited = Math.round(this.idleFor() / 1000);
+      logLine(
+        `[heavy-read] starting a case read alone after waiting ${waited}s for memory (${this.numbers(need, floor)})`,
+      );
+    }
     this.idleRefusedAt = 0;
+    this.gaveUp = false;
     this.running++;
     this.reserved += held;
-    if (unknown) this.alone++;
+    if (alone) this.alone++;
     const work = new WorkTracker();
     let released = false;
     const release = (): void => {
@@ -316,7 +388,7 @@ export class HeavyReadGate {
       released = true;
       this.running--;
       this.reserved -= held;
-      if (unknown) this.alone--;
+      if (alone) this.alone--;
       this.drain();
     };
     res.once("finish", release);
@@ -342,22 +414,34 @@ export class HeavyReadGate {
         this.queue.shift();
         continue;
       }
-      if (!this.canStart(head.need)) {
+      const admitted = this.admission(head.need, head.floor);
+      if (!admitted) {
+        if (this.running === 0 && this.idleFor() >= this.limits.memoryGiveUpMs) return this.giveUp(head);
         if (this.budget && this.running < this.limits.concurrency) this.noteHeld(true, head);
         return this.scheduleRecheck();
       }
       this.queue.shift();
-      if (this.budget && this.running === 0 && this.idleRefusedAt > 0 && !this.fitsAlone(head)) {
-        const waited = Math.round((Date.now() - this.idleRefusedAt) / 1000);
-        logLine(`[heavy-read] starting a case read without enough free memory after waiting ${waited}s`);
-      }
-      head.start();
+      head.start(admitted === "alone");
     }
     if (this.heldSince > 0) this.noteHeld(false); // the queue is empty
   }
 
-  private fitsAlone(head: Waiter): boolean {
-    return !Number.isFinite(head.need) || !this.budget || this.budget.fits(head.need, 0);
+  /**
+   * Nothing running, and the head's floor still does not fit after HEAVY_READ_MEMORY_GIVE_UP_MS
+   * (#3625): every waiting read is answered busy (the dashboard retries, then says some panels could
+   * not load), and new reads are too while the floor does not fit. Never a read the machine cannot
+   * hold.
+   */
+  private giveUp(head: Waiter): void {
+    const waiters = this.queue.splice(0);
+    const waited = Math.round(this.idleFor() / 1000);
+    logLine(
+      `[heavy-read] not enough free memory after ${waited}s: ${waiters.length} case reads answered busy (${this.numbers(head.need, head.floor)})`,
+    );
+    this.idleRefusedAt = 0;
+    this.heldSince = 0;
+    this.gaveUp = true;
+    for (const w of waiters) if (!w.signal.aborted) w.refuse();
   }
 
   /** Memory frees as GC runs, which no event announces: a head held back by the budget looks again. */
@@ -388,7 +472,7 @@ export function mountHeavyReadGate(
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     const path = relPathOf(req);
     if (!isHeavyReadPath(path)) return next();
-    const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id);
+    const admit = (start: NextFunction): void => gate.admit(res, start, req.params.id, path);
     if (!coalescer) return admit(next);
     coalescer.handle(req, res, path, next, admit);
   });

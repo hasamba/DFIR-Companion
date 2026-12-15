@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   HEAVY_READ_BYTES_PER_EVENT,
   HEAVY_READ_COUNT_TTL_MS,
+  HEAVY_READ_FLOOR_BYTES_PER_EVENT,
   createHeavyReadBudget,
   processHeavyReadSnapshot,
   type HeavyReadMemorySnapshot,
@@ -91,5 +92,24 @@ describe("heavy-read memory budget (#2846)", () => {
 
   it("reads the process's own memory by default", () => {
     expect(processHeavyReadSnapshot().availableBytes).toBeGreaterThan(0);
+  });
+
+  // #3625: what one read needs alone, per event; it decides only whether a lone read may start.
+  it("a read's floor is its event count times the per-event floor, and never above its estimate", async () => {
+    const budget = createHeavyReadBudget({ countEvents: async () => 200_000, probe: () => roomy });
+    const need = await budget.estimate("c1");
+    expect(budget.floor(need)).toBeCloseTo(200_000 * HEAVY_READ_FLOOR_BYTES_PER_EVENT);
+    expect(HEAVY_READ_FLOOR_BYTES_PER_EVENT).toBeLessThanOrEqual(HEAVY_READ_BYTES_PER_EVENT);
+    expect(budget.floor(0)).toBe(0);
+    expect(budget.floor(Number.POSITIVE_INFINITY)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("describes free memory and import reservations for the log, in GB", () => {
+    const budget = createHeavyReadBudget({
+      countEvents: async () => 0,
+      probe: () => ({ availableBytes: 6 * GB }),
+      importReservedBytes: () => 1.5 * GB,
+    });
+    expect(budget.describe()).toBe("available 6.0 GB, imports reserved 1.5 GB");
   });
 });
