@@ -4,7 +4,7 @@
 // into the candidate rows the builders in iocProvenance.ts / iocProvenanceChain.ts then match
 // exactly; iocCandidatesRead is its read-lane twin (#2131). Spliced into caseSqliteWorker.ts's
 // WORKER_SOURCE as plain text, so everything here runs inside the worker thread with that file's
-// helpers in scope (openDatabase, withTransaction, existsSync). Keep it backtick-free: the
+// helpers in scope (openDatabase, withTransaction, existsSync, statSync). Keep it backtick-free: the
 // fragment is a String.raw template.
 //
 // The index only has to be a SUPERSET of the builders' matches — they re-check every candidate. A
@@ -194,17 +194,69 @@ function iocCandidatesRead(dbPath, keys, ids) {
 // #3503: the rows that can make an IOC detection-linked, for the provenance badge: every forensic
 // and super row graded at one of the given severities (Low and up). An Info row ranks 0 and can
 // never lift an IOC to "detection", so this read skips the term index and the Info bulk of the
-// super-timeline; on a large case those were nearly every row the badge read used to fetch. A read
-// op; the severity column is written with every row (entityProjection).
-function iocProvenanceGradedRows(dbPath, severities) {
-  if (!existsSync(dbPath)) return [];
+// super-timeline. A read op; the severity column is written with every row (entityProjection).
+//
+// #3660: ONE PAGE of them, pulled by the main thread, which parses it and yields before asking for
+// the next: the whole set as one reply froze the server for 9-30 s on a large case. Rows after the
+// row_id cursor, in one global row_id order across both kinds (the order the single read had), at
+// most maxRows of them and, past the first, no more than maxChars of payload text in all, so one
+// oversized row still comes, alone. Payloads stay raw strings: they are parsed on the main thread
+// a page at a time, not structured-cloned as objects. Each (kind, severity) pair is its own seek on
+// entities_severity_idx, capped at maxRows: one sort over every remaining graded row per page cost
+// 2.5x the single read, and a row_id walk read every Info row in between.
+// Which file a page was read from: a case folder restored or moved between two pages (a rename the
+// pool never sees as a write) changes it, and the main thread then restarts the read.
+function gradedFileIdentity(dbPath) {
+  try {
+    const st = statSync(dbPath, { bigint: true });
+    return String(st.dev) + ":" + String(st.ino);
+  } catch (error) {
+    if (error && error.code === "ENOENT") return "absent";
+    throw error;
+  }
+}
+
+function iocProvenanceGradedPage(dbPath, severities, afterRowId, maxRows, maxChars) {
+  const after = Number.isSafeInteger(afterRowId) && afterRowId > 0 ? afterRowId : 0;
+  const rowCap = Number.isSafeInteger(maxRows) && maxRows > 0 ? maxRows : 1;
+  const charCap = Number.isSafeInteger(maxChars) && maxChars > 0 ? maxChars : Number.MAX_SAFE_INTEGER;
+  const sevs = [...new Set((severities || []).filter((s) => typeof s === "string"))];
+  if (!existsSync(dbPath)) return { payloads: [], lastRowId: after, done: true, file: "absent" };
+  if (sevs.length === 0) return { payloads: [], lastRowId: after, done: true, file: gradedFileIdentity(dbPath) };
+  const arms = [];
+  const params = [];
+  for (const kind of EVENT_TERMS_KINDS) {
+    for (const severity of sevs) {
+      arms.push("SELECT * FROM (SELECT row_id FROM entities WHERE kind=? AND severity=? AND row_id>? " +
+        "ORDER BY row_id LIMIT ?)");
+      params.push(kind, severity, after, rowCap);
+    }
+  }
   const db = openDatabase(dbPath);
   try {
-    return db.prepare(
-      "SELECT payload FROM entities WHERE kind IN (SELECT value FROM json_each(?)) " +
-      "AND severity IN (SELECT value FROM json_each(?)) ORDER BY row_id"
-    ).all(JSON.stringify(EVENT_TERMS_KINDS), JSON.stringify(severities || []))
-      .map((row) => JSON.parse(row.payload));
+    const file = gradedFileIdentity(dbPath);
+    const rows = db.prepare(
+      "SELECT row_id, payload FROM entities WHERE row_id IN (" + arms.join(" UNION ALL ") + ") " +
+      "ORDER BY row_id LIMIT ?"
+    ).iterate(...params, rowCap);
+    const payloads = [];
+    let lastRowId = after;
+    let chars = 0;
+    let cut = false;
+    for (const row of rows) {
+      if (payloads.length > 0 && chars + row.payload.length > charCap) {
+        cut = true;
+        break;
+      }
+      payloads.push(row.payload);
+      chars += row.payload.length;
+      lastRowId = Number(row.row_id);
+      if (payloads.length >= rowCap) {
+        cut = true;
+        break;
+      }
+    }
+    return { payloads, lastRowId, done: !cut, file };
   } finally {
     db.close();
   }

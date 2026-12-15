@@ -63,6 +63,12 @@
  */
 import type { Express, NextFunction, Request, Response } from "express";
 import { requestAbortSignal } from "../http/requestAbort.js";
+import {
+  SERVER_BUSY_ERROR,
+  SERVER_BUSY_HEADER,
+  SERVER_BUSY_RETRY_AFTER_SECONDS,
+  answerServerBusy,
+} from "../http/serverBusy.js";
 import { WorkTracker } from "../analysis/pendingWork.js";
 import { runWithWholeCaseBuildGuard } from "../analysis/wholeCaseLoadLimit.js";
 import {
@@ -81,14 +87,12 @@ export const HEAVY_READ_CONCURRENCY = 4;
 /** Heavy reads waiting for a slot before the next one is refused with 503. */
 export const HEAVY_READ_QUEUE_LIMIT = 76;
 /** What a refused client is told to wait, in seconds. */
-export const HEAVY_READ_RETRY_AFTER_SECONDS = 2;
+export const HEAVY_READ_RETRY_AFTER_SECONDS = SERVER_BUSY_RETRY_AFTER_SECONDS;
 /** Safety net: the longest a disconnected request's slot waits for its abandoned work to settle. */
 export const HEAVY_READ_ABANDONED_MAX_HOLD_MS = 120_000;
 /** While reads wait for memory, the shortest time between two retakes of their case's revision (#3625). */
 export const HEAVY_READ_REVISION_RETAKE_MS = 250;
-/** Marks a 503 as "busy, retry" (not a broken feature), so the dashboard knows to retry it. */
-export const SERVER_BUSY_HEADER = "X-DFIR-Server-Busy";
-export const SERVER_BUSY_ERROR = "server busy — retry shortly";
+export { SERVER_BUSY_ERROR, SERVER_BUSY_HEADER }; // #3660: defined in http/serverBusy.ts
 /** A warm read that had to load the case and never found the memory for it (#3625). */
 export const HEAVY_READ_NO_MEMORY_ERROR =
   "not enough free memory on this machine to load this case right now — close other programs and reload";
@@ -610,10 +614,7 @@ export class HeavyReadGate {
   }
 
   private refuse(res: Response): void {
-    const seconds = this.limits.retryAfterSeconds;
-    res.setHeader("Retry-After", String(seconds));
-    res.setHeader(SERVER_BUSY_HEADER, "1");
-    res.status(503).json({ error: SERVER_BUSY_ERROR, retryAfterMs: seconds * 1000 });
+    answerServerBusy(res, this.limits.retryAfterSeconds);
   }
 }
 

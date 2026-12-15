@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,8 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import type { ForensicEvent, IOC } from "../../src/analysis/stateTypes.js";
+import { caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
+import { SERVER_BUSY_HEADER } from "../../src/http/serverBusy.js";
 
 // Provenance is computed over forensic ∪ super events: a detection-linked IOC appears in a Low+ event,
 // a telemetry-only IOC appears only in Info events (which — under the severity gate — live in the
@@ -54,6 +56,8 @@ async function makeApp() {
 }
 
 describe("GET /cases/:id/ioc-provenance", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("classifies an IOC in a High forensic event as detection and an Info-only super IOC as telemetry", async () => {
     const { app, stateStore, superTimelineStore } = await makeApp();
     // Forensic timeline: the High event + both IOCs live in state.
@@ -68,6 +72,18 @@ describe("GET /cases/:id/ioc-provenance", () => {
     expect(res.status).toBe(200);
     expect(res.body["i-det"]).toBe("detection");
     expect(res.body["i-tel"]).toBe("telemetry");
+  });
+
+  // #3660: the graded rows come in pages; a case that keeps changing under them is busy, not broken.
+  it("answers busy, which the dashboard retries, when the case keeps changing mid-read", async () => {
+    const { app, stateStore } = await makeApp();
+    await stateStore.save({ ...emptyState("c1"), forensicTimeline: [HIGH_EVENT], iocs: [DETECTION_IOC] });
+    let writes = 0;
+    vi.spyOn(caseSqliteWorker, "writeSequence").mockImplementation(() => ++writes);
+    const res = await request(app).get("/cases/c1/ioc-provenance");
+    expect(res.status).toBe(503);
+    expect(res.headers[SERVER_BUSY_HEADER.toLowerCase()]).toBe("1");
+    expect(res.headers["retry-after"]).toBeDefined();
   });
 
   it("404s for an unknown case", async () => {

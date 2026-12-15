@@ -1,5 +1,5 @@
 // #3503: the two answers of GET /cases/:id/ioc-provenance-chain, kept out of threatIntel.ts (size
-// ledger).
+// ledger), and (#3660) the failure answer of GET /cases/:id/ioc-provenance.
 //
 // - ?iocId=<id>: the one chain the analyst opened. The dashboard used to fetch every IOC's chain on
 //   case open to show one of them on click; on a large case that was the slowest read of the open.
@@ -9,6 +9,8 @@
 //   "Invalid string length" after minutes of work, and the route answered 500.
 import type { Response } from "express";
 import { clientGone } from "../http/requestAbort.js";
+import { answerServerBusy } from "../http/serverBusy.js";
+import { IocGradedReadBusyError } from "../analysis/iocProvenanceGraded.js";
 import type { IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
 import type { IocProvenanceChain } from "../analysis/iocProvenanceChain.js";
 
@@ -69,4 +71,14 @@ export async function sendAllIocChains(
   } catch (err) {
     res.destroy(err as Error); // the status line is already sent: a cut answer, never a half-valid one
   }
+}
+
+/**
+ * #3660: a provenance read that kept seeing the case change under its pages answers busy, which the
+ * dashboard retries; any other failure is a 500 as before.
+ */
+export function sendProvenanceFailure(res: Response, err: unknown): void {
+  if (clientGone(res)) return;
+  if (err instanceof IocGradedReadBusyError) return answerServerBusy(res);
+  res.status(500).json({ error: (err as Error).message });
 }

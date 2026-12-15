@@ -763,7 +763,7 @@ async function dispatch(message) {
     case "superMigrateNeeded": return superMigrateNeeded(message.dbPath, message.tagsPath, message.setAsideMarkers, message.setAsideVersion);
     case "iocCandidates": return iocCandidates(message.dbPath, message.keys, message.ids);
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
-    case "iocProvenanceGradedRows": return iocProvenanceGradedRows(message.dbPath, message.severities); // #3503
+    case "iocProvenanceGradedPage": return iocProvenanceGradedPage(message.dbPath, message.severities, message.afterRowId, message.maxRows, message.maxChars); // #3503, paged #3660
     case "iocChainRows": case "iocChainRowsRead": return (message.op === "iocChainRows" ? iocChainRows : iocChainRowsRead)(message.dbPath, message.key, message.ids, message.limit); // #3528
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);

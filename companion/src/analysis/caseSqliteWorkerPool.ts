@@ -50,7 +50,7 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "superOriginCounts", // #2217: the Sigma coverage card's per-origin row counts
   "superMigrateNeeded", // #2129: asked before migrateSuper, so a settled case's reads stay reads
   "iocCandidatesRead", // #2131: answers needsIndex; the writer iocCandidates runs only then
-  "iocProvenanceGradedRows", // #3503: the Low+ rows the provenance badge reads
+  "iocProvenanceGradedPage", // #3503: the Low+ rows the provenance badge reads, a page at a time (#3660)
   "iocChainRowsRead", // #3528: one IOC's shown chain rows; the writer iocChainRows runs only on needsIndex
   "eventIocTextState", // #3456: asked before ensureEventIocText, so a current case stays read-only
   "eventHuntFieldsState", // #3470: same handshake for the Hunt host/source entries

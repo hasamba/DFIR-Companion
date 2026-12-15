@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)
 - **Background-loading chip backs off on a busy server** — after its server check runs out of time it waits 10 s, then 20 s, before the next, so it no longer holds a connection most of the time (closes #3656)
 - **A large case no longer runs the server out of memory** — after the memory wait a case read starts only if what one read needs fits; if it never does, the panels answer busy instead of the server being killed (part of #3625)
 - **A large case opens faster on a machine short of memory** — panels that reuse the case copy the server already holds no longer each wait 30 s for memory (closes #3625)

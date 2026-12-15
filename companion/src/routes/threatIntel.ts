@@ -10,7 +10,7 @@ import { enrichIocs } from "../enrichment/enrichService.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { scoreIocsFromState } from "../analysis/iocRiskScore.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
-import { sendAllIocChains, sendOneIocChain } from "./iocProvenanceChainOne.js";
+import { sendAllIocChains, sendOneIocChain, sendProvenanceFailure } from "./iocProvenanceChainOne.js";
 import { parseWhitelistText, toWhitelistCsv, validateRuleInput } from "../analysis/iocWhitelist.js";
 import { validateExcludeRuleInput, purgeExcluded, type IocExcludeRule } from "../analysis/iocExclude.js";
 import { ingestNsrlFiles, splitNsrlPaths } from "../analysis/nsrlStore.js";
@@ -143,7 +143,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       const body = await provenanceReads().provenance(req.params.id); // streamed #1444, shared #1447
       return clientGone(res) ? undefined : res.status(200).json(body); // #2119
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      return sendProvenanceFailure(res, err); // #3660: busy when the case kept changing mid-read
     }
   });
 
