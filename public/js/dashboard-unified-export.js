@@ -1,9 +1,72 @@
 // Unified export menu — one button offering every export the case supports (#415 tier 3).
 //
-// WIRING ONLY, plus one download helper: the Timesketch JSONL exports must tell the analyst how many
-// undated rows they left out (#957), which a bare navigation cannot do. So the module publishes
-// only its initializer, and the initializer is the module.
+// WIRING ONLY, plus two download helpers: the Timesketch JSONL exports must tell the analyst how many
+// undated rows they left out (#957), which a bare navigation cannot do; and the buffered exports
+// (Word report, deck, CSV, ATT&CK layer, STIX) must show a refusal on the status line instead of
+// replacing the dashboard with the raw JSON error (#3646). The module publishes only its initializer.
 (function () {
+  // The file name the server chose: RFC 5987 `filename*=UTF-8''…` first, then `filename="…"`.
+  function dispositionFilename(header, fallback) {
+    const value = header || "";
+    const star = /filename\*=UTF-8''([^;]+)/i.exec(value);
+    if (star) {
+      try {
+        return decodeURIComponent(star[1].trim());
+      } catch {
+        // malformed escape: fall through to the plain name
+      }
+    }
+    const plain = /filename="([^"]+)"/i.exec(value);
+    return plain ? plain[1] : fallback;
+  }
+
+  function saveBlob(blob, name) {
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(href);
+  }
+
+  // Why the server refused a request, as status-line text (#3646, #3649): a marked busy answer says
+  // so; anything else shows the server's own `error` text, or the HTTP status when the body has none.
+  async function refusalOf(r) {
+    if (window.dfirServerBusy && window.dfirServerBusy(r)) {
+      return { busy: true, text: "server busy — try again in a moment" };
+    }
+    const body = await r.json().catch(() => ({}));
+    return { busy: false, text: (body && body.error) || "HTTP " + r.status };
+  }
+
+  // POST /report's answer: the written paths, or an Error carrying the server's refusal (#3649).
+  async function reportPathsOf(r) {
+    if (r.ok) return r.json();
+    throw new Error((await refusalOf(r)).text);
+  }
+
+  // Fetch a buffered export and save it, keeping the analyst on the dashboard (#3646). A refusal
+  // (413 too large, 503 server busy, any error) goes on the status line as text, never as a page.
+  // `busyRetry: false` opts out of the panel retry wrapper: an export says "busy" here, once.
+  function downloadViaFetch(url, fallbackName, label) {
+    const status = document.getElementById("status");
+    status.textContent = `generating ${label}…`;
+    fetch(url, { busyRetry: false })
+      .then(async (r) => {
+        if (r.ok) {
+          const name = dispositionFilename(r.headers.get("Content-Disposition"), fallbackName);
+          saveBlob(await r.blob(), name);
+          status.textContent = `${label} downloaded`;
+        } else {
+          const refusal = await refusalOf(r);
+          status.textContent = `${label} ${refusal.busy ? "not started" : "failed"}: ${refusal.text}`;
+        }
+      })
+      .catch((err) => (status.textContent = `${label} failed: ` + err.message));
+  }
+
   // Start a Timesketch JSONL download and report the rows it leaves out. Timesketch requires a
   // time per event, so the server omits undated rows; the download itself stays a plain navigation
   // (the browser streams it to disk — a super-timeline can be large), and the count comes from one
@@ -49,10 +112,7 @@
         document.getElementById("status").textContent = "generating report…";
         document.getElementById("reportLinks").innerHTML = "";
         fetch(`/cases/${c}/report`, { method: "POST" })
-          .then((r) => {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
-          })
+          .then(reportPathsOf)
           .then((paths) => {
             document.getElementById("status").textContent = "report written" + evidenceSafetyNote(paths);
             document.getElementById("reportLinks").innerHTML =
@@ -75,10 +135,7 @@
         document.getElementById("status").textContent = "generating report…";
         document.getElementById("reportLinks").innerHTML = "";
         fetch(`/cases/${c}/report`, { method: "POST" })
-          .then((r) => {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
-          })
+          .then(reportPathsOf)
           .then((paths) => {
             document.getElementById("status").textContent =
               "report written — opening print dialog" + evidenceSafetyNote(paths);
@@ -95,24 +152,23 @@
               "report failed: " + err.message;
           });
       } else if (action === "report-docx") {
-        // On-demand .docx — the server generates the binary fresh per request. No POST
-        // /cases/:id/report dance, no on-disk file. Trigger the download directly.
-        window.location.href = `/cases/${c}/report.docx`;
+        // On-demand .docx — the server generates the binary fresh per request; no on-disk file.
+        downloadViaFetch(`/cases/${c}/report.docx`, `report-${caseId}.docx`, "Word report");
       } else if (action === "present-html") {
-        // Standalone, self-contained presentation deck (#177) — opens/downloads an offline HTML slide deck.
-        window.location.href = `/cases/${c}/present/export`;
+        // Standalone, self-contained presentation deck (#177) — an offline HTML slide deck.
+        downloadViaFetch(`/cases/${c}/present/export`, `presentation-${caseId}.html`, "presentation");
       } else if (action === "timeline-csv") {
-        window.location.href = `/cases/${c}/incident-timeline.csv`;
+        downloadViaFetch(`/cases/${c}/incident-timeline.csv`, `incident-timeline-${caseId}.csv`, "timeline CSV");
       } else if (action === "attack-layer") {
         // On-demand ATT&CK Navigator layer (JSON) — import at mitre-attack.github.io/attack-navigator.
-        window.location.href = `/cases/${c}/attack-layer.json`;
+        downloadViaFetch(`/cases/${c}/attack-layer.json`, `attack-layer-${caseId}.json`, "ATT&CK layer");
       } else if (action === "timesketch-jsonl") {
         downloadTimesketchJsonl(c, "forensic");
       } else if (action === "timesketch-jsonl-super") {
         downloadTimesketchJsonl(c, "super");
       } else if (action === "stix") {
         // On-demand STIX 2.1 bundle (JSON) — import into any TIP (OpenCTI, MISP, Anomali…).
-        window.location.href = `/cases/${c}/export/stix`;
+        downloadViaFetch(`/cases/${c}/export/stix`, `stix-${caseId}.json`, "STIX bundle");
       } else if (action === "ioc-blocklist") {
         openIocBlocklist();
       } else if (action === "redacted") {

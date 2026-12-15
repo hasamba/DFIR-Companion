@@ -36,12 +36,55 @@
   // now read: the client no longer needs to know which tile server an operator picked.
   const GEO_TILE_URL = "/geo-tiles/{z}/{x}/{y}.png";
 
+  // #3642: only the newest read paints, and only for the case on screen. A failure is never "No
+  // geo-located IPs yet. Enable GeoIP…": the shared line (#geoMapLoadErr, js/dashboard-load-error.js)
+  // says so, this case's last good map stays, another case's never does (the #3502 sessions shape),
+  // and while nothing could be read the panel says "Not loaded", on a filter redraw too.
+  let geoSeq = 0, geoCase = null, geoErrCase = null, geoFailed = false;
+  const geoLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("geoMapLoadErr", ...a);
+  const geoRead = (u) =>
+    typeof DfirLoadError !== "undefined"
+      ? DfirLoadError.read(u)
+      : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null }));
+  const geoOnScreen = (caseId) => {
+    const shown = document.getElementById("caseId");
+    return !shown || shown.value.trim() === caseId;
+  };
+  // What renderGeoView reads: the markers and the stats line.
+  const geoUsable = (d) => !!d && typeof d === "object" && Array.isArray(d.markers) && !!d.stats && typeof d.stats === "object";
+  function onGeoReset(c) {
+    if (c === null) (geoSeq++, (geoErrCase = null), geoLE("clear"));
+  }
+  function geoLoadFailed(caseId, res) {
+    const hasList = geoCase === caseId;
+    if (!hasList) {
+      (geoMapData = null), (geoCase = null), (geoFailed = true);
+      // Another case's pins must not stay on an open map, nor be found by a focus.
+      if (geoLayer) geoLayer.clearLayers();
+      if (geoFlowLayer) geoFlowLayer.clearLayers();
+      if (geoMap) geoMap._geoByIp = {};
+    }
+    geoErrCase = caseId;
+    geoLE("show", "the geo map", res, { hasList, panel: "geoMap", onRetry: () => loadGeoMap(caseId) });
+    renderGeoView();
+  }
   function loadGeoMap(caseId) {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(onGeoReset);
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("geoMap", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/geo-map`).then(r => r.json()).then(d => {
-      geoMapData = (d && typeof d === "object" && Array.isArray(d.markers)) ? d : null;
+    const seq = ++geoSeq;
+    if (geoErrCase !== caseId) (geoErrCase = null), geoLE("clear"); // another case's line goes now
+    geoLE("busy");
+    geoRead(`/cases/${caseId}/geo-map`).then((res) => {
+      if (seq !== geoSeq || !geoOnScreen(caseId)) return;
+      if (!(res.r && res.r.ok && geoUsable(res.d))) return geoLoadFailed(caseId, res);
+      (geoCase = caseId), (geoErrCase = null), (geoFailed = false), geoLE("clear");
+      geoMapData = res.d;
       renderGeoView();
-    }).catch(() => {});
+    }).catch(() => {
+      // The read never rejects, so the renderer choked on the answer: say so, keep none of it.
+      if (seq === geoSeq && geoOnScreen(caseId)) (geoCase = null), geoLoadFailed(caseId, { r: { ok: true }, d: null });
+    });
   }
   function scheduleGeoMapReload() {
     const caseId = document.getElementById("caseId").value.trim();
@@ -67,6 +110,11 @@
     const statsEl = document.getElementById("geoStats");
     if (!statsEl) return;
     const d = geoMapData;
+    if (!d && geoFailed) {
+      // Not "Enable GeoIP": nothing could be read. The controls stay as they are.
+      statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">Not loaded — the geo map could not be read.</div>`;
+      return;
+    }
     if (!d || !d.markers.length) {
       statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">No geo-located IPs yet. Enable GeoIP enrichment (Settings → Enrichment), then enrich your IP IOCs.</div>`;
       document.getElementById("geoControls").style.display = "none";
@@ -79,10 +127,11 @@
     document.getElementById("geoControls").style.display = "flex";
     document.getElementById("geoMapWrap").style.display = "";
     const srcSel = document.getElementById("geoSrcFilter");
-    if (srcSel.options.length <= 1) {
-      const srcs = [...new Set(d.markers.flatMap(m => m.sources || []))].sort();
-      srcSel.innerHTML = `<option value="">all</option>` + srcs.map(s => `<option value="${escAttr(s)}">${esc(s)}</option>`).join("");
-    }
+    // Rebuilt on every load (#3652): filling it only once left case A's sources listed in case B.
+    const srcs = [...new Set(d.markers.flatMap(m => m.sources || []))].sort();
+    const picked = srcs.includes(srcSel.value) ? srcSel.value : "";
+    srcSel.innerHTML = `<option value="">all</option>` + srcs.map(s => `<option value="${escAttr(s)}">${esc(s)}</option>`).join("");
+    srcSel.value = picked;
     const s = d.stats;
     const countries = (d.countries || []).map(c => `<span class="geo-chip" data-safe-style="border-left:3px solid ${GEO_COLOR[geoSevColor(c.severity)]};padding-left:6px;margin-right:10px">${esc(c.country)} <b>${esc(c.count)}</b></span>`).join("");
     const topIps = geoFilteredMarkers().slice(0, 10).map(m =>

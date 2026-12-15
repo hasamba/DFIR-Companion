@@ -27,10 +27,42 @@
   // Clicking an asset row scrolls the forensic-timeline filter to that asset's events.
   let anomaliesData = null;
   let anomaliesTimer = null;
+  // #3642: an {error} body is never the data (it drew "bucket undefined min"). Only the newest read
+  // paints, only for the case on screen; a failure says so in the shared line (#anomaliesLoadErr,
+  // js/dashboard-load-error.js), keeps this case's last good spikes and never another case's.
+  let anomaliesSeq = 0, anomaliesCase = null, anomaliesErrCase = null;
+  const anLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("anomaliesLoadErr", ...a);
+  const anRead = (u) =>
+    typeof DfirLoadError !== "undefined"
+      ? DfirLoadError.read(u)
+      : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null }));
+  function onAnomaliesReset(c) {
+    if (c === null) (anomaliesSeq++, (anomaliesErrCase = null), anLE("clear"));
+  }
+  function anomaliesFailed(caseId, res) {
+    const hasList = anomaliesCase === caseId;
+    if (!hasList) {
+      (anomaliesData = null), (anomaliesCase = null);
+      const el = document.getElementById("anomalies");
+      if (el) el.innerHTML = "";
+    }
+    anomaliesErrCase = caseId;
+    anLE("show", "the timeline anomalies", res, { hasList, panel: "anomalies", onRetry: () => loadAnomalies(caseId) });
+  }
   function loadAnomalies(caseId) {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(onAnomaliesReset);
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("anomalies", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/anomalies`).then(r => r.json()).then(d => {
-      anomaliesData = (d && typeof d === "object") ? d : null;
+    const seq = ++anomaliesSeq;
+    if (anomaliesErrCase !== caseId) (anomaliesErrCase = null), anLE("clear"); // another case's line goes now
+    anLE("busy");
+    anRead(`/cases/${caseId}/anomalies`).then(res => {
+      const shown = document.getElementById("caseId");
+      if (seq !== anomaliesSeq || (shown && shown.value.trim() !== caseId)) return;
+      const d = res.d;
+      if (!(res.r && res.r.ok && d && typeof d === "object" && Array.isArray(d.anomalies))) return anomaliesFailed(caseId, res);
+      (anomaliesCase = caseId), (anomaliesErrCase = null), anLE("clear");
+      anomaliesData = d;
       renderAnomalies();
     }).catch(() => {});
   }

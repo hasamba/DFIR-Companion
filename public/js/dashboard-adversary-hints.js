@@ -30,22 +30,74 @@
   // case's graded evidence has not shown. Derived server-side (GET /cases/:id/attribution-gap-leads),
   // fetched beside the hints, rendered under them. Absent when there is no matching assertion.
   let gapLeadsData = null;
+  // #3642: a failed read is neither "dataset not available" nor "no gap leads". Each read has its own
+  // shared line (#adversaryHintsLoadErr, #gapLeadsLoadErr; js/dashboard-load-error.js), keeps this
+  // case's last good answer and never another case's; only the newest read for the case on screen
+  // paints (the #3502 sessions shape). hintsCase / gapCase: the case each cached answer belongs to.
+  let hintsSeq = 0, hintsCase = null, hintsErrCase = null;
+  let gapSeq = 0, gapCase = null, gapErrCase = null;
+  const advLE = (fn, id, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn](id, ...a);
+  const advRead = (u) =>
+    typeof DfirLoadError !== "undefined"
+      ? DfirLoadError.read(u)
+      : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null }));
+  const advOnScreen = (caseId) => {
+    const shown = document.getElementById("caseId");
+    return !shown || shown.value.trim() === caseId;
+  };
+  function onAdversaryReset(c) {
+    if (c !== null) return;
+    hintsSeq++, gapSeq++, (hintsErrCase = null), (gapErrCase = null);
+    advLE("clear", "adversaryHintsLoadErr"), advLE("clear", "gapLeadsLoadErr");
+  }
+  function loadHintsRead(caseId) {
+    const seq = ++hintsSeq;
+    if (hintsErrCase !== caseId) (hintsErrCase = null), advLE("clear", "adversaryHintsLoadErr");
+    advLE("busy", "adversaryHintsLoadErr");
+    advRead(`/cases/${caseId}/adversary-hints`)
+      .then((res) => {
+        if (seq !== hintsSeq || !advOnScreen(caseId)) return;
+        const d = res.d;
+        if (res.r && res.r.ok && d && typeof d === "object" && Array.isArray(d.hints)) {
+          (adversaryHintsData = d), (hintsCase = caseId), (hintsErrCase = null);
+          advLE("clear", "adversaryHintsLoadErr");
+        } else {
+          const hasList = hintsCase === caseId;
+          if (!hasList) (adversaryHintsData = null), (hintsCase = null);
+          hintsErrCase = caseId;
+          advLE("show", "adversaryHintsLoadErr", "the adversary hints", res, { hasList, panel: "adversaryHints", onRetry: () => loadHintsRead(caseId) });
+        }
+        renderAdversaryHints();
+      })
+      .catch(() => {});
+  }
+  function loadGapLeadsRead(caseId) {
+    const seq = ++gapSeq;
+    if (gapErrCase !== caseId) (gapErrCase = null), advLE("clear", "gapLeadsLoadErr");
+    advLE("busy", "gapLeadsLoadErr");
+    advRead(`/cases/${caseId}/attribution-gap-leads`)
+      .then((res) => {
+        if (seq !== gapSeq || !advOnScreen(caseId)) return;
+        const d = res.d;
+        if (res.r && res.r.ok && d && typeof d === "object" && Array.isArray(d.leads)) {
+          (gapLeadsData = d), (gapCase = caseId), (gapErrCase = null);
+          advLE("clear", "gapLeadsLoadErr");
+        } else {
+          const hasList = gapCase === caseId;
+          if (!hasList) (gapLeadsData = null), (gapCase = null);
+          gapErrCase = caseId;
+          advLE("show", "gapLeadsLoadErr", "the attribution gap leads", res, { hasList, panel: "adversaryHints", onRetry: () => loadGapLeadsRead(caseId) });
+        }
+        renderAdversaryHints();
+      })
+      .catch(() => {});
+  }
   function loadAdversaryHints(caseId) {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function")
+      DfirPanelDefer.onReset(onAdversaryReset);
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("adversaryHints", caseId)) return; // #2854 hidden: load on reveal
-    fetch(`/cases/${caseId}/adversary-hints`)
-      .then((r) => r.json())
-      .then((d) => {
-        adversaryHintsData = d && typeof d === "object" ? d : null;
-        renderAdversaryHints();
-      })
-      .catch(() => {});
-    fetch(`/cases/${caseId}/attribution-gap-leads`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        gapLeadsData = d && Array.isArray(d.leads) ? d : null;
-        renderAdversaryHints();
-      })
-      .catch(() => {});
+    loadHintsRead(caseId);
+    loadGapLeadsRead(caseId);
   }
   function techniqueRow(n, support) {
     const u = n.url || attackUrl(n.id);
@@ -61,7 +113,7 @@
     return `<div class="adv-next-row">${tech}${nm}<span class="adv-next-tactic">${esc(n.tactic)}</span>${support || ""}${huntBtn}</div>${ds}`;
   }
   function gapLeadsHtml() {
-    const g = gapLeadsData;
+    const g = gapCase !== null && advOnScreen(gapCase) ? gapLeadsData : null;
     if (!g || !g.leads.length) return "";
     const cards = g.leads
       .map((l) => {
@@ -91,9 +143,15 @@
   function renderAdversaryHints() {
     const el = document.getElementById("adversaryHints");
     if (!el) return;
-    const d = adversaryHintsData;
+    const d = hintsCase !== null && advOnScreen(hintsCase) ? adversaryHintsData : null;
     const caveat = `<div class="adv-caveat">⚠ ${esc((d && d.caveat) || "Statistical similarity based on technique overlap — not attribution.")}</div>`;
-    if (!d || !d.groupCount) {
+    // #3642: no hints for this case yet (a failed read, or the gap leads answered first) is not a
+    // missing dataset; only a real answer with no groups says that.
+    if (!d) {
+      el.innerHTML = gapLeadsHtml();
+      return;
+    }
+    if (!d.groupCount) {
       el.innerHTML =
         caveat +
         `<div class="adv-empty">Adversary-group dataset not available — run <code>npm run data:update-attack</code>.</div>`;

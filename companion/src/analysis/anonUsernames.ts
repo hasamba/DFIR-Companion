@@ -1,6 +1,7 @@
 import { isIPv4, isIPv6 } from "node:net";
 import { escapeRegExp } from "./regexEscape.js";
 import { localStartAfterCard } from "./anonCardEdges.js";
+import { wordRunBefore } from "./wordRunBefore.js";
 import { MAX_LITERAL, compileLong, nextLong, valuesCanOverlap } from "./anonChunkedMatch.js";
 
 // Username handling for the anonymizer (#1780). A victim account appears in three qualified shapes
@@ -20,7 +21,6 @@ import { MAX_LITERAL, compileLong, nextLong, valuesCanOverlap } from "./anonChun
 // to the start of its word (replaceNetbiosAccounts): `dave élan\x` read the bogus qualifier `lan`.
 export const NETBIOS_ACCT =
   /(?<![\\/:.\w-])(\p{L}[\p{L}\p{N}.-]{1,14})\\([\p{L}\p{N}._$-]{2,})(?![\\/\p{L}\p{N}_])/gu;
-const WORD_BEFORE = /[\p{L}\p{N}]+$/u; // the letters and digits the pattern started behind
 // The qualifier the pattern read before #3049, when it took ASCII letters only (`lan` of `élan`).
 const ASCII_TAIL = /(?<![\w.-])[A-Za-z][A-Za-z0-9.-]{1,14}$/;
 const QUALIFIER_TAIL = /(?<![\\/:.\w-])\p{L}[\p{L}\p{N}.-]{1,14}$/u;
@@ -33,8 +33,7 @@ const LOCAL_BEFORE = /(?<![\w.%+@-])[A-Za-z0-9._%+-]{2,}@$/;
 
 /** Where a qualifier that starts at `at` really starts: the start of the word it was cut from. */
 function wordStart(text: string, at: number, floor: number): number {
-  const run = WORD_BEFORE.exec(text.slice(Math.max(floor, at - 256), at))?.[0].length ?? 0;
-  return at - run;
+  return at - wordRunBefore(text, at, floor).length; // a backward walk, not a slice and a regex (#3651)
 }
 
 /** How the pattern read an account before #3049: the qualifier and user half it took, or null. */

@@ -10,6 +10,7 @@ import { SubstringIndex } from "./substringIndex.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { isMentionedIoc } from "./iocMentioned.js";
 import { isAccountNoise } from "./accountNoise.js";
+import { wordRunBefore } from "./wordRunBefore.js";
 
 // Derives the asset ↔ IoC graph from the investigation state. An "asset" is a victim
 // entity an event happened on: a HOST (from each event's `asset` field — populated by THOR,
@@ -160,7 +161,6 @@ const NETBIOS_ACCT =
 // The reading before #3058: ASCII only, the user half capped at 20 characters.
 const LEGACY_NETBIOS_ACCT =
   /(?<![\\/:.\w])([A-Za-z][A-Za-z0-9.-]{1,14})\\([A-Za-z0-9._$-]{2,20})(?![\\/\w])/g;
-const WORD_BEFORE = /[\p{L}\p{N}]+$/u;
 const UPN_ACCT = /([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 // Registry hive roots are included for the same reason as filesystem roots: "HKU\S-1-5-21-…" is a
 // path, not a logon — and because the user half is length-capped, the SID's RID gets truncated, so
@@ -235,9 +235,7 @@ function netbiosAccounts(
 ): void {
   re.lastIndex = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    const back = readBack
-      ? (WORD_BEFORE.exec(text.slice(Math.max(0, m.index - 256), m.index))?.[0] ?? "")
-      : "";
+    const back = readBack ? wordRunBefore(text, m.index) : "";
     const at = m.index - back.length;
     const qualifier = back + m[1];
     if (PATH_DOMAINS.test(qualifier)) continue; // skip path segments masquerading as DOMAIN\user

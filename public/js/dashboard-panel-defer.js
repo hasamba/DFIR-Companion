@@ -29,6 +29,12 @@
 // case's data…"), at case open or first reveal, so a big case no longer leaves a bare "—" up for
 // minutes. With nothing to hide, a failure lifts the mask and the panel's own error text shows.
 // MASK_ONLY adds eager panels (never deferred) to the mask; a failure always unmasks them.
+//
+// A PANEL THAT SAYS ITS OWN FAILURE (#3642 review). The mask hides everything but the header, so a
+// failure line kept over another case's content also hid the panel's own "Could not load … Retry".
+// A loader that has blanked the previous case's rows and shown its own line tells us (ownLine, from
+// js/dashboard-load-error.js); when every failed request of its load did so, the panel holds nothing
+// of another case, and the mask comes off once every panel of the section is this case's or blank.
 (function () {
   "use strict";
 
@@ -105,6 +111,7 @@
   const firstLoad = new Set();
   // Per PANEL, not per section: sec-d3fend holds two panels, and each one's retries run on their own.
   const owner = new Map(); // key -> the case whose tracked load of this panel last succeeded
+  const blanked = new Map(); // key -> the case its failed load retired the old rows for (ownLine)
   const loadGen = new Map(); // key -> generation; a newer tracked load or a reset moves it on
   let tracking = null; // the key whose tracked load is running right now (its guard must pass)
   // #3463: a masked panel's tracked load still out, per key. A live push used to start another
@@ -263,7 +270,10 @@
     loadedOnPage.add(sec);
     // An untracked load for another case: nobody knows whether it will paint, so the section's
     // owner is unknown from here on.
-    if (owner.get(key) !== id) owner.delete(key);
+    if (owner.get(key) !== id) {
+      owner.delete(key);
+      blanked.delete(key);
+    }
     return false;
   }
 
@@ -304,7 +314,8 @@
       try {
         trackFetches(key, rec, run);
       } catch (err) {
-        rec.failed = true;
+        failRec(rec);
+        rec.lines = -Infinity; // a loader that threw said nothing for itself
         seal(rec);
         throw err; // the runner records the panel as failed, as before
       }
@@ -317,7 +328,9 @@
   // comes off only when EVERY panel of the section has succeeded for the case on screen, so a
   // section whose two panels retry on separate timers stays masked while either is failed or out.
   function sectionSettled(sec, caseId) {
-    return MASKED_KEYS.every((k) => sectionOf(k) !== sec || owner.get(k) === caseId);
+    return MASKED_KEYS.every(
+      (k) => sectionOf(k) !== sec || owner.get(k) === caseId || blanked.get(k) === caseId,
+    );
   }
   function finish(rec) {
     const done = () => {
@@ -326,14 +339,20 @@
       // #3463: a failed refresh after this case's load already painted leaves that drawing in place
       // (the loaders keep their content on an error), so the panel is still settled for this case.
       const painted = rec.failed && owner.get(rec.key) === rec.caseId;
-      if (!rec.failed) owner.set(rec.key, rec.caseId);
-      else if (!painted) owner.delete(rec.key);
+      if (!rec.failed) {
+        owner.set(rec.key, rec.caseId);
+        blanked.delete(rec.key);
+      } else if (!painted) owner.delete(rec.key);
+      // Every failed request was followed by the panel blanking and saying so itself (ownLine).
+      const ownsFailure = rec.failed && !painted && rec.lines > 0 && rec.lines >= rec.failures;
+      if (ownsFailure) blanked.set(rec.key, rec.caseId);
       if (isMasked(rec.sec)) {
         if (rec.failed && !painted) {
           // Nothing to hide (first load), or an eager panel: those never call skip(), so no later
           // tracked load would lift a failure line and their next reload would paint beneath it.
           // Either way the panel's own failure text shows, as before the mask covered them.
           if (firstLoad.has(rec.sec) || MASK_ONLY[rec.key]) clearMask(rec.sec);
+          else if (ownsFailure && sectionSettled(rec.sec, rec.caseId)) clearMask(rec.sec);
           else setMask(rec.sec, FAILED);
         }
         else if (sectionSettled(rec.sec, rec.caseId)) clearMask(rec.sec);
@@ -348,8 +367,12 @@
     if (typeof setTimeout === "function") setTimeout(done, 0);
     else Promise.resolve().then(done);
   }
+  function failRec(rec) {
+    rec.failed = true;
+    rec.failures++;
+  }
   function requestDone(rec, failed) {
-    if (failed) rec.failed = true;
+    if (failed) failRec(rec);
     rec.left--;
     if (rec.sealed && rec.left === 0) finish(rec);
   }
@@ -402,7 +425,19 @@
   function newRecord(key, caseId) {
     const gen = (loadGen.get(key) || 0) + 1;
     loadGen.set(key, gen);
-    const rec = { key, sec: sectionOf(key), gen, caseId, left: 0, failed: false, sealed: false, startedAt: now() };
+    blanked.delete(key);
+    const rec = {
+      key,
+      sec: sectionOf(key),
+      gen,
+      caseId,
+      left: 0,
+      failed: false,
+      failures: 0,
+      lines: 0,
+      sealed: false,
+      startedAt: now(),
+    };
     active.set(key, rec);
     return rec;
   }
@@ -488,7 +523,8 @@
       try {
         runTracked(key, rec, () => loader(caseId));
       } catch {
-        rec.failed = true;
+        failRec(rec);
+        rec.lines = -Infinity; // a loader that threw said nothing for itself
       }
     }
     records.forEach(seal);
@@ -505,6 +541,7 @@
     pending.clear();
     active.clear();
     rerun.clear();
+    blanked.clear();
     tracking = null;
     for (const [key, gen] of loadGen) loadGen.set(key, gen + 1);
     const opening = !!String(caseId || "").trim();
@@ -523,6 +560,12 @@
         /* one panel's placeholder must not stop the reset */
       }
     }
+  }
+  // #3642 review: the panel `key` blanked another case's rows and shows its own load-error line for
+  // the case on screen. Counted against its tracked load still out; anything else is ignored.
+  function ownLine(key) {
+    const rec = active.get(key);
+    if (rec && loadGen.get(key) === rec.gen && rec.caseId === caseOnScreen()) rec.lines++;
   }
   function onReset(fn) {
     if (typeof fn === "function" && !resetListeners.includes(fn)) resetListeners.push(fn);
@@ -546,6 +589,7 @@
     reset,
     onReset,
     onShown,
+    ownLine,
     actionLive,
     stoppedText: STOPPED,
     panels: () => JSON.parse(JSON.stringify(PANELS)),

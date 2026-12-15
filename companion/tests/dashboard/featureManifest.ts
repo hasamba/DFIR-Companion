@@ -728,7 +728,8 @@ export const FEATURES: Feature[] = [
   },
   {
     // Unified export menu. Wiring, plus the Timesketch JSONL download helper that reports the
-    // omitted undated rows (#957) and the evidence-safety note on the report status line (#1006).
+    // omitted undated rows (#957), the evidence-safety note on the report status line (#1006), and
+    // the fetch-and-save helper that keeps a refused export on the status line (#3646).
     file: "dashboard-unified-export.js",
     initializer: "initUnifiedExport",
     publish: ["initUnifiedExport"],
@@ -2773,6 +2774,7 @@ export const NON_FEATURES = new Set([
   "dashboard-anon-rebase.js", // #3526: pure stale-save rebase for the Anonymization custom list; one DfirAnonRebase namespace
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
   "dashboard-background-load.js", // #3626: the header "Loading in background" chip; one DfirBackgroundLoad namespace, holds its show/probe timers
+  "dashboard-evidence-graph-load.js", // #3642: the Evidence Chain graph + lateral paths reads and their load-error lines; one DfirEvGraphRead namespace, holds only read state
   "dashboard-background-reads.js", // #3620: dfirBackgroundRead — automatic reads share the page's background lanes; owns no panel
   "dashboard-velo-bundles-read.js", // #3512: the Velociraptor bundle read + its load-error line; holds only the read sequence
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace

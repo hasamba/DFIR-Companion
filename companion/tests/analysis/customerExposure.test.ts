@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { emptyState, type InvestigationState } from "../../src/analysis/stateTypes.js";
 import {
   buildCustomerExposureTargets,
+  extractCaseDomains,
   hasExposureFinding,
   summarizeExposure,
   type CustomerExposureProvider,
@@ -292,5 +293,90 @@ describe("summarizeExposure", () => {
     expect(summary.errors).toHaveLength(1);
     expect(summary.errors[0].error).toContain("key=[redacted]");
     expect(summary.errors[0].error).not.toContain("fakekey-example");
+  });
+});
+
+// #3619: every event was checked against every IOC host and parent, so the domain scan grew with
+// events × IOCs and held the server for seconds on a case open. The decision depends only on the
+// asset, so it is now made once per distinct asset. Output equivalence: caseOpenCpuEquivalence.test.ts.
+describe("extractCaseDomains — at scale (#3619)", () => {
+  it("scans 100k events over 1,000 assets against 2,000 domain IOCs quickly", () => {
+    const state: InvestigationState = {
+      ...emptyState("c1"),
+      forensicTimeline: Array.from({ length: 100_000 }, (_, n) => ({
+        id: `e${n}`,
+        timestamp: "2026-06-01T00:00:00Z",
+        description: "synthetic",
+        severity: "Medium" as const,
+        mitreTechniques: [],
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+        asset: `ws${n % 1000}.site${n % 50}.corp-example.test`,
+      })),
+      iocs: Array.from({ length: 2000 }, (_, n) => ({
+        id: `i${n}`,
+        type: "domain" as const,
+        value: `c2-${n}.bad${n}.example.net`,
+        firstSeen: "2026-06-01T00:00:00Z",
+      })),
+    };
+    const t = performance.now();
+    const domains = extractCaseDomains(state);
+    const ms = performance.now() - t;
+    expect(domains).toHaveLength(50);
+    // Generous for a slow CI runner; the per-asset decision is far under it.
+    expect(ms).toBeLessThan(1500);
+  });
+});
+
+// #3650: the domain was everything after an asset's first dot, with no IP check, so an IP asset
+// such as "10.1.2.3" gave the fake customer domain "1.2.3", which the breach check then sent to
+// third-party providers. No real top-level domain starts with a digit, and a reverse-DNS zone is
+// never a customer domain.
+describe("extractCaseDomains — IP and reverse-DNS assets give no domain (#3650)", () => {
+  function assetState(assets: string[]): InvestigationState {
+    return {
+      ...emptyState("c3650"),
+      forensicTimeline: assets.map((asset, n) => ({
+        id: `e${n}`,
+        timestamp: "2026-06-01T00:00:00Z",
+        description: "synthetic",
+        severity: "Medium" as const,
+        mitreTechniques: [],
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+        asset,
+      })),
+    };
+  }
+
+  it.each([
+    ["IPv4", "10.1.2.3"],
+    ["IPv4 (RFC 5737)", "203.0.113.9"],
+    ["IPv4 with a port", "192.0.2.5:445"],
+    ["IPv4 CIDR", "192.0.2.5/24"],
+    ["IPv4-mapped IPv6", "::ffff:192.0.2.7"],
+    ["bracketed IPv4-mapped IPv6", "[::ffff:192.0.2.7]"],
+    ["bare IPv6", "2001:db8::1"],
+    ["a name with an IP after it", "host1.198.51.100.5"],
+    ["an IPv4 reverse-DNS name", "9.113.0.203.in-addr.arpa"],
+    ["the IPv4 reverse-DNS zone", "x.in-addr.arpa"],
+    ["an IPv6 reverse-DNS name", "1.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa"],
+    ["a reverse-DNS name, trailing dot, mixed case", "5.2.0.192.IN-ADDR.ARPA."],
+  ])("drops %s (%s)", (_label, asset) => {
+    expect(extractCaseDomains(assetState([asset]))).toEqual([]);
+  });
+
+  it("keeps real names, including a label with a digit further in", () => {
+    expect(
+      extractCaseDomains(assetState(["ws01.corp.example", "x.3com.example", "db.trail-example.test."])),
+    ).toEqual(["corp.example", "3com.example", "trail-example.test."]);
+  });
+
+  it("sends no IP fragment or reverse-DNS zone to the breach check", () => {
+    const state = assetState(["10.1.2.3", "192.0.2.5:445", "9.113.0.203.in-addr.arpa", "ws01.corp.example"]);
+    expect(buildCustomerExposureTargets(state, { domains: [], emails: [] }).domains).toEqual([
+      "corp.example",
+    ]);
   });
 });

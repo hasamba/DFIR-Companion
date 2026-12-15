@@ -1,0 +1,59 @@
+title: Agentic Offensive Framework - Pojun build meta
+id: 9eb0f1eb-8e18-49c6-899b-b0e9552395d2
+related:
+  - id: 0536c409-98ed-4d1d-8e07-7c80b39a4f53   # Agentic Offensive Framework - ARTEX
+    type: similar
+status: experimental
+description: |
+  Detects the web console of Pojun (破军), an AI autonomous penetration-testing
+  and red-team platform forked from ARTEX with its own C2 layer, by the
+  server-injected tag <meta name="pojun-build">. The server adds this tag,
+  whose content is a 16-hex build id, to every page it serves, including the
+  unauthenticated login and 404 pages, and also serves /_pojun_build.txt. The
+  product name "破军" only appears after login, so the console title is the
+  neutral "Console"; this build marker is the reliable unauthenticated signal.
+references:
+  - https://github.com/chu0119/Pojun/blob/4add13058ee84d05b68014a605759b5d73806c16/server/webui_handler.go#L118-L123
+  - https://github.com/chu0119/Pojun/blob/4add13058ee84d05b68014a605759b5d73806c16/docs/webui-serving-contract.md
+author: Gameel Ali (@MalGamy12)
+date: 2026-12-11
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.body|contains: '<meta name="pojun-build"'
+  condition: selection
+identifies:
+  product: Pojun
+  family: pojun
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of a Pojun page.
+tests:
+  # Reconstructed from server/webui_handler.go at the pinned commit: the
+  # server injects <meta name="pojun-build" content="<16 hex>"> into the
+  # served HTML. The build id and surrounding markup are reconstructed.
+  - name: Served page with the build meta
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: Console
+      http.body: '<!DOCTYPE html><html lang="en"><head><meta name="pojun-build" content="a1b2c3d4e5f60718"><title>Console</title></head><body></body></html>'
+  - name: Neutral console page without the build meta
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: Console
+      http.body: '<!DOCTYPE html><html lang="en"><head><title>Console</title></head><body>Authorized operations console</body></html>'
+  - name: A different product build meta
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.body: '<meta name="app-build" content="deadbeefdeadbeef">'

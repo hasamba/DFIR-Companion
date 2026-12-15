@@ -9,7 +9,8 @@
 // reaches the cap, so in normal use this does nothing at all.
 //
 // Only a 503 carrying the marker is retried: any other 503 (a feature that is not configured, a
-// provider that is down) is a real answer, and retrying it would only delay the error.
+// provider that is down) is a real answer, and retrying it would only delay the error. A caller
+// that passes `busyRetry: false` gets the first answer as is (browsers ignore the unknown option).
 (function () {
   const BUSY_HEADER = "X-DFIR-Server-Busy";
   const MAX_RETRIES = 4;
@@ -100,6 +101,8 @@
   async function fetchWithBusyRetry(input, init) {
     let response = await baseFetch(input, init);
     if (!isServerBusy(response)) return response;
+    // An analyst-started export says "busy" on its own status line (#3646): no retry, no note.
+    if (init && init.busyRetry === false) return response;
     const method = methodOf(input, init);
     if (method !== "GET" && method !== "HEAD") return response;
     const signal = init && init.signal;

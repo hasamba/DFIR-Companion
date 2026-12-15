@@ -1,0 +1,55 @@
+title: Agentic Offensive Framework - Nebula
+id: 31ff80e0-110f-435f-8aa1-88cbd5261234
+status: experimental
+description: |
+  Detects the web UI of Nebula (berylliumsec/nebula), an LLM-driven offensive
+  security engagement workspace, by the console title "Nebula 3" together with
+  the meta description "Nebula 3 local-first security engagement workspace" that
+  the UI ships. Both markers are required because the word Nebula alone is common;
+  together they identify this tool. An engine that indexed the console carries
+  both.
+references:
+  - https://github.com/berylliumsec/nebula/blob/00a5e5969c31e5e77e48034630b09372b8cc4b0f/ui/index.html
+author: Gameel Ali (@MalGamy12)
+date: 2026-12-11
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: 'Nebula 3'
+    http.body|contains: 'Nebula 3 local-first security engagement workspace'
+  condition: selection
+identifies:
+  product: Nebula
+  family: nebula
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or static copy of the console page.
+tests:
+  # Reconstructed from ui/index.html at the pinned commit (the <title> and the
+  # meta description).
+  - name: Nebula console
+    expect: match
+    response:
+      http.status_code: 200
+      http.title: 'Nebula 3'
+      http.body: '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="description" content="Nebula 3 local-first security engagement workspace"/><title>Nebula 3</title></head><body><div id="nebula-boot"></div></body></html>'
+  - name: Title matches but no Nebula description
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: 'Nebula 3'
+      http.body: '<html><head><title>Nebula 3</title></head><body>A Nebula 3 graphics demo</body></html>'
+  - name: Unrelated Nebula product
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.title: 'Nebula'
+      http.body: '<html><head><title>Nebula</title></head><body>Nebula overlay network</body></html>'

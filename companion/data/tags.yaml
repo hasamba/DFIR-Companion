@@ -1257,8 +1257,8 @@ cloud_gcp_external_member_added:
 # with incident links. Licensed CC-BY-4.0 (attribution required; see NOTICE). Changes: only the
 # operation names, the used-in-the-wild flag and the technique ids are used; the grades, the grouping
 # and the conditions below are this project's, not TrailDiscover's.
-# TrailDiscover upstream commit: c03df041ad2601e58b50bf55eeb11baeb5d57c48 (2026-11-10)
-# That is the newest upstream commit touching events/ at the last re-port (#2646, 2026-11-16); the
+# TrailDiscover upstream commit: dc1e5d948c01870cb5822940e9a11e5b90724760 (2026-12-12)
+# That is the newest upstream commit touching events/ at the last re-port (#3628, 2026-12-15); the
 # first port (#2345, 2026-11-06) was made from 78156accdf5b6c325100ddb64c5300586f67079c (2026-10-04). The weekly
 # .github/workflows/upstream-rules-check.yml compares the event files (usedInWild and techniques) from
 # this commit to upstream's newest and opens an issue when they changed (#2343). A re-port moves this
@@ -1276,6 +1276,21 @@ cloud_gcp_external_member_added:
 # - left out: kms DescribeKey and sns ListTopics (bundled Suzaku rules already tag both); bedrock
 #   Converse (model-invocation data plane, like InvokeModel*); billing GetCredits, ec2 CopyVolumes and
 #   ram AssociateResourceShare (not used in the wild). No new graded rule.
+#
+# RE-PORT #3628 (c03df04 → dc1e5d9: 6 events added, sts AssumeRoleWithWebIdentity flipped to
+# used-in-the-wild), same judgment:
+# - 3 tag-only: cloudtrail GetEventSelectors (discovery, beside LookupEvents); iam ListPolicies
+#   (discovery; awsLineage.ts only names it in credential-lineage narration, nothing tags or grades it);
+#   secretsmanager PutSecretValue (impact). PutSecretValue is a routine write (rotation functions call
+#   it), so it is never graded.
+# - left out: s3 CopyObject and ListObjectVersions (object-level data plane, the same class as S3
+#   Get/Put/Delete/HeadObject and ListObjects below; the SSE-C re-encryption signal needs request
+#   parameters that are not rendered, and its only linked detections are Elastic License 2.0); sts
+#   AssumeRoleWithWebIdentity (the importer's STS issuance reader and two Suzaku rules already grade and
+#   tag it). No new graded rule.
+# - also tag-only: cloudtrail DescribeTrails (discovery, beside GetEventSelectors). The bundled Suzaku
+#   "Recon Event" rule names it only under the IAM event source, so it never matches the real call and
+#   nothing else tags it. Never graded: the companion's own AWS collection calls it (#2313).
 #
 # HOW THE 305 IN-THE-WILD OPERATIONS WERE PORTED (same judgment as #2306):
 # - 61 are left out because something already grades or tags them: the CloudTrail importer
@@ -1486,7 +1501,7 @@ td_aws_root_password_recovery:
 # IAM, Identity Center, WorkMail and Transfer Family). Lambda operations carry an API-version suffix
 # in CloudTrail (CreateFunction20150331), so the suffix is optional there.
 td_aws_discovery:
-  description: AWS API call TrailDiscover lists as used in the wild — discovery (154 operations, tag only)
+  description: AWS API call TrailDiscover lists as used in the wild — discovery (157 operations, tag only)
   any:
     - { field: description, regex: '^AWS (?:SearchAgreements) \(agreement-marketplace\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:ListAccessPolicies|ListCollections) \(aoss\)', flags: 'i' }
@@ -1494,7 +1509,7 @@ td_aws_discovery:
     - { field: description, regex: '^AWS (?:GetQueryResults) \(athena\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetFoundationModelAvailability|GetKnowledgeBase|GetModelInvocationLoggingConfiguration|GetUseCaseForModelAccess|ListAgents|ListCustomModels|ListFoundationModelAgreementOffers|ListFoundationModels|ListInferenceProfiles|ListKnowledgeBases|ListModelInvocationJobs|ListProvisionedModelThroughputs) \(bedrock\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetCostAndUsage|GetCostForecast) \(ce\)', flags: 'i' }
-    - { field: description, regex: '^AWS (?:LookupEvents) \(cloudtrail\)', flags: 'i' }
+    - { field: description, regex: '^AWS (?:DescribeTrails|GetEventSelectors|LookupEvents) \(cloudtrail\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetUser|ListUserPools) \(cognito-idp\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetListingView) \(discovery-marketplace\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:DescribeAccountAttributes|DescribeAvailabilityZones|DescribeBundleTasks|DescribeCarrierGateways|DescribeClientVpnRoutes|DescribeDhcpOptions|DescribeFlowLogs|DescribeHosts|DescribeImages|DescribeInstanceAttribute|DescribeInstanceStatus|DescribeInstanceTypes|DescribeInstances|DescribeInternetGateways|DescribeKeyPairs|DescribeLaunchTemplates|DescribeNetworkInterfaces|DescribeRegions) \(ec2\)', flags: 'i' }
@@ -1507,7 +1522,7 @@ td_aws_discovery:
     - { field: description, regex: '^AWS (?:GetDatabases) \(glue\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetDetector|GetFindings|ListDetectors|ListFindings) \(guardduty\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:DescribeEventAggregates|DescribeEvents) \(health\)', flags: 'i' }
-    - { field: description, regex: '^AWS (?:GetUser|ListAccessKeys|ListAccountAliases|ListAttachedRolePolicies|ListAttachedUserPolicies|ListGroups|ListGroupsForUser|ListInstanceProfiles|ListOpenIDConnectProviders|ListRolePolicies|ListRoles|ListSAMLProviders|ListSSHPublicKeys|ListServiceSpecificCredentials|ListSigningCertificates|ListUserPolicies|ListUsers|SimulatePrincipalPolicy) \(iam\)', flags: 'i' }
+    - { field: description, regex: '^AWS (?:GetUser|ListAccessKeys|ListAccountAliases|ListAttachedRolePolicies|ListAttachedUserPolicies|ListGroups|ListGroupsForUser|ListInstanceProfiles|ListOpenIDConnectProviders|ListPolicies|ListRolePolicies|ListRoles|ListSAMLProviders|ListSSHPublicKeys|ListServiceSpecificCredentials|ListSigningCertificates|ListUserPolicies|ListUsers|SimulatePrincipalPolicy) \(iam\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetKeyPolicy|ListAliases|ListKeys) \(kms\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:GetFunction|GetFunctionConfiguration|ListFunctions)(?:\d{8}(?:v\d+)?)? \(lambda\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:DescribeLogGroups|DescribeLogStreams|DescribeSubscriptionFilters|GetLogRecord) \(logs\)', flags: 'i' }
@@ -1605,7 +1620,7 @@ td_aws_exfiltration:
   view: 'TrailDiscover (AWS in the wild)'
 
 td_aws_impact:
-  description: AWS API call TrailDiscover lists as used in the wild — impact (24 operations, tag only)
+  description: AWS API call TrailDiscover lists as used in the wild — impact (25 operations, tag only)
   any:
     - { field: description, regex: '^AWS (?:CreateAutoScalingGroup) \(autoscaling\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:CreateStack) \(cloudformation\)', flags: 'i' }
@@ -1616,6 +1631,7 @@ td_aws_impact:
     - { field: description, regex: '^AWS (?:ChangeResourceRecordSets|CreateHostedZone) \(route53\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:PutBucketLifecycle) \(s3\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:RequestServiceQuotaIncrease) \(servicequotas\)', flags: 'i' }
+    - { field: description, regex: '^AWS (?:PutSecretValue) \(secretsmanager\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:CreateEmailIdentity|UpdateAccountSendingEnabled|VerifyDomainDkim|VerifyDomainIdentity|VerifyEmailIdentity) \(ses\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:PurgeQueue) \(sqs\)', flags: 'i' }
     - { field: description, regex: '^AWS (?:CreateOrganization) \(workmail\)', flags: 'i' }

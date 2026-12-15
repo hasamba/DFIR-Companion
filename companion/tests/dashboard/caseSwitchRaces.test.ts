@@ -427,7 +427,7 @@ function notebookPage() {
     fetch,
   });
   const answer = (caseId: string, list: unknown[]) =>
-    answers.get(`/cases/${caseId}/notebook`)!.resolve({ json: async () => list });
+    answers.get(`/cases/${caseId}/notebook`)!.resolve({ ok: true, status: 200, json: async () => list });
   return { mod, els, answer };
 }
 
@@ -442,7 +442,9 @@ describe("the Notebook keeps nothing from the case it left (#2442)", () => {
     p.mod.loadNotebook("B");
     expect(p.els.nbText.value).toBe("");
     expect(p.els.nbAddBtn.textContent).toBe("Add entry");
-    expect(String(p.els.nbList.innerHTML)).toContain("No entries yet.");
+    // #3648: blank until case B answers — "No entries yet." is an answer, not a placeholder.
+    expect(String(p.els.nbList.innerHTML)).not.toContain("No entries yet.");
+    expect(String(p.els.nbList.innerHTML)).toBe("");
     expect(p.mod.notebookEntry("e1")).toBeUndefined();
   });
 

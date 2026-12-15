@@ -381,6 +381,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-attack-phases.js": "application/javascript; charset=utf-8",
   "/js/dashboard-second-opinion.js": "application/javascript; charset=utf-8",
   "/js/dashboard-ocr-search.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-evidence-graph-load.js": "application/javascript; charset=utf-8", // #3642: Evidence Chain reads
   "/js/dashboard-evidence-graph.js": "application/javascript; charset=utf-8",
   "/js/dashboard-import-changes.js": "application/javascript; charset=utf-8",
   "/js/dashboard-drop-held.js": "application/javascript; charset=utf-8", // #3486

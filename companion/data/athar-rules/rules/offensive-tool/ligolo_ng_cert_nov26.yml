@@ -7,8 +7,10 @@ description: |
   "ligolo". Both fields are required together.
 references:
   - https://github.com/nicocha30/ligolo-ng
-author: Shared by trusted source
+  - https://www.team-cymru.com/post/c2-tracking-changing-fingerprints
+author: "Shared by trusted source, @Syndikalist"
 date: 2026-11-26
+modified: 2026-12-11
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -18,7 +20,7 @@ tags:
 target:
   protocol: tcp
   tls: required
-  ports: [11601]
+  ports: [11601, 4443]
 detection:
   selection_cert:
     tls.cert.subject.o: 'ligolo'
@@ -43,5 +45,11 @@ tests:
     response:
       tls.cert.subject.o: ['Example']
       tls.cert.issuer.o: ['Example']
+  - name: Matching issuer alone on TCP 4443
+    expect: no_match
+    response:
+      service.port: 4443
+      tls.cert.subject.o: ['Example']
+      tls.cert.issuer.o: ['ligolo']
 native:
   modat: 'same_service(service="unknown" transport="tcp" cert.subject.org="ligolo" cert.issuer.org="ligolo" )'

@@ -135,6 +135,15 @@ describe("dashboard server-busy retry (#1915)", () => {
     expect(h.waits).toEqual([]);
   });
 
+  it("returns a busy answer at once, with no note, when the caller opts out (#3646)", async () => {
+    const h = harness([busy]);
+    const res = await h.api.fetch("/cases/c1/report.docx", { busyRetry: false } as RequestInit);
+    expect(res.status).toBe(503);
+    expect(h.calls).toHaveLength(1);
+    expect(h.waits).toEqual([]);
+    expect(h.note()).toBeUndefined();
+  });
+
   it("a normal answer passes straight through with no note", async () => {
     const h = harness([() => ok([])]);
     expect((await h.api.fetch("/cases/c1/timeline-gaps")).status).toBe(200);

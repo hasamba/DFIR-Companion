@@ -55,7 +55,7 @@
       if (el) el.innerHTML = "";
       if (countEl) countEl.textContent = "";
     }
-    sesLE("show", "the attacker sessions", res, { hasList: sessionsCase === caseId, onRetry: () => loadSessions(caseId) });
+    sesLE("show", "the attacker sessions", res, { hasList: sessionsCase === caseId, panel: "sessions", onRetry: () => loadSessions(caseId) });
   }
   function loadSessions(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("sessions", caseId)) return; // #2854 hidden: load on reveal

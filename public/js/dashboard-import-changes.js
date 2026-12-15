@@ -153,13 +153,22 @@
     }
     const caseId = (document.getElementById("caseId").value || "").trim();
     const n = pending.length;
+    // The server lists at most 200 waiting files but keeps the true total (#3647). Never trust it
+    // below the rows on screen: an older server sends none, a restored archive may send anything.
+    const total = Math.max(Number(st.pendingCount) || 0, n);
+    const more = total - n;
     const anyConfigured = pending.some((p) => p.configured && p.suggestedTool);
     const files = pending
       .map((p) => `<code>${esc(p.relpath)}</code>`)
       .join(", ");
     el.style.display = "block";
-    const head = `<div class="rb-head">📥 ${n} raw file${n !== 1 ? "s" : ""} dropped — run a tool on ${n !== 1 ? "them" : "it"}?</div>`;
-    const body = `<div class="rb-files">${files}</div>`;
+    const head = more
+      ? `<div class="rb-head">📥 ${total} raw files dropped — showing the first ${n} — run a tool on them?</div>`
+      : `<div class="rb-head">📥 ${n} raw file${n !== 1 ? "s" : ""} dropped — run a tool on ${n !== 1 ? "them" : "it"}?</div>`;
+    const rest = more
+      ? `<div class="rb-files">The other ${more} ${more !== 1 ? "are" : "is"} listed after this run.</div>`
+      : "";
+    const body = `<div class="rb-files">${files}</div>${rest}`;
     const actions = anyConfigured
       ? `<button class="rb-yes" id="dropRunAll">Run tools on ${n !== 1 ? "these " + n + " files" : "this file"}</button><button class="rb-no" id="dropDismiss">Dismiss</button>`
       : `<div class="rb-files">No external tool is configured for ${n !== 1 ? "these file types" : "this file type"}.</div><button class="rb-yes" id="dropConfigure">Configure tools</button><button class="rb-no" id="dropDismiss">Dismiss</button>`;

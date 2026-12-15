@@ -975,7 +975,9 @@ function chainOfEvidence(state: InvestigationState, lines: string[], prebuiltPat
     lines.push("");
   }
 
-  lines.push(...sharedHostLinksSection(state)); // hosts sharing a binary/account, no direction (#3085)
+  // Hosts sharing a binary/account, no direction (#3085). One line per link, so append in a loop:
+  // push(...spread) passes every line as a call argument and overflows the stack (#3643).
+  for (const line of sharedHostLinksSection(state)) lines.push(line);
   const fileLineage = graph.edges.filter((e) => e.type === "file_lineage");
   if (fileLineage.length > 0) {
     lines.push("**File lineage (wrote → executed)**", "");

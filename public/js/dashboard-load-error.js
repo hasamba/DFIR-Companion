@@ -43,7 +43,11 @@
       : `Could not load ${what} (${reasonOf(res)}).`;
   }
 
-  /** Writes the failure into element #id. opts: { hasList, onRetry } — Retry only when onRetry is given. */
+  /**
+   * Writes the failure into element #id. opts: { hasList, onRetry, panel } — Retry only when onRetry
+   * is given. `panel` is the panel's js/dashboard-panel-defer.js key: with no list (the caller has
+   * blanked another case's rows) the section mask may come off, so this line and Retry can be seen.
+   */
   function show(id, what, res, opts) {
     const e = document.getElementById(id);
     if (!e) return;
@@ -54,6 +58,8 @@
     e.innerHTML =
       `<span title="${escAttr(detail)}">${esc(text(what, res, o.hasList))}</span>` +
       (o.onRetry ? ` <button id="${escAttr(id)}Retry" type="button">Retry</button>` : "");
+    const defer = typeof DfirPanelDefer !== "undefined" ? DfirPanelDefer : null;
+    if (!o.hasList && o.panel && defer && typeof defer.ownLine === "function") defer.ownLine(o.panel);
     const retry = o.onRetry ? document.getElementById(`${id}Retry`) : null;
     if (!retry) return;
     retry.disabled = false;

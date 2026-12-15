@@ -17,6 +17,8 @@ tags:
   - attack.resource_development
   - attack.t1588.002
   - category.offensive-tool
+  - security-tool
+  - proxy
 target:
   protocol: http
   tls: auto

@@ -1,0 +1,88 @@
+title: Offensive Tool - DNSlog-GO Web Interface
+id: c2901617-4ece-473c-a953-c08cbcf8ee12
+related:
+  - id: b3c832a2-b233-47ca-a0b0-9e512fa9e909   # Offensive Tool - DNSlog-GO Echo Fallback
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of DNSlog-GO (lanyi1998/DNSlog-GO), a
+  self-hosted DNS, HTTP, LDAP and RMI callback logger used to confirm blind
+  SSRF, XXE, RCE and JNDI injection (Log4Shell) during attacks. The page at
+  / has the generic title "DNSLog", so the rule also needs the two API calls
+  its script makes, /api/verifyToken and /api/getDnsData. A server with the
+  console turned off (consoleDisable) is not covered here.
+references:
+  - https://github.com/lanyi1998/DNSlog-GO/blob/e8bf900c125e8a46a78bc0d6dc7ff15a955568b7/internal/router/resources/template/index.html
+  - https://github.com/lanyi1998/DNSlog-GO/blob/e8bf900c125e8a46a78bc0d6dc7ff15a955568b7/internal/router/router.go#L28-L30
+author: Hamed Khavari
+date: 2026-12-07
+tags:
+  - attack.resource_development
+  - attack.t1583.002
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: 'DNSLog'
+    http.body|contains|all:
+      - "axios.post('/api/verifyToken'"
+      - "axios.get('/api/getDnsData'"
+  condition: selection_page
+identifies:
+  product: DNSlog-GO
+  family: dnslog-go
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised use by penetration testers and bug bounty hunters (the tool is dual-use)
+tests:
+  # Captured on 2026-12-07 from lanyi1998/dnslog-go:latest
+  # (sha256:ae871d2a…) started on localhost; the body is cut after the API
+  # calls.
+  - name: Start page
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+      Date: Mon, 07 Dec 2026 22:43:16 GMT
+
+      <!DOCTYPE html>
+      <html lang="zh-CN">
+      <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>DNSLog</title>
+          <meta name="keywords" content="dnslog">
+          <meta name="description" content="dnslog">
+          <script src="../js/vue.js"></script>
+          <script src="../js/axios.min.js"></script>
+      </head>
+      <body>
+      <main style="text-align:center;" id="app">
+          <button type="button" @click="getDnsData">刷新记录</button>
+          <button type="button" @click="generatePayload">复制随机子域名</button>
+          <button type="button" @click="clearRecords">清空</button>
+      </main>
+      <script>
+                  async getDnsData() {
+                      try {
+                          const res = await axios.get('/api/getDnsData', {
+                              headers: { 'token': this.token }
+                          });
+                  async verifyToken(token) {
+                      try {
+                          const res = await axios.post('/api/verifyToken', { token });
+  # Made-up near misses.
+  - name: Other DNSLog clone with the same title
+    expect: no_match
+    response:
+      http.title: 'DNSLog'
+      http.body: '<html><head><title>DNSLog</title></head><body><a href="/getdomain.php">Get SubDomain</a></body></html>'
+  - name: Page that only mentions one endpoint
+    expect: no_match
+    response:
+      http.title: 'DNSLog'
+      http.body: "<script>axios.get('/api/getDnsData')</script>"

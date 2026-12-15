@@ -35,7 +35,7 @@ import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import type { AppOptions } from "./appOptions.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { CaptureMetadata } from "../types.js";
-import { suggestedToolForExtension, type ToolConfig } from "../integrations/tools/toolConfig.js";
+import { dropToolFor, suggestedToolForExtension, type ToolConfig } from "../integrations/tools/toolConfig.js";
 import { createToolRunCache, type ToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { ingestCapture } from "../ingest/captureIngest.js";
 import { detectBinaryImportKind } from "../analysis/macBinaryDetect.js";
@@ -240,8 +240,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const seen = new CaseKeyedMap<Map<string, { size: number; mtimeMs: number }>>(() => store.casesRoot);
   const scanning = new CaseKeyedSet(() => store.casesRoot);
   // A waiting raw-tool file gets one PENDING log line (pendingLogged) and one sweep (#3624), not one per poll.
-  const parked = createDropParked(() => store.casesRoot, deps);
   const pendingLogged = new CaseKeyedMap<Set<string>>(() => store.casesRoot);
+  const parked = createDropParked(() => store.casesRoot, { ...deps, pendingLogged });
   const stuckFiles = createDropStuckTracker(() => store.casesRoot);
   const stuck = stuckFiles.stuck;
   const inFlight = createDropInFlight(store); // crash-loop guard (#2713)
@@ -532,9 +532,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       // Gating here would drop a binary into the text path on a box with no local forensic binaries.
       if (classifyDropFile(file.relpath, head) === "raw-tool-input" || rawExtClaimed(ext)) {
         const configured = liveToolConfigs();
-        // An extensionless binary is claimed by nobody, but SO-CRATES YARA-scans anything, so it is the
-        // fallback whenever it is configured.
-        const toolId = resolveToolForExt(ext, configured) ?? (configured.has("socrates") ? "socrates" : null);
+        // By extension, else SO-CRATES (it YARA-scans anything); shared with run-pending (#3636).
+        const toolId = dropToolFor(ext, configured, resolveToolForExt);
         const cfg = toolId ? configured.get(toolId) : undefined;
         // A spawn tool additionally needs the process spawner; an HTTP tool does not.
         const runnable = !!cfg && cfg.autoRun && (cfg.transport === "http" || !!options.toolRunner);
@@ -675,7 +674,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       await dropBatch
         ?.recoverDropBatch(caseId)
         .catch((e: unknown) => logLine(`[drop] batch recovery failed: ${(e as Error).message}`));
-      const park = parked.check(caseId, ready); // routes read now, before the sweep (#3624)
+      const park = await parked.check(caseId, ready, dropDir); // routes read now; gone rows pruned (#3635)
       if (ready.length === 0 || park.skip) return;
 
       // One "import" job per sweep, not cancellable: mixed importers thread no abort signal and an imported

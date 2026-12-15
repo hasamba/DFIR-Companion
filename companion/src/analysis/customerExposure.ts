@@ -144,24 +144,55 @@ function iocHostsAndParents(iocs: { value: string; type: string }[]): string[] {
 // Anything at or under an adversary name is adversary too. An exact-set lookup is not enough:
 // an asset of "a.b.evil.com" derives the domain "b.evil.com", which equals neither the IOC
 // ("evil.com") nor its registrable parent, so the exact check waved it straight through to HIBP
-// — the leak this filter exists to stop.
-function isAtOrUnder(candidate: string, excluded: readonly string[]): boolean {
-  return excluded.some((e) => candidate === e || candidate.endsWith("." + e));
+// — the leak this filter exists to stop. "At or under" means the candidate equals an excluded name,
+// or the text after one of its dots does (exactly `candidate.endsWith("." + e)` for some e), so
+// the check walks the candidate's dot-suffixes against a Set instead of every IOC (#3619).
+function isAtOrUnder(candidate: string, excluded: ReadonlySet<string>): boolean {
+  if (excluded.has(candidate)) return true;
+  for (let dot = candidate.indexOf("."); dot >= 0; dot = candidate.indexOf(".", dot + 1)) {
+    if (excluded.has(candidate.slice(dot + 1))) return true;
+  }
+  return false;
+}
+
+const REVERSE_DNS_ZONES = ["in-addr.arpa", "ip6.arpa"];
+
+// Not a domain at all: an IP fragment ("10.1.2.3" gives "1.2.3", "192.0.2.5:445" gives
+// "0.2.5:445") — no real top-level domain starts with a digit — or a reverse-DNS name, which
+// names an address, never a customer. Either would reach third-party breach lookups (#3650).
+function isAddressFragment(domain: string): boolean {
+  const name = domain.replace(/\.$/, "");
+  if (/^\d/.test(name.slice(name.lastIndexOf(".") + 1))) return true;
+  return REVERSE_DNS_ZONES.some((zone) => name === zone || name.endsWith("." + zone));
+}
+
+// The customer domain one asset gives, or null when it gives none.
+function caseDomainOf(asset: string | undefined, excluded: ReadonlySet<string>): string | null {
+  const host = asset?.trim().toLowerCase();
+  if (!host) return null;
+  const dot = host.indexOf(".");
+  if (dot <= 0) return null; // no dot (or leading dot) — not a FQDN, nothing to derive
+  const domain = host.slice(dot + 1);
+  if (isNoiseDomain(domain)) return null;
+  if (isPublicSuffixOrTld(domain)) return null; // bare TLD like "com"/"org" — never a customer domain
+  if (isAddressFragment(domain)) return null; // IP fragment or reverse-DNS zone (#3650)
+  if (isAtOrUnder(domain, excluded) || isAtOrUnder(host, excluded)) return null; // adversary domain (IOC) — OPSEC boundary
+  return domain;
 }
 
 export function extractCaseDomains(state: InvestigationState): string[] {
-  const excluded = iocHostsAndParents(state.iocs);
+  const excluded = new Set(iocHostsAndParents(state.iocs));
+  // The answer depends only on the asset string, and a case has few distinct assets over many
+  // events, so each one is decided once (#3619). The first event still sets the order.
+  const byAsset = new Map<string | undefined, string | null>();
   const domains = new Set<string>();
   for (const e of state.forensicTimeline) {
-    const host = e.asset?.trim().toLowerCase();
-    if (!host) continue;
-    const dot = host.indexOf(".");
-    if (dot <= 0) continue; // no dot (or leading dot) — not a FQDN, nothing to derive
-    const domain = host.slice(dot + 1);
-    if (isNoiseDomain(domain)) continue;
-    if (isPublicSuffixOrTld(domain)) continue; // bare TLD like "com"/"org" — never a customer domain
-    if (isAtOrUnder(domain, excluded) || isAtOrUnder(host, excluded)) continue; // adversary domain (IOC) — OPSEC boundary
-    domains.add(domain);
+    let domain = byAsset.get(e.asset);
+    if (domain === undefined) {
+      domain = caseDomainOf(e.asset, excluded);
+      byAsset.set(e.asset, domain);
+    }
+    if (domain !== null) domains.add(domain);
   }
   return [...domains];
 }

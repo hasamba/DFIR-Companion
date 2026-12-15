@@ -19,6 +19,7 @@ import { mountAiRateLimit } from "./aiRateLimit.js";
 import { mountCaseWriteGuard } from "./caseWriteGuard.js";
 import { mountAiOffGate } from "./aiOffGate.js";
 import { mountCaseHeavyReadGate } from "./heavyReadWiring.js";
+import { mountDocxPreflight } from "./docxPreflightGate.js";
 import { registerSystemRoutes } from "../routes/system.js";
 import { registerSupportBundleRoutes } from "../routes/supportBundleRoutes.js";
 import { registerGeoTileRoutes } from "../routes/geoTiles.js";
@@ -184,6 +185,10 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   // registerImportRoutes — because the gate only covers layers registered after it, and
   // tests/architecture/routeInventory.test.ts records that interleaving. See composition/aiRateLimit.ts.
   mountAiRateLimit(app);
+
+  // #3644: refuse a Word export that is certainly too large BEFORE the gate below reserves memory for
+  // it. MUST stay above mountCaseHeavyReadGate. See composition/docxPreflightGate.ts.
+  mountDocxPreflight(app, ctx);
 
   // Admit the heavy whole-case GETs (/state, swimlane, gaps, exports, ...) a few at a time, and 503
   // a burst past the queue (#1915). Above every route family it covers. See composition/heavyReadGate.ts.

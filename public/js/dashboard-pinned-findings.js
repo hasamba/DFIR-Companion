@@ -42,9 +42,34 @@
   // changes (a cancel included), never on a same-case reload.
   let pinsGen = 0;
   const pinsLive = (caseId, gen = pinsGen) => () => gen === pinsGen && pinsOnScreen(caseId);
+  // #3642: a failed read is not "No findings pinned yet", and it must not turn every finding card's 📌
+  // to unpinned. It says so in #pinnedLoadErr (the shared js/dashboard-load-error.js line, with
+  // Retry) and keeps the pins this case already had (pinnedList AND pinnedSet). pinsListCase is the
+  // case whose real list is held; pinsLoadFailed (no list for this case could be read) makes every
+  // redraw — render() calls renderPinned() on each state push — say "Not loaded", past the
+  // nothing-changed shortcut, the asset graph's pattern (#3634).
+  let pinsListCase = null;
+  let pinsLoadFailed = false;
+  const PINS_NOT_LOADED = "Not loaded — the pinned findings could not be read.";
+  const pinsLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("pinnedLoadErr", ...a);
+  const pinsRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u)
+    : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
+  function pinsFailed(caseId, res) {
+    pinsLoadFailed = pinsListCase !== caseId;
+    pinsLE("show", "the pinned findings", res, { hasList: pinsListCase === caseId, onRetry: () => loadPins(caseId) });
+    renderPinned();
+  }
+  function pinsLoaded() {
+    pinsListCase = pinsCase;
+    pinsLoadFailed = false;
+    pinsLE("clear");
+  }
   function clearPins(caseId) {
     pinsGen++;
     pinsCase = caseId;
+    pinsListCase = null;
+    pinsLoadFailed = false;
+    pinsLE("clear");
     pinnedList = [];
     pinnedSet = new Set();
     _pinnedSig = null;
@@ -63,11 +88,14 @@
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onPinsReset);
     if (pinsCase !== caseId) clearPins(caseId);
     const seq = ++pinsSeq;
-    fetch(`/cases/${caseId}/pinned-findings`)
-      .then((r) => r.json())
-      .then((data) => {
+    pinsLE("busy");
+    pinsRead(`/cases/${caseId}/pinned-findings`)
+      .then((res) => {
         if (seq !== pinsSeq || !pinsOnScreen(caseId)) return;
-        pinnedList = Array.isArray(data && data.pins) ? data.pins : [];
+        const data = res.d;
+        if (!(res.r && res.r.ok && data && Array.isArray(data.pins))) return pinsFailed(caseId, res);
+        pinsLoaded();
+        pinnedList = data.pins;
         pinnedSet = new Set(pinnedList.map((p) => String(p.findingId)));
         if (typeof (data && data.limit) === "number") pinLimit = data.limit;
         renderPinned();
@@ -89,6 +117,20 @@
     // refresh), and replacing innerHTML under an in-progress drag cancels the browser's drag
     // gesture — the #1 cause of "can't reorder". The dragend handler re-renders once settled.
     if (pinDragActive) return;
+    if (pinsLoadFailed) {
+      if (countEl) countEl.textContent = "";
+      _pinnedSig = null; // the next real list always repaints
+      el.innerHTML = `<div class="pinned-empty">${esc(PINS_NOT_LOADED)}</div>`;
+      return;
+    }
+    // #3648: "No findings pinned yet" is an answer. Blank until this case's pins have been read, and
+    // while pins wait for the case state they resolve against (a state push can come first or last).
+    if (pinsListCase !== pinsCase || !pinsCase || (pinnedList.length && !DfirState.lastState())) {
+      if (countEl) countEl.textContent = "";
+      _pinnedSig = null; // the first real list always repaints
+      el.innerHTML = "";
+      return;
+    }
     const byId = new Map(
       (DfirState.lastState() && DfirState.lastState().findings
         ? DfirState.lastState().findings
@@ -188,6 +230,7 @@
   // pins_changed broadcast will also arrive and reconcile (idempotent).
   function applyPinResponse(data) {
     if (!data) return;
+    if (Array.isArray(data.pins)) pinsLoaded(); // the server's full list for this case: a real list
     pinnedList = Array.isArray(data.pins) ? data.pins : pinnedList;
     pinnedSet = new Set(pinnedList.map((p) => String(p.findingId)));
     if (typeof data.limit === "number") pinLimit = data.limit;

@@ -1,0 +1,105 @@
+title: Offensive Tool - reNgine Login Page
+id: 5d406d76-b089-4ee6-a1f2-c422cb855966
+related:
+  - id: b4ba91a7-fb53-48b9-816b-840a104806bb   # Offensive Tool - reNgine Default Certificate
+    type: similar
+status: experimental
+description: |
+  Detects the web interface of reNgine (yogeshojha/rengine), a web
+  reconnaissance framework, by its login page at /login/: the title "Login
+  reNgine" and the heading "Login to reNgine" (web/templates/base/login.html).
+  / only redirects to /login/?next=/ (Django), so the rule fetches the page
+  with its own probe and only works in active scans.
+references:
+  - https://github.com/yogeshojha/rengine/blob/de4199222cca5618f1255930ce78987e47d43a99/web/templates/base/login.html#L6
+  - https://github.com/yogeshojha/rengine/blob/de4199222cca5618f1255930ce78987e47d43a99/web/templates/base/login.html#L60
+author: Hamed Khavari
+date: 2026-12-08
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  rengine_login:
+    protocol: http
+    request:
+      method: GET
+      path: /login/
+detection:
+  selection_login:
+    probe: rengine_login
+    http.title: 'Login reNgine'
+    http.body|contains: 'Login to reNgine'
+  condition: selection_login
+identifies:
+  product: reNgine
+  family: rengine
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Bug bounty hunters and penetration testers running reNgine (the tool is dual-use)
+tests:
+  # Captured on 2026-12-08 from reNgine v2.2.0 (commit de41992) on localhost.
+  # Received over HTTP/2; the status line is rewritten as HTTP/1.1 for the
+  # raw format, the CSRF cookie and token are left out and the body is cut
+  # after the release line.
+  - name: Login page
+    expect: match
+    raw: |
+      HTTP/1.1 302 Found
+      server: nginx/1.31.10
+      content-type: text/html; charset=utf-8
+      content-length: 0
+      location: /login/?next=/
+      vary: Cookie
+      x-content-type-options: nosniff
+      referrer-policy: same-origin
+
+    probes:
+      rengine_login:
+        raw: |
+          HTTP/1.1 200 OK
+          server: nginx/1.31.10
+          content-type: text/html; charset=utf-8
+          cache-control: max-age=0, no-cache, no-store, must-revalidate, private
+          vary: Cookie
+          x-frame-options: DENY
+          x-content-type-options: nosniff
+          referrer-policy: same-origin
+
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <title>Login reNgine</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <link href="/staticfiles/bootstrap/bootstrap.min.css" rel="stylesheet" type="text/css" id="bootstrap-stylesheet" />
+          </head>
+          <body class="loading authentication-bg">
+                          <div class="auth-logo">
+                            <a href="index.html" class="logo text-center">
+                              <span class="logo-lg">
+                                <img src="/staticfiles/img/logo-lg.png" alt="" height="90">
+                              </span>
+                            </a>
+                          </div>
+                          <h3 class="">Login to reNgine</h3>
+                          <p>Current release: v2.2.0</p>
+  # Made-up near misses.
+  - name: Blog post about reNgine
+    expect: no_match
+    probes:
+      rengine_login:
+        http.title: 'Login reNgine'
+        http.body: '<html><head><title>Login reNgine</title></head><body>How to reset the reNgine password</body></html>'
+  - name: Other Django app login
+    expect: no_match
+    probes:
+      rengine_login:
+        http.title: 'Login'
+        http.body: '<h3>Login to the dashboard</h3>'

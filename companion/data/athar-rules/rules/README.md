@@ -102,6 +102,7 @@ rules/
 │   ├── redguard_redirect_dec26.yml                 RedGuard redirector
 │   ├── remcos_trails_certificates_dec26.yml            Remcos-associated TLS certificate reuse
 │   ├── rogue_c2_body_nov26.yml                     Rogue C2 page
+│   ├── roofdeck_mkcert_issuer_dec26.yml            ROOFDECK-associated TLS certificate issuer
 │   ├── salt_typhoon_ssh_banner_nov26.yml           Salt Typhoon ClosedSSH banner
 │   ├── sectoprat_banner_dec26.yml                  SectopRAT encryption status banner
 │   ├── sectoprat_http_dec26.yml                    SectopRAT HTTP 404 with wildcard Host header
@@ -193,6 +194,7 @@ rules/
 │   ├── aof_cyberstrikeai_favicon_sha256_nov26.yml  favicon, SHA-256
 │   ├── aof_cyberstrikeai_wordmark_nov26.yml        wordmark in the classic interface
 │   ├── aof_decepticon_nov26.yml                    Decepticon legacy dashboard title
+│   ├── aof_decepticon_sandbox_dec26.yml            Decepticon sandbox daemon Swagger UI (opt-in)
 │   ├── aof_deepaudit_nov26.yml                     DeepAudit title
 │   ├── aof_deepaudit_favicon_nov26.yml             favicon, MurmurHash3
 │   ├── aof_deepaudit_favicon_sha256_nov26.yml      favicon, SHA-256
@@ -215,6 +217,7 @@ rules/
 │   ├── aof_pentest_copilot_local_ui_dec26.yml      Pentest Copilot Local Frontend
 │   ├── aof_pentest_swarm_local_deck_dec26.yml      Pentest Swarm AI Local Operations Deck
 │   ├── aof_pentestcode_nov26.yml                   PentestCode web interface title
+│   ├── aof_phalanx_warroom_dec26.yml               PHALANX War Room dashboard
 │   ├── aof_redamon_nov26.yml                       RedAmon title
 │   ├── aof_redamon_favicon_nov26.yml               favicons, MurmurHash3
 │   ├── aof_redamon_favicon_sha256_nov26.yml        favicons, SHA-256
@@ -245,6 +248,8 @@ rules/
 │   ├── burp_collaborator_server_nov26.yml          Burp Collaborator server header
 │   ├── chisel_cert_dec26.yml                       Chisel certificate names
 │   ├── chisel_server_nov26.yml                     Chisel server, health and version endpoints
+│   ├── dnslog_go_echo_fallback_dec26.yml           DNSlog-GO "Echo:" fallback on its web port (active, -probes)
+│   ├── dnslog_go_page_dec26.yml                    DNSlog-GO callback logger web interface
 │   ├── frp_not_found_page_nov26.yml                frp server not-found page
 │   ├── goshs_server_header_nov26.yml               goshs server header, with version
 │   ├── gowitness_title_nov26.yml                   gowitness report server title
@@ -265,6 +270,8 @@ rules/
 │   ├── nps_web_redirect_nov26.yml                  nps web management redirect
 │   ├── pwndrop_redirect_nov26.yml                  pwndrop default redirect
 │   ├── pywssocks_page_nov26.yml                    Pywssocks server page
+│   ├── rengine_default_cert_dec26.yml              reNgine certificate from the shipped .env
+│   ├── rengine_login_page_dec26.yml                reNgine login page (active, -probes)
 │   ├── responder_smb_nov26.yml                     Responder SMB server GUID
 │   ├── reverse_ssh_cert_nov26.yml                  reverse_ssh certificate
 │   ├── rogue_jndi_ldap_reference_dec26.yml         Rogue JNDI LDAP payload reference (active, -probes)
@@ -341,6 +348,23 @@ rules/
 
 Create a category folder when its first rule arrives.
 
+## Tags
+
+Besides `category.<category>` and the ATT&CK tags, rules carry plain tags that say what kind of thing a product is. They are free text for filtering, not a controlled list, but use the ones that exist before adding a new one. In `offensive-tool`, where most rules are, these are in use:
+
+| Tag | Used for |
+| --- | --- |
+| `aof` | Agentic offensive frameworks: AI-driven penetration testing consoles |
+| `security-tool` | Every other offensive or dual-use security tool; add one of the tags below |
+| `tunnel` | Tunnels and reverse proxies used to reach hosts behind NAT (frp, nps, Chisel, wstunnel, Ligolo-ng) |
+| `proxy` | Plain proxy servers (3proxy) |
+| `intercepting-proxy` | Proxies that record and replay traffic (mitmproxy, Hetty) |
+| `file-server` | Servers for staging payloads and collecting files (goshs, updog, uploadserver, pwndrop) |
+| `recon` | Reconnaissance tools with a web interface (SpiderFoot, gowitness) |
+| `exploitation` | Exploitation tools with a remote interface (sqlmap API) |
+| `oast` | Out-of-band interaction servers (Interactsh, Burp Collaborator) |
+| `credential-access` | Tools that capture credentials (Responder) |
+
 ## File names
 
 - Lowercase, words separated by underscores, extension `.yml`.
@@ -353,9 +377,11 @@ Create a category folder when its first rule arrives.
 - [ ] `id` is a fresh UUIDv4. Published ids never change.
 - [ ] `status: experimental` for new rules.
 - [ ] `author` credits you the way you want: rules are licensed under the [DRL 1.1](../LICENSE.Detection.Rules.md), which requires everyone who shares the rule or reports its matches to keep it.
+- [ ] `description` starts with "Detects" and says what the rule matches and where the signal comes from.
 - [ ] `references` point to the public source of the hunt.
 - [ ] At least one `match` test and one `no_match` test. The negative test should be a near miss (similar title, generic page), not random text.
 - [ ] No engine syntax outside `native`. Detection uses taxonomy fields only.
+- [ ] A literal `?` or `*` in a value is written `\?` or `\*`: unescaped they are Sigma's wildcards, so `/login?next=` also matches `/loginXnext=`.
 - [ ] Baseline probe only, unless the service can't be identified without a custom probe or the rule checks the hash of a file the page loads. Custom probes use GET, HEAD or OPTIONS, no credentials, no payloads, and tests give their responses under `probes`.
 - [ ] `confidence` reflects how likely a match is really this service and not something that looks like it.
 - [ ] If you ran the query on a search engine, the engine, date and hit count are in the pull request description, not in the rule.
@@ -371,7 +397,8 @@ title: <Product or family name>
 id: <uuidv4>
 status: experimental
 description: |
-  <What the service is and why the fingerprint works.>
+  Detects <product> by <the signal the rule matches>. <Where the signal comes
+  from, and what does not match.>
 references:
   - <public source of the hunt>
 author: <Name (@handle)>
@@ -408,3 +435,13 @@ tests:
 native:
   <engine>: '<the query you originally used>'
 ```
+
+## Editor support
+
+[spec/athar-rule.schema.json](../spec/athar-rule.schema.json) is a JSON Schema of a rule's structure: its keys, their types and the controlled values. Editors that use the YAML language server complete keys and flag typos when a rule starts with this line:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Athar-HQ/Athar/main/spec/athar-rule.schema.json
+```
+
+The schema is informative. It doesn't know the field names, the modifiers, the condition grammar or the tests; `athar verify` checks those, and the [specification](../spec/athar-spec.md) defines the format.

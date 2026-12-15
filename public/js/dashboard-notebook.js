@@ -57,9 +57,25 @@
     if (draft && draft.text.trim() === text) nbDrafts.delete(caseId);
   }
 
+  // #3642: a failed read is not "No entries yet." It says so in #nbLoadErr (the shared
+  // js/dashboard-load-error.js line, with Retry) and keeps the entries this case already showed;
+  // nbListCase is the case whose real list is on screen. Without the helper a failure only blanks.
+  let nbListCase = null;
+  const nbLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("nbLoadErr", ...a);
+  const nbRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u)
+    : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
+  function nbFailed(caseId, res) {
+    if (nbListCase !== caseId) {
+      const list = document.getElementById("nbList");
+      if (list) list.innerHTML = ""; // blank, not "No entries yet." — nothing was read
+    }
+    nbLE("show", "the case notebook", res, { hasList: nbListCase === caseId, onRetry: () => loadNotebook(caseId) });
+  }
   function clearNotebook(caseId) {
     if (document.getElementById("nbAddBtn")) stashDraft();
     nbGen++;
+    nbListCase = null;
+    nbLE("clear");
     notebookCaseId = caseId;
     notebookEntries = [];
     if (document.getElementById("nbAddBtn")) nbCancelEdit();
@@ -74,9 +90,7 @@
     nbAiCase = caseId;
     const box = document.getElementById("nbAiToggle");
     if (box) box.checked = false;
-    clearNotebook(caseId);
-    const list = document.getElementById("nbList");
-    if (list) list.innerHTML = ""; // blank, not "No entries yet." — no case is loaded
+    clearNotebook(caseId); // blank, not "No entries yet." — nothing was read (#3648)
   }
   const nbListenReset = () =>
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onNotebookReset);
@@ -88,11 +102,14 @@
     // the case it was typed in and comes back when that case is opened again.
     if (caseId !== notebookCaseId) clearNotebook(caseId);
     const seq = ++nbSeq, live = nbLive(caseId);
-    fetch(`/cases/${caseId}/notebook`)
-      .then((r) => r.json())
-      .then((list) => {
+    nbLE("busy");
+    nbRead(`/cases/${caseId}/notebook`)
+      .then((res) => {
         if (seq !== nbSeq || !live()) return; // a late answer for the case left behind, or before a cancel
-        notebookEntries = Array.isArray(list) ? list : [];
+        if (!(res.r && res.r.ok && Array.isArray(res.d))) return nbFailed(caseId, res);
+        nbListCase = caseId;
+        nbLE("clear");
+        notebookEntries = res.d;
         renderNotebook();
         if (nbDrafts.has(caseId)) restoreDraft(caseId);
       })
@@ -127,6 +144,11 @@
   function renderNotebook() {
     const el = document.getElementById("nbList");
     if (!el) return;
+    // #3648: "No entries yet." is an answer — blank until this case's list has been read.
+    if (!notebookEntries.length && (!notebookCaseId || nbListCase !== notebookCaseId)) {
+      el.innerHTML = "";
+      return;
+    }
     if (!notebookEntries.length) {
       el.innerHTML =
         "<div data-safe-style='color:var(--text-muted);font-size:12px'>No entries yet.</div>";

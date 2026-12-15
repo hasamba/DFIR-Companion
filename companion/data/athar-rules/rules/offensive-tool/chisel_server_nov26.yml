@@ -22,6 +22,8 @@ tags:
   - attack.resource_development
   - attack.t1588.002
   - category.offensive-tool
+  - security-tool
+  - tunnel
 target:
   protocol: http
   tls: auto
