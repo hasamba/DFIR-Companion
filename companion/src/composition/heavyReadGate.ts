@@ -269,10 +269,12 @@ export class HeavyReadGate {
   }
 
   /**
-   * True while queued reads are held back by memory rather than by the count cap (#3626): drain()
-   * marked the head held for memory with a slot free, and a read still waits.
+   * True while case reads are held back by memory rather than by the count cap (#3626): drain()
+   * marked the head held for memory with a slot free and a read still waits, or the gate gave up
+   * waiting and answers busy until a read starts again.
    */
   get memoryWait(): boolean {
+    if (this.gaveUp) return true;
     return this.heldSince > 0 && this.queue.length > 0 && this.running < this.limits.concurrency;
   }
 

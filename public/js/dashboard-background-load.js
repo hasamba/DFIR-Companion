@@ -105,9 +105,20 @@
     return typeof document !== "undefined" ? document.getElementById(CHIP_ID) : null;
   }
 
+  // Screen readers hear the chip when it appears and when the memory wording changes, not on every
+  // count change: a live region that spoke each of ~60 answers would drown everything else.
+  let announced = null;
+  function announce(text) {
+    const live = typeof document !== "undefined" ? document.getElementById("bgLoadChipLive") : null;
+    if (!live || announced === text) return;
+    announced = text;
+    live.textContent = text;
+  }
+
   function render() {
     const el = chip();
     if (!el || !tally) return;
+    announce(memoryWait ? chipTip([], true) : chipTip([], false));
     const names = waitingPanels(tally);
     const label = el.querySelector(".bgl-label");
     const count = el.querySelector(".bgl-count");
@@ -187,6 +198,9 @@
     if (showTimer !== null) clearTimeout(showTimer);
     showTimer = null;
     stopProbe();
+    announced = null;
+    const live = typeof document !== "undefined" ? document.getElementById("bgLoadChipLive") : null;
+    if (live) live.textContent = "";
     const el = chip();
     if (!el || el.hidden) return;
     el.hidden = true;

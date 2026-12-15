@@ -1519,13 +1519,6 @@ export const FEATURES: Feature[] = [
     private: ["retrying", "gaveUp", "baseFetch"],
   },
   {
-    // "Loading in background" header chip (#3626), painted from the case-open panel tally. Its timers
-    // and the probe generation are private: a stale probe answer must never repaint a newer load.
-    file: "dashboard-background-load.js",
-    publish: ["DfirBackgroundLoad"],
-    private: ["tally", "gen", "shown", "memoryWait", "showTimer", "probeTimer", "probeAbort"],
-  },
-  {
     // The case's live WebSocket (#1675): open, reconnect with capped backoff, catch up after a gap,
     // and re-derive on tab wake. Split from dashboard-case-connect.js, which had no room for it.
     // The session and timer state is private: a retry timer reachable from outside could reopen a
@@ -2773,6 +2766,7 @@ export const NON_FEATURES = new Set([
   "dashboard-presidio-badge.js", // #3513: pure painter for the header ⚠ Presidio badge; one DfirPresidioBadge namespace
   "dashboard-anon-rebase.js", // #3526: pure stale-save rebase for the Anonymization custom list; one DfirAnonRebase namespace
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
+  "dashboard-background-load.js", // #3626: the header "Loading in background" chip; one DfirBackgroundLoad namespace, holds its show/probe timers
   "dashboard-velo-bundles-read.js", // #3512: the Velociraptor bundle read + its load-error line; holds only the read sequence
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace
   "dashboard-detection-rules.js", // Content tagger → Detection rules box (#2389): calls /sigma/status, holds the two summary lines

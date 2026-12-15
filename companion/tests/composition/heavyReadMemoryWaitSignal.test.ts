@@ -152,6 +152,25 @@ describe("heavy read memory-wait signal (#3626)", () => {
     expect((await a).status).toBe(200);
   });
 
+  it("stays on after the gate gives up waiting for memory, and clears once a read starts again", async () => {
+    const budget = stubBudget({ big: 50 }, 10);
+    budget.floor = (need: number) => need * 0.4; // floor 20 never fits in 10
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100, memoryGiveUpMs: 400 }, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    expect((await request(port, "/cases/big/state")).status).toBe(503); // given up after the deadline
+    expect(gate.waiting).toBe(0);
+    expect(gate.memoryWait).toBe(true);
+    expect((await request(port, "/cases/big/lock-status")).wait).toBe("1");
+    budget.room = 1_000; // memory came back
+    const next = background(port, "/cases/big/state");
+    await until(() => h.order.length === 1);
+    expect(gate.memoryWait).toBe(false);
+    expect((await request(port, "/cases/big/lock-status")).wait).toBeUndefined();
+    h.holds.get("big")!.resolve();
+    expect((await next).status).toBe(200);
+  });
+
   it("never marks a gated read's own answer, and a gate without a budget never waits for memory", async () => {
     const gate = new HeavyReadGate(limits);
     const h = harness(gate);

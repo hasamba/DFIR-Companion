@@ -42,6 +42,7 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
   const chip = new FakeEl();
   chip.kids[".bgl-label"] = new FakeEl();
   chip.kids[".bgl-count"] = new FakeEl();
+  const live = new FakeEl();
   const caseBox = new FakeEl();
   caseBox.value = "st1";
   const timers: Array<{ fn: () => void; ms: number; id: number; live: boolean }> = [];
@@ -49,7 +50,8 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
   const probes: Array<{ url: string; init: RequestInit }> = [];
   const doc = {
     hidden: false,
-    getElementById: (id: string) => (id === "bgLoadChip" ? chip : id === "caseId" ? caseBox : null),
+    getElementById: (id: string) =>
+      id === "bgLoadChip" ? chip : id === "caseId" ? caseBox : id === "bgLoadChipLive" ? live : null,
     addEventListener: () => undefined,
   };
   const sandbox = loadDashboardModule<{ DfirBackgroundLoad: Api }>("dashboard-background-load.js", [], {
@@ -78,7 +80,7 @@ function harness(memoryAnswers: Array<boolean | "fail"> = []) {
     }
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
-  return { api: sandbox.DfirBackgroundLoad, chip, timers, probes, fire, settle };
+  return { api: sandbox.DfirBackgroundLoad, chip, live, timers, probes, fire, settle };
 }
 
 const tally = (names: string[], settled: string[] = []) => ({
@@ -159,6 +161,23 @@ describe("background load chip (#3626)", () => {
     await settle();
     expect(chip.kids[".bgl-label"].textContent).toBe("Loading in background — ");
     expect(chip.classes.has("bgl-memory")).toBe(false);
+  });
+
+  it("tells a screen reader when it appears and when the memory wording changes, not on every count", async () => {
+    const { api, live, fire, settle } = harness([true]);
+    const t = tally(["geoMap", "hostRanking"]);
+    api.paint(t);
+    fire(2000);
+    expect(live.textContent).toMatch(/^Panels are still loading in the background/);
+    live.textContent = "(read)";
+    t.settled.add("geoMap");
+    api.paint(t);
+    expect(live.textContent).toBe("(read)"); // a count change is not re-announced
+    fire(0);
+    await settle();
+    expect(live.textContent).toMatch(/^The server is short of memory/);
+    api.hide();
+    expect(live.textContent).toBe("");
   });
 
   it("a failed probe says nothing about memory rather than something stale", async () => {
