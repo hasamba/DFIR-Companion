@@ -98,23 +98,51 @@
     return String(method).toUpperCase();
   }
 
-  async function fetchWithBusyRetry(input, init) {
+  // Throws the busy 503 away before the sleep (#3623): its connection must be free, not just its lane.
+  // Never fails: a body that is already gone or will not cancel is no reason to stop retrying.
+  async function discard(response) {
+    try {
+      if (response.body) await response.body.cancel();
+    } catch {
+      /* nothing left to dispose of */
+    }
+  }
+
+  function throwIfAborted(signal) {
+    if (signal && signal.aborted) throw abortReason(signal);
+  }
+
+  // `lanes` (#3623) is set when a background lane wraps this read (js/case-load-progress.js): the
+  // lane is handed back while the read sleeps and taken again for each attempt. `lanes.signal`, when
+  // there is one, also ends the sleep and the wait for a lane (it covers the case being retired).
+  async function runWithBusyRetry(input, init, lanes) {
     let response = await baseFetch(input, init);
     if (!isServerBusy(response)) return response;
     // An analyst-started export says "busy" on its own status line (#3646): no retry, no note.
     if (init && init.busyRetry === false) return response;
     const method = methodOf(input, init);
     if (method !== "GET" && method !== "HEAD") return response;
-    const signal = init && init.signal;
+    const signal = (lanes && lanes.signal) || (init && init.signal);
     retrying++;
+    let cancelled = true;
     try {
       for (let attempt = 0; attempt < MAX_RETRIES && isServerBusy(response); attempt++) {
         showNote("Server busy — retrying…", false);
-        await wait(retryAfterMs(response, attempt), signal);
+        const ms = retryAfterMs(response, attempt);
+        if (lanes) {
+          await discard(response);
+          lanes.release();
+        }
+        await wait(ms, signal);
+        if (lanes && !(await lanes.reacquire())) throw abortReason(signal || {});
+        throwIfAborted(signal);
         response = await baseFetch(input, init);
       }
+      cancelled = false;
     } finally {
       retrying--;
+      // A retry that ended in an abort (or a failed fetch) must not leave "retrying…" up (#3623).
+      if (cancelled && retrying === 0 && !gaveUp) hideNote();
     }
     if (isServerBusy(response)) {
       gaveUp = true; // stays up until the reload: a panel on screen is missing its data
@@ -124,6 +152,12 @@
     }
     return response;
   }
+
+  function fetchWithBusyRetry(input, init) {
+    return runWithBusyRetry(input, init, null);
+  }
+  // The lane wrapper's way in (#3623): `lanes` = { release(), reacquire() -> Promise<boolean>, signal }.
+  fetchWithBusyRetry.withLaneHooks = (input, init, lanes) => runWithBusyRetry(input, init, lanes);
 
   // Wraps the page's fetch (already team-auth wrapped in dashboard.html's head); never adds one.
   if (typeof baseFetch === "function") window.fetch = fetchWithBusyRetry;

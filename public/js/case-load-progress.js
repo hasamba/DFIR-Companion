@@ -23,6 +23,8 @@
  * is why progress counts a contiguous PREFIX rather than a total: an early lifecycle finish must
  * not claim progress through stages that have not happened. See prefixCount().
  */
+import { sendHoldingLane } from "./panel-lane-holder.js";
+
 export const LOAD_STAGES = ["query", "download", "parse", "render", "lifecycle"];
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -494,21 +496,8 @@ export function runPanelLoaders(entries, onProgress, options) {
         if (held) freeLane();
         throw new Error("panel request abandoned");
       }
-      let out;
-      try {
-        out = originalFetch.apply(self, args);
-      } catch (err) {
-        freeLane();
-        throw err;
-      }
-      if (!out || typeof out.then !== "function") {
-        freeLane();
-        return out;
-      }
-      return out.then(holdLaneUntilBodyRead, (err) => {
-        freeLane();
-        throw err;
-      });
+      // #3623 holds the lane it was granted until the body is read — but not while a busy retry sleeps.
+      return sendHoldingLane({ lanes, runSignal: signal, fetch: originalFetch, self, args }, holdLaneUntilBodyRead);
     };
     const queued = takeLane();
     let p;
