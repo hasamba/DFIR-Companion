@@ -123,10 +123,13 @@ export const wholeCaseLoads = new LoadLimiter(MAX_CONCURRENT_WHOLE_CASE_LOADS);
  */
 export type WholeCaseBuildGuard = () => Promise<void>;
 
-const buildGuards = new AsyncLocalStorage<WholeCaseBuildGuard>();
+const buildGuards = new AsyncLocalStorage<WholeCaseBuildGuard | undefined>();
 
-/** Runs `fn` with `guard` ambient: whole-case builds it starts, at any depth, wait for it first. */
-export function runWithWholeCaseBuildGuard<T>(guard: WholeCaseBuildGuard, fn: () => T): T {
+/**
+ * Runs `fn` with `guard` ambient: whole-case builds it starts, at any depth, wait for it first.
+ * `undefined` clears an outer guard for `fn` (a read the gate admitted the ordinary way).
+ */
+export function runWithWholeCaseBuildGuard<T>(guard: WholeCaseBuildGuard | undefined, fn: () => T): T {
   return buildGuards.run(guard, fn);
 }
 

@@ -232,6 +232,8 @@ export class HeavyReadGate {
   /** The gate gave up waiting for memory (#3625); cleared when any read starts. */
   private gaveUp = false;
   private recheck: NodeJS.Timeout | null = null;
+  /** Cases whose warm guess a read just disproved (#3625): no warm charge until a read starts normally. */
+  private readonly warmMissed = new Set<string>();
   private readonly queue: Waiter[] = [];
   private readonly limits: Required<HeavyReadLimits>;
 
@@ -295,6 +297,7 @@ export class HeavyReadGate {
    */
   private warmFit(ask: ReadAsk): number | undefined {
     if (!this.budget || this.running > 0 || !ask.caseId || !ask.path) return undefined;
+    if (this.warmMissed.has(ask.caseId)) return undefined;
     if (!Number.isFinite(ask.need) || !Number.isFinite(ask.floor)) return undefined;
     const warm = this.budget.warmCost(ask.caseId, ask.path);
     return warm !== undefined && this.budget.fits(warm, 0) ? warm : undefined;
@@ -410,6 +413,7 @@ export class HeavyReadGate {
     if (!warm) {
       this.idleRefusedAt = 0;
       this.gaveUp = false;
+      if (ask.caseId) this.warmMissed.delete(ask.caseId);
     }
     this.running++;
     this.reserved += held;
@@ -435,38 +439,47 @@ export class HeavyReadGate {
         release();
       });
     });
-    if (!warm) return work.run(next);
-    // The guess that its case copy is held can be wrong: every whole-case build it starts waits first.
-    const guard = this.buildGuard(ask);
+    // Every start sets the build guard, none included: a read can start from another's `finish`, in
+    // that read's context, and must not inherit its guard. A warm read's guess that its case copy is
+    // held can be wrong: every whole-case build it starts waits first.
+    const guard = warm ? this.buildGuard(ask, () => !released) : undefined;
     work.run(() => runWithWholeCaseBuildGuard(guard, next));
   }
 
   /**
    * The guard around a warm read (#3625, analysis/wholeCaseLoadLimit.ts): its first whole-case build
    * waits until the read's floor fits — what a read started after the idle hold must fit too — looking
-   * again every HEAVY_READ_BUDGET_RECHECK_MS. Past HEAVY_READ_MEMORY_GIVE_UP_MS it fails the build (the
-   * handler answers its error). Once a build has been let through the read is a floor-admitted read,
-   * and later builds pass. It takes no client signal: other callers may share the build it guards, and
-   * the read keeps its slot while it waits (the wait is tracked work), never past the slot's safety net.
+   * again every HEAVY_READ_BUDGET_RECHECK_MS. Past HEAVY_READ_MEMORY_GIVE_UP_MS, or once the read's slot
+   * has been released (its client left and the safety net ran out), it fails the build: the handler
+   * answers its error. Once a build has been let through the read is a floor-admitted read, and later
+   * builds pass. It takes no client signal: other callers may share the build it guards. A build means
+   * the guess was wrong, so the case gets no warm charge until a read of it starts the ordinary way or
+   * a guarded build is let through (warmMissed).
    */
-  private buildGuard(ask: ReadAsk): () => Promise<void> {
+  private buildGuard(ask: ReadAsk, live: () => boolean): () => Promise<void> {
     let passed: Promise<void> | undefined;
     return () => {
-      passed ??= this.untilFloorFits(ask);
+      if (!passed && ask.caseId) this.warmMissed.add(ask.caseId);
+      passed ??= this.untilFloorFits(ask, live);
       return passed;
     };
   }
 
-  private untilFloorFits(ask: ReadAsk): Promise<void> {
+  private untilFloorFits(ask: ReadAsk, live: () => boolean): Promise<void> {
     const budget = this.budget;
-    if (!budget || budget.fits(ask.floor, 0)) return Promise.resolve();
+    const fits = (): boolean => !budget || budget.fits(ask.floor, 0);
+    const pass = (): void => {
+      if (ask.caseId) this.warmMissed.delete(ask.caseId);
+    };
+    if (fits()) return Promise.resolve(pass());
     logLine(
       `[heavy-read] a case read expected a kept copy and must load the case: waiting for memory (${this.numbers(ask.need, ask.floor)})`,
     );
     const since = Date.now();
     return new Promise((resolve, reject) => {
       const look = (): void => {
-        if (budget.fits(ask.floor, 0)) return resolve();
+        if (!live()) return reject(new Error(HEAVY_READ_NO_MEMORY_ERROR));
+        if (fits()) return resolve(pass());
         if (Date.now() - since >= this.limits.memoryGiveUpMs) {
           logLine(
             `[heavy-read] not enough free memory to load the case for a read (${this.numbers(ask.need, ask.floor)})`,
@@ -490,8 +503,8 @@ export class HeavyReadGate {
       }
       const admitted = this.admission(head);
       if (!admitted) {
-        if (this.startWarmBehind()) continue;
         if (this.running === 0 && this.idleFor() >= this.limits.memoryGiveUpMs) return this.giveUp(head);
+        if (this.startWarmBehind()) continue;
         if (this.budget && this.running < this.limits.concurrency) this.noteHeld(true, head);
         return this.scheduleRecheck();
       }

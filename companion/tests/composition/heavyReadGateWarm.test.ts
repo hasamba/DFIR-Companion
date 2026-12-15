@@ -216,4 +216,50 @@ describe("heavy read gate: the warm charge (#3625)", () => {
     h.holds.get("hyp:small")!.resolve();
     expect((await r).status).toBe(200);
   });
+
+  it("a read started after a warm read never inherits its guard", async () => {
+    // big: warm, its build never fits and fails at the give-up; small: queued behind it, fits, builds.
+    const budget = stubBudget({ big: 50, small: 1 }, 4, { big: 1 });
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100, memoryGiveUpMs: 1200 }, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    const warm = get(port, "/cases/big/hypotheses?build=1");
+    await until(() => h.order.includes("hyp:big"));
+    const plain = get(port, "/cases/small/state?build=1");
+    expect((await warm).status).toBe(500);
+    await until(() => h.order.includes("state:small:built"), 1000);
+    h.holds.get("state:small")!.resolve();
+    expect((await plain).status).toBe(200);
+  });
+
+  it("after a warm guess proved wrong, the case's next read gets no warm charge", async () => {
+    const budget = stubBudget({ big: 50 }, 6, { big: 1 }); // floor 5 fits: the build goes through
+    const gate = new HeavyReadGate(limits, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    const first = get(port, "/cases/big/hypotheses?build=1");
+    await until(() => h.order.includes("hyp:big:built"));
+    budget.room = 4; // the floor no longer fits; the copy is "held" again per the hint
+    h.holds.get("hyp:big")!.resolve();
+    await first;
+    // The guard let the build through, so the mark is gone: the next read is warm again.
+    const second = get(port, "/cases/big/hypotheses");
+    await until(() => h.order.filter((x) => x === "hyp:big:built").length === 2, 1000);
+    h.holds.get("hyp:big")!.resolve();
+    expect((await second).status).toBe(200);
+  });
+
+  it("while a warm guess is disproved and unresolved, reads of that case wait the ordinary way", async () => {
+    const budget = stubBudget({ big: 50 }, 4, { big: 1 }); // the guarded build cannot get its floor
+    const gate = new HeavyReadGate({ ...limits, memoryGiveUpMs: 60_000 }, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    void get(port, "/cases/big/hypotheses?build=1"); // warm, then waits in its guard
+    await until(() => h.order.includes("hyp:big"));
+    h.order.length = 0;
+    void get(port, "/cases/big/hypotheses");
+    await until(() => gate.waiting === 1);
+    await new Promise((r) => setTimeout(r, 2 * HEAVY_READ_BUDGET_RECHECK_MS));
+    expect(h.order).toEqual([]);
+  });
 });
