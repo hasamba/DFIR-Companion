@@ -740,6 +740,7 @@
     "ROUTE GET /js/command-palette.js",
     "ROUTE GET /js/settings-search.js",
     "ROUTE GET /js/case-load-progress.js",
+    "ROUTE GET /js/panel-lane-holder.js",
     "ROUTE GET /js/hunt-workbench.js",
     "ROUTE GET /js/hunt-catalog.js",
     "ROUTE GET /js/hunt-results.js",
