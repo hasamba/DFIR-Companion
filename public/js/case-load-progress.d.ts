@@ -30,6 +30,8 @@ export interface PanelTally {
   total: number;
   settled: Set<string>;
   failed: Set<string>;
+  /** runPanelLoaders' loader names, in run order (#3626: the header chip lists those still waiting). */
+  names?: string[];
 }
 
 /** What the bar should show right now. */

@@ -1519,6 +1519,13 @@ export const FEATURES: Feature[] = [
     private: ["retrying", "gaveUp", "baseFetch"],
   },
   {
+    // "Loading in background" header chip (#3626), painted from the case-open panel tally. Its timers
+    // and the probe generation are private: a stale probe answer must never repaint a newer load.
+    file: "dashboard-background-load.js",
+    publish: ["DfirBackgroundLoad"],
+    private: ["tally", "gen", "shown", "memoryWait", "showTimer", "probeTimer", "probeAbort"],
+  },
+  {
     // The case's live WebSocket (#1675): open, reconnect with capped backoff, catch up after a gap,
     // and re-derive on tab wake. Split from dashboard-case-connect.js, which had no room for it.
     // The session and timer state is private: a retry timer reachable from outside could reopen a
