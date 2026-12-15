@@ -931,6 +931,7 @@
     "ROUTE GET /js/dashboard-velo-triage.js",
     "ROUTE GET /js/dashboard-busy-retry.js",
     "ROUTE GET /js/dashboard-background-load.js",
+    "ROUTE GET /js/dashboard-background-reads.js",
     "ROUTE GET /js/dashboard-live-socket.js",
     "ROUTE GET /js/dashboard-case-connect.js",
     "ROUTE GET /js/dashboard-mitre-matrix.js",

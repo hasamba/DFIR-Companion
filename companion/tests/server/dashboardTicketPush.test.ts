@@ -38,8 +38,8 @@ describe("Jira / ServiceNow push buttons in the finding panel (#297)", () => {
     expect(html).toMatch(/\.snow-push-btn[^{]*\{[^}]*display:\s*none/);
     expect(html).toMatch(/body\.has-jira[^{]*\{[^}]*display:\s*inline/);
     expect(html).toMatch(/body\.has-servicenow[^{]*\{[^}]*display:\s*inline/);
-    expect(html).toContain('fetch("/jira/status")');
-    expect(html).toContain('fetch("/servicenow/status")');
+    expect(html).toContain('bgFetch("/jira/status")');
+    expect(html).toContain('bgFetch("/servicenow/status")');
     expect(html).toContain('document.body.classList.add("has-jira")');
     expect(html).toContain('document.body.classList.add("has-servicenow")');
   });

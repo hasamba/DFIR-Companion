@@ -53,10 +53,16 @@
       wPoll = null;
     }
     if (!running || wPoll || !caseId || typeof setInterval !== "function") return;
-    const timer = setInterval(() => {
-      if (caseId === selectedCase() && typeof loadWatson === "function") loadWatson(caseId);
+    // #3620: one poll read at a time, on a page-wide background lane; a tick while it is out is skipped.
+    const poll = { caseId, timer: null, busy: false };
+    poll.timer = setInterval(() => {
+      if (poll.busy || caseId !== selectedCase() || typeof loadWatson !== "function") return;
+      poll.busy = true;
+      const read = typeof dfirBackgroundRead === "function"
+        ? dfirBackgroundRead("watsonPoll", () => loadWatson(caseId)) : Promise.resolve(loadWatson(caseId));
+      read.then(() => (poll.busy = false), () => (poll.busy = false));
     }, REFETCH_MS);
-    wPoll = { caseId, timer };
+    wPoll = poll;
   };
 
   function watsonStopSync(chat, localBusy) {

@@ -13,6 +13,7 @@
 // js/dashboard-case-unlock.js (adoptCaseUnlock, #2442).
 (function () {
   "use strict";
+  const bgRead = (k, fn, c) => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead(k, fn, c) : fn()); // #3620
 
   // The capture extension POSTs to /captures with ITS configured case; the server broadcasts a
   // `capture_ingest` to every dashboard. If captures are arriving for a case we're not viewing,
@@ -255,7 +256,7 @@
     retirePanelReloads(caseId);
     // The case's own server set decides its IRIS / Timesketch / Velociraptor controls (guarded: a
     // missing module costs the header label, never the case load).
-    if (typeof refreshCaseServers === "function") refreshCaseServers(caseId);
+    if (typeof refreshCaseServers === "function") bgRead("caseServers", () => refreshCaseServers(caseId), caseId);
     // Remember the case so a page refresh reconnects automatically.
     localStorage.setItem("dfir.caseId", caseId);
     if (typeof syncCasePicker === "function") syncCasePicker();
@@ -358,6 +359,56 @@
     if (smcEl) smcEl.textContent = "";
     setSearchBarOpen(false, false);
     _updateSearchToggleIndicator();
+    // Case-open extras queue ahead of the ~60 panel reads below (#3620): /health gates Run/hunt/deep-pass.
+    if (typeof loadMainSource === "function") bgRead("mainSource", loadMainSource, caseId); // #2559 Hunts main-source line
+    // Show whether AI analysis is configured at all. Automatic reads take background lanes (#3620).
+    bgRead("health", () => fetch("/health")
+      .then((r) => r.json())
+      .then((h) => {
+        // The pill is NOT set from /health any more. /health is server-wide — it knows whether a
+        // model is configured and nothing whatsoever about this case — so this line used to claim
+        // "ready (waiting for activity)" on a case that was held at a gate, contradicting the
+        // cockpit two panels below. refreshAiState() below asks the case instead. Only the
+        // no-provider answer survives here, as the immediate paint before that request returns.
+        if (!h.aiEnabled) setAi("off", "off (no provider configured)");
+        // The default set's flags. They gate "Run in Velociraptor" only while no case is open; an
+        // open case's own set decides (js/dashboard-case-servers.js).
+        if (typeof setDefaultServerTools === "function") setDefaultServerTools(h);
+        else veloEnabled = !!h.velociraptorEnabled;
+        applyVeloEnabled(); // gates the triage panel's Run buttons + disabled note
+        if (Array.isArray(h.huntPlatforms))
+          enabledHuntPlatforms = new Set(h.huntPlatforms); // hunt-modal allowlist
+        renderNlqPlatforms(); // refresh the query-translator platform picker (#100)
+        // Both capability flags belong to js/dashboard-second-opinion.js. This poller owns the
+        // /health fetch, not the state, so it hands them over and lets the feature re-gate its
+        // own button.
+        if (typeof setSecondOpinionCapabilities === "function")
+          setSecondOpinionCapabilities(h.secondOpinionEnabled, h.aiEnabled);
+        // The cross-case flag belongs to js/dashboard-related-cases.js (#1770): with the pivot off
+        // it skips GET /cases/:id/related, which could only 404.
+        if (typeof setCrossCaseCapability === "function")
+          setCrossCaseCapability(h.crossCaseEnabled === true);
+        // The 🧠 box belongs to js/dashboard-search-scope.js, which reads it on Synthesize. Only a
+        // provider that acts on thinkingTokens earns it (#1468); the name is for the tooltip.
+        if (typeof setDeepReasoningCapability === "function")
+          setDeepReasoningCapability(!!h.deepReasoningSupported, h.aiProvider ?? "");
+        // Deep pass runs on the SYNTHESIS provider — aiEnabled is the vision gate and would offer a
+        // Run button that can only 501 in a vision-only config (#204).
+        setDeepPassSynthesisEnabled(!!h.synthesisEnabled); // js/dashboard-deep-pass.js
+        applyDeepPassGate();
+      })
+      .catch(() => setAi("unknown", "unknown")));
+    bgRead("updateCheck", loadUpdateCheck);
+
+    // Check-on-connect: if screenshots recently arrived for a DIFFERENT case, warn right away (the live
+    // WS event only fires on the next capture). A case's read: a switch abandons it, so it never warns late.
+    bgRead("capturesRecent", () => fetch("/captures/recent")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.caseId && d.caseId !== caseId && d.ageMs < 120000)
+          showCaseMismatch(d.caseId, caseId, "Screenshots");
+      })
+      .catch(() => {}), caseId);
     // The secondary panels. They were 59 bare calls; they are a table now so the strip at the
     // bottom of the screen can say how many have actually landed — the overlay only ever blocked
     // on the timeline and the lifecycle status, so the dashboard visibly kept filling in after it
@@ -419,7 +470,7 @@
       ["evidenceGaps", () => loadEvidenceGaps(caseId)],
       ["cloudCoverage", () => loadCloudCoverage(caseId)],
       ["cloudCollect", () => loadCloudCollect(caseId)], // #2311 live collection jobs
-      ["aiAgent", () => typeof loadAiAgentPanel === "function" && loadAiAgentPanel(caseId)], // #2690
+      ["aiAgent", () => typeof loadAiAgentPanel === "function" && loadAiAgentPanel(caseId, true)], // #2690
       ["huntCase", () => typeof loadHuntCase === "function" && loadHuntCase(caseId)], ["clientBaseline", () => typeof loadClientBaseline === "function" && loadClientBaseline(caseId)], // #2670
       ["beacons", () => loadBeacons(caseId)],
       ["anomalies", () => loadAnomalies(caseId)],
@@ -507,60 +558,10 @@
       hideCaseLoadingOverlay,
     );
     resetVeloHuntSuggest(); // clear AI-suggested fleet hunts; analyst regenerates per case on demand
-    if (typeof loadMainSource === "function") loadMainSource(); // #2559 the Hunts panel's main-source line
     resetPlaybookHuntSuggest(); // clear AI-suggested playbook hunts (#70) too
     resetGapHypotheses(); // clear AI gap hypotheses (#96); analyst regenerates per case on demand
     resetMemNextSteps(); // clear AI memory next-steps (#101); analyst regenerates per case on demand
     resetDeepPass(); // #204 — measurements and the last deep-pass result are per case
-
-    // Show whether AI analysis is configured at all.
-    fetch("/health")
-      .then((r) => r.json())
-      .then((h) => {
-        // The pill is NOT set from /health any more. /health is server-wide — it knows whether a
-        // model is configured and nothing whatsoever about this case — so this line used to claim
-        // "ready (waiting for activity)" on a case that was held at a gate, contradicting the
-        // cockpit two panels below. refreshAiState() below asks the case instead. Only the
-        // no-provider answer survives here, as the immediate paint before that request returns.
-        if (!h.aiEnabled) setAi("off", "off (no provider configured)");
-        // The default set's flags. They gate "Run in Velociraptor" only while no case is open; an
-        // open case's own set decides (js/dashboard-case-servers.js).
-        if (typeof setDefaultServerTools === "function") setDefaultServerTools(h);
-        else veloEnabled = !!h.velociraptorEnabled;
-        applyVeloEnabled(); // gates the triage panel's Run buttons + disabled note
-        if (Array.isArray(h.huntPlatforms))
-          enabledHuntPlatforms = new Set(h.huntPlatforms); // hunt-modal allowlist
-        renderNlqPlatforms(); // refresh the query-translator platform picker (#100)
-        // Both capability flags belong to js/dashboard-second-opinion.js. This poller owns the
-        // /health fetch, not the state, so it hands them over and lets the feature re-gate its
-        // own button.
-        if (typeof setSecondOpinionCapabilities === "function")
-          setSecondOpinionCapabilities(h.secondOpinionEnabled, h.aiEnabled);
-        // The cross-case flag belongs to js/dashboard-related-cases.js (#1770): with the pivot off
-        // it skips GET /cases/:id/related, which could only 404.
-        if (typeof setCrossCaseCapability === "function")
-          setCrossCaseCapability(h.crossCaseEnabled === true);
-        // The 🧠 box belongs to js/dashboard-search-scope.js, which reads it on Synthesize. Only a
-        // provider that acts on thinkingTokens earns it (#1468); the name is for the tooltip.
-        if (typeof setDeepReasoningCapability === "function")
-          setDeepReasoningCapability(!!h.deepReasoningSupported, h.aiProvider ?? "");
-        // Deep pass runs on the SYNTHESIS provider — aiEnabled is the vision gate and would offer a
-        // Run button that can only 501 in a vision-only config (#204).
-        setDeepPassSynthesisEnabled(!!h.synthesisEnabled); // js/dashboard-deep-pass.js
-        applyDeepPassGate();
-      })
-      .catch(() => setAi("unknown", "unknown"));
-    loadUpdateCheck();
-
-    // Check-on-connect: if screenshots recently arrived for a DIFFERENT case, warn right away
-    // (the live WS event only fires on the next capture, which may be a while off).
-    fetch("/captures/recent")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && d.caseId && d.caseId !== caseId && d.ageMs < 120000)
-          showCaseMismatch(d.caseId, caseId, "Screenshots");
-      })
-      .catch(() => {});
 
     // The live socket, its reconnect and its catch-up live in js/dashboard-live-socket.js (#1675).
     if (typeof openCaseSocket === "function")

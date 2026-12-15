@@ -235,6 +235,8 @@ window.DfirRulePack = {
 
 // Self-start once the page is parsed; guarded so a page-less test context loads it cleanly.
 if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadRulePack, { once: true });
-  else loadRulePack();
+  // #3620: a start-up check, so it takes one of the page's background lanes.
+  const startRulePack = () => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("rulePack", loadRulePack);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startRulePack, { once: true });
+  else startRulePack();
 }

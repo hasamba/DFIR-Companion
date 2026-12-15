@@ -114,7 +114,7 @@
     return details;
   }
 
-  async function endpointPicker(caseId) {
+  async function endpointPicker(caseId, get = call) {
     const wrap = el("div", null, "aa-endpoints");
     const bar = el("div", null, "aa-endpoint-bar");
     const filter = el("input");
@@ -212,7 +212,7 @@
     });
     filter.addEventListener("input", draw);
     online.addEventListener("change", draw);
-    show(await call(listUrl));
+    show(await get(listUrl));
     return { wrap, selected: () => [...picked] };
   }
 
@@ -232,9 +232,9 @@
     return { wrap, selected: () => boxes.filter((b) => b.checked).map((b) => b.value) };
   }
 
-  async function runForm(caseId, onStarted) {
+  async function runForm(caseId, onStarted, get = call) {
     const form = el("div", null, "aa-form");
-    const picker = await endpointPicker(caseId);
+    const picker = await endpointPicker(caseId, get);
     const scopes = scopeBoxes();
     const capLabel = el("label", "Upload cap per matched file (MB) ");
     const cap = el("input");
@@ -441,7 +441,7 @@
   const STATUS_RECHECK_MS = 60_000; // #2924: how often a Running card looks again
   const AUTO_STATUS_CARDS = 3;
 
-  function runCard(caseId, run, sweep, rerender, autoStatus) {
+  function runCard(caseId, run, sweep, rerender, autoStatus, get = call) {
     const card = el("div", null, "aa-run");
     const head = el("div", null, "aa-run-head");
     head.appendChild(el("strong", `Run ${run.launchedAt.replace("T", " ").slice(0, 16)} · ${run.endpoints.length} endpoint(s)`));
@@ -461,10 +461,11 @@
     again.type = "button";
     statusLine.append(" ", again);
     let timer = null;
-    const checkStatus = async () => {
+    const bgRead = (u) => (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead("aiAgentStatus", () => call(u)) : call(u));
+    const checkStatus = async (read = call) => {
       clearTimeout(timer);
       statusText.textContent = "Status: checking Velociraptor…";
-      const st = await call(`${runsUrl(caseId)}/${encodeURIComponent(run.runId)}/status`);
+      const st = await read(`${runsUrl(caseId)}/${encodeURIComponent(run.runId)}/status`);
       if (!st.ok) {
         statusText.textContent = `Status: could not ask Velociraptor (${(st.body && st.body.error) || `HTTP ${st.status}`})`;
         return;
@@ -472,10 +473,13 @@
       const done = st.body.state === "finished";
       statusText.textContent = `Status: ${st.body.summary}${done && !sweep ? " — its hits go to the case's forensic timeline on their own; press Refresh results to list them here." : ""}`;
       again.textContent = "Check again";
-      if (st.body.state === "running" && card.isConnected) timer = setTimeout(() => void checkStatus(), STATUS_RECHECK_MS);
+      // #3620: the minute re-check runs by itself, so it takes a page-wide background lane; a card
+      // taken off the page meanwhile asks nothing. Check again stays direct.
+      if (st.body.state === "running" && card.isConnected)
+        timer = setTimeout(() => card.isConnected && void checkStatus(bgRead), STATUS_RECHECK_MS);
     };
     again.addEventListener("click", () => void checkStatus());
-    if (autoStatus) void checkStatus();
+    if (autoStatus) void checkStatus(get);
     else statusText.textContent = "Status: not checked";
     const scopeLabel = (id) => ((rules && rules.scopes) || []).find((x) => x.id === id)?.label || id;
     card.appendChild(el("p", `Checked: ${run.scopes.map(scopeLabel).join(", ")}. Copies of the AI-agent files saved in Velociraptor: ${run.preserved ? "yes" : run.matchedFilesKept ? "only the files a rule matched" : "no"}. Rule pack: ${run.ruleSetVersion}.`, "aa-note"));
@@ -554,21 +558,36 @@
     return card;
   }
 
-  async function renderPanel(box, caseId) {
+  // #3620: the render the case load asks for lands as the load overlay closes, so its reads take one
+  // of the page's four background lanes. A run the reloader drops never starts (its case is no longer
+  // on screen) and reads as nothing; an abandoned one never settles, and the next render replaces it.
+  function pooledGet(caseId, url) {
+    const lanes = window.DfirCaseLoadProgress;
+    if (!lanes || typeof lanes.runPanelReload !== "function") return call(url);
+    let out = null;
+    lanes.runPanelReload("aiAgent", caseId, () => {
+      out = call(url);
+    });
+    return out || Promise.resolve({ ok: false, status: 0, body: {} });
+  }
+
+  async function renderPanel(box, caseId, auto) {
     if (!box) return;
+    const get = auto && caseId ? (u) => pooledGet(caseId, u) : call;
     const gen = (renderGens.get(box.id) || 0) + 1;
     renderGens.set(box.id, gen);
     const stale = () => renderGens.get(box.id) !== gen || (caseId && caseId !== caseNow());
     box.replaceChildren(el("p", "Loading…", "aa-note"));
     if (!rules) {
-      const r = await call("/ai-agent/rules");
+      const r = await get("/ai-agent/rules");
       rules = r.ok ? r.body : null;
     }
     const again = () => renderPanel(box, caseId);
-    const parts = [rulesBlock(), await runForm(caseId, again)];
+    const parts = [rulesBlock(), await runForm(caseId, again, get)];
     if (caseId) {
-      const r = await call(runsUrl(caseId));
-      ((r.ok && r.body.runs) || []).forEach((run, i) => parts.push(runCard(caseId, run, false, again, i < AUTO_STATUS_CARDS)));
+      const r = await get(runsUrl(caseId));
+      if (stale()) return; // its run cards would start status reads for a render nobody sees
+      ((r.ok && r.body.runs) || []).forEach((run, i) => parts.push(runCard(caseId, run, false, again, i < AUTO_STATUS_CARDS, get)));
     } else {
       const r = await call("/ai-agent/sweeps");
       if (!r.ok) parts.push(el("p", r.body.error || `Sweeps are not available (HTTP ${r.status}).`, "aa-warn"));
@@ -578,8 +597,8 @@
     box.replaceChildren(...parts);
   }
 
-  function loadAiAgentPanel(caseId) {
-    return renderPanel(byId("aiAgentPanel"), caseId || caseNow());
+  function loadAiAgentPanel(caseId, auto) {
+    return renderPanel(byId("aiAgentPanel"), caseId || caseNow(), auto === true);
   }
 
   function openSweepOverlay() {

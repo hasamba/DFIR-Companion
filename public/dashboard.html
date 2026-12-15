@@ -460,6 +460,7 @@
   <!-- Vim-style keyboard navigation. initKeyboardNav() binds its four controls. -->
   <!-- "Server busy, retrying" for heavy reads the server queued past its cap (#1915). Wraps fetch. -->
   <script src="/js/dashboard-busy-retry.js"></script>
+  <script src="/js/dashboard-background-reads.js"></script> <!-- #3620 automatic reads share the background lanes -->
   <!-- "Loading in background" header chip (#3626), painted from the case-open panel tally. -->
   <script src="/js/dashboard-background-load.js"></script>
   <script src="/js/dashboard-live-socket.js"></script>
@@ -6846,9 +6847,9 @@
 
     // On load, populate the case picker, then open a case ONLY if the URL asked for one — a bare
     // /dashboard leaves the choice to the analyst. Lives in js/dashboard-case-connect.js beside
-    // connect(), which is the decision it makes.
-    if (typeof loadCaseList === "function") loadCaseList();
-    if (typeof loadDiskStats === "function") loadDiskStats();
+    // connect(), which is the decision it makes. Both reads below share the background lanes (#3620).
+    if (typeof loadCaseList === "function") (window.dfirBackgroundRead || ((k, fn) => fn()))("caseList", () => loadCaseList());
+    if (typeof loadDiskStats === "function") (window.dfirBackgroundRead || ((k, fn) => fn()))("diskStats", () => loadDiskStats());
     if (typeof restoreCaseFromUrl !== "undefined") restoreCaseFromUrl();
     else dfirFeatureUnavailable("Case restore");
 

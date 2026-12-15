@@ -60,11 +60,17 @@
   function afterHeldRead(caseId, seq) {
     if (heldBusySeq === seq) heldBusySeq = 0;
     if (seq !== heldSeq || !heldOnScreen(caseId)) return; // retired by a switch or a reset
-    if (heldStale) return loadDropHeld(caseId);
+    if (heldStale) return loadDropHeld(caseId); // may carry an analyst's own refresh: at once
     heldTimer = setTimeout(() => {
       const open = (document.getElementById("caseId").value || "").trim();
-      if (open === caseId) loadDropHeld(caseId);
+      if (open === caseId) heldBackground(caseId);
     }, 30000);
+  }
+  // #3620: the 30-second re-poll runs by itself, so it takes a page-wide background lane (never
+  // abandoned: the single-flight guard above waits for the read to land).
+  function heldBackground(caseId) {
+    if (typeof dfirBackgroundRead === "function") dfirBackgroundRead("dropHeld", () => loadDropHeld(caseId));
+    else loadDropHeld(caseId);
   }
   const heldMb = (n) => (Number(n) / 1048576).toFixed(Number(n) < 10485760 ? 1 : 0);
   function heldWhy(f) {

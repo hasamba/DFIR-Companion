@@ -412,7 +412,19 @@
   let mmReturnFocus = null;
   let mmWired = false;
 
+  // #3620: the matrix asks for its catalogue while the case-load overlay closes, so the read takes a
+  // page-wide background lane. It belongs to no case: a case switch never abandons it mid-body.
   function loadCatalogue() {
+    if (mmCatalogue || mmLoading) return;
+    if (typeof dfirBackgroundRead === "function") dfirBackgroundRead("attackCatalogue", readCatalogue);
+    else readCatalogue();
+  }
+  // A pooled read abandoned by a case switch never settles: free the lock so the next paint asks again.
+  if (typeof addEventListener === "function")
+    addEventListener("dfir:panel-requests-abandoned", () => {
+      if (!mmCatalogue) mmLoading = false;
+    });
+  function readCatalogue() {
     if (mmCatalogue || mmLoading) return;
     mmLoading = true;
     fetch("/attack/matrix")

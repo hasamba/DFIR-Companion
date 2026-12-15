@@ -402,7 +402,7 @@
     document.querySelectorAll(".stab").forEach((tab) => {
       if (tab.dataset.stab === "integrations") tab.addEventListener("click", loadServerSets);
     });
-    loadServerSets();
+    (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("serverSets", loadServerSets); // #3620 start-up check: a background lane
   }
 
   window.initServerSets = initServerSets;

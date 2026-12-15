@@ -173,7 +173,7 @@
         status.textContent =
           "Nothing skipped: the screenshots waiting for analysis changed. Check the AI status, then press Skip again.";
         hideHeldSkip();
-        refreshAiState(caseId);
+        refreshAiState(caseId, { now: true });
         return;
       }
       if (!r.ok) throw new Error(body.error || "HTTP " + r.status);
@@ -183,7 +183,7 @@
         `skipped AI analysis of ${body.skipped} screenshot(s) — kept as evidence` +
         (body.remaining ? `; ${body.remaining} still queued behind a newer screenshot` : "") +
         (body.warning ? `. The activity log entry could not be written: ${body.warning}` : "");
-      refreshAiState(caseId);
+      refreshAiState(caseId, { now: true });
     } catch (e) {
       if (live()) status.textContent = "Could not skip the screenshots: " + e.message;
     }
@@ -371,6 +371,8 @@
   // call this now, and an answer that lands late — for a case the analyst has left, or behind a
   // newer answer for the same case — must not repaint the pill over the truth.
   let aiStateSeq = 0;
+  let aiReadSeq = 0; // #3620: one per refresh call; an answer older than the one painted is dropped
+  let aiPaintedRead = 0;
   // #2904: the case the pill was last derived for. The first correction for ANOTHER case puts the
   // pill back to the page's "AI: —" at once, so the case left's state (and its held-screenshot offer)
   // never shows on this one — not even when this case's read fails.
@@ -397,7 +399,9 @@
     aiStateCase = caseId;
     resetAiPill();
   }
-  async function refreshAiState(caseId) {
+  // `opts.now`: the read follows an analyst's own action (a skip, a Presidio decision, Synthesize), so
+  // it goes out at once instead of waiting for a background lane (#3620). The stale guards still apply.
+  async function refreshAiState(caseId, opts) {
     // An inactive case is rejected BEFORE the counter moves: a late call for a case the analyst left
     // must not invalidate a correction still in flight for the case on screen.
     if (!caseId || caseId !== activeCaseId) return;
@@ -405,12 +409,26 @@
     if (aiStateCase !== caseId) aiActGen++;
     if (aiStateCase !== null && aiStateCase !== caseId) resetAiPill();
     aiStateCase = caseId;
-    const seq = ++aiStateSeq;
+    // #3620: up to three callers ask at once while a case opens or a job ends (the socket opening,
+    // the job refresh, the case load), and on a large case each copy held a connection for minutes
+    // outside the page's four-lane cap — an analyst's click waited behind them. One read in flight
+    // plus one queued after it. A newer refresh no longer voids the read in flight (it would leave
+    // the pill unpainted until the queued read lands); a push, a skip or a case switch still does.
+    const read = ++aiReadSeq;
+    const lanes = window.DfirCaseLoadProgress;
+    if (!(opts && opts.now) && lanes && typeof lanes.runLatestPanelReload === "function")
+      return void lanes.runLatestPanelReload("aiState", caseId, () => readAiState(caseId, read));
+    return readAiState(caseId, read);
+  }
+  async function readAiState(caseId, read) {
+    const seq = aiStateSeq; // taken when the read starts: a push before that is older than its answer
     try {
       const r = await fetch(`/cases/${encodeURIComponent(caseId)}/ai-state`);
       if (!r.ok) return; // leave the pill as it is; a failed correction must not invent a state
       const s = await r.json();
-      if (seq !== aiStateSeq || caseId !== activeCaseId) return;
+      if (seq !== aiStateSeq || read < aiPaintedRead || caseId !== activeCaseId) return;
+      aiPaintedRead = read;
+      aiStateSeq++; // a painted correction is newer than any held-skip answer still in flight
       paintAiState(s, caseId);
     } catch {
       // Never let the corrector be the thing that breaks the page it exists to fix.

@@ -73,7 +73,7 @@ describe("the four moments the pill re-derives", () => {
   // Every Presidio path, not just approve: suppress clears the gate exactly as much as approve does,
   // and so does "Leave all visible" (#1799).
   it("re-reads after every Presidio resolution", () => {
-    expect(presidio.match(/refreshAiState\(caseId\)/g) ?? []).toHaveLength(3);
+    expect(presidio.match(/refreshAiState\(caseId, \{ now: true \}\)/g) ?? []).toHaveLength(3);
   });
 });
 

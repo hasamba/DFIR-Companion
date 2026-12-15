@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is swept once, keeps its banner, and is looked at again only when it or the tool setup changes (closes #3624)
 
 - **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)
+- **Clicks no longer wait behind the dashboard's own reads** — every read the dashboard sends by itself (page start-up checks, a case's opening reads, the Watson and SO-CRATES polls) shares four of the browser's six connections, so a click goes out at once even while a large case opens (closes #3620)
 
 ## [0.50.0] - 2026-12-13
 

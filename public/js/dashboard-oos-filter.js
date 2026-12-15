@@ -203,7 +203,7 @@
       b.setAttribute("aria-pressed", hideRows ? "true" : "false");
       if (b.classList) b.classList.toggle("active", hideRows);
     }
-    if (marksNeedFetch()) void fetchOwn(marksCase);
+    if (marksNeedFetch()) readMarks(marksCase);
   }
   // The Now panel's "Story so far" (#3447): each stage card's host and each host in the span strip
   // (class "now-host", drawn by js/dashboard-cockpit-story.js). Label only, like the Attack Path.
@@ -221,7 +221,7 @@
       if (marked) el.setAttribute("title", NOW_OOS_TITLE);
       else el.removeAttribute("title");
     }
-    if (marksNeedFetch()) void fetchOwn(marksCase);
+    if (marksNeedFetch()) readMarks(marksCase);
   }
   function toggleAttackPathOosHidden() {
     apRowsHidden = !readApRowsHidden();
@@ -265,6 +265,20 @@
     gen++;
     apply(caseId, body);
   }
+
+  // #3620: the redraws that ask for the marks run as the case-load overlay closes, so the read goes
+  // through the page's four-lane cap and the analyst's first click finds a free connection.
+  function readMarks(caseId) {
+    const api = typeof window !== "undefined" ? window.DfirCaseLoadProgress : null;
+    if (api && typeof api.runPanelReload === "function") api.runPanelReload("oosHosts", caseId, () => fetchOwn(caseId));
+    else void fetchOwn(caseId);
+  }
+  // A pooled read abandoned by a case switch or a reconnect never settles: drop its "loading" lock,
+  // or the marks would wait on it forever. The next redraw asks again.
+  if (typeof addEventListener === "function")
+    addEventListener("dfir:panel-requests-abandoned", () => {
+      if (status === "loading") status = "none";
+    });
 
   function fetchOwn(caseId) {
     if (!caseId || typeof fetch !== "function") return Promise.resolve();

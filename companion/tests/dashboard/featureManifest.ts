@@ -2123,7 +2123,13 @@ export const FEATURES: Feature[] = [
   {
     // Watson panel's "Mirrored to Telegram" list with its Off button (#2647).
     file: "dashboard-watson-mirror.js",
-    publish: ["watsonMirrorListHtml", "watsonMirrorRefresh", "watsonMirrorOff", "watsonMirrorReset"],
+    publish: [
+      "watsonMirrorListHtml",
+      "watsonMirrorRefresh",
+      "watsonMirrorOff",
+      "watsonMirrorReset",
+      "watsonPooled",
+    ],
     private: ["wMirrors", "wMirrorSeq", "currentCase", "api", "OFF_TIP"],
   },
   {
@@ -2767,6 +2773,7 @@ export const NON_FEATURES = new Set([
   "dashboard-anon-rebase.js", // #3526: pure stale-save rebase for the Anonymization custom list; one DfirAnonRebase namespace
   "dashboard-load-error.js", // #3502: the shared panel load-error line + read; one DfirLoadError namespace
   "dashboard-background-load.js", // #3626: the header "Loading in background" chip; one DfirBackgroundLoad namespace, holds its show/probe timers
+  "dashboard-background-reads.js", // #3620: dfirBackgroundRead — automatic reads share the page's background lanes; owns no panel
   "dashboard-velo-bundles-read.js", // #3512: the Velociraptor bundle read + its load-error line; holds only the read sequence
   "dashboard-playbook-load-error.js", // #3494: the Playbook load-error line + read; one DfirPlaybookLoadError namespace
   "dashboard-detection-rules.js", // Content tagger → Detection rules box (#2389): calls /sigma/status, holds the two summary lines

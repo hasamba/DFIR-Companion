@@ -413,7 +413,7 @@
         // hold the button now. loadJobs refreshes the list that lock reads.
         window.applyHeavyAiJobLock?.();
         window.loadJobs?.();
-        refreshAiState(caseId);
+        refreshAiState(caseId, { now: true }); // the analyst's Synthesize: at once (#3620)
       });
   }
 

@@ -173,7 +173,9 @@
     writeLoadedCase(id);
     if (pick === id) pick = null;
     syncCasePicker();
-    loadCaseList();
+    // #3620: a refresh the case load starts by itself, so it takes a background lane.
+    if (typeof dfirBackgroundRead === "function") dfirBackgroundRead("caseList", loadCaseList);
+    else loadCaseList();
   }
 
   // The load was cancelled: no case is loaded, so no action may target one. The box keeps showing

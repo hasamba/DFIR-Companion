@@ -33,6 +33,14 @@
     });
   }
 
+  // #3620: a read Watson starts by itself as a case opens (the chat, this mirror list) takes one of
+  // the page's four background lanes, so the analyst's first click finds a free connection.
+  function watsonPooled(key, caseId, fn) {
+    const lanes = typeof window !== "undefined" ? window.DfirCaseLoadProgress : null;
+    if (caseId && lanes && typeof lanes.runPanelReload === "function") lanes.runPanelReload(key, caseId, fn);
+    else fn();
+  }
+
   function watsonMirrorRefresh(caseId) {
     const id = caseId || currentCase();
     const s = ++wMirrorSeq;
@@ -70,6 +78,7 @@
 
   window.watsonMirrorListHtml = watsonMirrorListHtml;
   window.watsonMirrorRefresh = watsonMirrorRefresh;
+  window.watsonPooled = watsonPooled;
   window.watsonMirrorOff = watsonMirrorOff;
   // #2943: the owner changed (dashboard-watson.js): an older read paints nothing; the list waits for the new GET.
   window.watsonMirrorReset = () => {

@@ -130,13 +130,15 @@
     // These two status checks read the DEFAULT server set. With a case open, its own set decides
     // the IRIS and Timesketch push options (js/dashboard-case-servers.js), so a default-set answer
     // must not add an option the open case's set lacks. Import from IRIS is case-less: default set.
+    // #3620: start-up checks, so they take the page's background lanes (js/dashboard-background-reads.js).
+    const bgFetch = (u) => (typeof dfirBackgroundFetch === "function" ? dfirBackgroundFetch(u) : fetch(u));
     const caseAllows = (tool, configured) =>
       typeof caseToolEnabled !== "function" || caseToolEnabled(tool, configured);
-    fetch("/iris/status").then((r) => r.json()).then((s) => {
+    bgFetch("/iris/status").then((r) => r.json()).then((s) => {
       if (s && s.configured) addIrisImportOption();
       if (s && s.configured && caseAllows("iris", true)) addPushOption("iris", "Push to DFIR-IRIS");
     }).catch(() => {});
-    fetch("/timesketch/status").then((r) => r.json()).then((s) => {
+    bgFetch("/timesketch/status").then((r) => r.json()).then((s) => {
       if (s && s.configured && caseAllows("timesketch", true)) {
         addPushOption("timesketch", "Timesketch export (Forensic Timeline)");
         addPushOption("timesketch-super", "Timesketch export (Super Timeline)");
@@ -147,23 +149,23 @@
     // shipping raw Info-severity telemetry there would be noise — and at one round-trip per
     // attribute, a large MFT import would take hours and hit the push cap immediately. Spelling out
     // the scope stops the single entry reading as a missing "(Super Timeline)" counterpart.
-    fetch("/misp/status").then((r) => r.json()).then((s) => { if (s && s.configured) addPushOption("misp", "Push to MISP (IOCs + Forensic Timeline)"); }).catch(() => {});
+    bgFetch("/misp/status").then((r) => r.json()).then((s) => { if (s && s.configured) addPushOption("misp", "Push to MISP (IOCs + Forensic Timeline)"); }).catch(() => {});
     // Notion export: a configured token shows the option; a default DB/parent hides the modal's
     // target input (it's only needed for a "new page" when no default is set).
     let notionHasDefault = false;
-    fetch("/notion/status").then((r) => r.json()).then((s) => {
+    bgFetch("/notion/status").then((r) => r.json()).then((s) => {
       if (s && s.configured) { addPushOption("notion", "Export to Notion"); notionHasDefault = !!(s.hasDatabase || s.hasParent); }
     }).catch(() => {});
     // ClickUp: a configured token shows the option; the modal asks for the target list id.
     let clickupDefaultList = "";
-    fetch("/clickup/status").then((r) => r.json()).then((s) => {
+    bgFetch("/clickup/status").then((r) => r.json()).then((s) => {
       if (s && s.configured) { addPushOption("clickup", "Push to ClickUp"); clickupDefaultList = s.defaultListId || ""; }
     }).catch(() => {});
     // Jira / ServiceNow (#297): these push a FINDING, not the whole case, so they live on the finding
     // rows and the finding bulk bar rather than in this case-level Push menu. All a configured target
     // does here is reveal those controls — see the .jira-push-btn / .snow-push-btn CSS switch.
-    fetch("/jira/status").then((r) => r.json()).then((s) => { if (s && s.configured) document.body.classList.add("has-jira"); }).catch(() => {});
-    fetch("/servicenow/status").then((r) => r.json()).then((s) => { if (s && s.configured) document.body.classList.add("has-servicenow"); }).catch(() => {});
+    bgFetch("/jira/status").then((r) => r.json()).then((s) => { if (s && s.configured) document.body.classList.add("has-jira"); }).catch(() => {});
+    bgFetch("/servicenow/status").then((r) => r.json()).then((s) => { if (s && s.configured) document.body.classList.add("has-servicenow"); }).catch(() => {});
     pushSelect.onchange = (e) => {
       const sel = e.target;
       const target = sel.value;

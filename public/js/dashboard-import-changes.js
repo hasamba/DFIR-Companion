@@ -461,13 +461,18 @@
   function pollSocratesJobs(caseId, jobIds, live) {
     const statusEl = document.getElementById("status");
     const wanted = new Set(jobIds);
-    let ticks = 0;
+    const startedAt = Date.now();
+    let busy = false; // #3620: one poll read at a time; a tick while it is out is skipped
     const stale = () => !live() && (clearInterval(timer), true);
     const timer = setInterval(async () => {
       if (stale()) return;
-      ticks++;
+      if (Date.now() - startedAt > SOCRATES_POLL_MAX_MS) return clearInterval(timer); // skipped ticks never extend it
+      if (busy) return;
+      busy = true;
       try {
-        const r = await fetch("/cases/" + caseId + "/socrates/jobs");
+        // A poll the page runs by itself: a page-wide background lane (#3620).
+        const url = "/cases/" + caseId + "/socrates/jobs";
+        const r = await (typeof dfirBackgroundFetch === "function" ? dfirBackgroundFetch(url) : fetch(url));
         if (!r.ok || stale()) return;
         const body = await r.json();
         if (stale()) return;
@@ -504,10 +509,12 @@
         }
       } catch (e) {
         /* transient; keep polling */
+      } finally {
+        busy = false;
       }
-      if (ticks > 240) clearInterval(timer);
     }, 5000);
   }
+  const SOCRATES_POLL_MAX_MS = 20 * 60 * 1000; // the server-side attempt ceiling
   function renderImportMeta(m) {
     paintTimelineImportMeta(m);
     paintIocImportMeta(m);

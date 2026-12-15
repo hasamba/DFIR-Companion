@@ -29,7 +29,7 @@ function isBackgroundRead(req: Request, origin: string): boolean {
   return !STATIC.test(url.pathname);
 }
 
-type Phase = "boot" | "settled" | "afterMark";
+type Phase = "boot" | "afterOverlay" | "settled" | "afterMark";
 
 test("after a mark is saved, background reads stay within the four-lane cap (#3620)", async ({
   page,
@@ -42,9 +42,20 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
   let phase: Phase = "boot";
   const peaks: Record<Phase, { n: number; urls: string[] }> = {
     boot: { n: 0, urls: [] },
+    afterOverlay: { n: 0, urls: [] },
     settled: { n: 0, urls: [] },
     afterMark: { n: 0, urls: [] },
   };
+
+  // Background reads only (#3620): the reads that stay direct by design are left out — the case's
+  // state download and its lifecycle list (the overlay waits for both; the lifecycle read shares the
+  // /cases URL with the picker's list, so every /cases list is left out), and the lock-status
+  // probes (the analyst's own pick, and the header chip's 4-second HEAD probe), and the saved
+  // dashboard layouts, which the case-open fan-out is chosen from.
+  const DIRECT = /^\/(cases\/[^/]+\/(state|lock-status)|cases|dashboard-views)$/;
+  const bgOpen = new Set<Request>();
+  let bgBootPeak = 0;
+  let bgBootUrls: string[] = [];
 
   // The case's own reads while it opens, apart from the page's global start-up checks.
   const caseOpen = new Set<Request>();
@@ -52,8 +63,16 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
   let caseOpenUrls: string[] = [];
   const isCaseRead = (req: Request) => /^\/cases\/[^/]+\//.test(new URL(req.url()).pathname);
 
+  // Every background read's start and end on one clock, so the peak after the overlay closes is
+  // computed from the moment it actually closed, not from when the test noticed.
+  const spans = new Map<Request, { start: number; end: number | null; url: string }>();
+  const short = (req: Request) => new URL(req.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id");
+
   page.on("request", (req) => {
     if (!isBackgroundRead(req, origin)) return;
+    // The after-overlay sweep counts the same background set as the boot counter.
+    if (!DIRECT.test(new URL(req.url()).pathname))
+      spans.set(req, { start: Date.now(), end: null, url: short(req) });
     if (phase === "boot" && isCaseRead(req)) {
       caseOpen.add(req);
       if (caseOpen.size > caseOpenPeak) {
@@ -61,6 +80,13 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
         caseOpenUrls = [...caseOpen].map((r) =>
           new URL(r.url()).pathname.replace(/\/cases\/[^/]+/, "/cases/:id"),
         );
+      }
+    }
+    if (phase === "boot" && !DIRECT.test(new URL(req.url()).pathname)) {
+      bgOpen.add(req);
+      if (bgOpen.size > bgBootPeak) {
+        bgBootPeak = bgOpen.size;
+        bgBootUrls = [...bgOpen].map(short);
       }
     }
     open.add(req);
@@ -71,8 +97,11 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     }
   });
   const settle = (req: Request) => {
+    const span = spans.get(req);
+    if (span && span.end === null) span.end = Date.now();
     open.delete(req);
     caseOpen.delete(req);
+    bgOpen.delete(req);
   };
   page.on("requestfinished", settle);
   page.on("requestfailed", settle);
@@ -93,9 +122,67 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     }
   };
 
+  // The case-load overlay covers the page until the case's state and lifecycle have loaded, so the
+  // analyst's first chance to click is the moment it closes.
+  // The page reports the close itself (polled every 10 ms), on the same clock as the spans.
+  let overlayClosedAt = 0;
+  await page.exposeFunction("__overlayClosed", () => {
+    if (!overlayClosedAt) overlayClosedAt = Date.now();
+  });
+  await page.addInitScript(() => {
+    let shown = false;
+    const t = setInterval(() => {
+      const o = document.getElementById("caseLoadingOverlay");
+      if (!o) return;
+      if (getComputedStyle(o).display !== "none") shown = true;
+      else if (shown) {
+        clearInterval(t);
+        (window as unknown as { __overlayClosed: () => void }).__overlayClosed();
+        // The analyst's first click: a false-positive preview, sent the moment the page is usable.
+        const caseId = (document.getElementById("caseId") as HTMLInputElement | null)?.value ?? "";
+        void fetch(`/cases/${encodeURIComponent(caseId)}/false-positive/preview?atClose=1`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            items: [{ kind: "finding", ref: "Synthetic finding" }],
+            reason: "known-good-tool",
+          }),
+        });
+      }
+    }, 10);
+  });
+  // How long that click waited in the browser for a free connection, apart from the server's time.
+  const atClose = page.waitForEvent("requestfinished", {
+    predicate: (r) => r.url().includes("/false-positive/preview?atClose=1"),
+    timeout: 90_000,
+  });
+  const overlay = page.locator("#caseLoadingOverlay");
   await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
   await expect(page.locator("#caseId")).toHaveValue(demoCase);
+  await expect(overlay).toBeVisible({ timeout: 30_000 });
+  await expect(overlay).toBeHidden({ timeout: 60_000 });
+  const clickQueuedMs = Math.round((await atClose).timing().requestStart);
   await quiet(60_000); // the case open has drained
+  const drainedAt = Date.now();
+  expect(overlayClosedAt, "the page never reported the overlay closing").toBeGreaterThan(0);
+  // From the close the analyst can click: what was still in flight counts, and so does what started
+  // next. Sweep every start and end in that window and keep the highest count.
+  const inWindow = [...spans.values()].filter(
+    (sp) => sp.start <= drainedAt && (sp.end ?? Infinity) > overlayClosedAt,
+  );
+  const marks = inWindow
+    .flatMap((sp) => [
+      { t: Math.max(sp.start, overlayClosedAt), d: 1, sp },
+      { t: sp.end ?? Infinity, d: -1, sp },
+    ])
+    .sort((a, b) => a.t - b.t || a.d - b.d);
+  const live = new Set<(typeof inWindow)[number]>();
+  for (const m of marks) {
+    if (m.d > 0) live.add(m.sp);
+    else live.delete(m.sp);
+    if (live.size > peaks.afterOverlay.n)
+      peaks.afterOverlay = { n: live.size, urls: [...live].map((x) => x.url) };
+  }
   phase = "settled";
   await page.waitForTimeout(6_000);
 
@@ -136,9 +223,15 @@ test("after a mark is saved, background reads stay within the four-lane cap (#36
     .map((k) => `${k}: ${peaks[k].n}\n    ${peaks[k].urls.join("\n    ")}`)
     .join("\n");
   console.log(
-    `preview ${preview.status} in ${preview.ms} ms\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
+    `preview ${preview.status} in ${preview.ms} ms\nclick at overlay close queued ${clickQueuedMs} ms\n` +
+      `background boot: ${bgBootPeak}\n    ${bgBootUrls.join("\n    ")}\ncaseOpen: ${caseOpenPeak}\n    ${caseOpenUrls.join("\n    ")}\n${report}`,
   );
   expect(preview.status).toBe(200);
+  // The analyst's click at the overlay's close never waited behind a (slowed) background read.
+  expect(clickQueuedMs, report).toBeLessThan(SLOW_READ_MS);
+  // Page start-up and case open together: background reads stay within the four lanes.
+  expect(bgBootPeak, bgBootUrls.join("\n")).toBeLessThanOrEqual(BACKGROUND_BUDGET);
+  expect(peaks.afterOverlay.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.settled.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
   expect(peaks.afterMark.n, report).toBeLessThanOrEqual(BACKGROUND_BUDGET);
 });

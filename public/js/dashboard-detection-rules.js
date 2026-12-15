@@ -153,7 +153,7 @@ function drInit() {
   });
   const settings = document.getElementById("drSigmaSettingsBtn");
   if (settings) settings.onclick = () => typeof openSettingsTab === "function" && openSettingsTab("sigma");
-  drLoadSigma();
+  (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("sigmaStatus", drLoadSigma); // #3620 start-up check: a background lane
 }
 
 window.DfirDetectionRules = { drTaggerLine, drSigmaLine, drSetTagger, drSetSigma, drRunAction, drRender, drLoadSigma, drInit };

@@ -6,17 +6,11 @@
 // can drive it in node, where there is no DOM — see companion/tests/analysis/caseLoadProgress.test.ts.
 //
 // THE RULE THIS FILE EXISTS TO ENFORCE: never display a number that nothing actually measured.
-// The old overlay spun a CSS animation that knew nothing and then claimed "Still loading" on a
-// 15-second timer whether or not anything was stuck. Of the phases in a case load, exactly one —
-// the JSON download — yields a true fraction (Content-Length; the server sets no compression
-// middleware, so it is present). Server think time, JSON.parse and render() yield nothing. So the
-// bar fills to the floor of the last COMPLETED stage, which is a claim the code can defend, and the
-// pending segment shimmers instead of creeping. A shimmer says "working, no estimate available";
-// a creeping fill would say "I know how far along this is", which would be a lie.
-//
-// Stages are weighted EQUALLY on purpose. Time-proportional weights were considered and rejected:
-// a weight is a guess about duration, and a bar whose position encodes a guess is the thing this
-// module exists to remove. Equal weights make the bar mean "3 of 5 stages done", which is true.
+// Of the phases in a case load, only the JSON download yields a true fraction (Content-Length).
+// Server think time, JSON.parse and render() yield nothing, so the bar fills to the floor of the
+// last COMPLETED stage and the pending segment shimmers ("working, no estimate") instead of creeping.
+// Stages are weighted EQUALLY on purpose: a time weight is a guess about duration, and a bar that
+// encodes a guess is what this module exists to remove. Equal weights mean "3 of 5 stages done".
 
 /**
  * The phases the overlay is up for, in order.
@@ -673,9 +667,20 @@ export function createPanelReloader(lanes) {
     });
   }
 
+  // #3620: a page-wide background read (start-up checks, polls): same lanes, no case, no signal, never abandoned.
+  function runFree(key, loader) {
+    if (loaderDepth === 0) return void runPanelLoaders([[key, loader]], null, { lanes });
+    try {
+      loader(); // already inside a loader body: its lanes cover this read
+    } catch {
+      /* contained, as in run() */
+    }
+  }
+
   return {
     run,
     runLatest,
+    runFree,
     retire(caseId) {
       onScreen = caseId === undefined ? null : caseId;
       latest = new Map();
@@ -714,18 +719,12 @@ function paintOverlay(state) {
 /**
  * Resolves after the browser has actually painted — or after `timeoutMs`, whichever comes first.
  *
- * Awaited immediately before JSON.parse and render(), both of which block the main thread for as
- * long as they take. Without this the label change for those stages is queued behind the very work
- * it describes and never appears until after it finishes — so the bar would freeze showing the
- * PREVIOUS stage and read as hung during the two phases that most need explaining. Two frames: the
- * first schedules the style change, the second guarantees it was painted.
+ * Awaited before JSON.parse and render(), which block the main thread: without it their label is
+ * queued behind the very work it describes. Two frames: one schedules the change, one paints it.
  *
- * THE TIMEOUT IS NOT OPTIONAL, and neither is the hidden-document check. A backgrounded or
- * throttled tab does not run rAF callbacks AT ALL, and this await sits in the middle of the case
- * load. Without a way out it does not degrade the bar — it hangs the LOAD: the dashboard never
- * renders and the overlay never hides. Found live: opening a case and switching browser tabs (which
- * is exactly what an analyst does while waiting) left the dashboard stuck at "Parsing …" forever
- * with an empty timeline. A cosmetic paint hint must never be able to block the work it describes.
+ * THE TIMEOUT IS NOT OPTIONAL, and neither is the hidden-document check: a backgrounded tab runs no
+ * rAF callbacks at all, so without a way out this would hang the LOAD itself (found live: switching
+ * tabs while a case opened left it stuck at "Parsing …"). A paint hint must never block the work.
  */
 export function afterPaint(timeoutMs = 50) {
   if (typeof requestAnimationFrame !== "function") return Promise.resolve();
@@ -779,6 +778,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     panelLanes,
     runPanelReload: panelReloader.run,
     runLatestPanelReload: panelReloader.runLatest, // #3620 one read per panel in flight + one trailing
+    runBackground: panelReloader.runFree, // #3620 start-up checks and polls: shared lanes, no case
     // #2854: a case switch or a cancelled load also drops the panels deferred while hidden.
     retirePanelReloads: (caseId) => {
       panelReloader.retire(caseId);

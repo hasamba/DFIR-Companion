@@ -441,7 +441,8 @@
         };
       const extGo = document.getElementById("veloExtGo");
       if (extGo) extGo.onclick = veloImportExternal;
-      loadVeloBundles(); // populate the bundle list even before a case is connected
+      // populate the bundle list even before a case is connected; a start-up read, so a background lane (#3620)
+      (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("veloBundles", loadVeloBundles);
     })();
   }
 
