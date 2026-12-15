@@ -87,6 +87,7 @@ import.
 | **Mobile** | iLEAPP / ALEAPP TSV exports (iOS and Android extractions), one artifact per import. Generic by design: LEAPP artifacts share no schema, so the parser finds each row's time column and renders the rest. A table with no time column (installed apps, permissions, accounts) is imported **undated** — see below |
 | **Exfiltration tooling** | rclone configuration (`rclone.conf`), rclone transfer log, MEGAsync/megacmd log — recovers remote destinations, file names, outcomes and the byte total. **Credentials are redacted in the parser**, so no token or secret key is ever stored, displayed, exported or sent to an AI |
 | **Malware analysis** | CAPEv2 report.json, CrowdStrike Falcon Sandbox summary JSON, sandbox report arrays, YARA CLI scan output (`yara -s -m`) |
+| **Vulnerability scans** | Nuclei results — JSON Lines (`-jsonl` / `-je`) or the JSON-array export; each finding is an exposure, not attacker activity — see [Nuclei scan results](#nuclei-scan-results) |
 | **Super-timeline** | Plaso/log2timeline psort CSV (dynamic and l2tcsv) — files over 200 MB are streamed line-by-line automatically; filter your `psort` output first to reduce size |
 | **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps), auditd logs (raw/ausearch/aureport), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
 | **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line, and any other message is read as syslog — each at the row's host and time. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
@@ -667,6 +668,33 @@ Three things are specific to Intact:
   those rows drop to Info with the reason shown in the row.
 - **Intact caps its tables.** A table that came back holding the cap is named in the import note:
   rows beyond it were never exported, so absence in that table is not evidence of absence.
+
+### Nuclei scan results
+
+Import the results of a [Nuclei](https://github.com/projectdiscovery/nuclei) scan you ran against your own
+assets — for example to show which exposed service had the weakness an attacker later used. Write the
+results with `-jsonl` (or `-je <file>`), or use the JSON-array export; drop the file on **Import** and it is
+recognised on its own. The Markdown export (`-me`) is not read.
+
+What each finding becomes:
+
+- **One event per finding**, described as *"Nuclei exposure finding: &lt;name&gt; (&lt;CVE ids&gt;)
+  [&lt;matcher&gt;] at &lt;target&gt;"*. A finding is **our weakness, not attacker activity** — nothing in the
+  event says an attack happened.
+- **The time is the scan time** — when Nuclei found the weakness, not when anyone used it. The event is
+  marked as scan time, so a gap between scan findings is never read as log tampering.
+- **Severity is Nuclei's own**: critical, high and medium carry over; low, info and unknown are Info. Info
+  findings (technology detection, banners) follow the normal rule: they are searchable in the
+  super-timeline and the AI never reads them.
+- **CVE ids** from the template's classification are in the description, so text search finds them and a
+  CVE on CISA KEV shows up in the KEV digest.
+- **IOCs** are the scanned host and its IP only. Values Nuclei extracted (versions, tokens) stay in the
+  event details and never become IOCs.
+- **Dropped on purpose**: the raw request, response and curl command — they are large and can carry live
+  session tokens. A user name and password written into a URL (`user:pass@`) is removed too. The uploaded
+  file itself is kept as evidence, like every import.
+- A line that is not a usable finding (bad JSON, no template, no time, no target) is skipped and counted in
+  the import note; the rest of the file still imports.
 
 ### Sandbox reports (CAPEv2, Falcon Sandbox)
 

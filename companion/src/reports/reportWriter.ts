@@ -7,7 +7,7 @@ import { loadFilteredState } from "./filteredState.js";
 import { withAiAgentRuns } from "./aiAgentCaseRuns.js";
 import { FullFilteredStates } from "./filteredStateCache.js";
 import type { CaseStateReader } from "../analysis/hostScopeLoad.js";
-import { liteStateCache } from "./reportLiteCache.js";
+import { liteStateCache, revisionLikelyCurrent } from "./reportLiteCache.js";
 import type { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { countsOnlyContainment, renderReportContents } from "./reportContents.js";
 import type { HostScopeLedger } from "../analysis/hostScope.js";
@@ -273,6 +273,13 @@ export class ReportWriter {
     if (!slim) return this.fullLoads.load(caseId, signal);
     const read = () => loadFilteredState(this.filteredSources(), caseId, { slim });
     return this.filteredLiteLoads.load(caseId, read, signal);
+  }
+
+  /** #3625: the revision of the kept full projection or slim state while likely current (a gate hint). */
+  keptRevision(caseId: string, kind: "full" | "slim"): string | null {
+    if (kind === "full") return this.fullLoads.keptRevision(caseId);
+    const held = this.filteredLiteLoads.heldRevision(caseId);
+    return revisionLikelyCurrent(held, this.state.databasePath(caseId)) ? held : null;
   }
 
   private async loadNotebook(caseId: string): Promise<NotebookEntry[] | undefined> {

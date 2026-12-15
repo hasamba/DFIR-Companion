@@ -45,7 +45,7 @@ const REPO = resolve(COMPANION, "..");
 const PRETTIER = resolve(COMPANION, "node_modules/prettier/bin/prettier.cjs");
 
 // Extensions Prettier owns here. Deliberately narrow: .md is excluded because the repo's markdown
-// (README, USER_MANUAL, CHANGELOG) is hand-laid-out prose with alignment Prettier would destroy.
+// (README, CHANGELOG) is hand-laid-out prose with alignment Prettier would destroy.
 const EXTENSIONS = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx|json|css|html|yml|yaml)$/;
 
 function git(args, { allowFail = false, buffer = false } = {}) {

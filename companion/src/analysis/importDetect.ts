@@ -24,6 +24,7 @@ import { isIntactMemoryFile, looksLikeIntactPrefix } from "./intactImport.js";
 import { parseCsv } from "./csvImport.js";
 import { looksLikeJournald } from "./journaldImport.js";
 import { looksLikeSysdig } from "./sysdigImport.js";
+import { looksLikeNuclei } from "./nucleiImport.js";
 import { looksLikeWinEventXml } from "./evtxXmlImport.js";
 import { looksLikeBashHistory } from "./bashHistoryImport.js";
 import { isEcarRecord } from "./ecarImport.js";
@@ -427,6 +428,8 @@ function detectJson(root: unknown, sample: Row): ImportKind {
   if (isMobsfReport(root)) return "mobsfpermission";
   if (isMobsfIosReport(root)) return "mobsfpermission"; // #1136: same kind, ingest dispatches internally
   if (isNfdumpFlowRecord(sample)) return "exporterflow";
+  // Nuclei findings (#3637): before the network/SIEM catch-alls their host/ip/port would trip.
+  if (looksLikeNuclei(sample)) return "nuclei";
   // Falcon (#2592): sensor rows, API alerts/detects, and LogScale rows wrapping third-party data.
   if (isCrowdstrikeRecord(sample) || isCrowdstrikeAlertFile(root, sample) || isCrowdstrikeWrapper(sample))
     return "crowdstrike";

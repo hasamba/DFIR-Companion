@@ -27,6 +27,7 @@ import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
 import type { ImportLock } from "../analysis/importLock.js";
 import type { ImportBase, ImportHostInput } from "../routes/context.js";
+import { declaredHost } from "./importDeclaredHost.js";
 import { importHostFields, importKapeOnHost } from "./kapeImportHost.js";
 import { dispatchCrowdstrike } from "./crowdstrikeDispatch.js";
 import type { AiControl } from "../analysis/aiControl.js";
@@ -419,6 +420,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importJournald(caseId, text, base));
       case "sysdig":
         return observe(pipeline.importSysdig(caseId, text, base));
+      case "nuclei":
+        return observe(pipeline.importNuclei(caseId, text, base));
       case "wazuh":
         return observe(pipeline.importWazuh(caseId, text, base));
       case "bashhistory":
@@ -791,9 +794,4 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     ingestDiskFile,
     dropBatch,
   };
-}
-
-// The Windows-log importers' option for an analyst-declared host (#1496); undefined when none.
-function declaredHost(base: ImportBase): { hostFallback: string; hostFallbackBasis: "analyst" } | undefined {
-  return base.assetHost ? { hostFallback: base.assetHost, hostFallbackBasis: "analyst" } : undefined;
 }
