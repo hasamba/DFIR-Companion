@@ -485,7 +485,7 @@ export function tokensToDocxChildren(tokens: TokensList): DocxChild[] {
 // The Word export builds one object per table cell and then a second, larger tree to pack it, so
 // its memory grows with the report's line count — about 50 KB per timeline row. A 60,000-line
 // report peaks near 3.3 GB on its own; a 210,000-event case ran the server out of an 8 GB heap
-// (#3633). Past this many Markdown lines the export is refused with a clear message instead.
+// (#3633). Past this many non-blank Markdown lines the export is refused with a clear message instead.
 export const DOCX_MAX_REPORT_LINES = 50_000;
 
 /** The report is too large to build as a .docx without exhausting the server's memory (#3633). */
@@ -499,9 +499,17 @@ export class DocxReportTooLargeError extends Error {
   }
 }
 
-function countLines(text: string): number {
-  let lines = 1;
-  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
+// Lines that carry content: a blank line between paragraphs builds nothing in the document.
+function countContentLines(text: string): number {
+  let lines = 0;
+  let start = 0;
+  while (start <= text.length) {
+    const end = text.indexOf("\n", start);
+    const stop = end === -1 ? text.length : end;
+    if (text.slice(start, stop).trim() !== "") lines++;
+    if (end === -1) break;
+    start = end + 1;
+  }
   return lines;
 }
 
@@ -566,7 +574,7 @@ ${renderScopeSection(hostScope)}`
       : md,
     caseDomains(state),
   );
-  const lineCount = countLines(mdWithScope);
+  const lineCount = countContentLines(mdWithScope);
   if (lineCount > DOCX_MAX_REPORT_LINES) throw new DocxReportTooLargeError(lineCount);
   const marked = new Marked({ gfm: true });
   // Same autolink kill-switch as html.ts — a bare `www.` host must not become a hyperlink here

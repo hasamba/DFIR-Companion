@@ -84,6 +84,14 @@ describe("Word export size limit (#3633)", () => {
     expect((err as Error).message).toMatch(/HTML or Markdown report/);
   }, 60_000);
 
+  it("does not count the blank lines between paragraphs toward the limit", async () => {
+    const state = emptyState("c1");
+    const paragraphs = Math.floor(DOCX_MAX_REPORT_LINES / 2) + 100; // raw lines > limit, content lines < limit
+    state.lastSummary = Array.from({ length: paragraphs }, (_, i) => `Line ${i}.`).join("\n\n");
+    const { buffer } = await renderDocxReportChecked(state);
+    expect(buffer.length).toBeGreaterThan(1024);
+  }, 120_000);
+
   it("still builds a report under the limit", async () => {
     const { buffer } = await renderDocxReportChecked(emptyState("c1"));
     expect(buffer.length).toBeGreaterThan(1024);
