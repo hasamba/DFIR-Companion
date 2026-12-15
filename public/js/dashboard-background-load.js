@@ -255,8 +255,9 @@
     document.addEventListener("visibilitychange", () => {
       // Back on the tab: probe now if one is due, but never cut short a back-off wait (#3656).
       if (shown && !document.hidden && !probeAbort) {
-        const left = Math.max(0, probeDueAt - Date.now());
-        scheduleProbe(left, probeDueAt);
+        // Clamped to the current back-off delay, so a wall clock set back cannot stretch the wait.
+        const left = Math.min(probeDelay(), Math.max(0, probeDueAt - Date.now()));
+        scheduleProbe(left, Date.now() + left);
       }
     });
 

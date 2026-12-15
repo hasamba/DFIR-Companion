@@ -378,4 +378,16 @@ describe("background load chip probe back-off (#3656)", () => {
     h.listeners.visibilitychange();
     expect(h.pending()).toEqual([0]); // already due: probe now
   });
+
+  it("a wall clock set back cannot stretch a back-off wait past its delay", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(100000);
+    const h = harness(["hang"]);
+    await start(h);
+    await timeOut(h);
+    expect(h.pending()).toEqual([10000]);
+    vi.setSystemTime(40000); // clock moved back a minute
+    h.listeners.visibilitychange();
+    expect(h.pending()).toEqual([10000]);
+  });
 });
