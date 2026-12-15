@@ -386,10 +386,10 @@ describe("IOC provenance kept per read revision, on the real stores (#3503)", ()
     await cases.createCase({ caseId: C2, name: "n", investigator: "i", aiProvider: null });
     stateStore = new StateStore(cases);
     superStore = new SuperTimelineStore(cases, 100_000);
-    // Every provenance build reads the graded rows once: count those worker requests.
+    // Every provenance build reads the graded rows (#3660: in pages): count those worker requests.
     const original = caseSqliteWorker.request.bind(caseSqliteWorker);
     vi.spyOn(caseSqliteWorker, "request").mockImplementation((message: { op?: string }) => {
-      if (message.op === "iocProvenanceGradedRows") lookups++;
+      if (message.op === "iocProvenanceGradedPage") lookups++;
       return original(message);
     });
     reads = createIocProvenanceReads({

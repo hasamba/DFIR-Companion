@@ -24,7 +24,7 @@ import {
   MAX_EXTRACTION_EVENTS,
   type IocProvenanceChain,
 } from "./iocProvenanceChain.js";
-import { requestIocGradedRows } from "./iocProvenanceGraded.js";
+import { buildGradedProvenance } from "./iocProvenanceGraded.js";
 import { requestIocChainRows } from "./iocChainRowsRequest.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 
@@ -205,10 +205,9 @@ export function createIocProvenanceReads(stores: IocProvenanceReadStores): IocPr
         };
       });
     }
-    const state = await stateStore.loadOverview(caseId);
-    const index = createIocSeverityRankIndex(state.iocs);
-    if (state.iocs.length > 0) index.add(await requestIocGradedRows(stateStore.databasePath(caseId)));
-    return classifyIocProvenance(state.iocs, index.finish());
+    // #3660: in pulled pages, at one write sequence of the case; restarts end busy, never one big read.
+    const loadOverview = stateStore.loadOverview.bind(stateStore);
+    return buildGradedProvenance(() => loadOverview(caseId), stateStore.databasePath(caseId));
   }
 
   // A request joins a running build only at the same revision: one that arrives after a write must
