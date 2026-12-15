@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A large case no longer runs the server out of memory** — after the memory wait a case read starts only if what one read needs fits; if it never does, the panels answer busy instead of the server being killed (part of #3625)
+- **A large case opens faster on a machine short of memory** — panels that reuse the case copy the server already holds no longer each wait 30 s for memory (closes #3625)
 - **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is swept once, keeps its banner, and is looked at again only when it or the tool setup changes (closes #3624)
 
 - **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)

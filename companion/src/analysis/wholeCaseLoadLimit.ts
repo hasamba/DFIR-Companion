@@ -112,3 +112,26 @@ export interface WholeCaseLoadOptions {
 
 /** The one limiter every StateStore.load in this process goes through. */
 export const wholeCaseLoads = new LoadLimiter(MAX_CONCURRENT_WHOLE_CASE_LOADS);
+
+/**
+ * #3625: a guard the heavy-read gate sets around a read it admitted on the WARM charge (the case copy
+ * the read needs was already held, so it was charged only what it builds on top). When that guess was
+ * wrong, the read would build a whole case on memory no one checked: every whole-case build calls
+ * beforeWholeCaseBuild() first, and inside such a read it waits for what the gate's guard allows
+ * (composition/heavyReadGate.ts). Outside one it resolves at once. The wait is tracked work, so the
+ * read keeps its gate slot while it waits even if its client has left.
+ */
+export type WholeCaseBuildGuard = () => Promise<void>;
+
+const buildGuards = new AsyncLocalStorage<WholeCaseBuildGuard>();
+
+/** Runs `fn` with `guard` ambient: whole-case builds it starts, at any depth, wait for it first. */
+export function runWithWholeCaseBuildGuard<T>(guard: WholeCaseBuildGuard, fn: () => T): T {
+  return buildGuards.run(guard, fn);
+}
+
+/** Before a whole-case build: waits for the ambient guard, if any (#3625). */
+export function beforeWholeCaseBuild(): Promise<void> {
+  const guard = buildGuards.getStore();
+  return guard ? trackedWork(guard) : Promise.resolve();
+}

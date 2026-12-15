@@ -76,6 +76,17 @@ export async function caseReadRevision(
   return [dbPath, seq, db, ...parts].join("|");
 }
 
+/**
+ * #3625: whether a kept revision is still the case's current one, judged synchronously by the database's
+ * write sequence alone (caseReadRevision's first two parts). A hint for the heavy-read gate's warm
+ * charge, never a reason to serve: a side-file or case.json change is not seen here, and the cache's own
+ * lookup still decides hit or miss (a wrong hint only means the read waits for memory before it loads).
+ */
+export function revisionLikelyCurrent(revision: string | null, dbPath: string): boolean {
+  if (revision === null) return false;
+  return revision.startsWith(`${dbPath}|${caseSqliteWorker.writeSequence(dbPath)}|`);
+}
+
 /** The report-lite cache of one ReportWriter; `src` is read per request, so it may be a late binding. */
 export function liteStateCache(
   src: () => { cases: CaseStore; state: { databasePath(caseId: string): string } },
@@ -110,6 +121,11 @@ export class ReportLiteCache<T> {
   /** Cases held (0 or 1). */
   get size(): number {
     return this.entry ? 1 : 0;
+  }
+
+  /** The revision kept for `caseId`, or null when another case or nothing is kept (#3625). */
+  heldRevision(caseId: string): string | null {
+    return this.entry?.caseId === caseId ? this.entry.revision : null;
   }
 
   load(caseId: string, read: CaseRead<T>, signal?: AbortSignal): Promise<T> {

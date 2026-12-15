@@ -35,13 +35,13 @@
 import { resolve } from "node:path";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { CaseStateReader } from "../analysis/hostScopeLoad.js";
-import { LoadLimiter } from "../analysis/wholeCaseLoadLimit.js";
+import { LoadLimiter, beforeWholeCaseBuild } from "../analysis/wholeCaseLoadLimit.js";
 import { onCaseForgotten } from "../storage/caseKeyedState.js";
 import { isReadOnlyScope } from "../storage/readOnlyScope.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import { loadFilteredState, type FilteredStateSources } from "./filteredState.js";
 import { CaseLoadCoalescer } from "./stateLoadGate.js";
-import { ReportLiteCache, caseReadRevision } from "./reportLiteCache.js";
+import { ReportLiteCache, caseReadRevision, revisionLikelyCurrent } from "./reportLiteCache.js";
 
 /** The projection itself is not a whole-case load; only the raw read inside it takes a permit. */
 const projectionLimiter = new LoadLimiter(Number.MAX_SAFE_INTEGER);
@@ -71,15 +71,29 @@ export class FullFilteredStates {
   /** The full filtered state (filteredState.ts) of `caseId`. */
   load(caseId: string, signal?: AbortSignal): Promise<InvestigationState> {
     const shared = this.sharing;
-    if (!shared) return this.plain.load(caseId, () => loadFilteredState(this.src(), caseId), signal);
+    // #3625: a projection build waits for the warm-read guard first (analysis/wholeCaseLoadLimit.ts).
+    if (!shared) {
+      const read = async () => {
+        await beforeWholeCaseBuild();
+        return loadFilteredState(this.src(), caseId);
+      };
+      return this.plain.load(caseId, read, signal);
+    }
     return this.kept.load(
       caseId,
-      (joined) => {
+      async (joined) => {
+        await beforeWholeCaseBuild();
         const raw = { load: (id: string) => shared.load(id, { signal: joined }) };
         return loadFilteredState({ ...this.src(), state: raw }, caseId);
       },
       signal,
     );
+  }
+
+  /** Whether the kept projection of `caseId` is likely current (#3625: a hint for the heavy-read gate). */
+  holdsCurrent(caseId: string): boolean {
+    if (!this.sharing) return false;
+    return revisionLikelyCurrent(this.kept.heldRevision(caseId), this.src().state.databasePath(caseId));
   }
 
   /** The unfiltered state, as StateStore.load(caseId) returns it (the geo map's own projection). */
