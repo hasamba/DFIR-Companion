@@ -2,7 +2,11 @@ import { describe, it, expect, afterEach } from "vitest";
 import express, { type Express, type Request, type Response } from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { HeavyReadGate, mountHeavyReadGate } from "../../src/composition/heavyReadGate.js";
+import {
+  HeavyReadGate,
+  SERVER_BUSY_HEADER,
+  mountHeavyReadGate,
+} from "../../src/composition/heavyReadGate.js";
 import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import type { Logger } from "../../src/logging/logger.js";
 import {
@@ -26,11 +30,16 @@ afterEach(async () => {
 
 interface StubBudget extends HeavyReadBudget {
   room: number;
+  /** What a read realistically needs alone, as a share of its estimate (#3625). */
+  floorShare: number;
 }
 
-function stubBudget(costs: Record<string, number>, room: number): StubBudget {
+function stubBudget(costs: Record<string, number>, room: number, floorShare = 1): StubBudget {
   const b: StubBudget = {
     room,
+    floorShare,
+    floor: (need) => need * b.floorShare,
+    describe: () => `room ${b.room}`,
     estimate: async (caseId) => {
       const cost = costs[caseId];
       if (cost === undefined) throw new Error("unknown case");
@@ -137,8 +146,11 @@ describe("heavy read gate with a memory budget (#2846)", () => {
     expect(await r.reply).toBe(200);
   });
 
-  it("with nothing running, a read larger than the budget starts after the idle hold: slow, never stuck", async () => {
-    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 200 }, stubBudget({ big: 50, big2: 50 }, 10));
+  it("with nothing running, a read larger than the budget starts after the idle hold when its floor fits", async () => {
+    const gate = new HeavyReadGate(
+      { ...limits, idleHoldMs: 200 },
+      stubBudget({ big: 50, big2: 50 }, 10, 0.1),
+    );
     const h = harness(gate);
     const port = await listen(h.app);
     const first = get(port, "/cases/big/state");
@@ -152,7 +164,7 @@ describe("heavy read gate with a memory budget (#2846)", () => {
 
   it("a read that waited behind others still gets the full idle hold once nothing is running", async () => {
     const hold = 1_500;
-    const gate = new HeavyReadGate({ ...limits, idleHoldMs: hold }, stubBudget({ a: 1, big: 50 }, 10));
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: hold }, stubBudget({ a: 1, big: 50 }, 10, 0.1));
     const h = harness(gate);
     const port = await listen(h.app);
     const a = get(port, "/cases/a/state");
@@ -306,4 +318,106 @@ describe("heavy read gate with a memory budget (#2846)", () => {
       setServerLogger(real);
     }
   });
+
+  // #3625: after the idle hold a read starts only if what it needs ALONE (its floor) fits. Starting
+  // one that does not fit is what took a server past the machine's memory.
+  it("after the idle hold, a read whose floor does not fit keeps waiting, and starts once it does", async () => {
+    const budget = stubBudget({ big: 50 }, 10, 0.4); // floor 20, room 10
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100, memoryGiveUpMs: 60_000 }, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    const big = get(port, "/cases/big/state");
+    await until(() => gate.waiting === 1);
+    await new Promise((r) => setTimeout(r, 100 + HEAVY_READ_BUDGET_RECHECK_MS * 1.5));
+    expect(h.order).toEqual([]); // the hold is over, but its floor still does not fit
+    budget.room = 25;
+    await until(() => h.order.length === 1, HEAVY_READ_BUDGET_RECHECK_MS * 3);
+    h.holds.get("big")!.resolve();
+    expect(await big.reply).toBe(200);
+  });
+
+  it("a read started on its floor runs alone, even when more memory shows up", async () => {
+    const budget = stubBudget({ big: 50, small: 1 }, 10, 0.1); // floor 5 fits, estimate 50 does not
+    const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100 }, budget);
+    const h = harness(gate);
+    const port = await listen(h.app);
+    const big = get(port, "/cases/big/state");
+    await until(() => h.order.length === 1, HEAVY_READ_BUDGET_RECHECK_MS * 3);
+    budget.room = 1_000; // the next probe shows plenty: the floor admission still holds the gate
+    const small = get(port, "/cases/small/state");
+    await until(() => gate.waiting === 1);
+    await new Promise((r) => setTimeout(r, HEAVY_READ_BUDGET_RECHECK_MS * 1.5));
+    expect(h.order).toEqual(["big"]);
+    h.holds.get("big")!.resolve();
+    await until(() => h.order.length === 2);
+    h.holds.get("small")!.resolve();
+    expect([await big.reply, await small.reply]).toEqual([200, 200]);
+  });
+
+  it("gives up after the memory deadline: every waiting read gets the busy answer, and the gate recovers", async () => {
+    const lines: string[] = [];
+    const real = getServerLogger();
+    setServerLogger({ ...real, info: (m: string) => lines.push(m) });
+    try {
+      const budget = stubBudget({ big: 50, big2: 50 }, 10, 0.4); // floor 20 never fits
+      const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100, memoryGiveUpMs: 400 }, budget);
+      const h = harness(gate);
+      const port = await listen(h.app);
+      const replies = [busyGet(port, "/cases/big/state"), busyGet(port, "/cases/big2/state")];
+      const answers = await Promise.all(replies);
+      expect(answers).toEqual([
+        { status: 503, busy: "1" },
+        { status: 503, busy: "1" },
+      ]);
+      expect(h.order).toEqual([]);
+      expect(gate.waiting).toBe(0);
+      expect(lines.some((l) => /\[heavy-read\] not enough free memory/.test(l) && /rss \d+ MB/.test(l))).toBe(
+        true,
+      );
+      const asked = Date.now();
+      expect(await busyGet(port, "/cases/big/state")).toEqual({ status: 503, busy: "1" }); // still short
+      expect(Date.now() - asked).toBeLessThan(100); // at once: no second hold for a dashboard retry
+      budget.room = 1_000; // memory came back: the next read goes straight in
+      const next = get(port, "/cases/big/state");
+      await until(() => h.order.length === 1);
+      h.holds.get("big")!.resolve();
+      expect(await next.reply).toBe(200);
+    } finally {
+      setServerLogger(real);
+    }
+  });
+
+  it("logs the memory numbers when a read starts on its floor after the hold", async () => {
+    const lines: string[] = [];
+    const real = getServerLogger();
+    setServerLogger({ ...real, info: (m: string) => lines.push(m) });
+    try {
+      const gate = new HeavyReadGate({ ...limits, idleHoldMs: 100 }, stubBudget({ big: 50 }, 10, 0.1));
+      const h = harness(gate);
+      const port = await listen(h.app);
+      const big = get(port, "/cases/big/state");
+      await until(() => h.order.length === 1, HEAVY_READ_BUDGET_RECHECK_MS * 3);
+      h.holds.get("big")!.resolve();
+      expect(await big.reply).toBe(200);
+      const started = lines.find((l) => l.includes("starting a case read alone"));
+      expect(started).toMatch(/rss \d+ MB, heap \d+ MB, room 10/);
+    } finally {
+      setServerLogger(real);
+    }
+  });
 });
+
+/** A GET's status and its server-busy marker. */
+function busyGet(port: number, path: string): Promise<{ status: number; busy: string | undefined }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path, agent: false }, (res) => {
+      res.resume();
+      const busy = res.headers[SERVER_BUSY_HEADER.toLowerCase()];
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, busy: typeof busy === "string" ? busy : undefined }),
+      );
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
