@@ -24,10 +24,16 @@ import { emitImportDebug } from "./importDebugEmit.js";
  */
 
 // The kinds that stream at 32 MB and whose whole read is charged by size: SIEM and EVTX XML only.
-const STREAM_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>(["siem", "evtxxml"]);
+// Azure traffic analytics (#3693) streams on the same terms as SIEM JSON Lines.
+const STREAM_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>(["siem", "evtxxml", "azuretraffic"]);
 // Every kind importWindowsLogFile reads from disk — a streamed run and its resume (#3594: Hayabusa
 // JSON Lines over the whole-read cap, decided by decideHayabusaDiskStream).
-const DISK_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>(["siem", "evtxxml", "hayabusa"]);
+const DISK_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>([
+  "siem",
+  "evtxxml",
+  "hayabusa",
+  "azuretraffic",
+]);
 
 export function isWindowsLogStreamKind(kind: string): kind is WindowsLogStreamKind {
   return DISK_KINDS.has(kind);
@@ -55,7 +61,7 @@ export async function decideWindowsLogDiskStream(
 ): Promise<boolean> {
   if (!STREAM_KINDS.has(a.kind) || a.gzip || a.size < threshold) return false;
   if (await hasUtf16Bom(a.handle)) return false;
-  return a.kind === "evtxxml" || (await probeSiemJsonLinesHead(a.handle));
+  return a.kind === "evtxxml" || (await probeSiemJsonLinesHead(a.handle)); // SIEM / Azure traffic: JSON Lines
 }
 
 /**

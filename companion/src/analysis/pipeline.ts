@@ -442,14 +442,15 @@ export class AnalysisPipeline {
   importAzureFlowLog(...args: ImporterArgs<typeof ingest.importAzureFlowLog>): Promise<InvestigationState> {
     return ingest.importAzureFlowLog(this.importCtx, ...args);
   }
+  importAzureTraffic(...args: ImporterArgs<typeof ingest.importAzureTraffic>): Promise<InvestigationState> {
+    return ingest.importAzureTraffic(this.importCtx, ...args); // #3693
+  }
   importGcpFlowLog(...args: ImporterArgs<typeof ingest.importGcpFlowLog>): Promise<InvestigationState> {
     return ingest.importGcpFlowLog(this.importCtx, ...args);
   }
-
   importDiskImageLog(...args: ImporterArgs<typeof ingest.importDiskImageLog>): Promise<InvestigationState> {
     return ingest.importDiskImageLog(this.importCtx, ...args);
   }
-
   importBulkExtractorUrl(
     ...args: ImporterArgs<typeof ingest.importBulkExtractorUrl>
   ): Promise<InvestigationState> {
