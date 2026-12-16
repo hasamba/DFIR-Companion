@@ -51,6 +51,7 @@ describe("Azure traffic analytics import (#3693)", () => {
     expect(exfil?.sources).toEqual(["Azure traffic analytics"]);
     expect(state.forensicTimeline.find((e) => e.dstIp === "203.0.113.90")?.severity).toBe("Medium");
     expect(state.iocs.map((i) => i.value)).toEqual(["203.0.113.90"]);
+    expect(state.iocs[0].note).toBe("C2: controller");
     const note = lastNote(state);
     expect(note).toContain("Azure traffic analytics import:");
     expect(note).toContain("1 status row(s) skipped");
@@ -85,6 +86,24 @@ describe("Azure traffic analytics import (#3693)", () => {
       if (prev === undefined) delete process.env.DFIR_MAX_EVENTS;
       else process.env.DFIR_MAX_EVENTS = prev;
     }
+  });
+
+  it("a denial the case already holds still makes this export's later allow denied-then-allowed", async () => {
+    const { pipeline } = await makePipeline();
+    const denied = netRow({
+      FlowStatus: "Denied",
+      AclRule: "deny-smb",
+      FlowStartTime: "2026-01-10T02:05:00Z",
+    });
+    const allowed = netRow({
+      FlowStartTime: "2026-01-10T02:40:00Z",
+      FlowIntervalStartTime: "2026-01-10T02:30:00Z",
+    });
+    await pipeline.importAzureTraffic("c1", jsonl([denied]), opts("t1"));
+    const second = await pipeline.importAzureTraffic("c1", jsonl([denied, allowed]), opts("t2"));
+    expect(lastNote(second)).toContain("1 duplicate record(s) skipped");
+    const allow = second.forensicTimeline.find((e) => e.description.includes(", allowed"));
+    expect(allow?.severity).toBe("Medium");
   });
 
   it("reads a stored file from disk through the windows-log disk family, as the route does", async () => {

@@ -232,6 +232,11 @@ export class AzureTrafficBuilder {
     );
   }
 
+  /** Non-blank JSON Lines lines that held no JSON object: counted malformed, never silently lost. */
+  noteMalformedLines(n: number): void {
+    this.result.malformed += n;
+  }
+
   /** One record, in file order. Await it: a full ledger batch is classified before the next record. */
   async add(rec: Row): Promise<void> {
     const ordinal = this.result.total++;
@@ -280,6 +285,8 @@ export class AzureTrafficBuilder {
   }
 
   private fold(item: GateItem, verdict?: RecordVerdict, identity?: CloudRecordIdentity): void {
+    // A denial the case already holds is still context for this export's allows (never counted again).
+    if (item.kind === "pair") this.noteDenied(item.fields, item.pair);
     if (verdict === "duplicate") return;
     if (item.kind === "threat") {
       const t = item.threat;
@@ -325,14 +332,17 @@ export class AzureTrafficBuilder {
       if (!isPrivateAddress(peer))
         addIoc(this.sink, "ip", peer, undefined, "Azure traffic analytics MaliciousFlow");
     }
-    if (/^denied$/i.test(f.status)) {
-      const at = Date.parse(f.start); // the denied flow's own start, not its interval's
-      const prev = this.denied.get(facts.pairKey);
-      if (prev === undefined || at < prev) this.denied.set(facts.pairKey, at);
-    }
     // A group's text and identity come from its first row (all rows are Info until finish), so a later row
     // carries only what the aggregator folds — building its envelope would be thrown away.
     this.agg.add(stampLineRow(pairRow(item, key, isNew), verdict, identity), item.ordinal);
+  }
+
+  private noteDenied(f: FlowRowFields, pair: FlowPair): void {
+    if (!/^denied$/i.test(f.status)) return;
+    const key = this.pairKey(f, pair);
+    const at = Date.parse(f.start); // the denied flow's own start, not its interval's
+    const prev = this.denied.get(key);
+    if (prev === undefined || at < prev) this.denied.set(key, at);
   }
 
   private pairKey(f: FlowRowFields, pair: FlowPair): string {

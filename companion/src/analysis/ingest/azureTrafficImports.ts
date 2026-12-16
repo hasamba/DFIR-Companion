@@ -112,6 +112,7 @@ async function commitAzureTraffic(
       id: `${opts.idPrefix}i${i + 1}`,
       type: c.type,
       value: c.value,
+      ...(c.note ? { note: c.note.slice(0, 500) } : {}), // the Azure threat verdict
       ...(c.provenance ? { provenance: c.provenance } : {}),
     })),
     mitreTechniques: [],

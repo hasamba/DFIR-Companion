@@ -14,14 +14,39 @@ import {
   type AzureTrafficParseResult,
 } from "./azureTrafficAnalytics.js";
 
-/** Parse an export held as text (JSON Lines, a JSON array, or any shape `extractRecords` reads). */
+/**
+ * Parse an export held as text. JSON Lines is read line by line exactly as the disk path reads it (a
+ * non-blank line that is no JSON object is counted malformed, never silently lost); any other shape
+ * (a JSON array, one document) goes through `extractRecords`.
+ */
 export async function parseAzureTraffic(
   text: string,
   opts: AzureTrafficOptions = {},
 ): Promise<AzureTrafficParseResult> {
   const builder = new AzureTrafficBuilder(opts);
-  for (const rec of extractRecords(text).records) await builder.add(rec);
-  return builder.finish();
+  if (await feedLines(builder, text.split(/[\r\n]/))) return builder.finish();
+  const whole = new AzureTrafficBuilder(opts);
+  for (const rec of extractRecords(text).records) await whole.add(rec);
+  return whole.finish();
+}
+
+/** Feeds JSON Lines into the builder; false (nothing fed) when no line is a JSON object. */
+async function feedLines(
+  builder: AzureTrafficBuilder,
+  lines: Iterable<string> | AsyncIterable<string>,
+): Promise<boolean> {
+  let records = 0;
+  let rejected = 0;
+  for await (const line of lines) {
+    const rec = siemRecordFromLine(line);
+    if (rec) {
+      records++;
+      await builder.add(rec);
+    } else if (line.trim()) rejected++;
+  }
+  if (records === 0) return false;
+  builder.noteMalformedLines(rejected);
+  return true;
 }
 
 /**
@@ -34,13 +59,6 @@ export async function parseAzureTrafficFile(
   io: { signal?: AbortSignal; chunkBytes?: number } = {},
 ): Promise<AzureTrafficParseResult> {
   const builder = new AzureTrafficBuilder(opts);
-  let records = 0;
-  for await (const line of textLines(readDecodedText(path, io).chunks)) {
-    const rec = siemRecordFromLine(line);
-    if (!rec) continue;
-    records++;
-    await builder.add(rec);
-  }
-  if (records === 0) return parseAzureTraffic(decodeImportedText(await readFile(path)), opts);
-  return builder.finish();
+  if (await feedLines(builder, textLines(readDecodedText(path, io).chunks))) return builder.finish();
+  return parseAzureTraffic(decodeImportedText(await readFile(path)), opts);
 }

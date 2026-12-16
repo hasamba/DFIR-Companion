@@ -290,6 +290,16 @@ describe("the event cap", () => {
 });
 
 describe("reading from disk", () => {
+  it("counts a damaged line between good ones as malformed, on both paths", async () => {
+    const text = `${JSON.stringify(netRow())}\n{"SrcIp": "10.20.1.5", "Dest\n${JSON.stringify(netRow())}\n`;
+    const path = join(await mkdtemp(join(tmpdir(), "dfir-nta-")), "nta.jsonl");
+    await writeFile(path, text);
+    for (const r of [await parseAzureTraffic(text), await parseAzureTrafficFile(path)]) {
+      expect(r.malformed).toBe(1);
+      expect(r.flowRows).toBe(2);
+    }
+  });
+
   it("imports exactly what the whole-text path imports", async () => {
     const text = jsonl([
       netRow(),
