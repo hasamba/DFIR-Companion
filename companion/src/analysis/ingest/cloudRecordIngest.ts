@@ -10,6 +10,7 @@
 // seen. A streaming import (#2303) runs the same three calls once per batch. Without a
 // cloudRecordStore (minimal/test wirings) the plan is inert: no gate, no provenance, no note.
 
+import { currentMergeSession } from "../mergeSession.js";
 import { createHash } from "node:crypto";
 import type { ImportContext } from "./importContext.js";
 import type { CloudRecordIdentity } from "../cloudRecordIdentity.js";
@@ -46,7 +47,8 @@ export async function planCloudRecords(
   const store = ctx.opts.cloudRecordStore;
   if (!store) return { identities: [], members: [] };
   const identities = identify();
-  const verdicts = await store.classify(caseId, identities);
+  // Inside a drop batch's merge hold the earlier files' ledger writes wait for its save (#3676).
+  const verdicts = await store.classify(caseId, identities, currentMergeSession(caseId)?.ledgerKnown());
   const members: SourceRecordMember[] = [];
   const provenance = recordProvenance(idPrefix, members);
   return { gate: { identities, verdicts: verdicts.verdicts }, provenance, identities, verdicts, members };
@@ -101,12 +103,20 @@ export async function settleCloudRecords(
     const id = plan.identities[i];
     return id && keptVariants.has(variant(id.key, id.payloadHash)) ? v : ("duplicate" as const);
   });
-  try {
-    // The batch's ownership is written with its ledger rows (cloudRecordStore.commit), so Undo can
-    // claim every committed row even if the membership write below fails.
-    await store.commit(caseId, plan.identities, verdicts, importOpts.idPrefix, importOpts.label);
-    await store.recordMembers(caseId, members);
-  } catch {
-    debug?.observed("record_ledger_write_failed");
-  }
+  const write = async (): Promise<void> => {
+    try {
+      // The batch's ownership is written with its ledger rows (cloudRecordStore.commit), so Undo can
+      // claim every committed row even if the membership write below fails.
+      await store.commit(caseId, plan.identities, verdicts, importOpts.idPrefix, importOpts.label);
+      await store.recordMembers(caseId, members);
+    } catch {
+      debug?.observed("record_ledger_write_failed");
+    }
+  };
+  // A drop batch's merge hold (#3676): the merge is held, not saved, so the ledger write waits for the
+  // hold's save (a failed save drops it); the later files of the hold classify against it meanwhile.
+  const session = currentMergeSession(caseId);
+  if (!session?.holding()) return write();
+  session.noteLedger(plan.identities.filter((_, i) => verdicts[i] !== "duplicate"));
+  await session.afterSave(importOpts.label, write);
 }

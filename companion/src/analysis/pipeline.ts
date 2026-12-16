@@ -8,8 +8,8 @@ import { type ExecSummary, type ExplainEventResult, type RemediationPlan } from 
 import type { mergeDelta, WindowContext } from "./stateMerge.js";
 import { mergeDeltaYielding } from "./mergeYielding.js";
 import { announceCaseMerge, mergeIntoCase, type CaseMergeResult } from "./caseMerge.js";
+import { currentMergeSession, serializeInMergeHold } from "./mergeSession.js";
 import type { MergeCommitHooks } from "./mergeCommitCheck.js";
-
 import { checkConfiguredPromptDrift } from "./promptCapabilities.js";
 import { type SuggestOutcome } from "./taggerRuleSuggest.js";
 import { type SynthThinkingInput } from "./synthThinking.js";
@@ -148,8 +148,7 @@ export class AnalysisPipeline {
     return mergeDeltaYielding(state, delta, { ...refused, iocAliases: aliases });
   }
 
-  // An importer's merge + save + announce (#1874, analysis/caseMerge.ts), with the same IOC aliases as
-  // mergeWithAliases. `hooks`: the caller's commit point is the save, not the announce (#3583).
+  // An importer's merge + save + announce (#1874, analysis/caseMerge.ts), with the same IOC aliases as mergeWithAliases. `hooks`: the caller's commit point is the save, not the announce (#3583).
   private async mergeIntoCase(
     caseId: string,
     delta: Parameters<typeof mergeDelta>[1],
@@ -160,14 +159,15 @@ export class AnalysisPipeline {
     const withRefusals = await withDistinctBareHosts(this.opts.hostDuplicateDismissalStore, caseId, ctx);
     const withAliases = aliases ? { ...withRefusals, iocAliases: aliases } : withRefusals;
     const merge = (state: InvestigationState) => mergeDeltaYielding(state, delta, withAliases);
-    const out = await mergeIntoCase(this.opts.stateStore, caseId, delta, withAliases, merge, hooks);
-    await announceCaseMerge(this.opts, caseId, out);
+    const session = currentMergeSession(caseId); // a drop batch's merge hold (#3676)
+    const out = await mergeIntoCase(this.opts.stateStore, caseId, delta, withAliases, merge, hooks, session);
+    if (!out.deferred) await announceCaseMerge(this.opts, caseId, out); // a held one: at its flush
     return out;
   }
 
-  // Serializes the load->merge->save critical section of every import/analyze method per caseId, so two concurrent imports for the same case can't race (second save clobbering the first's merged delta). See src/analysis/stateLock.ts. Falls back to running fn immediately when no lock is configured (e.g. some script/test call sites). CAUTION: never call this from inside another withStateLock/runExclusive callback for the SAME caseId — that nests onto the outer call's own unresolved promise and deadlocks.
+  // Serializes the load->merge->save critical section of every import/analyze method per caseId, so two concurrent imports for the same case can't race (second save clobbering the first's merged delta). See src/analysis/stateLock.ts. Falls back to running fn immediately when no lock is configured (e.g. some script/test call sites). CAUTION: never call this from inside another withStateLock/runExclusive callback for the SAME caseId — that nests onto the outer call's own unresolved promise and deadlocks. Inside a drop batch's merge hold (#3676) the hold owns the lock: its importers serialize on the hold's own mutex.
   private withStateLock<T>(caseId: string, fn: () => Promise<T>): Promise<T> {
-    return this.opts.stateLock ? this.opts.stateLock.runExclusive(caseId, fn) : fn();
+    return serializeInMergeHold(caseId, fn) ?? this.opts.stateLock?.runExclusive(caseId, fn) ?? fn();
   }
 
   // Wraps the module-level withRetry() with server-log visibility: every AI call site in this class routes through here, not withRetry() directly — a failed/retried AI call also logs a WARN per attempt with the case id, call label, provider error kind, and retry/give-up state.

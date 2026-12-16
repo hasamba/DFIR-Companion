@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,13 +26,18 @@ const ct = (i: number): Buffer =>
 
 function resolveImportKind(_name: string, text: string): string {
   if (text.startsWith('{"Records"')) return "aws";
+  if (text.includes('"ActionType"')) return "mdehunting";
   if (/sshd\[/.test(text)) return "syslog";
   return "unknown";
 }
 
 type BatchBehaviour = (req: DropBatchRequest) => DiskBatchResult;
 
-async function seed(files: Record<string, Buffer | string>, behaviour: BatchBehaviour) {
+async function seed(
+  files: Record<string, Buffer | string>,
+  behaviour: BatchBehaviour,
+  opts: { text?: boolean; before?: (store: CaseStore, dropDir: string) => Promise<void> } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-batch-sweep-"));
   const store = new CaseStore(root);
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -40,6 +46,7 @@ async function seed(files: Record<string, Buffer | string>, behaviour: BatchBeha
     await mkdir(join(dropDir, rel, ".."), { recursive: true });
     await writeFile(join(dropDir, rel), body);
   }
+  await opts.before?.(store, dropDir);
   const order: string[] = [];
   const batches: DropBatchRequest[] = [];
   const dropBatch: DiskBatchIngest = {
@@ -55,6 +62,21 @@ async function seed(files: Record<string, Buffer | string>, behaviour: BatchBeha
       },
     ),
     recoverDropBatch: vi.fn(async () => {}),
+    ...(opts.text
+      ? {
+          ingestTextBatch: vi.fn(
+            async (_caseId: string, req: DropBatchRequest, onFileDone: (r: string) => void) => {
+              batches.push(req);
+              const r = behaviour(req);
+              for (const x of r.results) {
+                order.push(`text:${x.relpath}`);
+                onFileDone(x.relpath);
+              }
+              return r;
+            },
+          ),
+        }
+      : {}),
   };
   const ingestDiskFile: DropFolderDeps["ingestDiskFile"] = vi.fn(
     async (_c: string, _k: string, _h: FileHandle, name: string) => {
@@ -205,5 +227,78 @@ describe("drop folder hands runs of small CloudTrail gzip files to a batch (#254
       },
     );
     expect(s.order).toEqual(["batch:a.json.gz", "solo:b.json.gz", "batch:c.json.gz", "batch:d.json.gz"]);
+  });
+});
+
+const mde = (i: number): string =>
+  JSON.stringify({ Timestamp: "2026-01-01T00:00:00Z", ActionType: "LogonSuccess", DeviceName: `h${i}` }) +
+  "\n";
+
+describe("drop folder hands runs of small uncompressed text files to a text batch (#3676)", () => {
+  it("a text run batches; gzip CloudTrail, an image and another kind keep their own paths and places", async () => {
+    const s = await seed(
+      {
+        "a1.jsonl": mde(1),
+        "a2.jsonl": mde(2),
+        "b.log": "Oct 1 10:00:00 h sshd[1]: x\n",
+        "c1.json.gz": ct(1),
+        "c2.json.gz": ct(2),
+        "d1.jsonl": mde(3),
+        "d2.jsonl": mde(4),
+        "e.png": Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      },
+      allOk,
+      { text: true },
+    );
+    expect(s.order.filter((o) => !o.startsWith("solo:e.png"))).toEqual([
+      "text:a1.jsonl",
+      "text:a2.jsonl",
+      "solo:b.log",
+      "batch:c1.json.gz",
+      "batch:c2.json.gz",
+      "text:d1.jsonl",
+      "text:d2.jsonl",
+    ]);
+    expect(s.batches.map((b) => b.kind)).toEqual(["mdehunting", "aws", "mdehunting"]);
+    for (const f of ["a1.jsonl", "a2.jsonl", "d1.jsonl", "d2.jsonl"]) expect(s.log).toContain(f);
+  });
+
+  it("without a text batch the same files import one by one", async () => {
+    const s = await seed({ "a1.jsonl": mde(1), "a2.jsonl": mde(2) }, allOk);
+    expect([...s.order].sort()).toEqual(["solo:a1.jsonl", "solo:a2.jsonl"]);
+  });
+
+  it("a run with a member whose earlier import never returned imports one by one (crash-loop guard)", async () => {
+    const s = await seed({ "a1.jsonl": mde(1), "a2.jsonl": mde(2), "a3.jsonl": mde(3) }, allOk, {
+      text: true,
+      before: async (store, dropDir) => {
+        const st = await stat(join(dropDir, "a2.jsonl"));
+        await mkdir(store.stateDir("c1"), { recursive: true });
+        await writeFile(
+          join(store.stateDir("c1"), "drop-inflight.json"),
+          JSON.stringify({
+            entries: [{ relpath: "a2.jsonl", size: st.size, mtimeMs: st.mtimeMs, starts: 1 }],
+          }),
+        );
+      },
+    });
+    expect([...s.order].sort()).toEqual(["solo:a1.jsonl", "solo:a2.jsonl", "solo:a3.jsonl"]);
+  });
+
+  it("a text batch counts a start for each member and clears it when the batch returns", async () => {
+    let during = "";
+    let stateDir = "";
+    const s = await seed(
+      { "a1.jsonl": mde(1), "a2.jsonl": mde(2) },
+      (req) => {
+        during = readFileSync(join(stateDir, "drop-inflight.json"), "utf8");
+        return allOk(req);
+      },
+      { text: true, before: async (store) => void (stateDir = store.stateDir("c1")) },
+    );
+    expect(existsSync(join(stateDir, "drop-inflight.json"))).toBe(false);
+    expect(s.order).toEqual(["text:a1.jsonl", "text:a2.jsonl"]);
+    expect(during).toContain("a1.jsonl");
+    expect(during).toContain("a2.jsonl");
   });
 });

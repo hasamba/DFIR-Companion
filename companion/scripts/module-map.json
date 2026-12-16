@@ -1152,6 +1152,8 @@
     "mergeYielding.ts": "analysis/timeline",
     "iocMergeSupport.ts": "analysis/timeline",
     "caseMerge.ts": "analysis/timeline",
+    "mergeSession.ts": "analysis/timeline",
+    "pipelineMergeSession.ts": "analysis/timeline",
     "incrementalMerge.ts": "analysis/timeline",
     "mergeCommitCheck.ts": "analysis/timeline",
     "incrementalMergeRows.ts": "analysis/timeline",

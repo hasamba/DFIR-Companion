@@ -13,6 +13,7 @@ import { fixedPointsYielding } from "./mergeYielding.js";
 import { mapYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { mergeIndexEntry } from "./mergeIndex.js";
 import { settleFailedWrite, type MergeCommitHooks } from "./mergeCommitCheck.js";
+import { MergeFlushError, type MergeSession } from "./mergeSession.js";
 
 /**
  * Merge an importer's delta into a case and save it (#1874) — the incremental merge when it can show
@@ -25,6 +26,8 @@ import { settleFailedWrite, type MergeCommitHooks } from "./mergeCommitCheck.js"
 export interface CaseMergeResult {
   state: InvestigationState;
   complete: boolean;
+  /** Held by a merge session (#3676), not saved yet: the session's flush saves and announces it. */
+  deferred?: boolean;
 }
 
 /** The stamp a case's merge index must carry to be trusted: this merge's version and this build's. */
@@ -66,9 +69,13 @@ export async function mergeIntoCase(
   ctx: WindowContext,
   fullMerge: (state: InvestigationState) => InvestigationState | Promise<InvestigationState>,
   hooks?: MergeCommitHooks,
+  session?: MergeSession,
 ): Promise<CaseMergeResult> {
   const log = getServerLogger();
   const stamp = mergeStampFor(ctx.distinctBareHosts);
+  // A session holding a state: the next merge applies to it, in memory (#3676). The stored case is
+  // behind it, so neither the incremental merge nor a load may read it until the flush.
+  if (session?.holding()) return holdMerge(session, await fullMerge(session.state!), delta, ctx, stamp);
   const incremental = supportsIncremental(store);
   if (incremental) {
     let result: Awaited<ReturnType<typeof mergeIncrementally>> | undefined;
@@ -93,6 +100,10 @@ export async function mergeIntoCase(
       return { state: result.state, complete: false };
     }
     if (result) log.info(`[merge] full-state merge: ${result.reason}`, { caseId });
+  }
+  if (session) {
+    session.loads++;
+    return holdMerge(session, await fullMerge(await store.load(caseId)), delta, ctx, stamp);
   }
   const merged = await fullMerge(await store.load(caseId));
   if (!incremental) {
@@ -123,6 +134,67 @@ export async function mergeIntoCase(
     log.warn(`[merge] could not index the case after a full merge (${reason})`, { caseId });
   }
   return { state: merged, complete: true };
+}
+
+function holdMerge(
+  session: MergeSession,
+  merged: InvestigationState,
+  delta: AnalysisDelta,
+  ctx: WindowContext,
+  stamp: string,
+): CaseMergeResult {
+  session.hold(merged, { delta, ctx, stamp }, ctx.sourceScreenshots[0] ?? "import");
+  return { state: merged, complete: true, deferred: true };
+}
+
+/**
+ * Save what a merge session holds (#3676): one full save and one index pass for every merge it held,
+ * then the steps that waited for the save. Returns the saved state, or undefined when nothing was
+ * held. A save that throws is checked against the case like any merge's (the last held merge's
+ * note): committed → kept; otherwise the held merges are dropped and MergeFlushError names them.
+ */
+export async function flushMergeSession(
+  store: StateStore,
+  session: MergeSession,
+): Promise<InvestigationState | undefined> {
+  const merged = session.state;
+  const last = session.last;
+  if (!merged || !last) return undefined;
+  const labels = [...session.heldLabels];
+  const caseId = session.caseId;
+  const incremental = supportsIncremental(store);
+  let saved: SavedFull | undefined;
+  try {
+    if (incremental) saved = await saveFullForMerge(store, merged);
+    else await store.save(merged);
+  } catch (err) {
+    let committed = false;
+    let unknown = false;
+    const hooks: MergeCommitHooks = {
+      onSaved: () => (committed = true),
+      onUnknown: () => (unknown = true),
+    };
+    try {
+      await settleFailedWrite(store, caseId, merged, last.delta, last.ctx, hooks, err);
+    } catch {
+      /* not committed, or unknown: the flush failed */
+    }
+    if (!committed) {
+      session.discard();
+      throw new MergeFlushError(labels, err, unknown);
+    }
+  }
+  if (saved) {
+    try {
+      await indexAfterFullSave(store, caseId, merged, saved, last.stamp, last.ctx);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      getServerLogger().warn(`[merge] could not index the case after a full merge (${reason})`, { caseId });
+    }
+  }
+  await session.runQueued();
+  session.saved();
+  return merged;
 }
 
 /**

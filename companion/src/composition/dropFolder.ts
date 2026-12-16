@@ -727,7 +727,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         progress: (relpath) => count?.fileDone(relpath),
         resolveImportKind,
         recordImportFailure: (name, err, debug) => recordImportFailure(caseId, "drop", name, err, debug),
-        ...(dropBatch ? { dropBatch } : {}),
+        ...(dropBatch ? { dropBatch, textSniff: { maxBytes: dropMaxBytes, rawExtClaimed } } : {}), // #3676
         onRecorded: recorder.flush,
         inFlight, // #2713
         ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry

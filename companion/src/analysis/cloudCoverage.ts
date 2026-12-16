@@ -1,3 +1,4 @@
+import { currentMergeSession } from "./mergeSession.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -292,11 +293,14 @@ export async function persistCloudCoverage(
   coverage: readonly CloudCoverageDraft[],
 ): Promise<void> {
   if (!coverage.length || !store) return;
-  try {
-    await store.record(caseId, coverage);
-  } catch {
-    /* best-effort */
-  }
+  const write = (): Promise<void> =>
+    store.record(caseId, coverage).then(
+      () => undefined,
+      () => undefined, // best-effort
+    );
+  // In a drop batch's merge hold the upload's rows are not saved yet: its coverage waits too (#3676).
+  const session = currentMergeSession(caseId);
+  await (session ? session.afterSave("cloud coverage", write) : write());
 }
 
 // ───────────────────────────── read-time summary and caveats ─────────────────────────────

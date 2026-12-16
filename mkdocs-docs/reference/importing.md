@@ -3894,8 +3894,49 @@ If the server stops in the middle of a batch, the files stay in `drop/`. The nex
 grades the rows the interrupted batch had already added, then imports the files again. Their
 records are already in the ledger, so they add nothing a second time.
 
-Other cloud exports (Microsoft 365, GCP, Azure, GuardDuty) and plain `.json` CloudTrail files are
-still imported one file at a time.
+### Runs of small uncompressed exports are merged with one save
+
+Many exports also arrive as runs of small uncompressed files: one file per table of a Defender XDR
+advanced-hunting export, a SIEM export split into pages, GCP or Azure activity logs written per
+hour. On a large case, adding each of them on its own meant reading the whole case, checking it and
+writing it back once per file, which took tens of seconds per file.
+
+The watcher now batches a continuous run of small uncompressed files of one of these kinds:
+
+- **Defender advanced hunting** (`mdehunting`),
+- **generic SIEM / EDR JSON** (`siem`),
+- **GCP Cloud Audit and Azure Activity logs** (`cloud`).
+
+The same limits as for CloudTrail apply: up to 100 files and 32 MB per batch, each file under 4 MB,
+from the same `asset=<HOST>` folder, in name order. A file that the watcher would not read as
+text on its own (a zip, an image, a file a tool claims, a large SIEM file it reads in parts) never
+joins a batch. A file that turns out to be of another kind when read in full leaves the batch and
+imports on its own, in its place.
+
+Everything listed above for CloudTrail batches holds here too: each file is its own evidence file
+with its own hash, custody record and import number, files are added in order, a file that fails
+fails alone, and the batch has one Undo step, one analysis run and one grading pass.
+
+What is new is how the files are added to the case. The watcher reads the whole case once, adds the
+files to it one after another in memory, and writes the case back once. The result is the same as
+adding them one at a time. While it does this, your own edits to the case (adding an event, an IOC,
+a note) wait. To keep that wait bounded, the watcher stops adding files after about 20 seconds,
+writes the case back, lets your edits through and then goes on with the rest of the batch. An edit
+can therefore wait those 20 seconds plus one write of the case, which grows with the case: on a case
+of 100,000 events the longest wait measured was under a minute. Duplicate GCP / Azure records across the files of a
+batch are skipped exactly as they are one file at a time.
+
+If writing the case back fails, every file added since the last write fails, nothing of them is
+kept (not even their duplicate-record ledger entries), and dropping them again imports them in full.
+If the write failed in a way the companion cannot check (the case could not be read back), the files
+also fail, as a single import would, but some of their rows may be in the case; the next sweep
+grades them.
+If the server stops before the case is written back, nothing of those files is in the case and they
+are still in `drop/`, so the next sweep imports them again.
+
+Other cloud exports (Microsoft 365, GuardDuty, Okta, Google Workspace) and plain `.json`
+CloudTrail files are still imported one file at a time: their importers read the case or sign-in
+history between files, so they cannot be merged in memory.
 
 ## SO-CRATES (direct API)
 

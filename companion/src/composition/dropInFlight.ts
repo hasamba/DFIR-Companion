@@ -21,7 +21,8 @@
  * written never stops an import, it only loses the count.
  *
  * Every single-file import of the sweep is guarded (composition/dropBatch.ts); the gzip CloudTrail
- * batch path has its own marker. A file that never reaches its import (refused at the sniff, pending
+ * batch path has its own marker. A text batch (#3676) counts a start for every member and, when any
+ * member has an unreturned start, runs the members one by one so the culprit is found alone. A file that never reaches its import (refused at the sniff, pending
  * for a tool) never writes an entry.
  */
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -52,6 +53,11 @@ export interface DropInFlight {
    * refusal whose move fails (or a crash before the move) refuses again on the next sweep.
    */
   refusal(caseId: string, relpath: string, version: DropFileVersion): Promise<string | null>;
+  /**
+   * True when this version of the file has a start that never returned (#3676): a text batch it
+   * would join runs one by one instead, so the crash guard can tell which file it was.
+   */
+  started?(caseId: string, relpath: string, version: DropFileVersion): Promise<boolean>;
   /** The file's import was granted the case's import section: count one start. */
   begin(caseId: string, relpath: string, version: DropFileVersion): Promise<void>;
   /** The import returned (ok or failed), or a refused file left drop/: forget the file. */
@@ -106,6 +112,11 @@ export function createDropInFlight(store: CaseStore): DropInFlight {
       return prior && sameVersion(prior, version) && prior.starts >= DROP_CRASH_LIMIT
         ? crashLoopReason(prior.starts)
         : null;
+    },
+    started: async (caseId, relpath, version) => {
+      const entries = await readEntries(pathOf(caseId)).catch(() => [] as Entry[]);
+      const prior = entries.find((e) => e.relpath === relpath);
+      return !!prior && sameVersion(prior, version) && prior.starts > 0;
     },
     begin: (caseId, relpath, version) =>
       update(caseId, (entries) => {

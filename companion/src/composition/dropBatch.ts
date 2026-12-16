@@ -20,6 +20,7 @@ import { logLine } from "../logging/serverLogger.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { sniffImportFileHeadDetail } from "../routes/importFileHead.js";
 import { joinReasons, type ProcessedVersion } from "./dropStuck.js";
+import { sniffDropTextFile, type DropTextSniffDeps } from "./dropTextSniff.js";
 import {
   DROP_BATCH_FILE_MAX_BYTES,
   DROP_BATCH_KINDS,
@@ -100,6 +101,8 @@ export interface DropSweepDeps {
   recordImportFailure: (name: string, err: unknown, debug?: ImportDebugRecorder) => void;
   /** Absent in wirings without the batch path (tests): every file imports on its own. */
   dropBatch?: DiskBatchIngest;
+  /** The drop folder's routing the text batch's sniff mirrors (#3676); absent → no text batch. */
+  textSniff?: DropTextSniffDeps;
   /** Called after each file's outcome is tallied, so the log and status can be written as files finish (#2715). */
   onRecorded?: (tally: SweepTally) => Promise<void>;
   /** The crash-loop guard (#2713, composition/dropInFlight.ts); absent → no guard. */
@@ -139,9 +142,18 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
     work.shift();
     if (head.type !== "batch") continue;
     const stats = new Map(head.files.map((f) => [f.relpath, f]));
+    const ingest = head.mode === "text" ? d.dropBatch.ingestTextBatch : d.dropBatch.ingestDiskBatch;
+    if (!ingest) {
+      work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
+      continue;
+    }
+    if (head.mode === "text" && !(await beginTextBatch(d, head.files))) {
+      work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
+      continue;
+    }
     let r: DiskBatchResult;
     try {
-      r = await d.dropBatch.ingestDiskBatch(
+      r = await ingest(
         d.caseId,
         {
           kind: head.kind,
@@ -158,6 +170,8 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
         `[drop] ${d.caseId}: batch failed — ${(e as Error).message}; the rest waits for the next sweep`,
       );
       break;
+    } finally {
+      if (head.mode === "text") for (const f of head.files) await d.inFlight?.end(d.caseId, f.relpath);
     }
     for (const res of r.results) await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
     noteBatchCounts(tally, r);
@@ -176,13 +190,35 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
   return tally;
 }
 
-/** The head sniff of every file that could batch (small, gzip magic) — advisory; the batch re-checks. */
+/**
+ * The crash-loop guard for a text batch (#3676, composition/dropInFlight.ts): false when a member
+ * has a start that never returned — the run then imports one by one, where the guard refuses only
+ * the file that keeps stopping the server. Otherwise every member's start is counted.
+ */
+async function beginTextBatch(d: DropSweepDeps, files: readonly DropFileStat[]): Promise<boolean> {
+  const guard = d.inFlight;
+  if (!guard) return true;
+  for (const f of files) if (await guard.started?.(d.caseId, f.relpath, f)) return false;
+  for (const f of files) await guard.begin(d.caseId, f.relpath, f);
+  return true;
+}
+
+/**
+ * The head sniff of every file that could batch — small gzip CloudTrail, or (#3676) a small text file
+ * of a text-batch kind the one-at-a-time path would read whole. Advisory; the batch re-checks.
+ */
 async function sniffAll(files: readonly DropFileStat[], d: DropSweepDeps): Promise<Map<string, DropSniff>> {
   const out = new Map<string, DropSniff>();
+  const textOn = !!d.textSniff && !!d.dropBatch?.ingestTextBatch;
   for (const f of files) {
     if (f.size > DROP_BATCH_FILE_MAX_BYTES) continue;
-    const sniff = await sniffDropFile(join(d.dropDir, f.relpath), f.relpath, d.resolveImportKind);
+    const full = join(d.dropDir, f.relpath);
+    const sniff = await sniffDropFile(full, f.relpath, d.resolveImportKind);
     if (sniff && DROP_BATCH_KINDS.has(sniff.kind)) out.set(f.relpath, sniff);
+    else if (!sniff && textOn) {
+      const text = await sniffDropTextFile(full, f, d.resolveImportKind, d.textSniff!);
+      if (text) out.set(f.relpath, text);
+    }
   }
   return out;
 }
