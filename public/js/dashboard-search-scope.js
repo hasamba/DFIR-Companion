@@ -395,7 +395,9 @@
           ? p.message || "nothing to synthesize"
           : `synthesized: ${p.findings} findings, ${p.mitreTechniques} techniques` +
             (p.attackerPath ? ", attack path" : "") +
-            (p.narrativeTimeline ? ", narrative" : "");
+            (p.narrativeTimeline ? ", narrative" : "") +
+            // #3696: a run with no rollback point says so.
+            (p.backupWarning ? " — no backup was made: " + p.backupWarning : "");
         // refresh state in case the WS push was missed
         fetch(`/cases/${caseId}/state`)
           .then((r) => r.json())

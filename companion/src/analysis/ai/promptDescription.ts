@@ -14,6 +14,7 @@
 // prompts/*.ts, so a change here does not require a fresh attestation.
 
 import { splitDerivedNotes } from "../derivedNote.js";
+import { shortenEntraGrant } from "./entraGrantPrompt.js";
 
 /** The row budget most renderers used before #959 — the synthesis timeline row and its siblings. */
 export const PROMPT_DESCRIPTION_MAX = 240;
@@ -47,10 +48,13 @@ function runAcross(text: string, at: number): [number, number] | null {
   return end - start > MAX_NAME_RUN ? null : [start, end];
 }
 
-/** `head … tail` inside `max` characters; the text itself when it already fits. */
-export function headAndTail(text: string, max: number): string {
+/**
+ * `head … tail` inside `max` characters; the text itself when it already fits. `tailLength` is the
+ * tail's share (default PROMPT_DESCRIPTION_TAIL); the head never drops below its floor.
+ */
+export function headAndTail(text: string, max: number, tailLength?: number): string {
   if (text.length <= max) return text;
-  const tail = Math.min(PROMPT_DESCRIPTION_TAIL, Math.max(0, max - HEAD_MIN - ELLIPSIS.length));
+  const tail = Math.min(tailLength ?? PROMPT_DESCRIPTION_TAIL, Math.max(0, max - HEAD_MIN - ELLIPSIS.length));
   const head = Math.max(HEAD_MIN, max - tail - ELLIPSIS.length);
   const headEnd = runAcross(text, head)?.[0] ?? head;
   const tailStart = runAcross(text, text.length - tail)?.[1] ?? text.length - tail;
@@ -69,7 +73,7 @@ export function promptDescription(
   const text = description ?? "";
   if (text.length <= max) return text;
   const { base, notes } = splitDerivedNotes(text);
-  if (!notes) return headAndTail(text, max);
+  if (!notes) return shortenBase(text, max);
   // The notes are the reason the event was raised; they get the budget first and the base takes
   // what is left. A run of notes longer than the whole budget is itself head-and-tailed.
   const shownNotes = headAndTail(notes, max);
@@ -77,5 +81,10 @@ export function promptDescription(
     HEAD_MIN + ELLIPSIS.length + PROMPT_DESCRIPTION_TAIL,
     max - shownNotes.length - 1,
   );
-  return `${headAndTail(base.trimEnd(), baseBudget)} ${shownNotes}`;
+  return `${shortenBase(base.trimEnd(), baseBudget)} ${shownNotes}`;
+}
+
+/** The base text cut to `max`: an Entra grant row keeps its subject (#3706), any other row head + tail. */
+function shortenBase(text: string, max: number): string {
+  return shortenEntraGrant(text, max, headAndTail, HEAD_MIN, ELLIPSIS) ?? headAndTail(text, max);
 }
