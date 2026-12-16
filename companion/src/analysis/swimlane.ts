@@ -1,5 +1,5 @@
 import type { ForensicEvent, Severity } from "./stateTypes.js";
-import { extractAccounts } from "./assetGraph.js";
+import { eventAccounts } from "./eventAccounts.js";
 import { tacticForTechniques } from "./mitreTactics.js";
 
 export type SwimlaneGroupBy = "asset" | "severity" | "tactic";
@@ -102,7 +102,7 @@ export function buildSwimlaneData(events: ForensicEvent[], groupBy: SwimlaneGrou
         const name = e.asset.trim();
         ensureLane(`host:${name.toLowerCase()}`, name, "host").events.push(ev);
       } else {
-        const accounts = extractAccounts(e.description);
+        const accounts = eventAccounts(e);
         if (accounts.length > 0) {
           ensureLane(`account:${accounts[0].toLowerCase()}`, accounts[0], "account").events.push(ev);
         } else {

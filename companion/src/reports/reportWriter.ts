@@ -20,6 +20,7 @@ import { forensicTimelineCsv, geoMapCsv } from "./csv.js";
 import { buildAttackLayer, type NavigatorLayer } from "./attackLayer.js";
 import { toTimesketchJsonl } from "../integrations/timesketch/timesketchMap.js";
 import { buildAssetGraph, type AssetGraph, type TimeWindow } from "../analysis/assetGraph.js";
+import { buildAssetGraphYielding } from "../analysis/assetGraphYielding.js";
 import { buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
 import { evidenceGraphRead, type EvidenceGraphRead } from "../analysis/sharedHostLinks.js";
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
@@ -358,7 +359,7 @@ export class ReportWriter {
   // time `window` (#83) further narrows the graph to events in that range before overrides apply.
   async assetGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<AssetGraph> {
     const state = await this.loadFilteredState(caseId, false, signal);
-    const graph = buildAssetGraph(state, window);
+    const graph = await buildAssetGraphYielding(state, window); // #3664: in slices
     const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
     return applyAssetOverrides(graph, overrides);
   }

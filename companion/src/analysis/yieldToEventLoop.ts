@@ -44,3 +44,16 @@ export async function mapYielding<T, R>(
   }
   return out;
 }
+
+/** `items.forEach(fn)` in slices that yield to the event loop: the same calls, in the same order (#3664). */
+export async function forEachYielding<T>(
+  items: readonly T[],
+  fn: (item: T, index: number) => void,
+  budgetMs = SLICE_BUDGET_MS,
+): Promise<void> {
+  const clock = createSliceClock(budgetMs);
+  for (let i = 0; i < items.length; i++) {
+    fn(items[i], i);
+    if (clock.due()) await yieldToEventLoop();
+  }
+}

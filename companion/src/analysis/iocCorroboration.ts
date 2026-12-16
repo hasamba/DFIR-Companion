@@ -31,9 +31,21 @@ export function deriveIocSources(
   iocs: readonly IOC[],
   events: readonly ForensicEvent[],
 ): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  if (iocs.length === 0 || events.length === 0) return out;
+  if (iocs.length === 0 || events.length === 0) return {};
+  const acc = createIocSourcesAccumulator(iocs);
+  events.forEach((e, i) => acc.add(e, i));
+  return acc.finish();
+}
 
+/** One event at a time, then the result (#3664): deriveIocSources and its yielding sibling share it. */
+export interface IocEventAccumulator<R> {
+  add(e: ForensicEvent, index: number): void;
+  finish(): R;
+}
+
+export function createIocSourcesAccumulator(
+  iocs: readonly IOC[],
+): IocEventAccumulator<Record<string, string[]>> {
   const index = new Map<string, Set<string>>();
   const add = (raw: string | undefined, sources: string[]): void => {
     if (!raw) return;
@@ -46,26 +58,29 @@ export function deriveIocSources(
     }
     for (const s of sources) set.add(s);
   };
-
-  for (const e of events) {
-    const sources = realSources(e);
-    if (sources.length === 0) continue;
-    add(e.sha256, sources);
-    add(e.md5, sources);
-    add(e.srcIp, sources);
-    add(e.dstIp, sources);
-    add(e.path, sources);
-    const tokens = (e.description || "").match(TOKEN_RE);
-    if (tokens) for (const t of tokens) add(t, sources);
-  }
-
-  for (const ioc of iocs) {
-    const v = ioc.value.trim().toLowerCase();
-    if (v.length < 3) continue;
-    const set = index.get(v);
-    if (set && set.size > 0) out[ioc.id] = [...set].sort();
-  }
-  return out;
+  return {
+    add(e) {
+      const sources = realSources(e);
+      if (sources.length === 0) return;
+      add(e.sha256, sources);
+      add(e.md5, sources);
+      add(e.srcIp, sources);
+      add(e.dstIp, sources);
+      add(e.path, sources);
+      const tokens = (e.description || "").match(TOKEN_RE);
+      if (tokens) for (const t of tokens) add(t, sources);
+    },
+    finish() {
+      const out: Record<string, string[]> = {};
+      for (const ioc of iocs) {
+        const v = ioc.value.trim().toLowerCase();
+        if (v.length < 3) continue;
+        const set = index.get(v);
+        if (set && set.size > 0) out[ioc.id] = [...set].sort();
+      }
+      return out;
+    },
+  };
 }
 
 // iocId → how many tools observed the value INDEPENDENTLY (#3244): one record read by two parsers is
@@ -76,29 +91,44 @@ export function deriveIocIndependentTools(
   iocs: readonly IOC[],
   events: readonly ForensicEvent[],
 ): Record<string, number> {
-  const out: Record<string, number> = {};
+  const acc = createIocIndependentAccumulator(iocs, events);
+  if (!acc) return {};
+  events.forEach((e, i) => acc.add(e, i));
+  return acc.finish();
+}
+
+/** Undefined when there is nothing to count (no usable IOC value, or no event): the answer is {}. */
+export function createIocIndependentAccumulator(
+  iocs: readonly IOC[],
+  events: readonly ForensicEvent[],
+): IocEventAccumulator<Record<string, number>> | undefined {
   const wanted = new Map<string, number[]>();
   for (const ioc of iocs) {
     const v = ioc.value.trim().toLowerCase();
     if (v.length >= 3) wanted.set(v, []);
   }
-  if (wanted.size === 0 || events.length === 0) return out;
-  events.forEach((e, i) => {
-    if (realSources(e).length === 0) return;
-    const hit = new Set<string>();
-    const add = (raw: string | undefined): void => {
-      const key = raw?.trim().toLowerCase();
-      if (key && wanted.has(key)) hit.add(key);
-    };
-    [e.sha256, e.md5, e.srcIp, e.dstIp, e.path].forEach(add);
-    for (const t of (e.description || "").match(TOKEN_RE) ?? []) add(t);
-    for (const k of hit) wanted.get(k)!.push(i);
-  });
-  for (const ioc of iocs) {
-    const idxs = wanted.get(ioc.value.trim().toLowerCase());
-    if (idxs?.length) out[ioc.id] = independentToolCount(idxs.map((i) => events[i])).independent;
-  }
-  return out;
+  if (wanted.size === 0 || events.length === 0) return undefined;
+  return {
+    add(e, i) {
+      if (realSources(e).length === 0) return;
+      const hit = new Set<string>();
+      const add = (raw: string | undefined): void => {
+        const key = raw?.trim().toLowerCase();
+        if (key && wanted.has(key)) hit.add(key);
+      };
+      [e.sha256, e.md5, e.srcIp, e.dstIp, e.path].forEach(add);
+      for (const t of (e.description || "").match(TOKEN_RE) ?? []) add(t);
+      for (const k of hit) wanted.get(k)!.push(i);
+    },
+    finish() {
+      const out: Record<string, number> = {};
+      for (const ioc of iocs) {
+        const idxs = wanted.get(ioc.value.trim().toLowerCase());
+        if (idxs?.length) out[ioc.id] = independentToolCount(idxs.map((i) => events[i])).independent;
+      }
+      return out;
+    },
+  };
 }
 
 // Convenience for callers that want only the corroborated IOCs (2+ distinct tools).

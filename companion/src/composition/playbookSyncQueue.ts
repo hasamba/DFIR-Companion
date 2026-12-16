@@ -7,13 +7,17 @@
  * arrives while another is already WAITING joins that one: it would read the same case, so running
  * it twice only costs a second whole-case load. The panel and the coach card asking at the same
  * moment, or a synthesis finishing during a "Sync from analysis", therefore cost one rebuild.
+ *
+ * `arg` (#3664) reaches `run` as the request that started the rebuild gave it; a request that joins a
+ * waiting rebuild shares it, argument included (the playbook passes how to read the case, and both
+ * ways read the same current state).
  */
-export function createPlaybookSyncQueue<T>(
-  run: (caseId: string) => Promise<T>,
-): (caseId: string) => Promise<T> {
+export function createPlaybookSyncQueue<T, A = undefined>(
+  run: (caseId: string, arg?: A) => Promise<T>,
+): (caseId: string, arg?: A) => Promise<T> {
   const tails = new Map<string, Promise<unknown>>();
   const waiting = new Map<string, Promise<T>>();
-  return (caseId: string): Promise<T> => {
+  return (caseId: string, arg?: A): Promise<T> => {
     const joined = waiting.get(caseId);
     if (joined) return joined;
     const prev = tails.get(caseId) ?? Promise.resolve();
@@ -21,7 +25,7 @@ export function createPlaybookSyncQueue<T>(
       .catch(() => undefined)
       .then(() => {
         waiting.delete(caseId); // started: a later request must read the case after this one
-        return run(caseId);
+        return run(caseId, arg);
       });
     waiting.set(caseId, next);
     const tail = next.catch(() => undefined);

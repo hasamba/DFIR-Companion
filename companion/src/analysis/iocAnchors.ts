@@ -278,6 +278,12 @@ export interface RankConnectiveOptions {
   // scopedEvents }, undefined, aliasIndex)` — when the caller has already built it, so it is not
   // built twice (#3619). Anything else gives a different answer.
   graph?: AssetGraph;
+  // deriveIocSources / deriveIocIndependentTools of exactly `(state.iocs, scopedEvents)`, when the
+  // caller has already built them (#3664: the playbook derive builds them once, in slices, for both
+  // of its connective rankings). Neither depends on the alias index. Anything else gives a different
+  // answer.
+  sources?: Record<string, string[]>;
+  independent?: Record<string, number>;
 }
 
 // Rank the case's indicators by connective reach. Only indicators that are connective (touch ≥
@@ -294,8 +300,8 @@ export function rankConnectiveIocs(
   const graph =
     opts.graph ?? buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, opts.aliasIndex);
   const assetById = new Map(graph.assets.map((a) => [a.id, a] as const));
-  const toolsByIocId = deriveIocSources(state.iocs, scopedEvents);
-  const independentByIocId = deriveIocIndependentTools(state.iocs, scopedEvents); // #3244
+  const toolsByIocId = opts.sources ?? deriveIocSources(state.iocs, scopedEvents);
+  const independentByIocId = opts.independent ?? deriveIocIndependentTools(state.iocs, scopedEvents); // #3244
   // The FULL set of the case's own host assets (not just this IOC's touched hosts) — used to catch
   // a verdict on the org's OWN shared infrastructure (see isKnownHostAsset above).
   const hostNames = new Set(graph.assets.filter((a) => a.type === "host").map((a) => shortHost(a.name)));

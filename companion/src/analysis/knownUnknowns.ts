@@ -22,6 +22,7 @@ import type { NextTechnique } from "./adversaryEmulation.js";
 import type { PlaybookMatch } from "./playbookMatch.js";
 import { rankHosts } from "./hostRanking.js";
 import { rankConnectiveIocs } from "./iocAnchors.js";
+import type { AssetGraph } from "./assetGraph.js";
 import { buildEvidenceGraph } from "./evidenceGraph.js";
 import { byEventTime } from "./forensicSort.js";
 import type { ImportYieldWarning } from "./importMeta.js";
@@ -174,10 +175,23 @@ function lateralHosts(state: InvestigationState): string[] {
   return uniq(out);
 }
 
+/**
+ * What connectiveHosts would otherwise build itself (#3664): the RAW asset graph of the state
+ * (buildAssetGraph(state), no alias index: this branch resolves aliases afterwards, see below) and
+ * the corroboration maps over (state.iocs, state.forensicTimeline). The playbook derive builds them
+ * once, in slices. Anything else gives a different answer.
+ */
+export interface ConnectiveInputs {
+  graph: AssetGraph;
+  sources: Record<string, string[]>;
+  independent: Record<string, number>;
+}
+
 // Hosts touched by the case's connective (cross-host / multi-tool) IOCs — where a C2 channel would show.
-function connectiveHosts(state: InvestigationState): string[] {
+function connectiveHosts(state: InvestigationState, prebuilt?: ConnectiveInputs): string[] {
   const out: string[] = [];
-  for (const a of rankConnectiveIocs(state, state.forensicTimeline, { max: 20 })) out.push(...a.hosts);
+  for (const a of rankConnectiveIocs(state, state.forensicTimeline, { max: 20, ...prebuilt }))
+    out.push(...a.hosts);
   return uniq(out);
 }
 
@@ -202,6 +216,7 @@ function targetHostsForTactic(
   scopedEvents: readonly ForensicEvent[],
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
+  connective?: ConnectiveInputs,
 ): string[] {
   const resolve = (raw: string): string => (aliasIndex ? resolveHost(aliasIndex, raw) : raw);
   const resolveUniq = (hosts: readonly (string | undefined)[]): string[] =>
@@ -216,7 +231,7 @@ function targetHostsForTactic(
       return (l.length ? l : fallback).slice(0, MAX_HOSTS_PER_TACTIC);
     }
     case "Command and Control": {
-      const c = resolveUniq(connectiveHosts(state));
+      const c = resolveUniq(connectiveHosts(state, connective));
       return (c.length ? c : fallback).slice(0, MAX_HOSTS_PER_TACTIC);
     }
     default:
@@ -236,11 +251,12 @@ export function tacticCollectDirectives(
   scopedEvents: readonly ForensicEvent[],
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
+  connective?: ConnectiveInputs,
 ): CollectDirective[] {
   const specs = TACTIC_EVIDENCE[tactic];
   if (!specs || !specs.length) return [];
   const primary = specs[0];
-  const hosts = targetHostsForTactic(tactic, state, scopedEvents, topHosts, aliasIndex);
+  const hosts = targetHostsForTactic(tactic, state, scopedEvents, topHosts, aliasIndex, connective);
   return hosts.map((host) => ({
     host,
     logSource: primary.logSource,

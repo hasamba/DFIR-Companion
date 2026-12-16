@@ -1,4 +1,4 @@
-import { extractAccounts } from "./assetGraph.js";
+import { eventAccounts } from "./eventAccounts.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
@@ -70,7 +70,7 @@ function span(ordered: readonly ForensicEvent[]): Pick<CockpitStoryShape, "first
 // value; the first-seen spelling is the one kept.
 function firstTouch(
   ordered: readonly ForensicEvent[],
-  valuesOf: (event: ForensicEvent) => string[],
+  valuesOf: (event: ForensicEvent) => readonly string[],
   keyOf: (value: string) => string = (value) => value,
 ): string[] {
   const seen = new Map<string, string>();
@@ -103,8 +103,8 @@ function hostKey(aliasIndex?: HostAliasIndex): (host: string) => string {
   return aliasIndex ? (host) => resolveHost(aliasIndex, host) : (host) => host.toLowerCase();
 }
 
-function accountsOf(event: ForensicEvent): string[] {
-  return extractAccounts(event.description ?? "");
+function accountsOf(event: ForensicEvent): readonly string[] {
+  return eventAccounts(event); // #3664: read once per event, shared with the other panels
 }
 
 export function deriveStoryShape(
