@@ -7,6 +7,7 @@ import { gzipSync } from "node:zlib";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { createDropFolder, dropDirOf, type DropFolderDeps } from "../../src/composition/dropFolder.js";
+import { ImportMemoryRefusedError } from "../../src/analysis/importMemoryGuard.js";
 
 // #2336 — the drop folder reads a cloud audit export or a Plaso super-timeline the way Import-from-
 // path does: a gzip head is detected and decompressed on read, and a file over DFIR_DROP_MAX_BYTES
@@ -304,5 +305,33 @@ describe("a streamed import that throws fails its file, once (#3687)", () => {
     const said = JSON.stringify(notices);
     expect(said).toContain("law-0001/AzureDiagnostics.jsonl.gz");
     expect(said).toContain("decompresses more than 1000");
+  });
+
+  it("waits, without storing a copy, while other imports hold the memory, then imports once", async () => {
+    let busy = true;
+    const admitImport: DropFolderDeps["admitImport"] = vi.fn(async () => {
+      if (busy) throw new ImportMemoryRefusedError("not enough memory right now", true);
+      return () => undefined;
+    });
+    const s = await seed("ct.json.gz", gzipSync(cloudTrail(2)), { admitImport });
+    await sweepTwice(s);
+    expect(s.calls).toHaveLength(0); // never started, so no evidence copy was stored
+    expect((await stat(join(s.dropDir, "ct.json.gz"))).isFile()).toBe(true);
+    expect((await s.dropStatusStore.load("c1")).failed).toEqual([]);
+    busy = false;
+    await sweepTwice(s);
+    expect(s.calls).toHaveLength(1);
+    expect((await stat(join(s.dropDir, "_processed", "ct.json.gz"))).isFile()).toBe(true);
+  });
+
+  it("a memory refusal with nothing else running fails the file instead of waiting forever", async () => {
+    const admitImport: DropFolderDeps["admitImport"] = vi.fn(async () => {
+      throw new ImportMemoryRefusedError("this file needs more memory than the machine has", false);
+    });
+    const s = await seed("ct.json.gz", gzipSync(cloudTrail(2)), { admitImport });
+    const status = await sweepTwice(s);
+    expect(s.calls).toHaveLength(0);
+    expect(status.failed[0]?.reason).toMatch(/more memory than the machine has/);
+    expect((await stat(join(s.dropDir, "_failed", "ct.json.gz"))).isFile()).toBe(true);
   });
 });

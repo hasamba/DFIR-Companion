@@ -214,11 +214,9 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const dropPollMs = Math.min(600, Math.max(2, Number(process.env.DFIR_DROP_POLL_S) || 10)) * 1000;
   const { maxBytes: dropMaxBytes, oversizeReason } = dropReadLimitsFromEnv(deps.dropWholeReadSafeBytes);
   const streamDropFile = createDropStreamer({
-    resolveImportKind,
-    ingestDiskFile,
-    dropMaxBytes,
+    ...{ resolveImportKind, ingestDiskFile, dropMaxBytes, admit: deps.admitImport }, // #2336, #3687
     veloSinkWired: () => !!options.bulkImportSink, // #2705
-  }); // #2336
+  });
   const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits);
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
