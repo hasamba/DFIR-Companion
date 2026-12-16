@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildEvidenceGraph } from "../../src/analysis/evidenceGraph.js";
 import { buildEvidenceGraphYielding } from "../../src/analysis/evidenceGraphYielding.js";
+import { createEvidenceGraphBuilder } from "../../src/analysis/evidenceGraphBuild.js";
 import {
   buildSharedHostLinks,
   buildSharedHostLinksYielding,
@@ -177,5 +178,18 @@ describe("evidenceGraphReadYielding (#3667)", () => {
   it("hands the event loop turns while it works", async () => {
     const { turns } = await countTurns(() => evidenceGraphReadYielding(parityState(), undefined, 0));
     expect(turns).toBeGreaterThan(10);
+  });
+});
+
+// The passes whose items are groups of events (a hash's or account's hosts, a hash's writes, a node's
+// eventIds) run on the exact clock in a sliced build; the per-event passes keep the strided one.
+describe("evidence graph group passes", () => {
+  it("marks the emit, ran_on and kill-chain passes as group passes, and only those", () => {
+    const { passes } = createEvidenceGraphBuilder(emptyState("c1"));
+    const groups = passes.map((p, i) => (p.groups ? i : -1)).filter((i) => i >= 0);
+    // spawned, hash acc, hash emit, account acc, account emit, directed hop, lineage acc, lineage emit,
+    // network flow, ran_on, kill chain
+    expect(passes).toHaveLength(11);
+    expect(groups).toEqual([2, 4, 7, 9, 10]);
   });
 });

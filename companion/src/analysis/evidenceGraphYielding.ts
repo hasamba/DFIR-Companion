@@ -11,7 +11,12 @@ import type { TimeWindow } from "./assetGraph.js";
 import type { EvidenceGraph } from "./evidenceGraph.js";
 import { createEvidenceGraphBuilder } from "./evidenceGraphBuild.js";
 import type { InvestigationState } from "./stateTypes.js";
-import { SLICE_BUDGET_MS, forEachYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
+import {
+  SLICE_BUDGET_MS,
+  forEachGroupYielding,
+  forEachYielding,
+  yieldToEventLoop,
+} from "./yieldToEventLoop.js";
 
 export async function buildEvidenceGraphYielding(
   state: InvestigationState,
@@ -20,7 +25,9 @@ export async function buildEvidenceGraphYielding(
 ): Promise<EvidenceGraph> {
   const builder = createEvidenceGraphBuilder(state, window);
   for (const pass of builder.passes) {
-    await forEachYielding(pass.items(), (item) => pass.step(item), budgetMs);
+    // Group items (a node's eventIds, a hash's hosts) take up to a few hundred ms each: the exact clock.
+    const each = pass.groups ? forEachGroupYielding : forEachYielding;
+    await each(pass.items(), (item) => pass.step(item), budgetMs);
     await yieldToEventLoop();
   }
   return builder.finish();

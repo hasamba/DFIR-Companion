@@ -29,6 +29,11 @@ import type { EvidenceEdge, EvidenceGraph, EvidenceNode, EvidenceNodeKind } from
 export interface EvidenceGraphPass {
   items(): readonly unknown[];
   step(item: unknown): void;
+  /**
+   * The items are groups of events (a hash's hosts, a node's eventIds), a few hundred of them costing
+   * up to a few hundred ms each: a sliced build reads the clock after every one of them.
+   */
+  groups?: true;
 }
 
 export interface EvidenceGraphBuilder {
@@ -39,6 +44,10 @@ export interface EvidenceGraphBuilder {
 
 function pass<T>(items: () => readonly T[], step: (item: T) => void): EvidenceGraphPass {
   return { items, step };
+}
+
+function groupPass<T>(items: () => readonly T[], step: (item: T) => void): EvidenceGraphPass {
+  return { items, step, groups: true };
 }
 
 // Kill-chain order — used only to tie-break the dominant-tactic vote deterministically (the
@@ -203,7 +212,7 @@ function sharedHashPasses({ ensureNode, addEdge }: GraphMaps, timeline: readonly
       });
     }
   };
-  return [pass(() => timeline, accumulate), pass(() => [...byHash], emit)];
+  return [pass(() => timeline, accumulate), groupPass(() => [...byHash], emit)];
 }
 
 // ── lateral_move (account): same account active on ≥2 distinct hosts (account → host star) ──
@@ -239,7 +248,7 @@ function sharedAccountPasses({ ensureNode, addEdge }: GraphMaps, timeline: reado
       });
     }
   };
-  return [pass(() => timeline, accumulate), pass(() => [...byAccount], emit)];
+  return [pass(() => timeline, accumulate), groupPass(() => [...byAccount], emit)];
 }
 
 // ── lateral_move (directed): who connected to whom, one edge per ordered host pair (#3085) ──
@@ -342,7 +351,7 @@ function fileLineagePasses(
       });
     }
   };
-  return [pass(() => timeline, accumulate), pass(() => [...writesByHash], emit)];
+  return [pass(() => timeline, accumulate), groupPass(() => [...writesByHash], emit)];
 }
 
 // ── network_flow: srcIp → dstIp:port ──────────────────────────────────────────────────
@@ -394,7 +403,7 @@ function ranOnPass({ nodeMap, edgeMap, mergeNode, addEdge }: GraphMaps) {
     for (const e of edgeMap.values()) if (e.type === "spawned") spawnedChildIds.add(e.target);
     return [...nodeMap.values()]; // snapshot: mergeNode may add host nodes
   };
-  return pass(items, (n: EvidenceNode): void => {
+  return groupPass(items, (n: EvidenceNode): void => {
     if (n.kind !== "process" || spawnedChildIds.has(n.id)) return;
     const host = (n.asset ?? "").trim();
     if (!host) return; // can't anchor a process with no host
@@ -422,7 +431,7 @@ function killChainPass({ nodeMap }: GraphMaps, timeline: readonly ForensicEvent[
     eventById = new Map<string, ForensicEvent>(timeline.map((e) => [e.id, e]));
     return [...nodeMap.values()];
   };
-  return pass(items, (n: EvidenceNode): void => {
+  return groupPass(items, (n: EvidenceNode): void => {
     const tac = dominantTactic(n.eventIds, eventById);
     if (tac) n.tactic = tac;
   });

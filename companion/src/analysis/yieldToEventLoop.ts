@@ -140,3 +140,20 @@ export async function forEachYielding<T>(
     if (clock.due()) await yieldSlice(clock);
   }
 }
+
+/**
+ * forEachYielding for items that are groups of events (a node's eventIds, a hash's hosts), each up to
+ * a few hundred ms: the exact clock reads the time after every item, so a run of heavy items cannot
+ * pass a strided read. Same calls, in the same order.
+ */
+export async function forEachGroupYielding<T>(
+  items: readonly T[],
+  fn: (item: T, index: number) => void,
+  budgetMs = SLICE_BUDGET_MS,
+): Promise<void> {
+  const clock = createSliceClock(budgetMs);
+  for (let i = 0; i < items.length; i++) {
+    fn(items[i], i);
+    if (clock.due()) await yieldSlice(clock);
+  }
+}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createItemSliceClock,
   createSliceClock,
+  forEachGroupYielding,
   forEachYielding,
 } from "../../src/analysis/yieldToEventLoop.js";
 
@@ -193,5 +194,47 @@ describe("slice clocks restart after a yield", () => {
     const middle = slices.slice(6, -6).map((r) => r.items);
     expect(middle.length).toBeGreaterThan(10);
     for (const items of middle) expect(items).toBeLessThanOrEqual(9);
+  });
+});
+
+// Group items (an evidence-graph node's eventIds, a hash's hosts) cost up to a few hundred ms each.
+// After a run of cheap items the strided clock reads the time only every 32 items, so 32 heavy items
+// could run in one slice; the group loop reads the clock after every item.
+describe("forEachGroupYielding", () => {
+  async function heaviestSlice(
+    loop: typeof forEachYielding,
+  ): Promise<{ calls: number[]; heavyPerSlice: number }> {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const realSetImmediate = globalThis.setImmediate;
+    let heavyInSlice = 0;
+    let heavyPerSlice = 0;
+    vi.spyOn(globalThis, "setImmediate").mockImplementation((cb) =>
+      realSetImmediate(() => {
+        heavyInSlice = 0;
+        cb();
+      }),
+    );
+    const calls: number[] = [];
+    await loop(
+      Array.from({ length: 300 }, (_, i) => i),
+      (i) => {
+        calls.push(i);
+        const heavy = i >= 200;
+        now += heavy ? 20 : 0.001;
+        if (heavy) heavyPerSlice = Math.max(heavyPerSlice, ++heavyInSlice);
+      },
+      25,
+    );
+    vi.restoreAllMocks();
+    return { calls, heavyPerSlice };
+  }
+
+  it("reads the clock after every item, so a run of heavy items never passes a slice", async () => {
+    const group = await heaviestSlice(forEachGroupYielding);
+    expect(group.calls).toEqual(Array.from({ length: 300 }, (_, i) => i));
+    expect(group.heavyPerSlice).toBeLessThanOrEqual(2); // 20 ms items, 25 ms budget
+    const strided = await heaviestSlice(forEachYielding);
+    expect(strided.heavyPerSlice).toBeGreaterThan(2); // what the group loop avoids
   });
 });
