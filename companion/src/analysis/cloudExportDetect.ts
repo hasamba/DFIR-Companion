@@ -9,6 +9,7 @@
 // JSON — are pinned in tests/analysis/cloudExportDetect.test.ts.
 
 import { getCI } from "./siemFieldPick.js";
+import { isGraphActivityCsv } from "./graphActivityRecord.js";
 
 type Row = Record<string, unknown>;
 
@@ -45,7 +46,7 @@ export function isLogAnalyticsEntra(s: Row): boolean {
 
 // ───────────────────────────── CSV header signatures ─────────────────────────────
 
-type CloudCsvKind = "m365" | "cloud" | "aws" | "cloudsnapshot";
+type CloudCsvKind = "m365" | "cloud" | "aws" | "cloudsnapshot" | "graph";
 
 const all = (h: Set<string>, ...keys: string[]): boolean => keys.every((k) => h.has(k));
 const any = (h: Set<string>, ...keys: string[]): boolean => keys.some((k) => h.has(k));
@@ -90,6 +91,8 @@ export function snapshotCsvShape(h: Set<string>): SnapshotShape | null {
 export function cloudExportCsvKind(h: Set<string>): CloudCsvKind | null {
   if (m365ExportCsv(h)) return "m365";
   if (snapshotCsvShape(h)) return "cloudsnapshot";
+  // Microsoft Graph request log exported as CSV (#3689): MicrosoftGraphActivityLogs / GraphAPIAuditEvents
+  if (isGraphActivityCsv(h)) return "graph";
   // Log Analytics AzureActivity
   if (all(h, "operationnamevalue", "caller", "correlationid")) return "cloud";
   // AWS CloudTrail console "Event history" download

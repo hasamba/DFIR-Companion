@@ -36,6 +36,7 @@ export const IMPORT_KINDS = [
   "aws",
   "awsflowlog",
   "guardduty",
+  "graph",
   "azureflowlog",
   "azuretraffic",
   "gcpflowlog",

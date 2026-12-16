@@ -27,6 +27,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 export const EDGE_OBSERVED_IMPORTERS: ReadonlySet<string> = new Set([
   "aws-cloudtrail", // awsImport.ts, awsComputeRow.ts, awsLineage.ts
   "azure-storage-log", // azureStorageLogImport.ts
+  "graph-activity", // graphActivityImport.ts — the caller address Graph's own front end recorded (#3689)
   "azure-activity", // cloudActivityImport.ts
   "gcp-audit", // gcpRow.ts
   "google-workspace", // googleWorkspaceImport.ts
