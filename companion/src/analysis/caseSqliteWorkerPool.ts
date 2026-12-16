@@ -56,6 +56,11 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "eventHuntFieldsState", // #3470: same handshake for the Hunt host/source entries
   "iocLinkedIds", // #3460: the events case IOCs were extracted from, for a Hunt `ioc=` recheck
   "iocLinkedPage", // #3460: one page of those events, by ordinal
+  // #3660: the paged whole-case read (caseSqliteWorkerLoadState.ts), pinned by withReadSession
+  "loadStateOpen",
+  "loadStatePage",
+  "loadStateClose",
+  "loadStateSessions",
   // #1874: the targeted row reads (caseSqliteWorkerRows.ts)
   "forensicOutline",
   "entityRows",
@@ -79,6 +84,19 @@ function isNeedsIndex(value: unknown): value is NeedsIndex {
   );
 }
 const NEEDS_INIT = "DFIR_SQLITE_NEEDS_INIT";
+/** #3660: a read session's thread or its worker-side session is gone. */
+export const SESSION_LOST = "DFIR_SQLITE_SESSION_LOST";
+
+function sessionLost(): Error {
+  const error = new Error("the case database reader restarted during a read session");
+  (error as NodeJS.ErrnoException).code = SESSION_LOST;
+  return error;
+}
+
+/** #3660: the ops of one read session, all on the same reader thread (withReadSession). */
+export interface ReadSession {
+  request<T>(message: WorkerMessage): Promise<T>;
+}
 
 type WorkerRole = "read" | "write";
 type WorkerMessage = Record<string, unknown>;
@@ -109,6 +127,10 @@ class WorkerLane {
   private worker: Worker | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
+  /** #3660: bumped each time a thread starts, so a session knows its thread is gone. */
+  generation = 0;
+  /** #3660: read sessions pinned to this lane, open now. */
+  sessions = 0;
 
   constructor(
     private readonly source: string,
@@ -117,6 +139,12 @@ class WorkerLane {
 
   get pendingCount(): number {
     return this.pending.size;
+  }
+
+  /** The current thread's generation, starting a thread if there is none. */
+  start(): number {
+    this.ensureWorker();
+    return this.generation;
   }
 
   request<T>(message: WorkerMessage): Promise<T> {
@@ -138,9 +166,14 @@ class WorkerLane {
     // startup error actionable and preserves the bundler/SEA-safe node:sqlite loading seam.
     loadDatabaseSync();
     const worker = new Worker(this.source, { eval: true, workerData: { role: this.role } });
+    this.generation++;
     worker.on("message", (reply: WorkerReply<unknown>) => this.onReply(reply));
-    worker.on("error", (error) => this.failAll(error));
+    worker.on("error", (error) => {
+      this.generation++;
+      this.failAll(error);
+    });
     worker.on("exit", (code) => {
+      this.generation++;
       if (code !== 0) this.failAll(new Error(`SQLite ${this.role} worker exited with code ${code}`));
       this.worker = null;
     });
@@ -306,7 +339,51 @@ export class CaseSqliteWorkerPool {
   }
 
   private leastBusyReader(): WorkerLane {
-    return this.readers.reduce((best, lane) => (lane.pendingCount < best.pendingCount ? lane : best));
+    const busy = (lane: WorkerLane): number => lane.pendingCount + lane.sessions;
+    return this.readers.reduce((best, lane) => (busy(lane) < busy(best) ? lane : best));
+  }
+
+  /**
+   * #3660: runs `body` with a read session pinned to ONE reader thread, so its ops can share a
+   * connection the worker keeps open between them (caseSqliteWorkerLoadState.ts). The session is an
+   * in-flight read from this call until `body` settles: a restore submitted meanwhile waits for it.
+   * It waits for `held` and the file's write tail once, at the start; its ops then go straight to
+   * its thread, never behind `held`, so a restore waiting for it cannot deadlock it. `body` must
+   * close what it opened. An op after the thread was replaced rejects with DFIR_SQLITE_SESSION_LOST.
+   */
+  withReadSession<T>(dbPath: string, body: (session: ReadSession) => Promise<T>): Promise<T> {
+    const run = this.runSession(dbPath, body);
+    const tracked = run.then(settle, settle);
+    this.inflightReads.add(tracked);
+    void tracked.then(() => this.inflightReads.delete(tracked));
+    return run;
+  }
+
+  private async runSession<T>(dbPath: string, body: (session: ReadSession) => Promise<T>): Promise<T> {
+    const tail = this.writeTails.get(dbPath);
+    await this.held;
+    await tail;
+    const lane = this.leastBusyReader();
+    const generation = lane.start();
+    lane.sessions++;
+    const request = async <R>(message: WorkerMessage): Promise<R> => {
+      const op = String(message.op);
+      if (!READ_OPS.has(op)) throw new Error(`a read session cannot run ${op}`);
+      if (lane.generation !== generation) throw sessionLost();
+      try {
+        return await lane.request<R>({ ...message, dbPath });
+      } catch (error) {
+        if (lane.generation !== generation) throw sessionLost();
+        if ((error as NodeJS.ErrnoException).code !== NEEDS_INIT) throw error;
+        await this.ensureDatabase(dbPath);
+        return await lane.request<R>({ ...message, dbPath });
+      }
+    };
+    try {
+      return await body({ request });
+    } finally {
+      lane.sessions--;
+    }
   }
 
   // Reads are optimistic: a reader answers NEEDS_INIT for a file the writer has not initialised

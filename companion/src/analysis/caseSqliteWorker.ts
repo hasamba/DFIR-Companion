@@ -21,11 +21,12 @@ import { CLOUD_WORKER_SOURCE } from "./caseSqliteWorkerCloud.js";
 import { RUN_GUARD_WORKER_SOURCE } from "./caseSqliteWorkerRunGuard.js";
 import { GRADE_WORKER_SOURCE } from "./caseSqliteWorkerGrade.js";
 import { MIGRATE_WORKER_SOURCE } from "./caseSqliteWorkerMigrate.js";
+import { LOAD_STATE_WORKER_SOURCE } from "./caseSqliteWorkerLoadState.js";
 
 // node:sqlite is synchronous. Keeping the entire database lifecycle in worker threads prevents a
 // checkpoint, migration, large import, or integrity check from pinning Express/WebSocket work on
 // the main event loop. A worker opens a database only for one transaction/query and closes it
-// before replying.
+// before replying — except a paged whole-case read's bounded session (caseSqliteWorkerLoadState.ts).
 //
 // #1454: the same source runs as ONE writer and a small pool of read-only readers (see
 // caseSqliteWorkerPool.ts, which owns the routing). The database runs in WAL mode so a reader
@@ -248,28 +249,7 @@ function writeStateBody(db, writer, state, excludedKinds) {
   }
 }
 
-// #2057: the report-lite load leaves each forensic row's canonical provenance blocks in SQLite, so the
-// worker never parses (and the main thread never clones) the bulk of a row no report route reads.
-// canonical.event and canonical.producer stay: gap edges read the first, the edge-observed restamp on
-// load reads the second. tests/reports/filteredStateLite.test.ts pins the routes that may use it.
-const SLIM_FORENSIC_PAYLOAD =
-  "json_remove(payload, '$.canonical.fieldProvenance', '$.canonical.fieldProvenanceDefaults', " +
-  "'$.canonical.evidence')";
-
-function readState(db, excludedKinds, slimCanonical) {
-  const row = db.prepare("SELECT value FROM storage_meta WHERE key='investigation'").get();
-  if (!row) return null;
-  const state = JSON.parse(row.value);
-  for (const kind of ARRAY_KINDS) {
-    const column = slimCanonical && kind === "forensicTimeline" ? SLIM_FORENSIC_PAYLOAD : "payload";
-    state[kind] = (excludedKinds || []).includes(kind)
-      ? []
-      : db.prepare("SELECT " + column + " AS payload FROM entities WHERE kind=? ORDER BY ordinal")
-        .all(kind).map((item) => JSON.parse(item.payload));
-  }
-  return state;
-}
-
+// readState, loadState and the #3660 paged read: caseSqliteWorkerLoadState.ts.
 // migrateState: caseSqliteWorkerMigrate.ts (#3186).
 
 function stateExists(dbPath) {
@@ -280,12 +260,6 @@ function stateExists(dbPath) {
   } finally {
     db.close();
   }
-}
-
-function loadState(dbPath, excludedKinds, slimCanonical) {
-  if (!existsSync(dbPath)) return null;
-  const db = openDatabase(dbPath);
-  try { return readState(db, excludedKinds, slimCanonical); } finally { db.close(); }
 }
 
 // #2059: the case's event lineage alone — json_extract over the meta blob, no entity row parsed.
@@ -624,6 +598,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   RUN_GUARD_WORKER_SOURCE +
   GRADE_WORKER_SOURCE +
   MIGRATE_WORKER_SOURCE +
+  LOAD_STATE_WORKER_SOURCE +
   String.raw`
 
 function integrity(dbPath) {
@@ -774,7 +749,7 @@ async function dispatch(message) {
     case "integrity": return integrity(message.dbPath);
     case "backupDatabase": return backupDatabase(message.dbPath, message.targetPath);
     case "restoreDatabase": return restoreDatabase(message.sourcePath, message.targetPath, message.tags);
-    default: return dispatchMerge(message); // #1874: caseSqliteWorkerMerge.ts, caseSqliteWorkerRows.ts, caseSqliteWorkerFacts.ts, …Ioc.ts, …Tags.ts
+    default: return dispatchLoadState(message); // #3660: …LoadState.ts, then #1874: caseSqliteWorkerMerge.ts, caseSqliteWorkerRows.ts, caseSqliteWorkerFacts.ts, …Ioc.ts, …Tags.ts
   }
 }
 

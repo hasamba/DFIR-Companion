@@ -16,6 +16,7 @@ import type { OperationalMetricsStore, QueryIndex, QueryOperation } from "./oper
 import { IocJournalReader, type IocOutline } from "./iocJournal.js";
 import { asStateLoadCorruption, readingStateStore } from "./stateLoadCorrupt.js";
 import { parseForensicPage, type WorkerForensicPage } from "./forensicPagePayloads.js";
+import { loadStatePaged } from "./stateLoadPaged.js";
 import {
   EMPTY_OUTLINE,
   type ForensicOutline,
@@ -310,14 +311,18 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
   private async loadState(caseId: string, excluded: string[], slim = false): Promise<InvestigationState> {
     const startedAt = performance.now();
     if (!(await this.ensureMigrated(caseId))) return emptyState(caseId);
+    // #3660: a whole-case load reads its forensic rows in pages; an overview load is one small reply.
+    const dbPath = this.databasePath(caseId);
     const parsed = await readingStateStore(
       caseId,
-      caseSqliteWorker.request<Partial<InvestigationState> | null>({
-        op: "loadState",
-        dbPath: this.databasePath(caseId),
-        excludedKinds: excluded,
-        slimCanonical: slim,
-      }),
+      !excluded.includes("forensicTimeline")
+        ? loadStatePaged(dbPath, excluded, slim)
+        : caseSqliteWorker.request<Partial<InvestigationState> | null>({
+            op: "loadState",
+            dbPath,
+            excludedKinds: excluded,
+            slimCanonical: slim,
+          }),
     );
     if (parsed?.caseId && parsed.caseId !== caseId) {
       await caseSqliteWorker.request<void>({
@@ -326,12 +331,10 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         caseId,
       });
     }
+    // The forensic rows are already upgraded (stateLoadPaged.ts); an overview read has none.
     const state = withStringIocValues({ ...emptyState(caseId), ...(parsed ?? {}), caseId });
-    const result = state.forensicTimeline.length
-      ? { ...state, forensicTimeline: state.forensicTimeline.map(upgradeForensicEvent) }
-      : state;
-    this.recordQuery("state_load", "entity", startedAt, result.forensicTimeline.length);
-    return result;
+    this.recordQuery("state_load", "entity", startedAt, state.forensicTimeline.length);
+    return state;
   }
 
   async save(state: InvestigationState): Promise<void> {
