@@ -8,6 +8,7 @@ import type { CaseStore } from "./caseStore.js";
 import { beginCaseWrite, withCaseWrite } from "./caseIncarnation.js";
 import { TAGS_FILENAME, restoreTagsFromFile, tagsForBackup } from "../analysis/tagsDatabase.js";
 import { captureSideFilePreimages, rollbackSideFiles, RestorePartialError } from "./backupRestoreRollback.js";
+import { assertBackupFits, backupFreeBytes, type BackupFreeSpaceProbe } from "./backupDiskSpace.js";
 export type BackupTrigger = "pre-synthesis" | "pre-import" | "scheduled" | "shutdown";
 
 export interface BackupInfo {
@@ -157,6 +158,8 @@ export interface BackupManagerDeps {
   readFile?: (path: string, enc: "utf8") => Promise<string>;
   unlink?: (path: string) => Promise<void>;
   atomicWrite?: (path: string, content: string) => Promise<void>;
+  /** Free bytes on the backup disk (#3696); undefined = unknown, which never blocks a backup. */
+  freeBytes?: BackupFreeSpaceProbe;
 }
 
 /** What the composition root adds to a restore. Kept apart from the fs seams above. */
@@ -184,6 +187,7 @@ export class BackupManager {
       readFile: deps.readFile ?? ((p, e) => readFile(p, e)),
       unlink: deps.unlink ?? ((p) => unlink(p)),
       atomicWrite: deps.atomicWrite ?? atomicWrite,
+      freeBytes: deps.freeBytes ?? backupFreeBytes,
     };
     this.beforeRestore = deps.beforeRestore ?? (async () => undefined);
   }
@@ -231,6 +235,9 @@ export class BackupManager {
           const sourcePath = join(stateDir, name);
           const sidecarPath = join(dir, sidecar);
           if (name === INVESTIGATION_DB_FILENAME) {
+            // #3696: refuse at once when the copy cannot fit, rather than after the worker has read
+            // a multi-GB database for minutes and hit a full disk.
+            await assertBackupFits(sourcePath, dir, this.deps.freeBytes);
             const created = await caseSqliteWorker.request<boolean>({
               op: "backupDatabase",
               dbPath: sourcePath,
