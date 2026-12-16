@@ -137,14 +137,14 @@ const isCritical = (e: ForensicEvent): boolean => e.severity === "Critical";
  * The anchors to keep, at most `budget`, from anchors already in rank order (best first). Every
  * Critical keeps its rank at the front. Of the seats left after them, BUSY_ANCHOR_SHARE go first to
  * the best-ranked anchors inside the period; the rest follow the rank, so a share the period cannot
- * use rolls back to the rest of the case.
+ * use rolls back to the rest of the case. Returns the anchors and the ids of the reserved ones.
  */
 export function keepAnchorsWithBusyShare(
   ranked: readonly ForensicEvent[],
   p: BusyPeriod,
   budget: number,
-): ForensicEvent[] {
-  if (budget <= 0) return [];
+): { anchors: ForensicEvent[]; reserved: ReadonlySet<string> } {
+  if (budget <= 0) return { anchors: [], reserved: new Set() };
   const critical = ranked.filter(isCritical).slice(0, budget);
   const left = budget - critical.length;
   const rest = ranked.filter((e) => !isCritical(e));
@@ -152,5 +152,9 @@ export function keepAnchorsWithBusyShare(
   const first = rest.filter((e) => inBusyPeriod(e, p)).slice(0, share);
   const firstIds = new Set(first.map((e) => e.id));
   const fill = rest.filter((e) => !firstIds.has(e.id)).slice(0, left - first.length);
-  return [...critical, ...first, ...fill];
+  // `reserved` is what a later seat swap must not take back: the Criticals and the period's share.
+  return {
+    anchors: [...critical, ...first, ...fill],
+    reserved: new Set([...critical, ...first].map((e) => e.id)),
+  };
 }

@@ -23,6 +23,7 @@ interface RowOpts {
   source?: string;
   count?: number;
   endTimestamp?: string;
+  ip?: string;
 }
 
 function row(id: string, o: RowOpts = {}): ForensicEvent {
@@ -42,6 +43,7 @@ function row(id: string, o: RowOpts = {}): ForensicEvent {
       event: { category: "cloud", type: "activity-operation", action: op, outcome: o.outcome ?? "success" },
       actor: { kind: "account", name: o.caller ?? "operator@example.test" },
       cloud: { provider: "azure", resource: o.resource ?? RES },
+      ...(o.ip ? { network: { source: { address: o.ip, provenance: "edge-observed" } } } : {}),
       evidence: {
         rawRecords: [
           {
@@ -158,5 +160,19 @@ describe("foldExportCopies (#3708)", () => {
     const out = foldExportCopies(input);
     expect(out.events.map((e) => e.id)).toEqual(["e9", "e1"]);
     expect(JSON.stringify(input)).toBe(snapshot);
+  });
+
+  it("does not fold two operations from different source IPs", () => {
+    const a = row("e1", { ip: "203.0.113.10" });
+    const b = row("e2", { ip: "203.0.113.20", hash: HASH_B });
+    expect(foldExportCopies([a, b]).events).toHaveLength(2);
+    const c = row("e3", { ip: "203.0.113.10", hash: HASH_B });
+    expect(foldExportCopies([a, c]).events).toHaveLength(1);
+  });
+
+  it("does not fold when the target is only a resource-group name", () => {
+    const a = row("e1", { resource: "rg-lab" });
+    const b = row("e2", { resource: "RG-LAB", hash: HASH_B });
+    expect(foldExportCopies([a, b]).events).toHaveLength(2);
   });
 });

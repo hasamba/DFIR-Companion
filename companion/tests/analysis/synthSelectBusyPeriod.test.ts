@@ -102,4 +102,55 @@ describe("busy-period share in the overflow branch (#3708)", () => {
     const b = selectSynthesisEventsAnnotated(fewAnchors, 60, rarityOf, [], { busyPeriod: period });
     expect(b.events.map((e) => e.id)).toEqual(a.events.map((e) => e.id));
   });
+
+  it("a cloud-operation swap never takes back the period's reserved anchors", () => {
+    const consent = (id: string, ms: number, severity: Severity, op: string): ForensicEvent =>
+      ev(id, ms, severity, {
+        description: `M365 audit: ${op} by ${id}@example.test`,
+        canonical: {
+          schemaVersion: 1,
+          event: { category: "cloud", type: "directory-change", action: op },
+          evidence: { rawRecords: [{ source: "m365-ual", locator: "record:1" }] },
+          producer: { importer: "m365", parserVersion: "1", mappingVersion: "test" },
+        } as unknown as ForensicEvent["canonical"],
+      });
+    const rows2: ForensicEvent[] = [];
+    for (let i = 0; i < 40; i++) rows2.push(ev(`build-${String(i).padStart(3, "0")}`, i * HOUR, "High"));
+    for (let i = 0; i < 10; i++)
+      rows2.push(
+        consent(`op-${i}`, i * HOUR + 1_000, "Low", `Distinct operation ${String.fromCharCode(97 + i)}`),
+      );
+    for (let i = 0; i < 100; i++)
+      rows2.push(
+        consent(
+          `atk-${String(i).padStart(3, "0")}`,
+          60 * HOUR + i * 60_000,
+          "High",
+          "Consent to application",
+        ),
+      );
+    const p2 = findBusyPeriod(rows2)!;
+    expect(p2).not.toBeNull();
+    const sel = selectSynthesisEventsAnnotated(rows2, 60, rarityOf, [], { busyPeriod: p2 });
+    const anchors = sel.events.filter((e) => sel.classOf.get(e.id) === "anchor");
+    // 48 anchor seats (60 less the 12 earliest), half of them held for the period.
+    expect(anchors.filter((e) => inBusyPeriod(e, p2)).length).toBeGreaterThanOrEqual(24);
+  });
+
+  it("a busiest-period Medium row does not also spend a command reserve seat", () => {
+    const medRow = rows.find((e) => e.id === "spray-0")!;
+    const other = rows.find((e) => e.id === "med-19")!;
+    const sel = selectSynthesisEventsAnnotated(
+      rows,
+      60,
+      rarityOf,
+      [
+        { event: medRow, shadowedBy: [] },
+        { event: other, shadowedBy: [] },
+      ],
+      { busyPeriod: period, cap: 1 },
+    );
+    expect(sel.classOf.get("spray-0")).toBe("burst");
+    expect(sel.classOf.get("med-19")).toBe("command");
+  });
 });

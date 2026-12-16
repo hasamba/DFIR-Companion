@@ -264,7 +264,7 @@ export function selectSynthesisEventsAnnotated(
     const kept = new Map<string, SelectionClass>(keptAnchors.map((e) => [e.id, "anchor" as const]));
     // #2585: a missing cloud operation takes the seat of a REPEATED cloud anchor (its operation keeps
     // another seat), lowest-ranked first — before the command seats, which read `kept` for shadowing.
-    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations);
+    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy?.reserved);
     // Seated after the swap, so the swap (anchors only) can never take a reserved Medium seat.
     for (const e of busy?.medium ?? []) if (kept.size < max && !kept.has(e.id)) kept.set(e.id, "burst");
     // A trimmed anchor no longer shows its command, so a seat it shadowed is needed again; such a seat
@@ -272,7 +272,7 @@ export function selectSynthesisEventsAnnotated(
     let seated = 0;
     for (const s of seats) {
       if (seated >= reserveLimit || kept.size >= max) break;
-      if (s.shadowedBy.some((id) => kept.has(id))) continue;
+      if (kept.has(s.event.id) || s.shadowedBy.some((id) => kept.has(id))) continue;
       kept.set(s.event.id, "command");
       seated++;
     }
@@ -453,12 +453,12 @@ function busyShare(
   max: number,
   period: BusyPeriod | null | undefined,
   rarityOf?: (e: ForensicEvent) => number,
-): { anchors: ForensicEvent[]; medium: ForensicEvent[] } | null {
+): { anchors: ForensicEvent[]; reserved: ReadonlySet<string>; medium: ForensicEvent[] } | null {
   if (!period) return null;
   const critical = ranked.filter((e) => e.severity === "Critical").length;
   const room = Math.max(0, Math.min(busyMediumCap(max), anchorBudget - critical));
   const medium = busyMediumRows(events, period, new Set<string>(), rarityOf).slice(0, room);
-  return { anchors: keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length), medium };
+  return { ...keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length), medium };
 }
 
 // Overflow rank of the anchors: severest, then rarest, then earliest. The tail is dropped first.
@@ -478,10 +478,15 @@ function swapInOperations(
   kept: Map<string, SelectionClass>,
   max: number,
   shownOperations?: ReadonlySet<string>,
+  reserved?: ReadonlySet<string>, // #3708: Critical + the busy period's share — never swapped out
 ): void {
   const shown = operationKeys(keptAnchors);
   const missing = missingOperations(events, (k) => shown.has(k) || !!shownOperations?.has(k));
-  const out = repeatedCloudAnchors(keptAnchors, operationShare(max, missing.length));
+  const out = repeatedCloudAnchors(
+    keptAnchors,
+    operationShare(max, missing.length),
+    (e) => !!reserved?.has(e.id),
+  );
   out.forEach((e, i) => {
     kept.delete(e.id);
     kept.set(missing[i].id, "operation");

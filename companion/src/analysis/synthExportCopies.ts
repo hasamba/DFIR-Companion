@@ -17,7 +17,8 @@ import { byEventTime } from "./forensicSort.js";
  * CONSERVATIVE BY DESIGN. Hiding a distinct operation is worse than spending a seat twice, so a pair
  * folds only when ALL of these hold:
  *   - both rows are Azure Activity rows (first raw record `azure-activity`);
- *   - the same operation, target resource and caller (case-insensitive), all three present;
+ *   - the same operation, full target resource id and caller (case-insensitive), all three present,
+ *     and the same source IP (or none on both);
  *   - the same outcome and the same second;
  *   - both rows name their source export (`sourceArtifactHash`) and the exports differ;
  *   - each export holds exactly one row under that key (otherwise the match is ambiguous);
@@ -34,6 +35,7 @@ export interface FoldedExportCopies {
 }
 
 const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
+const FULL_RESOURCE_ID = /^\/subscriptions\/[^/]+\/resourcegroups\/[^/]+\/providers\/./;
 
 function foldKey(e: ForensicEvent): string | null {
   const c = e.canonical;
@@ -41,9 +43,13 @@ function foldKey(e: ForensicEvent): string | null {
   const action = lower(c.event?.action);
   const resource = lower(c.cloud?.resource);
   const caller = lower(c.actor?.name);
+  const ip = lower(c.network?.source?.address);
   const ms = Date.parse(e.timestamp);
-  if (!action || !resource || !caller || Number.isNaN(ms) || !c.evidence.sourceArtifactHash) return null;
-  return [action, resource, caller, c.event?.outcome ?? "", Math.floor(ms / 1000)].join("|");
+  // A full resource id only: a bare resource-group name would let two operations on different
+  // resources of one group fold.
+  if (!action || !FULL_RESOURCE_ID.test(resource) || !caller || Number.isNaN(ms)) return null;
+  if (!c.evidence.sourceArtifactHash) return null;
+  return [action, resource, caller, ip, c.event?.outcome ?? "", Math.floor(ms / 1000)].join("|");
 }
 
 const recordIdOf = (e: ForensicEvent): string => e.canonical?.evidence?.rawRecords?.[0]?.recordId ?? "";

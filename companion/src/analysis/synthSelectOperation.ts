@@ -88,7 +88,11 @@ export function operationKeys(events: Iterable<ForensicEvent>): Set<string> {
  * the count drops as each is taken, so the last anchor of an operation is never chosen. An endpoint
  * anchor has no operation, so it is never a repeat and never chosen.
  */
-export function repeatedCloudAnchors(rankedAnchors: readonly ForensicEvent[], n: number): ForensicEvent[] {
+export function repeatedCloudAnchors(
+  rankedAnchors: readonly ForensicEvent[],
+  n: number,
+  keep?: (e: ForensicEvent) => boolean, // #3708: never chosen, but still counts as its operation's seat
+): ForensicEvent[] {
   if (n <= 0) return [];
   const perOp = new Map<string, number>();
   for (const e of rankedAnchors) {
@@ -98,7 +102,7 @@ export function repeatedCloudAnchors(rankedAnchors: readonly ForensicEvent[], n:
   const out: ForensicEvent[] = [];
   for (let i = rankedAnchors.length - 1; i >= 0 && out.length < n; i--) {
     const key = cloudOperationKey(rankedAnchors[i]);
-    if (key === null || (perOp.get(key) ?? 0) < 2) continue;
+    if (key === null || (perOp.get(key) ?? 0) < 2 || keep?.(rankedAnchors[i])) continue;
     perOp.set(key, (perOp.get(key) ?? 0) - 1);
     out.push(rankedAnchors[i]);
   }
