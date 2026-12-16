@@ -2,7 +2,8 @@
  * Why an event earned a synthesis seat. "anchor" = Critical/High verdict; "earliest" = initial-access
  * context; "command" = a reserved seat for a quiet session command (#1622); "account" = a reserved seat
  * for an account logon (#2014), which the prompt builder relabels from "command" after selection;
- * "operation" = a reserved seat for a distinct cloud audit operation no other seat shows (#2585); the
+ * "operation" = a reserved seat for a distinct cloud audit operation no other seat shows (#2585);
+ * "burst" = a reserved seat for a Medium row inside the busiest suspicious period (#3708); the
  * rest are the behavioral fills. Exposed (via the annotated selection) so the dashboard can show the
  * analyst what CLASSES of evidence the model actually saw.
  */
@@ -12,6 +13,7 @@ export type SelectionClass =
   | "command"
   | "account"
   | "operation"
+  | "burst"
   | "anchor_context"
   | "corroborated"
   | "technique"
@@ -25,6 +27,7 @@ export function emptyCounts(): Record<SelectionClass, number> {
     command: 0,
     account: 0,
     operation: 0,
+    burst: 0,
     anchor_context: 0,
     corroborated: 0,
     technique: 0,

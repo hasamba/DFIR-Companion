@@ -7,6 +7,9 @@ import { StateLock } from "./stateLock.js";
 import type { FindingsDiff } from "./findingsDiff.js";
 import { writeFailedAnswer, type FailedAnswer } from "./ai/failedAnswerLog.js";
 import { collectionLeadDetailSchema, leadOriginSchema } from "./collectionLead.js";
+import { busyPeriodSplit, duplicateCopiesFolded } from "./synthCoverageText.js";
+
+export { busyPeriodSplit, duplicateCopiesFolded };
 
 // Lightweight per-case record of the LAST synthesis run: when it actually ran (the AI call, not a
 // skipped no-op) and what changed in the findings. Kept in a side file (`state/synth-meta.json`)
@@ -127,6 +130,11 @@ const synthesisCoverageSchema = z.object({
   groupedEvents: z.number().catch(0), // events covered by those rows (≥ groupEntries when > 0)
   omittedInfo: z.number().catch(0), // Info-severity events deliberately not sent (DFIR_SYNTH_INCLUDE_INFO)
   omittedCloudOperations: z.number().catch(0), // distinct cloud audit operations with no row sent (#2585)
+  foldedCopies: z.number().catch(0), // cross-export copies folded onto another sent-or-candidate row (#3708)
+  busyPeriodStart: z.string().catch(""), // busiest suspicious period, ISO; "" when the case has none (#3708)
+  busyPeriodEnd: z.string().catch(""),
+  sentInBusyPeriod: z.number().catch(0), // prompt rows inside that period
+  sentOutsideBusyPeriod: z.number().catch(0), // dated prompt rows outside it
   promptTokensEstimate: z.number().catch(0), // ~size of the assembled synthesis prompt, in tokens
 });
 
@@ -155,6 +163,9 @@ export function buildSynthesisCoverage(input: {
   // Distinct cloud audit operations (#2585) none of whose rows the model was shown. Optional: a
   // case with no cloud audit rows, and any caller that predates it, reports zero.
   omittedCloudOperations?: number;
+  // #3708: copies folded before selection, and how the sent rows split around the busiest period.
+  foldedCopies?: number;
+  busyPeriod?: { start: string; end: string; inside: number; outside: number } | null;
 }): SynthesisCoverage {
   const nn = (n: number): number => (n > 0 ? n : 0);
   const omittedInfo = nn(input.omittedInfo ?? 0);
@@ -169,6 +180,11 @@ export function buildSynthesisCoverage(input: {
     groupedEvents: nn(input.groupedEvents ?? 0),
     omittedInfo,
     omittedCloudOperations: nn(input.omittedCloudOperations ?? 0),
+    foldedCopies: nn(input.foldedCopies ?? 0),
+    busyPeriodStart: input.busyPeriod?.start ?? "",
+    busyPeriodEnd: input.busyPeriod?.end ?? "",
+    sentInBusyPeriod: nn(input.busyPeriod?.inside ?? 0),
+    sentOutsideBusyPeriod: nn(input.busyPeriod?.outside ?? 0),
     promptTokensEstimate: nn(input.promptTokensEstimate),
   };
 }
@@ -193,6 +209,9 @@ export function coverageLabel(c: SynthesisCoverage): string {
   }
   if (c.omittedHighSeverity > 0) s += ` · ${c.omittedHighSeverity} high-severity recovered by the safety net`;
   if (c.omittedCloudOperations > 0) s += ` · ${cloudOperationsNotSent(c.omittedCloudOperations)}`;
+  const split = busyPeriodSplit(c);
+  if (split) s += ` · ${split}`;
+  if (c.foldedCopies > 0) s += ` · ${duplicateCopiesFolded(c.foldedCopies)}`;
   if (c.omittedScope > 0) s += ` · ${c.omittedScope} outside scope window`;
   if (c.promptTokensEstimate > 0) s += ` · ~${Math.round(c.promptTokensEstimate / 1000)}k prompt tokens`;
   return s;
