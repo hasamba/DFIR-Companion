@@ -46,6 +46,8 @@ async function seed(
     whileQueued?: () => Promise<void>;
     /** A one-by-one text import of this file throws (#3715). */
     soloThrows?: string;
+    /** Every Jobs-row tick throws (#3715). */
+    progressThrows?: boolean;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-batch-sweep-"));
@@ -108,6 +110,10 @@ async function seed(
   };
   const jobManager = new JobManager({ perCaseConcurrency: 1 });
   const progress = vi.spyOn(jobManager, "progress");
+  if (opts.progressThrows)
+    progress.mockImplementation(() => {
+      throw new Error("jobs row gone");
+    });
   const dropStatusStore = new DropStatusStore(store);
   const drops = createDropFolder({
     store,
@@ -323,6 +329,23 @@ describe("drop folder hands runs of small uncompressed text files to a text batc
     expect(s.processed.sort()).toEqual(["a1.jsonl", "a2.jsonl"]);
     expect(s.failed).toEqual(["a3.jsonl"]);
     expect(s.log).toMatch(/FAILED.*a3\.jsonl.*case store unavailable/);
+  });
+
+  it("a Jobs-row tick that keeps throwing ends neither the batch nor the one-by-one files after it (#3715)", async () => {
+    const files = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`a${i}.jsonl`, mde(i)]));
+    const s = await seed(
+      files,
+      (req) => ({
+        results: [{ relpath: req.files[0].relpath, ok: true }],
+        rest: req.files.slice(1),
+        stop: "failed",
+        failure: "disk full",
+      }),
+      { text: true, progressThrows: true },
+    );
+    expect(s.batches).toHaveLength(1);
+    expect(s.processed.sort()).toEqual(Object.keys(files).sort());
+    expect(s.failed).toEqual([]);
   });
 
   it("a text batch counts a start for each member and clears it when the batch returns", async () => {

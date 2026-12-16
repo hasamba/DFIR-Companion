@@ -30,6 +30,7 @@ import {
   type DropWorkItem,
 } from "./dropBatchPlan.js";
 import type { BatchFileResult, DiskBatchIngest, DiskBatchResult } from "./importIngestBatch.js";
+import { errorText } from "./importIngestBatchTail.js";
 import type { DropInFlight } from "./dropInFlight.js";
 import { runImportAttempt } from "../analysis/importAttempt.js";
 
@@ -115,7 +116,18 @@ export interface DropSweepDeps {
 }
 
 /** Import `ready` in relpath order, batching what may batch; every file's outcome is recorded. */
-export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepDeps): Promise<SweepTally> {
+export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSweepDeps): Promise<SweepTally> {
+  // A Jobs-row tick is best effort: one that throws never ends a batch or the files after it (#3715).
+  const d: DropSweepDeps = {
+    ...deps,
+    progress: (relpath) => {
+      try {
+        deps.progress(relpath);
+      } catch (e) {
+        logLine(`[drop] ${deps.caseId}: progress tick failed — ${errorText(e)}`);
+      }
+    },
+  };
   const tally: SweepTally = {
     imported: [],
     submitted: [],

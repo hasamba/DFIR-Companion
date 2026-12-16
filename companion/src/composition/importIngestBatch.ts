@@ -193,8 +193,13 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
         }
       });
     } catch (err) {
-      if (baselineTaken) throw new BatchStartedError(err); // never import a started file a second time
-      return fallback(batch, err instanceof Error ? err.message : String(err));
+      // The section returned and only its cleanup (the import lock's release) failed: its outcome
+      // stands — dropping it would leave finished files in drop/ to be imported again (#3715).
+      if (outcome)
+        getServerLogger().warn(`[drop] ${caseId}: batch cleanup failed — ${errorText(err)}`, { caseId });
+      else if (baselineTaken)
+        throw new BatchStartedError(err); // never import a started file a second time
+      else return fallback(batch, err instanceof Error ? err.message : String(err));
     }
     const done = outcome as DiskBatchResult | null;
     // Never thrown out of here: past this point every file has run, and a throw would reach the
