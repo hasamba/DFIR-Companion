@@ -184,7 +184,9 @@ describe("drop folder streams cloud and Plaso files, and reads gzip (#2336)", ()
   });
 
   it("refuses a gzip whose contents pass the decompression limit, leaving no partial file", async () => {
-    const s = await seed("bomb.log.gz", gzipSync(Buffer.alloc(64 * 1024)), { dropGunzipMaxBytes: 4096 });
+    const s = await seed("bomb.log.gz", gzipSync(Buffer.alloc(64 * 1024)), {
+      dropDiskLimits: { gunzipMaxBytes: 4096 },
+    });
     const status = await sweepTwice(s);
     expect(status.failed).toHaveLength(1);
     expect(status.failed[0]?.reason).toMatch(/decompression limit/);
