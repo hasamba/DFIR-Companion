@@ -423,3 +423,79 @@ describe("a slow or busy server is not reported as a failure (#3677)", () => {
     expect(h.messages.filter((m) => m.type === "state").map((m) => m.state?.v)).toEqual(["after-error"]);
   });
 });
+
+// #3679: the reconnect catch-up's state read used to be a bare request beside the notice loop — no
+// time limit, no retry when it hung, and a notice could start a second read next to it.
+describe("the reconnect catch-up's state read shares the notice read loop (#3679)", () => {
+  async function reconnected() {
+    const h = harness();
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    await vi.advanceTimersByTimeAsync(1000); // reconnect backoff
+    const sock2 = FakeSocket.made[1];
+    sock2.open();
+    await vi.advanceTimersByTimeAsync(2000); // catch-up settle
+    return { ...h, sock2 };
+  }
+  const states = (h: ReturnType<typeof harness>) =>
+    h.messages.filter((m) => m.type === "state").map((m) => m.state?.v);
+
+  it("a catch-up read that never answers says the server is busy, is retried, and recovers", async () => {
+    const h = await reconnected();
+    expect(stateReads(h.requests)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.status.textContent).toBe(BUSY_STATUS);
+    expect(stateReads(h.requests)[0].init?.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(280000); // the hard ceiling
+    expect(stateReads(h.requests)[0].init?.signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000); // first error backoff step
+    expect(stateReads(h.requests)).toHaveLength(2);
+    stateReads(h.requests)[1].resolve({ caseId: "INC-1", v: "caught-up" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states(h)).toEqual(["caught-up"]);
+    expect(h.status.textContent).toBe("connected (live)");
+  });
+
+  it("a notice while the catch-up read is out waits for it instead of reading beside it", async () => {
+    const h = await reconnected();
+    expect(stateReads(h.requests)).toHaveLength(1);
+    h.sock2.push(notice(5));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 4);
+    expect(stateReads(h.requests)).toHaveLength(1);
+    stateReads(h.requests)[0].resolve({ caseId: "INC-1", v: "catch-up" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stateReads(h.requests)).toHaveLength(2); // one more read for the notice, after
+    stateReads(h.requests)[1].resolve({ caseId: "INC-1", v: "notice" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states(h)).toEqual(["catch-up", "notice"]);
+  });
+
+  it("a catch-up that starts while a notice read is out does not add a second read beside it", async () => {
+    const h = harness();
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    const sock2 = FakeSocket.made[1];
+    sock2.open();
+    sock2.push(notice(7));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(stateReads(h.requests)).toHaveLength(1); // the notice's read
+    await vi.advanceTimersByTimeAsync(2000); // catch-up runs while it is out
+    expect(stateReads(h.requests)).toHaveLength(1);
+    stateReads(h.requests)[0].resolve({ caseId: "INC-1", v: "notice" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stateReads(h.requests)).toHaveLength(2); // the catch-up's read, after
+  });
+
+  it("a reply for another case is retried instead of ending the refresh", async () => {
+    const h = harness();
+    h.sock.push(notice(1));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    stateReads(h.requests)[0].resolve({ caseId: "INC-2", v: "wrong" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(stateReads(h.requests)).toHaveLength(2);
+    stateReads(h.requests)[1].resolve({ caseId: "INC-1", v: "right" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.messages.map((m) => m.state?.v)).toEqual(["right"]);
+  });
+});

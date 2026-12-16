@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Live updates wait out a busy server** — a slow case-state read now says "server busy — waiting for the case state" and keeps waiting instead of giving up with "could not be refreshed" (closes #3677)
+- **Reconnect catch-up no longer leaves panels stale** — after a reconnect, the case-state refresh is retried if it hangs and never runs twice beside a live update (closes #3679)
 - **Repetitive cloud exports no longer refused as a gzip bomb** — the streamed cloud import's decompression-ratio limit is raised from 100× to 1,000×
 - **No server freeze while a large case opens** — the case's events now arrive from the database in small pieces instead of one huge reply that froze the server for 11-14 s during the open (closes #3660)
 - **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)

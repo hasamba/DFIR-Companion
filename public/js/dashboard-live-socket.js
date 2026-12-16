@@ -306,7 +306,11 @@
     refresh = newRefresh();
   }
 
-  function readStateForNotice(sock, caseId, r) {
+  // `ctx` is set only when the reconnect catch-up starts the read (#3679): its reply is delivered with
+  // the catch-up's shared context, so loaders it shares with the other replays run once. A read the
+  // catch-up asks for while one is already out (or a busy wait runs) is folded into the pending
+  // re-read like a notice, which delivers without a context: a full reload, never a skipped one.
+  function readStateForNotice(sock, caseId, r, ctx) {
     if (r.dead || !stillCurrent(sock, caseId)) return;
     if (r.inFlight || r.busyBackoff) {
       // One more read once this one ends, however many notices arrive. A busy server asked for a
@@ -333,16 +337,18 @@
       r.inFlight = false;
       if (outcome.kind === "busy") return onStateReadBusy(sock, caseId, r, outcome.retryAfterS);
       if (outcome.kind !== "ok") return onStateReadFailed(sock, caseId, r);
+      const state = outcome.state;
+      // #3679: a reply for another case covers nothing; it is retried like any failed read, so the
+      // notice (or the catch-up) is not silently dropped with the busy line still showing.
+      if (state.caseId !== undefined && state.caseId !== caseId) return onStateReadFailed(sock, caseId, r);
       r.attempts = 0;
       r.busyAttempts = 0;
-      const state = outcome.state;
-      const forThisCase = !(state.caseId !== undefined && state.caseId !== caseId);
-      if (forThisCase && stillCurrent(sock, caseId) && pushesAtStart === statePushes) {
+      if (stillCurrent(sock, caseId) && pushesAtStart === statePushes) {
         if (covers > noticeApplied) noticeApplied = covers;
         statePushes++;
-        deliverLive({ type: "state", state }); // #3226: a throw cannot skip the re-read below
+        deliverLive({ type: "state", state }, ctx); // #3226: a throw cannot skip the re-read below
       }
-      if (forThisCase) recoverStateStatus(sock, caseId);
+      recoverStateStatus(sock, caseId);
       if (r.pending) {
         r.pending = false;
         readStateForNotice(ws, liveCaseId, r);
@@ -394,21 +400,6 @@
     }, Math.round(Math.min(grown, RECONNECT_MAX_MS)));
   }
 
-  // A reconnect catch-up's state read that did not land joins this session's retry loop: busy waits
-  // out the server, an error counts toward the give-up. A read already out (or a busy wait) covers it.
-  function retryCatchUpState(sock, caseId, outcome) {
-    const r = refresh;
-    if (r.dead || !stillCurrent(sock, caseId)) return;
-    if (r.inFlight || r.busyBackoff) {
-      r.pending = true;
-      return;
-    }
-    clearTimeout(r.retryTimer);
-    r.retryTimer = null;
-    if (outcome.kind === "busy") onStateReadBusy(sock, caseId, r, outcome.retryAfterS);
-    else onStateReadFailed(sock, caseId, r);
-  }
-
   // The notice stays owed until a read covers it: retry with backoff while this session lasts.
   function onStateReadFailed(sock, caseId, r) {
     r.attempts++;
@@ -434,7 +425,6 @@
   // — /cockpit alone was fetched five times — and the handler uses `ctx.ran` to run each of those
   // loaders once per catch-up. A real push carries no context, so it always reloads.
   function catchUp(sock, caseId) {
-    const pushesAtStart = statePushes;
     const ctx = { source: "catch-up", ran: new Set() };
     const send = (msg) => {
       // #3251: the guarded delivery, so a panel that throws on the replay shows the note and the
@@ -443,22 +433,10 @@
     };
     const entries = [
       ["jobs", () => typeof loadJobs === "function" && loadJobs(caseId)],
-      [
-        "state",
-        () =>
-          fetchCaseStateOutcome(caseId)
-            .then((outcome) => {
-              // #3677: a busy or failed read is handed to the notice loop, which retries it, instead
-              // of the gap's state being dropped until the next notice.
-              if (outcome.kind !== "ok") return retryCatchUpState(sock, caseId, outcome);
-              if (pushesAtStart !== statePushes) return; // a newer state already arrived by push
-              if (outcome.kind === "ok") {
-                send({ type: "state", state: outcome.state });
-                recoverStateStatus(sock, caseId);
-              }
-            })
-            .catch(() => {}),
-      ],
+      // #3679: the state read goes through the session's notice read loop — one read in flight, the
+      // slow/busy line, the hard ceiling, and the same retry and give-up rules (#3677). Started here,
+      // inside the runner, its first request still takes a catch-up lane.
+      ["state", () => readStateForNotice(sock, caseId, refresh, ctx)],
       // A read, not a push (#2915): loadScope is ordered against real pushes (a push that arrives
       // while it is on its way wins) and redraws when the window it reads differs.
       ["scope", () => typeof loadScope === "function" && loadScope(caseId)],
