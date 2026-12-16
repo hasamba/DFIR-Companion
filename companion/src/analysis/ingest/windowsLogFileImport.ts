@@ -7,6 +7,7 @@ import type { ImportDebugRecorder } from "../importDebug.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import type { ImportContext } from "./importContext.js";
 import { importHayabusaFile } from "./hayabusaIngest.js";
+import { importAzureDnsFile } from "./azureDnsImports.js";
 import { importAzureTrafficFile } from "./azureTrafficImports.js";
 import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./platformImports.js";
 
@@ -23,8 +24,9 @@ import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./p
  */
 
 // "hayabusa" (#3594): a Hayabusa JSON Lines timeline over the whole-read cap — see hayabusaJsonLinesFile.ts.
+// "azuredns" (#3691): Azure DNS query logs (ASimDnsActivityLogs / DNSQueryLogs), aggregated while read.
 // "azuretraffic" (#3693): an Azure traffic analytics JSON Lines export — see azureTrafficImports.ts.
-export type WindowsLogStreamKind = "siem" | "evtxxml" | "hayabusa" | "azuretraffic";
+export type WindowsLogStreamKind = "siem" | "evtxxml" | "hayabusa" | "azuredns" | "azuretraffic";
 
 export interface WindowsLogFileOptions {
   label: string;
@@ -58,6 +60,16 @@ export async function importWindowsLogFile(
         ...(fromVelociraptor ? { fromVelociraptor: true } : {}),
       },
     });
+  }
+  if (kind === "azuredns") {
+    const {
+      assetHost: _host,
+      fromVelociraptor: _velo,
+      startBatch: _batch,
+      onParseProgress: _pp,
+      ...rest
+    } = opts;
+    return importAzureDnsFile(ctx, caseId, storedPath, rest);
   }
   if (kind === "azuretraffic") {
     const { assetHost: _h, fromVelociraptor: _v, onParseProgress: _p, ...rest } = opts;

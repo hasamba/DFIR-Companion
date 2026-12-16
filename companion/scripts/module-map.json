@@ -291,6 +291,8 @@
     "graphActivityRecord.ts": "analysis/ingest",
     "graphBulkRead.ts": "analysis/ingest",
     "azureFlowLogImport.ts": "analysis/ingest",
+    "azureDnsImport.ts": "analysis/ingest",
+    "azureDnsRecord.ts": "analysis/ingest",
     "azureTrafficAnalytics.ts": "analysis/ingest",
     "azureTrafficDetect.ts": "analysis/ingest",
     "azureTrafficFile.ts": "analysis/ingest",

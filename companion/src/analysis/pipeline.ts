@@ -600,17 +600,17 @@ export class AnalysisPipeline {
   }
   importNuclei = (...a: ImporterArgs<typeof ingest.importNuclei>) =>
     ingest.importNuclei(this.importCtx, ...a);
+  importAzureDns = (...a: ImporterArgs<typeof ingest.importAzureDns>) =>
+    ingest.importAzureDns(this.importCtx, ...a);
   importPsTranscript = (...a: ImporterArgs<typeof ingest.importPsTranscript>) =>
     ingest.importPsTranscript(this.importCtx, ...a);
 
   importWazuh(...args: ImporterArgs<typeof ingest.importWazuh>): Promise<InvestigationState> {
     return ingest.importWazuh(this.importCtx, ...args);
   }
-
   importSandbox(...args: ImporterArgs<typeof ingest.importSandbox>): Promise<InvestigationState> {
     return ingest.importSandbox(this.importCtx, ...args);
   }
-
   importMemory(...args: ImporterArgs<typeof ingest.importMemory>): Promise<InvestigationState> {
     return ingest.importMemory(this.importCtx, ...args);
   }

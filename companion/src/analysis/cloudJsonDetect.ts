@@ -15,6 +15,7 @@ import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 import { isGuardDutyUpload } from "./guardDutyRecord.js";
+import { looksLikeAzureDns } from "./azureDnsRecord.js";
 import { isGraphActivityRecord } from "./graphActivityRecord.js";
 import { isServicePrincipalSignIn } from "./entraAuditImport.js";
 
@@ -30,6 +31,7 @@ export type CloudJsonKind =
   | "azureappgateway"
   | "m365"
   | "guardduty"
+  | "azuredns"
   | "graph";
 
 export function isAws(s: Row): boolean {
@@ -73,6 +75,9 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   // A GuardDuty findings export (#2361) — its own signature (finding type + GuardDuty service/ARN,
   // never Security Hub ASFF), first: a finding has no field any later check reads.
   if (isGuardDutyUpload(root, sample)) return "guardduty";
+  // Azure DNS query logs (#3691): ASimDnsActivityLogs / DNSQueryLogs, by Log Analytics `Type` or their
+  // own columns; before the Azure activity catch-all (a DNSQueryLogs row carries OperationName).
+  if (looksLikeAzureDns(sample)) return "azuredns";
   // A Microsoft Graph request row (#3689) — MicrosoftGraphActivityLogs or Defender XDR's
   // GraphAPIAuditEvents. Before every later cloud check and before importDetect's Defender advanced-
   // hunting signature: Graph rows carry no field those read, but the order is pinned by tests.

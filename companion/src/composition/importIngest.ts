@@ -429,6 +429,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importSysdig(caseId, text, base));
       case "nuclei":
         return observe(pipeline.importNuclei(caseId, text, base));
+      case "azuredns":
+        return observe(pipeline.importAzureDns(caseId, text, base));
       case "wazuh":
         return observe(pipeline.importWazuh(caseId, text, base));
       case "bashhistory":

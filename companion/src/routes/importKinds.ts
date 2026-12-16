@@ -34,7 +34,11 @@ export function cancellableByParse(kind: unknown, streaming: unknown): boolean {
   return (
     streaming === true &&
     typeof kind === "string" &&
-    (isStreamKind(kind) || kind === "velociraptor" || kind === "siem" || kind === "hayabusa")
+    (isStreamKind(kind) ||
+      kind === "velociraptor" ||
+      kind === "siem" ||
+      kind === "hayabusa" ||
+      kind === "azuredns") // #3691: checked per chunk read
   );
 }
 
