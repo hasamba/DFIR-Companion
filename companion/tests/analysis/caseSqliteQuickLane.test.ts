@@ -49,6 +49,8 @@ describe("isQuickRead (#3558)", () => {
   it("never admits a heavy read, a write, or anything it does not recognise", () => {
     for (const op of [
       "loadState",
+      "loadStateOpen", // #3660: the paged whole-case read, pinned to a general reader
+      "loadStatePage",
       "scanSuper",
       "querySuper",
       "pageSuperWindow",
