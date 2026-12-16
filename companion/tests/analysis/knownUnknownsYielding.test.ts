@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import * as evidenceGraphModule from "../../src/analysis/evidenceGraph.js";
 import {
   buildKnownUnknownItems,
   directiveTactics,
@@ -9,6 +10,13 @@ import type { PlaybookMatch, PlaybookStepMatch } from "../../src/analysis/playbo
 import type { IrisTactic } from "../../src/analysis/mitreTactics.js";
 import type { ForensicEvent, InvestigationState } from "../../src/analysis/stateTypes.js";
 import { countTurns, parityAliasIndex, parityState } from "./fixtures/yieldingParityFixture.js";
+
+// A pass-through spy on the one-go evidence graph, so a test can see the sliced build never calls it.
+vi.mock("../../src/analysis/evidenceGraph.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/analysis/evidenceGraph.js")>();
+  return { ...real, buildEvidenceGraph: vi.fn(real.buildEvidenceGraph) };
+});
+const syncGraph = vi.mocked(evidenceGraphModule.buildEvidenceGraph);
 
 function step(technique: string, tactic: IrisTactic, status: PlaybookStepMatch["status"]): PlaybookStepMatch {
   return { step: { technique, name: `step ${technique}` }, status, tactic };
@@ -155,5 +163,28 @@ describe("buildKnownUnknownItems directive memo (#3666)", () => {
     expect(c2[0].collect).toEqual(c2[1].collect);
     expect(c2[0].collect).not.toBe(c2[1].collect);
     expect(c2[0].collect[0]).not.toBe(c2[1].collect[0]);
+  });
+});
+
+// #3667: the Lateral Movement directives read the evidence graph; the sliced build builds it ahead.
+describe("buildKnownUnknownItemsYielding: Lateral Movement (#3667)", () => {
+  it.each([
+    ["uncovered phase", false, false],
+    ["uncovered phase, alias index", true, false],
+    ["uncovered phase and missing step", false, true],
+    ["uncovered phase and missing step, alias index", true, true],
+  ])("equals buildKnownUnknownItems (%s), without the one-go graph", async (_l, aliased, withSteps) => {
+    const opts = (): KnownUnknownsOptions => ({
+      ...(withSteps ? { playbookMatch } : {}),
+      ...(aliased ? { aliasIndex: parityAliasIndex() } : {}),
+    });
+    const s = parityState();
+    expect(evidenceGraphModule.buildEvidenceGraph(s).edges.some((e) => e.type === "lateral_move")).toBe(true);
+    const items = buildKnownUnknownItems(s, scopedSubset(s), opts());
+    const lateral = items.filter((i) => i.tactic === "Lateral Movement" && i.collect.length > 0);
+    expect(lateral.length).toBe(withSteps ? 2 : 1);
+    syncGraph.mockClear();
+    await expectParity(() => parityState(), scopedSubset, opts);
+    expect(syncGraph).toHaveBeenCalledTimes(1); // the one-go build in expectParity, never the sliced one
   });
 });

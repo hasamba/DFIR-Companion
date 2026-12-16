@@ -10,7 +10,7 @@ import type {
 } from "./stateTypes.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import { collectSummary, isActionableCollect } from "./collectDirective.js";
-import { uncoveredCoreTactics, tacticCollectDirectives, type ConnectiveInputs } from "./knownUnknowns.js";
+import { uncoveredCoreTactics, tacticCollectDirectives, type CollectPrebuilt } from "./knownUnknowns.js";
 import { rankHosts } from "./hostRanking.js";
 import type { HostAliasIndex } from "./hostAlias.js";
 import {
@@ -267,13 +267,14 @@ function findingSeed(f: Finding, input: FindingSeedInput, priority: StepPriority
 }
 
 // One tacticCollectDirectives call per tactic per derive, shared by every finding card and the
-// known-unknown tasks (same arguments, so the same output as calling it each time). `connective` is
-// the prebuilt raw graph and corroboration maps (#3664); absent, the C2 branch builds its own.
+// known-unknown tasks (same arguments, so the same output as calling it each time). `prebuilt` holds
+// the raw graph and corroboration maps (#3664) and the evidence graph (#3667); absent, they are built
+// here.
 export function memoDirectives(
   state: InvestigationState,
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
-  connective?: ConnectiveInputs,
+  prebuilt?: CollectPrebuilt,
 ): (tactic: IrisTactic) => readonly CollectDirective[] {
   const cache = new Map<IrisTactic, readonly CollectDirective[]>();
   return (tactic) => {
@@ -285,7 +286,7 @@ export function memoDirectives(
       state.forensicTimeline,
       topHosts,
       aliasIndex,
-      connective,
+      prebuilt,
     );
     cache.set(tactic, dirs);
     return dirs;

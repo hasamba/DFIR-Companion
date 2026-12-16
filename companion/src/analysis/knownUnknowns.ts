@@ -23,7 +23,7 @@ import type { PlaybookMatch, PlaybookStepMatch } from "./playbookMatch.js";
 import { rankHosts } from "./hostRanking.js";
 import { rankConnectiveIocs } from "./iocAnchors.js";
 import type { AssetGraph } from "./assetGraph.js";
-import { buildEvidenceGraph } from "./evidenceGraph.js";
+import { buildEvidenceGraph, type EvidenceGraph } from "./evidenceGraph.js";
 import { byEventTime } from "./forensicSort.js";
 import type { ImportYieldWarning } from "./importMeta.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
@@ -159,8 +159,8 @@ function earliestAsset(scopedEvents: readonly ForensicEvent[]): string | undefin
 // Host endpoints of lateral_move edges (the hosts a pivot ran between). Host node ids are
 // "host:<name>"; we read the node label to preserve the display case. A shared-account edge runs
 // account → host, so only HOST nodes count — an account name is not a collection target (#3024).
-function lateralHosts(state: InvestigationState): string[] {
-  const graph = buildEvidenceGraph(state);
+function lateralHosts(state: InvestigationState, prebuilt?: EvidenceGraph): string[] {
+  const graph = prebuilt ?? buildEvidenceGraph(state);
   const labelById = new Map(
     graph.nodes.filter((n) => n.kind === "host").map((n) => [n.id, n.label] as const),
   );
@@ -185,6 +185,17 @@ export interface ConnectiveInputs {
   graph: AssetGraph;
   sources: Record<string, string[]>;
   independent: Record<string, number>;
+}
+
+/**
+ * What the collect directives would otherwise build themselves, when a caller built it ahead (in
+ * slices): `connective` for the C2 branch (see ConnectiveInputs) and `evidenceGraph` for the Lateral
+ * Movement branch (#3667), which is buildEvidenceGraph(state) of the same state, no window. Anything
+ * else gives a different answer.
+ */
+export interface CollectPrebuilt {
+  connective?: ConnectiveInputs;
+  evidenceGraph?: EvidenceGraph;
 }
 
 // Hosts touched by the case's connective (cross-host / multi-tool) IOCs — where a C2 channel would show.
@@ -216,7 +227,7 @@ function targetHostsForTactic(
   scopedEvents: readonly ForensicEvent[],
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
-  connective?: ConnectiveInputs,
+  prebuilt?: CollectPrebuilt,
 ): string[] {
   const resolve = (raw: string): string => (aliasIndex ? resolveHost(aliasIndex, raw) : raw);
   const resolveUniq = (hosts: readonly (string | undefined)[]): string[] =>
@@ -227,11 +238,11 @@ function targetHostsForTactic(
     case "Initial Access":
       return resolveUniq([earliestAsset(scopedEvents), ...topHosts]).slice(0, MAX_HOSTS_PER_TACTIC);
     case "Lateral Movement": {
-      const l = resolveUniq(lateralHosts(state));
+      const l = resolveUniq(lateralHosts(state, prebuilt?.evidenceGraph));
       return (l.length ? l : fallback).slice(0, MAX_HOSTS_PER_TACTIC);
     }
     case "Command and Control": {
-      const c = resolveUniq(connectiveHosts(state, connective));
+      const c = resolveUniq(connectiveHosts(state, prebuilt?.connective));
       return (c.length ? c : fallback).slice(0, MAX_HOSTS_PER_TACTIC);
     }
     default:
@@ -251,12 +262,12 @@ export function tacticCollectDirectives(
   scopedEvents: readonly ForensicEvent[],
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
-  connective?: ConnectiveInputs,
+  prebuilt?: CollectPrebuilt,
 ): CollectDirective[] {
   const specs = TACTIC_EVIDENCE[tactic];
   if (!specs || !specs.length) return [];
   const primary = specs[0];
-  const hosts = targetHostsForTactic(tactic, state, scopedEvents, topHosts, aliasIndex, connective);
+  const hosts = targetHostsForTactic(tactic, state, scopedEvents, topHosts, aliasIndex, prebuilt);
   return hosts.map((host) => ({
     host,
     logSource: primary.logSource,
@@ -277,13 +288,13 @@ export function memoTacticDirectives(
   scopedEvents: readonly ForensicEvent[],
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
-  connective?: ConnectiveInputs,
+  prebuilt?: CollectPrebuilt,
 ): TacticDirectives {
   const cache = new Map<IrisTactic, readonly CollectDirective[]>();
   return (tactic) => {
     const hit = cache.get(tactic);
     if (hit) return hit;
-    const dirs = tacticCollectDirectives(tactic, state, scopedEvents, topHosts, aliasIndex, connective);
+    const dirs = tacticCollectDirectives(tactic, state, scopedEvents, topHosts, aliasIndex, prebuilt);
     cache.set(tactic, dirs);
     return dirs;
   };
@@ -303,7 +314,7 @@ function copyDirectives(dirs: readonly CollectDirective[]): CollectDirective[] {
 export interface KnownUnknownsPrebuilt {
   /** rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts */
   topHosts: readonly string[];
-  /** memoTacticDirectives(state, scopedEvents, topHosts, opts.aliasIndex, connective?) */
+  /** memoTacticDirectives(state, scopedEvents, topHosts, opts.aliasIndex, prebuilt?) */
   directivesFor: TacticDirectives;
 }
 

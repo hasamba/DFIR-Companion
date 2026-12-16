@@ -616,6 +616,8 @@
     "attributionGroupMatch.ts": "analysis/ai",
     "attributionGapLeads.ts": "analysis/ai",
     "evidenceGraph.ts": "analysis/detect",
+    "evidenceGraphBuild.ts": "analysis/detect",
+    "evidenceGraphYielding.ts": "analysis/detect",
     "evidenceFields.ts": "analysis/detect",
     "lolbinChains.ts": "analysis/detect",
     "evtxChannel.ts": "analysis/ingest",

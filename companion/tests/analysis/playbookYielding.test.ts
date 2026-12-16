@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import * as evidenceGraphModule from "../../src/analysis/evidenceGraph.js";
 import { derivePlaybookTasks } from "../../src/analysis/playbook.js";
 import { derivePlaybookTasksYielding } from "../../src/analysis/playbookYielding.js";
 import { rankHosts } from "../../src/analysis/hostRanking.js";
@@ -6,6 +7,13 @@ import { rankHostsYielding } from "../../src/analysis/hostRankingYielding.js";
 import { uncoveredCoreTactics } from "../../src/analysis/knownUnknowns.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
 import { countTurns, parityAliasIndex, parityState } from "./fixtures/yieldingParityFixture.js";
+
+// A pass-through spy on the one-go evidence graph, so a test can see the sliced derive never calls it.
+vi.mock("../../src/analysis/evidenceGraph.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/analysis/evidenceGraph.js")>();
+  return { ...real, buildEvidenceGraph: vi.fn(real.buildEvidenceGraph) };
+});
+const syncGraph = vi.mocked(evidenceGraphModule.buildEvidenceGraph);
 
 // One host spelled two ways is two hosts in the RAW graph the C2 directives read, and one host in the
 // alias-resolved graph the ranking reads: an IOC seen only under the two spellings is connective in
@@ -112,5 +120,43 @@ describe("derivePlaybookTasksYielding (#3664)", () => {
   it("hands the event loop turns while it works", async () => {
     const { turns } = await countTurns(() => derivePlaybookTasksYielding(parityState(), {}, 0));
     expect(turns).toBeGreaterThan(10);
+  });
+});
+
+// #3667: the Lateral Movement directives read the evidence graph; the sliced derive builds it ahead,
+// in slices, and must still give the one-go seeds.
+describe("derivePlaybookTasksYielding: Lateral Movement (#3667)", () => {
+  // A High lateral-movement finding with no AI task asks for the directives through its fallback card.
+  const withLateralFinding = (): InvestigationState => {
+    const s = parityState();
+    const f = s.findings[0];
+    return {
+      ...s,
+      findings: [
+        ...s.findings,
+        { ...f, id: "f9", severity: "High", mitreTechniques: ["T1021.002"], description: "SMB pivot" },
+      ],
+    };
+  };
+
+  it("the fixture asks for Lateral Movement directives and has lateral edges", () => {
+    expect(uncoveredCoreTactics(parityState())).toContain("Lateral Movement");
+    const graph = evidenceGraphModule.buildEvidenceGraph(parityState());
+    expect(graph.edges.some((e) => e.type === "lateral_move")).toBe(true);
+    const seed = derivePlaybookTasks(parityState()).find((s) => s.sourceKey === "ku:lateral-movement");
+    expect(seed).toBeDefined();
+  });
+
+  it.each([
+    ["an uncovered phase", false, parityState],
+    ["an uncovered phase and an alias index", true, parityState],
+    ["a lateral finding card", false, withLateralFinding],
+    ["a lateral finding card and an alias index", true, withLateralFinding],
+  ] as const)("equals derivePlaybookTasks with %s, without the one-go graph", async (_l, aliased, state) => {
+    const opts = () => (aliased ? { aliasIndex: parityAliasIndex() } : {});
+    const expected = derivePlaybookTasks(state(), opts());
+    syncGraph.mockClear();
+    expect(await derivePlaybookTasksYielding(state(), opts(), 0)).toEqual(expected);
+    expect(syncGraph).not.toHaveBeenCalled();
   });
 });

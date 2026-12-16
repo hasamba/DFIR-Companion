@@ -3,12 +3,16 @@
 // maps and a per-event entity pass) and the known-unknown collect directives, whose C2 branch built a
 // second, RAW asset graph and the same corroboration maps again.
 //
+// The Lateral Movement directives read the evidence graph (#3667): when they can be asked for, it is
+// built here first, in slices, and handed to them.
+//
 // Here the corroboration maps are built once, the graphs and every per-event pass hand the event loop
 // a turn whenever a slice has used its budget, the directives for the uncovered phases are filled in
 // with a turn between phases, and the rest is derivePlaybookTasks itself, given what was computed. The
 // seeds are the ones derivePlaybookTasks gives for the same state and options.
 
 import { buildAssetGraphYielding } from "./assetGraphYielding.js";
+import { buildEvidenceGraphYielding } from "./evidenceGraphYielding.js";
 import { rankHostsYielding } from "./hostRankingYielding.js";
 import { deriveIocCorroborationYielding } from "./iocCorroborationYielding.js";
 import { uncoveredCoreTactics, type ConnectiveInputs } from "./knownUnknowns.js";
@@ -18,6 +22,7 @@ import type { InvestigationState } from "./stateTypes.js";
 import { SLICE_BUDGET_MS, yieldToEventLoop } from "./yieldToEventLoop.js";
 
 const C2: IrisTactic = "Command and Control";
+const LATERAL: IrisTactic = "Lateral Movement";
 
 export async function derivePlaybookTasksYielding(
   state: InvestigationState,
@@ -30,10 +35,13 @@ export async function derivePlaybookTasksYielding(
   const { topHosts } = await rankHostsYielding(state, { aliasIndex }, { graph, corroboration }, budgetMs);
 
   const uncovered = uncoveredCoreTactics(state);
-  const connective = mayAskForC2(state, opts, uncovered)
+  const connective = mayAskFor(C2, state, opts, uncovered)
     ? await connectiveInputs(state, aliasIndex ? undefined : graph, corroboration, budgetMs)
     : undefined;
-  const directivesFor = memoDirectives(state, topHosts, aliasIndex, connective);
+  const evidenceGraph = mayAskFor(LATERAL, state, opts, uncovered)
+    ? await buildEvidenceGraphYielding(state, undefined, budgetMs)
+    : undefined;
+  const directivesFor = memoDirectives(state, topHosts, aliasIndex, { connective, evidenceGraph });
   for (const tactic of uncovered) {
     directivesFor(tactic);
     await yieldToEventLoop();
@@ -53,22 +61,24 @@ async function connectiveInputs(
   return { graph, sources: corroboration.sources, independent: corroboration.independent };
 }
 
-// Whether the derive can ask for the C2 directives: an uncovered C2 phase, or a Critical/High finding
-// whose deterministic fallback card (no AI task, templates off) reads its tactic's directives — the
-// same conditions derivePlaybookTasks applies. This only decides whether the raw graph is built
-// ahead: a C2 request without it still gets the same answer, built in one go.
-function mayAskForC2(
+// Whether the derive can ask for one tactic's directives: an uncovered phase, or a Critical/High
+// finding whose deterministic fallback card (no AI task, templates off) reads its tactic's directives —
+// the same conditions derivePlaybookTasks applies. This only decides whether the input that tactic
+// reads (C2: the raw graph; Lateral Movement: the evidence graph) is built ahead: a request without it
+// still gets the same answer, built in one go.
+function mayAskFor(
+  tactic: IrisTactic,
   state: InvestigationState,
   opts: DeriveOptions,
   uncovered: readonly IrisTactic[],
 ): boolean {
-  if (uncovered.includes(C2)) return true;
+  if (uncovered.includes(tactic)) return true;
   if (opts.useTemplates) return false;
   return (state.findings ?? []).some(
     (f) =>
       f.status !== "dismissed" &&
       (f.severity === "Critical" || f.severity === "High") &&
       !opts.findingTasks?.[f.id] &&
-      tacticForTechniques(f.mitreTechniques ?? [], f.description ?? "") === C2,
+      tacticForTechniques(f.mitreTechniques ?? [], f.description ?? "") === tactic,
   );
 }

@@ -1,6 +1,8 @@
 import type { InvestigationState, ForensicEvent, Severity } from "./stateTypes.js";
 import { filterTimeline, type TimeWindow } from "./assetGraph.js";
 import { buildEvidenceGraph, type EvidenceGraph } from "./evidenceGraph.js";
+import { buildEvidenceGraphYielding } from "./evidenceGraphYielding.js";
+import { SLICE_BUDGET_MS, forEachYielding } from "./yieldToEventLoop.js";
 import { canonicalAccounts, upgradeForensicEvent } from "./canonicalEvent.js";
 import {
   eventAsset,
@@ -57,40 +59,54 @@ const VENDOR_INSTALL_ROOT = new RegExp(
   "i",
 );
 
-function installedSoftware(timeline: readonly ForensicEvent[]): Set<string> {
-  const provenance = new Map<string, { vendorOnly: boolean; hasPath: boolean; grave: boolean }>();
-  for (const e of timeline) {
+interface Provenance {
+  vendorOnly: boolean;
+  hasPath: boolean;
+  grave: boolean;
+}
+
+// Where each binary lived, its file name and, per binary and per account, the earliest event tying
+// each host to it — one step per (upgraded) event, so the one-go and sliced builds share it (#3667).
+// Each map fills in timeline order, as the four separate loops it replaces did.
+function createLinkAccumulator() {
+  const provenance = new Map<string, Provenance>();
+  const nameByHash = new Map<string, string>();
+  const byHash = new Map<string, Map<string, ForensicEvent>>();
+  const byAccount = new Map<string, Map<string, ForensicEvent>>();
+  const add = (raw: ForensicEvent): void => {
+    const e = upgradeForensicEvent(raw);
     const key = eventHash(e);
-    if (!key) continue;
-    const rec = provenance.get(key) ?? { vendorOnly: true, hasPath: false, grave: false };
     const p = eventPath(e);
-    if (p) {
-      rec.hasPath = true;
-      if (!VENDOR_INSTALL_ROOT.test(p)) rec.vendorOnly = false;
+    if (key) {
+      const rec = provenance.get(key) ?? { vendorOnly: true, hasPath: false, grave: false };
+      if (p) {
+        rec.hasPath = true;
+        if (!VENDOR_INSTALL_ROOT.test(p)) rec.vendorOnly = false;
+      }
+      if (GRAVE_SEVERITY.has(e.severity)) rec.grave = true;
+      provenance.set(key, rec);
+      const base = p.split(/[\\/]/).pop();
+      if (base && !nameByHash.has(key)) nameByHash.set(key, base);
     }
-    if (GRAVE_SEVERITY.has(e.severity)) rec.grave = true;
-    provenance.set(key, rec);
-  }
-  return new Set([...provenance].filter(([, r]) => r.hasPath && r.vendorOnly && !r.grave).map(([h]) => h));
+    const asset = eventAsset(e);
+    if (!asset) return;
+    if (key) earliest(byHash, key, asset, e);
+    for (const acct of canonicalAccounts(e)) if (!isPseudoAccount(acct)) earliest(byAccount, acct, asset, e);
+  };
+  return { add, finish: () => sharedLinks(provenance, nameByHash, byHash, byAccount) };
 }
 
 // The EARLIEST event tying each host to each key.
-function earliestPerHost(
-  timeline: readonly ForensicEvent[],
-  keysOf: (e: ForensicEvent) => readonly string[],
-): Map<string, Map<string, ForensicEvent>> {
-  const byKey = new Map<string, Map<string, ForensicEvent>>();
-  for (const e of timeline) {
-    const asset = eventAsset(e);
-    if (!asset) continue;
-    for (const key of keysOf(e)) {
-      const hosts = byKey.get(key) ?? new Map<string, ForensicEvent>();
-      const existing = hosts.get(asset.toLowerCase());
-      if (!existing || timeOf(e.timestamp) < timeOf(existing.timestamp)) hosts.set(asset.toLowerCase(), e);
-      byKey.set(key, hosts);
-    }
-  }
-  return byKey;
+function earliest(
+  byKey: Map<string, Map<string, ForensicEvent>>,
+  key: string,
+  asset: string,
+  e: ForensicEvent,
+): void {
+  const hosts = byKey.get(key) ?? new Map<string, ForensicEvent>();
+  const existing = hosts.get(asset.toLowerCase());
+  if (!existing || timeOf(e.timestamp) < timeOf(existing.timestamp)) hosts.set(asset.toLowerCase(), e);
+  byKey.set(key, hosts);
 }
 
 function link(
@@ -115,22 +131,19 @@ function link(
   };
 }
 
-export function buildSharedHostLinks(state: InvestigationState, window?: TimeWindow): SharedHostLink[] {
-  const timeline = filterTimeline(state.forensicTimeline, window).map(upgradeForensicEvent);
-  const vendor = installedSoftware(timeline);
-  const nameByHash = new Map<string, string>();
-  for (const e of timeline) {
-    const key = eventHash(e);
-    const base = eventPath(e).split(/[\\/]/).pop();
-    if (key && base && !nameByHash.has(key)) nameByHash.set(key, base);
-  }
+function sharedLinks(
+  provenance: Map<string, Provenance>,
+  nameByHash: Map<string, string>,
+  byHash: Map<string, Map<string, ForensicEvent>>,
+  byAccount: Map<string, Map<string, ForensicEvent>>,
+): SharedHostLink[] {
   const links: SharedHostLink[] = [];
-  for (const [h, hosts] of earliestPerHost(timeline, (e) => (eventHash(e) ? [eventHash(e)] : []))) {
-    if (hosts.size < 2 || vendor.has(h)) continue;
+  for (const [h, hosts] of byHash) {
+    const r = provenance.get(h);
+    if (hosts.size < 2 || (r && r.hasPath && r.vendorOnly && !r.grave)) continue; // installed software
     links.push(link(`shared:binary:${h}`, nameByHash.get(h) ?? shortHash(h), "binary", hosts));
   }
-  const accounts = (e: ForensicEvent) => canonicalAccounts(e).filter((a) => !isPseudoAccount(a));
-  for (const [acct, hosts] of earliestPerHost(timeline, accounts)) {
+  for (const [acct, hosts] of byAccount) {
     if (hosts.size < 2) continue;
     links.push(link(`shared:account:${acct.toLowerCase()}`, acct, "account", hosts));
   }
@@ -144,9 +157,36 @@ export function buildSharedHostLinks(state: InvestigationState, window?: TimeWin
   );
 }
 
+export function buildSharedHostLinks(state: InvestigationState, window?: TimeWindow): SharedHostLink[] {
+  const acc = createLinkAccumulator();
+  for (const e of filterTimeline(state.forensicTimeline, window)) acc.add(e);
+  return acc.finish();
+}
+
+/** buildSharedHostLinks in slices that hand the event loop a turn (#3667): the same links. */
+export async function buildSharedHostLinksYielding(
+  state: InvestigationState,
+  window?: TimeWindow,
+  budgetMs: number = SLICE_BUDGET_MS,
+): Promise<SharedHostLink[]> {
+  const acc = createLinkAccumulator();
+  await forEachYielding(filterTimeline(state.forensicTimeline, window), acc.add, budgetMs);
+  return acc.finish();
+}
+
 // The dashboard's evidence-graph read: the graph plus the shared links it lists beside the directed
 // lateral paths, so they ride on that read instead of a new route.
 export type EvidenceGraphRead = EvidenceGraph & { sharedHostLinks: SharedHostLink[] };
 export function evidenceGraphRead(state: InvestigationState, window?: TimeWindow): EvidenceGraphRead {
   return { ...buildEvidenceGraph(state, window), sharedHostLinks: buildSharedHostLinks(state, window) };
+}
+
+/** evidenceGraphRead in slices (#3667), for the panel GET: the same graph and links. */
+export async function evidenceGraphReadYielding(
+  state: InvestigationState,
+  window?: TimeWindow,
+  budgetMs: number = SLICE_BUDGET_MS,
+): Promise<EvidenceGraphRead> {
+  const graph = await buildEvidenceGraphYielding(state, window, budgetMs);
+  return { ...graph, sharedHostLinks: await buildSharedHostLinksYielding(state, window, budgetMs) };
 }

@@ -6,10 +6,12 @@
 // Here the corroboration maps are built once, the graph and every per-event pass hand the event loop a
 // turn whenever a slice has used its budget, the directives the build will ask for are filled in with a
 // turn between tactics, and the rest is buildKnownUnknownItems itself, given what was computed. The
-// items are the ones buildKnownUnknownItems gives for the same state, events and options. Only the
-// panel GET uses this; synthesis and the report keep the one-go function.
+// Lateral Movement directives read the evidence graph: when the build asks for them it is built first,
+// in slices (#3667). The items are the ones buildKnownUnknownItems gives for the same state, events
+// and options. Only the panel GET uses this; synthesis and the report keep the one-go function.
 
 import { buildAssetGraphYielding } from "./assetGraphYielding.js";
+import { buildEvidenceGraphYielding } from "./evidenceGraphYielding.js";
 import { rankHostsYielding } from "./hostRankingYielding.js";
 import { deriveIocCorroborationYielding } from "./iocCorroborationYielding.js";
 import {
@@ -25,6 +27,7 @@ import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { SLICE_BUDGET_MS, yieldToEventLoop } from "./yieldToEventLoop.js";
 
 const C2: IrisTactic = "Command and Control";
+const LATERAL: IrisTactic = "Lateral Movement";
 
 export async function buildKnownUnknownItemsYielding(
   state: InvestigationState,
@@ -41,7 +44,13 @@ export async function buildKnownUnknownItemsYielding(
   const connective = tactics.includes(C2)
     ? await connectiveInputs(state, aliasIndex ? undefined : graph, corroboration, budgetMs)
     : undefined;
-  const directivesFor = memoTacticDirectives(state, scopedEvents, topHosts, aliasIndex, connective);
+  const evidenceGraph = tactics.includes(LATERAL)
+    ? await buildEvidenceGraphYielding(state, undefined, budgetMs)
+    : undefined;
+  const directivesFor = memoTacticDirectives(state, scopedEvents, topHosts, aliasIndex, {
+    connective,
+    evidenceGraph,
+  });
   for (const tactic of tactics) {
     directivesFor(tactic);
     await yieldToEventLoop();
