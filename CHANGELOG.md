@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Offensive tools and Defender detections graded up** — Defender antivirus detections are High (and no longer lost behind thousands of Low rows), Rubeus / Certify / Mimikatz / secretsdump runs High, SharpHound Medium, esentutl copying SAM / SECURITY / ntds.dit High, and an Azure VM extension write from an IP new for its caller Medium (closes #3707)
 - **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target user or app to the AI even when a Sigma title makes the row long, and a long UPN is no longer clipped when stored (closes #3706)
 - **Drop-folder runs of small exports merge with one save** — runs of small uncompressed Defender advanced-hunting, SIEM and GCP / Azure activity files are batched and written to the case once per batch step instead of once per file (100k events, 8 files: ~256 s → ~112 s) (closes #3676)
 - **Drop folder never fills the evidence disk** — a dropped `.gz` or a hunt zip's large result file is only written when the disk keeps 1 GB free; a hunt zip waits in the drop folder until space is freed (closes #3673)
