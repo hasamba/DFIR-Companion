@@ -79,7 +79,7 @@ import.
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
 | **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
-| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc) |
+| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure DNS query logs** — Sentinel `ASimDnsActivityLogs` and `DNSQueryLogs` (Azure DNS Private Resolver / DNS security policy) — see [Azure DNS query logs](#azure-dns-query-logs) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
 | **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON or NDJSON; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
@@ -2124,6 +2124,40 @@ type carries no technique:
 the same findings again (or collecting an overlapping window) imports nothing twice. When GuardDuty
 updated a finding in between, the update is imported as a new event, so each update is on the
 timeline. No Sigma rule reads GuardDuty findings, and the Cloud Coverage panel does not list them.
+
+### Azure DNS query logs
+
+Two Log Analytics tables are read as DNS lookups, as JSON Lines or a JSON array: **ASimDnsActivityLogs**
+(the Sentinel ASIM DNS schema, for example a Windows DNS Server) and **DNSQueryLogs** (Azure DNS
+Private Resolver and DNS security policy). Each is recognised by its `Type` column, or by its own
+columns when the export left `Type` out. A large JSON Lines export (32 MB or more, or over the drop
+folder's size limit) is read from disk line by line, so a multi-gigabyte table imports without being
+held in memory.
+
+These tables hold millions of rows, so repeated identical lookups become **one row**: the same name,
+type, response code, source and destination, network (VNet or DNS server) and policy decision. The
+row shows how many records it stands for, the first and last time, and the distinct values the
+server returned (up to eight, then a count). The record's two ends are shown as the record states
+them: a Windows DNS Server's response record names the server as its source and the client as its
+destination.
+
+| What the record shows | Event severity |
+|---|---|
+| A DNS policy blocked the query (`Block`, `Deny`, `Drop`, `Sinkhole`) | **High** |
+| A DNS security policy alerted on it (`Alert`) | **Medium** |
+| A threat-intel category or name (`ThreatCategory` / `ThreatName`) | **High** |
+| A subdomain label of 40 or more characters that is all hex, or high-entropy with no hyphen (possible DNS tunnelling) | **Low**, T1071.004 |
+| Any other lookup, NXDOMAIN and `REFUSED` included | **Info** |
+
+An Info row never reaches the forensic timeline, so ordinary lookups are in the super-timeline only.
+`None` and `BilledNoMatch` mean no policy rule matched and are not shown as a decision.
+
+Every valid queried domain becomes a **domain IOC**, with the same name check other importers use
+(an IP address, a single-label name or a malformed string is not one). Returned addresses and the
+clients are not IOCs: a DNS record does not show that anything connected to them. The import keeps
+at most `DFIR_MAX_EVENTS` rows (2,000 by default), most severe and busiest first; the import note
+names the rows over that limit, the domains whose rows were cut (they stay IOCs, without a linked
+event), and any record it skipped.
 
 ### CloudTrail grading: attack steps above the AWS-service noise
 

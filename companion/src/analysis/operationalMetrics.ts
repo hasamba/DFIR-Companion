@@ -34,6 +34,7 @@ export const IMPORTER_LABELS = [
   "journald",
   "sysdig",
   "nuclei",
+  "azuredns",
   "wazuh",
   "bashhistory",
   "ecar",

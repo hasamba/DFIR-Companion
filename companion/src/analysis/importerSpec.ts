@@ -55,6 +55,7 @@ export const IMPORT_KINDS = [
   "journald",
   "sysdig",
   "nuclei",
+  "azuredns",
   "wazuh",
   "thehive",
   "bashhistory",

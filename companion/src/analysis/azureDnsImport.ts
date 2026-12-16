@@ -1,0 +1,444 @@
+// Azure DNS query logs importer (#3691): ASimDnsActivityLogs and DNSQueryLogs. Deterministic (no AI
+// call). These tables run to millions of rows, so repeated identical lookups are aggregated while the
+// file is read: one row per (table, scope, source, destination, name, type, response code, record
+// kind, policy decision, threat) with a record count, the first and last time, and the distinct
+// values returned. A file is read line by line from disk (`parseAzureDnsFile`), never as one string.
+//
+// Grading — only what is suspicious on its own; every ordinary lookup stays Info, so it reaches the
+// super-timeline and never the forensic timeline (CLAUDE.md §7):
+// - a query a DNS policy BLOCKED (Block / Deny / Drop / Sinkhole) → High
+// - a query a DNS security policy ALERTED on → Medium
+// - a record carrying a threat-intel category or name → High
+// - a long, high-entropy label (possible DNS tunnelling) → Low, T1071.004
+// A policy block or a threat tag names no technique on its own. Groups are bounded (a hard cap with
+// room kept for graded rows), every omission is counted for the import note, and the event cap is
+// the shared one (most severe, then noisiest).
+
+import { isIP } from "node:net";
+import type { SiemEvent } from "./siemImport.js";
+import { capEvents, maxEventsDefault } from "./eventAggregate.js";
+import type { SiemIoc } from "./iocSink.js";
+import { rankedIocs, noteIocRank } from "./iocSink.js";
+import { isWellFormedIocValue } from "./iocValue.js";
+import { isIndicatorName } from "./dnsRecord.js";
+import { createCanonicalEvent } from "./canonicalEvent.js";
+import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
+import { breakHashRuns, identityMark, showToken } from "./recordIdentity.js";
+import { siemRecordFromLine } from "./siemJsonLinesFile.js";
+import { readDecodedText, textLines } from "./streamedTextFile.js";
+import { readAzureDnsRow, type AzureDnsRow } from "./azureDnsRecord.js";
+import type { Severity } from "./stateTypes.js";
+import { SEVERITY_RANK } from "./stateTypes.js";
+
+export { looksLikeAzureDns } from "./azureDnsRecord.js";
+
+type Row = Record<string, unknown>;
+
+export const AZURE_DNS_SOURCE = "Azure DNS";
+/** Distinct groups one import holds; Info groups stop at AZURE_DNS_INFO_GROUPS_MAX. */
+export const AZURE_DNS_GROUPS_MAX = 100_000;
+export const AZURE_DNS_INFO_GROUPS_MAX = 90_000;
+export const AZURE_DNS_IOCS_MAX = 5_000;
+/** A line longer than this is skipped and counted, never parsed. */
+export const AZURE_DNS_MAX_LINE_CHARS = 1 << 20;
+const ANSWERS_KEPT = 8;
+const NAME_SHOWN_MAX = 180;
+const VALUE_SHOWN_MAX = 120;
+const TUNNEL_LABEL_MIN = 40;
+const TUNNEL_ENTROPY_MIN = 3.5;
+const DNS_TUNNEL_TECHNIQUE = "T1071.004";
+
+const BLOCKED = /^(?:block|den(?:y|ied)|drop|sinkhole)/i;
+const ALERTED = /^alert/i;
+const HEX_LABEL = /^[0-9a-f]+$/i;
+
+interface Group {
+  key: string;
+  row: AzureDnsRow; // the group's identity fields (identical across its records, answers aside)
+  firstMs: number;
+  first: string;
+  lastMs: number;
+  last: string;
+  records: number;
+  answers: Set<string>;
+  answersMore: number;
+  ordinal: number;
+  severity: Severity;
+  reasons: string[];
+  mitre: string[];
+}
+
+export interface AzureDnsParseResult {
+  events: SiemEvent[];
+  iocs: SiemIoc[];
+  /** Lines / records read. */
+  total: number;
+  /** Records the kept events stand for (EventCount-weighted). */
+  represented: number;
+  groups: number;
+  kept: number;
+  /** Lines that were blank-free but not a usable Azure DNS record (no name, no time, other table). */
+  skipped: number;
+  /** Lines over AZURE_DNS_MAX_LINE_CHARS or not JSON. */
+  malformed: number;
+  /** Records past the group bound, by kind. */
+  overflowInfo: number;
+  overflowGraded: number;
+  /** Groups the event cap cut. */
+  overCap: number;
+  /** Domains with no kept row to cite (still IOCs), and domains past the IOC cap. */
+  uncitedDomains: number;
+  domainsOverCap: number;
+  tables: string[];
+  format: string;
+}
+
+export function shannonEntropy(s: string): number {
+  const counts = new Map<string, number>();
+  for (const ch of s) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  let h = 0;
+  for (const n of counts.values()) {
+    const p = n / s.length;
+    h -= p * Math.log2(p);
+  }
+  return h;
+}
+
+/** The first long, high-entropy subdomain label of a valid name; "" when none. GUIDs and hyphenated
+ *  host labels (load balancers, app proxies) are not read as tunnelling. */
+export function tunnelLabel(name: string, valid: boolean): string {
+  if (!valid) return "";
+  const labels = name.split(".");
+  for (const l of labels.slice(0, -2)) {
+    if (l.length < TUNNEL_LABEL_MIN) continue;
+    // A hyphen marks a generated host name (load balancers: `<hex>-<hex>`, app proxies), not encoded data.
+    if (l.includes("-")) continue;
+    // Hex-encoded data (dnscat2-style) has at most 4 bits per character, and hex of plain text far
+    // less, so an all-hex label this long qualifies on its own; anything else needs the entropy.
+    if (HEX_LABEL.test(l) || shannonEntropy(l.toLowerCase()) >= TUNNEL_ENTROPY_MIN) return l;
+  }
+  return "";
+}
+
+function grade(r: AzureDnsRow): Pick<Group, "severity" | "reasons" | "mitre"> {
+  let severity: Severity = "Info";
+  const reasons: string[] = [];
+  const mitre: string[] = [];
+  const raise = (s: Severity) => {
+    if (SEVERITY_RANK[s] < SEVERITY_RANK[severity]) severity = s;
+  };
+  if (r.action && BLOCKED.test(r.action)) {
+    raise("High");
+    reasons.push(`blocked by DNS policy (${showToken(r.action)})`);
+  } else if (r.action && ALERTED.test(r.action)) {
+    raise("Medium");
+    reasons.push(`DNS security policy alert (${showToken(r.action)})`);
+  }
+  if (r.threat) {
+    raise("High");
+    reasons.push(`threat intel: ${clip(showToken(r.threat), VALUE_SHOWN_MAX)}`);
+  }
+  const label = tunnelLabel(r.queryKey, r.queryValid);
+  if (label) {
+    raise("Low");
+    reasons.push(`possible DNS tunnelling: ${label.length}-character high-entropy label`);
+    mitre.push(DNS_TUNNEL_TECHNIQUE);
+  }
+  return { severity, reasons, mitre };
+}
+
+const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const shown = (s: string, max = VALUE_SHOWN_MAX): string => clip(breakHashRuns(showToken(s)), max);
+
+function groupKey(r: AzureDnsRow): string {
+  return [
+    r.table,
+    r.scope,
+    r.src,
+    r.dst,
+    r.queryKey,
+    r.type,
+    r.rcode,
+    r.subtype,
+    r.eventType.toLowerCase(),
+    r.action.toLowerCase(),
+    r.threat.toLowerCase(),
+  ].join("\u0001");
+}
+
+function verbOf(r: AzureDnsRow): string {
+  const t = r.eventType.toLowerCase();
+  if (t === "update") return "dynamic update for";
+  if (t === "xfr") return "zone transfer of";
+  return r.subtype === "response" ? "response to query" : "query";
+}
+
+function describe(g: Group): string {
+  const r = g.row;
+  const mark = identityMark(g.key);
+  const parts = [
+    `${r.type ? `${shown(r.type, 16)} ` : ""}${verbOf(r)} ${shown(r.query, NAME_SHOWN_MAX)}`,
+    `${r.src ? shown(r.src) : "?"} → ${r.dst ? shown(r.dst) : "?"}`,
+  ];
+  if (r.rcode) parts.push(r.rcode);
+  if (g.answers.size) {
+    const vals = [...g.answers].map((a) => shown(a, 80)).join(", ");
+    parts.push(`returned: ${vals}${g.answersMore ? ` (+${g.answersMore} more)` : ""}`);
+  }
+  if (r.action && !g.reasons.some((x) => x.includes("policy"))) parts.push(`policy ${shown(r.action, 40)}`);
+  parts.push(...g.reasons);
+  if (r.scope) parts.push(`${r.table === "DNSQueryLogs" ? "VNet" : "device"} ${shown(r.scope, 80)}`);
+  const n = g.records;
+  parts.push(`${n} record${n === 1 ? "" : "s"}`);
+  return `[${AZURE_DNS_SOURCE} · ${r.table}] ${parts.join(" — ")}${mark}`;
+}
+
+function lightEvent(g: Group): SiemEvent {
+  return {
+    id: "",
+    timestamp: new Date(g.firstMs).toISOString(),
+    ...(g.records > 1 ? { count: g.records } : {}),
+    description: "",
+    severity: g.severity,
+    mitreTechniques: [],
+    aggKey: g.key,
+  };
+}
+
+/**
+ * The groups the event cap keeps. Graded rows first (the shared cut: most severe, then busiest);
+ * then the busiest row of every queried name not yet shown, so each name stays findable in the
+ * super-timeline; then the busiest of the rest. A whole ASIM day is ~7,000 groups over ~900 names,
+ * so at the default cap of 2,000 every name keeps a row.
+ */
+function selectKept(ordered: Group[], max: number): Set<string | undefined> {
+  const cut = (gs: Group[], n: number) =>
+    n > 0 ? capEvents(gs.map(lightEvent), n).map((e) => e.aggKey) : [];
+  const keep = new Set<string | undefined>(
+    cut(
+      ordered.filter((g) => g.severity !== "Info"),
+      max,
+    ),
+  );
+  const shownNames = new Set(ordered.filter((g) => keep.has(g.key)).map((g) => g.row.queryKey));
+  const best = new Map<string, Group>();
+  for (const g of ordered) {
+    if (keep.has(g.key) || shownNames.has(g.row.queryKey)) continue;
+    const b = best.get(g.row.queryKey);
+    if (!b || g.records > b.records) best.set(g.row.queryKey, g);
+  }
+  for (const k of cut([...best.values()], max - keep.size)) keep.add(k);
+  for (const k of cut(
+    ordered.filter((g) => !keep.has(g.key)),
+    max - keep.size,
+  ))
+    keep.add(k);
+  return keep;
+}
+
+function toEvent(g: Group): SiemEvent {
+  const r = g.row;
+  const src = isIP(r.src) ? r.src : "";
+  const dst = isIP(r.dst) ? r.dst : "";
+  const canonical = createCanonicalEvent({
+    event: {
+      category: "network",
+      type: "dns",
+      ...(r.type ? { action: r.type.toLowerCase() } : {}),
+      ...(r.rcode ? { outcome: r.rcode } : {}),
+    },
+    network: {
+      ...(src ? { source: { address: src } } : {}),
+      ...(dst ? { destination: { address: dst } } : {}),
+      protocol: "dns",
+    },
+    time: { observed: g.first, normalized: new Date(g.firstMs).toISOString() },
+    evidence: { rawRecords: [{ source: `azure-dns:${r.table}`, locator: `record:${g.ordinal + 1}` }] },
+    producer: { importer: "azuredns", parserVersion: "1", mappingVersion: "azure-dns-v1" },
+  });
+  return {
+    id: "",
+    timestamp: new Date(g.firstMs).toISOString(),
+    ...(g.lastMs > g.firstMs ? { endTimestamp: new Date(g.lastMs).toISOString() } : {}),
+    ...(g.records > 1 ? { count: g.records } : {}),
+    description: describe(g),
+    severity: g.severity,
+    mitreTechniques: g.mitre,
+    canonical,
+    aggKey: g.key,
+    sources: [AZURE_DNS_SOURCE],
+    ...(src ? { srcIp: src } : {}),
+    ...(dst ? { dstIp: dst } : {}),
+  };
+}
+
+export interface AzureDnsAggregator {
+  add(rec: Row | null, malformed?: boolean): void;
+  finish(hash?: string, text?: string): AzureDnsParseResult;
+}
+
+export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): AzureDnsAggregator {
+  const groups = new Map<string, Group>();
+  const tables = new Set<string>();
+  let total = 0;
+  let skipped = 0;
+  let malformed = 0;
+  let overflowInfo = 0;
+  let overflowGraded = 0;
+
+  function addRow(r: AzureDnsRow, ordinal: number): void {
+    tables.add(r.table);
+    const key = groupKey(r);
+    let g = groups.get(key);
+    if (!g) {
+      const graded = grade(r);
+      if (
+        graded.severity === "Info"
+          ? groups.size >= AZURE_DNS_INFO_GROUPS_MAX
+          : groups.size >= AZURE_DNS_GROUPS_MAX
+      ) {
+        if (graded.severity === "Info") overflowInfo += r.weight;
+        else overflowGraded += r.weight;
+        return;
+      }
+      g = {
+        key,
+        row: { ...r, answers: [] },
+        firstMs: r.ms,
+        first: r.time,
+        lastMs: r.ms,
+        last: r.time,
+        records: 0,
+        answers: new Set(),
+        answersMore: 0,
+        ordinal,
+        ...graded,
+      };
+      groups.set(key, g);
+    }
+    g.records += r.weight;
+    if (r.ms < g.firstMs) {
+      g.firstMs = r.ms;
+      g.first = r.time;
+      g.ordinal = ordinal;
+    }
+    if (r.ms > g.lastMs) {
+      g.lastMs = r.ms;
+      g.last = r.time;
+    }
+    for (const a of r.answers) {
+      if (g.answers.has(a)) continue;
+      if (g.answers.size < ANSWERS_KEPT) g.answers.add(a);
+      else g.answersMore = Math.min(g.answersMore + 1, 9999);
+    }
+  }
+
+  return {
+    add(rec, isMalformed = false) {
+      const ordinal = total++;
+      if (isMalformed || !rec) {
+        if (isMalformed) malformed++;
+        else skipped++;
+        return;
+      }
+      const r = readAzureDnsRow(rec);
+      if (!r) {
+        skipped++;
+        return;
+      }
+      addRow(r, ordinal);
+    },
+    finish(hash, text) {
+      const ordered = [...groups.values()].sort((a, b) => a.firstMs - b.firstMs || a.ordinal - b.ordinal);
+      // Cut on light rows first (the cap reads severity, count and time only), then build the
+      // description and envelope for the kept rows alone: 90,000 envelopes cost tens of seconds.
+      const keep = selectKept(ordered, opts.maxEvents ?? maxEventsDefault());
+      const capped = ordered.filter((g) => keep.has(g.key)).map(toEvent);
+      const events = hash || text !== undefined ? stampSourceArtifactHash(capped, text ?? "", hash) : capped;
+      const iocs = domainIocs(groups, new Set(events.map((e) => e.aggKey ?? "")));
+      return {
+        events,
+        iocs: iocs.list,
+        total,
+        represented: events.reduce((n, e) => n + (e.count ?? 1), 0),
+        groups: groups.size,
+        kept: events.length,
+        skipped,
+        malformed,
+        overflowInfo,
+        overflowGraded,
+        overCap: ordered.length - events.length,
+        uncitedDomains: iocs.uncited,
+        domainsOverCap: iocs.overCap,
+        tables: [...tables].sort(),
+        format: [...tables].sort().join("+") || "empty",
+      };
+    },
+  };
+}
+
+// Every distinct valid queried domain is an IOC (the #2626 validation: an indicator name AND a
+// well-formed domain value). One that a kept row stated cites those rows; one whose every row was cut
+// by the event cap is still an IOC (the lookup happened) with no citation. Returned addresses and
+// client addresses are not IOCs: nothing in a DNS record shows a contact.
+function domainIocs(
+  groups: Map<string, Group>,
+  keptKeys: Set<string>,
+): { list: SiemIoc[]; uncited: number; overCap: number } {
+  const sink = new Map<string, SiemIoc>();
+  const rank = new Map<string, number>();
+  for (const g of groups.values()) {
+    const name = g.row.queryKey;
+    if (!g.row.queryValid || !isIndicatorName(name) || !isWellFormedIocValue("domain", name)) continue;
+    const id = `domain:${name}`;
+    const prev = sink.get(id) ?? { type: "domain" as const, value: name, sourceAggKeys: [] };
+    const keys = keptKeys.has(g.key) ? [...(prev.sourceAggKeys ?? []), g.key] : (prev.sourceAggKeys ?? []);
+    sink.set(id, { ...prev, sourceAggKeys: keys });
+    noteIocRank(rank, [id], g.severity);
+  }
+  const list = rankedIocs(sink, rank, AZURE_DNS_IOCS_MAX).map((c) =>
+    c.sourceAggKeys?.length ? c : { type: c.type, value: c.value },
+  );
+  return {
+    list,
+    uncited: list.filter((c) => !c.sourceAggKeys?.length).length,
+    overCap: sink.size - list.length,
+  };
+}
+
+function addLine(agg: AzureDnsAggregator, line: string): void {
+  if (!line.trim()) return;
+  if (line.length > AZURE_DNS_MAX_LINE_CHARS) return agg.add(null, true);
+  const rec = siemRecordFromLine(line);
+  agg.add(rec, rec === null);
+}
+
+/** Whole-text parse: a JSON array, one JSON object, or JSON Lines. */
+export function parseAzureDns(text: string, opts: { maxEvents?: number } = {}): AzureDnsParseResult {
+  const agg = createAzureDnsAggregator(opts);
+  const body = text.replace(/^\uFEFF/, "").trim();
+  let whole: unknown;
+  if (body.startsWith("[") || (body.startsWith("{") && !/\}\s*[\r\n]+\s*\{/.test(body))) {
+    try {
+      whole = JSON.parse(body);
+    } catch {
+      whole = undefined;
+    }
+  }
+  if (Array.isArray(whole))
+    for (const rec of whole) agg.add(rec && typeof rec === "object" ? (rec as Row) : null);
+  else if (whole && typeof whole === "object") agg.add(whole as Row);
+  else for (const line of body.split(/\r\n|\r|\n/)) addLine(agg, line);
+  return agg.finish(undefined, text);
+}
+
+/** A JSON Lines file read from disk line by line (a 3.5 GB export never becomes one string). */
+export async function parseAzureDnsFile(
+  path: string,
+  opts: { maxEvents?: number; signal?: AbortSignal; chunkBytes?: number } = {},
+): Promise<AzureDnsParseResult> {
+  const agg = createAzureDnsAggregator(opts);
+  const text = readDecodedText(path, { signal: opts.signal, chunkBytes: opts.chunkBytes });
+  for await (const line of textLines(text.chunks)) addLine(agg, line);
+  return agg.finish(text.sourceArtifactHash());
+}

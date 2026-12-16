@@ -592,16 +592,16 @@ export class AnalysisPipeline {
   importAuditd(...args: ImporterArgs<typeof ingest.importAuditd>): Promise<InvestigationState> {
     return ingest.importAuditd(this.importCtx, ...args);
   }
-
   importJournald(...args: ImporterArgs<typeof ingest.importJournald>): Promise<InvestigationState> {
     return ingest.importJournald(this.importCtx, ...args);
   }
-
   importSysdig(...args: ImporterArgs<typeof ingest.importSysdig>): Promise<InvestigationState> {
     return ingest.importSysdig(this.importCtx, ...args);
   }
   importNuclei = (...a: ImporterArgs<typeof ingest.importNuclei>) =>
     ingest.importNuclei(this.importCtx, ...a);
+  importAzureDns = (...a: ImporterArgs<typeof ingest.importAzureDns>) =>
+    ingest.importAzureDns(this.importCtx, ...a);
 
   importWazuh(...args: ImporterArgs<typeof ingest.importWazuh>): Promise<InvestigationState> {
     return ingest.importWazuh(this.importCtx, ...args);
