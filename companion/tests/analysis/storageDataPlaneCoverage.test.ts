@@ -40,6 +40,17 @@ describe("storage data-plane line (#3709)", () => {
     expect(out).toContain('"not collected"');
   });
 
+  it("storage rows outside the investigation window are collected, not checked (Codex review)", () => {
+    const inWindow = [ev("a", { sources: ["Azure Activity"] })];
+    const all = [
+      ...inWindow,
+      ev("s1", { sources: ["Azure Storage Logs"], timestamp: "2026-10-01T00:00:00Z" }),
+    ];
+    const out = renderCollectionInventory(buildCollectionInventory({ events: inWindow, caseEvents: all }));
+    expect(out).toContain("none in the investigation window; 1 row(s) outside the investigation window");
+    expect(out).not.toContain("not collected\n");
+  });
+
   it("adds nothing to a host-only case", () => {
     const out = render([ev("p", { sources: ["Velociraptor"], asset: "WS01" })]);
     expect(out).not.toMatch(/data-plane/);

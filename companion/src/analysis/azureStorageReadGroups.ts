@@ -17,8 +17,10 @@
 // "exfiltrated": the log proves the service answered, not where the bytes went.
 //
 // Bounded: READ_GROUPS_MAX groups (a public caller's group may evict a private one so it is never
-// crowded out); BLOBS_TRACKED_MAX distinct blobs per group, the rest counted. Records may arrive in
-// any order — the burst is computed over the sorted first-read time of each blob. Pure.
+// crowded out); BLOBS_TRACKED_MAX distinct blob names and BURST_READS_TRACKED timed downloads per
+// group, the rest counted and disclosed. Records may arrive in any order — the burst is the most
+// DISTINCT blobs among the downloads of any 60-second window, so re-reading blobs read hours earlier
+// still counts as a burst. Pure.
 
 import type { Severity } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
@@ -42,6 +44,7 @@ export const BURST_MIN_BLOBS = 5;
 export const LARGE_READ_BYTES = 500 * 1024 * 1024;
 export const READ_GROUPS_MAX = 2_000;
 export const BLOBS_TRACKED_MAX = 2_000;
+export const BURST_READS_TRACKED = 20_000;
 const SAMPLE_BLOBS = 10;
 const CREDENTIAL_READS = new Set(["sas", "account-key", "anonymous"]);
 export const READ_SUMMARY_SOURCE = "Azure Storage Logs";
@@ -57,8 +60,10 @@ interface Group {
   bytes: number;
   first: number;
   last: number;
-  blobs: Map<string, number>; // name → first download time (ms)
+  blobs: Set<string>; // distinct downloaded blob names
   blobsUntracked: number;
+  timed: Array<{ time: number; blob: string }>; // downloads with a time, for the burst
+  timedUntracked: number;
   mechanisms: Set<string>;
 }
 
@@ -120,8 +125,10 @@ function newGroup(r: Read): Group {
     bytes: 0,
     first: Infinity,
     last: -Infinity,
-    blobs: new Map(),
+    blobs: new Set(),
     blobsUntracked: 0,
+    timed: [],
+    timedUntracked: 0,
     mechanisms: new Set(),
   };
 }
@@ -136,20 +143,29 @@ function fold(g: Group, r: Read): void {
   g.downloads++;
   g.bytes += r.bytes;
   if (!r.blob) return;
-  const seen = g.blobs.get(r.blob);
-  if (seen !== undefined) {
-    if (Number.isFinite(r.time) && (!Number.isFinite(seen) || r.time < seen)) g.blobs.set(r.blob, r.time);
-  } else if (g.blobs.size < BLOBS_TRACKED_MAX) g.blobs.set(r.blob, r.time);
-  else g.blobsUntracked++;
+  if (!g.blobs.has(r.blob)) {
+    if (g.blobs.size < BLOBS_TRACKED_MAX) g.blobs.add(r.blob);
+    else g.blobsUntracked++;
+  }
+  if (!Number.isFinite(r.time)) return;
+  if (g.timed.length < BURST_READS_TRACKED) g.timed.push({ time: r.time, blob: r.blob });
+  else g.timedUntracked++;
 }
 
-/** The most distinct blobs first read within any BURST_WINDOW_MS. */
+/** The most distinct blobs downloaded within any BURST_WINDOW_MS (a sliding window over time). */
 function maxBurst(g: Group): number {
-  const times = [...g.blobs.values()].filter(Number.isFinite).sort((a, b) => a - b);
+  const reads = [...g.timed].sort((a, b) => a.time - b.time);
+  const inWindow = new Map<string, number>();
   let best = 0;
-  for (let lo = 0, hi = 0; hi < times.length; hi++) {
-    while (times[hi] - times[lo] > BURST_WINDOW_MS) lo++;
-    best = Math.max(best, hi - lo + 1);
+  for (let lo = 0, hi = 0; hi < reads.length; hi++) {
+    inWindow.set(reads[hi].blob, (inWindow.get(reads[hi].blob) ?? 0) + 1);
+    while (reads[hi].time - reads[lo].time > BURST_WINDOW_MS) {
+      const left = (inWindow.get(reads[lo].blob) ?? 1) - 1;
+      if (left) inWindow.set(reads[lo].blob, left);
+      else inWindow.delete(reads[lo].blob);
+      lo++;
+    }
+    best = Math.max(best, inWindow.size);
   }
   return best;
 }
@@ -173,7 +189,7 @@ function grade(g: Group, burst: number): { severity: Severity; why: string } {
 function summaryRow(g: Group, n: number): SiemEvent {
   const burst = maxBurst(g);
   const { severity, why } = grade(g, burst);
-  const names = [...g.blobs.keys()];
+  const names = [...g.blobs];
   const distinct = names.length + g.blobsUntracked;
   const sample = names.slice(0, SAMPLE_BLOBS);
   const more = distinct - sample.length;
@@ -184,6 +200,7 @@ function summaryRow(g: Group, n: number): SiemEvent {
     `${[...g.mechanisms].sort().join("/")} from ${g.ip || "an unrecorded caller"} on ${where} — ` +
     `${distinct} distinct blob(s), ${g.bytes} bytes in responses, ${burst} within 60 s${window}` +
     ` [${severity}: ${why}]` +
+    (g.timedUntracked ? ` (burst measured over the first ${BURST_READS_TRACKED} timed downloads)` : "") +
     (sample.length ? `; blobs: ${sample.join(", ")}${more > 0 ? ` (+${more} more)` : ""}` : "");
   return {
     id: `azure-storage-read-summary-${n}`,

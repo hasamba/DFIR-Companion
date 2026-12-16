@@ -92,9 +92,30 @@ describe("one event per operation (#3709)", () => {
   });
 
   it("never keeps a SAS signature anywhere in the result", () => {
-    const rows = [...sasBurstRows(), blobLogRow({ UserAgentHeader: `curl/8 ?sig=${SAS_SIG}` })];
+    const rows = [
+      ...sasBurstRows(),
+      blobLogRow({ UserAgentHeader: `curl/8 ?sig=${SAS_SIG}`, CorrelationId: "ua-1" }),
+      blobLogRow({
+        UserAgentHeader: `tool sig=${SAS_SIG}`,
+        CorrelationId: "ua-2",
+        StatusCode: "403",
+        StatusText: `bad sig=${SAS_SIG}`,
+      }),
+    ];
     const r = parseAzureStorageLog(jsonl(rows));
     expect(JSON.stringify(r)).not.toContain(SAS_SIG);
+  });
+
+  it("keeps the pre-#3709 ledger id of a diagnostic-settings record (Codex review)", () => {
+    const diag = {
+      time: "2026-11-02T10:00:00Z",
+      category: "StorageRead",
+      operationName: "GetBlob",
+      correlationId: "c-9",
+      identity: { type: "SAS" },
+      properties: { accountName: ACCOUNT },
+    };
+    expect(azureStorageRecordId(normalizeStorageRecord(diag))).toBe("|c-9|GetBlob|2026-11-02T10:00:00Z");
   });
 
   it("gives a flat row a stable ledger id from account, request id, operation and time", () => {
@@ -166,6 +187,18 @@ describe("read summaries and grading (#3709)", () => {
     expect(s[0].severity).toBe("Medium");
     expect(s[0].description).toContain("0 blob download(s)");
     expect(s[0].description).toContain("3 list call(s)");
+  });
+
+  it("re-reading blobs read hours earlier, all within 60 s, is still a burst (Codex review)", () => {
+    const early = sasBurstRows()
+      .slice(0, 5)
+      .map((r, i) => ({ ...r, TimeGenerated: `2026-11-02T0${i + 1}:00:00Z`, CorrelationId: `early-${i}` }));
+    const late = sasBurstRows()
+      .slice(0, 5)
+      .map((r, i) => ({ ...r, TimeGenerated: `2026-11-02T09:00:0${i}Z`, CorrelationId: `late-${i}` }));
+    const s = summaries(parseAzureStorageLog(jsonl([...early, ...late])).events);
+    expect(s[0].severity).toBe("High");
+    expect(s[0].description).toMatch(/5 within 60 s/);
   });
 
   it("the summary is not read by the per-request bulk-read pass as another request", async () => {

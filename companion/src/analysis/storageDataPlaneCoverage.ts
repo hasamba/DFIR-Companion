@@ -13,6 +13,8 @@ export const STORAGE_DATA_PLANE_SOURCES: ReadonlySet<string> = new Set(["azure s
 export interface StorageDataPlaneCoverage {
   /** Storage data-plane rows in the forensic timeline window. */
   rows: number;
+  /** Storage data-plane rows elsewhere in the case: outside the window synthesis reads. */
+  outside: number;
   /** The case holds cloud / tenant rows, so cloud storage is a place data could have left from. */
   cloud: boolean;
 }
@@ -20,23 +22,36 @@ export interface StorageDataPlaneCoverage {
 const labels = (e: ForensicEvent): string[] =>
   [...(e.sources ?? []), e.artifactName ?? ""].map((s) => s.trim().toLowerCase()).filter(Boolean);
 
-export function storageDataPlaneCoverage(events: readonly ForensicEvent[]): StorageDataPlaneCoverage {
+const isStorageRow = (e: ForensicEvent): boolean => labels(e).some((n) => STORAGE_DATA_PLANE_SOURCES.has(n));
+
+/** `events` is the window synthesis reads; `caseEvents`, when given, the whole forensic timeline. */
+export function storageDataPlaneCoverage(
+  events: readonly ForensicEvent[],
+  caseEvents: readonly ForensicEvent[] = events,
+): StorageDataPlaneCoverage {
   let rows = 0;
   let cloud = false;
   for (const e of events) {
-    const names = labels(e);
-    if (names.some((n) => STORAGE_DATA_PLANE_SOURCES.has(n))) rows++;
-    if (!cloud && (e.canonical?.event.category === "cloud" || names.some((n) => CLOUD_SOURCE_LABELS.has(n))))
+    if (isStorageRow(e)) rows++;
+    if (
+      !cloud &&
+      (e.canonical?.event.category === "cloud" || labels(e).some((n) => CLOUD_SOURCE_LABELS.has(n)))
+    )
       cloud = true;
   }
-  return { rows, cloud };
+  let all = 0;
+  for (const e of caseEvents) if (isStorageRow(e)) all++;
+  return { rows, outside: Math.max(0, all - rows), cloud };
 }
 
 /** The inventory line, or "" for a case with no cloud rows and no storage rows. */
 export function renderStorageDataPlaneLine(c: StorageDataPlaneCoverage | undefined): string {
-  if (!c || (!c.rows && !c.cloud)) return "";
+  if (!c || (!c.rows && !c.outside && !c.cloud)) return "";
+  const outside = c.outside ? `${c.outside} row(s) outside the investigation window` : "";
   if (c.rows)
-    return `- Cloud storage data-plane requests (Azure Storage Logs): ${c.rows} row(s) in the forensic timeline`;
+    return `- Cloud storage data-plane requests (Azure Storage Logs): ${c.rows} row(s) in the forensic timeline${outside ? `; ${outside}` : ""}`;
+  if (outside)
+    return `- Cloud storage data-plane requests (Azure Storage Logs): none in the investigation window; ${outside} — collected, not checked`;
   return "- Cloud storage data-plane requests (blob/object reads): none in the case — not collected";
 }
 

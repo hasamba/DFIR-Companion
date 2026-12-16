@@ -52,7 +52,7 @@ export const isListOp = (op: string): boolean => LIST_OPS.test(op.trim());
 
 /** Replaces any SAS signature value in free text. */
 export function maskSas(value: string): string {
-  return value.replace(/([?&;]sig=)[^&\s"']*/gi, "$1[redacted]");
+  return value.replace(/(\bsig=)[^&\s"']*/gi, "$1[redacted]");
 }
 
 const withoutEmpty = (o: Row): Row =>
@@ -90,7 +90,8 @@ export function normalizeStorageRecord(rec: Row): Row {
       userAgentHeader: text(rec, "UserAgentHeader"),
       objectKey: text(rec, "ObjectKey"),
     }),
-    sourceTable: text(rec, "Type"),
+    // Marks a normalized table row: its ledger id may fall back to the account (providerRecordIdentity.ts).
+    sourceTable: text(rec, "Type") || "log-analytics",
   });
 }
 

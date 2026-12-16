@@ -571,6 +571,8 @@ export function buildCollectionInventory(input: {
   events: readonly ForensicEvent[];
   hunts?: readonly VeloHuntJob[];
   aliasIndex?: HostAliasIndex;
+  /** The whole forensic timeline, when `events` is a window of it (#3709). */
+  caseEvents?: readonly ForensicEvent[];
 }): CollectionInventory {
   const host = (e: ForensicEvent): string => {
     const raw = (e.asset ?? "").trim();
@@ -612,7 +614,7 @@ export function buildCollectionInventory(input: {
     sources,
     cleared: clearedLogs(input.events, host),
     hunts: huntLines(input.hunts ?? [], inTimeline, input.aliasIndex),
-    storageDataPlane: storageDataPlaneCoverage(input.events),
+    storageDataPlane: storageDataPlaneCoverage(input.events, input.caseEvents),
   };
 }
 

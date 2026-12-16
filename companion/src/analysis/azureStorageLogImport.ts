@@ -214,7 +214,7 @@ export function mapAzureStorageLogRecord(
   if (responseBytes !== null && responseBytes > 0) description += ` (${responseBytes} bytes)`;
   if (userAgent) description += ` (ua ${userAgent})`;
   if (denied) description += " [authorization denied]";
-  description = boundedTextTo(description, 600);
+  description = boundedTextTo(maskSas(description), 600);
 
   return {
     timestamp,
