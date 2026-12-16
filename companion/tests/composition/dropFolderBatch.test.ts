@@ -78,20 +78,18 @@ async function seed(
               batches.push(req);
               // Like the real text batch: its work runs inside the case's import section, and a
               // section that is refused (the memory guard) hands every file back (#3685).
-              const section = textLock.runSized(caseId, { incomingBytes: req.bytes }, async () => {
-                const r = behaviour(req);
-                for (const x of r.results) {
-                  order.push(`text:${x.relpath}`);
-                  onFileDone(x.relpath);
-                }
-                return r;
-              });
+              const section = textLock
+                .runSized(caseId, { incomingBytes: req.bytes }, async () => {
+                  const r = behaviour(req);
+                  for (const x of r.results) {
+                    order.push(`text:${x.relpath}`);
+                    onFileDone(x.relpath);
+                  }
+                  return r;
+                })
+                .catch((): DiskBatchResult => ({ results: [], rest: req.files, stop: "fallback" }));
               await opts.whileQueued?.();
-              return section.catch((): DiskBatchResult => ({
-                results: [],
-                rest: req.files,
-                stop: "fallback",
-              }));
+              return section;
             },
           ),
         }
