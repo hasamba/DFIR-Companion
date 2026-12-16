@@ -550,7 +550,6 @@ export class AnalysisPipeline {
   importK8sAudit(...args: ImporterArgs<typeof ingest.importK8sAudit>): Promise<InvestigationState> {
     return ingest.importK8sAudit(this.importCtx, ...args);
   }
-
   importOsquery(...args: ImporterArgs<typeof ingest.importOsquery>): Promise<InvestigationState> {
     return ingest.importOsquery(this.importCtx, ...args);
   }
