@@ -394,6 +394,21 @@
     }, Math.round(Math.min(grown, RECONNECT_MAX_MS)));
   }
 
+  // A reconnect catch-up's state read that did not land joins this session's retry loop: busy waits
+  // out the server, an error counts toward the give-up. A read already out (or a busy wait) covers it.
+  function retryCatchUpState(sock, caseId, outcome) {
+    const r = refresh;
+    if (r.dead || !stillCurrent(sock, caseId)) return;
+    if (r.inFlight || r.busyBackoff) {
+      r.pending = true;
+      return;
+    }
+    clearTimeout(r.retryTimer);
+    r.retryTimer = null;
+    if (outcome.kind === "busy") onStateReadBusy(sock, caseId, r, outcome.retryAfterS);
+    else onStateReadFailed(sock, caseId, r);
+  }
+
   // The notice stays owed until a read covers it: retry with backoff while this session lasts.
   function onStateReadFailed(sock, caseId, r) {
     r.attempts++;
@@ -433,18 +448,9 @@
         () =>
           fetchCaseStateOutcome(caseId)
             .then((outcome) => {
-              // #3677: a busy server is handed to the notice loop, which waits it out and retries,
-              // instead of the gap's state being dropped until the next notice.
-              if (outcome.kind === "busy") {
-                const r = refresh;
-                if (r.dead || !stillCurrent(sock, caseId)) return;
-                if (r.inFlight || r.busyBackoff) r.pending = true;
-                else {
-                  clearTimeout(r.retryTimer);
-                  onStateReadBusy(sock, caseId, r, outcome.retryAfterS);
-                }
-                return;
-              }
+              // #3677: a busy or failed read is handed to the notice loop, which retries it, instead
+              // of the gap's state being dropped until the next notice.
+              if (outcome.kind !== "ok") return retryCatchUpState(sock, caseId, outcome);
               if (pushesAtStart !== statePushes) return; // a newer state already arrived by push
               if (outcome.kind === "ok") {
                 send({ type: "state", state: outcome.state });

@@ -407,4 +407,19 @@ describe("a slow or busy server is not reported as a failure (#3677)", () => {
     expect(h.messages.filter((m) => m.type === "state").map((m) => m.state?.v)).toEqual(["caught-up"]);
     expect(h.status.textContent).toBe("connected (live)");
   });
+
+  it("a reconnect catch-up that fails is retried instead of dropping the state", async () => {
+    const h = harness();
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeSocket.made[1].open();
+    await vi.advanceTimersByTimeAsync(2000);
+    stateReads(h.requests)[0].fail(500);
+    await vi.advanceTimersByTimeAsync(1000); // the first error backoff step
+    expect(stateReads(h.requests)).toHaveLength(2);
+    last(h).resolve({ caseId: "INC-1", v: "after-error" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.messages.filter((m) => m.type === "state").map((m) => m.state?.v)).toEqual(["after-error"]);
+  });
 });
