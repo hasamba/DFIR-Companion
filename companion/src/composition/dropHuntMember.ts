@@ -4,7 +4,7 @@
  * DFIR_DROP_MAX_BYTES is staged on disk and handed to the drop streamer instead of being read whole.
  * A failure is returned, never thrown, with the member extracted to `_failed/` where it can be.
  */
-import { basename, posix } from "node:path";
+import { basename, join, posix } from "node:path";
 import { decodeImportedText } from "../ingest/decodeText.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import { dropWholeReadLimitNote } from "../analysis/dropScan.js";
@@ -13,7 +13,19 @@ import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
 import { readZipMember, writeZipMember, type ZipFile, type ZipMember } from "../storage/zipMembers.js";
-import { createStagingFile, extractFailedMember, moveStagedToFailed } from "./dropHuntExtract.js";
+import {
+  createStagingFile,
+  extractFailedMember,
+  HUNT_ZIP_STAGING,
+  moveStagedToFailed,
+} from "./dropHuntExtract.js";
+import {
+  assertDiskRoom,
+  DiskBudgetError,
+  diskRoomReason,
+  isDiskFullError,
+  type FreeSpaceProbe,
+} from "./dropDiskBudget.js";
 import type { MemberOutcome } from "./dropHuntZipLedger.js";
 import type { StreamDropFile } from "./dropStreamed.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
@@ -42,7 +54,22 @@ export interface HuntMemberDeps {
     err: unknown,
     debug?: ImportDebugRecorder,
   ) => void;
+  /** Free space where a staged member is written (#3673); absent → statfs. Tests inject one. */
+  freeSpace?: FreeSpaceProbe;
 }
+
+/**
+ * A member that could not be staged for lack of disk space (#3673): neither imported nor failed, and
+ * never written to the ledger — the zip stays in drop/ and this member is tried again next sweep.
+ */
+export interface DeferredMember {
+  deferred: string;
+}
+
+export type HuntMemberResult = MemberOutcome | DeferredMember;
+
+const DISK_ACTION = "extract this result file from the zip";
+const DISK_NEXT = "the zip stays in the drop folder and carries on once space is freed";
 
 export interface HuntMemberArgs {
   caseId: string;
@@ -62,7 +89,7 @@ function inPlaceRelpath(zipRelpath: string, member: string): string {
   return dir === "." ? member : `${dir}/${member}`;
 }
 
-export async function importHuntMember(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<MemberOutcome> {
+export async function importHuntMember(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<HuntMemberResult> {
   if (a.member.entry.uncompressedSize > deps.dropMaxBytes) return importStaged(deps, a);
   let bytes: Buffer;
   try {
@@ -113,13 +140,22 @@ export async function importHuntMember(deps: HuntMemberDeps, a: HuntMemberArgs):
 }
 
 /** A member over the in-memory cap: staged on disk, streamed if its format streams, else failed. */
-async function importStaged(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<MemberOutcome> {
+async function importStaged(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<HuntMemberResult> {
+  try {
+    // The declared size is a sound bound: the zip reader errors on a member that inflates past it.
+    await assertDiskRoom(join(a.dropDir, HUNT_ZIP_STAGING), a.member.entry.uncompressedSize, deps.freeSpace);
+  } catch (e) {
+    if (e instanceof DiskBudgetError)
+      return { deferred: diskRoomReason(e.freeBytes, DISK_ACTION, DISK_NEXT) };
+    throw e;
+  }
   const staged = await createStagingFile(a.dropDir);
   try {
     await writeZipMember(a.zip, a.member.entry, staged.handle);
   } catch (e) {
     await staged.handle.close().catch(() => undefined);
     await rm(staged.path, { force: true });
+    if (isDiskFullError(e)) return { deferred: diskRoomReason(undefined, DISK_ACTION, DISK_NEXT) };
     return { ok: false, reason: `could not be read from the zip (${msg(e)}) — not extracted` };
   }
   await staged.handle.close();

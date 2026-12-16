@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { gunzipBesideDrop, gunzippedName } from "../../src/composition/dropGunzip.js";
 import { LinkGuardError } from "../../src/storage/noFollowRead.js";
+import { DROP_DISK_HEADROOM_BYTES } from "../../src/composition/dropDiskBudget.js";
 
 // A dropped gzip that is not a cloud export is decompressed beside itself for the next sweep.
 
@@ -55,5 +56,65 @@ describe("gunzipBesideDrop", () => {
     await symlink(join(outside, "secret.gz"), join(dir, "secret.gz"));
     await expect(gunzipBesideDrop(dir, join(dir, "secret.gz"))).rejects.toBeInstanceOf(LinkGuardError);
     expect(await readdir(dir)).toEqual(["secret.gz"]);
+  });
+
+  // #3673: the staged file is bounded by the disk's free space minus a reserve, not only by 8 GiB.
+  describe("free disk space", () => {
+    const freeOf = (bytes: number | undefined) => async () => bytes;
+
+    it("refuses before writing anything when the disk is already inside its reserve", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-gunzip-"));
+      await writeFile(join(dir, "auth.log.gz"), gzipSync("line\n"));
+      const probed: string[] = [];
+      const probe = async (d: string) => (probed.push(d), DROP_DISK_HEADROOM_BYTES - 1);
+      const r = await gunzipBesideDrop(dir, join(dir, "auth.log.gz"), undefined, probe);
+      expect(r).toMatchObject({ ok: false, reason: expect.stringContaining("not enough free disk space") });
+      expect(r.reason).not.toContain("gzip bomb");
+      expect(await readdir(dir)).toEqual(["auth.log.gz"]);
+      // The probe reads the folder the decompressed bytes are written to.
+      expect(probed).toEqual([join(dir, ".hunt-zip-staging")]);
+    });
+
+    it("stops at the free-space budget with a disk reason and leaves nothing behind", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-gunzip-"));
+      await writeFile(join(dir, "big.log.gz"), gzipSync(Buffer.alloc(64 * 1024)));
+      const probe = freeOf(DROP_DISK_HEADROOM_BYTES + 4096);
+      const r = await gunzipBesideDrop(dir, join(dir, "big.log.gz"), undefined, probe);
+      expect(r).toMatchObject({ ok: false, reason: expect.stringContaining("not enough free disk space") });
+      expect(await readdir(dir)).toEqual([".hunt-zip-staging", "big.log.gz"]);
+      expect(await readdir(join(dir, ".hunt-zip-staging"))).toEqual([]);
+    });
+
+    it("keeps the gzip-bomb reason when the fixed limit is the tighter one", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-gunzip-"));
+      await writeFile(join(dir, "big.log.gz"), gzipSync(Buffer.alloc(64 * 1024)));
+      const r = await gunzipBesideDrop(
+        dir,
+        join(dir, "big.log.gz"),
+        4096,
+        freeOf(DROP_DISK_HEADROOM_BYTES + 8192),
+      );
+      expect(r).toMatchObject({ ok: false, reason: expect.stringContaining("decompression limit") });
+    });
+
+    it("decompresses exactly up to the budget", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-gunzip-"));
+      await writeFile(join(dir, "a.log.gz"), gzipSync(Buffer.alloc(4096, 0x41)));
+      const r = await gunzipBesideDrop(
+        dir,
+        join(dir, "a.log.gz"),
+        undefined,
+        freeOf(DROP_DISK_HEADROOM_BYTES + 4096),
+      );
+      expect(r.ok).toBe(true);
+      expect((await readFile(join(dir, "a.log"))).length).toBe(4096);
+    });
+
+    it("falls back to the fixed bound when free space cannot be read", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dfir-gunzip-"));
+      await writeFile(join(dir, "a.log.gz"), gzipSync("ok\n"));
+      const r = await gunzipBesideDrop(dir, join(dir, "a.log.gz"), undefined, freeOf(undefined));
+      expect(r.ok).toBe(true);
+    });
   });
 });

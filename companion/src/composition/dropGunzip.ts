@@ -11,8 +11,10 @@
  * like `wx`, never goes through an existing file or link; a name already taken gets `_N`, so nothing
  * the analyst dropped is overwritten. A server stopped mid-decompress therefore never leaves a
  * truncated file for the next sweep to import as evidence: the `.gz` is still there and is simply
- * decompressed again. The decompressed bytes are bounded, so a gzip bomb fills neither the disk nor
- * the sweep's time, and a corrupt or truncated gzip is refused by name.
+ * decompressed again. The decompressed bytes are bounded by DROP_GUNZIP_MAX_BYTES and by the staging
+ * disk's free space minus a reserve (#3673, composition/dropDiskBudget.ts — a best-effort reading
+ * taken once before the write), so a gzip bomb is refused before it fills the evidence disk; a corrupt
+ * or truncated gzip is refused by name.
  */
 import { link, realpath, rm, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
@@ -21,7 +23,15 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
-import { createStagingFile } from "./dropHuntExtract.js";
+import { createStagingFile, HUNT_ZIP_STAGING } from "./dropHuntExtract.js";
+import {
+  DiskBudgetError,
+  diskRoomReason,
+  dropDiskBudget,
+  isDiskFullError,
+  statfsFree,
+  type FreeSpaceProbe,
+} from "./dropDiskBudget.js";
 import type { StreamedDropResult } from "./dropStreamed.js";
 
 /** The most bytes one dropped gzip may decompress to (8 GiB). */
@@ -59,17 +69,35 @@ async function publishBeside(dropDir: string, staged: string, dir: string, name:
   throw new Error(`no free name to decompress ${name} to`);
 }
 
-/** A sink that writes to `out` and fails once more than `maxBytes` have arrived. */
-function boundedSink(out: FileHandle, maxBytes: number): Writable {
+/** Writes all of `chunk` at `position`, however many calls a short write takes. */
+async function writeAll(out: FileHandle, chunk: Buffer, position: number): Promise<void> {
+  let off = 0;
+  while (off < chunk.length) {
+    const { bytesWritten } = await out.write(chunk, off, chunk.length - off, position + off);
+    off += bytesWritten;
+  }
+}
+
+/**
+ * A sink that writes to `out` and fails once more bytes arrive than either bound allows: past
+ * `maxBytes` as a possible bomb, past `disk.budget` for the disk's free space.
+ */
+function boundedSink(out: FileHandle, maxBytes: number, disk?: { free: number; budget: number }): Writable {
   let got = 0;
   return new Writable({
     write(chunk: Buffer, _enc, cb) {
+      const at = got;
       got += chunk.length;
+      if (disk && got > disk.budget && disk.budget < maxBytes) return cb(new DiskBudgetError(disk.free));
       if (got > maxBytes) return cb(new GunzipTooLargeError());
-      out.write(chunk).then(() => cb(), cb);
+      writeAll(out, chunk, at).then(() => cb(), cb);
     },
   });
 }
+
+const DISK_ACTION = "decompress it";
+const DISK_NEXT =
+  "free up space and drop it again, or decompress it yourself on a disk with room and drop the result";
 
 function formatLimit(bytes: number): string {
   const gib = bytes / 1024 ** 3;
@@ -77,6 +105,8 @@ function formatLimit(bytes: number): string {
 }
 
 function refusalFor(err: unknown, maxBytes: number): string {
+  if (err instanceof DiskBudgetError) return diskRoomReason(err.freeBytes, DISK_ACTION, DISK_NEXT);
+  if (isDiskFullError(err)) return diskRoomReason(undefined, DISK_ACTION, DISK_NEXT);
   if (err instanceof GunzipTooLargeError)
     return `decompresses to more than ${formatLimit(maxBytes)} (the drop folder's decompression limit) — refused as a possible gzip bomb; decompress it yourself and drop the result`;
   const code = (err as NodeJS.ErrnoException)?.code ?? "";
@@ -91,13 +121,18 @@ export async function gunzipBesideDrop(
   dropDir: string,
   fullPath: string,
   maxBytes: number = DROP_GUNZIP_MAX_BYTES,
+  freeSpace: FreeSpaceProbe = statfsFree,
 ): Promise<StreamedDropResult> {
   const source = await openNoFollow(fullPath);
   let staged: { path: string; handle: FileHandle } | undefined;
   try {
+    // Measured where the bytes land (the staging folder), before anything is written there.
+    const disk = await dropDiskBudget(join(dropDir, HUNT_ZIP_STAGING), freeSpace);
+    if (disk && disk.budget <= 0)
+      return { ok: false, reason: refusalFor(new DiskBudgetError(disk.free), maxBytes) };
     staged = await createStagingFile(dropDir);
     const read = source.createReadStream({ start: 0, autoClose: false });
-    await pipeline(read, createGunzip(), boundedSink(staged.handle, maxBytes));
+    await pipeline(read, createGunzip(), boundedSink(staged.handle, maxBytes, disk));
     await staged.handle.close();
     const published = await publishBeside(
       dropDir,
