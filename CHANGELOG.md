@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
 - **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **PowerShell transcript import** — transcript `.txt` files and Log Analytics `PSTranscript_CL` rows become one event per command, graded like 4104 script blocks, plus each launch and its output (closes #3694)
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)

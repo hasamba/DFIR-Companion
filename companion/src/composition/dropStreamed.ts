@@ -27,6 +27,8 @@ import { siemFallbackWarning } from "../routes/importNotes.js";
 import type { IngestDiskFile } from "./importIngestDisk.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
 import { gunzipBesideDrop } from "./dropGunzip.js";
+import { ImportMemoryRefusedError, type ImportAdmissionHint } from "../analysis/importMemoryGuard.js";
+import { streamedImportHint } from "../routes/importWindowsLogStream.js";
 import type { FreeSpaceProbe } from "./dropDiskBudget.js";
 
 export { isGzipMagic };
@@ -44,6 +46,8 @@ export interface StreamedDropResult {
   submitted?: string;
   /** A gzip of a kind that does not stream: refused here, decompressed by createGzipDropHandler. */
   gzipNotStreamed?: true;
+  /** Not started: memory is held by other imports, so the file waits in drop/ for the next sweep (#3687). */
+  deferred?: string;
 }
 
 export interface DropStreamerDeps {
@@ -52,6 +56,29 @@ export interface DropStreamerDeps {
   dropMaxBytes: number;
   /** Whether the batched Velociraptor importer's stores are wired — a large JSON Lines export streams only then (#2705). */
   veloSinkWired?: () => boolean;
+  /** The import memory guard, asked before the evidence copy is stored (#3687); absent → not asked. */
+  admit?: (caseId: string, hint: ImportAdmissionHint) => Promise<() => void>;
+}
+
+/**
+ * A memory refusal while other imports hold reservations, before anything is stored: the file is
+ * deferred, not failed — memory frees once they finish — and no evidence copy is saved for an
+ * attempt that never ran (#3687). Any other refusal is thrown, so it fails the file.
+ */
+async function memoryDeferral(
+  admit: DropStreamerDeps["admit"],
+  caseId: string,
+  hint: ImportAdmissionHint,
+): Promise<string | undefined> {
+  if (!admit) return undefined;
+  try {
+    (await admit(caseId, hint))();
+    return undefined;
+  } catch (err) {
+    if (err instanceof ImportMemoryRefusedError && err.othersReserved)
+      return `waiting for other imports to finish (${err.message})`;
+    throw err;
+  }
 }
 
 /** Null: not a kind that streams (and not gzip) — the caller takes its usual path. */
@@ -72,6 +99,9 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
     caseId: string,
     a: { kind: string; handle: FileHandle; name: string; relpath: string; debug: ImportDebugRecorder },
   ): Promise<StreamedDropResult> {
+    const { size } = await a.handle.stat();
+    const deferred = await memoryDeferral(deps.admit, caseId, streamedImportHint(a.kind, size));
+    if (deferred) return { ok: false, deferred };
     const assetHost = assetHostFromDropRelpath(a.relpath) || undefined;
     const r = await ingestDiskFile(caseId, a.kind, a.handle, a.name, assetHost, a.debug);
     logSiemFallback(caseId, a.relpath, a.kind, a.debug); // a guessed SIEM import, as the text path names it (#1824)
