@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **No freeze from the playbook, asset graph and IOC-risk panels** — on a large case they now compute in small steps, so the server keeps answering; the playbook's first build reuses the case copy already in memory (closes #3664)
+- **No freeze from the Known Unknowns panel** — its host ranking and collection directives compute in small steps instead of one ~14 s block (closes #3666)
+- **Faster evidence graph** — a quadratic duplicate check is gone (~10 s → ~2 s on 210k events) and the panel and playbook build it in small steps (closes #3667)
+- **No freeze from the cockpit story** — the story computes in small steps on every cockpit open and card action (closes #3668)
+- **Faster playbook match** — the technique sequence is indexed once, cutting the match 5-20x with identical results (closes #3669)
+- **Sliced work no longer pays a clock read per item** — loops over many cheap items read the timer every few items, so tagging and the sliced panels finish 4-15x sooner in total (closes #3671)
+- **Faster timeline gap detection** — each timestamp is parsed once, cutting gap detection ~2.5x with identical gaps (closes #3672)
+- **KEV coverage list updated** — Broadcom-filed vCenter and ONLYOFFICE are watched; VMware Tools and Broadcom-filed ESXi are excluded (closes #3663)
+- **Hunt-folder restart test is no longer flaky** — the test waits for the stopped sweep's file moves before restarting (closes #3658)
 - **No server freeze while a large case opens** — the case's events now arrive from the database in small pieces instead of one huge reply that froze the server for 11-14 s during the open (closes #3660)
 - **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)
 - **Background-loading chip backs off on a busy server** — after its server check runs out of time it waits 10 s, then 20 s, before the next, so it no longer holds a connection most of the time (closes #3656)
