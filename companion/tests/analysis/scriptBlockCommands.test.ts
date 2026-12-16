@@ -119,6 +119,10 @@ describe("scriptCommandMatches", () => {
       "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='Win32_ShadowCopy'}",
       "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create-Other",
       "$c = [wmiclass]'Win32_ShadowCopy'; $other.Create('C:\\')",
+      // Shadow-copy parameter text inside another call's quoted argument is not this call's (Codex review).
+      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='echo -ClassName Win32_ShadowCopy -MethodName Create'}",
+      'Invoke-CimMethod -MethodName Create -ClassName Win32_Process -Arguments @{CommandLine="x -ClassName Win32_ShadowCopy"}',
+      'Invoke-WmiMethod -Class Win32_Process -Name Create -ArgumentList "cmd /c echo -Class Win32_ShadowCopy -Name Create"',
     ])("does not read other operations as creation: %s", (cmd) => {
       const facts = scriptCommandMatches(cmd + NTDS);
       expect(facts.some((f) => f.techniques.includes("T1003.003"))).toBe(false);

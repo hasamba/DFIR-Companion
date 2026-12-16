@@ -73,9 +73,12 @@ const TEXT_SCAN = 20000;
 // Shadow-copy CREATION, every spelling (#3728). Win32_ShadowCopy has two methods, Create and Revert,
 // so the rule binds `Create` to the method argument of a call on that class — never a `Create` word
 // anywhere on the line. Gaps stop at a line break, `;`, `|` and `#`: a later statement, a pipeline
-// stage or a comment is not this call. An indirect receiver (`$c = [wmiclass]'…'; $c.Create(…)`) is
-// not tracked — another object's `.Create(` would satisfy it.
-const SC_GAP = String.raw`[^\r\n;|#]{0,100}?`;
+// stage or a comment is not this call. A quoted string or a `{…}` hashtable in the gap is stepped
+// over whole, so `-ClassName Win32_ShadowCopy -MethodName Create` written inside another call's
+// argument (a Win32_Process CommandLine) is never read as this call's parameters (#3728 review).
+// An indirect receiver (`$c = [wmiclass]'…'; $c.Create(…)`) is not tracked — another object's
+// `.Create(` would satisfy it.
+const SC_GAP = String.raw`(?:[^\r\n;|#{}'"]|\{[^{}\r\n]{0,120}\}|'[^'\r\n]{0,80}'|"[^"\r\n]{0,80}"){0,100}?`;
 const SC_CLASS = String.raw`['"]?(?:root[\\/]cimv2:)?win32_shadowcopy['"]?(?![\w-])`;
 const SC_CREATE = String.raw`['"]?create['"]?(?![\w-])`;
 // The call's own arguments belong to the match, as vssadmin's do: the context window starts after
