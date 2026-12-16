@@ -260,7 +260,9 @@ export async function sniffDropFile(
 
 async function runSolos(files: readonly DropFileStat[], d: DropSweepDeps, tally: SweepTally): Promise<void> {
   for (let i = 0; i < files.length; i += DROP_CONCURRENCY) {
-    await Promise.all(
+    // Settled, not all: a sweep-level failure waits for the group's other imports before it ends the
+    // sweep, so none runs on after the sweep has released the case (#3687).
+    const group = await Promise.allSettled(
       files.slice(i, i + DROP_CONCURRENCY).map(async (file) => {
         try {
           await runSolo(file, d, tally);
@@ -269,6 +271,24 @@ async function runSolos(files: readonly DropFileStat[], d: DropSweepDeps, tally:
         }
       }),
     );
+    const failed = group.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) throw failed.reason;
+  }
+}
+
+/**
+ * One file's import, its rejection made that file's failure (#3687): an error that escapes the
+ * file's own handling fails the file — moved to `_failed/`, named in the drop log — instead of the
+ * whole sweep, which left the file in drop/ to be started again, and stored again, on every sweep.
+ */
+async function processOrFail(file: DropFileStat, d: DropSweepDeps): Promise<DropOutcome> {
+  try {
+    return await d.processFile(file);
+  } catch (err) {
+    const reason = (err as Error)?.message || String(err);
+    logLine(`[drop] ${d.caseId}: ${file.relpath} failed — ${reason}`);
+    d.recordImportFailure(file.relpath.split(/[\\/]/).pop() ?? file.relpath, err);
+    return { ok: false, reason };
   }
 }
 
@@ -278,7 +298,7 @@ async function runSolos(files: readonly DropFileStat[], d: DropSweepDeps, tally:
  */
 async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally): Promise<void> {
   const guard = d.inFlight;
-  if (!guard) return void (await recordOutcome(file, await d.processFile(file), d, tally));
+  if (!guard) return void (await recordOutcome(file, await processOrFail(file, d), d, tally));
   const refused = await guard.refusal(d.caseId, file.relpath, file);
   if (refused) {
     // The entry stays until the file has left drop/: a failed move refuses it again next sweep.
@@ -294,7 +314,7 @@ async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally):
         started = true;
         await guard.begin(d.caseId, file.relpath, file);
       },
-      () => d.processFile(file),
+      () => processOrFail(file, d),
     );
   } finally {
     if (started) await guard.end(d.caseId, file.relpath);
