@@ -33,10 +33,17 @@ import { parseCloudActivity } from "../cloudActivityImport.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import type { SummaryScope } from "../summaryScope.js";
+import {
+  AZURE_STORAGE_LOG_SOURCE,
+  mapAzureStorageBatch,
+  storageRecordIdentifier,
+} from "../azureStorageLogImport.js";
+import { normalizeStorageRecord, stripPort } from "../azureStorageLogRecord.js";
+import { createStorageReadGroups, type StorageReadGroups } from "../azureStorageReadGroups.js";
 
 type Row = Record<string, unknown>;
 
-export type StreamKind = "m365" | "aws" | "cloud" | "guardduty"; // the import kinds (importIngest.ts dispatch)
+export type StreamKind = "m365" | "aws" | "cloud" | "guardduty" | "azurestoragelog"; // the import kinds (importIngest.ts dispatch)
 
 export interface BatchMapping {
   mapped: MappedEvent[];
@@ -63,6 +70,8 @@ export interface BatchContext {
 export interface Preliminary {
   resolver?: Resolver;
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
+  /** Azure Storage (#3709): the import's caller + container read summaries, fed batch by batch. */
+  storageReads?: StorageReadGroups;
 }
 
 export interface StreamProvider {
@@ -73,6 +82,8 @@ export interface StreamProvider {
   csvAdapt?: (row: Row) => Row;
   /** A preliminary pass, when the importer has whole-file lookups. */
   preliminary?: () => { add(raw: Row[]): void; finish(): Preliminary };
+  /** Per-import state that needs no pre-scan of the file (used when there is no `preliminary`). */
+  state?: () => Preliminary;
   prepare(raw: Row[], pre: Preliminary): Row[];
   identities(records: Row[]): CloudRecordIdentity[];
   map(records: Row[], ctx: BatchContext, pre: Preliminary): BatchMapping;
@@ -280,15 +291,48 @@ const guardDuty: StreamProvider = {
   summaries: () => [],
 };
 
+// Azure Storage data-plane logs (#3709): a large or gzipped StorageBlobLogs / diagnostic-settings
+// export. No pre-scan: the read summaries are fed by each batch's records the case does not hold yet
+// and built once at the end, over the whole file — not only the summary window.
+const azureStorage: StreamProvider = {
+  kind: "azurestoragelog",
+  source: AZURE_STORAGE_LOG_SOURCE,
+  state: () => ({ storageReads: createStorageReadGroups() }),
+  prepare: (raw) => raw.map(normalizeStorageRecord),
+  identities(records) {
+    const identify = storageRecordIdentifier();
+    return records.map((rec) => identify(rec));
+  },
+  map(records, ctx, pre) {
+    const r = mapAzureStorageBatch(records, {
+      gate: ctx.gate,
+      base: ctx.base,
+      debug: ctx.debug,
+      readGroups: pre.storageReads,
+    });
+    return { ...r, coverage: [], format: "azure-storage-log", sigmaRows: 0, signInObservations: [] };
+  },
+  facts: (rec) => {
+    const ip = stripPort(pick(rec, ["callerIpAddress"]));
+    return {
+      rule: `storage ${pick(rec, ["operationName"])}`,
+      actor: pick(rec, ["identity.requester.upn", "identity.requester.objectId", "identity.tokenHash"]) || ip,
+      ip,
+    };
+  },
+  summaries: (_window, pre) => pre.storageReads?.rows() ?? [],
+};
+
 const PROVIDERS: Record<StreamKind, StreamProvider> = {
   m365,
   aws,
   cloud: cloudActivity,
   guardduty: guardDuty,
+  azurestoragelog: azureStorage,
 };
 
 /** The import kinds that stream (the route dispatches only these). */
-export const STREAM_KINDS: readonly StreamKind[] = ["m365", "aws", "cloud", "guardduty"];
+export const STREAM_KINDS: readonly StreamKind[] = ["m365", "aws", "cloud", "guardduty", "azurestoragelog"];
 
 export function isStreamKind(kind: string): kind is StreamKind {
   return (STREAM_KINDS as readonly string[]).includes(kind);

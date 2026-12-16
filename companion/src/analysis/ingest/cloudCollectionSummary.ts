@@ -123,7 +123,7 @@ async function preliminary(
   pages: readonly CollectionSummaryPage[],
   signal?: AbortSignal,
 ): Promise<Preliminary> {
-  if (!provider.preliminary) return {};
+  if (!provider.preliminary) return provider.state?.() ?? {};
   const learner = provider.preliminary();
   for (const page of pages) {
     abortIfCancelled(signal);

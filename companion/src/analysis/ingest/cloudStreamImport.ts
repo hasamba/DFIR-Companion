@@ -165,7 +165,7 @@ async function preliminaryPass(
   size: number,
   signal?: AbortSignal,
 ): Promise<Preliminary> {
-  if (!provider.preliminary) return {};
+  if (!provider.preliminary) return provider.state?.() ?? {};
   const learner = provider.preliminary();
   for await (const { raw } of batches(path, provider, size, () => {})) {
     abortIfCancelled(signal);

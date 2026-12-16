@@ -2072,6 +2072,36 @@ three feeds the beacon detector (an interval-aggregated row would read as a low-
   compare to the other two providers. **The records are sampled**: a flow that does not appear is
   not evidence that no traffic occurred, and the import note says so.
 
+### Azure Storage data-plane logs (blob reads and writes)
+
+The Azure Storage importer reads the requests a storage account logs: the diagnostic-settings
+resource log (`PT1H.json` blobs in `insights-logs-storageread`, `-storagewrite`, `-storagedelete`)
+and the Log Analytics tables `StorageBlobLogs`, `StorageFileLogs`, `StorageQueueLogs` and
+`StorageTableLogs` (export the query result as JSON or JSON lines). A large or gzipped export is read
+in batches, like a large CloudTrail export.
+
+Each request becomes **one event** with the account, container and blob, the operation (`GetBlob`,
+`PutBlob`, `ListBlobs`, …), the credential type (SAS, account key, OAuth, anonymous), the caller
+address, the status and the response size. A SAS signature (`sig=`) is never kept: the query
+string is removed from every stored address. Caller addresses go to the IOC list.
+
+Successful reads by SAS, account key or anonymous access are also summed into **one read summary
+per caller address and container**: how many downloads and list calls, how many distinct blobs (up
+to ten named), the response bytes the service logged, and the most distinct blobs read within 60
+seconds.
+
+| Read summary | Grade |
+|---|---|
+| Caller on a private network (a backup job, a service in the virtual network) | Low |
+| Public caller | Medium, T1530 |
+| Public caller and 5 or more distinct blobs within 60 seconds, or 500 MiB or more of responses | High, T1530 |
+
+Reads by OAuth or Kerberos name their principal and are not summed. The summary says the service
+answered the reads; it does not say where the data went.
+
+When synthesis answers an exfiltration question in a cloud case, it is told whether the case holds
+storage data-plane rows: none means "not collected"; rows it was not given means "not checked".
+
 ### AWS GuardDuty findings
 
 The GuardDuty importer reads Amazon GuardDuty findings: the output of
