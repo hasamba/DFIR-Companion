@@ -12,6 +12,7 @@ import {
   DEFAULT_GAP_OUTLIER_SPAN,
   type TimelineGap,
 } from "../../src/analysis/gapDetect.js";
+import { classifyGapEdges } from "../../src/analysis/gapEdgeClass.js";
 import {
   emptyState,
   type ForensicEvent,
@@ -431,5 +432,103 @@ describe("gapEnvOptions", () => {
     const gaps = detectTimelineGaps([...before, ...after]);
     expect(gaps).toHaveLength(1);
     expect(gaps[0].startTimestamp).toBe("2026-05-20T08:09:00.000Z"); // fell back, not "invalid-date"
+  });
+});
+
+// #3672: detection parses each timestamp once and looks edge ids up only for the gaps it found. These
+// pin the order-sensitive results that refactor must keep exactly as they were.
+describe("detectTimelineGaps — parse-once parity (#3672)", () => {
+  it("keeps the stable input order among equal timestamps when choosing the edge events", () => {
+    const dense = series("a", "EventLog", "2026-05-20T08:00:00Z", 60, 10); // 08:00 → 08:09
+    const p1 = ev("p1", "2026-05-20T08:10:00Z", { sources: ["EventLog"] });
+    const p2 = ev("p2", "2026-05-20T08:10:00Z", { sources: ["EventLog"] });
+    const x1 = ev("x1", "2026-05-20T10:10:00Z", { sources: ["EventLog"] });
+    const x2 = ev("x2", "2026-05-20T10:10:00Z", { sources: ["EventLog"] });
+    const tail = series("b", "EventLog", "2026-05-20T10:11:00Z", 60, 5);
+    // Unsorted input: the resume rows come first, the pre-gap pair is split by the dense series.
+    const gaps = detectTimelineGaps([x1, ...tail, p1, ...dense, x2, p2]);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].complete).toBe(true);
+    expect(gaps[0].beforeEventId).toBe("p2"); // the later of the two equal-time rows closes activity
+    expect(gaps[0].afterEventId).toBe("x1"); // the earlier of the two equal-time rows resumes it
+    expect(gaps[0].startTimestamp).toBe("2026-05-20T08:10:00Z");
+    expect(gaps[0].durationSeconds).toBe(7200);
+  });
+
+  it("counts an event that lists the same source twice once in that source's stream", () => {
+    // Sysmon logs every minute for 4h; Zeek logs at the start and the end. One Zeek row lists the
+    // source twice and carries an endTimestamp 2h BEFORE its timestamp. Counted twice, it would pair
+    // with itself and open a 2h partial gap bounded by one event on both sides.
+    const sysmon = series("s", "Sysmon", "2026-05-20T08:00:00Z", 60, 240);
+    const zeekStart = series("z", "Zeek", "2026-05-20T08:00:00Z", 60, 10);
+    const twice = ev("zz", "2026-05-20T11:30:00Z", {
+      sources: ["Zeek", " Zeek "],
+      endTimestamp: "2026-05-20T09:30:00Z",
+    });
+    const zeekEnd = series("y", "Zeek", "2026-05-20T11:31:00Z", 60, 10);
+    const gaps = detectTimelineGaps([...sysmon, ...zeekStart, twice, ...zeekEnd]);
+    expect(gaps.some((g) => g.beforeEventId === g.afterEventId)).toBe(false);
+    const partial = gaps.filter((g) => !g.complete);
+    expect(partial.map((g) => [g.beforeEventId, g.afterEventId, g.silentSources])).toEqual([
+      ["z9", "zz", ["Zeek"]], // 08:09 → 11:30
+      ["zz", "y0", ["Zeek"]], // opens at zz's (earlier) end: 09:30 → 11:31
+    ]);
+    expect(partial.map((g) => g.activeSources)).toEqual([["Sysmon"], ["Sysmon"]]);
+  });
+
+  it("falls back to the timestamp for an invalid endTimestamp on both the duration and the label", () => {
+    const before = series("a", "EventLog", "2026-05-20T08:00:00Z", 60, 10);
+    before[before.length - 1].endTimestamp = "invalid-date";
+    before[3].endTimestamp = "2026-05-20T08:05:30Z"; // a valid, short span inside the dense run
+    const after = series("b", "EventLog", "2026-05-20T10:09:00Z", 60, 5);
+    const [gap] = detectTimelineGaps([...after, ...before]);
+    expect(gap.beforeEventId).toBe("a9");
+    expect(gap.startTimestamp).toBe("2026-05-20T08:09:00.000Z");
+    expect(gap.durationSeconds).toBe(7200);
+  });
+
+  it("reads the LAST row of a duplicated id when deciding a gap is collector-bounded", () => {
+    const collector = (id: string, ts: string) =>
+      ev(id, ts, { sources: ["Velociraptor"], origin: "collector" });
+    const dense = series("a", "EventLog", "2026-05-20T08:00:00Z", 60, 10);
+    const tail = series("b", "EventLog", "2026-05-20T10:11:00Z", 60, 5);
+    const c1 = collector("c1", "2026-05-20T08:10:00Z");
+    // "dup" names an early host row AND the collector row that resumes after the silence.
+    const hostDup = ev("dup", "2026-05-20T08:00:30Z", { sources: ["EventLog"] });
+    const collDup = collector("dup", "2026-05-20T10:10:00Z");
+    const lastIsCollector = detectTimelineGaps([...dense, hostDup, c1, collDup, ...tail]);
+    expect(lastIsCollector.filter((g) => g.complete)).toEqual([]);
+
+    // Swap which row the duplicated id names last in time: now the resume edge reads as a host row.
+    const hostLate = ev("dup", "2026-05-20T10:10:00Z", { sources: ["EventLog"] });
+    const collEarly = collector("dup", "2026-05-20T08:00:30Z");
+    const lastIsHost = detectTimelineGaps([...dense, collEarly, c1, hostLate, ...tail]);
+    expect(lastIsHost.filter((g) => g.complete).map((g) => [g.beforeEventId, g.afterEventId])).toEqual([
+      ["c1", "dup"],
+    ]);
+  });
+
+  it("reads the LAST row of a duplicated id when classifying a gap's edges", () => {
+    const gap: TimelineGap = {
+      id: "gap-1",
+      startTimestamp: "2026-05-20T08:10:00Z",
+      endTimestamp: "2026-05-20T10:10:00Z",
+      durationSeconds: 7200,
+      durationLabel: "2h",
+      severity: "High",
+      complete: true,
+      silentSources: ["EventLog"],
+      activeSources: [],
+      beforeEventId: "dup",
+      afterEventId: "after",
+    };
+    const reboot = (id: string) =>
+      ev(id, "2026-05-20T08:10:00Z", { description: "System reboot EventID 1074" });
+    const plain = (id: string) => ev(id, "2026-05-20T08:10:00Z", { description: "user logon" });
+    const after = ev("after", "2026-05-20T10:10:00Z", { description: "user logon" });
+    const [rebootLast] = classifyGapEdges([gap], [plain("dup"), reboot("dup"), after], null);
+    expect(rebootLast.rebootEdge).toBe(true);
+    const [plainLast] = classifyGapEdges([gap], [reboot("dup"), plain("dup"), after], null);
+    expect(plainLast.rebootEdge).toBeUndefined();
   });
 });

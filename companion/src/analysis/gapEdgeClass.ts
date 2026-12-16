@@ -242,7 +242,10 @@ export function classifyGapEdges(
   pattern: WavePattern | null,
   historyIds: ReadonlySet<string> = new Set(),
 ): TimelineGap[] {
-  const byId = new Map(events.map((e) => [e.id, e]));
+  // Only the gaps' edge ids are looked up; the last row with an id wins, as a full map would (#3672).
+  const wantIds = new Set(gaps.flatMap((g) => [g.beforeEventId, g.afterEventId]));
+  const byId = new Map<string, ForensicEvent>();
+  if (wantIds.size) for (const e of events) if (wantIds.has(e.id)) byId.set(e.id, e);
   // A between-waves gap resumes at wave k's first event; the interval before it is intervals[k-1].
   const gradedByResume = new Map<string, boolean>();
   const crossScopeByResume = new Map<string, string>();
