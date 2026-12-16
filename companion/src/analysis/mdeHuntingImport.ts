@@ -14,6 +14,16 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import type { AggregateProvenance } from "./eventAggregate.js";
+import { gateRows, type RecordGate } from "./cloudRecordGate.js";
+import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
+import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
+import { ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
+import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
+import { mapInventoryRow } from "./mdeHuntingInventory.js";
+import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
+
+export { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 
 // Deterministic importer for Microsoft 365 Defender / Defender XDR advanced-hunting exports (#2097).
 // One AH export can mix table shapes in one file — DeviceEvents (endpoint, with DeviceName and the
@@ -25,6 +35,10 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 // and nothing graded the two signals that matter in a Golden SAML chain — directory replication
 // requested from a machine that is not the destination DC (DCSync, T1003.006) and an LDAP read of
 // the AD FS DKM container (the key that decrypts the token-signing certificate, T1552.004).
+//
+// Tables without an ActionType (#3688) — sign-ins, email, inventory — are recognised by table name or
+// column set (mdeHuntingTables.ts) and mapped by their own modules: sign-ins exactly like Entra
+// sign-ins, email joined on NetworkMessageId, inventory as Info super-timeline rows.
 //
 // Plain rows default Low, matching the SIEM importer. Only the named shapes in GRADE_RULES are
 // graded up. This is not a detection engine: each rule is "worth an analyst's attention".
@@ -38,6 +52,12 @@ export interface MdeHuntingImportOptions {
   maxIocs?: number;
   /** This attempt's import debug recorder (#1736): decisions and counts only, never row content. */
   debug?: ImportDebugRecorder;
+  /** Pre-extracted records, so the ingest layer reads the upload once (#3688). */
+  records?: Array<Record<string, unknown>>;
+  /** The case ledger's verdict per SIGN-IN record (#3688); `signInPositions` maps a record index to its slot. */
+  recordGate?: RecordGate;
+  signInPositions?: ReadonlyMap<number, number>;
+  provenance?: AggregateProvenance;
 }
 
 export interface MdeHuntingParseResult {
@@ -50,12 +70,9 @@ export interface MdeHuntingParseResult {
   format: string; // "mde-advanced-hunting" | "empty"
 }
 
-export const MDE_HUNTING_SOURCE = "Microsoft Defender XDR (advanced hunting)";
 const DEFAULT_SEVERITY: Severity = "Low";
 const DESCRIPTION_CAP = 600;
 const CLAUSE_CAP = 240;
-// Log Analytics suffixes a column with its type when it re-exports AH data (AdditionalFields_string).
-const TYPE_SUFFIXES = ["", "_string", "_long", "_datetime", "_dynamic", "_int", "_bool"] as const;
 const TIME_KEYS = ["Timestamp", "TimeGenerated"] as const;
 // Any one of these beside Timestamp + ActionType marks an AH row rather than arbitrary JSON.
 const AH_ANCHOR_KEYS = ["DeviceName", "AccountObjectId", "AdditionalFields", "ReportId"] as const;
@@ -68,15 +85,6 @@ const REPLICATION_ACTION_RE = /^directory services replication$/i;
 const LDAP_ACTION_RE = /^ldapsearch$/i;
 const DELEGATED_GRANT_RE = /^add delegated permission grant/i;
 
-/** Read `name` or its Log-Analytics type-suffixed twin (`name_string`, `name_long`, …). */
-export function readField(row: Row, name: string): unknown {
-  for (const suffix of TYPE_SUFFIXES) {
-    const v = getCI(row, name + suffix);
-    if (v != null && v !== "") return v;
-  }
-  return undefined;
-}
-
 function text(value: unknown): string {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
@@ -85,12 +93,37 @@ function str(row: Row, name: string): string {
   return text(readField(row, name)).trim();
 }
 
-/** Detection signature: a time key, a non-empty ActionType string, and one AH anchor column. */
-export function looksLikeMdeHunting(s: Row): boolean {
+/** An event-table row: a time key, a non-empty ActionType string, and one AH anchor column. */
+function isActionRow(s: Row): boolean {
   if (!TIME_KEYS.some((k) => readField(s, k) != null)) return false;
   const action = readField(s, "ActionType");
   if (typeof action !== "string" || !action.trim()) return false;
   return AH_ANCHOR_KEYS.some((k) => readField(s, k) != null);
+}
+
+/** Detection signature: an event-table row, or a row of a table without ActionType (#3688). */
+export function looksLikeMdeHunting(s: Row): boolean {
+  return isActionRow(s) || ahTableOf(s) !== null;
+}
+
+/**
+ * The ledger identities of an upload's sign-in records (#3688), and each one's slot by record index.
+ * Only sign-ins are identified: they are the rows an export ships twice (old and new table name).
+ */
+export function mdeSignInIdentities(records: readonly unknown[]): {
+  identities: CloudRecordIdentity[];
+  positions: Map<number, number>;
+} {
+  const identities: CloudRecordIdentity[] = [];
+  const positions = new Map<number, number>();
+  records.forEach((raw, index) => {
+    if (!isObject(raw) || isActionRow(raw)) return;
+    const table = ahTableOf(raw);
+    if (table !== "signin" && table !== "spnsignin") return;
+    positions.set(index, identities.length);
+    identities.push(ahSignInIdentity(raw, table === "spnsignin"));
+  });
+  return { identities, positions };
 }
 
 // Python-repr dicts (`{'a': False}`) appear in some AH re-exports; convert them only as a fallback.
@@ -352,28 +385,47 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   };
   const trimmed = input.trim();
   if (!trimmed) return empty;
-  const records = extractRecords(trimmed).records;
+  const records = opts.records ?? extractRecords(trimmed).records;
   const total = records.length;
   if (total === 0) return empty;
 
   const iocSink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
-  for (const raw of records) {
+  const email: Record<"email" | "emailurl" | "emailattachment", EmailTableRow[]> = {
+    email: [],
+    emailurl: [],
+    emailattachment: [],
+  };
+  records.forEach((raw, index) => {
     if (!isObject(raw)) {
       opts.debug?.skipped("not_an_object");
-      continue;
+      return;
     }
-    if (!looksLikeMdeHunting(raw)) {
+    if (isActionRow(raw)) {
+      mapped.push(mapRow(raw, iocSink, opts.debug));
+      return;
+    }
+    const table = ahTableOf(raw);
+    if (!table) {
       opts.debug?.skipped("unrecognized_record");
-      continue;
+      return;
     }
-    mapped.push(mapRow(raw, iocSink, opts.debug));
-  }
+    opts.debug?.observed(`table_${table.toLowerCase()}`);
+    if (table === "signin" || table === "spnsignin") {
+      const rows = [mapAhSignIn(raw, table === "spnsignin", iocSink, index, opts.debug)];
+      const slot = opts.signInPositions?.get(index);
+      // A duplicate sign-in (its twin table, or an earlier import) maps to no row; the ingest layer counts it.
+      mapped.push(...(slot === undefined ? rows : gateRows(opts.recordGate, slot, rows)));
+    } else if (isInventoryTable(table)) mapped.push(mapInventoryRow(table, raw));
+    else email[table].push({ row: raw, index });
+  });
+  mapped.push(...mapEmailTables(email.email, email.emailurl, email.emailattachment, iocSink));
 
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
+    provenance: opts.provenance,
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
