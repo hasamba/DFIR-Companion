@@ -70,6 +70,43 @@ const MAX_MATCHES = 40;
 /** A script block can run to tens of KB; scanning the head bounds the cost of a pathological row. */
 const TEXT_SCAN = 20000;
 
+// Shadow-copy CREATION, every spelling (#3728). Win32_ShadowCopy has two methods, Create and Revert,
+// so the rule binds `Create` to the method argument of a call on that class — never a `Create` word
+// anywhere on the line. Gaps stop at a line break, `;`, `|` and `#`: a later statement, a pipeline
+// stage or a comment is not this call. A quoted string or a `{…}` hashtable in the gap is stepped
+// over whole, so `-ClassName Win32_ShadowCopy -MethodName Create` written inside another call's
+// argument (a Win32_Process CommandLine) is never read as this call's parameters (#3728 review).
+// A [WMIClass] variable is followed to its `.Create(` only on the very next statement and only
+// through the SAME variable name (`$c = [wmiclass]'…'; $c.Create(…)`): another object's `.Create(`
+// never satisfies it.
+const SC_GAP = String.raw`(?:[^\r\n;|#{}'"]|\{[^{}\r\n]{0,120}\}|'[^'\r\n]{0,80}'|"[^"\r\n]{0,80}"){0,100}?`;
+const SC_CLASS = String.raw`['"]?(?:root[\\/]cimv2:)?win32_shadowcopy['"]?(?![\w-])`;
+const SC_CREATE = String.raw`['"]?create['"]?(?![\w-])`;
+// The call's own arguments belong to the match, as vssadmin's do: the context window starts after
+// them, so a long `-Arguments @{…}` hashtable does not push a same-line ntds.dit out of reach.
+const SC_CIM_ARGS = String.raw`(?:[ \t]+-arguments[ \t]+@\{[^}\r\n]{0,120}\})?`;
+const SC_WMI_ARGS = String.raw`(?:[ \t]+-argumentlist[ \t]+[^\r\n;|#]{1,80})?`;
+const SHADOW_COPY_CREATE = new RegExp(
+  [
+    String.raw`\bvssadmin(?:\.exe)?\s+create\s+shadow\b(?:\s+[^\s;|)'"]{1,40}){0,3}`,
+    String.raw`\bwmic(?:\.exe)?[ \t]+shadowcopy[ \t]+call[ \t]+create\b`,
+    // Invoke-CimMethod -ClassName … -MethodName Create, either order.
+    String.raw`\binvoke-cimmethod\b${SC_GAP}[ \t]-classname[ \t]+${SC_CLASS}${SC_GAP}[ \t]-methodname[ \t]+${SC_CREATE}${SC_CIM_ARGS}`,
+    String.raw`\binvoke-cimmethod\b${SC_GAP}[ \t]-methodname[ \t]+${SC_CREATE}${SC_GAP}[ \t]-classname[ \t]+${SC_CLASS}${SC_CIM_ARGS}`,
+    // Get-CimClass Win32_ShadowCopy | Invoke-CimMethod -MethodName Create.
+    String.raw`\bget-cimclass\b${SC_GAP}[ \t](?:-classname[ \t]+)?${SC_CLASS}[ \t]*\|[ \t]*invoke-cimmethod\b${SC_GAP}[ \t]-methodname[ \t]+${SC_CREATE}${SC_CIM_ARGS}`,
+    // Invoke-WmiMethod -Class|-Path … -Name Create, either order, or positional (Class, then Name).
+    String.raw`\binvoke-wmimethod\b${SC_GAP}[ \t]-(?:class|path)[ \t]+${SC_CLASS}${SC_GAP}[ \t]-name[ \t]+${SC_CREATE}${SC_WMI_ARGS}`,
+    String.raw`\binvoke-wmimethod\b${SC_GAP}[ \t]-name[ \t]+${SC_CREATE}${SC_GAP}[ \t]-(?:class|path)[ \t]+${SC_CLASS}${SC_WMI_ARGS}`,
+    String.raw`\binvoke-wmimethod[ \t]+${SC_CLASS}[ \t]+${SC_CREATE}${SC_WMI_ARGS}`,
+    // ([WMIClass]'Win32_ShadowCopy').Create(…) and (Get-WmiObject -List Win32_ShadowCopy).Create(…).
+    String.raw`\([ \t]*\[wmiclass\][ \t]*${SC_CLASS}[ \t]*\)[ \t]*\.create[ \t]*\(`,
+    String.raw`\$(?<scv>\w{1,40})[ \t]*=[ \t]*\[wmiclass\][ \t]*${SC_CLASS}[ \t]*(?:;|\r?\n)[ \t]*\$\k<scv>[ \t]*\.create[ \t]*\(`,
+    String.raw`\([ \t]*get-wmiobject\b(?=[^\r\n;|#()]{0,100}?[ \t]-list\b)[^\r\n;|#()]{0,100}?[ \t]${SC_CLASS}[^\r\n;|#()]{0,40}?\)[ \t]*\.create[ \t]*\(`,
+  ].join("|"),
+  "i",
+);
+
 // The table. Families reconTechniques.ts already covers keep IDENTICAL ids — they are here so the
 // evidence names the literal command an analyst would grep for, and scriptBlockCommands.test.ts
 // asserts the two agree, which is what keeps them from drifting apart.
@@ -118,9 +155,10 @@ const COMMAND_RULES: CommandRule[] = [
     specificity: "high",
   },
   // A shadow copy is how every backup product works, so the technique is claimed only where the
-  // surrounding text names the credential store the copy would be read for.
+  // surrounding text names the credential store the copy would be read for. vssadmin, wmic and the
+  // PowerShell CIM / WMI calls on Win32_ShadowCopy (#3728) — see SHADOW_COPY_CREATE.
   {
-    re: /\bvssadmin(?:\.exe)?\s+create\s+shadow\b(?:\s+[^\s;|)'"]{1,40}){0,3}|\bwmic\s+shadowcopy\s+call\s+create\b/i,
+    re: SHADOW_COPY_CREATE,
     ids: ["T1003.003"],
     specificity: "high",
     context: /ntds(?:\.dit)?|\\windows\\ntds|\\system32\\config\\(?:sam|system)|\bsam\b\s*(?:hive|copy)/i,
@@ -181,24 +219,31 @@ export function scriptCommandMatches(text: string): ScriptCommandMatch[] {
   const body = String(text ?? "").slice(0, TEXT_SCAN);
   if (!body) return [];
   const out: ScriptCommandMatch[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>(); // dedupe key -> index in `out`
   for (const rule of COMMAND_RULES) {
     // Global copy per rule so one text can report several distinct invocations of one family.
     const re = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : rule.re.flags + "g");
     for (const m of body.matchAll(re)) {
       const command = clip(clean(m[0]));
       if (!command) continue;
-      const key = `${rule.ids.join(",")}\n${command.toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
       // The context window includes the MATCHED SPAN: `vssadmin create shadow … ntds.dit` states its
       // own context inside the match, and reading only around it would miss exactly that shape.
       const ok = !rule.context || rule.context.test(`${m[0]} ${around(body, m.index ?? 0, m[0].length)}`);
-      out.push({
+      const found: ScriptCommandMatch = {
         command,
         techniques: ok ? [...rule.ids] : [],
         specificity: ok ? rule.specificity : "low",
-      });
+      };
+      const key = `${rule.ids.join(",")}\n${command.toLowerCase()}`;
+      const at = seen.get(key);
+      // A repeat is dropped — unless the first copy lacked its context and this one has it: a backup
+      // call earlier in the text must not hide the same call beside ntds.dit (#3728 review).
+      if (at !== undefined) {
+        if (ok && out[at].techniques.length === 0) out[at] = found;
+        continue;
+      }
+      seen.set(key, out.length);
+      out.push(found);
       if (out.length >= MAX_MATCHES) return out;
     }
   }

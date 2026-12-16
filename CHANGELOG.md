@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **PowerShell shadow-copy creation recognised** — `Invoke-CimMethod` / `Invoke-WmiMethod` / `[WMIClass]` calls that create a Win32_ShadowCopy are read like `vssadmin create shadow`, tagged NTDS dumping only beside ntds.dit or the SAM hive (closes #3728)
 - **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
 - **Offensive tools and Defender detections graded up** — Defender antivirus detections are High (and no longer lost behind thousands of Low rows), Rubeus / Certify / Mimikatz / secretsdump runs High, SharpHound Medium, esentutl copying SAM / SECURITY / ntds.dit High, and an Azure VM extension write from an IP new for its caller Medium (closes #3707)
 - **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target user or app to the AI even when a Sigma title makes the row long, and a long UPN is no longer clipped when stored (closes #3706)
