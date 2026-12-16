@@ -4,7 +4,7 @@
 //   okta               key  log:okta|<uuid>
 //   google-workspace   key  log:google-workspace|<customerId>|<applicationName>|<id.time>|<id.uniqueQualifier>
 //   k8s-audit          key  log:k8s-audit|<auditID>|<stage>
-//   azure-storage      key  log:azure-storage|<resourceId>|<correlationId>|<operationName>|<time>
+//   azure-storage      key  log:azure-storage|<resourceId, else account>|<correlationId>|<operationName>|<time>
 //   crowdstrike        key  log:crowdstrike|<aid>|<id>
 //                      hash sha256 of the canonical record (CrowdStrike: its fields as text, LogScale's
 //                           `@` / `#` metadata left out)
@@ -69,9 +69,11 @@ export function k8sRecordId(rec: Row): string | null {
 export function azureStorageRecordId(rec: Row): string | null {
   const request = text(rec, "correlationId");
   if (!request) return null;
-  return [text(rec, "resourceId").toLowerCase(), request, text(rec, "operationName"), text(rec, "time")].join(
-    "|",
-  );
+  // A Log Analytics table row may carry no resource id (#3709): its account name stands in. A
+  // diagnostic-settings record keeps its pre-#3709 key, so a re-import after the upgrade still dedups.
+  const account = text(rec, "sourceTable") ? text(rec, "properties.accountName") : "";
+  const resource = (text(rec, "resourceId") || account).toLowerCase();
+  return [resource, request, text(rec, "operationName"), text(rec, "time")].join("|");
 }
 
 const isMetaKey = (k: string): boolean => k.startsWith("@") || k.startsWith("#");

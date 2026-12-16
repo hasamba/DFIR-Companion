@@ -242,6 +242,7 @@
         command: "session commands",
         account: "account logons",
         operation: "cloud operations",
+        burst: "busiest-period Medium",
         anchor_context: "context",
         corroborated: "corroborated",
         technique: "technique",
@@ -275,6 +276,15 @@
       // #2585: distinct cloud audit operations none of whose rows reached the model.
       if (cv.omittedCloudOperations > 0)
         txt += ` · ${cv.omittedCloudOperations.toLocaleString()} cloud operation${cv.omittedCloudOperations === 1 ? "" : "s"} not sent to the AI`;
+      // #3708: where the sent rows fell around the busiest suspicious period, when the size limit cut
+      // rows, and how many cross-export duplicate copies were folded before selection.
+      if (cv.busyPeriodStart && cv.busyPeriodEnd && cv.omittedBudget > 0) {
+        const t = (iso) => `${String(iso).slice(0, 16).replace("T", " ")} UTC`;
+        const sent = (cv.sentInBusyPeriod || 0) + (cv.sentOutsideBusyPeriod || 0);
+        txt += ` · busiest period ${esc(t(cv.busyPeriodStart))}–${esc(t(cv.busyPeriodEnd))}: ${(cv.sentInBusyPeriod || 0).toLocaleString()} of ${sent.toLocaleString()} sent row${sent === 1 ? "" : "s"} inside, ${(cv.sentOutsideBusyPeriod || 0).toLocaleString()} outside`;
+      }
+      if (cv.foldedCopies > 0)
+        txt += ` · ${cv.foldedCopies.toLocaleString()} duplicate export cop${cv.foldedCopies === 1 ? "y" : "ies"} folded`;
       if (cv.promptTokensEstimate > 0)
         txt += ` · ~${Math.round(cv.promptTokensEstimate / 1000)}k tokens`;
       const warn = cv.omittedBudget > 0;

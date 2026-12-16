@@ -26,6 +26,7 @@ export * from "./malwareReportImports.js";
 export * from "./networkImports.js";
 export * from "./nucleiImports.js";
 export * from "./azureDnsImports.js";
+export * from "./psTranscriptImports.js";
 export * from "./platformImports.js";
 export * from "./recoveryImports.js";
 export * from "./sigmaRegradeApply.js";

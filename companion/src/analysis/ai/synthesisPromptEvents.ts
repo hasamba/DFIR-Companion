@@ -22,6 +22,8 @@ import { promptDescription } from "./promptDescription.js";
 import { operationKeys } from "../synthSelectOperation.js";
 import { byEventTime } from "../forensicSort.js";
 import { pinCap, promotedTag, rankPins } from "./promotedEvidence.js";
+import { foldExportCopies } from "../synthExportCopies.js";
+import { findBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import {
   commandSeatCap,
   findingSessionRowIds,
@@ -64,6 +66,10 @@ export interface TimelineSelection {
   readonly omittedInfo: number;
   /** The event cap this run used, for the run record. */
   readonly maxEvents: number;
+  /** Cross-export copies folded onto another row before selection (#3708). */
+  readonly foldedCopies: number;
+  /** The busiest suspicious period, when the activity has one (#3708). */
+  readonly busyPeriod: BusyPeriod | null;
   /** The current selection — replaced when `fitTo` re-selects. */
   readonly selection: ReturnType<typeof selectSynthesisEventsAnnotated>;
   /** The rows the model will be shown. A grouped row stands for its whole burst. */
@@ -103,7 +109,7 @@ export function createTimelineSelection(
   const pinned = rankPins(scopedEvents.filter((e) => newPromotedIds.has(e.id))).slice(0, pinCap(maxEvents));
   const pinnedIds = new Set(pinned.map((e) => e.id));
   const rest = pinned.length ? scopedEvents.filter((e) => !pinnedIds.has(e.id)) : scopedEvents;
-  const { grouping, omittedInfo } = collapseBursts(rest, aliasIndex);
+  const { grouping, omittedInfo, foldedCopies, busyPeriod } = collapseBursts(rest, aliasIndex);
   const collapsedEvents = grouping.events;
 
   // Per-case prevalence/baseline (investigation-guidance #15): how common each activity PATTERN is
@@ -148,6 +154,7 @@ export function createTimelineSelection(
         anchorShown: pins.some((e) => e.severity === "Critical" || e.severity === "High"),
         // A cloud operation a pinned row already shows takes no operation seat (#2585).
         shownOperations: operationKeys(pins),
+        busyPeriod, // #3708: measured once per run, not per re-selection
       },
     );
     return {
@@ -169,6 +176,8 @@ export function createTimelineSelection(
     grouping,
     omittedInfo,
     maxEvents,
+    foldedCopies,
+    busyPeriod,
     get selection() {
       return selection;
     },
@@ -331,14 +340,44 @@ function collapseBursts(
 ): {
   grouping: CollapsedPrompt;
   omittedInfo: number;
+  foldedCopies: number;
+  busyPeriod: BusyPeriod | null;
 } {
   const eligible = promptCandidates(scopedEvents);
+  // #3708: one row per Activity Log operation exported twice, before grouping and density.
+  const { events: unique, copiesOf } = foldExportCopies(eligible);
   // The explicit CollapsedPrompt annotation matters: without it the disabled branch's bare
   // `new Map()` infers Map<unknown, unknown> and every later `groupById.get(...)` fails to typecheck.
-  const grouping: CollapsedPrompt = groupingEnabled()
-    ? collapseForPrompt(eligible, { ...groupEnvOptions(), aliasIndex })
-    : { events: [...eligible], groupById: new Map(), memberIdsByRepresentative: new Map() };
-  return { grouping, omittedInfo: scopedEvents.length - eligible.length };
+  const grouped: CollapsedPrompt = groupingEnabled()
+    ? collapseForPrompt(unique, { ...groupEnvOptions(), aliasIndex })
+    : { events: [...unique], groupById: new Map(), memberIdsByRepresentative: new Map() };
+  return {
+    grouping: withFoldedCopies(grouped, copiesOf),
+    omittedInfo: scopedEvents.length - eligible.length,
+    foldedCopies: eligible.length - unique.length,
+    busyPeriod: findBusyPeriod(unique),
+  };
+}
+
+/**
+ * Add each folded copy (#3708) to the member list of the row that now stands for it — its kept row,
+ * or the burst representative that absorbed the kept row — so the coverage audit counts it as read
+ * and a finding citing that row covers it. `groupById` is untouched: a copy adds no "grouped" suffix.
+ */
+function withFoldedCopies(
+  grouping: CollapsedPrompt,
+  copiesOf: ReadonlyMap<string, string[]>,
+): CollapsedPrompt {
+  if (copiesOf.size === 0) return grouping;
+  const representativeOf = new Map<string, string>();
+  for (const [rep, members] of grouping.memberIdsByRepresentative)
+    for (const id of members) representativeOf.set(id, rep);
+  const members = new Map(grouping.memberIdsByRepresentative);
+  for (const [kept, copies] of copiesOf) {
+    const rep = representativeOf.get(kept) ?? kept;
+    members.set(rep, [...(members.get(rep) ?? [rep]), ...copies]);
+  }
+  return { ...grouping, memberIdsByRepresentative: members };
 }
 
 interface RenderContext {

@@ -50,6 +50,20 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { azureStorageRecordId, createProviderIdentifier } from "./providerRecordIdentity.js";
+import type { RecordGate } from "./cloudRecordGate.js";
+import { gateRows, isDuplicateRecord } from "./cloudRecordGate.js";
+import {
+  LIST_OPS,
+  READ_OPS,
+  byteCount,
+  containerObjectFromUri,
+  isStorageTableRow,
+  maskSas,
+  normalizeMechanism,
+  normalizeStorageRecord,
+  stripPort,
+} from "./azureStorageLogRecord.js";
+import { createStorageReadGroups, type StorageReadGroups } from "./azureStorageReadGroups.js";
 
 type Row = Record<string, unknown>;
 
@@ -79,18 +93,18 @@ export const AZURE_STORAGE_LOG_SOURCE = "Azure Storage Logs";
 // Also satisfies isAzure()'s looser check (operationName + resourceId/correlationId) in
 // importDetect.ts — MUST be checked before isAzure() there, or every storage log mis-routes to
 // the generic Activity Log importer, which has no idea what `identity.tokenHash`/`GetBlob` mean.
+// A Log Analytics table row (StorageBlobLogs and its siblings, #3709) is flat — no `identity` object —
+// and carries OperationName + CorrelationId, which isAzure() would claim as Activity too.
 export function isAzureStorageLog(s: Row): boolean {
   return (
-    /^storage(?:read|write|delete)$/i.test(str(getCI(s, "category")).trim()) && isObject(getCI(s, "identity"))
+    (/^storage(?:read|write|delete)$/i.test(str(getCI(s, "category")).trim()) &&
+      isObject(getCI(s, "identity"))) ||
+    isStorageTableRow(s)
   );
 }
 
 // ───────────────────────────── value helpers ─────────────────────────────
 
-const READ_OPS =
-  /^(?:getblob|getblobproperties|getblobmetadata|downloadblob|readfile|getfile|queryblobcontents|getentity|querytable|getmessages|peekmessages)$/i;
-const LIST_OPS =
-  /^(?:listblobs|listblobsflatsegment|listblobshierarchysegment|listcontainers|listfileshares|listqueues|querytables|querytable)$/i;
 const WRITE_OPS =
   /^(?:putblob|putblock|putblocklist|appendblock|createfile|putfile|insertentity|putmessage|createqueue|createshare|createcontainer)$/i;
 const DELETE_OPS =
@@ -111,44 +125,6 @@ function renderWriteAction(op: string): string {
   return op.trim();
 }
 
-const MECHANISM_MAP: Record<string, string> = {
-  oauth: "oauth",
-  kerberos: "kerberos",
-  "sas key": "sas",
-  sas: "sas",
-  "account key": "account-key",
-  accountkey: "account-key",
-  anonymous: "anonymous",
-};
-
-function normalizeMechanism(rawType: string): string {
-  return MECHANISM_MAP[rawType.trim().toLowerCase()] ?? "unknown";
-}
-
-/** Strips the query string (SAS signatures live there) and returns container/object from the path only. */
-function containerObjectFromUri(uri: string): { container: string; object: string } {
-  const noQuery = (uri ?? "").split("?")[0] ?? "";
-  let path = noQuery;
-  const hostMatch = /^[a-z]+:\/\/[^/]+(\/.*)?$/i.exec(noQuery);
-  if (hostMatch) path = hostMatch[1] ?? "";
-  const parts = path.split("/").filter(Boolean);
-  if (parts.length === 0) return { container: "", object: "" };
-  return { container: parts[0], object: parts.slice(1).join("/") };
-}
-
-// Azure's `callerIpAddress` carries a trailing port — "1.2.3.4:1111" for IPv4, or the bracketed
-// "[2001:db8::1]:1111" form for IPv6. Naively splitting on the first colon (Codex review, P2)
-// truncated every IPv6 address to its first hextet, which `cleanIp` then rejected outright.
-function stripPort(raw: string): string {
-  const v = (raw ?? "").trim();
-  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(v);
-  if (bracketed) return bracketed[1];
-  // A single colon before trailing digits is an IPv4:port suffix; more than one colon with no
-  // brackets is a bare (portless) IPv6 address and must be kept whole.
-  if ((v.match(/:/g) ?? []).length === 1) return v.split(":")[0];
-  return v;
-}
-
 function isDenied(identity: Row): boolean {
   const auth = getCI(identity, "authorization");
   if (!Array.isArray(auth)) return false;
@@ -158,11 +134,12 @@ function isDenied(identity: Row): boolean {
 // ───────────────────────────── per-record mapping ─────────────────────────────
 
 export function mapAzureStorageLogRecord(
-  rec: Row,
+  raw: Row,
   sink: Map<string, SiemIoc>,
   recordIndex: number,
   debug?: ImportDebugRecorder,
 ): MappedEvent | null {
+  const rec = normalizeStorageRecord(raw);
   const category = str(getCI(rec, "category")).trim();
   if (!/^storage(?:read|write|delete)$/i.test(category)) {
     debug?.skipped("non_storage_category");
@@ -189,7 +166,11 @@ export function mapAzureStorageLogRecord(
   const uri = str(getCI(rec, "uri")).trim();
   const { container, object } = containerObjectFromUri(uri);
   const properties = getCI(rec, "properties");
-  const accountName = isObject(properties) ? str(getCI(properties, "accountName")).trim() : "";
+  const props: Row = isObject(properties) ? properties : {};
+  const accountName = str(getCI(props, "accountName")).trim();
+  const responseBytes = byteCount(getCI(props, "responseBodySize"));
+  const userAgent = boundedTextTo(maskSas(oneLine(str(getCI(props, "userAgentHeader"))).trim()), 160);
+  const statusText = maskSas(oneLine(str(getCI(rec, "statusText"))).trim()).slice(0, 80);
   const resource = [accountName, container, object].filter(Boolean).join("/") || accountName;
 
   const identity = getCI(rec, "identity");
@@ -229,8 +210,11 @@ export function mapAzureStorageLogRecord(
   if (requesterName) description += ` by ${requesterName}`;
   if (ip) description += ` from ${ip}`;
   if (!success) description += ` [statusCode ${Number.isFinite(statusCode) ? statusCode : "unknown"}]`;
+  if (statusText && !success) description += ` [${statusText}]`;
+  if (responseBytes !== null && responseBytes > 0) description += ` (${responseBytes} bytes)`;
+  if (userAgent) description += ` (ua ${userAgent})`;
   if (denied) description += " [authorization denied]";
-  description = boundedTextTo(description, 600);
+  description = boundedTextTo(maskSas(description), 600);
 
   return {
     timestamp,
@@ -280,7 +264,7 @@ export function mapAzureStorageLogRecord(
 
 function extractAzureStorageLog(text: string): Row[] {
   const { records } = extractRecords(text);
-  return records.filter(isObject);
+  return records.filter(isObject).map(normalizeStorageRecord);
 }
 
 // ───────────────────────────── top level ─────────────────────────────
@@ -291,16 +275,19 @@ export function parseAzureStorageLog(
 ): AzureStorageLogParseResult {
   const records = extractAzureStorageLog(text);
   const sink = new Map<string, SiemIoc>();
-  const mapped = records.flatMap(
-    (rec, index) => mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [],
-  );
-  return finishAzureStorageLog(records.length, mapped, sink, opts);
+  const groups = createStorageReadGroups();
+  const mapped = records.flatMap((rec, index) => {
+    groups.add(rec);
+    return mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [];
+  });
+  return finishAzureStorageLog(records.length, mapped, sink, groups, opts);
 }
 
 function finishAzureStorageLog(
   total: number,
   mapped: MappedEvent[],
   sink: Map<string, SiemIoc>,
+  readGroups: StorageReadGroups,
   opts: AzureStorageLogImportOptions,
   duplicates = 0,
   provenance?: AggregateProvenance,
@@ -312,8 +299,11 @@ function finishAzureStorageLog(
     ...(provenance ? { provenance } : {}),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
+  // The caller + container read summaries (#3709) come after the per-operation rows and are never
+  // capped by them: they are what carries a credential read burst to the forensic timeline.
+  const summaries = readGroups.rows();
   return {
-    events,
+    events: [...events, ...summaries],
     iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
     total,
     kept: events.length,
@@ -337,12 +327,56 @@ export async function parseAzureStorageLogGated(
   if (!opts.recordLedger) return parseAzureStorageLog(text, opts);
   const records = extractAzureStorageLog(text).map((rec, index) => ({ rec, index }));
   const sink = new Map<string, SiemIoc>();
-  const identify = createProviderIdentifier("azure-storage");
+  const groups = createStorageReadGroups();
+  const identify = storageRecordIdentifier();
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
     records,
-    ({ rec }) => identify(rec, azureStorageRecordId(rec), str(getCI(rec, "time"))),
-    ({ rec, index }) => mapAzureStorageLogRecord(rec, sink, index, opts.debug),
+    ({ rec }) => identify(rec),
+    ({ rec, index }) => {
+      groups.add(rec); // only a record the case does not hold yet is summarized
+      return mapAzureStorageLogRecord(rec, sink, index, opts.debug);
+    },
   );
-  return finishAzureStorageLog(records.length, rows, sink, opts, duplicates, opts.recordLedger.provenance);
+  return finishAzureStorageLog(
+    records.length,
+    rows,
+    sink,
+    groups,
+    opts,
+    duplicates,
+    opts.recordLedger.provenance,
+  );
+}
+
+/** One import's record identifier (a normalized record → the ledger identity the whole-file path uses). */
+export function storageRecordIdentifier(): (
+  rec: Row,
+) => ReturnType<ReturnType<typeof createProviderIdentifier>> {
+  const identify = createProviderIdentifier("azure-storage");
+  return (rec) => identify(rec, azureStorageRecordId(rec), str(getCI(rec, "time")));
+}
+
+/**
+ * One batch of a streamed import (#3709): normalized records, gated by the case ledger, mapped one
+ * row per operation (unaggregated — the stream budgets them). Every record the case does not hold
+ * yet also feeds `readGroups`, the import's caller + container read summaries.
+ */
+export function mapAzureStorageBatch(
+  records: Row[],
+  ctx: { gate?: RecordGate; base: number; debug?: ImportDebugRecorder; readGroups?: StorageReadGroups },
+): { mapped: MappedEvent[]; rowRecords: number[]; iocs: SiemIoc[] } {
+  const sink = new Map<string, SiemIoc>();
+  const mapped: MappedEvent[] = [];
+  const rowRecords: number[] = [];
+  records.forEach((rec, i) => {
+    if (isDuplicateRecord(ctx.gate, i)) return;
+    ctx.readGroups?.add(rec);
+    const row = mapAzureStorageLogRecord(rec, sink, ctx.base + i, ctx.debug);
+    for (const r of gateRows(ctx.gate, i, row ? [row] : [])) {
+      mapped.push(r);
+      rowRecords.push(i);
+    }
+  });
+  return { mapped, rowRecords, iocs: [...sink.values()] };
 }

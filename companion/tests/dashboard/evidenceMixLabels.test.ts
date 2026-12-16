@@ -53,4 +53,8 @@ describe("evidence mix labels (#1586)", () => {
       "24 anchors · 3 session commands · 8 account logons",
     );
   });
+
+  it("names the reserved busiest-period Medium seats (#3708)", async () => {
+    expect(mix(await labels(), { anchor: 24, burst: 6 })).toBe("24 anchors · 6 busiest-period Medium");
+  });
 });

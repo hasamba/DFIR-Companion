@@ -14,17 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Azure StorageBlobLogs import** — Log Analytics storage tables import one row per request and a graded read summary per caller and container, so a SAS read burst reaches the forensic timeline (closes #3709)
 - **Azure traffic analytics import** — NTANetAnalytics flows become counted flow events with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed; NTAIpDetails threats become IOCs (closes #3693)
 - **Azure Application Gateway access and WAF logs import** — `AGWAccessLogs` / `AGWFirewallLogs` and the older `AzureDiagnostics` form become web requests and WAF detections graded by rule, joined per transaction in one upload (closes #3692)
 - **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
 - **Microsoft Graph activity logs import** — MicrosoftGraphActivityLogs and Defender XDR GraphAPIAuditEvents become one event per request: app credential, role, consent and Conditional Access changes graded High, routine reads aggregated in the super-timeline, bulk mailbox / drive reads summarised (closes #3689)
 - **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **Azure DNS query logs import** — ASimDnsActivityLogs and DNSQueryLogs are read from disk and aggregated per lookup; policy blocks, alerts, threat tags and tunnelling-shaped names are graded up, queried domains become IOCs (closes #3691)
+- **PowerShell transcript import** — transcript `.txt` files and Log Analytics `PSTranscript_CL` rows become one event per command, graded like 4104 script blocks, plus each launch and its output (closes #3694)
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
 - **Background-loading chip** — a header chip shows how many panels are still loading after the case opens, and says when the server is short of memory and loads them one at a time (closes #3626)
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
 - **Offensive tools and Defender detections graded up** — Defender antivirus detections are High (and no longer lost behind thousands of Low rows), Rubeus / Certify / Mimikatz / secretsdump runs High, SharpHound Medium, esentutl copying SAM / SECURITY / ntds.dit High, and an Azure VM extension write from an IP new for its caller Medium (closes #3707)
 - **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target user or app to the AI even when a Sigma title makes the row long, and a long UPN is no longer clipped when stored (closes #3706)
 - **Drop-folder runs of small exports merge with one save** — runs of small uncompressed Defender advanced-hunting, SIEM and GCP / Azure activity files are batched and written to the case once per batch step instead of once per file (100k events, 8 files: ~256 s → ~112 s) (closes #3676)

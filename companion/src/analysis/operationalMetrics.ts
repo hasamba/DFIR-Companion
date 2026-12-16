@@ -37,6 +37,7 @@ export const IMPORTER_LABELS = [
   "azuredns",
   "wazuh",
   "bashhistory",
+  "pstranscript",
   "ecar",
   "crowdstrike",
   "snort",
