@@ -2101,6 +2101,65 @@ answered the reads; it does not say where the data went.
 
 When synthesis answers an exfiltration question in a cloud case, it is told whether the case holds
 storage data-plane rows: none means "not collected"; rows it was not given means "not checked".
+### Azure Application Gateway access and WAF logs
+
+The Application Gateway importer reads the gateway's access log and its Web Application Firewall
+(WAF) log, in any of the three shapes Azure writes them:
+
+- the Log Analytics tables `AGWAccessLogs` and `AGWFirewallLogs` (JSON lines or a JSON array);
+- the older `AzureDiagnostics` table, rows with `Category` `ApplicationGatewayAccessLog` or
+  `ApplicationGatewayFirewallLog`;
+- the diagnostic-settings export to a storage account (`PT1H.json`, `{"records": [...]}`).
+
+Drop or upload the file; it is detected by the record's category or table together with the
+client address and a status, URI or rule id. A large or gzipped export is read in batches, like a
+large CloudTrail export. Records of any other kind in the same file are counted in the import note
+and not read.
+
+**Access records** become web requests, read like a web server's access log:
+`GET /Track.aspx?ref=… -> 200 (1486b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50`.
+The client address is the gateway's own connection peer, and it becomes an IP indicator. The
+request target the client sent is decoded and checked for attack shapes, as in
+[Web access logs: decoded requests and attack shapes](#web-access-logs-decoded-requests-and-attack-shapes).
+The backend server, its status, a rewritten URI, the gateway's error, the WAF mode and the
+transaction id are in the event detail. A record with no request line (a TLS or connection
+failure) is an Info event that says so.
+
+| Access record | Event severity |
+|---|---|
+| ordinary request | **Info** (super-timeline) |
+| 401 / 403 / 407 | **Low** |
+| attack shape in the decoded request, or a secret in the URL | **Medium**, T1190 |
+| the WAF matched an attack rule on this request (same upload) | **Medium**, T1190 |
+| ... did not block it, no custom rule allowed it, and the gateway answered 2xx | **High**, T1190 |
+
+**WAF records** become detections, graded by the rule that matched — never by the action (a
+gateway in Detection mode blocks nothing) and never by the message (an anomaly-score message carries
+the score):
+
+| WAF rule | Event severity |
+|---|---|
+| SQL injection, command execution, XSS, path traversal / LFI, RFI, PHP, Java, protocol attack, session fixation, Microsoft web-shell, CVE and AppSec rules | **Medium**, T1190 |
+| anomaly score (949xxx, 959xxx, 980xxx), protocol enforcement, scanner detection (T1595), custom rules, bad bots | **Low** |
+| Bot Manager classification | **Info** |
+
+The grade is the WAF's own: the matched data in a WAF event is the attacker's payload, so content
+tagger rules may tag a WAF event but never change its severity or techniques.
+
+**Repeated requests fold into one event with a count**: requests by method, status, client, host,
+WAF verdict, attack shape and path (the query is not part of it); WAF matches by gateway, policy,
+rule set, rule, action, client and path. A scanner's thousands of identical requests and matches
+become a few rows.
+
+**Joining requests to their WAF verdict.** Each WAF match names its request's transaction id. When
+the access and WAF records are in the **same upload** — the `AzureDiagnostics` table holds both, or
+an export of both tables in one file — each request shows its WAF verdict
+(`[waf: matched, not blocked: SQLi — answered 2xx]`, or `blocked`, or `allowed by a custom rule`),
+in any record order. A transaction id is joined only within the gateway that logged it; a record that
+names no gateway is not joined. Up to 250,000 transactions are joined; any past that are counted in the
+import note (a large, streamed import shows them as one Low event).
+**Two separate uploads are not joined**: the access file's requests carry no WAF verdict (the
+import note says so), and the WAF file's matches stand on their own.
 
 ### AWS GuardDuty findings
 

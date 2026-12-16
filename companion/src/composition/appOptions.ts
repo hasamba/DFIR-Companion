@@ -160,7 +160,9 @@ export type AiStatus = "analyzing" | "idle" | "error" | "blocked";
 // "deep-pass" is its own phase rather than another "synthesizing": its detail already reads as a
 // whole sentence ("deep pass (Medium+) — reading batch 2 of 5"), and the client must be able to tell
 // the two apart to render it without the "synthesizing findings…" prefix.
-export type AiPhase = "extracting" | "synthesizing" | "deep-pass";
+// "backing-up" is the pre-synthesis backup (#3696): on a large case it can take minutes, and showing
+// it as "synthesizing" made a long backup look like a slow AI call.
+export type AiPhase = "extracting" | "backing-up" | "synthesizing" | "deep-pass";
 
 export interface AiStatusEvent {
   status: AiStatus;
