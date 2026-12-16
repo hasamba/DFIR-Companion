@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { caseOpenState } from "./caseOpenState.js";
 import { deriveCockpit, type CockpitAction, type CockpitSnapshot } from "../analysis/cockpit.js";
+import { deriveCockpitStoryYielding } from "../analysis/cockpitStoryYielding.js";
 import { CockpitStore } from "../analysis/cockpitStore.js";
 import { importStepsOf, type ImportSteps } from "../analysis/cockpitImportSteps.js";
 import type { HostAliasIndex } from "../analysis/hostAlias.js";
@@ -185,8 +186,18 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     // the report does. Duplicate hosts, containment and the handoff digest keep the raw state.
     // The time window (scope) narrows the story and the cards like every other derived panel;
     // "is there evidence at all" stays case-wide, so an empty window never asks for an import.
+    const scoped = stateWithoutFalsePositives(projectScope(state, timeScope), markers);
+    // #3668: the story in slices, so a large case's open does not hold the server for seconds.
+    const story = await deriveCockpitStoryYielding(
+      scoped,
+      synthMeta,
+      aliasIndex,
+      outOfScopeSpellings ? new Set(outOfScopeSpellings) : undefined,
+    );
+    if (signal?.aborted) return null; // #2121: the caller has gone
     const snapshot = deriveCockpit({
-      state: stateWithoutFalsePositives(projectScope(state, timeScope), markers),
+      state: scoped,
+      story,
       evidencePresent: state.forensicTimeline.length > 0 || state.timeline.length > 0,
       sinceHandoff,
       ...(options.hypothesisStore ? { hypotheses } : {}),
