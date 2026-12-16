@@ -611,7 +611,6 @@ export class AnalysisPipeline {
   importSandbox(...args: ImporterArgs<typeof ingest.importSandbox>): Promise<InvestigationState> {
     return ingest.importSandbox(this.importCtx, ...args);
   }
-
   importMemory(...args: ImporterArgs<typeof ingest.importMemory>): Promise<InvestigationState> {
     return ingest.importMemory(this.importCtx, ...args);
   }
