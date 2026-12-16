@@ -34,6 +34,7 @@ export const EDGE_OBSERVED_IMPORTERS: ReadonlySet<string> = new Set([
   "m365-audit", // entraAuditImport.ts, exchangeAuditImport.ts, mailboxChain.ts
   "network", // webChainRows.ts, dnsWireRows.ts, networkImport.ts, smbChainRows.ts, tlsSession.ts
   "combined-log", // combinedLogImport.ts
+  "azure-app-gateway", // appGatewayAccess.ts
   "windows-event", // siemImport.ts — EVTX IpAddress/SourceIp/SourceAddress
   "aws-vpc-flow-log", // awsFlowLogImport.ts
   "azure-vnet-flow-log", // azureFlowLogImport.ts
