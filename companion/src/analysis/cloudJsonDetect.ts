@@ -8,6 +8,7 @@
 
 import { getCI, isObject, str } from "./siemImport.js";
 import { isAzureStorageLog } from "./azureStorageLogImport.js";
+import { isAppGatewayRecord } from "./appGatewayRecord.js";
 import { isAzureFlowLogUpload } from "./azureFlowLogImport.js";
 import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
@@ -19,7 +20,15 @@ import { isServicePrincipalSignIn } from "./entraAuditImport.js";
 type Row = Record<string, unknown>;
 
 export type CloudJsonKind =
-  "azureflowlog" | "gcpflowlog" | "aws" | "cloud" | "azurestoragelog" | "m365" | "guardduty" | "azuredns";
+  | "azureflowlog"
+  | "gcpflowlog"
+  | "aws"
+  | "cloud"
+  | "azurestoragelog"
+  | "azureappgateway"
+  | "m365"
+  | "guardduty"
+  | "azuredns";
 
 export function isAws(s: Row): boolean {
   return !!getCI(s, "eventName") && !!getCI(s, "eventSource");
@@ -70,6 +79,9 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   if (isAws(sample)) return "aws";
   if (isGcp(sample)) return "cloud";
   if (isAzureStorageLog(sample)) return "azurestoragelog";
+  // An App Gateway access/WAF row (#3692): a legacy AzureDiagnostics one carries OperationName +
+  // ResourceId, which isAzure below would claim as Activity.
+  if (isAppGatewayRecord(sample)) return "azureappgateway";
   // A Log Analytics sign-in/audit row also carries OperationName + ResourceId (#2302).
   if (isLogAnalyticsEntra(sample)) return "m365";
   // So does an Entra record exported by diagnostic settings (PT1H.json), with the Graph record under `properties` (#2304).
