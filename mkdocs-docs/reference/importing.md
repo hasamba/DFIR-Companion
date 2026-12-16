@@ -2246,6 +2246,55 @@ the same findings again (or collecting an overlapping window) imports nothing tw
 updated a finding in between, the update is imported as a new event, so each update is on the
 timeline. No Sigma rule reads GuardDuty findings, and the Cloud Coverage panel does not list them.
 
+### Microsoft Graph activity logs
+
+The Graph importer reads the logs of requests made to Microsoft Graph, from either table that
+records them: **MicrosoftGraphActivityLogs** (Log Analytics / Sentinel) and **GraphAPIAuditEvents**
+(Defender XDR advanced hunting). It reads JSON lines, a JSON array or a CSV export. A file is
+detected by the request columns (method, URI, status) together with the table name or Graph's own
+app and service-principal columns. A large or gzipped export is read in batches, like a large
+CloudTrail export.
+
+Each request becomes **one event**: `Graph API POST /applications/{id}/addpassword — credential
+added to application or service principal by <user or service principal> via app <app id> from
+<address>`. Ids in the path are shown as `{id}`; the full path is in the event detail, with the
+status, the table, the scopes and roles, the user agent, and the token, sign-in, session and
+request ids, so a request can be tied to the sign-in that issued its token. The **query string is
+not kept**: the detail lists only the parameter names (`$filter`, `$search`). Its values are in the
+stored evidence file. This is so a search text cannot change the grade.
+
+| Request | Event severity |
+|---|---|
+| Credential added to an app or service principal, directory role assignment, consent or app role grant, Conditional Access or named-location change, domain federation change, mailbox rule, Temporary Access Pass | **High** |
+| Authentication method change, MFA details, mailbox settings, user created, user / group / app deleted, group membership, app or service principal created or updated, user risk dismissed | **Medium** |
+| Any other change (a write not listed above), mail sent, guest invited | **Low** |
+| Every read, and read-like functions sent as POST (`$batch`, `getMemberGroups`, `getByIds`, `estimateAccess`, `runHuntingQuery`, …) | **Info** |
+
+A refused change (status 4xx / 5xx) is graded one step lower and says `failed (<status>)`. The
+wording states only what the request shows: an accepted role request is "directory role
+assignment request", and a mailbox settings update does not claim that forwarding was turned on.
+MITRE techniques match the Entra audit importer for the same actions (T1098.001 for credentials,
+T1098.003 for role and app role grants, T1528 for consent, T1556.009 for Conditional Access).
+
+**Aggregation.** Reads and minor changes that repeat exactly (same caller, app, address, method,
+endpoint and outcome) are one event with a count, in the super-timeline. The ids in the detail of
+such an event are those of its first request. A Medium or High request is always its own event.
+
+**Bulk reads.** One **Medium** event is added for each token that read 50 or more distinct mail
+messages or attachments (T1114.002) or requested 50 or more distinct drive item downloads (T1530).
+It gives the counts, the first and last time and a few sample paths. A drive download answered
+302 is counted as a download URL issued; the log does not show whether it was then fetched. A
+request with no token id is grouped by caller, app and hour, and the event says so. Large files
+are counted over the whole file.
+
+**Duplicates.** A request is identified by its request id, which both tables share. Importing both
+tables of one tenant, or the same file again, does not import a request twice. Whichever table is
+imported first is the one kept: the Log Analytics table has the sign-in id, the Defender table does
+not.
+
+Not read yet: requests from an app the case has not seen before are not graded on that basis, and
+a Graph request is not yet joined to its Entra sign-in event automatically.
+
 ### CloudTrail grading: attack steps above the AWS-service noise
 
 Measured on the public SANS 504 S3 ransomware lab, where the noise used to bury the attack:
