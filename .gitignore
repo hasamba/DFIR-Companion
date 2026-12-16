@@ -114,3 +114,6 @@ graphify-out/
 
 # Local lab credentials and tools (Velociraptor API key for testing). Never commit.
 /.lab/
+
+# Tutorial videos (MP4 + .srt) and the how-to for making them. Local only, never committed.
+/tutorial-video/
