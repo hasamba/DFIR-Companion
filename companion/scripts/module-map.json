@@ -783,6 +783,7 @@
     "flatWindowsEvent.ts": "analysis/ingest",
     "importDetect.ts": "analysis/ingest",
     "importDetectSources.ts": "analysis/ingest",
+    "veloArtifactMap.ts": "analysis/ingest",
     "importAttempt.ts": "analysis/ingest",
     "importItemCursor.ts": "analysis/ingest",
     "importLock.ts": "analysis/ingest",
