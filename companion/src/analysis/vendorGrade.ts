@@ -16,7 +16,15 @@ export const AI_AGENT_FORENSICS_SOURCE = "AI Agent Forensics";
 // scanned paths and extracted values (a template that finds an exposed `ntds.dit` backup), and the
 // scan establishes a weakness, never that anything was stolen or run — no activity rule may grade it.
 export const NUCLEI_SOURCE = "nuclei";
-const VENDOR_GRADED = new Set<string>([GUARDDUTY_SOURCE, AI_AGENT_FORENSICS_SOURCE, NUCLEI_SOURCE]);
+// Azure WAF rows (#3692) are graded by the rule that matched; their matched data is the attacker's
+// payload, so a `powershell` or an `ntds.dit` in it is what was attempted, never what ran.
+export const AGW_WAF_SOURCE = "Azure WAF";
+const VENDOR_GRADED = new Set<string>([
+  GUARDDUTY_SOURCE,
+  AI_AGENT_FORENSICS_SOURCE,
+  NUCLEI_SOURCE,
+  AGW_WAF_SOURCE,
+]);
 
 /** True when the row's severity and MITRE are the vendor's own and no tagger rule may change them. */
 export function keepsVendorGrade(row: { sources?: readonly string[] }): boolean {

@@ -41,6 +41,9 @@
       // import whenever live analysis is paused — a deep pass runs regardless of that toggle.
       if (evt.phase === "deep-pass")
         setAi("analyzing", evt.detail || "deep pass running…");
+      else if (evt.phase === "backing-up")
+        // #3696: the pre-synthesis backup has its own line, so a long one is not read as a slow AI call.
+        setAi("analyzing", evt.detail || "backing up the case…");
       else if (evt.phase === "synthesizing")
         setAi("analyzing", "synthesizing findings… " + (evt.detail || ""));
       else if (evt.detail && /^enriching IOC/.test(evt.detail)) {
