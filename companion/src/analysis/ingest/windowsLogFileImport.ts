@@ -7,6 +7,7 @@ import type { ImportDebugRecorder } from "../importDebug.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import type { ImportContext } from "./importContext.js";
 import { importHayabusaFile } from "./hayabusaIngest.js";
+import { importAzureTrafficFile } from "./azureTrafficImports.js";
 import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./platformImports.js";
 
 /**
@@ -22,7 +23,8 @@ import { commitEvtxXmlParsed, commitSiemParsed, evtxXmlParseProgress } from "./p
  */
 
 // "hayabusa" (#3594): a Hayabusa JSON Lines timeline over the whole-read cap — see hayabusaJsonLinesFile.ts.
-export type WindowsLogStreamKind = "siem" | "evtxxml" | "hayabusa";
+// "azuretraffic" (#3693): an Azure traffic analytics JSON Lines export — see azureTrafficImports.ts.
+export type WindowsLogStreamKind = "siem" | "evtxxml" | "hayabusa" | "azuretraffic";
 
 export interface WindowsLogFileOptions {
   label: string;
@@ -56,6 +58,10 @@ export async function importWindowsLogFile(
         ...(fromVelociraptor ? { fromVelociraptor: true } : {}),
       },
     });
+  }
+  if (kind === "azuretraffic") {
+    const { assetHost: _h, fromVelociraptor: _v, onParseProgress: _p, ...rest } = opts;
+    return importAzureTrafficFile(ctx, caseId, storedPath, rest);
   }
   const siem = { debug: opts.debug };
   if (kind === "siem") {
