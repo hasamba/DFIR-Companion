@@ -19,7 +19,7 @@ import { type GapOptions } from "./gapDetect.js";
 import { detectGapsWithWaves } from "./activityWaves.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import type { NextTechnique } from "./adversaryEmulation.js";
-import type { PlaybookMatch } from "./playbookMatch.js";
+import type { PlaybookMatch, PlaybookStepMatch } from "./playbookMatch.js";
 import { rankHosts } from "./hostRanking.js";
 import { rankConnectiveIocs } from "./iocAnchors.js";
 import type { AssetGraph } from "./assetGraph.js";
@@ -265,6 +265,69 @@ export function tacticCollectDirectives(
   }));
 }
 
+/** One tactic's collect directives, as tacticCollectDirectives gives them for this build. */
+export type TacticDirectives = (tactic: IrisTactic) => readonly CollectDirective[];
+
+// One tacticCollectDirectives call per tactic per build (#3666), shared by the uncovered-phase items
+// and the playbook-step items. tacticCollectDirectives is pure, so the memo only removes repeat work.
+// Not playbook.ts's memoDirectives: that one passes state.forensicTimeline as the scoped events, and
+// here they are the scope- and false-positive-filtered list Initial Access reads (earliestAsset).
+export function memoTacticDirectives(
+  state: InvestigationState,
+  scopedEvents: readonly ForensicEvent[],
+  topHosts: readonly string[],
+  aliasIndex?: HostAliasIndex,
+  connective?: ConnectiveInputs,
+): TacticDirectives {
+  const cache = new Map<IrisTactic, readonly CollectDirective[]>();
+  return (tactic) => {
+    const hit = cache.get(tactic);
+    if (hit) return hit;
+    const dirs = tacticCollectDirectives(tactic, state, scopedEvents, topHosts, aliasIndex, connective);
+    cache.set(tactic, dirs);
+    return dirs;
+  };
+}
+
+// Each item gets its own directive array and objects, as it did before the memo: two items never
+// share one, so a caller that edits one item's list cannot change another's.
+function copyDirectives(dirs: readonly CollectDirective[]): CollectDirective[] {
+  return dirs.map((d) => ({ ...d }));
+}
+
+/**
+ * What buildKnownUnknownItems computes before it builds items (#3666), when the caller already
+ * computed it over this state and these options: buildKnownUnknownItemsYielding does, in slices. One
+ * options bag, so a later prebuilt input (an evidence graph, #3667) is a new field, not a new argument.
+ */
+export interface KnownUnknownsPrebuilt {
+  /** rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts */
+  topHosts: readonly string[];
+  /** memoTacticDirectives(state, scopedEvents, topHosts, opts.aliasIndex, connective?) */
+  directivesFor: TacticDirectives;
+}
+
+// The tactics whose collect directives buildKnownUnknownItems asks for, in the order it asks: the
+// uncovered core phases (not on a cloud-only case, which gets no host directive), then the tactic of
+// each listed missing playbook step (those are asked for on a cloud-only case too).
+export function directiveTactics(
+  state: InvestigationState,
+  scopedEvents: readonly ForensicEvent[],
+  opts: KnownUnknownsOptions = {},
+): IrisTactic[] {
+  const cloudOnly = isCloudOnlyCase({ events: scopedEvents });
+  const out: IrisTactic[] = cloudOnly ? [] : uncoveredCoreTactics(state);
+  for (const s of missingPlaybookSteps(opts)) if (s.tactic) out.push(s.tactic);
+  return [...new Set(out)];
+}
+
+function missingPlaybookSteps(opts: KnownUnknownsOptions): PlaybookStepMatch[] {
+  const pb = opts.playbookMatch;
+  if (!pb) return [];
+  const maxSteps = Math.max(0, opts.maxPlaybookSteps ?? DEFAULT_MAX_PLAYBOOK_STEPS);
+  return pb.steps.filter((x) => x.status === "missing").slice(0, maxSteps);
+}
+
 // The core kill-chain phases with NO covering finding — only once the case has a real (Critical/High)
 // finding, so a low-signal case doesn't spuriously claim "missing initial access". Pure over state.
 export function uncoveredCoreTactics(state: InvestigationState): IrisTactic[] {
@@ -310,9 +373,7 @@ function cloudTacticLabel(tactic: IrisTactic): string {
 // directive, and skips the phases with no tenant-log meaning.
 function uncoveredTacticItems(
   state: InvestigationState,
-  scopedEvents: readonly ForensicEvent[],
-  topHosts: readonly string[],
-  aliasIndex: HostAliasIndex | undefined,
+  directivesFor: TacticDirectives,
   cloudOnly: boolean,
 ): KnownUnknownItem[] {
   const tactics = uncoveredCoreTactics(state);
@@ -325,7 +386,7 @@ function uncoveredTacticItems(
     kind: "uncovered_tactic",
     tactic,
     label: uncoveredTacticLabel(tactic),
-    collect: tacticCollectDirectives(tactic, state, scopedEvents, topHosts, aliasIndex),
+    collect: copyDirectives(directivesFor(tactic)),
   }));
 }
 
@@ -366,19 +427,16 @@ export function buildKnownUnknownItems(
   state: InvestigationState,
   scopedEvents: ForensicEvent[],
   opts: KnownUnknownsOptions = {},
+  prebuilt?: KnownUnknownsPrebuilt,
 ): KnownUnknownItem[] {
-  const topHosts = rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts;
+  const topHosts = prebuilt?.topHosts ?? rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts;
+  const directivesFor =
+    prebuilt?.directivesFor ?? memoTacticDirectives(state, scopedEvents, topHosts, opts.aliasIndex);
 
   // 1. Uncovered ATT&CK phases — one item per phase, each carrying its collection directive.
   // A tenant-log case has no host to collect from (#2555): no Windows wording, no endpoint-feed nag.
   const cloudOnly = isCloudOnlyCase({ events: scopedEvents });
-  const items: KnownUnknownItem[] = uncoveredTacticItems(
-    state,
-    scopedEvents,
-    topHosts,
-    opts.aliasIndex,
-    cloudOnly,
-  );
+  const items: KnownUnknownItem[] = uncoveredTacticItems(state, directivesFor, cloudOnly);
 
   // 2. Coverage gaps — silent windows (complete = every source dark, the strongest log-tampering
   //    lead). No `collect` here: the dashboard links these to the existing Timeline Gaps panel, which
@@ -438,9 +496,8 @@ export function buildKnownUnknownItems(
   //    collection lag) rather than something to go collect.
   const pb = opts.playbookMatch;
   if (pb) {
-    const maxSteps = Math.max(0, opts.maxPlaybookSteps ?? DEFAULT_MAX_PLAYBOOK_STEPS);
     const where = pb.scope === "host" && pb.host ? ` on ${pb.host}` : "";
-    for (const s of pb.steps.filter((x) => x.status === "missing").slice(0, maxSteps)) {
+    for (const s of missingPlaybookSteps(opts)) {
       items.push({
         kind: "playbook_step",
         ...(s.tactic ? { tactic: s.tactic } : {}),
@@ -450,9 +507,7 @@ export function buildKnownUnknownItems(
           `Not observed: ${s.step.technique} (${s.step.name})${s.tactic ? ` [${s.tactic}]` : ""} — ` +
           `a step of the ${pb.name} playbook, which this case${where} otherwise matches ${pb.score}%. ` +
           `Either it did not happen, or the evidence for it was not collected.`,
-        collect: s.tactic
-          ? tacticCollectDirectives(s.tactic, state, scopedEvents, topHosts, opts.aliasIndex)
-          : [],
+        collect: s.tactic ? copyDirectives(directivesFor(s.tactic)) : [],
       });
     }
   }

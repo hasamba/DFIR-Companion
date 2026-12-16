@@ -861,6 +861,7 @@
     "kevProductFingerprints.ts": "analysis/findings",
     "knownPlaybooksData.ts": "analysis/intel",
     "knownUnknowns.ts": "analysis/workflow",
+    "knownUnknownsYielding.ts": "analysis/workflow",
     "lateralPathDismiss.ts": "analysis/detect",
     "lateralDirection.ts": "analysis/detect",
     "sharedHostLinks.ts": "analysis/detect",
