@@ -166,9 +166,13 @@ async function indexAfterFullSave(
   // In slices (#2716): on a large case each step below held the event loop for seconds. The index
   // write still names the save's generation, and the worker refuses it if anything committed since.
   // #3676: read back from the payload text the save made of each row — the same JSON readBack makes.
+  // Each text is let go as it is read, so the case is not held twice through the rest of this pass.
   const payloads = saved.payloads?.length === rows.length ? saved.payloads : undefined;
   const values = payloads
-    ? await mapYielding(payloads, (p) => readBackPayload(p))
+    ? await mapYielding(payloads, (p, i) => {
+        payloads[i] = "";
+        return readBackPayload(p);
+      })
     : await mapYielding(rows, (e) => readBack(e));
   const staleValues = stale.positions.map((p) => values[p]);
   const clean = await fixedPointsYielding(staleValues, at, ctx.distinctBareHosts);

@@ -30,10 +30,13 @@ export interface ShippedForensicRows {
   objects: ForensicEvent[];
 }
 
-/** What StateStore.saveFullForMerge returns: the merge generation, and each row's payload text. */
+/**
+ * What StateStore.saveFullForMerge returns: the merge generation, and each row's payload text. The
+ * payloads are the caller's to consume: the merge's index pass empties each entry as it reads it.
+ */
 export interface SavedFull {
   generation: number;
-  payloads?: readonly string[];
+  payloads?: string[];
 }
 
 /** A full save's saveState body: the state, the timeline shipped as text or not, and its row count. */
