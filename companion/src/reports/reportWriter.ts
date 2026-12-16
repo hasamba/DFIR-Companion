@@ -361,16 +361,13 @@ export class ReportWriter {
   // time `window` (#83) further narrows the graph to events in that range before overrides apply.
   async assetGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<AssetGraph> {
     const state = await this.loadFilteredState(caseId, false, signal);
-    // #3664: in slices. Tracked, so a client that leaves mid-derive keeps its heavy-read slot until
-    // the derive ends, as it did when the derive was one block.
-    const graph = await trackedWork(() => buildAssetGraphYielding(state, window));
+    const graph = await trackedWork(() => buildAssetGraphYielding(state, window)); // #3664: sliced, tracked
     const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
     return applyAssetOverrides(graph, overrides);
   }
 
-  // The causal evidence chain graph (process trees + lateral movement) for the case, derived on
-  // demand with the same scope/legitimate filtering as the report. An optional time `window` (#83)
-  // narrows it to events in that range.
+  // The causal evidence chain graph (process trees + lateral movement) for the case, with the report's
+  // scope/legitimate filtering. An optional time `window` (#83) narrows it to events in that range.
   async evidenceGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<EvidenceGraphRead> {
     const state = await this.loadFilteredState(caseId, false, signal);
     return trackedWork(() => evidenceGraphReadYielding(state, window)); // #3667: in slices, tracked
@@ -473,8 +470,7 @@ export class ReportWriter {
       { assetOverrides: this.assetOverrides, fleet: this.fleet },
       caseId,
     );
-    // In slices, so a large case does not hold the server while it opens; tracked like the others.
-    return trackedWork(() => rankHostsYielding(state, { aliasIndex }));
+    return trackedWork(() => rankHostsYielding(state, { aliasIndex })); // sliced and tracked
   }
 
   // D3FEND defensive countermeasures (#178): for each ATT&CK technique the case identified, the
