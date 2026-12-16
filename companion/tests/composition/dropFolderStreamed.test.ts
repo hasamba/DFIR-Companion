@@ -279,7 +279,7 @@ describe("a streamed import that throws fails its file, once (#3687)", () => {
       throw new Error(LIMIT_MSG); // the cloud stream reader's ratio guard, partway through the stream
     });
     const recordImportFailure = vi.fn();
-    const s = await seed("law-0001/AzureDiagnostics.jsonl.gz", gzipSync(cloudTrail(3)), {
+    const s = await seed("AzureDiagnostics.jsonl.gz", gzipSync(cloudTrail(3)), {
       ingestDiskFile,
       recordImportFailure,
       dispatchNotify: (n: unknown) => void notices.push(n),
@@ -292,18 +292,18 @@ describe("a streamed import that throws fails its file, once (#3687)", () => {
 
     expect(ingestDiskFile).toHaveBeenCalledTimes(1);
     expect(recordImportFailure).toHaveBeenCalledTimes(1);
-    const failedPath = join(s.dropDir, "_failed", "law-0001", "AzureDiagnostics.jsonl.gz");
+    const failedPath = join(s.dropDir, "_failed", "AzureDiagnostics.jsonl.gz");
     expect((await stat(failedPath)).isFile()).toBe(true);
-    await expect(stat(join(s.dropDir, "law-0001", "AzureDiagnostics.jsonl.gz"))).rejects.toThrow();
+    await expect(stat(join(s.dropDir, "AzureDiagnostics.jsonl.gz"))).rejects.toThrow();
     const status = await s.dropStatusStore.load("c1");
     expect(status.failed).toEqual([
-      expect.objectContaining({ relpath: "law-0001/AzureDiagnostics.jsonl.gz", reason: LIMIT_MSG }),
+      expect.objectContaining({ relpath: "AzureDiagnostics.jsonl.gz", reason: LIMIT_MSG }),
     ]);
     const log = await readFile(join(s.dropDir, "drop-log.txt"), "utf8");
-    expect(log).toMatch(/FAILED.*law-0001\/AzureDiagnostics\.jsonl\.gz/);
+    expect(log).toMatch(/FAILED.*AzureDiagnostics\.jsonl\.gz/);
     expect(log).toContain(LIMIT_MSG);
     const said = JSON.stringify(notices);
-    expect(said).toContain("law-0001/AzureDiagnostics.jsonl.gz");
+    expect(said).toContain("AzureDiagnostics.jsonl.gz");
     expect(said).toContain("decompresses more than 1000");
   });
 
