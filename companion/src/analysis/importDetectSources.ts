@@ -292,3 +292,16 @@ export function looksLikeVelociraptorFile(filename: string): boolean {
   const n = filename ?? "";
   return /velociraptor/i.test(n) || VR_ARTIFACT.test(n);
 }
+
+// A combined Volatility export `{ "windows.pslist.PsList": [rows], … }` — every value an array, a
+// key led by a lowercase OS prefix (Velociraptor artifact maps use a capitalized "Windows.", so the
+// case disambiguates). Checked before the Velociraptor artifact-map signature, which it would match.
+export function isVolatilityMap(root: unknown): boolean {
+  if (!isObject(root) || Array.isArray(root)) return false;
+  const entries = Object.entries(root);
+  return (
+    entries.length > 0 &&
+    entries.every(([, v]) => Array.isArray(v)) &&
+    entries.some(([k]) => /^(windows|linux|mac)\.[a-z]/.test(k))
+  );
+}

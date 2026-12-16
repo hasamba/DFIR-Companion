@@ -433,6 +433,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importWazuh(caseId, text, base));
       case "bashhistory":
         return observe(pipeline.importBashHistory(caseId, text, base));
+      case "pstranscript":
+        return observe(pipeline.importPsTranscript(caseId, text, base));
       case "ecar":
         return observe(pipeline.importEcar(caseId, text, base));
       case "crowdstrike":
