@@ -36,9 +36,13 @@ interface LiveApi {
 }
 interface Pending {
   url: string;
+  init: { signal?: AbortSignal; busyRetry?: boolean } | undefined;
   resolve: (body: unknown) => void;
   fail: (status: number) => void;
+  busy: (retryAfterSeconds: number) => void; // 503 + X-DFIR-Server-Busy, as the heavy-read gate answers
 }
+
+const BUSY_STATUS = "server busy — waiting for the case state";
 
 const DEBOUNCE_MS = 250;
 
@@ -59,12 +63,23 @@ function harness() {
     activeCaseId: "INC-1",
     refreshAiState: () => {},
     loadJobs: () => {},
-    fetch: (url: string) =>
+    fetch: (url: string, init?: Pending["init"]) =>
       new Promise((res) => {
         requests.push({
           url,
+          init,
           resolve: (body) => res({ ok: true, json: () => Promise.resolve(body) }),
           fail: (status) => res({ ok: false, status, json: () => Promise.reject(new Error("no")) }),
+          busy: (seconds) =>
+            res({
+              ok: false,
+              status: 503,
+              headers: {
+                get: (name: string) =>
+                  name === "X-DFIR-Server-Busy" ? "1" : name === "Retry-After" ? String(seconds) : null,
+              },
+              json: () => Promise.resolve({ error: "server busy — retry shortly" }),
+            }),
         });
       }),
     setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
@@ -228,7 +243,7 @@ describe("a state-changed notice (#2615)", () => {
     const h = harness();
     h.sock.push(notice(1));
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await vi.advanceTimersByTimeAsync(20000); // timeout: counted as a failure, retry follows
+    await vi.advanceTimersByTimeAsync(300000); // hard ceiling (#3677): counted as a failure, retry follows
     await vi.advanceTimersByTimeAsync(1000);
     expect(stateReads(h.requests)).toHaveLength(2);
     h.requests[1].resolve({ caseId: "INC-1", v: "after-timeout" });
@@ -273,5 +288,138 @@ describe("a state-changed notice (#2615)", () => {
     h.requests[5].resolve({ caseId: "INC-1", v: "late" });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.status.textContent).toBe("disconnected — reconnecting…");
+  });
+});
+
+// #3677: a large case's state read can wait over 20 s for memory on the server. Aborting it gave up its
+// place in the server's queue, and five of those painted "unavailable" although the server was alive.
+describe("a slow or busy server is not reported as a failure (#3677)", () => {
+  async function firstRead() {
+    const h = harness();
+    h.sock.push(notice(1));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    return h;
+  }
+  const last = (h: ReturnType<typeof harness>) => stateReads(h.requests)[stateReads(h.requests).length - 1];
+
+  it("keeps a read open past 20 s, says the server is busy, and clears it when the read lands", async () => {
+    const h = await firstRead();
+    h.status.textContent = "connected (live)";
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.status.textContent).toBe(BUSY_STATUS);
+    expect(h.requests[0].init?.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(stateReads(h.requests)).toHaveLength(1); // no abort, no second read joining the queue
+    h.requests[0].resolve({ caseId: "INC-1", v: "slow" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.messages.map((m) => m.state?.v)).toEqual(["slow"]);
+    expect(h.status.textContent).toBe("connected (live)");
+  });
+
+  it("owns its busy retries: the page-wide busy wrapper is told not to retry the read", async () => {
+    const h = await firstRead();
+    expect(h.requests[0].init?.busyRetry).toBe(false);
+  });
+
+  it("never gives up on a server that keeps answering busy, and recovers when a read lands", async () => {
+    const h = await firstRead();
+    for (let i = 0; i < 8; i++) {
+      last(h).busy(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.status.textContent).toBe(BUSY_STATUS);
+      await vi.advanceTimersByTimeAsync(40000);
+    }
+    expect(stateReads(h.requests)).toHaveLength(9);
+    last(h).resolve({ caseId: "INC-1", v: "finally" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.messages.map((m) => m.state?.v)).toEqual(["finally"]);
+    expect(h.status.textContent).toBe("connected (live)");
+  });
+
+  it("honours Retry-After, and a notice during that wait does not jump the queue", async () => {
+    const h = await firstRead();
+    h.requests[0].busy(10);
+    await vi.advanceTimersByTimeAsync(0);
+    h.sock.push(notice(2));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(stateReads(h.requests)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10000); // 10 s plus at most 50% jitter
+    expect(stateReads(h.requests)).toHaveLength(2);
+  });
+
+  it("still says unavailable after five hard timeouts", async () => {
+    const h = await firstRead();
+    for (let i = 0; i < 5; i++) {
+      const read = last(h);
+      await vi.advanceTimersByTimeAsync(300000);
+      expect(read.init?.signal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(40000);
+    }
+    expect(h.status.textContent).toMatch(/^live updates unavailable/);
+  });
+
+  it("a busy status gives way to disconnected, and nothing late overwrites it", async () => {
+    const h = await firstRead();
+    h.requests[0].busy(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.status.textContent).toBe(BUSY_STATUS);
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    expect(h.status.textContent).toBe("disconnected — reconnecting…");
+    await vi.advanceTimersByTimeAsync(500); // the busy retry was retired with the session
+    expect(h.status.textContent).toBe("disconnected — reconnecting…");
+  });
+
+  it("does not overwrite a status message that is not about the connection", async () => {
+    const h = await firstRead();
+    h.status.textContent = "Report written to report.md";
+    h.requests[0].busy(2);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.status.textContent).toBe("Report written to report.md");
+  });
+
+  it("a reply for another case does not clear the busy status", async () => {
+    const h = await firstRead();
+    h.requests[0].busy(2);
+    await vi.advanceTimersByTimeAsync(40000);
+    last(h).resolve({ caseId: "INC-2", v: "wrong" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.status.textContent).toBe(BUSY_STATUS);
+  });
+
+  it("a reconnect catch-up that is answered busy keeps trying instead of dropping the state", async () => {
+    const h = harness();
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    await vi.advanceTimersByTimeAsync(1000); // reconnect backoff
+    const sock2 = FakeSocket.made[1];
+    sock2.open();
+    await vi.advanceTimersByTimeAsync(2000); // catch-up settle
+    expect(stateReads(h.requests)).toHaveLength(1);
+    h.requests.find((p) => p.url === "/cases/INC-1/state")!.busy(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.status.textContent).toBe(BUSY_STATUS);
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(stateReads(h.requests)).toHaveLength(2);
+    last(h).resolve({ caseId: "INC-1", v: "caught-up" });
+    await vi.advanceTimersByTimeAsync(0);
+    // The catch-up also replays one bare message per other panel type; only `state` matters here.
+    expect(h.messages.filter((m) => m.type === "state").map((m) => m.state?.v)).toEqual(["caught-up"]);
+    expect(h.status.textContent).toBe("connected (live)");
+  });
+
+  it("a reconnect catch-up that fails is retried instead of dropping the state", async () => {
+    const h = harness();
+    h.sock.readyState = FakeSocket.CLOSED;
+    h.sock.onclose?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeSocket.made[1].open();
+    await vi.advanceTimersByTimeAsync(2000);
+    stateReads(h.requests)[0].fail(500);
+    await vi.advanceTimersByTimeAsync(1000); // the first error backoff step
+    expect(stateReads(h.requests)).toHaveLength(2);
+    last(h).resolve({ caseId: "INC-1", v: "after-error" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.messages.filter((m) => m.type === "state").map((m) => m.state?.v)).toEqual(["after-error"]);
   });
 });
