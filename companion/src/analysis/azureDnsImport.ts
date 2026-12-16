@@ -249,11 +249,10 @@ function toEvent(g: Group): SiemEvent {
       ...(r.type ? { action: r.type.toLowerCase() } : {}),
       ...(r.rcode ? { outcome: r.rcode } : {}),
     },
-    network: {
-      ...(src ? { source: { address: src } } : {}),
-      ...(dst ? { destination: { address: dst } } : {}),
-      protocol: "dns",
-    },
+    // No envelope source/destination address: a Windows DNS Server response record names the server
+    // as its source, so the record's ends are not a peer this importer observed (ARCHITECTURE.md, the
+    // `network.source.provenance` trust flag). The ends stay on the row as srcIp / dstIp, as stated.
+    network: { protocol: "dns" },
     time: { observed: g.first, normalized: new Date(g.firstMs).toISOString() },
     evidence: { rawRecords: [{ source: `azure-dns:${r.table}`, locator: `record:${g.ordinal + 1}` }] },
     producer: { importer: "azuredns", parserVersion: "1", mappingVersion: "azure-dns-v1" },
