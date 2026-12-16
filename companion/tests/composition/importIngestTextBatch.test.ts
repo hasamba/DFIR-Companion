@@ -332,6 +332,7 @@ describe("drop-folder text batch ≡ the same files merged one by one (#3676)", 
     vi.spyOn(h.stateStore, "loadOverviewWithoutIocs").mockRejectedValueOnce(new Error("case unreadable"));
     const { r } = await runBatch(h, "mdehunting", await h.put(MDE()));
     expect(r.results.every((x) => !x.ok)).toBe(true);
+    expect(r.results.every((x) => !x.ok && /could not be checked/.test(x.reason ?? ""))).toBe(true);
     expect(await createDropBatchMarker(h.store).read("c1")).toHaveLength(4);
   });
 

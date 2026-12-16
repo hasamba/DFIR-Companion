@@ -3920,12 +3920,17 @@ fails alone, and the batch has one Undo step, one analysis run and one grading p
 What is new is how the files are added to the case. The watcher reads the whole case once, adds the
 files to it one after another in memory, and writes the case back once. The result is the same as
 adding them one at a time. While it does this, your own edits to the case (adding an event, an IOC,
-a note) wait. To keep that wait short, the watcher writes the case back at least every 20 seconds
-and then goes on with the rest of the batch. Duplicate GCP / Azure records across the files of a
+a note) wait. To keep that wait bounded, the watcher stops adding files after about 20 seconds,
+writes the case back, lets your edits through and then goes on with the rest of the batch. An edit
+can therefore wait those 20 seconds plus one write of the case, which grows with the case: on a case
+of 100,000 events the longest wait measured was under a minute. Duplicate GCP / Azure records across the files of a
 batch are skipped exactly as they are one file at a time.
 
 If writing the case back fails, every file added since the last write fails, nothing of them is
 kept (not even their duplicate-record ledger entries), and dropping them again imports them in full.
+If the write failed in a way the companion cannot check (the case could not be read back), the files
+also fail, as a single import would, but some of their rows may be in the case; the next sweep
+grades them.
 If the server stops before the case is written back, nothing of those files is in the case and they
 are still in `drop/`, so the next sweep imports them again.
 

@@ -242,7 +242,9 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
       );
     } catch (err) {
       if (!(err instanceof MergeFlushError)) throw err;
-      const reason = `the batch's save of the case failed (${err.message.slice(0, 200)}) — nothing of this file was kept`;
+      const reason = err.unknown
+        ? `the batch's save of the case failed (${err.message.slice(0, 200)}) and could not be checked — rows of this file may be in the case; the next sweep grades them`
+        : `the batch's save of the case failed (${err.message.slice(0, 200)}) — nothing of this file was kept`;
       getServerLogger().warn(`[drop] ${caseId}: ${reason}; ${err.labels.length} held file(s) failed`, {
         caseId,
       });
