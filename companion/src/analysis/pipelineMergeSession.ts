@@ -31,6 +31,8 @@ export interface MergeHoldOutcome<T> {
   loads: number;
   held: number;
   saved: boolean;
+  /** How long the save, index pass and notice took (ms). */
+  flushMs: number;
 }
 
 export function runMergeHold<T>(
@@ -49,6 +51,7 @@ export function runMergeHold<T>(
     } finally {
       session.active = false;
     }
+    const flushStart = Date.now();
     const saved = await flushMergeSession(deps.stateStore, session);
     if (saved)
       await deps
@@ -59,6 +62,7 @@ export function runMergeHold<T>(
             { caseId },
           ),
         );
-    return { value, loads: session.loads, held: session.held, saved: !!saved };
+    const flushMs = Date.now() - flushStart;
+    return { value, loads: session.loads, held: session.held, saved: !!saved, flushMs };
   });
 }

@@ -236,6 +236,10 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
         holdFiles(caseId, batch, run, session, steps),
       );
       loads = hold.loads;
+      getServerLogger().info(
+        `[drop] ${caseId}: merge hold — ${steps.length} file(s), ${hold.held} merge(s) held, ${hold.loads} whole-case load(s), saved in ${(hold.flushMs / 1000).toFixed(1)} s`,
+        { caseId },
+      );
     } catch (err) {
       if (!(err instanceof MergeFlushError)) throw err;
       const reason = `the batch's save of the case failed (${err.message.slice(0, 200)}) — nothing of this file was kept`;
