@@ -37,11 +37,15 @@ export interface AgwJoin {
   verdicts: ReadonlyMap<string, AgwVerdict>;
   /** Transactions that did not fit the map. */
   overflow: number;
+  /** The map's bound (TXN_MAX unless a test lowers it). */
+  bound: number;
 }
 
+/** "" when the record names no gateway or no transaction: an unscoped transaction id joins nothing. */
 export const agwJoinKey = (f: AgwFields): string => {
   const txn = field(f, "transactionid").toLowerCase();
-  return txn ? `${agwGateway(f)}|${txn}` : "";
+  const gateway = agwGateway(f);
+  return txn && gateway ? `${gateway}|${txn}` : "";
 };
 
 export interface AgwJoinLearner {
@@ -49,9 +53,9 @@ export interface AgwJoinLearner {
   finish(): AgwJoin;
 }
 
-export function createAgwJoinLearner(): AgwJoinLearner {
+export function createAgwJoinLearner(bound = TXN_MAX): AgwJoinLearner {
   const verdicts = new Map<string, { families: Set<string>; blocked: boolean; allowed: boolean }>();
-  const overflowKeys = new Set<string>(); // bounded too: past TXN_MAX more, the count is a floor
+  const overflowKeys = new Set<string>(); // bounded too: past `bound` more, the count is a floor
   return {
     add(raw) {
       for (const rec of raw) {
@@ -65,8 +69,8 @@ export function createAgwJoinLearner(): AgwJoinLearner {
         if (!attack && action !== "blocked" && action !== "allowed") continue;
         let v = verdicts.get(key);
         if (!v) {
-          if (verdicts.size >= TXN_MAX) {
-            if (overflowKeys.size < TXN_MAX) overflowKeys.add(key);
+          if (verdicts.size >= bound) {
+            if (overflowKeys.size < bound) overflowKeys.add(key);
             continue;
           }
           v = { families: new Set(), blocked: false, allowed: false };
@@ -81,7 +85,7 @@ export function createAgwJoinLearner(): AgwJoinLearner {
       const out = new Map<string, AgwVerdict>();
       for (const [k, v] of verdicts)
         out.set(k, { families: [...v.families].sort(), blocked: v.blocked, allowed: v.allowed });
-      return { verdicts: out, overflow: overflowKeys.size };
+      return { verdicts: out, overflow: overflowKeys.size, bound };
     },
   };
 }

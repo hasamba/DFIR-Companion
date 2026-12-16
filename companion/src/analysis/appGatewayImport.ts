@@ -223,6 +223,29 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   };
 }
 
+/**
+ * The streamed import's disclosure of a join past its bound (#3692 review): the streaming note has no
+ * per-importer clause, so the count becomes one Low row in the forensic timeline instead — requests
+ * whose verdict did not fit stay at their own grade, and the analyst must be told. A lower bound
+ * when the overflow count itself saturated.
+ */
+export function agwJoinOverflowRows(join: AgwJoin | undefined, window: readonly Row[]): SiemEvent[] {
+  if (!join?.overflow) return [];
+  const first = window.find((r) => agwTime(agwFields(r)));
+  return [
+    {
+      id: "agw-join-overflow",
+      timestamp: first ? agwTime(agwFields(first)) : "",
+      description:
+        `App Gateway import: ${join.overflow}${join.overflow >= join.bound ? "+" : ""} WAF transaction(s) past the ` +
+        `join bound (${join.bound}) were not joined to their requests; those requests carry no WAF verdict`,
+      severity: "Low",
+      mitreTechniques: [],
+      sources: [AGW_ACCESS_SOURCE],
+    },
+  ];
+}
+
 /** The import note's extra clauses. */
 export function appGatewayNoteDetail(
   r: Pick<AppGatewayParseResult, "accessRecords" | "wafRecords" | "joined" | "joinOverflow" | "unrecognized">,

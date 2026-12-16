@@ -2102,7 +2102,7 @@ failure) is an Info event that says so.
 | 401 / 403 / 407 | **Low** |
 | attack shape in the decoded request, or a secret in the URL | **Medium**, T1190 |
 | the WAF matched an attack rule on this request (same upload) | **Medium**, T1190 |
-| ... did not block it, and the gateway answered 2xx | **High**, T1190 |
+| ... did not block it, no custom rule allowed it, and the gateway answered 2xx | **High**, T1190 |
 
 **WAF records** become detections, graded by the rule that matched — never by the action (a
 gateway in Detection mode blocks nothing) and never by the message (an anomaly-score message carries
@@ -2126,7 +2126,9 @@ become a few rows.
 the access and WAF records are in the **same upload** — the `AzureDiagnostics` table holds both, or
 an export of both tables in one file — each request shows its WAF verdict
 (`[waf: matched, not blocked: SQLi — answered 2xx]`, or `blocked`, or `allowed by a custom rule`),
-in any record order. Up to 250,000 transactions are joined; the import note counts any past that.
+in any record order. A transaction id is joined only within the gateway that logged it; a record that
+names no gateway is not joined. Up to 250,000 transactions are joined; any past that are counted in the
+import note (a large, streamed import shows them as one Low event).
 **Two separate uploads are not joined**: the access file's requests carry no WAF verdict (the
 import note says so), and the WAF file's matches stand on their own.
 

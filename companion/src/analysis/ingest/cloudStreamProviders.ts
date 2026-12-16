@@ -32,7 +32,7 @@ import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { parseCloudActivity } from "../cloudActivityImport.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
-import { agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
+import { agwJoinOverflowRows, agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
 import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
 import type { SummaryScope } from "../summaryScope.js";
 
@@ -286,7 +286,7 @@ const guardDuty: StreamProvider = {
 
 // Azure Application Gateway access + WAF logs (#3692): a large export streams. The preliminary pass
 // learns the upload's WAF verdicts so an access row joins its transaction in any batch, whatever
-// the record order. No whole-export summaries.
+// the record order. Its one summary row discloses a join past its bound.
 const appGateway: StreamProvider = {
   kind: "azureappgateway",
   source: AGW_ACCESS_SOURCE,
@@ -303,12 +303,12 @@ const appGateway: StreamProvider = {
       recordIndexBase: ctx.base,
       debug: ctx.debug,
       rowsOnly: true,
-      join: pre.appGateway ?? { verdicts: new Map(), overflow: 0 },
+      join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
     });
     return { ...asMapping(r), signInObservations: [] };
   },
   facts: (rec) => agwRowFacts(rec),
-  summaries: () => [],
+  summaries: (window, pre) => agwJoinOverflowRows(pre.appGateway, window),
 };
 
 const PROVIDERS: Record<StreamKind, StreamProvider> = {

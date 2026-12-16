@@ -127,7 +127,9 @@ export function mapAgwAccess(
   const spill = secretSpillSignal(`${target} ${decodedTarget}`);
   const verdict = join?.verdicts.get(agwJoinKey(f));
   const words = verdictWords(verdict);
-  const letThrough = !!verdict && verdict.families.length > 0 && !verdict.blocked && isSuccess(status);
+  // An explicit custom-rule Allow is the operator's own decision, not the WAF letting an attack slip.
+  const letThrough =
+    !!verdict && verdict.families.length > 0 && !verdict.blocked && !verdict.allowed && isSuccess(status);
 
   let severity = baseSeverity(status);
   if (attack || spill) severity = worst(severity, "Medium");

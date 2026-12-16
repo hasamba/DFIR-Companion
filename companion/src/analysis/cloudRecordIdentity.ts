@@ -142,11 +142,12 @@ export function guardDutyRecordId(rec: Row): string | null {
   return id ? [text(rec, "AccountId"), text(rec, "Region"), id, guardDutyVersion(rec)].join("|") : null;
 }
 
-/** App Gateway (#3692): an access record by gateway + transaction id; a WAF record has none (hashed). */
+/** App Gateway (#3692): an access record by gateway + transaction id; a WAF record, or one naming no gateway, is hashed. */
 export function appGatewayRecordId(rec: Row): string | null {
   const f = agwFields(rec);
   const txn = field(f, "transactionid").toLowerCase();
-  return agwKindOf(f) === "access" && txn ? `${agwGateway(f)}|access|${txn}` : null;
+  const gateway = agwGateway(f);
+  return agwKindOf(f) === "access" && txn && gateway ? `${gateway}|access|${txn}` : null;
 }
 
 const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {

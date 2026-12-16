@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseAppGateway } from "../../src/analysis/appGatewayImport.js";
+import { agwJoinOverflowRows, parseAppGateway } from "../../src/analysis/appGatewayImport.js";
+import { createAgwJoinLearner } from "../../src/analysis/appGatewayJoin.js";
+import { cloudRecordIdentity } from "../../src/analysis/cloudRecordIdentity.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -212,5 +214,39 @@ describe("App Gateway access ↔ WAF join in one upload (#3692)", () => {
       jsonl([accessRow(1), { Category: "ApplicationGatewayPerformanceLog", healthyHostCount_d: 1 }]),
     );
     expect(r.unrecognized).toBe(1);
+  });
+});
+
+describe("App Gateway join review fixes (#3692 code review)", () => {
+  it("an explicit custom-rule Allow on an attack-matched 2xx is shown, not graded High", () => {
+    const rows = rowsOf(
+      jsonl([
+        wafRow(5),
+        wafRow(5, { RuleSetType: "", RuleId: "AllowPartner", Action: "Allowed" }),
+        accessRow(5),
+      ]),
+    );
+    const row = rows.find((r) => r.description.includes("[waf:"))!;
+    expect(row.description).toMatch(/\[waf: allowed by a custom rule: SQLi\]/);
+    expect(row.severity).toBe("Medium");
+  });
+
+  it("a transaction id with no gateway joins nothing and has no provider identity", () => {
+    const noGw = { _ResourceId: undefined };
+    const rows = rowsOf(jsonl([wafRow(5, noGw), accessRow(5, noGw)]));
+    expect(rows.some((r) => r.description.includes("[waf:"))).toBe(false);
+    expect(cloudRecordIdentity("azure-app-gateway", accessRow(5, noGw)).hashIdentified).toBe(true);
+  });
+
+  it("a join past its bound is counted and disclosed as a Low row", () => {
+    const learner = createAgwJoinLearner(1);
+    learner.add([wafRow(1), wafRow(2), wafRow(3)]);
+    const join = learner.finish();
+    expect(join.verdicts.size).toBe(1);
+    expect(join.overflow).toBe(1); // the overflow count is bounded too: a floor, shown with "+"
+    const [row] = agwJoinOverflowRows(join, [accessRow(1)]);
+    expect(row.severity).toBe("Low");
+    expect(row.description).toMatch(/1\+ WAF transaction\(s\) past the join bound \(1\)/);
+    expect(agwJoinOverflowRows({ ...join, overflow: 0 }, [])).toEqual([]);
   });
 });
