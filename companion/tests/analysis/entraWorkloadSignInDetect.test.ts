@@ -115,6 +115,13 @@ describe("Graph sign-in export — every sign-in type goes to the m365 importer 
     );
   });
 
+  it("an invalid createdDateTime beside a valid Timestamp keeps the SIEM route", () => {
+    for (const bad of [false, 1700000000, "not a date", "2026-13-45T99:00:00Z"]) {
+      const row = { ...servicePrincipal, createdDateTime: bad, Timestamp: "2026-03-02T10:00:00Z" };
+      expect(detectImportKind("x.jsonl", ndjson(row))).not.toBe("m365");
+    }
+  });
+
   it("a dated row with a service principal but no sign-in evidence is not claimed", () => {
     const bare = { createdDateTime: "2026-03-02T10:00:00Z", servicePrincipalId: SP_ID, status: null };
     expect(detectImportKind("x.jsonl", ndjson(bare))).not.toBe("m365");

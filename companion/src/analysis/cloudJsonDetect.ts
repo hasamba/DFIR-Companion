@@ -37,6 +37,11 @@ export function isAzure(s: Row): boolean {
   );
 }
 
+// Graph writes `createdDateTime` as an ISO-8601 string; anything else is not a Graph sign-in.
+function isGraphTimestamp(v: unknown): boolean {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v.trim()) && !Number.isNaN(Date.parse(v));
+}
+
 /**
  * A Graph `/auditLogs/signIns` row for a service principal or managed identity (#3690): the m365
  * importer's own workload predicate (empty user, a service principal), so detection and the
@@ -47,7 +52,7 @@ export function isAzure(s: Row): boolean {
 export function isGraphWorkloadSignIn(s: Row): boolean {
   return (
     isServicePrincipalSignIn(s) &&
-    !!str(getCI(s, "createdDateTime")).trim() &&
+    isGraphTimestamp(getCI(s, "createdDateTime")) &&
     (isObject(getCI(s, "status")) || !!str(getCI(s, "appId")).trim())
   );
 }
