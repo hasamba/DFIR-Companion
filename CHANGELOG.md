@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
 - **Background-loading chip** — a header chip shows how many panels are still loading after the case opens, and says when the server is short of memory and loads them one at a time (closes #3626)
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)

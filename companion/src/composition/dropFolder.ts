@@ -46,7 +46,7 @@ import { maxImportFileBytes } from "../routes/importFileHead.js";
 import type { IngestDiskFile } from "./importIngestDisk.js";
 import type { DiskBatchIngest } from "./importIngestBatch.js";
 import { runDropSweep, type DropOutcome } from "./dropBatch.js";
-import { createDropStreamer, isGzipMagic, streamGzipDropFile, WINLOG_MIN } from "./dropStreamed.js";
+import { createDropStreamer, isGzipMagic, createGzipDropHandler, WINLOG_MIN } from "./dropStreamed.js";
 import { prepareHuntDrops } from "./dropHuntFolder.js";
 import { createHuntZipHandler, isZipCandidate } from "./dropHuntZip.js";
 import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
@@ -161,6 +161,7 @@ export interface DropFolderDeps {
   admitImport?: Parameters<typeof createDropWholeReader>[0]["admit"];
   dropEarlyMarkBytes?: number;
   dropWholeReadSafeBytes?: number; // #2813: a whole-read ceiling below the cap, injected by tests
+  dropGunzipMaxBytes?: number; // the most a dropped gzip may decompress to; tests lower it
   ingestVeloArtifactMap?: IngestArtifactMap; // a Velociraptor offline collection zip's rows (#3336)
   ingestVeloArtifactFile?: IngestArtifactFile; // its results over the in-memory cap, streamed (#3356)
 }
@@ -218,6 +219,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     dropMaxBytes,
     veloSinkWired: () => !!options.bulkImportSink, // #2705
   }); // #2336
+  const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropGunzipMaxBytes);
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
   // An offline collection zip is checked first (#3336); its results over the cap stream (#3356).
@@ -482,9 +484,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       }
 
       // A gzip file is binary to the classifier below, which would hand it to a tool: it is read here
-      // instead, decompressed on read when it holds a cloud export, refused otherwise (#2336).
-      if (head && isGzipMagic(head))
-        return streamGzipDropFile(streamDropFile, caseId, full, file.relpath, debug);
+      // instead, decompressed on read when it holds a cloud export (#2336), else beside itself.
+      if (head && isGzipMagic(head)) return gzipDropFile(caseId, full, file.relpath, debug);
       // A Velociraptor hunt export zip imports its members (#2714); any other zip routes as before.
       const hunt = isZipCandidate(file.relpath, head)
         ? await handleHuntZip({

@@ -5,11 +5,12 @@
  * path sniffs, and a cloud audit export or Plaso super-timeline is streamed from that same
  * descriptor instead of being read whole or refused. A cloud kind streams whenever the alternative
  * is a refusal — gzip, or over the drop cap — not only past the routes' 32 MB threshold. A gzip of
- * any other kind gets the routes' own GZIP_ONLY_CLOUD refusal. A Velociraptor JSON Lines export over
+ * any other kind gets the routes' own GZIP_ONLY_CLOUD refusal here; a top-level drop file is then
+ * decompressed beside itself instead (composition/dropGunzip.ts), a hunt-zip member stays refused. A Velociraptor JSON Lines export over
  * the drop cap streams the same way (#2705); any other Velociraptor shape keeps the oversize refusal.
  * So does a Hayabusa JSON Lines timeline over the drop cap (#3594).
  */
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import type { FileHandle } from "node:fs/promises";
 import { isGzipMagic } from "../analysis/cloudStreamReader.js";
@@ -25,6 +26,7 @@ import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
 import type { IngestDiskFile } from "./importIngestDisk.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
+import { gunzipBesideDrop } from "./dropGunzip.js";
 
 export { isGzipMagic };
 
@@ -37,6 +39,10 @@ export interface StreamedDropResult {
   warning?: string;
   /** The import's settled counts (#2982); absent when unknown. */
   counts?: ImportCounts;
+  /** Accepted but not imported yet: what happens next (a decompressed gzip imports on the next sweep). */
+  submitted?: string;
+  /** A gzip of a kind that does not stream: refused here, decompressed by createGzipDropHandler. */
+  gzipNotStreamed?: true;
 }
 
 export interface DropStreamerDeps {
@@ -104,7 +110,7 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
         hayabusa ||
         readsFromDisk(kind, size, gzip) ||
         (isStreamKind(kind) && size > dropMaxBytes);
-      if (!streams) return gzip ? { ok: false, reason: GZIP_ONLY_CLOUD } : null;
+      if (!streams) return gzip ? { ok: false, reason: GZIP_ONLY_CLOUD, gzipNotStreamed: true } : null;
       return await ingest(caseId, { kind, handle, name, relpath, debug });
     } finally {
       await handle.close().catch(() => undefined);
@@ -112,10 +118,19 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
   };
 }
 
-/** The gzip-head case: always answered here, never handed to a tool as a raw binary. */
-export async function streamGzipDropFile(
+/**
+ * The gzip-head case of a top-level drop file: always answered here, never handed to a tool as a
+ * raw binary. A cloud export streams; any other gzip is decompressed beside itself for the next sweep.
+ */
+export function createGzipDropHandler(
   stream: StreamDropFile,
-  ...args: Parameters<StreamDropFile>
-): Promise<StreamedDropResult> {
-  return (await stream(...args)) ?? { ok: false, reason: GZIP_ONLY_CLOUD };
+  gunzipMaxBytes?: number,
+): (...args: Parameters<StreamDropFile>) => Promise<StreamedDropResult> {
+  return async (caseId, fullPath, relpath, debug) => {
+    const r = await stream(caseId, fullPath, relpath, debug);
+    if (r && !r.gzipNotStreamed) return r;
+    // fullPath is drop/<relpath>: climbing one level per relpath segment gives drop/ back.
+    const dropDir = resolve(fullPath, ...relpath.split(/[\\/]/).map(() => ".."));
+    return gunzipBesideDrop(dropDir, fullPath, gunzipMaxBytes);
+  };
 }

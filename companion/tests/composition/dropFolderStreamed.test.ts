@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
@@ -10,8 +10,8 @@ import { createDropFolder, dropDirOf, type DropFolderDeps } from "../../src/comp
 
 // #2336 — the drop folder reads a cloud audit export or a Plaso super-timeline the way Import-from-
 // path does: a gzip head is detected and decompressed on read, and a file over DFIR_DROP_MAX_BYTES
-// streams from disk instead of being refused. A gzip of any other kind is refused with the same
-// sentence the routes give. The cap is lowered here so "over the cap" needs only a few KB.
+// streams from disk instead of being refused. A gzip of any other kind is decompressed beside itself
+// and imports as a plain file on the next sweep. The cap is lowered here so "over the cap" needs only a few KB.
 
 const CAP_BYTES = 2048;
 const savedCap = process.env.DFIR_DROP_MAX_BYTES;
@@ -108,9 +108,18 @@ async function seed(name: string, body: Buffer | string, extra: Partial<DropFold
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const dropDir = dropDirOf(store, "c1");
   await mkdir(dropDir, { recursive: true });
+  await mkdir(dirname(join(dropDir, name)), { recursive: true });
   await writeFile(join(dropDir, name), body);
   const dropStatusStore = new DropStatusStore(store);
   return { store, dropDir, dropStatusStore, ...harness(store, dropStatusStore, extra) };
+}
+
+/** A drop file's text, wherever the sweep left it: still waiting in drop/, or moved to _processed/. */
+async function readDropOrProcessed(dropDir: string, relpath: string): Promise<string> {
+  const parts = relpath.split("/");
+  return readFile(join(dropDir, ...parts), "utf8").catch(() =>
+    readFile(join(dropDir, "_processed", ...parts), "utf8"),
+  );
 }
 
 async function sweepTwice(s: Awaited<ReturnType<typeof seed>>) {
@@ -145,14 +154,51 @@ describe("drop folder streams cloud and Plaso files, and reads gzip (#2336)", ()
     expect(s.calls[0].bytes.equals(gz)).toBe(true); // the stored copy is the gzip as dropped
   });
 
-  it("refuses a gzip of a kind that does not stream, with the routes' sentence", async () => {
-    const gz = gzipSync("Oct  1 10:00:00 host sshd[1]: Accepted password for root\n".repeat(20));
-    const s = await seed("auth.log.gz", gz);
-    const status = await sweepTwice(s);
+  it("decompresses a gzip of a kind that does not stream, beside it, for the next sweep", async () => {
+    const body = "Oct  1 10:00:00 host sshd[1]: Accepted password for root\n".repeat(20);
+    const s = await seed("auth.log.gz", gzipSync(body));
+    let status = await sweepTwice(s);
+    expect(status.failed).toEqual([]);
     expect(s.calls).toHaveLength(0);
+    // The gzip as dropped is kept as processed; its contents wait in drop/ under the bare name.
+    expect((await stat(join(s.dropDir, "_processed", "auth.log.gz"))).isFile()).toBe(true);
+    expect(await readFile(join(s.dropDir, "auth.log"), "utf8")).toBe(body);
+    expect(await readFile(join(s.dropDir, "drop-log.txt"), "utf8")).toContain("decompressed to auth.log");
+    status = await sweepTwice(s);
+    expect(status.failed).toEqual([]);
+    expect(s.ingestStreamed).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(s.ingestStreamed).mock.calls[0]?.[1]).toBe("syslog");
+    expect((await stat(join(s.dropDir, "_processed", "auth.log"))).isFile()).toBe(true);
+  });
+
+  it("keeps a decompressed file inside its asset folder, so the host still comes from the path", async () => {
+    const s = await seed("asset=HOST1/auth.log.gz", gzipSync("new contents\n"));
+    await sweepTwice(s);
+    expect(await readDropOrProcessed(s.dropDir, "asset=HOST1/auth.log")).toBe("new contents\n");
+  });
+
+  it("names a .tgz's contents .tar", async () => {
+    const s = await seed("logs.tgz", gzipSync("not really a tar"));
+    await sweepTwice(s);
+    expect(await readDropOrProcessed(s.dropDir, "logs.tar")).toBe("not really a tar");
+  });
+
+  it("refuses a gzip whose contents pass the decompression limit, leaving no partial file", async () => {
+    const s = await seed("bomb.log.gz", gzipSync(Buffer.alloc(64 * 1024)), { dropGunzipMaxBytes: 4096 });
+    const status = await sweepTwice(s);
     expect(status.failed).toHaveLength(1);
-    expect(status.failed[0]?.reason).toMatch(/gzip uploads are read only for cloud audit exports/);
-    expect((await stat(join(s.dropDir, "_failed", "auth.log.gz"))).isFile()).toBe(true);
+    expect(status.failed[0]?.reason).toMatch(/decompression limit/);
+    expect((await stat(join(s.dropDir, "_failed", "bomb.log.gz"))).isFile()).toBe(true);
+    await expect(stat(join(s.dropDir, "bomb.log"))).rejects.toThrow();
+  });
+
+  it("refuses a corrupt gzip by name, leaving no partial file", async () => {
+    const gz = gzipSync("Oct  1 10:00:00 host sshd[1]: Accepted password for root\n".repeat(50));
+    const s = await seed("cut.log.gz", gz.subarray(0, Math.floor(gz.length / 2)));
+    const status = await sweepTwice(s);
+    expect(status.failed).toHaveLength(1);
+    expect(status.failed[0]?.reason).toMatch(/corrupt or truncated/);
+    await expect(stat(join(s.dropDir, "cut.log"))).rejects.toThrow();
   });
 
   it("streams a Plaso super-timeline over the drop cap instead of refusing it", async () => {
