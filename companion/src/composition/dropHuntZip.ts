@@ -241,6 +241,7 @@ async function importMembers(
   // Handled = recorded in the ledger (or this process's memo), imported or failed; refusals are not imports.
   let handled = imports.filter((n) => ledger.done.has(n)).length;
   if (total) args.onProgress?.({ done: handled, total });
+  let waiting: string | undefined; // a member waiting for disk space (#3673)
   for (const name of imports) {
     if (ledger.done.has(name)) continue;
     fresh = true;
@@ -257,12 +258,14 @@ async function importMembers(
     });
     const waitKey = `${waits.zipKey}\0${name}`;
     if ("deferred" in result) {
-      // #3673: no room to stage it — not recorded, so the next sweep tries this member again.
+      // #3673: no room to stage it — not recorded, so the next sweep tries this member again; the
+      // members after it still import, and the zip stays in drop/ until this one is done.
       if (!waits.all.has(waitKey)) {
         waits.all.add(waitKey);
         log.push({ status: "PENDING", relpath: `${zipRel}!${name}`, reason: result.deferred });
       }
-      return { fresh, interrupted: result.deferred };
+      waiting = result.deferred;
+      continue;
     }
     waits.all.delete(waitKey);
     const res: MemberOutcome = result;
@@ -279,7 +282,7 @@ async function importMembers(
       return { fresh, interrupted: why };
     }
   }
-  return { fresh };
+  return waiting ? { fresh, interrupted: waiting } : { fresh };
 }
 
 function outcome(

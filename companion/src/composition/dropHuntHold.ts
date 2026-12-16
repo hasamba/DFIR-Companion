@@ -4,10 +4,9 @@ import { huntArtifactLimitsFromEnv, planHolds } from "../analysis/huntArtifactLi
 import type { HuntHeldStore } from "../analysis/huntHeldStore.js";
 import { writeZipMember, type ZipFile, type ZipMember } from "../storage/zipMembers.js";
 import type { HuntZipLedger } from "./dropHuntZipLedger.js";
-import { extractHeldMember } from "./dropHuntExtract.js";
-import { DROP_HELD } from "../analysis/dropScan.js";
+import { extractHeldMember, heldMembersFolder } from "./dropHuntExtract.js";
 import { assertDiskRoom, DiskBudgetError, diskRoomReason, type FreeSpaceProbe } from "./dropDiskBudget.js";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 /**
  * A hunt zip's members over the size limits (#2746, #2755). Each is extracted to
@@ -56,7 +55,13 @@ export async function holdZipMembers(a: {
     if (a.ledger.done.has(h.path)) continue; // imported, failed or held already
     const member = a.byName.get(h.path)!;
     try {
-      await assertDiskRoom(join(a.dropDir, DROP_HELD), member.entry.uncompressedSize, a.freeSpace);
+      // Measured at the member's own destination folder (or its nearest existing parent).
+      const dest = join(
+        a.dropDir,
+        ...heldMembersFolder(a.zipRel).split("/"),
+        ...posix.dirname(h.path).split("/"),
+      );
+      await assertDiskRoom(dest, member.entry.uncompressedSize, a.freeSpace);
       const rel = await extractHeldMember(a.dropDir, a.zipRel, h.path, (out) =>
         writeZipMember(a.zip, member.entry, out),
       );

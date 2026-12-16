@@ -262,7 +262,10 @@ describe("drop folder — Velociraptor hunt export zip (#2714)", () => {
     expect(before.filter((f) => f.startsWith(".hunt-zip-staging/"))).toEqual([]);
     const log = await dropLog(h.dropDir);
     expect(log).toMatch(/PENDING\s+hunt\.zip!.*not enough free disk space/);
-    expect(log.match(/not enough free disk space/g)).toHaveLength(1); // once, not once per poll
+    const waiting = log.match(/not enough free disk space/g)!.length;
+    await h.sweep();
+    // Each waiting member is logged once, not once per poll.
+    expect((await dropLog(h.dropDir)).match(/not enough free disk space/g)).toHaveLength(waiting);
 
     h.freeBytes = undefined; // space freed
     await h.sweep();
@@ -270,6 +273,27 @@ describe("drop folder — Velociraptor hunt export zip (#2714)", () => {
     expect(await exists(join(h.dropDir, "hunt.zip"))).toBe(false);
     const failed = (await listFiles(h.dropDir)).filter((f) => f.startsWith("_failed/hunt/"));
     expect(failed).toContain(`_failed/hunt/${big}`); // the ordinary outcome for a non-streaming oversize member
+  });
+
+  it("#3673: a member waiting for disk space does not hold back the members that fit in memory", async () => {
+    const tree = huntTree("perClientJson");
+    const big = "WS-ALPHA-C.0000000000000001/results/Windows.System.Pslist.json";
+    const normal = Math.max(...Object.values(tree).map((t) => t.length));
+    tree[big] = tree[big].repeat(Math.ceil((normal * 4) / tree[big].length));
+    const h = await makeHarness({ dropMaxBytes: normal * 2 }); // only `big` has to be staged
+    h.freeBytes = DROP_DISK_HEADROOM_BYTES + normal; // no room to stage it
+    await writeFile(join(h.dropDir, "hunt.zip"), await buildZip(tree));
+    await h.sweep();
+    await h.sweep();
+    expect(h.calls).toHaveLength(8); // all the others imported, once
+    expect(await exists(join(h.dropDir, "hunt.zip"))).toBe(true);
+
+    h.freeBytes = undefined;
+    await h.sweep();
+    await h.sweep();
+    expect(h.calls).toHaveLength(8); // nothing imported twice on resume
+    expect(await exists(join(h.dropDir, "hunt.zip"))).toBe(false);
+    expect(await listFiles(h.dropDir)).toContain(`_failed/hunt/${big}`); // staged, not a streaming kind
   });
 
   it("a zip that is not a hunt export still routes to the tool path", async () => {

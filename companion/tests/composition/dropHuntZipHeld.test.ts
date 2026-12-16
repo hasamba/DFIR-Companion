@@ -71,6 +71,8 @@ describe("drop folder — hunt zip results over the size limits (#2755)", () => 
     let files = await listFiles(h.dropDir);
     expect(files).toContain("hunt.zip");
     expect(files.filter((f) => f.startsWith("_held/"))).toEqual([]);
+    // Measured where the member would be written, not at the root of _held/.
+    expect(h.probed).toContain(join(h.dropDir, "_held", "hunt", ...PSLIST_A.split("/").slice(0, -1)));
     await settle(h);
     const log = await dropLog(h.dropDir);
     expect(log).toMatch(

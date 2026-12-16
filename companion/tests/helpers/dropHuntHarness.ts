@@ -51,6 +51,8 @@ export interface Harness {
   diskIngest?: boolean;
   /** The free disk space the sweep sees (#3673); undefined → unknown, so only the size bounds apply. */
   freeBytes?: number;
+  /** Every folder the sweep measured free space for (#3673). */
+  probed: string[];
   /** The case's activity log, when the test passed one (#3368). */
   activity?: ActivityLogStore;
 }
@@ -76,6 +78,7 @@ export async function makeHarness(
     store,
     dropDir,
     calls: [],
+    probed: [],
     failOn: new Set(),
     hangAfter: null,
     onIngest: null,
@@ -160,7 +163,8 @@ function build(h: Harness): DropFolder {
     captureBuffers: new Map(),
     flush: refuse,
     ...(h.dropWholeReadSafeBytes ? { dropWholeReadSafeBytes: h.dropWholeReadSafeBytes } : {}),
-    dropDiskLimits: { freeSpace: async () => h.freeBytes }, // #3673: read per call; a test frees space between sweeps
+    // #3673: read per call, so a test can free space between sweeps.
+    dropDiskLimits: { freeSpace: async (dir: string) => (h.probed.push(dir), h.freeBytes) },
   });
 }
 
