@@ -414,3 +414,60 @@ describe("drop-folder text batch ≡ the same files merged one by one (#3676)", 
     expect((await readdir(h.store.importsDir("c1"))).filter((n) => /^\d{4}_/.test(n))).toHaveLength(1);
   });
 });
+
+// #3715 — a text batch that fails after it started returns what it did instead of throwing: the
+// sweep records the finished files once and hands back only the files of which nothing is in the case.
+describe("a text batch that fails after it started (#3715)", () => {
+  const throwOn = (h: Harness, name: string) => {
+    const real = h.ingest.resolveImportKind.bind(h.ingest);
+    vi.spyOn(h.ingest, "resolveImportKind").mockImplementation((n: string, t: string) => {
+      if (n === name) throw new Error("kind lookup exploded");
+      return real(n, t);
+    });
+  };
+
+  it("a saved file is reported and settled; the files after the failure are handed back untouched", async () => {
+    const h = await harness({ trigger: true, holdMs: 0 });
+    throwOn(h, "mde_001.jsonl");
+    const { r, done } = await runBatch(h, "mdehunting", await h.put(MDE()));
+    expect(r.stop).toBe("failed");
+    expect(r.failure).toMatch(/kind lookup exploded/);
+    expect(r.results.map((x) => [x.relpath, x.ok])).toEqual([["mde_000.jsonl", true]]);
+    expect(r.rest.map((f) => f.relpath)).toEqual(["mde_001.jsonl", "mde_002.jsonl", "mde_003.jsonl"]);
+    expect(done).toEqual(["mde_000.jsonl"]);
+    expect((await h.stateStore.load("c1")).forensicTimeline.length).toBe(60 + 12);
+    // The finished file was settled by the batch's own tail: no marker left for a recovery.
+    expect(await createDropBatchMarker(h.store).read("c1")).toBeNull();
+    expect(h.pushImportCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hold whose body fails keeps nothing of the files it held, and fails them once", async () => {
+    const h = await harness({ trigger: true });
+    throwOn(h, "mde_001.jsonl");
+    const { r } = await runBatch(h, "mdehunting", await h.put(MDE()));
+    expect(r.stop).toBe("failed");
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0]).toMatchObject({ relpath: "mde_000.jsonl", ok: false });
+    expect(r.results[0].reason).toMatch(/nothing of this file was kept/);
+    expect(r.rest.map((f) => f.relpath)).toEqual(["mde_001.jsonl", "mde_002.jsonl", "mde_003.jsonl"]);
+    expect((await h.stateStore.load("c1")).forensicTimeline.length).toBe(60);
+    expect(await createDropBatchMarker(h.store).read("c1")).toBeNull();
+  });
+
+  it("a progress tick that throws after a saved hold hides none of the hold's files", async () => {
+    const h = await harness({ trigger: true });
+    const files = await h.put(MDE());
+    const r = await h.batch.ingestTextBatch!(
+      "c1",
+      { kind: "mdehunting", assetHost: "", files, bytes: 1 },
+      () => {
+        throw new Error("progress tick failed");
+      },
+    );
+    expect(r.stop).toBe("failed");
+    expect(r.results.map((x) => x.ok)).toEqual([true, true, true, true]);
+    expect(r.rest).toEqual([]);
+    expect((await h.stateStore.load("c1")).forensicTimeline.length).toBe(60 + 4 * 12);
+    expect(await createDropBatchMarker(h.store).read("c1")).toBeNull();
+  });
+});

@@ -282,6 +282,19 @@ export function roleTier(templateId: string): { name: string; tier: RoleTier; ca
   return ROLES[templateId.trim().toLowerCase()] ?? null;
 }
 
+/**
+ * Every capability phrase a grant row's words slot can hold (role `can`, permission `allows` and
+ * `delegated`) — curated text the prompt shortener may drop first (#3706). Longest first.
+ */
+export const CAPABILITY_PHRASES: readonly string[] = [
+  ...new Set([
+    ...Object.values(ROLES).map((r) => r.can),
+    ...Object.values(GRAPH).flatMap((c) => [c.allows, c.delegated]),
+  ]),
+]
+  .filter(Boolean)
+  .sort((a, b) => b.length - a.length);
+
 /** The grade an APPLICATION permission's class carries on an identified API. */
 export function classSeverity(c: CapabilityClass): Severity {
   return c === "other" ? "Medium" : "High";

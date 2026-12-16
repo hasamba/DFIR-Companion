@@ -510,6 +510,45 @@ describe("drop-folder batch ≡ one at a time (#2540)", () => {
     await expect(marker.read("c1")).resolves.toBeNull(); // the two were settled
   });
 
+  it("returns what it did when it fails after a file finished: the file stands, the rest is handed back (#3715)", async () => {
+    const h = await harness();
+    let ticks = 0;
+    const r = await h.batch.ingestDiskBatch(
+      "c1",
+      { kind: "aws", assetHost: "", files: h.files, bytes: 1 },
+      () => {
+        if (++ticks === 1) throw new Error("progress tick failed");
+      },
+    );
+    expect(r.stop).toBe("failed");
+    expect(r.failure).toMatch(/progress tick failed/);
+    expect(r.results.map((x) => [x.relpath, x.ok])).toEqual([[h.files[0].relpath, true]]);
+    expect(r.rest).toEqual(h.files.slice(1));
+    // Only the file that ran was stored, and its rows were settled by the batch's own tail.
+    const imports = await readFile(join(h.store.caseDir("c1"), "metadata", "imports.jsonl"), "utf8");
+    expect(imports.trim().split("\n")).toHaveLength(1);
+    await expect(createDropBatchMarker(h.store).read("c1")).resolves.toBeNull();
+  });
+
+  it("keeps a finished batch's outcome when only the import lock's release fails (#3715)", async () => {
+    class ReleaseFails extends ImportLock {
+      override async runSized<T>(...args: Parameters<ImportLock["runSized"]>): Promise<T> {
+        await (super.runSized as (...a: unknown[]) => Promise<T>)(...args);
+        throw new Error("lock release failed");
+      }
+    }
+    const h = await harness({ lock: new ReleaseFails() });
+    const r = await h.batch.ingestDiskBatch(
+      "c1",
+      { kind: "aws", assetHost: "", files: h.files, bytes: 1 },
+      () => {},
+    );
+    expect(r.rest).toEqual([]);
+    // Every file keeps its outcome (the harness's corrupt file fails alone, as without the throw).
+    expect(r.results.map((x) => x.relpath)).toEqual(h.files.map((f) => f.relpath));
+    expect(r.results.filter((x) => x.ok).length).toBeGreaterThan(0);
+  });
+
   it("settles the rows of a batch a crash interrupted", async () => {
     const h = await harness();
     // Simulate the crash: one file merged inside a section, the marker left behind, no settle.
