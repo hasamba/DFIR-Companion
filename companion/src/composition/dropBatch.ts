@@ -147,22 +147,31 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
-    if (head.mode === "text" && !(await beginTextBatch(d, head.files))) {
+    if (head.mode === "text" && (await textBatchHasUnreturnedStart(d, head.files))) {
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
+    const request = {
+      kind: head.kind,
+      assetHost: head.assetHost,
+      files: head.files.map((f) => ({ relpath: f.relpath, fullPath: join(d.dropDir, f.relpath) })),
+      bytes: head.files.reduce((n, f) => n + f.size, 0),
+    };
+    const guard = head.mode === "text" ? d.inFlight : undefined;
+    let started = false;
     let r: DiskBatchResult;
     try {
-      r = await ingest(
-        d.caseId,
-        {
-          kind: head.kind,
-          assetHost: head.assetHost,
-          files: head.files.map((f) => ({ relpath: f.relpath, fullPath: join(d.dropDir, f.relpath) })),
-          bytes: head.files.reduce((n, f) => n + f.size, 0),
-        },
-        d.progress,
-      );
+      // A text batch's members count their starts once the batch holds the case's import section
+      // (#3685), like a single file: a batch queued behind an import that kills the server is not blamed.
+      r = guard
+        ? await runImportAttempt(
+            async () => {
+              started = true;
+              for (const f of head.files) await guard.begin(d.caseId, f.relpath, f);
+            },
+            () => ingest(d.caseId, request, d.progress),
+          )
+        : await ingest(d.caseId, request, d.progress);
     } catch (e) {
       // Failed after a file started: this batch's files stay in drop/ for the next sweep (the crash
       // marker settles what it merged), and every file recorded so far still gets its line.
@@ -171,7 +180,7 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
       );
       break;
     } finally {
-      if (head.mode === "text") for (const f of head.files) await d.inFlight?.end(d.caseId, f.relpath);
+      if (guard && started) for (const f of head.files) await guard.end(d.caseId, f.relpath);
     }
     for (const res of r.results) await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
     noteBatchCounts(tally, r);
@@ -191,16 +200,19 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
 }
 
 /**
- * The crash-loop guard for a text batch (#3676, composition/dropInFlight.ts): false when a member
+ * The crash-loop guard for a text batch (#3676, composition/dropInFlight.ts): true when a member
  * has a start that never returned — the run then imports one by one, where the guard refuses only
- * the file that keeps stopping the server. Otherwise every member's start is counted.
+ * the file that keeps stopping the server. The members' starts are counted once the batch is
+ * granted the import section (#3685).
  */
-async function beginTextBatch(d: DropSweepDeps, files: readonly DropFileStat[]): Promise<boolean> {
+async function textBatchHasUnreturnedStart(
+  d: DropSweepDeps,
+  files: readonly DropFileStat[],
+): Promise<boolean> {
   const guard = d.inFlight;
-  if (!guard) return true;
-  for (const f of files) if (await guard.started?.(d.caseId, f.relpath, f)) return false;
-  for (const f of files) await guard.begin(d.caseId, f.relpath, f);
-  return true;
+  if (!guard?.started) return false;
+  for (const f of files) if (await guard.started(d.caseId, f.relpath, f)) return true;
+  return false;
 }
 
 /**

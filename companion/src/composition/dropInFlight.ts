@@ -21,9 +21,10 @@
  * written never stops an import, it only loses the count.
  *
  * Every single-file import of the sweep is guarded (composition/dropBatch.ts); the gzip CloudTrail
- * batch path has its own marker. A text batch (#3676) counts a start for every member and, when any
- * member has an unreturned start, runs the members one by one so the culprit is found alone. A file that never reaches its import (refused at the sniff, pending
- * for a tool) never writes an entry.
+ * batch path has its own marker. A text batch (#3676) counts a start for every member once the batch
+ * is granted the import section (#3685) and, when any member has an unreturned start, runs the
+ * members one by one so the culprit is found alone. A file that never reaches its import (refused at
+ * the sniff, pending for a tool) never writes an entry.
  */
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
