@@ -17,9 +17,11 @@ export const CLOUD_STREAM_BATCH_RECORDS = 5_000;
 
 /**
  * Zip-bomb guard: decompressed bytes may be at most this many times the compressed bytes read so
- * far. CloudTrail and UAL JSON compress 8–20×; a crafted bomb is 1,000× and more.
+ * far. CloudTrail and UAL JSON usually compress 8–20×, but an export of one event repeated (a burst
+ * of the same denied call or failed sign-in) passes 100× and was refused at that limit. A crafted
+ * bomb is 1,000× and more; GZIP_MAX_OUTPUT_BYTES bounds the output whatever the ratio.
  */
-export const GZIP_MAX_RATIO = 100;
+export const GZIP_MAX_RATIO = 1_000;
 /** The ratio is only enforced past this much output, so a tiny, highly compressible file passes. */
 export const GZIP_RATIO_SLACK_BYTES = 64 * 1024 * 1024;
 /** Absolute ceiling on decompressed bytes from one upload, whatever the ratio. */

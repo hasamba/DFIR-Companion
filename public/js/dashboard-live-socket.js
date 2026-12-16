@@ -75,11 +75,24 @@
   // reads: they are debounced, one read is in flight at a time, and notices that arrive during it
   // are folded into ONE more read afterwards.
   const STATE_NOTICE_DEBOUNCE_MS = 250;
-  // A read that has not answered by now counts as failed, so one stalled request cannot block the
-  // notices behind it. A failed read is retried with backoff (the notice stays owed until a read
-  // lands); after this many failures in a row the analyst is told, and the next notice tries again.
-  const STATE_READ_TIMEOUT_MS = 20000;
+  // A failed read is retried with backoff (the notice stays owed until a read lands); after this
+  // many failures in a row the analyst is told, and the next notice tries again.
+  //
+  // #3677: a slow read is NOT a failure. On a large case the server's heavy-read gate can hold the
+  // state read for well over 20 s while it waits for memory, and aborting it gave up its place in
+  // that queue — so every retry started over and five of them painted "unavailable" on a server that
+  // would have answered. A read now stays open: past STATE_READ_SLOW_MS the line says the server is
+  // busy, and only a read still unanswered at the STATE_READ_TIMEOUT_MS ceiling (a stalled
+  // connection) is aborted and counted as a failure. A busy answer (503 + the server-busy marker) is
+  // retried after the server's Retry-After, doubling with jitter up to RECONNECT_MAX_MS, and never
+  // counts toward the give-up: the server said it is alive.
+  const STATE_READ_SLOW_MS = 20000;
+  const STATE_READ_TIMEOUT_MS = 300000;
   const STATE_READ_MAX_ATTEMPTS = 5;
+  const SERVER_BUSY_HEADER = "X-DFIR-Server-Busy"; // companion/src/http/serverBusy.ts
+  const BUSY_RETRY_JITTER = 0.5;
+  const STATE_BUSY_STATUS = "server busy — waiting for the case state";
+  const STATE_UNAVAILABLE_STATUS = "live updates unavailable — the case state could not be refreshed";
   let noticeTimer = null;
   // Refresh bookkeeping belongs to ONE socket session: closing or replacing the socket retires it
   // (retireRefresh), so a request left over from an old session can never block or alter the next.
@@ -88,16 +101,19 @@
       dead: false,
       inFlight: false,
       pending: false,
-      attempts: 0,
+      attempts: 0, // real failures in a row
+      busyAttempts: 0, // busy answers in a row (backoff only, never a give-up)
+      busyBackoff: false, // the retry timer is waiting out a busy answer: notices wait for it
       abort: null,
       timeoutTimer: null,
+      slowTimer: null,
       retryTimer: null,
     };
   }
   let refresh = newRefresh();
   let noticeSeen = 0; // highest notice version heard on this socket
   let noticeApplied = 0; // highest notice version a state read has already covered
-  let stateReadGaveUp = false; // a read gave up and the unavailable notice is showing
+  let stateStatusShowing = false; // the busy or unavailable line is showing until a read lands
 
   // #3226: a renderer that throws on a live update must not take the live loop down with it. The
   // notice path's throw used to land in the state read's catch — which skipped the rest of settle()
@@ -158,7 +174,7 @@
     const el = document.getElementById("status");
     if (!el) return;
     const conn =
-      /^(connected \(live\)|disconnected.*|live updates unavailable.*)?$/;
+      /^(connected \(live\)|disconnected.*|live updates unavailable.*|server busy — waiting for the case state)?$/;
     if (force || conn.test(el.textContent)) el.textContent = text;
   }
 
@@ -232,11 +248,27 @@
   }
 
   // The one place the page reads the case state for the live socket: catch-up and every state-changed
-  // notice go through it. Null when the read failed or the server answered with an error.
-  function fetchCaseState(caseId, signal) {
-    return fetch(`/cases/${encodeURIComponent(caseId)}/state`, signal ? { signal } : undefined)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+  // notice go through it. The outcome is "ok" with the state, "busy" (the server answered 503 with
+  // its busy marker), or "error" (any other answer, a body that is not a state, a network failure).
+  // `busyRetry: false`: this loop owns its busy retries (#3677), so the page-wide wrapper
+  // (js/dashboard-busy-retry.js) neither retries it nor raises its "Reload" note.
+  const STATE_READ_ERROR = Object.freeze({ kind: "error" });
+  function fetchCaseStateOutcome(caseId, signal) {
+    const init = signal ? { signal, busyRetry: false } : { busyRetry: false };
+    return fetch(`/cases/${encodeURIComponent(caseId)}/state`, init)
+      .then((r) => {
+        if (isServerBusy(r)) {
+          if (r.body && typeof r.body.cancel === "function") r.body.cancel().catch(() => {});
+          return { kind: "busy", retryAfterS: Number(r.headers.get("Retry-After")) };
+        }
+        if (!r.ok) return STATE_READ_ERROR;
+        return r.json().then((state) => (state && typeof state === "object" ? { kind: "ok", state } : STATE_READ_ERROR));
+      })
+      .catch(() => STATE_READ_ERROR);
+  }
+  function isServerBusy(r) {
+    return !!r && r.status === 503 && !!r.headers && typeof r.headers.get === "function" &&
+      r.headers.get(SERVER_BUSY_HEADER) === "1";
   }
 
   function noticeVersionOf(msg) {
@@ -264,6 +296,7 @@
     const r = refresh;
     r.dead = true;
     clearTimeout(r.timeoutTimer);
+    clearTimeout(r.slowTimer);
     clearTimeout(r.retryTimer);
     if (r.abort) {
       try {
@@ -273,65 +306,106 @@
     refresh = newRefresh();
   }
 
-  function readStateForNotice(sock, caseId, r) {
+  // `ctx` is set only when the reconnect catch-up starts the read (#3679): its reply is delivered with
+  // the catch-up's shared context, so loaders it shares with the other replays run once. A read the
+  // catch-up asks for while one is already out (or a busy wait runs) is folded into the pending
+  // re-read like a notice, which delivers without a context: a full reload, never a skipped one.
+  function readStateForNotice(sock, caseId, r, ctx) {
     if (r.dead || !stillCurrent(sock, caseId)) return;
-    clearTimeout(r.retryTimer); // a fresh notice supersedes a waiting retry
-    r.retryTimer = null;
-    if (r.inFlight) {
-      r.pending = true; // one more read once this one ends, however many notices arrive
+    if (r.inFlight || r.busyBackoff) {
+      // One more read once this one ends, however many notices arrive. A busy server asked for a
+      // wait (#3677): a fresh notice waits it out too instead of knocking again at once.
+      r.pending = true;
       return;
     }
+    clearTimeout(r.retryTimer); // a fresh notice supersedes a waiting retry after a failure
+    r.retryTimer = null;
     r.inFlight = true;
     const covers = noticeSeen;
     const pushesAtStart = statePushes;
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
     r.abort = ctl;
     let settled = false;
-    const settle = (state, failed) => {
+    const settle = (outcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(r.timeoutTimer);
-      r.timeoutTimer = null;
+      clearTimeout(r.slowTimer);
+      r.timeoutTimer = r.slowTimer = null;
       r.abort = null;
       if (r.dead) return; // the session this read belonged to is gone; it changes nothing now
       r.inFlight = false;
-      if (failed) return onStateReadFailed(sock, caseId, r);
+      if (outcome.kind === "busy") return onStateReadBusy(sock, caseId, r, outcome.retryAfterS);
+      if (outcome.kind !== "ok") return onStateReadFailed(sock, caseId, r);
+      const state = outcome.state;
+      // #3679: a reply for another case covers nothing; it is retried like any failed read, so the
+      // notice (or the catch-up) is not silently dropped with the busy line still showing.
+      if (state.caseId !== undefined && state.caseId !== caseId) return onStateReadFailed(sock, caseId, r);
       r.attempts = 0;
-      if (state && stillCurrent(sock, caseId) && !(state.caseId !== undefined && state.caseId !== caseId) &&
-          pushesAtStart === statePushes) {
+      r.busyAttempts = 0;
+      if (stillCurrent(sock, caseId) && pushesAtStart === statePushes) {
         if (covers > noticeApplied) noticeApplied = covers;
         statePushes++;
-        deliverLive({ type: "state", state }); // #3226: a throw cannot skip the re-read below
+        deliverLive({ type: "state", state }, ctx); // #3226: a throw cannot skip the re-read below
       }
-      if (state) recoverStateStatus(sock, caseId);
+      recoverStateStatus(sock, caseId);
       if (r.pending) {
         r.pending = false;
         readStateForNotice(ws, liveCaseId, r);
       }
     };
+    // Slow is not failed (#3677): the request stays open, the line just says why nothing has changed.
+    r.slowTimer = setTimeout(() => {
+      r.slowTimer = null;
+      if (!settled && !r.dead) showStateBusy(sock, caseId);
+    }, STATE_READ_SLOW_MS);
     r.timeoutTimer = setTimeout(() => {
       if (ctl) ctl.abort();
-      settle(null, true);
+      settle(STATE_READ_ERROR);
     }, STATE_READ_TIMEOUT_MS);
-    fetchCaseState(caseId, ctl ? ctl.signal : undefined)
-      .then((state) => settle(state, state === null))
-      .catch(() => settle(null, true));
+    fetchCaseStateOutcome(caseId, ctl ? ctl.signal : undefined)
+      .then(settle)
+      .catch(() => settle(STATE_READ_ERROR));
   }
 
-  // A read that lands after a give-up clears the notice it left behind. The line is repainted only
-  // while this socket is the open, current one, so a late read cannot overwrite "disconnected".
+  // A read that lands after a busy wait or a give-up clears the line it left behind. The line is
+  // repainted only while this socket is the open, current one, so a late read cannot overwrite
+  // "disconnected".
   function recoverStateStatus(sock, caseId) {
-    if (!stateReadGaveUp || !stillCurrent(sock, caseId) || sock.readyState !== WebSocket.OPEN) return;
-    stateReadGaveUp = false;
+    if (!stateStatusShowing || !stillCurrent(sock, caseId) || sock.readyState !== WebSocket.OPEN) return;
+    stateStatusShowing = false;
     setConnStatus("connected (live)");
+  }
+
+  // Same guards as the recovery: only the open, current socket may say the server is busy.
+  function showStateBusy(sock, caseId) {
+    if (!stillCurrent(sock, caseId) || sock.readyState !== WebSocket.OPEN) return;
+    stateStatusShowing = true;
+    setConnStatus(STATE_BUSY_STATUS);
+  }
+
+  // The server is alive and asked for a wait (#3677). Retry after its Retry-After, doubling with
+  // jitter up to RECONNECT_MAX_MS, for as long as this session lasts; never a give-up.
+  function onStateReadBusy(sock, caseId, r, retryAfterS) {
+    r.busyAttempts++;
+    showStateBusy(sock, caseId);
+    const floorMs = Number.isFinite(retryAfterS) && retryAfterS > 0 ? retryAfterS * 1000 : RECONNECT_BASE_MS;
+    const grown = floorMs * 2 ** Math.min(r.busyAttempts - 1, 16) * (1 + Math.random() * BUSY_RETRY_JITTER);
+    r.busyBackoff = true;
+    r.retryTimer = setTimeout(() => {
+      r.retryTimer = null;
+      r.busyBackoff = false;
+      r.pending = false;
+      readStateForNotice(sock, caseId, r);
+    }, Math.round(Math.min(grown, RECONNECT_MAX_MS)));
   }
 
   // The notice stays owed until a read covers it: retry with backoff while this session lasts.
   function onStateReadFailed(sock, caseId, r) {
     r.attempts++;
     if (r.attempts >= STATE_READ_MAX_ATTEMPTS) {
-      stateReadGaveUp = true;
-      setConnStatus("live updates unavailable — the case state could not be refreshed");
+      stateStatusShowing = true;
+      setConnStatus(STATE_UNAVAILABLE_STATUS);
       r.pending = false;
       return; // the next notice (or a reconnect's catch-up) tries again
     }
@@ -351,7 +425,6 @@
   // — /cockpit alone was fetched five times — and the handler uses `ctx.ran` to run each of those
   // loaders once per catch-up. A real push carries no context, so it always reloads.
   function catchUp(sock, caseId) {
-    const pushesAtStart = statePushes;
     const ctx = { source: "catch-up", ran: new Set() };
     const send = (msg) => {
       // #3251: the guarded delivery, so a panel that throws on the replay shows the note and the
@@ -360,19 +433,10 @@
     };
     const entries = [
       ["jobs", () => typeof loadJobs === "function" && loadJobs(caseId)],
-      [
-        "state",
-        () =>
-          fetchCaseState(caseId)
-            .then((state) => {
-              if (pushesAtStart !== statePushes) return; // a newer state already arrived by push
-              if (state) {
-                send({ type: "state", state });
-                recoverStateStatus(sock, caseId);
-              }
-            })
-            .catch(() => {}),
-      ],
+      // #3679: the state read goes through the session's notice read loop — one read in flight, the
+      // slow/busy line, the hard ceiling, and the same retry and give-up rules (#3677). Started here,
+      // inside the runner, its first request still takes a catch-up lane.
+      ["state", () => readStateForNotice(sock, caseId, refresh, ctx)],
       // A read, not a push (#2915): loadScope is ordered against real pushes (a push that arrives
       // while it is on its way wins) and redraws when the window it reads differs.
       ["scope", () => typeof loadScope === "function" && loadScope(caseId)],
@@ -477,7 +541,7 @@
     ws = sock;
     // Notice numbers count per server process, so a new socket (maybe a restarted server) starts over.
     noticeSeen = noticeApplied = 0;
-    stateReadGaveUp = false;
+    stateStatusShowing = false;
     retireRefresh();
     connectTimer = setTimeout(() => {
       if (sock !== ws || sock.readyState !== WebSocket.CONNECTING) return;

@@ -9,6 +9,7 @@ import {
   openCloudRecordStream,
 } from "../../src/analysis/cloudStreamReader.js";
 import { JsonRecordScanner } from "../../src/analysis/jsonRecordStream.js";
+import { GZIP_MAX_RATIO } from "../../src/analysis/cloudStreamLimits.js";
 
 // #2303 — the streaming cloud reader: never the whole file, every repair counted.
 
@@ -116,6 +117,24 @@ describe("openCloudRecordStream (#2303)", () => {
     const path = await file("bomb.json.gz", bomb);
     const limits = { maxRatio: 100, slackBytes: 1024 * 1024, maxOutputBytes: 1 << 30 };
     await expect(readAll(path, { gzipLimits: limits })).rejects.toBeInstanceOf(DecompressionLimitError);
+  });
+
+  it("reads a very repetitive export (100x-1000x) under the shipped ratio limit", async () => {
+    // The same denied call repeated: real exports like this compress past 100x and were refused.
+    const one = {
+      eventName: "GetObject",
+      errorCode: "AccessDenied",
+      userIdentity: { arn: "arn:aws:iam::123456789012:user/x" },
+    };
+    const ct = { Records: Array.from({ length: 40_000 }, () => one) };
+    const gz = gzipSync(JSON.stringify(ct), { level: 9 });
+    const ratio = Buffer.byteLength(JSON.stringify(ct)) / gz.length;
+    expect(ratio).toBeGreaterThan(100);
+    expect(ratio).toBeLessThan(GZIP_MAX_RATIO);
+    const path = await file("123456789012_CloudTrail_us-east-1_rep.json.gz", gz);
+    const limits = { maxRatio: GZIP_MAX_RATIO, slackBytes: 64 * 1024, maxOutputBytes: 1 << 30 };
+    const { rows } = await readAll(path, { gzipLimits: limits });
+    expect(rows).toHaveLength(40_000);
   });
 
   it("refuses output past the absolute ceiling whatever the ratio", async () => {
