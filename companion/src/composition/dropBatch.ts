@@ -173,8 +173,9 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
           )
         : await ingest(d.caseId, request, d.progress);
     } catch (e) {
-      // Failed after a file started: this batch's files stay in drop/ for the next sweep (the crash
-      // marker settles what it merged), and every file recorded so far still gets its line.
+      // Thrown before any of its files started (a batch that fails after one started returns
+      // `stop: "failed"` instead, #3715): its files stay in drop/ for the next sweep, and every file
+      // recorded so far still gets its line.
       logLine(
         `[drop] ${d.caseId}: batch failed — ${(e as Error).message}; the rest waits for the next sweep`,
       );
@@ -187,6 +188,12 @@ export async function runDropSweep(ready: readonly DropFileStat[], d: DropSweepD
     const done = r.results.filter((res) => res.ok).length;
     if (done) d.onSettledImport?.(`drop batch (${done} file${done === 1 ? "" : "s"})`, r.counts);
     const rest = r.rest.map((f) => stats.get(f.relpath)!);
+    if (r.stop === "failed")
+      // Failed after it started (#3715): its finished and failed files are recorded above; the rest
+      // never started and imports one by one now, where a failure that repeats fails that file alone.
+      logLine(
+        `[drop] ${d.caseId}: batch failed after ${r.results.length} file(s) — ${r.failure ?? "unknown error"}; ${rest.length} left import one by one`,
+      );
     if (!rest.length) continue;
     if (r.stop === "mismatch") {
       // The file that no longer fits imports on its own, in place; the rest is planned again.

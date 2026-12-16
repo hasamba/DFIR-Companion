@@ -47,7 +47,13 @@ import { consumeCloudStreamDisclosure, runDiskImport } from "../routes/importClo
 import type { DiskIngestDeps } from "./importIngestDisk.js";
 import { DROP_BATCH_FILE_MAX_BYTES } from "./dropBatchPlan.js";
 import { createDropBatchMarker, type DropBatchMarker } from "./dropBatchMarker.js";
-import { runBatchTail, type BatchCollect, type BatchTailDeps } from "./importIngestBatchTail.js";
+import {
+  errorText,
+  restOf,
+  runTail,
+  type BatchCollect,
+  type BatchTailDeps,
+} from "./importIngestBatchTail.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { createTextBatchIngest, type TextBatchDeps } from "./importIngestTextBatch.js";
 
@@ -84,8 +90,14 @@ export interface DiskBatchResult {
   results: BatchFileResult[];
   /** The files it did not take, in order, from the first one it stopped at. */
   rest: BatchFile[];
-  /** Why it stopped early: a file no longer fits the batch, the super-timeline is near its cap, or the batch never started. */
-  stop?: "mismatch" | "capacity" | "fallback";
+  /**
+   * Why it stopped early: a file no longer fits the batch, the super-timeline is near its cap, the
+   * batch never started, or (#3715) it failed after it started — `rest` then holds only files of
+   * which nothing is in the case, and `failure` says why.
+   */
+  stop?: "mismatch" | "capacity" | "fallback" | "failed";
+  /** With `stop: "failed"`: the error that ended the batch. */
+  failure?: string;
   /** The batch's one settle, counted once for all its files (#2982); absent when it did not settle. */
   counts?: ImportCounts;
 }
@@ -218,28 +230,36 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
     let marked = false; // a file of this batch is in the crash marker
     let settleFailed = false;
     let counts: ImportCounts | undefined;
-    let i = 0;
-    options.onImport?.(caseId);
-    for (; i < batch.files.length; i++) {
-      if (!(await roomFor(caseId, reserve))) {
-        stop = "capacity";
-        break;
+    let failure: string | undefined;
+    try {
+      options.onImport?.(caseId);
+      for (let i = 0; i < batch.files.length; i++) {
+        if (!(await roomFor(caseId, reserve))) {
+          stop = "capacity";
+          break;
+        }
+        const file = batch.files[i];
+        status(caseId, `drop batch: ${kind} file ${i + 1}/${batch.files.length}`);
+        const step = await importOne(caseId, batch, file, collect, (n) => (reserve += n));
+        if (step.stop) {
+          stop = step.stop;
+          break;
+        }
+        marked ||= step.marked;
+        results.push(step.result); // before the progress tick: a tick that throws cannot hide it
+        onFileDone(file.relpath);
       }
-      const file = batch.files[i];
-      status(caseId, `drop batch: ${kind} file ${i + 1}/${batch.files.length}`);
-      const step = await importOne(caseId, batch, file, collect, (n) => (reserve += n));
-      if (step.stop) {
-        stop = step.stop;
-        break;
-      }
-      marked ||= step.marked;
-      results.push(step.result);
-      onFileDone(file.relpath);
+      options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
+    } catch (err) {
+      // Failed after the batch started (#3715). Past its crash-marker line a file's import catches
+      // its own errors, so every file is either in `results` or never started: the finished ones are
+      // settled below and recorded, the rest is handed back — never started a second time by a batch.
+      failure = errorText(err);
+      stop = "failed";
     }
-    options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
     if (collect.imported.length) {
       const source = streamProvider(kind).source;
-      const tail = await runBatchTail(tailDeps, {
+      const tail = await runTail(tailDeps, {
         caseId,
         kind,
         source,
@@ -261,7 +281,13 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
       });
     } else await marker.clear(caseId).catch(() => undefined);
     logBatch(caseId, batch, results, startedAt);
-    return { results, rest: batch.files.slice(i), ...(stop ? { stop } : {}), ...(counts ? { counts } : {}) };
+    return {
+      results,
+      rest: restOf(batch, results),
+      ...(stop ? { stop } : {}),
+      ...(failure !== undefined ? { failure } : {}),
+      ...(counts ? { counts } : {}),
+    };
   }
 
   /** Room for a whole per-import budget on top of what the batch still owes the super-timeline. */

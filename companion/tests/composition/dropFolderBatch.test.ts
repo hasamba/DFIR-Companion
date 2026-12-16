@@ -44,6 +44,8 @@ async function seed(
     lock?: ImportLock;
     /** Runs while the text batch is queued on the lock, before its section is granted (#3685). */
     whileQueued?: () => Promise<void>;
+    /** A one-by-one text import of this file throws (#3715). */
+    soloThrows?: string;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-batch-sweep-"));
@@ -117,6 +119,7 @@ async function seed(
     resolveImportKind,
     ingestStreamed: vi.fn(async (_c: string, _k: string, _t: string, name: string) => {
       order.push(`solo:${name}`);
+      if (name === opts.soloThrows) throw new Error("case store unavailable");
       return { storedName: name, addedEvents: 0, addedIocs: 0, analyzed: true };
     }),
     ingestDiskFile,
@@ -300,6 +303,26 @@ describe("drop folder hands runs of small uncompressed text files to a text batc
       },
     });
     expect([...s.order].sort()).toEqual(["solo:a1.jsonl", "solo:a2.jsonl", "solo:a3.jsonl"]);
+  });
+
+  it("a text batch that fails after it started is never started again: finished files stay imported, the rest goes one by one (#3715)", async () => {
+    const s = await seed(
+      { "a1.jsonl": mde(1), "a2.jsonl": mde(2), "a3.jsonl": mde(3) },
+      (req) => ({
+        results: [{ relpath: req.files[0].relpath, ok: true }],
+        rest: req.files.slice(1),
+        stop: "failed",
+        failure: "disk full",
+      }),
+      { text: true, soloThrows: "a3.jsonl" },
+    );
+    // Two sweeps ran: the batch started once, its finished file was never imported again.
+    expect(s.batches).toHaveLength(1);
+    expect(s.order.filter((o) => o.endsWith("a1.jsonl"))).toEqual(["text:a1.jsonl"]);
+    expect([...s.order].sort()).toEqual(["solo:a2.jsonl", "solo:a3.jsonl", "text:a1.jsonl"]);
+    expect(s.processed.sort()).toEqual(["a1.jsonl", "a2.jsonl"]);
+    expect(s.failed).toEqual(["a3.jsonl"]);
+    expect(s.log).toMatch(/FAILED.*a3\.jsonl.*case store unavailable/);
   });
 
   it("a text batch counts a start for each member and clears it when the batch returns", async () => {

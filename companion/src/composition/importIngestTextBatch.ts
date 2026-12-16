@@ -52,7 +52,13 @@ import { DROP_BATCH_FILE_MAX_BYTES } from "./dropBatchPlan.js";
 import type { DropBatchMarker } from "./dropBatchMarker.js";
 import { persistTextEvidence, type PersistedText } from "./importEvidence.js";
 import { dropImportHost, importHostFields } from "./kapeImportHost.js";
-import { runBatchTail, type BatchCollect, type BatchTailDeps } from "./importIngestBatchTail.js";
+import {
+  errorText,
+  restOf,
+  runTail,
+  type BatchCollect,
+  type BatchTailDeps,
+} from "./importIngestBatchTail.js";
 import type {
   BatchFile,
   BatchFileResult,
@@ -110,6 +116,13 @@ class RunState {
 
   stopAt(reason: NonNullable<DiskBatchResult["stop"]>): void {
     this.stop = reason;
+  }
+
+  /** The batch failed after it started (#3715): it ends here. */
+  failure: string | undefined;
+  failed(reason: string): void {
+    this.stop = "failed";
+    this.failure = reason;
   }
 
   /** A hold ended: its whole-case loads, and whether a file of it may wait for the settle. */
@@ -184,22 +197,28 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
     const collect: BatchCollect = { imported: [], empties: [], folds: [], superPending: [] };
     const results: BatchFileResult[] = [];
     const run = new RunState();
-    options.onImport?.(caseId);
-    while (run.i < batch.files.length && !run.stop) {
-      const steps = await oneHold(caseId, batch, run);
-      for (const { file, result, storedName } of steps) {
-        results.push(result);
-        if (result.ok && storedName)
-          collect.imported.push({ relpath: file.relpath, storedName, disclosure: null });
-        onFileDone(file.relpath);
+    try {
+      options.onImport?.(caseId);
+      while (run.i < batch.files.length && !run.stop) {
+        const { steps, failure } = await oneHold(caseId, batch, run);
+        // Every outcome of the hold first: a progress tick that throws cannot hide a saved file.
+        for (const { file, result, storedName } of steps) {
+          results.push(result);
+          if (result.ok && storedName)
+            collect.imported.push({ relpath: file.relpath, storedName, disclosure: null });
+        }
+        for (const { file } of steps) onFileDone(file.relpath);
+        if (failure !== undefined) run.failed(failure);
       }
+      options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
+    } catch (err) {
+      run.failed(errorText(err)); // #3715: what finished is recorded, what never started is handed back
     }
-    options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
     let settleFailed = false;
     let counts: ImportCounts | undefined;
     if (collect.imported.length) {
       const source = TEXT_BATCH_SOURCE[batch.kind] ?? batch.kind;
-      const tail = await runBatchTail(tailDeps, {
+      const tail = await runTail(tailDeps, {
         caseId,
         kind: batch.kind,
         source,
@@ -221,27 +240,46 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
     logBatch(caseId, batch, results, startedAt, run);
     return {
       results,
-      rest: batch.files.slice(run.i),
+      rest: restOf(batch, results),
       ...(run.stop ? { stop: run.stop } : {}),
+      ...(run.failure !== undefined ? { failure: run.failure } : {}),
       ...(counts ? { counts } : {}),
     };
   }
 
-  /** One hold: files merged until its budget is spent, then one save. Returns its files' outcomes. */
-  async function oneHold(caseId: string, batch: DropBatchRequest, run: RunState): Promise<HeldStep[]> {
+  /**
+   * One hold: files merged until its budget is spent, then one save. Returns its files' outcomes,
+   * and — never thrown — why the batch must end there (#3715).
+   */
+  async function oneHold(
+    caseId: string,
+    batch: DropBatchRequest,
+    run: RunState,
+  ): Promise<{ steps: HeldStep[]; failure?: string }> {
     const steps: HeldStep[] = [];
     let loads = 0;
+    let bodyDone = false;
+    let failure: string | undefined;
     try {
-      const hold = await runMergeHold(holdDeps(), caseId, (session) =>
-        holdFiles(caseId, batch, run, session, steps),
-      );
+      const hold = await runMergeHold(holdDeps(), caseId, async (session) => {
+        await holdFiles(caseId, batch, run, session, steps);
+        bodyDone = true;
+      });
       loads = hold.loads;
       getServerLogger().info(
         `[drop] ${caseId}: merge hold — ${steps.length} file(s), ${hold.held} merge(s) held, ${hold.loads} whole-case load(s), saved in ${(hold.flushMs / 1000).toFixed(1)} s`,
         { caseId },
       );
     } catch (err) {
-      if (!(err instanceof MergeFlushError)) throw err;
+      if (!(err instanceof MergeFlushError)) {
+        failure = errorText(err);
+        heldFailed(caseId, steps, failure, bodyDone);
+        run.holdEnded(
+          loads,
+          steps.some((s) => !s.discarded),
+        );
+        return { steps, failure };
+      }
       const reason = err.unknown
         ? `the batch's save of the case failed (${err.message.slice(0, 200)}) and could not be checked — rows of this file may be in the case; the next sweep grades them`
         : `the batch's save of the case failed (${err.message.slice(0, 200)}) — nothing of this file was kept`;
@@ -259,7 +297,32 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
       loads,
       steps.some((s) => !s.discarded),
     );
-    return steps;
+    return { steps };
+  }
+
+  /**
+   * A hold that failed past MergeFlushError (#3715). Its body threw: the session's merges were dropped,
+   * so nothing of a held file is in the case — it fails (its evidence copy is already stored; a retry
+   * would store another). Its body finished and the flush threw: whether the save landed is unknown —
+   * the file fails and the crash marker stays, so the next sweep grades whatever landed. A file the
+   * hold did not hold wrote on its own: its result stands.
+   */
+  function heldFailed(caseId: string, steps: HeldStep[], failure: string, bodyDone: boolean): void {
+    const why = failure.slice(0, 200);
+    const reason = bodyDone
+      ? `the batch failed while saving the case (${why}) and the save could not be checked — rows of this file may be in the case; the next sweep grades them`
+      : `the batch failed before this file's merge was saved (${why}) — nothing of this file was kept; drop it again to import it`;
+    const held = steps.filter((x) => x.held);
+    getServerLogger().warn(
+      `[drop] ${caseId}: merge hold failed — ${why}; ${held.length} held file(s) failed`,
+      {
+        caseId,
+      },
+    );
+    for (const s of held) {
+      s.result = { relpath: s.file.relpath, ok: false, reason };
+      s.discarded = !bodyDone;
+    }
   }
 
   function holdDeps(): MergeHoldDeps {
