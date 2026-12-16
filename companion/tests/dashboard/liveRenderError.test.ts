@@ -206,18 +206,12 @@ describe("a renderer throwing on the reconnect catch-up (#3251)", () => {
     const h = setup((m, ctx) => {
       if (m.type === "state" && ctx?.source === "catch-up") throw new Error("panel broke");
     });
-    const sock2 = await reconnect(h);
-    // Make every notice read on the new socket fail until the page gives up and says so.
-    sock2.push(notice(1));
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await vi.advanceTimersByTimeAsync(CATCH_UP_SETTLE_MS); // the catch-up's state read is now out too
-    const catchUpRead = stateReads(h.requests)[1];
-    for (let i = 0; i < 5; i++) {
-      const pending = stateReads(h.requests).filter((p) => p !== catchUpRead);
-      pending[pending.length - 1].resolve(null);
-      await vi.advanceTimersByTimeAsync(30_000);
-    }
-    expect(h.status.textContent).toMatch(/live updates unavailable/);
+    await reconnect(h);
+    await vi.advanceTimersByTimeAsync(CATCH_UP_SETTLE_MS); // the catch-up's state read is out
+    // #3679: the catch-up read runs in the notice loop, so a slow one shows the busy line.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(h.status.textContent).toMatch(/server busy/);
+    const catchUpRead = stateReads(h.requests)[0];
     catchUpRead.resolve({ caseId: "INC-1", v: "c" });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.errors).toHaveLength(1);
