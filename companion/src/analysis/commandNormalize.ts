@@ -79,6 +79,9 @@ const UNKNOWN_SHELL_MIN_ESCAPES = 2;
 const PH_OPEN = "\uE000";
 const PH_CLOSE = "\uE001";
 const PH_RE = /\uE000(\d+)\uE001/g;
+// The characters any pass of normalizeCommand acts on: the two escapes, both quotes, and PH_OPEN
+// (PH_RE rewrites a placeholder-shaped run even in a text with no quotes).
+const NORMALIZABLE_CHAR = /[\^`'"\uE000]/;
 
 // PowerShell escapes, inside a double-quoted string only. Each maps to the character it actually
 // produces — NOT to a space. `a` is BEL and `0` is NUL; treating them as whitespace is what let
@@ -130,7 +133,15 @@ export function normalizeCommand(raw: string, shell: ShellKind = "unknown"): Nor
   if (src.length > MAX_INPUT) {
     return { text: src, changed: false, tricks: [], truncated: true };
   }
+  // #3676: every rewrite below starts at an escape character, a quote or a placeholder sentinel. A
+  // text with none of them comes back as it is, so skip the scan: the certutil step of every merge
+  // runs this over every row of the case.
+  if (!NORMALIZABLE_CHAR.test(src)) return { text: src, changed: false, tricks: [], truncated: false };
+  return scanCommand(src, shell);
+}
 
+/** normalizeCommand's full scan, with no fast path. Exported for its differential test only. */
+export function scanCommand(src: string, shell: ShellKind): NormalizedCommand {
   // Which escape characters this text is allowed to honour.
   const caretOk =
     shell === "cmd" || (shell === "unknown" && countChar(src, "^") >= UNKNOWN_SHELL_MIN_ESCAPES);

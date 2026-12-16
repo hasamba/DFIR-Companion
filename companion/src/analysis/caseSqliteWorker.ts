@@ -214,16 +214,18 @@ function createEntityWriter(db) {
 // Returns the merge generation as the save left it (#1874: the index written after a full merge
 // checks nothing was written since). unsettleMerge: the importer merge's own full save, whose
 // result may fold again on the next merge until its index is written.
-function writeState(db, state, excludedKinds, unsettleMerge) {
+function writeState(db, state, excludedKinds, unsettleMerge, shipped) {
   return withTransaction(db, () => {
-    writeStateBody(db, createEntityWriter(db), state, excludedKinds);
+    writeStateBody(db, createEntityWriter(db), state, excludedKinds, shipped);
     if (unsettleMerge) unsettleMergeIndex(db);
     return mergeGeneration(db);
   });
 }
 
 // The body of a state save, inside the caller's transaction (#1874: the merge's apply shares it).
-function writeStateBody(db, writer, state, excludedKinds) {
+// shipped: the forensic timeline as JSON text (#3676, caseSqliteWorkerSaveState.ts), in place of
+// state.forensicTimeline.
+function writeStateBody(db, writer, state, excludedKinds, shipped) {
   {
     const meta = {};
     for (const [key, value] of Object.entries(state || {})) {
@@ -236,11 +238,12 @@ function writeStateBody(db, writer, state, excludedKinds) {
     for (const kind of ARRAY_KINDS) {
       if ((excludedKinds || []).includes(kind)) continue; // #1874: an overview save leaves them be
       const values = Array.isArray(state && state[kind]) ? state[kind] : [];
-      writeStateKind(db, writer, kind, values); // #1874: by entity id — caseSqliteWorkerSaveState.ts
+      const rows = kind === "forensicTimeline" ? shipped : undefined;
+      writeStateKind(db, writer, kind, values, rows); // #1874: by entity id — caseSqliteWorkerSaveState.ts
       db.prepare(
         "INSERT INTO entity_counts(kind, count) VALUES(?, ?) " +
         "ON CONFLICT(kind) DO UPDATE SET count=excluded.count"
-      ).run(kind, values.length);
+      ).run(kind, rows ? rows.payloads.length : values.length);
     }
     db.prepare(
       "INSERT INTO storage_meta(key, value) VALUES('schema_version', ?) " +
@@ -275,9 +278,9 @@ function loadEventAliases(dbPath) {
   } finally { db.close(); }
 }
 
-function saveState(dbPath, state, excludedKinds, unsettleMerge) {
+function saveState(dbPath, state, excludedKinds, unsettleMerge, shipped) {
   const db = openDatabase(dbPath);
-  try { return writeState(db, state, excludedKinds, unsettleMerge); } finally { db.close(); }
+  try { return writeState(db, state, excludedKinds, unsettleMerge, shipped); } finally { db.close(); }
 }
 
 function setStateCaseId(dbPath, caseId) {
@@ -708,7 +711,7 @@ async function dispatch(message) {
     case "migrateState": return migrateState(message.dbPath, message.jsonPath);
     case "loadState": return loadState(message.dbPath, message.excludedKinds, message.slimCanonical === true);
     case "loadEventAliases": return loadEventAliases(message.dbPath);
-    case "saveState": return saveState(message.dbPath, message.state, message.excludedKinds, message.unsettleMerge);
+    case "saveState": return saveState(message.dbPath, message.state, message.excludedKinds, message.unsettleMerge, message.forensicRows);
     case "setStateCaseId": return setStateCaseId(message.dbPath, message.caseId);
     case "queryEntities": return queryEntities(message.dbPath, message.kind, message.query || {});
     case "hasEntityIds": return hasEntityIds(message.dbPath, message.kind, message.ids);

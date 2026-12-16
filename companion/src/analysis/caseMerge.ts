@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import type { AnalysisDelta } from "./responseSchema.js";
 import type { InvestigationState } from "./stateTypes.js";
 import type { StateStore } from "./stateStore.js";
+import type { SavedFull } from "./stateStoreShip.js";
 import type { WindowContext } from "./stateMerge.js";
 import { correlationGroups } from "./correlate.js";
 import { getAppVersion } from "../version.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { MERGE_INDEX_VERSION, MergeCommitUnknown, mergeIncrementally } from "./incrementalMerge.js";
-import { readBack } from "./incrementalMergeRows.js";
+import { readBack, readBackPayload } from "./incrementalMergeRows.js";
 import { fixedPointsYielding } from "./mergeYielding.js";
 import { mapYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { mergeIndexEntry } from "./mergeIndex.js";
@@ -48,6 +49,14 @@ export function mergeStampFor(distinctBareHosts: ReadonlySet<string> | undefined
 
 function supportsIncremental(store: StateStore): boolean {
   return typeof (store as Partial<StateStore>).mergeSnapshot === "function";
+}
+
+// The merge's full save (#3676): with each row's payload text when the store returns it.
+function saveFullForMerge(store: StateStore, merged: InvestigationState): Promise<SavedFull> {
+  if (typeof (store as Partial<StateStore>).saveFullForMerge === "function") {
+    return store.saveFullForMerge(merged, true);
+  }
+  return store.saveFull(merged, true).then((generation) => ({ generation }));
 }
 
 export async function mergeIntoCase(
@@ -98,9 +107,9 @@ export async function mergeIntoCase(
   }
   // Saved with the index marked unsettled: until indexAfterFullSave says otherwise, the next merge
   // is a full one too.
-  let saved: number;
+  let saved: SavedFull;
   try {
-    saved = await store.saveFull(merged, true);
+    saved = await saveFullForMerge(store, merged);
   } catch (err) {
     // Committed after all: the index stays unsettled, so the next merge is a full one.
     await settleFailedWrite(store, caseId, merged, delta, ctx, hooks, err);
@@ -144,7 +153,7 @@ async function indexAfterFullSave(
   store: StateStore,
   caseId: string,
   merged: InvestigationState,
-  saved: number,
+  saved: SavedFull,
   stamp: string,
   ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
 ): Promise<void> {
@@ -153,10 +162,18 @@ async function indexAfterFullSave(
   const rows = merged.forensicTimeline;
   // The entries come from `merged`: only while nothing was written since the save do the stored rows
   // read as `merged` does. Otherwise the index stays as it was (the next merge re-reads those rows).
-  if (!stale || stale.generation !== saved || stale.rowCount !== rows.length) return;
+  if (!stale || stale.generation !== saved.generation || stale.rowCount !== rows.length) return;
   // In slices (#2716): on a large case each step below held the event loop for seconds. The index
-  // write still names `saved`, and the worker refuses it if anything committed in the meantime.
-  const values = await mapYielding(rows, (e) => readBack(e));
+  // write still names the save's generation, and the worker refuses it if anything committed since.
+  // #3676: read back from the payload text the save made of each row — the same JSON readBack makes.
+  // Each text is let go as it is read, so the case is not held twice through the rest of this pass.
+  const payloads = saved.payloads?.length === rows.length ? saved.payloads : undefined;
+  const values = payloads
+    ? await mapYielding(payloads, (p, i) => {
+        payloads[i] = "";
+        return readBackPayload(p);
+      })
+    : await mapYielding(rows, (e) => readBack(e));
   const staleValues = stale.positions.map((p) => values[p]);
   const clean = await fixedPointsYielding(staleValues, at, ctx.distinctBareHosts);
   await yieldToEventLoop();
@@ -167,5 +184,5 @@ async function indexAfterFullSave(
     position,
     index: { ...mergeIndexEntry(staleValues[i]), clean: clean[i] },
   }));
-  await store.mergeIndexWrite(caseId, saved, entries, { stamp, stable });
+  await store.mergeIndexWrite(caseId, saved.generation, entries, { stamp, stable });
 }

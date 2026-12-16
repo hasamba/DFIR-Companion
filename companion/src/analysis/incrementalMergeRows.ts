@@ -61,7 +61,12 @@ export function eventOf(row: MergeStoredRow): ForensicEvent {
 
 /** The event as the NEXT merge will read it back: its stored form, parsed and upgraded. */
 export function readBack(e: ForensicEvent): ForensicEvent {
-  return upgradeForensicEvent(JSON.parse(JSON.stringify(storedForm(e))) as ForensicEvent);
+  return readBackPayload(JSON.stringify(storedForm(e)));
+}
+
+/** readBack from the payload text a full save already made of the row (#3676: StateStore.saveFullForMerge). */
+export function readBackPayload(payload: string): ForensicEvent {
+  return upgradeForensicEvent(JSON.parse(payload) as ForensicEvent);
 }
 
 /** byEventTime's key: the parsed time, or null (sorts last). */
