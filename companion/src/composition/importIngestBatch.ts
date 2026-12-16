@@ -49,6 +49,7 @@ import { DROP_BATCH_FILE_MAX_BYTES } from "./dropBatchPlan.js";
 import { createDropBatchMarker, type DropBatchMarker } from "./dropBatchMarker.js";
 import { runBatchTail, type BatchCollect, type BatchTailDeps } from "./importIngestBatchTail.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
+import { createTextBatchIngest, type TextBatchDeps } from "./importIngestTextBatch.js";
 
 /** Super rows held for the batch's one tagger call before an interim flush (bounds memory). */
 export const BATCH_SUPER_TAG_FLUSH_ROWS = 20_000;
@@ -59,6 +60,8 @@ export interface DiskBatchDeps extends DiskIngestDeps {
   resolveImportKind: (filename: string, text: string, debug?: ImportDebugRecorder) => string;
   importerRegistry: () => ImporterRegistry;
   pushImportCheckpoint: BatchTailDeps["pushImportCheckpoint"];
+  /** The text batch's dispatch (#3676, composition/importIngestTextBatch.ts); absent → no text batch. */
+  text?: Pick<TextBatchDeps, "dispatchImport" | "holdMs">;
 }
 
 export interface BatchFile {
@@ -105,6 +108,8 @@ export interface DiskBatchIngest {
   ingestDiskBatch: IngestDiskBatch;
   /** Settle the rows of a batch a crash interrupted (composition/dropBatchMarker.ts). */
   recoverDropBatch: (caseId: string) => Promise<void>;
+  /** A run of small uncompressed files, merged with one load and save per hold (#3676). */
+  ingestTextBatch?: IngestDiskBatch;
 }
 
 /** One file's step: it ran (and reached the crash marker, or not), or the batch must stop before it. */
@@ -455,6 +460,7 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
         },
       ),
     recoverDropBatch,
+    ...(deps.text ? { ingestTextBatch: createTextBatchIngest({ ...deps, ...deps.text, marker }) } : {}),
   };
 }
 

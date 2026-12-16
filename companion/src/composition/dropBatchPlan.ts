@@ -13,10 +13,15 @@
  * batch; any other file breaks the run and keeps its place. So the files import in the same order
  * whether or not they batch, which is what keeps the forensic timeline equal to one-at-a-time.
  *
- * Only AWS CloudTrail batches: the S3 delivery format is the one that arrives as thousands of small
- * gzip files, and it is the kind whose batch equivalence is tested. Other cloud kinds keep the
- * per-file path until each has its own differential test (M365 reads sign-in history across
- * uploads in its spray and MFA-fatigue rows).
+ * Two kinds of batch, never mixed in one run:
+ *  - STREAM: gzip AWS CloudTrail — the S3 delivery format that arrives as thousands of small gzip
+ *    files (composition/importIngestBatch.ts). Each file still merges on its own; the tail is shared.
+ *  - TEXT (#3676): small uncompressed files of a kind in DROP_TEXT_BATCH_KINDS
+ *    (composition/importIngestTextBatch.ts). Their merges are also held in memory and saved once per
+ *    hold, so a run pays one whole-case load and save instead of one per file. Only kinds whose
+ *    importer touches nothing of the case but its merge (and the cloud record ledger, which the hold
+ *    defers) are listed: AWS reads the case's forensic rows per upload (cross-upload precursors) and
+ *    M365 reads sign-in history across uploads, so neither batches as text.
  */
 import type { DropFileStat } from "../analysis/dropScan.js";
 
@@ -28,26 +33,36 @@ export const DROP_BATCH_MAX_BYTES = 32 * 1024 * 1024;
 export const DROP_BATCH_FILE_MAX_BYTES = 4 * 1024 * 1024;
 /** A run shorter than this imports one at a time. */
 export const DROP_BATCH_MIN_FILES = 2;
-/** The import kinds that batch (see the header). */
+/** The import kinds that batch as gzip streams (see the header). */
 export const DROP_BATCH_KINDS: ReadonlySet<string> = new Set(["aws"]);
+/** The import kinds that batch as small uncompressed text files (see the header). */
+export const DROP_TEXT_BATCH_KINDS: ReadonlySet<string> = new Set(["mdehunting", "siem", "cloud"]);
+
+export type DropBatchMode = "stream" | "text";
 
 /** The sweep's sniff of one file: its importer and whether it is gzip, from the head alone. */
 export interface DropSniff {
   kind: string;
   gzip: boolean;
+  /** Which batch it may join; absent means "stream" (the gzip sniff). */
+  mode?: DropBatchMode;
   /** The `drop/asset=<HOST>/` host, or "" when none is declared. */
   assetHost: string;
 }
 
 /** One step of the ordered work list: a batch, or one file imported on its own. */
 export type DropWorkItem =
-  | { type: "batch"; kind: string; assetHost: string; files: DropFileStat[] }
+  | { type: "batch"; kind: string; assetHost: string; files: DropFileStat[]; mode: DropBatchMode }
   | { type: "solo"; file: DropFileStat };
 
 /** Whether one file may join a batch, from its listing size and its sniff. */
 export function batchableSniff(file: DropFileStat, sniff: DropSniff | undefined): sniff is DropSniff {
-  return !!sniff && sniff.gzip && DROP_BATCH_KINDS.has(sniff.kind) && file.size <= DROP_BATCH_FILE_MAX_BYTES;
+  if (!sniff || file.size > DROP_BATCH_FILE_MAX_BYTES) return false;
+  if (modeOf(sniff) === "text") return !sniff.gzip && DROP_TEXT_BATCH_KINDS.has(sniff.kind);
+  return sniff.gzip && DROP_BATCH_KINDS.has(sniff.kind);
 }
+
+const modeOf = (sniff: DropSniff): DropBatchMode => sniff.mode ?? "stream";
 
 /** The ready files sorted by relpath — the one order a sweep imports in. */
 export function sortByRelpath(files: readonly DropFileStat[]): DropFileStat[] {
@@ -63,11 +78,17 @@ export function planDropWork(
   sniffs: ReadonlyMap<string, DropSniff>,
 ): DropWorkItem[] {
   const out: DropWorkItem[] = [];
-  let run: { kind: string; assetHost: string; files: DropFileStat[]; bytes: number } | null = null;
+  let run: {
+    kind: string;
+    assetHost: string;
+    mode: DropBatchMode;
+    files: DropFileStat[];
+    bytes: number;
+  } | null = null;
   const close = (): void => {
     if (!run) return;
     if (run.files.length >= DROP_BATCH_MIN_FILES)
-      out.push({ type: "batch", kind: run.kind, assetHost: run.assetHost, files: run.files });
+      out.push({ type: "batch", kind: run.kind, assetHost: run.assetHost, files: run.files, mode: run.mode });
     else for (const file of run.files) out.push({ type: "solo", file });
     run = null;
   };
@@ -81,11 +102,12 @@ export function planDropWork(
     const fits =
       run !== null &&
       run.kind === sniff.kind &&
+      run.mode === modeOf(sniff) &&
       run.assetHost === sniff.assetHost &&
       run.files.length < DROP_BATCH_MAX_FILES &&
       run.bytes + file.size <= DROP_BATCH_MAX_BYTES;
     if (!fits) close();
-    run ??= { kind: sniff.kind, assetHost: sniff.assetHost, files: [], bytes: 0 };
+    run ??= { kind: sniff.kind, assetHost: sniff.assetHost, mode: modeOf(sniff), files: [], bytes: 0 };
     run.files.push(file);
     run.bytes += file.size;
   }

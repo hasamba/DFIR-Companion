@@ -58,6 +58,7 @@ import { getServerLogger, logLine } from "../logging/serverLogger.js";
 import { formatImportCancelled, formatImportMerged, formatImportStart } from "../logging/importLog.js";
 import { parseMacLoginItemBtm } from "../analysis/macLoginItemImport.js";
 import { createDiskIngest, type IngestDiskFile } from "./importIngestDisk.js";
+import { persistTextEvidence } from "./importEvidence.js";
 import { createDiskBatchIngest, type DiskBatchDeps, type DiskBatchIngest } from "./importIngestBatch.js";
 
 export interface ImportIngestDeps {
@@ -468,27 +469,13 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
   }
 
   // Evidence-first persist of an imported blob: next sequence, save the raw file, append the audit line.
-  async function persistEvidence(
+  function persistEvidence(
     caseId: string,
     originalName: string,
     text: string,
     provenance?: ArtifactProvenance,
   ): Promise<{ storedName: string; importedAt: string; seq: number }> {
-    const seq = await store.nextImportSeq(caseId);
-    const safe = originalName.replace(/[^\w.\-]+/g, "_").slice(0, 80) || "import.dat";
-    const storedName = `${String(seq).padStart(4, "0")}_${safe}`;
-    const importedAt = new Date().toISOString();
-    await store.saveImport(caseId, storedName, text, provenance);
-    await store.appendImport(caseId, {
-      caseId,
-      sequenceNumber: seq,
-      importedAt,
-      filename: storedName,
-      originalName,
-      rows: 0,
-      bytes: Buffer.byteLength(text, "utf8"),
-    });
-    return { storedName, importedAt, seq };
+    return persistTextEvidence(store, caseId, originalName, text, provenance); // composition/importEvidence.ts
   }
 
   // The bytes-in twin of persistEvidence. Same sequence allocation, same audit line, same custody
@@ -774,6 +761,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     resolveImportKind,
     importerRegistry: () => registry,
     pushImportCheckpoint: deps.pushImportCheckpoint,
+    text: { dispatchImport }, // the text batch (#3676)
   });
 
   return {

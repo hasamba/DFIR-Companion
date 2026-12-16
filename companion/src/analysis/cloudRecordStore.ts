@@ -170,15 +170,22 @@ export class CloudRecordStore {
   }
 
   /** Classifies a batch against the ledger AND against itself (a record twice in one file). Read-only. */
-  async classify(caseId: string, identities: readonly CloudRecordIdentity[]): Promise<RecordVerdicts> {
+  async classify(
+    caseId: string,
+    identities: readonly CloudRecordIdentity[],
+    // A drop batch's merge hold (#3676): what its earlier files kept, committed once the hold saves.
+    pending?: ReadonlyMap<string, ReadonlySet<string>>,
+  ): Promise<RecordVerdicts> {
     if (!identities.length) return { verdicts: [], duplicates: 0, conflicts: 0 };
-    return verdictsFor(
-      identities,
-      await this.knownHashes(
-        caseId,
-        identities.map((i) => i.key),
-      ),
+    const known = await this.knownHashes(
+      caseId,
+      identities.map((i) => i.key),
     );
+    for (const [key, hashes] of pending ?? []) {
+      if (identities.some((i) => i.key === key))
+        known.set(key, new Set([...(known.get(key) ?? []), ...hashes]));
+    }
+    return verdictsFor(identities, known);
   }
 
   /**
