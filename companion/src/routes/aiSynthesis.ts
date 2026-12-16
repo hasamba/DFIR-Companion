@@ -33,6 +33,7 @@ import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseG
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { flagHuntArtifacts } from "./huntArtifactFlags.js";
+import { PRE_SYNTH_BACKUP_DETAIL, preSynthesisBackup } from "./preSynthesisBackup.js";
 
 /**
  * AI synthesis / Q&A / summary domain: the large cluster of LLM-backed (and LLM-adjacent) endpoints
@@ -166,11 +167,12 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     const reqThinking = Number((req.body as { thinkingTokens?: unknown })?.thinkingTokens);
     const thinkingTokens =
       Number.isFinite(reqThinking) && reqThinking > 0 ? Math.floor(reqThinking) : undefined;
+    const synthDetail = deepReasoning ? "synthesizing (deep reasoning)" : "synthesizing conclusions";
     options.onAiStatus?.(caseId, {
       status: "analyzing",
-      phase: "synthesizing",
+      ...(options.backupManager ? { phase: "backing-up" as const, detail: PRE_SYNTH_BACKUP_DETAIL } : {}),
+      ...(options.backupManager ? {} : { phase: "synthesizing" as const, detail: synthDetail }),
       at: new Date().toISOString(),
-      detail: deepReasoning ? "synthesizing (deep reasoning)" : "synthesizing conclusions",
     });
     // #225: track this manual synthesis as a cancellable job so the analyst can abort a long run.
     // exclusive: a second re-synthesize for the same case (double-click, or racing the "Generate
@@ -186,8 +188,17 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       // Inside the try: cancelling a still-QUEUED job rejects its admission, so this throws — and
       // the catch below reports that as 499 "cancelled" rather than a 500. See jobManager's deferred().
       await job?.ready;
-      // Pre-synthesis backup (#180): snapshot state before overwriting conclusions. Best-effort.
-      await options.backupManager?.createBackup(caseId, "pre-synthesis").catch(() => {});
+      // Pre-synthesis backup (#180): snapshot state before overwriting conclusions. Best-effort, but
+      // never silent (#3696): a run without a rollback point is told to the analyst.
+      const backupWarning = await preSynthesisBackup(ctx, caseId);
+      if (options.backupManager) {
+        options.onAiStatus?.(caseId, {
+          status: "analyzing",
+          phase: "synthesizing",
+          at: new Date().toISOString(),
+          detail: backupWarning ? `${synthDetail} — no backup (${backupWarning})` : synthDetail,
+        });
+      }
       // What the kept findings were tagged with before this run, for the tag-change lines (#1684).
       const before = await options.stateStore?.load(caseId).catch(() => undefined);
       // Explicit user action → force, so it always runs even if inputs are unchanged.
@@ -227,6 +238,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         );
       return res.status(200).json({
         ...(skipped ? { skipped, message: skipMessage } : {}),
+        ...(backupWarning ? { backupWarning } : {}),
         findings: state.findings.length,
         mitreTechniques: state.mitreTechniques.length,
         forensicEvents: state.forensicTimeline.length,
