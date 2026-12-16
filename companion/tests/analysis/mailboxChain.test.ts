@@ -472,6 +472,22 @@ describe("risk, order, grading", () => {
     expect(readEntraSignIn(signIn({ isInteractive: "false" })).interactive).toBe(false);
   });
 
+  it("#3700: a Graph user sign-in carrying the client app's servicePrincipalId still carries its risk; a non-interactive one does not", () => {
+    const appSp = { servicePrincipalId: "11111111-0000-4000-8000-000000000001" };
+    expect(chains([signIn(appSp), logon(), access(), rule()])[0].description).toContain(
+      "carries risk: atRisk, medium",
+    );
+    const nonInteractive = { ...appSp, isInteractive: undefined, signInEventTypes: ["nonInteractiveUser"] };
+    expect(chains([signIn(nonInteractive), logon(), access(), rule()])[0].description).not.toContain(
+      "carries risk",
+    );
+    expect(readEntraSignIn(signIn(nonInteractive)).interactive).toBe(false);
+    expect(
+      readEntraSignIn(signIn({ isInteractive: undefined, signInEventTypes: ["interactiveUser"] }))
+        .interactive,
+    ).toBe(true);
+  });
+
   it("stages count only in order: the most stages win, then the highest grade; a send before the rule is listed as out of order, not counted", () => {
     const rows = chains([
       logon(),

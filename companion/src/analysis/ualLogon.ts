@@ -138,11 +138,14 @@ export interface EntraSignIn {
   observed: string;
 }
 
-/** True for an Entra interactive/user sign-in record of the `signIns` export. */
+/**
+ * True for an Entra user sign-in record of the `signIns` export. A user sign-in carries the client
+ * app's `servicePrincipalId` too, so a workload row is told apart by its own type marker (#3700).
+ */
 export function isEntraSignIn(rec: Row): boolean {
   return (
     !!str(getCI(rec, "userPrincipalName")).trim() &&
-    !getCI(rec, "servicePrincipalId") &&
+    !signInEventTypes(rec).some((t) => t === "service-principal" || t === "managed-identity") &&
     !!(getCI(rec, "status") || getCI(rec, "riskState") || getCI(rec, "riskLevelDuringSignIn"))
   );
 }
@@ -153,6 +156,7 @@ export function readEntraSignIn(rec: Row): EntraSignIn {
   const code =
     typeof rawCode === "number" ? rawCode : /^\d+$/.test(str(rawCode).trim()) ? Number(str(rawCode)) : null;
   const interactive = getCI(rec, "isInteractive");
+  const category = entraSignInCategory(rec);
   return {
     user: str(getCI(rec, "userPrincipalName")).trim(),
     ip: cleanIp(str(getCI(rec, "ipAddress")).trim()),
@@ -163,7 +167,11 @@ export function readEntraSignIn(rec: Row): EntraSignIn {
     riskState: str(getCI(rec, "riskState")).trim(),
     riskLevel:
       str(getCI(rec, "riskLevelDuringSignIn")).trim() || str(getCI(rec, "riskLevelAggregated")).trim(),
-    interactive: !(interactive === false || /^false$/i.test(str(interactive))),
+    // Graph beta's `signInEventTypes` decides first; a row that says nothing stays interactive.
+    interactive:
+      category === "non-interactive"
+        ? false
+        : category === "interactive" || !(interactive === false || /^false$/i.test(str(interactive))),
     success: code === 0,
     observed: str(getCI(rec, "createdDateTime")).trim(),
   };
@@ -192,12 +200,17 @@ export const ENTRA_SIGN_IN_CATEGORY_MARKER: Readonly<Record<Exclude<EntraSignInC
  * The sign-in category: Graph beta's `signInEventTypes` first, then `isInteractive` (true / false),
  * else "" — a v1.0 or hand-made export that says neither is not guessed at.
  */
-export function entraSignInCategory(rec: Row): EntraSignInCategory {
+/** Every category the row's `signInEventTypes` names, in order. */
+function signInEventTypes(rec: Row): EntraSignInCategory[] {
   const types = getCI(rec, "signInEventTypes");
-  for (const t of Array.isArray(types) ? types : [types]) {
-    const category = SIGN_IN_EVENT_TYPES[str(t).trim().toLowerCase()];
-    if (category) return category;
-  }
+  return (Array.isArray(types) ? types : [types])
+    .map((t) => SIGN_IN_EVENT_TYPES[str(t).trim().toLowerCase()])
+    .filter((c): c is EntraSignInCategory => !!c);
+}
+
+export function entraSignInCategory(rec: Row): EntraSignInCategory {
+  const first = signInEventTypes(rec)[0];
+  if (first) return first;
   const interactive = str(getCI(rec, "isInteractive")).trim().toLowerCase();
   if (interactive === "true") return "interactive";
   if (interactive === "false") return "non-interactive";
