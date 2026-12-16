@@ -349,7 +349,6 @@ export class AnalysisPipeline {
   ): Promise<InvestigationState> {
     return ingest.importVelociraptorArtifact(this.importCtx, ...args);
   }
-
   importEcar(...args: ImporterArgs<typeof ingest.importEcar>): Promise<InvestigationState> {
     return ingest.importEcar(this.importCtx, ...args);
   }
