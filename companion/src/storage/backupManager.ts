@@ -8,7 +8,12 @@ import type { CaseStore } from "./caseStore.js";
 import { beginCaseWrite, withCaseWrite } from "./caseIncarnation.js";
 import { TAGS_FILENAME, restoreTagsFromFile, tagsForBackup } from "../analysis/tagsDatabase.js";
 import { captureSideFilePreimages, rollbackSideFiles, RestorePartialError } from "./backupRestoreRollback.js";
-import { assertBackupFits, backupFreeBytes, type BackupFreeSpaceProbe } from "./backupDiskSpace.js";
+import {
+  assertBackupFits,
+  backupFreeBytes,
+  BackupDiskSpaceError,
+  type BackupFreeSpaceProbe,
+} from "./backupDiskSpace.js";
 export type BackupTrigger = "pre-synthesis" | "pre-import" | "scheduled" | "shutdown";
 
 export interface BackupInfo {
@@ -237,7 +242,7 @@ export class BackupManager {
           if (name === INVESTIGATION_DB_FILENAME) {
             // #3696: refuse at once when the copy cannot fit, rather than after the worker has read
             // a multi-GB database for minutes and hit a full disk.
-            await assertBackupFits(sourcePath, dir, this.deps.freeBytes);
+            await this.assertDatabaseFits(caseId, sourcePath, dir);
             const created = await caseSqliteWorker.request<boolean>({
               op: "backupDatabase",
               dbPath: sourcePath,
@@ -315,6 +320,18 @@ export class BackupManager {
   }
 
   // Removes database copies a crash left without their manifest, and crashed snapshot temps (#3179).
+  // #3696: a crash mid-copy leaves a snapshot temp that the sweep in pruneBackups would remove, but
+  // that sweep only runs after a backup succeeds. Without this, the leftover could fail every later
+  // space check, so the case would never get a backup again. Sweep, then check once more.
+  private async assertDatabaseFits(caseId: string, sourcePath: string, dir: string): Promise<void> {
+    try {
+      await assertBackupFits(sourcePath, dir, this.deps.freeBytes);
+    } catch (err) {
+      if (!(err instanceof BackupDiskSpaceError) || (await this.sweepOrphans(caseId)) === 0) throw err;
+      await assertBackupFits(sourcePath, dir, this.deps.freeBytes);
+    }
+  }
+
   // Best effort, never throws; skips a copy whose backup is still being built.
   private async sweepOrphans(caseId: string): Promise<number> {
     const dir = this.backupDir(caseId);

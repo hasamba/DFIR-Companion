@@ -1,7 +1,8 @@
 // #3696: a backup whose database copy cannot fit on the disk must fail at once, before the SQLite
 // worker reads a multi-GB case for minutes only to hit a full disk at the end.
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -41,6 +42,27 @@ describe("backup free-space check (#3696)", () => {
     expect(worker.mock.calls.filter(([r]) => (r as { op?: string }).op === "backupDatabase")).toEqual([]);
     expect(probed).toEqual([mgr.backupDir("c1")]);
     expect(await readdir(mgr.backupDir("c1"))).toEqual([]);
+  });
+
+  it("a snapshot temp left by a crash is swept when it is what fills the disk", async () => {
+    let orphan = "";
+    const { mgr } = await setup({
+      freeBytes: async () => (existsSync(orphan) ? 1024 : 100 * 1024 ** 3),
+    });
+    await mkdir(mgr.backupDir("c1"), { recursive: true });
+    orphan = join(
+      mgr.backupDir("c1"),
+      "2026-06-30T00-00-00-000Z_scheduled.investigation.sqlite.snapshot-0123abcd-0000-4000-8000-000000000000",
+    );
+    await writeFile(orphan, "half-written copy");
+    const info = await mgr.createBackup("c1", "pre-synthesis", T);
+    expect(info.trigger).toBe("pre-synthesis");
+    expect(existsSync(orphan)).toBe(false);
+  });
+
+  it("with nothing to sweep, the refusal stands", async () => {
+    const { mgr } = await setup({ freeBytes: async () => 1024 });
+    await expect(mgr.createBackup("c1", "scheduled", T)).rejects.toBeInstanceOf(BackupDiskSpaceError);
   });
 
   it("goes ahead when the copy fits", async () => {
