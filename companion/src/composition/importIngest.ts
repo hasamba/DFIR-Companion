@@ -353,6 +353,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importAwsFlowLog(caseId, text, base));
       case "azureflowlog":
         return observe(pipeline.importAzureFlowLog(caseId, text, base));
+      case "azuretraffic":
+        return observe(pipeline.importAzureTraffic(caseId, text, base));
       case "gcpflowlog":
         return observe(pipeline.importGcpFlowLog(caseId, text, base));
       case "bulkextractorurl":

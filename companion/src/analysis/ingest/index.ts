@@ -4,6 +4,7 @@
  * pipeline.ts imports this as `* as ingest`, so each delegation reads
  * `ingest.importThor(this, ...args)` without 36 aliased imports at the top of the file.
  */
+export * from "./azureTrafficImports.js";
 export * from "./cloudImports.js";
 export * from "./cloudAuditImports.js";
 export * from "./cloudStreamImport.js";

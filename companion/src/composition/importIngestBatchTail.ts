@@ -34,6 +34,7 @@ import { recoverImportRows, recoveryDepsFromSettle } from "../routes/importRowRe
 import { recordImportRun, type ImportRunContext } from "../routes/importRunRecorder.js";
 import { importSettleDeps, type StreamedSettleDeps } from "./importIngestSettle.js";
 import { countsFromSettled, type ImportCounts } from "../analysis/importNotification.js";
+import type { BatchFile, BatchFileResult, DropBatchRequest } from "./importIngestBatch.js";
 
 /** How many file names a batch note or run record lists before "(+N more)". */
 export const BATCH_NAMES_LISTED = 20;
@@ -232,5 +233,34 @@ async function recordOutcome(deps: BatchTailDeps, a: BatchTailArgs, s: SettledIm
     (await importHasLedgerBatches(options.cloudRecordStore, a.caseId, a.label, labels))
   ) {
     await deps.pushImportCheckpoint(a.caseId, a.baseline, a.label, undefined, undefined, labels);
+  }
+}
+
+export const errorText = (err: unknown): string => (err as Error)?.message || String(err);
+
+/** The files a batch has no result for, in order: nothing of them is in the case (#3715). */
+export function restOf(batch: DropBatchRequest, results: readonly BatchFileResult[]): BatchFile[] {
+  const done = new Set(results.map((r) => r.relpath));
+  return batch.files.filter((f) => !done.has(f.relpath));
+}
+
+/**
+ * The shared tail, never thrown out of (#3715): a step that throws past the settle's own handling
+ * keeps the crash marker (its recovery is idempotent) and becomes the imported files' warning.
+ */
+export async function runTail(
+  deps: BatchTailDeps,
+  a: BatchTailArgs,
+): Promise<Awaited<ReturnType<typeof runBatchTail>>> {
+  try {
+    return await runBatchTail(deps, a);
+  } catch (err) {
+    getServerLogger().warn(`[drop] ${a.caseId}: batch tail failed — ${errorText(err)}`, { caseId: a.caseId });
+    return {
+      warnings: [
+        `the batch's last steps failed (${errorText(err).slice(0, 200)}) — the next sweep settles these rows`,
+      ],
+      settleFailed: true,
+    };
   }
 }

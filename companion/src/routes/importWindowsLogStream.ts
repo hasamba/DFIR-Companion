@@ -24,8 +24,13 @@ import { emitImportDebug } from "./importDebugEmit.js";
  */
 
 // The kinds that stream at 32 MB and whose whole read is charged by size: SIEM and EVTX XML only.
-// Azure DNS query logs (#3691) stream the same way: a 3.5 GB ASimDnsActivityLogs export is aggregated as read.
-const STREAM_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>(["siem", "evtxxml", "azuredns"]);
+// Azure DNS query logs (#3691) and Azure traffic analytics (#3693) stream on the same terms as SIEM JSON Lines.
+const STREAM_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>([
+  "siem",
+  "evtxxml",
+  "azuredns",
+  "azuretraffic",
+]);
 // Every kind importWindowsLogFile reads from disk — a streamed run and its resume (#3594: Hayabusa
 // JSON Lines over the whole-read cap, decided by decideHayabusaDiskStream).
 const DISK_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>([
@@ -33,6 +38,7 @@ const DISK_KINDS: ReadonlySet<string> = new Set<WindowsLogStreamKind>([
   "evtxxml",
   "hayabusa",
   "azuredns",
+  "azuretraffic",
 ]);
 
 export function isWindowsLogStreamKind(kind: string): kind is WindowsLogStreamKind {
@@ -61,7 +67,7 @@ export async function decideWindowsLogDiskStream(
 ): Promise<boolean> {
   if (!STREAM_KINDS.has(a.kind) || a.gzip || a.size < threshold) return false;
   if (await hasUtf16Bom(a.handle)) return false;
-  return a.kind === "evtxxml" || (await probeSiemJsonLinesHead(a.handle)); // SIEM and Azure DNS: a JSON Lines head
+  return a.kind === "evtxxml" || (await probeSiemJsonLinesHead(a.handle)); // SIEM / Azure DNS / Azure traffic: JSON Lines
 }
 
 /**

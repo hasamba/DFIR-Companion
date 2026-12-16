@@ -54,6 +54,7 @@ const SOURCE_LABEL: Record<Exclude<LogRecordImporter, "zeek-conn">, string> = {
   falco: "Falco",
   sysdig: "sysdig",
   "srum-network": "SRUM",
+  "azure-traffic-analytics": "Azure traffic analytics",
 };
 const MAX_LISTED = 3;
 

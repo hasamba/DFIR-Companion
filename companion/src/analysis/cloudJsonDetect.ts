@@ -10,6 +10,7 @@ import { getCI, isObject, str } from "./siemImport.js";
 import { isAzureStorageLog } from "./azureStorageLogImport.js";
 import { isAppGatewayRecord } from "./appGatewayRecord.js";
 import { isAzureFlowLogUpload } from "./azureFlowLogImport.js";
+import { isAzureTrafficAnalytics } from "./azureTrafficDetect.js";
 import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
@@ -21,6 +22,7 @@ type Row = Record<string, unknown>;
 
 export type CloudJsonKind =
   | "azureflowlog"
+  | "azuretraffic"
   | "gcpflowlog"
   | "aws"
   | "cloud"
@@ -74,6 +76,7 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   // Azure DNS query logs (#3691): ASimDnsActivityLogs / DNSQueryLogs, by Log Analytics `Type` or their
   // own columns; before the Azure activity catch-all (a DNSQueryLogs row carries OperationName).
   if (looksLikeAzureDns(sample)) return "azuredns";
+  if (isAzureTrafficAnalytics(sample)) return "azuretraffic"; // #3693: NTANetAnalytics / NTAIpDetails / NTATopologyDetails
   if (isAzureFlowLogUpload(root, sample)) return "azureflowlog";
   if (isGcpFlowLogEntry(sample)) return "gcpflowlog";
   if (isAws(sample)) return "aws";
