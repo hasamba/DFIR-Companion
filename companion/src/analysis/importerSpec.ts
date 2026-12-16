@@ -41,6 +41,7 @@ export const IMPORT_KINDS = [
   "gcpflowlog",
   "cloud",
   "azurestoragelog",
+  "azureappgateway",
   "diskimagelog",
   "k8s",
   "osquery",

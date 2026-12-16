@@ -12,6 +12,7 @@ import {
   type SweepTally,
 } from "../../src/composition/dropBatch.js";
 import type { DropFileStat } from "../../src/analysis/dropScan.js";
+import { noteImportSectionStart } from "../../src/analysis/importAttempt.js";
 import { notifyDropSweep } from "../../src/composition/dropImportNotify.js";
 import { HUNT_ZIP_LEDGER_DIR, openHuntZipLedger } from "../../src/composition/dropHuntZipLedger.js";
 import { addCounts, countsFromSettled } from "../../src/analysis/importNotification.js";
@@ -236,5 +237,86 @@ describe("a drop sweep end to end (#2982)", () => {
     await h.sweep();
     expect(h.calls).toHaveLength(9);
     expect(h.notified.at(-1)?.lines).toContain(UNAVAILABLE);
+  });
+});
+
+// #3687 — a rejection that escapes a file's own import handling fails that file, never the sweep;
+// a failure of the sweep's own plumbing (the crash-loop guard) still fails the sweep, after the
+// files already running in its group have finished.
+describe("a file whose import rejects (#3687)", () => {
+  const stat = (relpath: string) => ({ relpath, size: 10, mtimeMs: 1 });
+  const base = {
+    caseId: "c1",
+    dropDir: "/nonexistent-drop",
+    forget: () => undefined,
+    progress: () => undefined,
+    resolveImportKind: () => "unknown",
+  };
+
+  it("is recorded as failed and moved, and the other files still finish", async () => {
+    const moved: [string, boolean][] = [];
+    const recorded: string[] = [];
+    const tally = await runDropSweep([stat("bad.jsonl.gz"), stat("good.json")], {
+      ...base,
+      processFile: async (f) => {
+        if (f.relpath === "bad.jsonl.gz") throw new Error("refused as a possible decompression bomb");
+        return { ok: true };
+      },
+      moveDropFile: async (_d, relpath, ok) => void moved.push([relpath, ok]),
+      recordImportFailure: (name) => void recorded.push(name),
+    });
+    expect(tally.failed).toEqual([
+      { relpath: "bad.jsonl.gz", reason: "refused as a possible decompression bomb" },
+    ]);
+    expect(tally.imported).toEqual(["good.json"]);
+    expect(moved.sort()).toEqual([
+      ["bad.jsonl.gz", false],
+      ["good.json", true],
+    ]);
+    expect(recorded).toEqual(["bad.jsonl.gz"]);
+  });
+
+  it("with the crash-loop guard wired, the guard's start is ended and the file fails", async () => {
+    const ended: string[] = [];
+    const tally = await runDropSweep([stat("sub/bad.gz")], {
+      ...base,
+      processFile: async () => {
+        await noteImportSectionStart(); // the import holds the case's import section, then throws
+        throw new Error("stream broke");
+      },
+      moveDropFile: async () => undefined,
+      recordImportFailure: () => undefined,
+      inFlight: {
+        refusal: async () => null,
+        begin: async () => undefined,
+        end: async (_c, relpath) => void ended.push(relpath),
+      },
+    });
+    expect(tally.failed).toEqual([{ relpath: "sub/bad.gz", reason: "stream broke" }]);
+    expect(ended).toEqual(["sub/bad.gz"]);
+  });
+
+  it("a guard failure still fails the sweep, but only after the rest of the group has settled", async () => {
+    let siblingDone = false;
+    const run = runDropSweep([stat("a.json"), stat("b.json")], {
+      ...base,
+      processFile: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        siblingDone = true;
+        return { ok: true };
+      },
+      moveDropFile: async () => undefined,
+      recordImportFailure: () => undefined,
+      inFlight: {
+        refusal: async (_c, relpath) => {
+          if (relpath === "a.json") throw new Error("guard store unreadable");
+          return null;
+        },
+        begin: async () => undefined,
+        end: async () => undefined,
+      },
+    });
+    await expect(run).rejects.toThrow("guard store unreadable");
+    expect(siblingDone).toBe(true);
   });
 });

@@ -101,6 +101,7 @@ function memoryFs(): Required<BackupManagerDeps> {
     Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
   return {
     mkdir: async () => undefined,
+    freeBytes: async () => undefined, // unknown free space never blocks a backup (#3696)
     atomicWrite: async (path, content) => {
       files.set(path, content);
     },
