@@ -36,7 +36,6 @@ export interface Grade {
 
 const PROCESS_CREATED_RE = /^processcreated$/i;
 const ANTIVIRUS_DETECTION_RE = /^antivirusdetection/i;
-const FILE_WRITE_RE = /^file(?:created|modified|renamed)$/i;
 // Defender family prefixes. The potentially-unwanted families grade Medium, everything else High.
 const THREAT_RE =
   /\b((?:HackTool|VirTool|Trojan|TrojanDownloader|TrojanDropper|TrojanSpy|Backdoor|Ransom|Exploit|Behavior|PWS|Worm|Virus|Spyware|PUA|PUADlManager|PUAMiner|App|Program|SoftwareBundler|BrowserModifier):[A-Za-z0-9_]+\/[^\s'",;]+)/;
@@ -49,16 +48,17 @@ interface ToolDef {
   benignPath?: RegExp;
 }
 
-// Exact image basenames, lowercase. SharpHound is collection (discovery), so Medium.
-const OFFENSIVE_TOOLS: Readonly<Record<string, ToolDef>> = {
-  "rubeus.exe": { severity: "High", mitre: ["T1558"] },
+// Exact image basenames, lowercase. SharpHound is collection (discovery), so Medium. A Map, not an
+// object literal: the key is evidence-derived, and a file named `constructor` must not resolve.
+const OFFENSIVE_TOOLS: ReadonlyMap<string, ToolDef> = new Map<string, ToolDef>([
+  ["rubeus.exe", { severity: "High", mitre: ["T1558"] }],
   // Certify The Web, an ACME client common on IIS servers, also ships a certify.exe.
-  "certify.exe": { severity: "High", mitre: ["T1649"], benignPath: /certify ?the ?web/i },
-  "mimikatz.exe": { severity: "High", mitre: ["T1003"] },
-  "secretsdump.exe": { severity: "High", mitre: ["T1003"] },
-  "secretsdump.py": { severity: "High", mitre: ["T1003"] },
-  "sharphound.exe": { severity: "Medium", mitre: ["T1087.002"] },
-};
+  ["certify.exe", { severity: "High", mitre: ["T1649"], benignPath: /certify ?the ?web/i }],
+  ["mimikatz.exe", { severity: "High", mitre: ["T1003"] }],
+  ["secretsdump.exe", { severity: "High", mitre: ["T1003"] }],
+  ["secretsdump.py", { severity: "High", mitre: ["T1003"] }],
+  ["sharphound.exe", { severity: "Medium", mitre: ["T1087.002"] }],
+]);
 
 const HIVE_FILE_RE = /\\config\\(?:sam|system|security)(?![\w.])/i;
 const HIVE_KEY_RE = /^(?:hkey_local_machine|hklm)\\(?:sam|security)(?:\\|$)/i;
@@ -111,14 +111,15 @@ function antivirusGrade(action: string, view: MdeProcessView): Grade | null {
   return ANTIVIRUS_DETECTION_RE.test(action) ? { severity: "High", mitre: [] } : null;
 }
 
-function toolGrade(action: string, view: MdeProcessView): Grade | null {
-  const running = OFFENSIVE_TOOLS[baseName(view.processName)];
+function toolGrade(view: MdeProcessView): Grade | null {
+  const running = OFFENSIVE_TOOLS.get(baseName(view.processName));
   if (running && !running.benignPath?.test(view.processName)) {
     return { severity: running.severity, mitre: [...running.mitre] };
   }
-  // The tool written to disk, not yet seen running.
-  const dropped = FILE_WRITE_RE.test(action) ? OFFENSIVE_TOOLS[baseName(view.path)] : undefined;
-  if (dropped && !dropped.benignPath?.test(view.path)) return { severity: "Medium", mitre: [] };
+  // The tool as the row's OBJECT (written, loaded, scanned) but not the acting process: Medium,
+  // whatever the action — the same grade tags.yaml's offensive_tool_on_disk gives it.
+  const object = OFFENSIVE_TOOLS.get(baseName(view.path));
+  if (object && !object.benignPath?.test(view.path)) return { severity: "Medium", mitre: [] };
   return null;
 }
 
@@ -134,7 +135,7 @@ function esentutlGrade(view: MdeProcessView): Grade | null {
 
 /** Every #3707 grade that matches this row; the caller keeps the most severe and unions MITRE. */
 export function offensiveGrades(action: string, view: MdeProcessView): Grade[] {
-  return [antivirusGrade(action, view), toolGrade(action, view), esentutlGrade(view)].filter(
+  return [antivirusGrade(action, view), toolGrade(view), esentutlGrade(view)].filter(
     (g): g is Grade => g !== null,
   );
 }

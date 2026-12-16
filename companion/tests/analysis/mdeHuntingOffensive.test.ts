@@ -251,3 +251,36 @@ describe("aggregation keeps distinct evidence apart (#3707)", () => {
     expect(r.events).toHaveLength(2);
   });
 });
+
+describe("review follow-ups (#3707)", () => {
+  it("a file named like an Object prototype member does not abort the import", () => {
+    const r = parse([
+      row({ FileName: "constructor", FolderPath: "C:\\x\\constructor", ReportId: 1 }),
+      row({ ActionType: "FileCreated", FileName: "toString", FolderPath: "C:\\x\\toString", ReportId: 3 }),
+      row({ ...mimikatzAv, ReportId: 2 }),
+    ]);
+    expect(r.events.map((e) => e.severity).sort()).toEqual(["High", "Low", "Low"]);
+  });
+
+  it("a late image load of a tool binary is Medium and survives the cap", () => {
+    const noise = Array.from({ length: 2001 }, (_, i) =>
+      row({
+        Timestamp: at(i % 500),
+        ActionType: "ConnectionSuccess",
+        InitiatingProcessFileName: `svc${i}.exe`,
+        ReportId: 10_000 + i,
+      }),
+    );
+    const load = row({
+      Timestamp: at(950),
+      ActionType: "ImageLoaded",
+      FileName: "Rubeus.exe",
+      FolderPath: "C:\\inetpub\\temp\\Rubeus.exe",
+      InitiatingProcessFileName: "powershell.exe",
+      ReportId: 3,
+    });
+    const r = parseMdeHunting([...noise, load].map((x) => JSON.stringify(x)).join("\n"), { maxEvents: 2000 });
+    const kept = r.events.find((e) => e.path === "C:\\inetpub\\temp\\Rubeus.exe");
+    expect(kept?.severity).toBe("Medium");
+  });
+});
