@@ -438,7 +438,6 @@ export class AnalysisPipeline {
   ): Promise<InvestigationState> {
     return ingest.importAzureStorageLog(this.importCtx, ...args);
   }
-
   importAwsFlowLog(...args: ImporterArgs<typeof ingest.importAwsFlowLog>): Promise<InvestigationState> {
     return ingest.importAwsFlowLog(this.importCtx, ...args);
   }
@@ -545,7 +544,9 @@ export class AnalysisPipeline {
   importGuardDuty(...args: ImporterArgs<typeof ingest.importGuardDuty>): Promise<InvestigationState> {
     return ingest.importGuardDuty(this.importCtx, ...args);
   }
-
+  importGraphActivity(...args: ImporterArgs<typeof ingest.importGraphActivity>): Promise<InvestigationState> {
+    return ingest.importGraphActivity(this.importCtx, ...args);
+  }
   importK8sAudit(...args: ImporterArgs<typeof ingest.importK8sAudit>): Promise<InvestigationState> {
     return ingest.importK8sAudit(this.importCtx, ...args);
   }

@@ -57,6 +57,7 @@ const SITES: Record<string, number> = {
   "awsComputeRow.ts": 1,
   "awsLineage.ts": 1,
   "azureStorageLogImport.ts": 1,
+  "graphActivityImport.ts": 1, // #3689: Graph activity IPAddress / IpAddress, recorded by Graph's front end
   "cloudActivityImport.ts": 2,
   "gcpRow.ts": 1,
   "googleWorkspaceImport.ts": 2,

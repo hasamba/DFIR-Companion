@@ -13,11 +13,12 @@ import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 import { isGuardDutyUpload } from "./guardDutyRecord.js";
+import { isGraphActivityRecord } from "./graphActivityRecord.js";
 
 type Row = Record<string, unknown>;
 
 export type CloudJsonKind =
-  "azureflowlog" | "gcpflowlog" | "aws" | "cloud" | "azurestoragelog" | "m365" | "guardduty";
+  "azureflowlog" | "gcpflowlog" | "aws" | "cloud" | "azurestoragelog" | "m365" | "guardduty" | "graph";
 
 export function isAws(s: Row): boolean {
   return !!getCI(s, "eventName") && !!getCI(s, "eventSource");
@@ -40,6 +41,10 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   // A GuardDuty findings export (#2361) — its own signature (finding type + GuardDuty service/ARN,
   // never Security Hub ASFF), first: a finding has no field any later check reads.
   if (isGuardDutyUpload(root, sample)) return "guardduty";
+  // A Microsoft Graph request row (#3689) — MicrosoftGraphActivityLogs or Defender XDR's
+  // GraphAPIAuditEvents. Before every later cloud check and before importDetect's Defender advanced-
+  // hunting signature: Graph rows carry no field those read, but the order is pinned by tests.
+  if (isGraphActivityRecord(sample)) return "graph";
   if (isAzureFlowLogUpload(root, sample)) return "azureflowlog";
   if (isGcpFlowLogEntry(sample)) return "gcpflowlog";
   if (isAws(sample)) return "aws";

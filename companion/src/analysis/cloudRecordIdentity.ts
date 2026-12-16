@@ -9,6 +9,7 @@
 //   - GCP: project + timestamp + insertId (Google's own dedup identity; insertId alone is not enough)
 //   - Azure Activity: subscription + eventDataId, else correlationId + operationId + eventTimestamp
 //   - GuardDuty finding: account + region + Id + UpdatedAt (each update is its own observation)
+//   - Graph request (#3689): RequestId, the same in MicrosoftGraphActivityLogs and GraphAPIAuditEvents
 // A record with no usable id is identified by the SHA-256 of its canonical form and flagged
 // `hashIdentified`, so the analyst can tell a provider id from a content hash.
 //
@@ -20,6 +21,7 @@
 
 import { createHash } from "node:crypto";
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
+import { graphActivityRecordId, graphRequestPayload, readGraphRequest } from "./graphActivityRecord.js";
 
 type Row = Record<string, unknown>;
 
@@ -31,7 +33,8 @@ export type CloudRecordProvider =
   | "entra-audit"
   | "gcp"
   | "azure-activity"
-  | "guardduty";
+  | "guardduty"
+  | "graph-activity";
 
 export interface CloudRecordIdentity {
   key: string; // "<provider>|<account>|<id…>" or "<provider>|sha256:<hex>"
@@ -147,6 +150,7 @@ const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {
   gcp: gcpRecordId,
   "azure-activity": azureActivityRecordId,
   guardduty: guardDutyRecordId,
+  "graph-activity": graphActivityRecordId,
 };
 
 /** A UAL row's parsed `AuditData` (object, or a string holding a JSON object); null when absent or unparseable. */
@@ -164,6 +168,10 @@ function ualAuditData(rec: Row): Row | null {
 
 /** What `payloadHash` covers: for UAL the `AuditData` audit record when present (#2548), else the whole record. */
 function payloadOf(provider: CloudRecordProvider, rec: Row): Row {
+  // A Graph request (#3689): the fields both tables share, so the same request exported from the
+  // other table (or XDR's repeat of it under a new ReportId) is a duplicate, not a conflict.
+  if (provider === "graph-activity")
+    return graphRequestPayload(readGraphRequest(rec), text(rec, "RequestUri"));
   return provider === "ual" ? (ualAuditData(rec) ?? rec) : rec;
 }
 

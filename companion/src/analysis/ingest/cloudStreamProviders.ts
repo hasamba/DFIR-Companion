@@ -32,11 +32,13 @@ import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { parseCloudActivity } from "../cloudActivityImport.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
+import { graphFacts, parseGraphActivity, GRAPH_ACTIVITY_SOURCE } from "../graphActivityImport.js";
+import { createGraphBulkReadCounter } from "../graphBulkRead.js";
 import type { SummaryScope } from "../summaryScope.js";
 
 type Row = Record<string, unknown>;
 
-export type StreamKind = "m365" | "aws" | "cloud" | "guardduty"; // the import kinds (importIngest.ts dispatch)
+export type StreamKind = "m365" | "aws" | "cloud" | "guardduty" | "graph"; // the import kinds (importIngest.ts dispatch)
 
 export interface BatchMapping {
   mapped: MappedEvent[];
@@ -63,6 +65,8 @@ export interface BatchContext {
 export interface Preliminary {
   resolver?: Resolver;
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
+  /** Graph bulk mailbox / drive read rows, counted over the WHOLE file (#3689), not the summary window. */
+  bulkReads?: SiemEvent[];
 }
 
 export interface StreamProvider {
@@ -280,15 +284,42 @@ const guardDuty: StreamProvider = {
   summaries: () => [],
 };
 
+// Microsoft Graph request logs (#3689): a large or gzipped MicrosoftGraphActivityLogs /
+// GraphAPIAuditEvents export. The bulk-read summaries need every record, not the first window, so
+// they are counted in the preliminary pass (distinct targets: a duplicate record adds nothing).
+const graph: StreamProvider = {
+  kind: "graph",
+  source: GRAPH_ACTIVITY_SOURCE,
+  preliminary() {
+    const counter = createGraphBulkReadCounter();
+    return { add: (raw) => counter.add(raw), finish: () => ({ bulkReads: counter.finish() }) };
+  },
+  prepare: (raw) => raw,
+  identities: (records) => records.map((rec) => cloudRecordIdentity("graph-activity", rec)),
+  map(records, ctx) {
+    const r = parseGraphActivity("", {
+      records,
+      recordGate: ctx.gate,
+      recordIndexBase: ctx.base,
+      debug: ctx.debug,
+      rowsOnly: true,
+    });
+    return { ...asMapping(r), signInObservations: [] };
+  },
+  facts: (rec) => graphFacts(rec),
+  summaries: (_window, pre) => pre.bulkReads ?? [],
+};
+
 const PROVIDERS: Record<StreamKind, StreamProvider> = {
   m365,
   aws,
   cloud: cloudActivity,
   guardduty: guardDuty,
+  graph,
 };
 
 /** The import kinds that stream (the route dispatches only these). */
-export const STREAM_KINDS: readonly StreamKind[] = ["m365", "aws", "cloud", "guardduty"];
+export const STREAM_KINDS: readonly StreamKind[] = ["m365", "aws", "cloud", "guardduty", "graph"];
 
 export function isStreamKind(kind: string): kind is StreamKind {
   return (STREAM_KINDS as readonly string[]).includes(kind);
