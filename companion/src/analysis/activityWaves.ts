@@ -1,7 +1,6 @@
 import { WAVES_FINDING_REASON } from "./ruleFindingReasons.js";
 import { WAVES_FINDING_ID } from "./responseSchema.js";
 import type { ForensicEvent, Finding, InvestigationState } from "./stateTypes.js";
-import { byEventTime } from "./forensicSort.js";
 import {
   detectTimelineGaps,
   endMs,
@@ -146,7 +145,15 @@ export function detectActivityWaves(
     (opts.minWaveIntervalHours ?? DEFAULT_MIN_WAVE_INTERVAL_HOURS) * MS_PER_HOUR,
   );
 
-  const sorted = events.filter((e) => !Number.isNaN(startMs(e))).sort(byEventTime);
+  // Parse each start once and sort on it: the same stable order as filter(dated).sort(byEventTime),
+  // without two Date.parse calls per comparison (#3672).
+  const keyed: { e: ForensicEvent; s: number }[] = [];
+  for (const e of events) {
+    const s = startMs(e);
+    if (!Number.isNaN(s)) keyed.push({ e, s });
+  }
+  keyed.sort((a, b) => a.s - b.s);
+  const sorted = keyed.map((k) => k.e);
   if (sorted.length < 2) return null;
 
   // Thin segments are trimmed from the ENDS only. That asymmetry is the whole point: a lone
@@ -193,7 +200,11 @@ export function detectActivityWaves(
   });
 
   const severe = segments.map(severeAssetsOf);
-  const eventById = new Map(segments.flat().map((e) => [e.id, e]));
+  // Only the waves' last events are looked up. Scanning in segment order with the last row winning
+  // gives the same result as a map over every event, duplicate ids included (#3672).
+  const wantIds = new Set(waves.map((w) => w.lastEventId));
+  const eventById = new Map<string, ForensicEvent>();
+  for (const seg of segments) for (const e of seg) if (wantIds.has(e.id)) eventById.set(e.id, e);
   const cloudScopes = segments.map(severeCloudScopesOf);
   const intervals: WaveInterval[] = [];
   for (let i = 1; i < waves.length; i++) {

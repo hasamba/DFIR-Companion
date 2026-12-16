@@ -43,6 +43,11 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import { yieldToEventLoop } from "../analysis/yieldToEventLoop.js";
 import { createPlaybookSyncQueue } from "./playbookSyncQueue.js";
 import { isFrozenCase } from "../routes/importCaseGuard.js";
+import { caseOpenState } from "../routes/caseOpenState.js";
+import { derivePlaybookTasksYielding } from "../analysis/playbookYielding.js";
+
+/** How a playbook derive reads the case: its own whole-case load, or the shared case-open copy. */
+type PlaybookStateRead = "own" | "case-open";
 
 export interface CaseAppliersDeps {
   store: CaseStore;
@@ -312,7 +317,9 @@ export function createCaseAppliers({
 
   // Re-derive against current state honoring the case's template setting (no-op-safe write).
   // Serialized per case (#3494): see playbookSyncQueue.ts.
-  const syncPlaybook = createPlaybookSyncQueue((caseId: string) => derivePlaybook(caseId, true));
+  const syncPlaybook = createPlaybookSyncQueue((caseId: string, read?: PlaybookStateRead) =>
+    derivePlaybook(caseId, true, read),
+  );
   // #3494: the read paths (the panel, the coach card) read the saved playbook and never rebuild it.
   // A case that has never had one saved derives once, so an older case does not show empty.
   async function readPlaybook(caseId: string): Promise<PlaybookTask[]> {
@@ -323,8 +330,11 @@ export function createCaseAppliers({
   }
   // Queued so concurrent first reads (the panel and the coach card at case open) cost one derive:
   // a read that waited behind another finds the playbook that one saved.
+  // #3664: that first derive is a panel read, so it reads the case through the shared case-open copy
+  // the other panel GETs share, instead of a second whole-case load of its own.
   const firstRead = createPlaybookSyncQueue(
-    async (caseId: string) => (await options.playbookStore?.loadStored(caseId)) ?? syncPlaybook(caseId),
+    async (caseId: string) =>
+      (await options.playbookStore?.loadStored(caseId)) ?? syncPlaybook(caseId, "case-open"),
   );
   // #3494: after a real synthesis run (any path) the playbook follows the new findings and next
   // steps. Fire-and-forget and never fatal; the "Sync from analysis" button is the recovery.
@@ -341,13 +351,21 @@ export function createCaseAppliers({
   // The same derivation, saving nothing (#2515): the AI preview's playbook-hunt tasks.
   const previewPlaybook = (caseId: string): Promise<PlaybookTask[]> => derivePlaybook(caseId, false);
 
-  async function derivePlaybook(caseId: string, persist: boolean): Promise<PlaybookTask[]> {
+  async function derivePlaybook(
+    caseId: string,
+    persist: boolean,
+    read: PlaybookStateRead = "own",
+  ): Promise<PlaybookTask[]> {
     if (!options.playbookStore || !options.stateStore)
       return options.playbookStore ? options.playbookStore.load(caseId) : [];
     // #2437: a closed or archived case is the handed-over record, and opening it must not change it.
     // Its stored tasks are returned as they are (load sorts them as sync does), nothing is re-derived.
     if (await isFrozenCase(store, caseId)) return options.playbookStore.load(caseId);
-    const state = await options.stateStore.load(caseId);
+    // "case-open": the read-only shared copy (routes/caseOpenState.ts), never modified by the derive.
+    const state =
+      read === "case-open"
+        ? await caseOpenState(store, options.stateStore).load(caseId)
+        : await options.stateStore.load(caseId);
     const { useTemplates } = await loadPlaybookControl(caseId);
     const aliasIndex = await loadHostAliasIndex(
       { assetOverrides: options.assetOverridesStore, fleet: options.velociraptorClientStore },
@@ -356,11 +374,14 @@ export function createCaseAppliers({
     // #1418: the AI-written per-finding tasks; a finding without one gets the deterministic fallback.
     const findingTasks = options.findingTaskStore ? await options.findingTaskStore.load(caseId) : {};
     const opts = { useTemplates, aliasIndex, findingTasks };
+    // #3664: the derive runs in slices, so a large case does not hold the server for seconds. It runs
+    // before the frozen re-check below, so a case closed while it ran is still never written.
+    const seeds = await derivePlaybookTasksYielding(state, opts);
     // #3494: a rebuild after synthesis runs detached, so the case may have closed during the loads.
     if (persist && (await isFrozenCase(store, caseId))) return options.playbookStore.load(caseId);
     return persist
-      ? options.playbookStore.sync(caseId, state, opts)
-      : options.playbookStore.previewSync(caseId, state, opts);
+      ? options.playbookStore.sync(caseId, state, opts, () => seeds)
+      : options.playbookStore.previewSync(caseId, state, opts, () => seeds);
   }
 
   return {

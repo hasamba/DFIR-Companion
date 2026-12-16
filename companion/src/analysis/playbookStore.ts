@@ -9,6 +9,7 @@ import type { InvestigationState, StepPriority } from "./stateTypes.js";
 import {
   PLAYBOOK_STATUSES,
   type DeriveOptions,
+  type DerivedTaskSeed,
   type PlaybookStatus,
   type PlaybookTask,
   playbookSchema,
@@ -22,6 +23,15 @@ import {
 } from "./playbook.js";
 import type { ContainmentAttribution } from "./playbookContainment.js";
 import type { CollectionLeadAttribution } from "./collectionLead.js";
+
+/**
+ * How sync/previewSync turn the case into task seeds: derivePlaybookTasks, or a sibling that gives the
+ * same seeds (#3664: the composition root passes derivePlaybookTasksYielding, which slices the work).
+ */
+export type DeriveTasks = (
+  state: InvestigationState,
+  opts: DeriveOptions,
+) => DerivedTaskSeed[] | Promise<DerivedTaskSeed[]>;
 
 // Per-case playbook store: a trackable checklist auto-derived from the case's next
 // steps + high-severity findings, plus analyst-added custom tasks. Kept in
@@ -289,21 +299,27 @@ export class PlaybookStore {
     caseId: string,
     state: InvestigationState,
     opts: DeriveOptions = {},
+    derive: DeriveTasks = derivePlaybookTasks,
   ): Promise<PlaybookTask[]> {
     const { tasks } = mergePlaybook(
       await this.load(caseId),
-      derivePlaybookTasks(state, opts),
+      await derive(state, opts),
       new Date().toISOString(),
     );
     return sortPlaybookTasks(tasks);
   }
 
-  sync(caseId: string, state: InvestigationState, opts: DeriveOptions = {}): Promise<PlaybookTask[]> {
+  sync(
+    caseId: string,
+    state: InvestigationState,
+    opts: DeriveOptions = {},
+    derive: DeriveTasks = derivePlaybookTasks,
+  ): Promise<PlaybookTask[]> {
     return playbookLock.runExclusive(caseId, async () => {
       const stored = await this.loadStored(caseId);
       const { tasks, changed } = mergePlaybook(
         stored ?? [],
-        derivePlaybookTasks(state, opts),
+        await derive(state, opts),
         new Date().toISOString(),
       );
       // #3494: the first sync of a case with evidence saves even an empty result, so the read

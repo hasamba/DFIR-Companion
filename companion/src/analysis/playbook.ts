@@ -10,7 +10,7 @@ import type {
 } from "./stateTypes.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import { collectSummary, isActionableCollect } from "./collectDirective.js";
-import { uncoveredCoreTactics, tacticCollectDirectives } from "./knownUnknowns.js";
+import { uncoveredCoreTactics, tacticCollectDirectives, type CollectPrebuilt } from "./knownUnknowns.js";
 import { rankHosts } from "./hostRanking.js";
 import type { HostAliasIndex } from "./hostAlias.js";
 import {
@@ -267,20 +267,37 @@ function findingSeed(f: Finding, input: FindingSeedInput, priority: StepPriority
 }
 
 // One tacticCollectDirectives call per tactic per derive, shared by every finding card and the
-// known-unknown tasks (same arguments, so the same output as calling it each time).
-function memoDirectives(
+// known-unknown tasks (same arguments, so the same output as calling it each time). `prebuilt` holds
+// the raw graph and corroboration maps (#3664) and the evidence graph (#3667); absent, they are built
+// here.
+export function memoDirectives(
   state: InvestigationState,
   topHosts: readonly string[],
   aliasIndex?: HostAliasIndex,
+  prebuilt?: CollectPrebuilt,
 ): (tactic: IrisTactic) => readonly CollectDirective[] {
   const cache = new Map<IrisTactic, readonly CollectDirective[]>();
   return (tactic) => {
     const hit = cache.get(tactic);
     if (hit) return hit;
-    const dirs = tacticCollectDirectives(tactic, state, state.forensicTimeline, topHosts, aliasIndex);
+    const dirs = tacticCollectDirectives(
+      tactic,
+      state,
+      state.forensicTimeline,
+      topHosts,
+      aliasIndex,
+      prebuilt,
+    );
     cache.set(tactic, dirs);
     return dirs;
   };
+}
+
+// What derivePlaybookTasks computes from the case before it builds seeds (#3664), when the caller
+// already computed it over this state and these options: derivePlaybookTasksYielding does, in slices.
+export interface PlaybookDerivePrebuilt {
+  topHosts: readonly string[];
+  directivesFor: (tactic: IrisTactic) => readonly CollectDirective[];
 }
 
 // Derive the candidate task list from the synthesized case state:
@@ -297,7 +314,13 @@ function memoDirectives(
 // this — the two seeds have unrelated keys), resolve the next step's pointer to a real finding id
 // and, when that finding is itself covered by an auto-task, fold the next step's actionable detail
 // into that finding's task instead of emitting a second, overlapping playbook entry.
-export function derivePlaybookTasks(state: InvestigationState, opts: DeriveOptions = {}): DerivedTaskSeed[] {
+//
+// `prebuilt` (#3664): the top hosts and directive memo, when the caller already computed them.
+export function derivePlaybookTasks(
+  state: InvestigationState,
+  opts: DeriveOptions = {},
+  prebuilt?: PlaybookDerivePrebuilt,
+): DerivedTaskSeed[] {
   const findingIds = new Set((state.findings ?? []).map((f) => f.id));
   const coveredFindingIds = new Set<string>();
   for (const f of state.findings ?? []) {
@@ -334,8 +357,8 @@ export function derivePlaybookTasks(state: InvestigationState, opts: DeriveOptio
     });
   }
   // Top hosts feed both the fallback task's collect directives and the known-unknown tasks below.
-  const topHosts = rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts;
-  const directivesFor = memoDirectives(state, topHosts, opts.aliasIndex);
+  const topHosts = prebuilt?.topHosts ?? rankHosts(state, { aliasIndex: opts.aliasIndex }).topHosts;
+  const directivesFor = prebuilt?.directivesFor ?? memoDirectives(state, topHosts, opts.aliasIndex);
   const eventsById = new Map(state.forensicTimeline.map((e) => [e.id, e] as const));
   for (const f of state.findings ?? []) {
     if (f.status === "dismissed") continue;

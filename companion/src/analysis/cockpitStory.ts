@@ -171,13 +171,14 @@ function stageFinding(
   return top ? { id: top.id, title: top.title, severity: top.severity } : null;
 }
 
-function buildStage(
+// One stage card from the stage's events, already in chronological order (#3668: the order is taken
+// apart from the card so cockpitStoryYielding.ts can sort each group with a turn between stages).
+export function buildStageFrom(
   tactic: IrisTactic,
-  events: readonly ForensicEvent[],
+  ordered: readonly ForensicEvent[],
   findings: readonly Finding[],
   aliasIndex?: HostAliasIndex,
 ): CockpitStoryStage {
-  const ordered = chronological(events);
   const earliest = ordered.find((event) => parseTime(event.timestamp) !== null);
   const headline = stageHeadline(ordered);
   // #3455: the card's host is the headline event's, so the card never puts one event's headline
@@ -198,21 +199,34 @@ function buildStage(
   };
 }
 
-interface StagedEvent {
+export interface StagedEvent {
   event: ForensicEvent;
   tactic: IrisTactic;
 }
 
 // The events the story is made of: graded above Info and mapped to a tactic. Timeline order kept.
 // One filter feeds both the stage cards and the shape, so the two can never disagree on the set.
+// `stageOf` is the per-event step, shared with cockpitStoryYielding.ts (#3668).
+export function stageOf(event: ForensicEvent): IrisTactic | undefined {
+  if (event.severity === "Info") return undefined;
+  return tacticForTechniques(event.mitreTechniques ?? [], event.description ?? "");
+}
+
 function stagedEvents(events: readonly ForensicEvent[]): StagedEvent[] {
   const staged: StagedEvent[] = [];
   for (const event of events) {
-    if (event.severity === "Info") continue;
-    const tactic = tacticForTechniques(event.mitreTechniques ?? [], event.description ?? "");
+    const tactic = stageOf(event);
     if (tactic) staged.push({ event, tactic });
   }
   return staged;
+}
+
+// Push into a map the caller owns: copying the group per event was quadratic and froze the server
+// for seconds on a case with tens of thousands of rows in one tactic.
+export function addToTacticGroup(byTactic: Map<IrisTactic, ForensicEvent[]>, item: StagedEvent): void {
+  const group = byTactic.get(item.tactic);
+  if (group) group.push(item.event);
+  else byTactic.set(item.tactic, [item.event]);
 }
 
 function storyStages(
@@ -220,16 +234,10 @@ function storyStages(
   findings: readonly Finding[],
   aliasIndex?: HostAliasIndex,
 ): CockpitStoryStage[] {
-  // Push into a map this function owns: copying the group per event was quadratic and froze the
-  // server for seconds on a case with tens of thousands of rows in one tactic.
   const byTactic = new Map<IrisTactic, ForensicEvent[]>();
-  for (const { event, tactic } of staged) {
-    const group = byTactic.get(tactic);
-    if (group) group.push(event);
-    else byTactic.set(tactic, [event]);
-  }
+  for (const item of staged) addToTacticGroup(byTactic, item);
   return STORY_STAGE_ORDER.filter((tactic) => byTactic.has(tactic)).map((tactic) =>
-    buildStage(tactic, byTactic.get(tactic) ?? [], findings, aliasIndex),
+    buildStageFrom(tactic, chronological(byTactic.get(tactic) ?? []), findings, aliasIndex),
   );
 }
 
@@ -264,34 +272,61 @@ function leadSentences(text: string): string {
 // `importedAt` is absent on rows that never came through the import seam; those cannot be dated
 // against the synthesis, so they never count as stale.
 function staleEventCount(events: readonly ForensicEvent[], synthesizedAt: string | null): number {
+  const isStale = staleCheck(synthesizedAt);
+  return isStale ? events.filter(isStale).length : 0;
+}
+
+// The per-event test behind staleEventCount; null when there is no conclusion to be stale against.
+export function staleCheck(synthesizedAt: string | null): ((event: ForensicEvent) => boolean) | null {
   const floor = parseTime(synthesizedAt ?? undefined);
-  if (floor === null) return 0;
-  return events.filter((event) => {
+  if (floor === null) return null;
+  return (event) => {
     const imported = parseTime(event.importedAt);
     return imported !== null && imported > floor;
-  }).length;
+  };
 }
 
 // #3469: a host the analyst ruled out of scope is not part of the story. `outOfScope` is the server's
 // canonical spellings — the same set the timeline's Hide out-of-scope reads, so a stale or
 // finding-linked host is never in it. The story's own events are split; the timeline is untouched.
+interface ScopeSplit {
+  kept: StagedEvent[];
+  leftOut?: { events: number; hosts: number };
+}
+
 function splitOutOfScope(
   staged: readonly StagedEvent[],
   outOfScope: ReadonlySet<string> | undefined,
   aliasIndex: HostAliasIndex | undefined,
-): { kept: StagedEvent[]; leftOut?: { events: number; hosts: number } } {
-  if (!outOfScope || outOfScope.size === 0) return { kept: [...staged] };
+): ScopeSplit {
+  const split = createScopeSplit(outOfScope, aliasIndex);
+  for (const item of staged) split.add(item);
+  return split.finish();
+}
+
+// splitOutOfScope's per-item step, shared with cockpitStoryYielding.ts (#3668). `add` says whether
+// the item was kept.
+export function createScopeSplit(
+  outOfScope: ReadonlySet<string> | undefined,
+  aliasIndex: HostAliasIndex | undefined,
+): { add(item: StagedEvent): boolean; finish(): ScopeSplit } {
   const kept: StagedEvent[] = [];
   const hosts = new Set<string>();
   let events = 0;
-  for (const item of staged) {
-    const name = canonicalHostName(item.event.asset ?? "");
-    if (name && outOfScope.has(name)) {
-      events++;
-      hosts.add(aliasIndex ? resolveHost(aliasIndex, name) : name);
-    } else kept.push(item);
-  }
-  return events ? { kept, leftOut: { events, hosts: hosts.size } } : { kept };
+  const scoped = outOfScope && outOfScope.size > 0 ? outOfScope : null;
+  return {
+    add(item) {
+      const name = scoped ? canonicalHostName(item.event.asset ?? "") : "";
+      if (scoped && name && scoped.has(name)) {
+        events++;
+        hosts.add(aliasIndex ? resolveHost(aliasIndex, name) : name);
+        return false;
+      }
+      kept.push(item);
+      return true;
+    },
+    finish: () => (events ? { kept, leftOut: { events, hosts: hosts.size } } : { kept }),
+  };
 }
 
 // `aliasIndex` (#2066) folds host spellings an analyst merged (or the fleet linked) into one host
@@ -302,26 +337,54 @@ export function deriveCockpitStory(
   aliasIndex?: HostAliasIndex,
   outOfScope?: ReadonlySet<string>,
 ): CockpitStory {
-  const synthesizedAt = synthMeta?.lastSynthesizedAt?.trim() || null;
+  const synthesizedAt = storySynthesizedAt(synthMeta);
   const { kept: staged, leftOut } = splitOutOfScope(
     stagedEvents(state.forensicTimeline),
     outOfScope,
     aliasIndex,
   );
   const stages = storyStages(staged, state.findings, aliasIndex);
-  return {
+  return assembleStory(state, synthMeta, {
     stages,
-    missingStages: missingStages(stages),
     shape: deriveStoryShape(
       staged.map((item) => item.event),
       aliasIndex,
     ),
+    staleEventCount: staleEventCount(state.forensicTimeline, synthesizedAt),
+    leftOut,
+  });
+}
+
+export function storySynthesizedAt(synthMeta?: StorySynthesisMeta): string | null {
+  return synthMeta?.lastSynthesizedAt?.trim() || null;
+}
+
+// The parts of the story that walk the timeline; the rest is read straight off the state.
+export interface StoryParts {
+  stages: CockpitStoryStage[];
+  shape: CockpitStoryShape;
+  staleEventCount: number;
+  leftOut?: { events: number; hosts: number };
+}
+
+// The one place the story object is put together, so the sync and the sliced derive (#3668) give the
+// same keys in the same order.
+export function assembleStory(
+  state: InvestigationState,
+  synthMeta: StorySynthesisMeta | undefined,
+  parts: StoryParts,
+): CockpitStory {
+  const synthesizedAt = storySynthesizedAt(synthMeta);
+  return {
+    stages: parts.stages,
+    missingStages: missingStages(parts.stages),
+    shape: parts.shape,
     conclusion: leadSentences(state.lastSummary),
     attackerPath: leadSentences(state.attackerPath),
     synthesizedAt,
-    staleEventCount: staleEventCount(state.forensicTimeline, synthesizedAt),
+    staleEventCount: parts.staleEventCount,
     // No finished synthesis means no conclusions, so there is nothing to be stale.
     conclusionsOutOfDate: Boolean(synthMeta?.outOfDate) && synthesizedAt !== null,
-    ...(leftOut ? { outOfScopeLeftOut: leftOut } : {}),
+    ...(parts.leftOut ? { outOfScopeLeftOut: parts.leftOut } : {}),
   };
 }

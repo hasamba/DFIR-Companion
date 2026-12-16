@@ -203,18 +203,45 @@ export interface ScoreIocsContext {
   whitelistRules?: readonly IocWhitelistRule[]; // IOC-whitelist rules (omit when the caller lacks store access)
 }
 
+/**
+ * The per-event signals scoreIocs derives over `(iocs, events)`, when the caller already built them
+ * over exactly those (#3664: scoreIocsFromStateYielding builds them in slices).
+ */
+export interface IocRiskEventSignals {
+  sources: Record<string, string[]>; // deriveIocSources
+  independent: Record<string, number>; // deriveIocIndependentTools
+  sevRank: Record<string, number>; // deriveIocSeverityRank
+}
+
 /** Grade every IOC. Derives each signal bundle from the shared helpers, then calls scoreIoc. Pure. */
 export function scoreIocs(
   iocs: readonly IOC[],
   events: readonly ForensicEvent[],
   ctx: ScoreIocsContext,
+  prebuilt?: IocRiskEventSignals,
 ): Record<string, IocRisk> {
-  const sources = deriveIocSources(iocs, events);
-  const independent = deriveIocIndependentTools(iocs, events);
-  const sevRank = deriveIocSeverityRank(iocs, events);
+  const signals: IocRiskEventSignals = prebuilt ?? {
+    sources: deriveIocSources(iocs, events),
+    independent: deriveIocIndependentTools(iocs, events),
+    sevRank: deriveIocSeverityRank(iocs, events),
+  };
+  const score = createIocScorer(events, ctx, signals);
   const out: Record<string, IocRisk> = {};
+  for (const ioc of iocs) out[ioc.id] = score(ioc);
+  return out;
+}
+
+/**
+ * One IOC's grade, given the case's events, context and per-event signals (#3664: scoreIocs and
+ * scoreIocsFromStateYielding share it). The behavioral index is built on first need, once per scorer.
+ */
+export function createIocScorer(
+  events: readonly ForensicEvent[],
+  ctx: ScoreIocsContext,
+  { sources, independent, sevRank }: IocRiskEventSignals,
+): (ioc: IOC) => IocRisk {
   let behavioral: BehavioralIndex | undefined; // built on first need, once per call (#3556)
-  for (const ioc of iocs) {
+  return (ioc) => {
     const mentionedHash = isMentionedHash(ioc);
     const mentionedNetwork = isMentionedIoc(ioc);
     const verdictClass = classifyVerdict(ioc, {
@@ -250,13 +277,12 @@ export function scoreIocs(
       ...(mentionedNetwork ? { mentionedNetwork } : {}),
     });
     const seenIndependently = independent[ioc.id];
-    out[ioc.id] = {
+    return {
       ...risk,
       role: iocRole(ioc, risk.score),
       ...(seenIndependently !== undefined ? { independentTools: seenIndependently } : {}),
     };
-  }
-  return out;
+  };
 }
 
 /**
@@ -309,26 +335,39 @@ export const RISK_TIER_RANK: Record<IocRiskTier, number> = {
  * KEV/NSRL/whitelist context when the caller has store access (the dashboard endpoint) for full
  * fidelity; omit it (report/synthesis) to score on verdict + severity + corroboration alone.
  */
+export interface ScoreIocsFromStateOptions {
+  kevCatalog?: KevCatalog;
+  nsrlHashes?: ReadonlySet<string>;
+  whitelistRules?: readonly IocWhitelistRule[];
+}
+
 export function scoreIocsFromState(
   state: InvestigationState,
-  opts: {
-    kevCatalog?: KevCatalog;
-    nsrlHashes?: ReadonlySet<string>;
-    whitelistRules?: readonly IocWhitelistRule[];
-  } = {},
+  opts: ScoreIocsFromStateOptions = {},
 ): Record<string, IocRisk> {
-  // The asset graph's host assets are the trimmed `asset` of every event that has one, kept in the
-  // first spelling seen; shortHost lowercases, so the spelling does not matter. Read them straight
-  // from the timeline instead of building the whole graph for its host names (#3619).
   const hostNames = new Set<string>();
-  for (const e of state.forensicTimeline) {
-    const asset = e.asset?.trim();
-    if (asset) hostNames.add(shortHost(asset));
-  }
-  return scoreIocs(state.iocs, state.forensicTimeline, {
+  for (const e of state.forensicTimeline) addCaseHostName(hostNames, e);
+  return scoreIocs(state.iocs, state.forensicTimeline, scoreIocsFromStateContext(hostNames, opts));
+}
+
+// The asset graph's host assets are the trimmed `asset` of every event that has one, kept in the
+// first spelling seen; shortHost lowercases, so the spelling does not matter. Read them straight
+// from the timeline instead of building the whole graph for its host names (#3619). One event's
+// step, shared with scoreIocsFromStateYielding (#3664).
+export function addCaseHostName(hostNames: Set<string>, e: ForensicEvent): void {
+  const asset = e.asset?.trim();
+  if (asset) hostNames.add(shortHost(asset));
+}
+
+/** The scoring context scoreIocsFromState grades with, from the case's host names and its options. */
+export function scoreIocsFromStateContext(
+  hostNames: ReadonlySet<string>,
+  opts: ScoreIocsFromStateOptions,
+): ScoreIocsContext {
+  return {
     hostNames,
     kevCatalog: opts.kevCatalog,
     nsrlHashes: opts.nsrlHashes ?? new Set(),
     whitelistRules: opts.whitelistRules ?? [],
-  });
+  };
 }

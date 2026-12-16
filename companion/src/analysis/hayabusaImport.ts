@@ -67,7 +67,7 @@ import {
   type DecisionTally,
   type ImportDebugRecorder,
 } from "./rowDecisionDebug.js";
-import { createSliceClock, yieldToEventLoop } from "./yieldToEventLoop.js";
+import { createItemSliceClock, yieldSlice, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { titleSafe } from "./velociraptorTitle.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
@@ -588,10 +588,10 @@ export async function parseHayabusaRecordsYielding(
   const run = startParse(extracted, opts);
   if (!run) return emptyResult();
   await yieldToEventLoop(); // extraction is one block; let queued requests in before mapping starts
-  const clock = createSliceClock();
+  const clock = createItemSliceClock();
   for (const item of run.records) {
     mapOne(run, item);
-    if (clock.due()) await yieldToEventLoop();
+    if (clock.due()) await yieldSlice(clock);
   }
   const ledger = opts.recordLedger;
   if (!ledger) return finishParse(run);

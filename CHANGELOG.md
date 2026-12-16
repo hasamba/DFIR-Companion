@@ -21,7 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Faster imports into a large case** — each file merged into a case with correlation-trigger rows takes about half the time it did (100k events: ~20 s → ~11 s per file), with the same results (part of #3676)
+- **No freeze from the playbook, asset graph, host ranking and IOC-risk panels** — on a large case they now compute in small steps, so the server keeps answering; the playbook's first build reuses the case copy already in memory (closes #3664)
+- **No freeze from the Known Unknowns panel** — its host ranking and collection directives compute in small steps instead of one long block (closes #3666)
+- **Faster evidence graph** — a quadratic duplicate check is gone and the panel and playbook build it in small steps (closes #3667)
+- **No freeze from the cockpit story** — the story computes in small steps on every cockpit open and card action (closes #3668)
+- **Faster playbook match** — the technique sequence is indexed once, with identical results (closes #3669)
+- **Sliced work no longer pays a clock read per item** — loops over many cheap items read the timer every few items, so tagging and the sliced panels finish sooner in total (closes #3671)
+- **Faster timeline gap detection** — each timestamp is parsed once, with identical gaps (closes #3672)
+- **KEV coverage list updated** — Broadcom-filed vCenter and ONLYOFFICE are watched; VMware Tools and Broadcom-filed ESXi are excluded (closes #3663)
+- **Hunt-folder restart test is no longer flaky** — the test waits for the stopped sweep's file moves before restarting (closes #3658)
 - **Live updates wait out a busy server** — a slow case-state read now says "server busy — waiting for the case state" and keeps waiting instead of giving up with "could not be refreshed" (closes #3677)
+- **Reconnect catch-up no longer leaves panels stale** — after a reconnect, the case-state refresh is retried if it hangs and never runs twice beside a live update (closes #3679)
 - **Repetitive cloud exports no longer refused as a gzip bomb** — the streamed cloud import's decompression-ratio limit is raised from 100× to 1,000×
 - **No server freeze while a large case opens** — the case's events now arrive from the database in small pieces instead of one huge reply that froze the server for 11-14 s during the open (closes #3660)
 - **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)

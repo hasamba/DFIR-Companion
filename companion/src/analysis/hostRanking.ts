@@ -11,7 +11,8 @@
 // take top-host slots before any other host (still at most MAX_TOP_HOSTS).
 
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
-import { extractAccounts, buildAssetGraph } from "./assetGraph.js";
+import { buildAssetGraph, type AssetGraph } from "./assetGraph.js";
+import { eventAccounts } from "./eventAccounts.js";
 import { rankConnectiveIocs } from "./iocAnchors.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 
@@ -68,25 +69,42 @@ export interface RankHostsOptions {
 }
 
 export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}): HostRankingResult {
-  const max = opts.max ?? 20;
-  const coverage = opts.coverage ?? 0.7;
+  // One asset graph serves both the connective ranking and the per-entity IOC ids — it was built
+  // twice from the same input (#3619).
+  const graph = buildAssetGraph(state, undefined, opts.aliasIndex);
+  const acc = createHostRankAccumulator(state, graph, opts);
+  for (const e of state.forensicTimeline) acc.add(e);
+  return acc.finish();
+}
+
+/**
+ * The corroboration maps rankConnectiveIocs reads, when the caller already built them over exactly
+ * `(state.iocs, state.forensicTimeline)` (#3664).
+ */
+export interface HostRankCorroboration {
+  sources: Record<string, string[]>;
+  independent: Record<string, number>;
+}
+
+/**
+ * rankHosts in three parts (#3664): `add` each forensic event in order, then `finish`. rankHosts runs
+ * it in one go; rankHostsYielding (hostRankingYielding.ts) runs the same steps in slices. `graph` must
+ * be buildAssetGraph(state, undefined, opts.aliasIndex).
+ */
+export interface HostRankAccumulator {
+  add(e: ForensicEvent): void;
+  finish(): HostRankingResult;
+}
+
+export function createHostRankAccumulator(
+  state: InvestigationState,
+  graph: AssetGraph,
+  opts: RankHostsOptions = {},
+  corroboration?: HostRankCorroboration,
+): HostRankAccumulator {
   const aliasIndex = opts.aliasIndex;
   const resolve = (raw: string): string => (aliasIndex ? resolveHost(aliasIndex, raw) : raw);
-
-  // Connective IOC reach per host (#200). Threading the same aliasIndex through here is what keeps
-  // a split host ("WIN11" / "WIN11.windomain.local") from being counted as two distinct hosts for
-  // the `minHosts` connective gate AND from double-incrementing connByHost below (both spellings
-  // resolve to the same key, so an unresolved anchor would bump it twice).
-  // One asset graph serves both the connective ranking and the per-entity IOC ids below — it was
-  // built twice from the same input (#3619).
-  const graph = buildAssetGraph(state, undefined, aliasIndex);
-  const connByHost = new Map<string, number>();
-  for (const a of rankConnectiveIocs(state, state.forensicTimeline, { max: 50, aliasIndex, graph })) {
-    for (const h of a.hosts) {
-      const key = resolve(h).toLowerCase();
-      connByHost.set(key, (connByHost.get(key) ?? 0) + 1);
-    }
-  }
+  const connByHost = connectiveCountByHost(state, graph, resolve, aliasIndex, corroboration);
 
   const map = new Map<string, Acc>();
   const ensure = (type: "host" | "account", name: string): Acc => {
@@ -98,30 +116,69 @@ export function rankHosts(state: InvestigationState, opts: RankHostsOptions = {}
     }
     return a;
   };
-  const bump = (a: Acc, e: ForensicEvent): void => {
-    a.total++;
-    a.ids.push(e.id);
-    if (e.severity === "Critical") a.crit++;
-    else if (e.severity === "High") a.high++;
-    else if (e.severity === "Medium") a.med++;
-    for (const t of e.mitreTechniques ?? []) a.tech.add(t);
-    const ts = e.timestamp ?? "";
-    if (ts) {
-      if (!a.first || ts < a.first) a.first = ts;
-      if (!a.last || ts > a.last) a.last = ts;
-    }
+  return {
+    add(e) {
+      if (e.asset && e.asset.trim()) bump(ensure("host", resolve(e.asset.trim())), e);
+      for (const acct of eventAccounts(e)) bump(ensure("account", acct), e);
+    },
+    finish: () => finishRanking([...map.values()], connByHost, graph, opts),
   };
+}
 
-  for (const e of state.forensicTimeline) {
-    if (e.asset && e.asset.trim()) bump(ensure("host", resolve(e.asset.trim())), e);
-    for (const acct of extractAccounts(e.description ?? "")) bump(ensure("account", acct), e);
+// Connective IOC reach per host (#200). Threading the same aliasIndex through here is what keeps
+// a split host (a short name and its FQDN) from being counted as two distinct hosts for
+// the `minHosts` connective gate AND from double-incrementing connByHost below (both spellings
+// resolve to the same key, so an unresolved anchor would bump it twice).
+function connectiveCountByHost(
+  state: InvestigationState,
+  graph: AssetGraph,
+  resolve: (raw: string) => string,
+  aliasIndex: HostAliasIndex | undefined,
+  corroboration: HostRankCorroboration | undefined,
+): Map<string, number> {
+  const connByHost = new Map<string, number>();
+  const anchors = rankConnectiveIocs(state, state.forensicTimeline, {
+    max: 50,
+    aliasIndex,
+    graph,
+    ...(corroboration ? { sources: corroboration.sources, independent: corroboration.independent } : {}),
+  });
+  for (const a of anchors) {
+    for (const h of a.hosts) {
+      const key = resolve(h).toLowerCase();
+      connByHost.set(key, (connByHost.get(key) ?? 0) + 1);
+    }
   }
+  return connByHost;
+}
 
+function bump(a: Acc, e: ForensicEvent): void {
+  a.total++;
+  a.ids.push(e.id);
+  if (e.severity === "Critical") a.crit++;
+  else if (e.severity === "High") a.high++;
+  else if (e.severity === "Medium") a.med++;
+  for (const t of e.mitreTechniques ?? []) a.tech.add(t);
+  const ts = e.timestamp ?? "";
+  if (ts) {
+    if (!a.first || ts < a.first) a.first = ts;
+    if (!a.last || ts > a.last) a.last = ts;
+  }
+}
+
+function finishRanking(
+  entities: readonly Acc[],
+  connByHost: ReadonlyMap<string, number>,
+  graph: AssetGraph,
+  opts: RankHostsOptions,
+): HostRankingResult {
+  const max = opts.max ?? 20;
+  const coverage = opts.coverage ?? 0.7;
   // Per-entity connected IOC ids (#237) — reuse the asset graph's already-computed linkage
   // (structured fields + related-finding IOCs + description matches) instead of re-deriving it.
   const iocIdsByKey = new Map(graph.assets.map((a) => [a.id, a.iocIds] as const));
 
-  const ranks: EntityRank[] = [...map.values()]
+  const ranks: EntityRank[] = entities
     .map((a) => {
       const key = `${a.type}:${a.name.toLowerCase()}`;
       const connectiveIocs = a.type === "host" ? (connByHost.get(a.name.toLowerCase()) ?? 0) : 0;

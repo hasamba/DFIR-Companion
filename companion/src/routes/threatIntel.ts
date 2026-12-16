@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { caseOpenState, loadCaseOpenState } from "./caseOpenState.js";
-import { loadIocRiskInputs } from "./iocRiskInputs.js";
+import { scoreIocRiskTracked } from "./iocRiskInputs.js";
 import { ZodError } from "zod";
 import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enrichControl.js";
 import { enrichIocs } from "../enrichment/enrichService.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
-import { scoreIocsFromState } from "../analysis/iocRiskScore.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
 import { sendAllIocChains, sendOneIocChain, sendProvenanceFailure } from "./iocProvenanceChainOne.js";
 import { parseWhitelistText, toWhitelistCsv, validateRuleInput } from "../analysis/iocWhitelist.js";
@@ -157,7 +156,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       }
       const state = await loadCaseOpenState(ctx, req.params.id, res);
       if (clientGone(res)) return; // #2121: no scoring for a client that has gone
-      return res.status(200).json(scoreIocsFromState(state, await loadIocRiskInputs(options)));
+      return res.status(200).json(await scoreIocRiskTracked(state, options)); // sliced, tracked
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

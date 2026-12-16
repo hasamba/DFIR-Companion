@@ -81,7 +81,7 @@ function mixedState(): InvestigationState {
   return s;
 }
 
-async function makeApp(root?: string) {
+async function makeApp(root?: string, { syncPlaybook = true } = {}) {
   const store = new CaseStore(root ?? (await mkdtemp(join(tmpdir(), "dfir-3509-"))));
   const stateStore = new StateStore(store);
   const pipeline = buildRuntimePipeline({
@@ -102,7 +102,7 @@ async function makeApp(root?: string) {
   if (!root) {
     await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
     await stateStore.save(mixedState());
-    expect((await request(app).post("/cases/c1/playbook/sync")).status).toBe(200);
+    if (syncPlaybook) expect((await request(app).post("/cases/c1/playbook/sync")).status).toBe(200);
   }
   return { app, store, stateStore, pipeline };
 }
@@ -200,5 +200,39 @@ describe("Playbook GET and coach read the shared case-open state (#3509)", () =>
     expect(loads).toHaveBeenCalledTimes(1);
     expect(after).not.toEqual(before);
     loads.mockRestore();
+  });
+});
+
+// #3664: a case that has never had a playbook saved derives it on the first read (#3494). That first
+// build is a panel read, so it reads the case through the shared case-open copy too, instead of a
+// whole-case load of its own, and it must not write into that (deep-frozen) copy.
+describe("the playbook's first build reads the shared case-open copy (#3664)", () => {
+  const shape = (tasks: { id: string; title: string; description: string; priority: string }[]) =>
+    tasks.map(({ id, title, description, priority }) => ({ id, title, description, priority }));
+
+  it("a first playbook read and a panel GET at one revision cost one whole-case load", async () => {
+    const { app, stateStore } = await makeApp(undefined, { syncPlaybook: false });
+    await stateStore.patchStateMeta("c1", { touched: "1" }); // a fresh revision: nothing kept
+    const real = stateStore.load.bind(stateStore);
+    const loaded: InvestigationState[] = [];
+    const loads = vi.spyOn(stateStore, "load").mockImplementation(async (...args) => {
+      const state = await real(...args);
+      loaded.push(state);
+      return state;
+    });
+    const [playbook] = await Promise.all([get(app, "/playbook"), get(app, "/hypotheses")]);
+    expect(loads).toHaveBeenCalledTimes(1);
+    expect(playbook.tasks.length).toBeGreaterThan(0); // the first build really ran
+    expect(Object.isFrozen(loaded[0].forensicTimeline[0])).toBe(true); // over the frozen shared copy
+    loads.mockRestore();
+  });
+
+  it("the first build gives the tasks a sync over its own load gives, and saves them", async () => {
+    const first = await makeApp(undefined, { syncPlaybook: false });
+    const read = await get(first.app, "/playbook");
+    const synced = await makeApp();
+    const viaSync = await get(synced.app, "/playbook");
+    expect(shape(read.tasks)).toEqual(shape(viaSync.tasks));
+    expect(await new PlaybookStore(first.store).loadStored("c1")).not.toBeNull(); // derived once, saved
   });
 });

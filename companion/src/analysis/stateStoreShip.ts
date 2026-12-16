@@ -1,7 +1,7 @@
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import { compactEventProvenance } from "./canonicalProvenanceCompact.js";
-import { createSliceClock, yieldToEventLoop } from "./yieldToEventLoop.js";
+import { createSliceClock, yieldSlice } from "./yieldToEventLoop.js";
 
 // What save() writes for a forensic row, so a targeted write stores exactly what a full save would.
 export const storedForm = (e: ForensicEvent): ForensicEvent =>
@@ -65,7 +65,7 @@ export async function shippedSave(state: InvestigationState): Promise<FullSave> 
   const rows = state.forensicTimeline;
   for (let i = 0; i < rows.length; i++) {
     shipRow(forensicRows, i, storedForm(rows[i]));
-    if (clock.due()) await yieldToEventLoop();
+    if (clock.due()) await yieldSlice(clock);
   }
   return { state: { ...state, forensicTimeline: [] }, forensicRows, count: rows.length };
 }

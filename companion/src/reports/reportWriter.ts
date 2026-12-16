@@ -20,8 +20,9 @@ import { forensicTimelineCsv, geoMapCsv } from "./csv.js";
 import { buildAttackLayer, type NavigatorLayer } from "./attackLayer.js";
 import { toTimesketchJsonl } from "../integrations/timesketch/timesketchMap.js";
 import { buildAssetGraph, type AssetGraph, type TimeWindow } from "../analysis/assetGraph.js";
+import { buildAssetGraphYielding } from "../analysis/assetGraphYielding.js";
 import { buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
-import { evidenceGraphRead, type EvidenceGraphRead } from "../analysis/sharedHostLinks.js";
+import { evidenceGraphReadYielding, type EvidenceGraphRead } from "../analysis/sharedHostLinks.js";
 import type { ClockSkewStore } from "../analysis/clockSkewStore.js";
 import type { HostDuplicateDismissalStore } from "../analysis/hostDuplicateDismissals.js";
 import { buildAttackPhases, DEFAULT_GAP_SECONDS, type AttackPhase } from "../analysis/burstDetect.js";
@@ -31,7 +32,9 @@ import { detectGapsWithWaves, gapOptionsFor } from "../analysis/activityWaves.js
 import { buildSwimlaneData, type SwimlaneData, type SwimlaneGroupBy } from "../analysis/swimlane.js";
 import { deriveIocSources } from "../analysis/iocCorroboration.js";
 import { buildAdversaryHintsResult, type AdversaryHintsResult } from "../analysis/adversaryHints.js";
-import { rankHosts, type HostRankingResult } from "../analysis/hostRanking.js";
+import type { HostRankingResult } from "../analysis/hostRanking.js";
+import { rankHostsYielding } from "../analysis/hostRankingYielding.js";
+import { trackedWork } from "../analysis/pendingWork.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import type { CaseFleetInventory } from "../analysis/velociraptorClientStore.js";
 import {
@@ -358,16 +361,16 @@ export class ReportWriter {
   // time `window` (#83) further narrows the graph to events in that range before overrides apply.
   async assetGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<AssetGraph> {
     const state = await this.loadFilteredState(caseId, false, signal);
-    const graph = buildAssetGraph(state, window);
+    const graph = await trackedWork(() => buildAssetGraphYielding(state, window)); // #3664: sliced, tracked
     const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
     return applyAssetOverrides(graph, overrides);
   }
 
-  // The causal evidence chain graph (process trees + lateral movement) for the case, derived on
-  // demand with the same scope/legitimate filtering as the report. An optional time `window` (#83)
-  // narrows it to events in that range.
+  // The causal evidence chain graph (process trees + lateral movement) for the case, with the report's
+  // scope/legitimate filtering. An optional time `window` (#83) narrows it to events in that range.
   async evidenceGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<EvidenceGraphRead> {
-    return evidenceGraphRead(await this.loadFilteredState(caseId, false, signal), window);
+    const state = await this.loadFilteredState(caseId, false, signal);
+    return trackedWork(() => evidenceGraphReadYielding(state, window)); // #3667: in slices, tracked
   }
 
   // Ordered lateral-movement chains (entry host → pivot → ... → target, #92) for the case, derived
@@ -467,7 +470,7 @@ export class ReportWriter {
       { assetOverrides: this.assetOverrides, fleet: this.fleet },
       caseId,
     );
-    return rankHosts(state, { aliasIndex });
+    return trackedWork(() => rankHostsYielding(state, { aliasIndex })); // sliced and tracked
   }
 
   // D3FEND defensive countermeasures (#178): for each ATT&CK technique the case identified, the
