@@ -36,6 +36,7 @@ export const IMPORTER_LABELS = [
   "nuclei",
   "wazuh",
   "bashhistory",
+  "pstranscript",
   "ecar",
   "crowdstrike",
   "snort",

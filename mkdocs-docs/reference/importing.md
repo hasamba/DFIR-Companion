@@ -87,6 +87,7 @@ import.
 | **Mobile** | iLEAPP / ALEAPP TSV exports (iOS and Android extractions), one artifact per import. Generic by design: LEAPP artifacts share no schema, so the parser finds each row's time column and renders the rest. A table with no time column (installed apps, permissions, accounts) is imported **undated** — see below |
 | **Exfiltration tooling** | rclone configuration (`rclone.conf`), rclone transfer log, MEGAsync/megacmd log — recovers remote destinations, file names, outcomes and the byte total. **Credentials are redacted in the parser**, so no token or secret key is ever stored, displayed, exported or sent to an AI |
 | **Malware analysis** | CAPEv2 report.json, CrowdStrike Falcon Sandbox summary JSON, sandbox report arrays, YARA CLI scan output (`yara -s -m`) |
+| **PowerShell transcripts** | Transcript `.txt` files (`PowerShell_transcript.<host>.<random>.<time>.txt`) and Log Analytics transcript tables (`PSTranscript_CL` or any custom table name; JSON or JSON Lines rows with `RawData` + `FilePath`) — one event per command, graded like a logged script block — see [PowerShell transcripts](#powershell-transcripts) |
 | **Vulnerability scans** | Nuclei results — JSON Lines (`-jsonl` / `-je`) or the JSON-array export; each finding is an exposure, not attacker activity — see [Nuclei scan results](#nuclei-scan-results) |
 | **Super-timeline** | Plaso/log2timeline psort CSV (dynamic and l2tcsv) — files over 200 MB are streamed line-by-line automatically; filter your `psort` output first to reduce size |
 | **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps), auditd logs (raw/ausearch/aureport), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
@@ -695,6 +696,46 @@ What each finding becomes:
   file itself is kept as evidence, like every import.
 - A line that is not a usable finding (bad JSON, no template, no time, no target) is skipped and counted in
   the import note; the rest of the file still imports.
+
+### PowerShell transcripts
+
+A PowerShell transcript holds the commands typed at a PowerShell prompt and what they printed. Import it in
+either of two forms; both are recognised on their own:
+
+- **The transcript file**: `PowerShell_transcript.<host>.<random>.<time>.txt`, written by
+  `Start-Transcript` or by the "Turn on PowerShell Transcription" policy.
+- **A Log Analytics export** of a custom table that collects those files: one row per transcript line, with
+  `Computer`, `FilePath`, `RawData` and `TimeGenerated`. The table is often `PSTranscript_CL`, but the name
+  does not matter. Export the query result as JSON (or JSON Lines). A CSV export is not read.
+
+What you see:
+
+- **One event per command**, described as *"PowerShell transcript command [&lt;user&gt;]: &lt;command&gt;"*,
+  on the transcript's host. The event details name the user, the Run As user, the process ID and the
+  transcript file.
+- **Commands are graded like a logged script block (event 4104).** A command is Info unless the
+  PowerShell tables find something: credential dumping is High, and a download cradle, an encoded command or
+  an execution-policy bypass is Medium. Discovery commands (`whoami`, `net group`) get their ATT&CK
+  technique but stay Info. The content tagger then runs as for every import, so an Info command is
+  searchable in the super-timeline and the AI does not read it unless a rule grades it up.
+- **One event per PowerShell launch**: *"PowerShell transcript session started"* with the full
+  `powershell.exe` command line from the transcript header. It is graded on its own, so an
+  `-EncodedCommand` launch shows there and does not raise the commands that ran in it.
+- **One output event per transcript** with the lines the commands printed and PowerShell's error records.
+  It is Info and is not graded by the command tables, but you can search it and the content tagger reads it.
+- The same command, launch or output from one user on one host is **one row with a count**, with its first
+  and last time. Automation runs the same commands thousands of times.
+- Lines PowerShell writes for itself on every run (`$global:?` and the `Out-String` record) are left out.
+
+Time and order:
+
+- **A transcript file** gives each command its own `Command start time`. That time is the host's local
+  clock with no time zone, so it is read as UTC and the import note says so.
+- **A Log Analytics export** does not keep the line order of a file: lines collected in the same second
+  arrive mixed. Each command therefore takes its row's `TimeGenerated`. An output line cannot be tied to
+  the command that printed it, so the output event lists the transcript's distinct lines, not in file
+  order. A user, Run As user or process ID shows only when the whole file has one value for it.
+- Rows in the export that are not transcript lines are skipped and counted in the import note.
 
 ### Sandbox reports (CAPEv2, Falcon Sandbox)
 

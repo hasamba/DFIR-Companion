@@ -27,6 +27,7 @@ import { looksLikeSysdig } from "./sysdigImport.js";
 import { looksLikeNuclei } from "./nucleiImport.js";
 import { looksLikeWinEventXml } from "./evtxXmlImport.js";
 import { looksLikeBashHistory } from "./bashHistoryImport.js";
+import { looksLikePsTranscriptFile, looksLikePsTranscriptRow } from "./psTranscriptImport.js";
 import { isEcarRecord } from "./ecarImport.js";
 import { isCrowdstrikeRecord, isCrowdstrikeWrapper, crowdstrikeCsvSig } from "./crowdstrikeImport.js";
 import { isCrowdstrikeAlertFile } from "./crowdstrikeAlert.js";
@@ -58,6 +59,7 @@ import {
   looksLikeRcloneEvidence,
   looksLikeVelociraptorFile,
   sqliteRowStateCsvSig,
+  isVolatilityMap,
 } from "./importDetectSources.js";
 
 // The kind list lives in importerSpec.ts, where a custom importer id is checked against it — one array, so the union and the shadow-guard can never drift.
@@ -380,19 +382,6 @@ function isVolatility(s: Row): boolean {
     return true;
   return false;
 }
-// A combined Volatility export `{ "windows.pslist.PsList": [rows], … }` — every value an array, a
-// key led by a lowercase OS prefix (Velociraptor artifact maps use a capitalized "Windows.", so the
-// case disambiguates). Checked before the Velociraptor artifact-map signature, which it would match.
-function isVolatilityMap(root: unknown): boolean {
-  if (!isObject(root) || Array.isArray(root)) return false;
-  const entries = Object.entries(root);
-  return (
-    entries.length > 0 &&
-    entries.every(([, v]) => Array.isArray(v)) &&
-    entries.some(([k]) => /^(windows|linux|mac)\.[a-z]/.test(k))
-  );
-}
-
 // TheHive 5 case/alert export: a record with `_type: "case"` or `_type: "alert"`, OR an array
 // of observable objects (each carrying `dataType` + `data`).
 // Elasticsearch guard: any record with a `_source` field is an ES hit wrapper — not TheHive.
@@ -428,6 +417,7 @@ function detectJson(root: unknown, sample: Row): ImportKind {
   if (isMobsfReport(root)) return "mobsfpermission";
   if (isMobsfIosReport(root)) return "mobsfpermission"; // #1136: same kind, ingest dispatches internally
   if (isNfdumpFlowRecord(sample)) return "exporterflow";
+  if (looksLikePsTranscriptRow(sample)) return "pstranscript"; // #3694: Log Analytics transcript-line rows
   // Nuclei findings (#3637): before the network/SIEM catch-alls their host/ip/port would trip.
   if (looksLikeNuclei(sample)) return "nuclei";
   // Falcon (#2592): sensor rows, API alerts/detects, and LogScale rows wrapping third-party data.
@@ -700,6 +690,7 @@ export function detectImportKind(filename: string, text: string): ImportKind {
   // AWS VPC Flow Log default (v2) format — 14 fields, specific enough not to collide below.
   if (isAwsFlowLogLine(t.split(/\r\n|\r|\n/, 1)[0] ?? "")) return "awsflowlog";
 
+  if (looksLikePsTranscriptFile(filename, t)) return "pstranscript"; // #3694: a PowerShell transcript .txt
   // Linux/Unix shell history — by filename, or the bash `#<epoch>`/zsh extended-history signature.
   if (looksLikeBashHistory(filename, t)) return "bashhistory";
 

@@ -58,6 +58,7 @@ export const IMPORT_KINDS = [
   "wazuh",
   "thehive",
   "bashhistory",
+  "pstranscript",
   "snort",
   "yara",
   "combinedlog",

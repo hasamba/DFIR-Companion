@@ -1,0 +1,280 @@
+// Deterministic importer for PowerShell transcripts (#3694) — a transcript `.txt` file, or a Log
+// Analytics custom table (`PSTranscript_CL`) holding one transcript line per row. The line model and
+// the two rebuilds live in psTranscriptParse.ts; this module turns a rebuilt transcript into events.
+//
+// Two kinds of event, each graded on its own text only:
+//  - one per COMMAND typed at a prompt, graded exactly as a logged 4104 script block is in
+//    siemImport.mapWindows: Info by default (the 4104 table's grade), raised by scriptBlockSignal
+//    (strong → High, weak → Medium; discovery techniques tag without raising). The content tagger
+//    then runs on these rows at the route seam like on every import (merge → tagger → demote), so an
+//    Info command stays in the super-timeline unless a rule grades it up.
+//  - one per POWERSHELL LAUNCH (the header's `Host Application`, the full powershell.exe command
+//    line), graded by the same signal: this is where `-EncodedCommand`, a hidden window or a
+//    download cradle on the command line shows. The launch line is never part of a command's text,
+//    so a suspicious launch does not lend its grade to the ordinary commands that followed it.
+//
+// Not a script-block record: a transcript command is a line a person or script entered and the
+// engine ran, so the rows carry their own source ("PowerShell transcript") and never the 4104 head
+// that the script-block finding passes key on (scriptBlockCommands.isScriptRecord).
+//
+// Bundled Sigma rules cover cloud and web sources only (sigmaLogSources.ts); a Windows 4104 row is
+// not Sigma-graded at import either, so there is no Sigma pass to share here.
+
+import { createHash } from "node:crypto";
+import {
+  aggregateEvents,
+  extractRecords,
+  maxEventsDefault,
+  oneLine,
+  textIocs,
+  type MappedEvent,
+  type SiemImportOptions,
+  type SiemIoc,
+  type SiemParseResult,
+} from "./siemImport.js";
+import { recordMappedAggregation } from "./siemImportDebug.js";
+import { scriptBlockSignal } from "./tradecraftRules.js";
+import { createCanonicalEvent } from "./canonicalEvent.js";
+import type { Severity } from "./stateTypes.js";
+import {
+  isTranscriptFileName,
+  looksLikePsTranscriptText,
+  parseTranscriptRows,
+  parseTranscriptText,
+  type Transcript,
+  type TranscriptHeader,
+} from "./psTranscriptParse.js";
+
+export { looksLikePsTranscriptRow } from "./psTranscriptParse.js";
+
+export const PSTRANSCRIPT_SOURCE = "PowerShell transcript";
+const IMPORTER = "pstranscript";
+const DESCRIPTION_CAP = 600;
+const MESSAGE_CAP = 16_000;
+const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
+
+export interface PsTranscriptParseResult extends SiemParseResult {
+  /** Transcripts rebuilt (one per file). */
+  transcripts: number;
+  /** Rows of a Log Analytics export that were not transcript rows. */
+  skipped: number;
+  /** True when any time came from a transcript's own (local, zone-less) clock. */
+  localClock: boolean;
+}
+
+/** A transcript `.txt` file: by its content, or by its name when the content agrees. */
+export function looksLikePsTranscriptFile(filename: string, text: string): boolean {
+  return (
+    looksLikePsTranscriptText(text) ||
+    (isTranscriptFileName(filename) && /PowerShell transcript start/i.test(text.slice(0, 4096)))
+  );
+}
+
+const digest = (s: string): string => createHash("sha1").update(s).digest("hex");
+
+function grade(text: string): { severity: Severity; mitre: string[] } {
+  const sbs = scriptBlockSignal(text);
+  if (!sbs) return { severity: "Info", mitre: [] };
+  const severity: Severity = sbs.weight === "strong" ? "High" : sbs.weight === "weak" ? "Medium" : "Info";
+  return { severity, mitre: [...sbs.mitre] };
+}
+
+/** An output row's head: its first line, and how many distinct lines it holds. */
+function outputSummary(text: string): string {
+  const lines = text.split("\n");
+  return `${oneLine(lines[0] ?? "")}${lines.length > 1 ? ` (+${lines.length - 1} more line(s))` : ""}`;
+}
+
+function userTag(h: TranscriptHeader): string {
+  return h.user ? ` [${h.user}]` : "";
+}
+
+function contextLines(t: Transcript, h: TranscriptHeader): string[] {
+  return [
+    h.user ? `User: ${h.user}` : "",
+    h.runAs && h.runAs !== h.user ? `Run as: ${h.runAs}` : "",
+    h.processId ? `Process ID: ${h.processId}` : "",
+    t.host ? `Host: ${t.host}` : "",
+    `Transcript: ${t.file}`,
+  ].filter(Boolean);
+}
+
+type EventKind = "command" | "launch" | "output";
+
+const HEADS: Record<EventKind, { head: string; lead: string; action: string }> = {
+  command: { head: "PowerShell transcript command", lead: "Command", action: "powershell-command" },
+  launch: {
+    head: "PowerShell transcript session started",
+    lead: "Host Application",
+    action: "powershell-start",
+  },
+  output: { head: "PowerShell transcript output", lead: "Output", action: "powershell-output" },
+};
+
+interface EventInput {
+  t: Transcript;
+  kind: EventKind;
+  text: string;
+  timestamp: string;
+  observed: string;
+  localClock: boolean;
+  locator: string;
+  header: TranscriptHeader;
+}
+
+function canonicalFor(e: EventInput, user: string) {
+  return createCanonicalEvent({
+    event: { category: "process", type: "info", action: HEADS[e.kind].action },
+    ...(e.t.host ? { target: { kind: "host", name: e.t.host } } : {}),
+    ...(user ? { account: { name: user } } : {}),
+    time: {
+      observed: e.observed || e.timestamp,
+      normalized: e.timestamp,
+      ...(e.localClock ? { timezone: LOCAL_CLOCK_ZONE, clockConfidence: "inferred" as const } : {}),
+    },
+    evidence: { rawRecords: [{ source: IMPORTER, locator: e.locator }] },
+    producer: {
+      importer: IMPORTER,
+      parserVersion: "1",
+      mappingVersion: "pstranscript-v1",
+      ruleVersions: ["pstranscript-v1"],
+    },
+  });
+}
+
+// Output is what the engine printed, not something it ran: it is neither graded by the command tables
+// nor scraped for IOCs (it is full of the vendor endpoints automation talks to). It is kept so search
+// and the content tagger can read it.
+function mapEvent(e: EventInput, sink: Map<string, SiemIoc>): MappedEvent {
+  const ran = e.kind !== "output";
+  if (ran) textIocs(e.text, sink);
+  const { severity, mitre } = ran ? grade(e.text) : { severity: "Info" as const, mitre: [] };
+  const h = e.header;
+  const { head } = HEADS[e.kind];
+  // A Log Analytics export does not keep line order, so its output is a set of lines, not a listing.
+  const lead =
+    e.kind === "output" && !e.localClock ? "Output (distinct lines, not in file order)" : HEADS[e.kind].lead;
+  const shown = ran ? oneLine(e.text) : outputSummary(e.text);
+  const message = [`${lead}: ${e.text}`, ...contextLines(e.t, h)].join("\n").slice(0, MESSAGE_CAP);
+  return {
+    timestamp: e.timestamp,
+    description: `${head}${userTag(h)}: ${shown}`.slice(0, DESCRIPTION_CAP),
+    severity,
+    mitre,
+    message,
+    // Repeats of one text by one user on one host collapse into a counted row (first and last time
+    // kept), across transcripts: automation re-runs the same launch and commands thousands of times.
+    // The FULL text decides, case kept, so two commands that differ late or only in case stay apart.
+    aggKey: `${IMPORTER}|${e.kind}|${e.t.host}|${h.user ?? ""}|${digest(e.text)}`,
+    sources: [PSTRANSCRIPT_SOURCE],
+    artifactName: e.t.file,
+    ...(e.t.host ? { asset: e.t.host } : {}),
+    canonical: canonicalFor(e, h.user ?? ""),
+  };
+}
+
+function transcriptEvents(t: Transcript, sink: Map<string, SiemIoc>): MappedEvent[] {
+  const commands = t.commands.map((c) =>
+    mapEvent(
+      {
+        t,
+        kind: "command",
+        text: c.command,
+        timestamp: c.timestamp,
+        observed: c.observed,
+        localClock: c.localClock,
+        locator: `${t.file}#command${c.index + 1}`,
+        header: c.header,
+      },
+      sink,
+    ),
+  );
+  const launches = t.sessions.map((s, i) =>
+    mapEvent(
+      {
+        t,
+        kind: "launch",
+        text: s.hostApplication,
+        timestamp: s.timestamp,
+        observed: s.observed,
+        localClock: s.localClock,
+        locator: `${t.file}#session${i + 1}`,
+        header: s.header,
+      },
+      sink,
+    ),
+  );
+  const o = t.output;
+  const output = o
+    ? [
+        mapEvent(
+          {
+            t,
+            kind: "output" as const,
+            text: o.lines.join("\n"),
+            timestamp: o.timestamp,
+            observed: o.observed,
+            localClock: o.localClock,
+            locator: `${t.file}#output`,
+            header: t.commands[0]?.header ?? t.header,
+          },
+          sink,
+        ),
+      ]
+    : [];
+  return [...launches, ...commands, ...output];
+}
+
+function buildResult(
+  transcripts: Transcript[],
+  total: number,
+  skipped: number,
+  format: string,
+  opts: SiemImportOptions,
+): PsTranscriptParseResult {
+  const sink = new Map<string, SiemIoc>();
+  const mapped = transcripts.flatMap((t) => transcriptEvents(t, sink));
+  const { events, groups } = aggregateEvents(mapped, {
+    aggregate: opts.aggregate,
+    minSeverity: opts.minSeverity,
+    maxEvents: opts.maxEvents ?? maxEventsDefault(),
+  });
+  recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
+  opts.debug?.skipped("unrecognized_record", skipped);
+  const hosts = new Map<string, number>();
+  for (const t of transcripts) if (t.host) hosts.set(t.host, (hosts.get(t.host) ?? 0) + 1);
+  return {
+    events,
+    iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
+    total,
+    kept: events.length,
+    dropped: Math.max(0, mapped.length - events.reduce((n, e) => n + (e.count ?? 1), 0)),
+    groups,
+    format: events.length ? format : "empty",
+    hostname: [...hosts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    transcripts: transcripts.length,
+    skipped,
+    localClock: transcripts.some((t) =>
+      [...t.commands, ...t.sessions].some((c) => c.localClock && c.timestamp),
+    ),
+  };
+}
+
+/**
+ * Parse a transcript upload: a Log Analytics export (JSON / JSON Lines rows with RawData + FilePath)
+ * or the transcript file itself. `filename` is the stored name (an import sequence prefix is fine).
+ */
+export function parsePsTranscript(
+  text: string,
+  filename: string,
+  opts: SiemImportOptions = {},
+): PsTranscriptParseResult {
+  const t = text.replace(/^\uFEFF/, "").trim();
+  if (t[0] === "{" || t[0] === "[") {
+    const { records } = extractRecords(t);
+    const { transcripts, skipped } = parseTranscriptRows(records);
+    return buildResult(transcripts, records.length, skipped, "log-analytics", opts);
+  }
+  const transcript = parseTranscriptText(text, filename);
+  return buildResult([transcript], 1, 0, "transcript-file", opts);
+}
