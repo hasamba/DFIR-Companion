@@ -485,7 +485,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
 
       // A gzip file is binary to the classifier below, which would hand it to a tool: it is read here
       // instead, decompressed on read when it holds a cloud export (#2336), else beside itself.
-      if (head && isGzipMagic(head)) return gzipDropFile(caseId, full, file.relpath, debug);
+      if (head && isGzipMagic(head)) return await gzipDropFile(caseId, full, file.relpath, debug); // #3687
       // A Velociraptor hunt export zip imports its members (#2714); any other zip routes as before.
       const hunt = isZipCandidate(file.relpath, head)
         ? await handleHuntZip({

@@ -264,3 +264,45 @@ describe("drop folder whole-read ceiling under a raised cap (#2813)", () => {
     expect(s.ingestStreamed).toHaveBeenCalledTimes(1);
   });
 });
+
+// #3687 — a streamed gzip import that throws partway through escaped the per-file handling (an
+// unawaited return), so the whole sweep failed, the file stayed in drop/ and every later sweep
+// started it again — saving one more evidence copy each time. It now fails that one file.
+describe("a streamed import that throws fails its file, once (#3687)", () => {
+  const LIMIT_MSG =
+    "gzip upload decompresses more than 1000× its compressed size — refused as a possible decompression bomb";
+
+  it("moves the file to _failed/, names it in the log and notification, and never starts it again", async () => {
+    const notices: unknown[] = [];
+    const ingestDiskFile: DropFolderDeps["ingestDiskFile"] = vi.fn(async () => {
+      throw new Error(LIMIT_MSG); // the cloud stream reader's ratio guard, partway through the stream
+    });
+    const recordImportFailure = vi.fn();
+    const s = await seed("law-0001/AzureDiagnostics.jsonl.gz", gzipSync(cloudTrail(3)), {
+      ingestDiskFile,
+      recordImportFailure,
+      dispatchNotify: (n: unknown) => void notices.push(n),
+    });
+    // Prime the settle scan, import, then two more sweeps: an unmoved file would be started again.
+    await s.drops.scanCaseDrops("c1");
+    await expect(s.drops.scanCaseDrops("c1")).resolves.toBeUndefined();
+    await s.drops.scanCaseDrops("c1");
+    await s.drops.scanCaseDrops("c1");
+
+    expect(ingestDiskFile).toHaveBeenCalledTimes(1);
+    expect(recordImportFailure).toHaveBeenCalledTimes(1);
+    const failedPath = join(s.dropDir, "_failed", "law-0001", "AzureDiagnostics.jsonl.gz");
+    expect((await stat(failedPath)).isFile()).toBe(true);
+    await expect(stat(join(s.dropDir, "law-0001", "AzureDiagnostics.jsonl.gz"))).rejects.toThrow();
+    const status = await s.dropStatusStore.load("c1");
+    expect(status.failed).toEqual([
+      expect.objectContaining({ relpath: "law-0001/AzureDiagnostics.jsonl.gz", reason: LIMIT_MSG }),
+    ]);
+    const log = await readFile(join(s.dropDir, "drop-log.txt"), "utf8");
+    expect(log).toMatch(/FAILED.*law-0001\/AzureDiagnostics\.jsonl\.gz/);
+    expect(log).toContain(LIMIT_MSG);
+    const said = JSON.stringify(notices);
+    expect(said).toContain("law-0001/AzureDiagnostics.jsonl.gz");
+    expect(said).toContain("decompresses more than 1000");
+  });
+});
