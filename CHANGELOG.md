@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Repetitive cloud exports no longer refused as a gzip bomb** — the streamed cloud import's decompression-ratio limit is raised from 100× to 1,000×
 - **No server freeze while a large case opens** — the case's events now arrive from the database in small pieces instead of one huge reply that froze the server for 11-14 s during the open (closes #3660)
 - **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)
 - **Background-loading chip backs off on a busy server** — after its server check runs out of time it waits 10 s, then 20 s, before the next, so it no longer holds a connection most of the time (closes #3656)
