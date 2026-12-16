@@ -564,3 +564,86 @@ describe("parseCloudActivity — Azure row provenance (#2485)", () => {
     expect(e.canonical?.evidence.rawRecords).toEqual([{ source: "azure-activity", locator: "record:0" }]);
   });
 });
+
+// #3707: a VM extension write (Custom Script / any extension pushes code into the guest) from a
+// caller IP the upload has never seen for that caller is Medium; the same write from the caller's
+// usual IP stays Low. Synthetic RFC 5737 addresses.
+describe("parseCloudActivity — Azure VM extension write novelty (#3707)", () => {
+  const SP = "11111111-2222-3333-4444-555555555555";
+  const VM1 = "/subscriptions/abc/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/dc01";
+  const EXT = "Microsoft.Compute/virtualMachines/extensions/write";
+  const ext = (over: object = {}) =>
+    azure(EXT, {
+      caller: SP,
+      resourceId: `${VM1}/extensions/CustomScriptExtension`,
+      httpRequest: { clientIpAddress: "198.51.100.7" },
+      eventTimestamp: "2023-07-05T11:00:00Z",
+      correlationId: "c-ext-1",
+      ...over,
+    });
+  const extRows = (records: object[]) =>
+    parseCloudActivity(JSON.stringify(records)).events.filter((e) =>
+      /extensions\/write/i.test(e.description),
+    );
+
+  it("an extension write from an IP never seen for the caller is Medium and says so", () => {
+    const rows = extRows([ext()]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].severity).toBe("Medium");
+    expect(rows[0].description).toContain("dc01");
+    expect(rows[0].description).toMatch(/first time this caller is seen from 198\.51\.100\.7/);
+  });
+
+  it("the same write from the caller's usual IP stays Low", () => {
+    const earlier = azure("Microsoft.Compute/virtualMachines/read", {
+      caller: SP,
+      httpRequest: { clientIpAddress: "198.51.100.7" },
+      eventTimestamp: "2023-07-01T09:00:00Z",
+      correlationId: "c-old",
+    });
+    const rows = extRows([earlier, ext()]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].severity).toBe("Low");
+  });
+
+  it("an earlier sighting from a different IP, or by another caller, does not make it usual", () => {
+    const otherIp = azure("Microsoft.Compute/virtualMachines/read", {
+      caller: SP,
+      httpRequest: { clientIpAddress: "192.0.2.50" },
+      eventTimestamp: "2023-07-01T09:00:00Z",
+      correlationId: "c-a",
+    });
+    const otherCaller = azure("Microsoft.Compute/virtualMachines/read", {
+      caller: "deploy@example.test",
+      httpRequest: { clientIpAddress: "198.51.100.7" },
+      eventTimestamp: "2023-07-01T09:00:00Z",
+      correlationId: "c-b",
+    });
+    expect(extRows([otherIp, otherCaller, ext()])[0].severity).toBe("Medium");
+  });
+
+  it("the call's own Started record does not count as an earlier sighting", () => {
+    const started = ext({ status: { value: "Started" }, eventTimestamp: "2023-07-05T10:59:58Z" });
+    const rows = extRows([started, ext()]);
+    expect(rows.every((r) => r.severity === "Medium")).toBe(true);
+  });
+
+  it("a later sighting does not make an earlier write usual", () => {
+    const later = azure("Microsoft.Compute/virtualMachines/read", {
+      caller: SP,
+      httpRequest: { clientIpAddress: "198.51.100.7" },
+      eventTimestamp: "2023-07-09T09:00:00Z",
+      correlationId: "c-later",
+    });
+    expect(extRows([ext(), later])[0].severity).toBe("Medium");
+  });
+
+  it("writes to two machines by one caller stay two rows", () => {
+    const vm2 = ext({
+      resourceId:
+        "/subscriptions/abc/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/web01/extensions/CustomScriptExtension",
+      correlationId: "c-ext-2",
+    });
+    expect(extRows([ext(), vm2])).toHaveLength(2);
+  });
+});

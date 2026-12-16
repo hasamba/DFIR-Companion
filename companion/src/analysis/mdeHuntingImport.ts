@@ -8,6 +8,7 @@ import {
   getCI,
   normalizeTime,
   cleanIp,
+  worst,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
@@ -21,6 +22,7 @@ import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
 import { ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
+import { offensiveGrades, processViewOf, type MdeProcessView } from "./mdeHuntingProcess.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
 
 export { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
@@ -40,8 +42,9 @@ export { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 // column set (mdeHuntingTables.ts) and mapped by their own modules: sign-ins exactly like Entra
 // sign-ins, email joined on NetworkMessageId, inventory as Info super-timeline rows.
 //
-// Plain rows default Low, matching the SIEM importer. Only the named shapes in GRADE_RULES are
-// graded up. This is not a detection engine: each rule is "worth an analyst's attention".
+// Plain rows default Low, matching the SIEM importer. Only the named shapes in GRADE_RULES, and the
+// Defender detections / offensive-tool runs of mdeHuntingProcess.ts (#3707), are graded up. This is
+// not a detection engine: each rule is "worth an analyst's attention".
 
 type Row = Record<string, unknown>;
 
@@ -289,11 +292,16 @@ const GRADE_RULES: readonly GradeRule[] = [
   },
 ];
 
-function grade(view: RowView): { severity: Severity; mitre: string[] } {
+function grade(view: RowView, proc: MdeProcessView): { severity: Severity; mitre: string[] } {
   const rule = GRADE_RULES.find((r) => r.match(view));
-  return rule
-    ? { severity: rule.severity, mitre: [...rule.mitre] }
-    : { severity: DEFAULT_SEVERITY, mitre: [] };
+  let severity: Severity = rule?.severity ?? DEFAULT_SEVERITY;
+  const mitre = new Set(rule?.mitre ?? []);
+  // #3707: a Defender detection or an offensive tool raises the grade; MITRE is unioned.
+  for (const g of offensiveGrades(view.action, proc)) {
+    severity = worst(severity, g.severity);
+    for (const t of g.mitre) mitre.add(t);
+  }
+  return { severity, mitre: [...mitre] };
 }
 
 function clause(s: string): string {
@@ -301,7 +309,8 @@ function clause(s: string): string {
 }
 
 // The shape-specific, high-signal clause goes first so the description cap never cuts it.
-function detailOf(row: Row, view: RowView): string {
+function detailOf(row: Row, view: RowView, proc: MdeProcessView): string {
+  if (proc.threat) return clause(proc.fileName ? `${proc.threat} in ${proc.fileName}` : proc.threat);
   if (view.filter || view.dn) {
     const parts = [view.filter && `filter ${clause(view.filter)}`, view.dn && `base ${clause(view.dn)}`];
     return parts.filter(Boolean).join(" ");
@@ -309,17 +318,20 @@ function detailOf(row: Row, view: RowView): string {
   if (view.destDevice) return `→ ${clause(view.destDevice)}`;
   const app = str(row, "Application");
   const object = str(row, "ObjectName");
-  return [app, object && object !== view.action ? clause(object) : ""].filter(Boolean).join(": ");
+  const parts = [app, object && object !== view.action ? clause(object) : ""].filter(Boolean);
+  // The file the row is about (the created process, the loaded image, the written file) — #3707.
+  if (!parts.length && proc.fileName) parts.push(clause(proc.fileName));
+  return parts.join(": ");
 }
 
-function describe(row: Row, view: RowView, actor: string, ip: string): string {
+function describe(row: Row, view: RowView, proc: MdeProcessView, actor: string, ip: string): string {
   let d = view.action;
   if (view.device) d += ` on ${view.device}`;
-  const detail = detailOf(row, view);
+  const detail = detailOf(row, view, proc);
   if (detail) d += ` ${detail}`;
   if (actor) d += ` by ${actor}`;
-  const proc = str(row, "InitiatingProcessFileName");
-  if (proc) d += ` via ${proc}`;
+  const via = str(row, "InitiatingProcessFileName");
+  if (via) d += ` via ${via}`;
   if (ip) d += ` from ${ip}`;
   return d.slice(0, DESCRIPTION_CAP);
 }
@@ -348,24 +360,31 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     dn: text(getCI(af, "DistinguishedName")).trim(),
     filter: text(getCI(af, "SearchFilter")).trim(),
   };
+  const proc = processViewOf(row, view.action, af);
   const actor = actorOf(row);
   if (actor) debug?.field("user", "actor");
   const ip = collectIocs(row, sink);
-  const { severity, mitre } = grade(view);
+  const { severity, mitre } = grade(view, proc);
   const time = text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
   const sha256 = str(row, "SHA256").toLowerCase() || undefined;
   const timestamp = normalizeTime(time);
   return {
     timestamp,
-    description: describe(row, view, actor, ip),
+    description: describe(row, view, proc, actor, ip),
     severity,
     mitre,
     ...(view.device ? { asset: view.device } : {}),
+    ...(proc.processName ? { processName: proc.processName } : {}),
+    ...(proc.parentName ? { parentName: proc.parentName } : {}),
+    ...(proc.commandLine ? { commandLine: proc.commandLine } : {}),
+    ...(proc.path ? { path: proc.path } : {}),
+    ...(proc.detail ? { message: proc.detail } : {}),
     ...(sha256 && /^[0-9a-f]{64}$/.test(sha256) ? { sha256 } : {}),
     // Time is part of the key: only exact duplicate rows collapse. Two replication requests minutes
-    // apart are two DCSync attempts, not one event with a count.
+    // apart are two DCSync attempts, not one event with a count. The process, object and threat are
+    // too (#3707): two same-second rows about different files are two pieces of evidence.
     aggKey:
-      `mde|${timestamp}|${view.action}|${view.device}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}`
+      `mde|${timestamp}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}`
         .toLowerCase()
         .slice(0, 400),
     sources: [MDE_HUNTING_SOURCE],

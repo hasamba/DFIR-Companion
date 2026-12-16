@@ -164,6 +164,111 @@ win_ntds_shadow:
   severity: High
   view: 'Credential store theft'
 
+# ─────────────────────────── Known offensive tools by image name (#3707) ───────────────────────────
+# A tool RUNNING: the process image (processName) is the tool's exact file name. Never the
+# description or a command line, where the name may only be MENTIONED (a note, a search, a path
+# argument) — those rows stay at their importer grade. The Defender XDR advanced-hunting importer
+# grades the same images at import (mdeHuntingProcess.ts) so they survive its group cap; these rules
+# give every other source (Sysmon, EDR exports, Velociraptor) the same grade.
+offensive_tool_rubeus:
+  description: Rubeus (Kerberos ticket abuse / Kerberoasting toolkit) running
+  any:
+    - { field: processName, regex: '(?:^|[\\/])rubeus\.exe$', flags: 'i' }
+  tags: ['offensive-tool', 'credential-access']
+  mitre: ['T1558']
+  severity: High
+  view: 'Offensive tools'
+
+# Certify The Web, an ACME certificate client common on IIS servers, also ships a certify.exe; its
+# install folder tells it apart.
+offensive_tool_certify:
+  description: Certify (AD CS template / certificate abuse toolkit) running
+  all:
+    - { field: processName, regex: '(?:^|[\\/])certify\.exe$', flags: 'i' }
+  none:
+    - { field: processName, regex: 'certify ?the ?web', flags: 'i' }
+  tags: ['offensive-tool', 'credential-access', 'adcs']
+  mitre: ['T1649']
+  severity: High
+  view: 'Offensive tools'
+
+offensive_tool_mimikatz:
+  description: Mimikatz running (image named mimikatz.exe)
+  any:
+    - { field: processName, regex: '(?:^|[\\/])mimikatz\.exe$', flags: 'i' }
+  tags: ['offensive-tool', 'credential-access']
+  mitre: ['T1003']
+  severity: High
+  view: 'Offensive tools'
+
+offensive_tool_secretsdump:
+  description: Impacket secretsdump running (image named secretsdump.exe / .py)
+  any:
+    - { field: processName, regex: '(?:^|[\\/])secretsdump\.(?:exe|py)$', flags: 'i' }
+  tags: ['offensive-tool', 'credential-access']
+  mitre: ['T1003']
+  severity: High
+  view: 'Offensive tools'
+
+# SharpHound collects AD relationships for BloodHound: discovery, so Medium — a lead, not a verdict.
+offensive_tool_sharphound:
+  description: SharpHound (BloodHound collector) running
+  any:
+    - { field: processName, regex: '(?:^|[\\/])sharphound\.exe$', flags: 'i' }
+  tags: ['offensive-tool', 'discovery']
+  mitre: ['T1087.002']
+  severity: Medium
+  view: 'Offensive tools'
+
+# The same tools as a FILE on disk (written, listed or quarantined) but not seen running: Medium.
+offensive_tool_on_disk:
+  description: Known offensive tool binary present on disk (Rubeus, Certify, Mimikatz, SharpHound, secretsdump)
+  any:
+    - { field: path, regex: '(?:^|[\\/])(?:rubeus|certify|mimikatz|sharphound|secretsdump)\.(?:exe|py)$', flags: 'i' }
+  none:
+    - { field: path, regex: 'certify ?the ?web', flags: 'i' }
+  tags: ['offensive-tool']
+  severity: Medium
+  view: 'Offensive tools'
+
+# esentutl copying a credential store. The target must be a real operand — a config hive file or
+# ntds.dit in the command line or the row's path, or a SAM / SECURITY registry key — and the actor
+# must BE esentutl.exe. A bare esentutl run (database repair, /mh header dump) is not matched.
+esentutl_hive_copy:
+  description: esentutl copying the SAM / SYSTEM / SECURITY hive
+  all:
+    - { field: processName, regex: '(?:^|[\\/])esentutl\.exe$', flags: 'i' }
+  any:
+    - { field: commandLine, regex: '\\config\\(?:sam|system|security)(?![\w.])', flags: 'i' }
+    - { field: path, regex: '\\config\\(?:sam|system|security)(?![\w.])|^(?:hkey_local_machine|hklm)\\(?:sam|security)(?:\\|$)', flags: 'i' }
+  tags: ['credential-access', 'esentutl']
+  mitre: ['T1003.002']
+  severity: High
+  view: 'Credential store theft'
+
+esentutl_ntds_copy:
+  description: esentutl copying ntds.dit
+  all:
+    - { field: processName, regex: '(?:^|[\\/])esentutl\.exe$', flags: 'i' }
+  any:
+    - { field: commandLine, regex: '\bntds\.dit\b', flags: 'i' }
+    - { field: path, regex: '\bntds\.dit\b', flags: 'i' }
+  tags: ['ntds', 'credential-access', 'esentutl']
+  mitre: ['T1003.003']
+  severity: High
+  view: 'Credential store theft'
+
+# esentutl reading through a volume shadow copy (/vss) — copying a file Windows keeps locked.
+esentutl_vss_copy:
+  description: esentutl copying a locked file through a volume shadow copy (/vss)
+  all:
+    - { field: processName, regex: '(?:^|[\\/])esentutl\.exe$', flags: 'i' }
+    - { field: commandLine, regex: '(?:^|\s)[/-]vss(?=\s|$)', flags: 'i' }
+  tags: ['esentutl', 'shadow-copy']
+  mitre: ['T1006']
+  severity: Medium
+  view: 'Credential store theft'
+
 # ─────────────────────────── Lateral movement / remote access ───────────────────────────
 win_remote_logon:
   description: Remote interactive / network logon (Security 4624 type 3/10)
