@@ -13,10 +13,10 @@ import { field, MDE_HUNTING_SOURCE, shown } from "./mdeHuntingFields.js";
 // URLs and attachments are folded into it instead of becoming rows of their own: URLs into every
 // recipient's row of the message, an attachment into the row of its own recipient.
 //
-// Grading: a Phish or Malware verdict is High when the message was delivered (or junked) and
-// Medium when it was blocked or replaced (T1566). Inbound mail without a verdict is Low — phishing
-// that evaded detection looks exactly like this. Outbound and intra-org mail without a verdict is
-// Info. URL rows without their parent message are Info; their URLs are still case IOCs.
+// Grading: a Phish or Malware verdict — on the message, or on an attachment folded into it — is High
+// when the message was delivered (or junked) and Medium when it was blocked or replaced (T1566).
+// Inbound mail without a verdict is Low — phishing that evaded detection looks exactly like this.
+// Outbound and intra-org mail without a verdict is Info. URL rows without their parent message are Info; their URLs are still case IOCs.
 
 type Row = Record<string, unknown>;
 
@@ -47,11 +47,15 @@ function threatOf(row: Row): string {
   return shown(field(row, "ThreatTypes"), 80);
 }
 
-function gradeEmail(row: Row): { severity: Severity; mitre: string[] } {
-  const threats = field(row, "ThreatTypes");
-  if (THREAT_RE.test(threats)) {
-    const reached = DELIVERED_RE.test(field(row, "LatestDeliveryAction") || field(row, "DeliveryAction"));
-    return { severity: reached ? "High" : "Medium", mitre: ["T1566"] };
+// A message's grade, raised by the verdict of any attachment folded into it: a malicious attachment
+// must not lose its verdict because its message row was uploaded beside it.
+function gradeEmail(row: Row, attachments: readonly Row[]): { severity: Severity; mitre: string[] } {
+  const reached = DELIVERED_RE.test(field(row, "LatestDeliveryAction") || field(row, "DeliveryAction"));
+  const flaggedAttachment = attachments.some((a) => THREAT_RE.test(field(a, "ThreatTypes")));
+  const flaggedMessage = THREAT_RE.test(field(row, "ThreatTypes"));
+  if (flaggedMessage || flaggedAttachment) {
+    const mitre = [...(flaggedMessage ? ["T1566"] : []), ...(flaggedAttachment ? ["T1566.001"] : [])];
+    return { severity: reached ? "High" : "Medium", mitre };
   }
   if (NOT_INBOUND_RE.test(field(row, "EmailDirection"))) return { severity: "Info", mitre: [] };
   return { severity: "Low", mitre: [] };
@@ -94,7 +98,7 @@ function mapMessage(row: Row, urls: readonly Row[], attachments: readonly Row[])
     urls.length ? `[urls: ${list(urls.map((u) => shown(field(u, "Url"), URL_MAX)))}]` : "",
     `[message: ${shown(nmid, 80)}]`,
   ];
-  const { severity, mitre } = gradeEmail(row);
+  const { severity, mitre } = gradeEmail(row, attachments);
   const sha = attachments.length === 1 ? field(attachments[0], "SHA256").toLowerCase() : "";
   return {
     timestamp: timeOf(row),

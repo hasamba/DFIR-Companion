@@ -116,7 +116,9 @@ const SIGNATURES: ReadonlyArray<[AhTable, (row: Row) => boolean]> = [
 /** The AH table a row without ActionType comes from, or null when it is not one this importer reads. */
 export function ahTableOf(row: Row): AhTable | null {
   if (!TIME_KEYS.some((k) => readField(row, k) != null)) return null;
-  const byType = BY_TYPE[field(row, "Type").toLowerCase()];
+  const type = field(row, "Type").toLowerCase();
+  // Own keys only: a `Type` of "constructor" or "__proto__" must not resolve an inherited member.
+  const byType = Object.hasOwn(BY_TYPE, type) ? BY_TYPE[type] : undefined;
   if (byType && some(row, TYPE_ANCHOR[byType])) return byType;
   return SIGNATURES.find(([, matches]) => matches(row))?.[0] ?? null;
 }

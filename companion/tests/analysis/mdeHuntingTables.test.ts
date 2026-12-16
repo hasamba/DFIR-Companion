@@ -140,6 +140,14 @@ describe("ahTableOf — tables without ActionType (#3688)", () => {
     expect(ahTableOf(account)).toBe("IdentityAccountInfo");
   });
 
+  it("a Type naming an object prototype member falls through safely", () => {
+    for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      const row = { Timestamp: T, Type: type, message: "x" };
+      expect(ahTableOf(row)).toBeNull();
+      expect(() => detectImportKindEx("x.jsonl", ndjson([row]))).not.toThrow();
+    }
+  });
+
   it("needs a time column and a table column; a bare Type word is not enough", () => {
     const { Timestamp: _a, TimeGenerated: _b, ...untimed } = userSignIn();
     expect(ahTableOf(untimed)).toBeNull();
@@ -350,6 +358,19 @@ describe("email tables (#3688)", () => {
         { type: "hash", value: "b".repeat(64) },
       ]),
     );
+  });
+
+  it("a flagged attachment folded into a clean parent keeps its verdict on the joined row", () => {
+    const flagged = attachmentRow("msg-0001", { ThreatTypes: "Malware" });
+    const outbound = emailEvent({ EmailDirection: "Outbound" });
+    const joined = parseMdeHunting(ndjson([outbound, flagged]));
+    expect(joined.events).toHaveLength(1);
+    expect(joined.events[0].severity).toBe("High"); // delivered, with a malicious attachment
+    expect(joined.events[0].mitreTechniques).toContain("T1566.001");
+    const blocked = parseMdeHunting(
+      ndjson([emailEvent({ DeliveryAction: "Blocked", LatestDeliveryAction: "Blocked" }), flagged]),
+    );
+    expect(blocked.events[0].severity).toBe("Medium");
   });
 
   it("an attachment of another recipient stays its own row", () => {
