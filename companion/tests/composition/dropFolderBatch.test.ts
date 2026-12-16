@@ -14,6 +14,7 @@ import type {
   DiskBatchResult,
   DropBatchRequest,
 } from "../../src/composition/importIngestBatch.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
 
 // #2540 — the sweep side of a drop-folder batch: the ready files in relpath order, small gzip
 // CloudTrail files handed to the batch, everything else on its own in place; and every file still
@@ -36,7 +37,14 @@ type BatchBehaviour = (req: DropBatchRequest) => DiskBatchResult;
 async function seed(
   files: Record<string, Buffer | string>,
   behaviour: BatchBehaviour,
-  opts: { text?: boolean; before?: (store: CaseStore, dropDir: string) => Promise<void> } = {},
+  opts: {
+    text?: boolean;
+    before?: (store: CaseStore, dropDir: string) => Promise<void>;
+    /** The case's import lock the text batch takes, as importIngestTextBatch.ts does (#3685). */
+    lock?: ImportLock;
+    /** Runs while the text batch is queued on the lock, before its section is granted (#3685). */
+    whileQueued?: () => Promise<void>;
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-drop-batch-sweep-"));
   const store = new CaseStore(root);
@@ -48,6 +56,7 @@ async function seed(
   }
   await opts.before?.(store, dropDir);
   const order: string[] = [];
+  const textLock = opts.lock ?? new ImportLock();
   const batches: DropBatchRequest[] = [];
   const dropBatch: DiskBatchIngest = {
     ingestDiskBatch: vi.fn(
@@ -65,14 +74,24 @@ async function seed(
     ...(opts.text
       ? {
           ingestTextBatch: vi.fn(
-            async (_caseId: string, req: DropBatchRequest, onFileDone: (r: string) => void) => {
+            async (caseId: string, req: DropBatchRequest, onFileDone: (r: string) => void) => {
               batches.push(req);
-              const r = behaviour(req);
-              for (const x of r.results) {
-                order.push(`text:${x.relpath}`);
-                onFileDone(x.relpath);
-              }
-              return r;
+              // Like the real text batch: its work runs inside the case's import section, and a
+              // section that is refused (the memory guard) hands every file back (#3685).
+              const section = textLock.runSized(caseId, { incomingBytes: req.bytes }, async () => {
+                const r = behaviour(req);
+                for (const x of r.results) {
+                  order.push(`text:${x.relpath}`);
+                  onFileDone(x.relpath);
+                }
+                return r;
+              });
+              await opts.whileQueued?.();
+              return section.catch((): DiskBatchResult => ({
+                results: [],
+                rest: req.files,
+                stop: "fallback",
+              }));
             },
           ),
         }
@@ -300,5 +319,69 @@ describe("drop folder hands runs of small uncompressed text files to a text batc
     expect(s.order).toEqual(["text:a1.jsonl", "text:a2.jsonl"]);
     expect(during).toContain("a1.jsonl");
     expect(during).toContain("a2.jsonl");
+  });
+
+  // #3685: a batch queued behind another import is not blamed if that import kills the server.
+  it("a text batch queued behind another import counts no start until its section is granted", async () => {
+    const lock = new ImportLock();
+    let stateDir = "";
+    let queued: string | null = "";
+    let granted = "";
+    const marker = (): string | null => {
+      try {
+        return readFileSync(join(stateDir, "drop-inflight.json"), "utf8");
+      } catch {
+        return null;
+      }
+    };
+    let release: (() => void) | undefined;
+    const s = await seed(
+      { "a1.jsonl": mde(1), "a2.jsonl": mde(2) },
+      (req) => {
+        granted = marker() ?? "";
+        return allOk(req);
+      },
+      {
+        text: true,
+        lock,
+        before: async (store) => {
+          stateDir = store.stateDir("c1");
+          release = await lock.acquire("c1"); // an unrelated import holds the section
+        },
+        whileQueued: async () => {
+          if (!release) return;
+          await new Promise((r) => setTimeout(r, 20));
+          queued = marker();
+          release();
+          release = undefined;
+        },
+      },
+    );
+    expect(queued).toBeNull();
+    expect(granted).toContain("a1.jsonl");
+    expect(granted).toContain("a2.jsonl");
+    expect(s.order).toEqual(["text:a1.jsonl", "text:a2.jsonl"]);
+    expect(existsSync(join(stateDir, "drop-inflight.json"))).toBe(false);
+  });
+
+  it("a text batch the memory guard refuses counts no start and its files import one by one", async () => {
+    const lock = new ImportLock({
+      admit: async () => {
+        throw new Error("not enough memory");
+      },
+    });
+    let stateDir = "";
+    let afterRefusal: boolean | null = null;
+    const s = await seed({ "a1.jsonl": mde(1), "a2.jsonl": mde(2) }, allOk, {
+      text: true,
+      lock,
+      before: async (store) => void (stateDir = store.stateDir("c1")),
+      whileQueued: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        afterRefusal = existsSync(join(stateDir, "drop-inflight.json"));
+      },
+    });
+    expect(afterRefusal).toBe(false);
+    expect([...s.order].sort()).toEqual(["solo:a1.jsonl", "solo:a2.jsonl"]);
   });
 });
