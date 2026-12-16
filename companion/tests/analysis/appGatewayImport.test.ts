@@ -1,0 +1,216 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseAppGateway } from "../../src/analysis/appGatewayImport.js";
+import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
+import { compileText } from "../../src/analysis/taggerStore.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import {
+  accessRow,
+  ATTACKER,
+  blobRecord,
+  diagAccessRow,
+  diagWafRow,
+  jsonl,
+  wafRow,
+} from "../helpers/appGatewayFixtures.js";
+
+// #3692 — App Gateway access rows as web requests, WAF rows as detections, joined per transaction.
+
+const rowsOf = (text: string) => parseAppGateway(text, { aggregate: false }).events;
+
+describe("App Gateway access rows (#3692)", () => {
+  it("map to a web-request row with the client as source address and IOC", () => {
+    const r = parseAppGateway(jsonl([accessRow(1)]), { aggregate: false });
+    const [row] = r.events;
+    expect(row.severity).toBe("Info");
+    expect(row.description).toMatch(/^GET \/index\.aspx -> 200 \(1500b\) \(host app\.example\.com\)/);
+    expect(row.srcIp).toBe(ATTACKER);
+    expect(row.sources).toEqual(["Azure Application Gateway"]);
+    expect(row.canonical?.web).toMatchObject({ method: "GET", statusCode: 200, host: "app.example.com" });
+    expect(row.canonical?.network?.source).toEqual({ address: ATTACKER, provenance: "edge-observed" });
+    expect(r.iocs).toContainEqual(expect.objectContaining({ type: "ip", value: ATTACKER }));
+    expect(row.message).toMatch(/backend 10\.0\.1\.4:80/);
+  });
+
+  it("access-denied is Low; an attack-shaped query is Medium T1190 even without WAF rows", () => {
+    const [denied] = rowsOf(jsonl([accessRow(1, { HttpStatus: 403 })]));
+    expect(denied.severity).toBe("Low");
+    const [sqli] = rowsOf(
+      jsonl([accessRow(2, { RequestQuery: "id=1' UNION SELECT password FROM users--" })]),
+    );
+    expect(sqli.severity).toBe("Medium");
+    expect(sqli.mitreTechniques).toContain("T1190");
+    expect(sqli.description).toMatch(/\[web-attack: /);
+  });
+
+  it("a record with no request line is an Info connection row with no HTTP claim", () => {
+    const [row] = rowsOf(
+      jsonl([
+        accessRow(1, {
+          HttpMethod: "",
+          RequestUri: "",
+          HttpStatus: 400,
+          ErrorInfo: "ERRORINFO_INVALID_REQUEST",
+        }),
+      ]),
+    );
+    expect(row.severity).toBe("Info");
+    expect(row.description).toMatch(
+      /connection without a request line .*status 400.*ERRORINFO_INVALID_REQUEST/,
+    );
+    expect(row.canonical).toBeUndefined();
+  });
+
+  it("an unparseable client address is no source address and no IOC", () => {
+    const r = parseAppGateway(jsonl([accessRow(1, { ClientIp: "999.1.1.1" })]), { aggregate: false });
+    expect(r.events[0].srcIp).toBeUndefined();
+    expect(r.iocs.some((i) => i.type === "ip")).toBe(false);
+  });
+
+  it("aggregates a scanner's identical requests into one counted row", () => {
+    const rows = Array.from({ length: 1000 }, (_, i) =>
+      accessRow(i, { HttpMethod: "POST", RequestUri: "/admin/Default.aspx" }),
+    );
+    const r = parseAppGateway(jsonl(rows));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].count).toBe(1000);
+  });
+});
+
+describe("App Gateway WAF rows (#3692)", () => {
+  it("grade by rule: attack Medium, anomaly score Low, protocol Low, Bot Manager Info", () => {
+    const rows = rowsOf(
+      jsonl([
+        wafRow(1),
+        wafRow(2, {
+          RuleId: "949110",
+          Message: "Inbound Anomaly Score Exceeded (Total Score: 23)",
+          Action: "Detected",
+        }),
+        wafRow(3, { RuleId: "920350", Message: "Host header is a numeric IP address" }),
+        wafRow(4, { RuleSetType: "Microsoft_BotManagerRuleSet", RuleId: "300700", Message: "Other bots" }),
+      ]),
+    );
+    expect(rows.map((r) => r.severity)).toEqual(["Medium", "Low", "Low", "Info"]);
+    expect(rows[0].description).toMatch(
+      /^WAF Matched rule 942100 \(SQLi\): SQL Injection Attack .* from 203\.0\.113\.50$/,
+    );
+    expect(rows[0].sources).toEqual(["Azure WAF"]);
+    expect(rows[0].message).toMatch(/data: \{1' or '1'='1/);
+  });
+
+  it("anomaly rows with different scores fold into one row: the key is the rule, not the message", () => {
+    const rows = [23, 41, 84].map((s, i) =>
+      wafRow(i, {
+        RuleId: "949110",
+        Message: `Inbound Anomaly Score Exceeded (Total Score: ${s})`,
+        Action: "Detected",
+      }),
+    );
+    const r = parseAppGateway(jsonl(rows));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].count).toBe(3);
+  });
+
+  it("noise rules from 1,000 scanner requests fold to one row per rule", () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => [
+      wafRow(i, { RuleId: "920350", Message: "Host header is a numeric IP address" }),
+      wafRow(i, { RuleSetType: "Microsoft_BotManagerRuleSet", RuleId: "300300", Message: "HTTP clients" }),
+    ]).flat();
+    expect(parseAppGateway(jsonl(rows)).events).toHaveLength(2);
+  });
+
+  it("the tagger may not raise a WAF row from the attacker payload it quotes", () => {
+    const rules = compileText(
+      readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
+    );
+    const [row] = rowsOf(
+      jsonl([
+        wafRow(1, {
+          RuleId: "920350",
+          Message: "Host header is a numeric IP address",
+          DetailedData:
+            "vssadmin create shadow /for=C: then copy ntds.dit; mimikatz sekurlsa::logonpasswords",
+        }),
+      ]),
+    );
+    const event = {
+      ...row,
+      id: "e1",
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    } as unknown as ForensicEvent;
+    const hit = runTagger([event], rules).perEvent[0];
+    // The bait really matches a graded shipped rule, so the guard is what holds the grade.
+    expect(hit?.severity && hit.severity !== "Info").toBeTruthy();
+    expect(applyToForensicEvent(event, hit).severity).toBe("Low");
+  });
+});
+
+describe("App Gateway access ↔ WAF join in one upload (#3692)", () => {
+  it("a 2xx answered to a request the WAF matched with an attack rule and did not block is High", () => {
+    const rows = rowsOf(jsonl([wafRow(5), accessRow(5), accessRow(6)]));
+    const joined = rows.find((r) => r.description.includes("[waf:"))!;
+    expect(joined.severity).toBe("High");
+    expect(joined.description).toMatch(/\[waf: matched, not blocked: SQLi — answered 2xx\]/);
+    expect(joined.mitreTechniques).toContain("T1190");
+    // The clean request of the same client and path is untouched.
+    const clean = rows.find(
+      (r) => r.srcIp === ATTACKER && !r.description.includes("[waf:") && !r.description.startsWith("WAF"),
+    );
+    expect(clean?.severity).toBe("Info");
+  });
+
+  it("joins whatever the record order (WAF after access)", () => {
+    const rows = rowsOf(jsonl([accessRow(5), wafRow(5)]));
+    expect(rows.find((r) => r.description.includes("[waf:"))?.severity).toBe("High");
+  });
+
+  it("a blocked transaction is shown, not graded up", () => {
+    const rows = rowsOf(jsonl([wafRow(5, { Action: "Blocked" }), accessRow(5, { HttpStatus: 403 })]));
+    const row = rows.find((r) => r.description.includes("[waf:"))!;
+    expect(row.description).toMatch(/\[waf: blocked: SQLi\]/);
+    expect(row.severity).toBe("Medium");
+  });
+
+  it("a WAF-matched request never folds into a clean sibling on the same path", () => {
+    const r = parseAppGateway(jsonl([wafRow(5), accessRow(5), accessRow(6), accessRow(7)]));
+    const access = r.events.filter((e) => !e.description.startsWith("WAF"));
+    expect(access).toHaveLength(2);
+    expect(r.joined).toBe(1);
+  });
+
+  it("joins the legacy AzureDiagnostics table, which holds both categories", () => {
+    const r = parseAppGateway(
+      jsonl([diagWafRow(1, "932100", "Matched"), { ...diagAccessRow(1), httpStatus_d: 200 }]),
+      {
+        aggregate: false,
+      },
+    );
+    const access = r.events.find((e) => e.description.startsWith("[waf:"))!;
+    expect(access.severity).toBe("High");
+    expect(access.description).toMatch(/RCE/);
+  });
+
+  it("joins the diagnostic-settings export shape", () => {
+    const r = parseAppGateway(JSON.stringify({ records: [blobRecord("waf", 1), blobRecord("access", 1)] }), {
+      aggregate: false,
+    });
+    expect(r.accessRecords).toBe(1);
+    expect(r.wafRecords).toBe(1);
+    expect(r.events.find((e) => e.description.startsWith("[waf:"))?.description).toMatch(/path traversal/);
+  });
+
+  it("does not join across gateways: the transaction id is per gateway", () => {
+    const rows = rowsOf(jsonl([wafRow(5, { _ResourceId: "/subscriptions/x/other-gw" }), accessRow(5)]));
+    expect(rows.some((r) => r.description.includes("[waf:"))).toBe(false);
+  });
+
+  it("counts records of other kinds without reading them", () => {
+    const r = parseAppGateway(
+      jsonl([accessRow(1), { Category: "ApplicationGatewayPerformanceLog", healthyHostCount_d: 1 }]),
+    );
+    expect(r.unrecognized).toBe(1);
+  });
+});

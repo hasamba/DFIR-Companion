@@ -545,15 +545,15 @@ export class AnalysisPipeline {
   importGuardDuty(...args: ImporterArgs<typeof ingest.importGuardDuty>): Promise<InvestigationState> {
     return ingest.importGuardDuty(this.importCtx, ...args);
   }
-
+  importAppGateway(...args: ImporterArgs<typeof ingest.importAppGateway>): Promise<InvestigationState> {
+    return ingest.importAppGateway(this.importCtx, ...args);
+  }
   importK8sAudit(...args: ImporterArgs<typeof ingest.importK8sAudit>): Promise<InvestigationState> {
     return ingest.importK8sAudit(this.importCtx, ...args);
   }
-
   importOsquery(...args: ImporterArgs<typeof ingest.importOsquery>): Promise<InvestigationState> {
     return ingest.importOsquery(this.importCtx, ...args);
   }
-
   importPlaso(...args: ImporterArgs<typeof ingest.importPlaso>): Promise<InvestigationState> {
     return ingest.importPlaso(this.importCtx, ...args);
   }

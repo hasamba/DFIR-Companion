@@ -9,6 +9,8 @@
 //   - GCP: project + timestamp + insertId (Google's own dedup identity; insertId alone is not enough)
 //   - Azure Activity: subscription + eventDataId, else correlationId + operationId + eventTimestamp
 //   - GuardDuty finding: account + region + Id + UpdatedAt (each update is its own observation)
+//   - App Gateway access record: gateway resource id + TransactionId. A WAF record has no id of its
+//     own (one transaction carries many rule hits, even of one rule), so it is content-hashed.
 // A record with no usable id is identified by the SHA-256 of its canonical form and flagged
 // `hashIdentified`, so the analyst can tell a provider id from a content hash.
 //
@@ -20,6 +22,7 @@
 
 import { createHash } from "node:crypto";
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
+import { agwFields, agwGateway, agwKindOf, field } from "./appGatewayRecord.js";
 
 type Row = Record<string, unknown>;
 
@@ -31,7 +34,8 @@ export type CloudRecordProvider =
   | "entra-audit"
   | "gcp"
   | "azure-activity"
-  | "guardduty";
+  | "guardduty"
+  | "azure-app-gateway";
 
 export interface CloudRecordIdentity {
   key: string; // "<provider>|<account>|<id…>" or "<provider>|sha256:<hex>"
@@ -138,6 +142,13 @@ export function guardDutyRecordId(rec: Row): string | null {
   return id ? [text(rec, "AccountId"), text(rec, "Region"), id, guardDutyVersion(rec)].join("|") : null;
 }
 
+/** App Gateway (#3692): an access record by gateway + transaction id; a WAF record has none (hashed). */
+export function appGatewayRecordId(rec: Row): string | null {
+  const f = agwFields(rec);
+  const txn = field(f, "transactionid").toLowerCase();
+  return agwKindOf(f) === "access" && txn ? `${agwGateway(f)}|access|${txn}` : null;
+}
+
 const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {
   cloudtrail: cloudTrailRecordId,
   ual: ualRecordId,
@@ -147,6 +158,7 @@ const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {
   gcp: gcpRecordId,
   "azure-activity": azureActivityRecordId,
   guardduty: guardDutyRecordId,
+  "azure-app-gateway": appGatewayRecordId,
 };
 
 /** A UAL row's parsed `AuditData` (object, or a string holding a JSON object); null when absent or unparseable. */

@@ -3,6 +3,7 @@ import { detectImportKind, detectImportKindEx } from "../../src/analysis/importD
 import { detectImportWithCustom } from "../../src/analysis/importDecision.js";
 import { buildImporter } from "../../src/analysis/declarativeImporter.js";
 import { EXAMPLE_IMPORTER_SPEC, parseImporterSpec } from "../../src/analysis/importerSpec.js";
+import { accessRow, blobRecord, diagWafRow, jsonl, wafRow } from "../helpers/appGatewayFixtures.js";
 
 const j = (o: unknown): string => JSON.stringify(o);
 const ndjson = (...o: unknown[]): string => o.map((x) => JSON.stringify(x)).join("\n");
@@ -103,6 +104,19 @@ describe("detectImportKind — JSON formats", () => {
         ]),
       ),
     ).toBe("azurestoragelog");
+  });
+  // #3692: App Gateway access/WAF logs — a JSON Lines Log Analytics export (the issue's shape), a
+  // legacy AzureDiagnostics row (which the Activity check would otherwise claim) and the
+  // diagnostic-settings export wrapped in `records`.
+  it("azureappgateway: AGWAccessLogs / AGWFirewallLogs JSON Lines and the legacy shapes", () => {
+    expect(detectImportKind("AGWAccessLogs.jsonl", jsonl([accessRow(1), accessRow(2)]))).toBe(
+      "azureappgateway",
+    );
+    expect(detectImportKind("AGWFirewallLogs.jsonl", jsonl([wafRow(1)]))).toBe("azureappgateway");
+    expect(detectImportKind("AzureDiagnostics.json", j([diagWafRow(1)]))).toBe("azureappgateway");
+    expect(detectImportKind("PT1H.json", JSON.stringify({ records: [blobRecord("access", 1)] }))).toBe(
+      "azureappgateway",
+    );
   });
   it("awsflowlog: default (v2) VPC Flow Log line", () => {
     const line =
