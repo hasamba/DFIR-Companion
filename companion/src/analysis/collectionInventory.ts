@@ -1,3 +1,9 @@
+import {
+  STORAGE_EXFIL_RULE,
+  renderStorageDataPlaneLine,
+  storageDataPlaneCoverage,
+  type StorageDataPlaneCoverage,
+} from "./storageDataPlaneCoverage.js";
 import { cleanRereadReason } from "./veloRereadReason.js";
 import { tempArtifactLabel } from "./veloTempArtifactName.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
@@ -134,6 +140,8 @@ export interface CollectionInventory {
   sources: SourceLine[];
   cleared: ClearedLog[];
   hunts: HuntArtifactLine[];
+  /** Cloud storage data-plane rows (#3709), for the exfiltration answer. */
+  storageDataPlane?: StorageDataPlaneCoverage;
 }
 
 export function sourceName(e: ForensicEvent): string {
@@ -563,6 +571,8 @@ export function buildCollectionInventory(input: {
   events: readonly ForensicEvent[];
   hunts?: readonly VeloHuntJob[];
   aliasIndex?: HostAliasIndex;
+  /** The whole forensic timeline, when `events` is a window of it (#3709). */
+  caseEvents?: readonly ForensicEvent[];
 }): CollectionInventory {
   const host = (e: ForensicEvent): string => {
     const raw = (e.asset ?? "").trim();
@@ -604,6 +614,7 @@ export function buildCollectionInventory(input: {
     sources,
     cleared: clearedLogs(input.events, host),
     hunts: huntLines(input.hunts ?? [], inTimeline, input.aliasIndex),
+    storageDataPlane: storageDataPlaneCoverage(input.events, input.caseEvents),
   };
 }
 
@@ -761,6 +772,8 @@ export function renderCollectionInventory(inv: CollectionInventory): string {
       `- Sources in the forensic timeline: ${shown.join(" · ")}${more > 0 ? ` · +${more} more` : ""}`,
     );
   }
+  const storage = renderStorageDataPlaneLine(inv.storageDataPlane);
+  if (storage) lines.push(storage);
   const hunts = inv.hunts.slice(0, MAX_HUNT_LINES);
   if (hunts.length)
     lines.push(`- Recent Velociraptor hunts: ${hunts.map((h) => `${h.artifact} — ${h.detail}`).join("; ")}`);
@@ -768,7 +781,8 @@ export function renderCollectionInventory(inv: CollectionInventory): string {
     "COLLECTION INVENTORY (built in code from what this case holds; detection feeds and point-in-time snapshots are not collection):\n" +
     lines.join("\n") +
     "\n" +
-    NEGATIVE_ANSWER_RULES
+    NEGATIVE_ANSWER_RULES +
+    (storage ? `\n${STORAGE_EXFIL_RULE}` : "")
   );
 }
 

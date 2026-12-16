@@ -240,9 +240,9 @@ async function prepareSynthesisRun(
   const { blocks, playbookTasks, trusted } = await loadSynthesisInputs(ctx, caseId, scopedEvents);
   const promotedSeen = await loadPromotedSeen(ctx, caseId);
   const hunts = await loadHuntJobs(ctx, caseId);
-  // In-window, BEFORE the false-positive filter: a row marked benign still proves its source was
-  // collected (#1588).
-  const inventory = buildCollectionInventory({ events: inWindowEvents, hunts, aliasIndex });
+  // In-window, before the false-positive filter (#1588); the whole timeline for storage rows (#3709).
+  const caseEvents = loaded.forensicTimeline;
+  const inventory = buildCollectionInventory({ events: inWindowEvents, hunts, aliasIndex, caseEvents });
   const override = (await ctx.opts.mainSourceStore?.load(caseId).catch(() => null)) ?? null;
   const mainSource = computeMainSource(loaded.forensicTimeline, override); // #2559
   const sourcedBlocks = { ...blocks, mainSourceBlock: renderMainSourceBlock(mainSource.effective) }; // #2594

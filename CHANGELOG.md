@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Azure StorageBlobLogs import** — Log Analytics storage tables import one row per request and a graded read summary per caller and container, so a SAS read burst reaches the forensic timeline (closes #3709)
 - **Azure traffic analytics import** — NTANetAnalytics flows become counted flow events with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed; NTAIpDetails threats become IOCs (closes #3693)
 - **Azure Application Gateway access and WAF logs import** — `AGWAccessLogs` / `AGWFirewallLogs` and the older `AzureDiagnostics` form become web requests and WAF detections graded by rule, joined per transaction in one upload (closes #3692)
 - **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
