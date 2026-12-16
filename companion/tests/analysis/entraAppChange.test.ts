@@ -392,7 +392,9 @@ describe("directory roles", () => {
       ),
     );
     expect(c.kind).toBe("role-assigned");
-    expect(c.posture).toBe("assigns directory role Global Administrator to service principal svc-sync");
+    // #3706: the member sits in the reserved object slot, never in the 90-char posture slot.
+    expect(c.posture).toBe("assigns directory role Global Administrator");
+    expect(c.object).toBe("to service principal svc-sync");
     expect(c.role).toMatchObject({
       tier: "tier-0",
       templateId: GA,
@@ -425,7 +427,8 @@ describe("directory roles", () => {
         ]),
       ),
     );
-    expect(act.posture).toContain("activation");
+    expect(act.posture).toContain("activates directory role");
+    expect(act.summary).toContain("(PIM activation)");
   });
   it("two custom roles without a template id are two keys; a removal is Low", () => {
     const custom = (name: string, objectId: string) =>
@@ -580,7 +583,8 @@ describe("owners, unknown operations, UAL shape", () => {
       ),
     );
     expect(c.kind).toBe("owner-added");
-    expect(c.posture).toBe("adds owner u@example.invalid to service principal svc-sync");
+    expect(c.posture).toBe("adds owner u@example.invalid");
+    expect(c.object).toBe("to service principal svc-sync");
     expect(c.subject.id).toBe(SP);
   });
   it("an operation outside the table yields no change", () => {

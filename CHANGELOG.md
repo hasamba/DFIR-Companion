@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Azure traffic analytics import** — NTANetAnalytics flows become counted flow events with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed; NTAIpDetails threats become IOCs (closes #3693)
+- **Azure Application Gateway access and WAF logs import** — `AGWAccessLogs` / `AGWFirewallLogs` and the older `AzureDiagnostics` form become web requests and WAF detections graded by rule, joined per transaction in one upload (closes #3692)
 - **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
 - **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
@@ -22,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
+- **Offensive tools and Defender detections graded up** — Defender antivirus detections are High (and no longer lost behind thousands of Low rows), Rubeus / Certify / Mimikatz / secretsdump runs High, SharpHound Medium, esentutl copying SAM / SECURITY / ntds.dit High, and an Azure VM extension write from an IP new for its caller Medium (closes #3707)
+- **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target user or app to the AI even when a Sigma title makes the row long, and a long UPN is no longer clipped when stored (closes #3706)
 - **Drop-folder runs of small exports merge with one save** — runs of small uncompressed Defender advanced-hunting, SIEM and GCP / Azure activity files are batched and written to the case once per batch step instead of once per file (100k events, 8 files: ~256 s → ~112 s) (closes #3676)
 - **Drop folder never fills the evidence disk** — a dropped `.gz` or a hunt zip's large result file is only written when the disk keeps 1 GB free; a hunt zip waits in the drop folder until space is freed (closes #3673)
 - **Faster imports into a large case** — each file merged into a case with correlation-trigger rows takes about half the time it did (100k events: ~20 s → ~11 s per file), with the same results (part of #3676)

@@ -353,6 +353,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importAwsFlowLog(caseId, text, base));
       case "azureflowlog":
         return observe(pipeline.importAzureFlowLog(caseId, text, base));
+      case "azuretraffic":
+        return observe(pipeline.importAzureTraffic(caseId, text, base));
       case "gcpflowlog":
         return observe(pipeline.importGcpFlowLog(caseId, text, base));
       case "bulkextractorurl":
@@ -399,6 +401,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importCloudActivity(caseId, text, base));
       case "guardduty":
         return observe(pipeline.importGuardDuty(caseId, text, base));
+      case "azureappgateway":
+        return observe(pipeline.importAppGateway(caseId, text, base));
       case "cloudsnapshot":
         return observe(pipeline.importCloudSnapshot(caseId, text, base));
       case "k8s":

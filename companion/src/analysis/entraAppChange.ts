@@ -92,10 +92,24 @@ const MAX_SCOPES = 32;
 const MAX_CREDENTIALS = 16;
 
 const NOT_OBSERVED = "assigned, not yet observed in use";
+const REQUESTED = "requested, not granted";
+const TRUNCATED = "truncated — the complete list is in the raw record";
 // Three qualifiers may share the 130-character slot: 33 + 56 + 32 and two separators fit.
 const DELEGATED_NOTE = "delegated — as the signed-in user, within that user's access";
 const UNIDENTIFIED = "API not identified in this record";
 const NAME_MAX = 60;
+/**
+ * Every qualifier a grant row can carry — curated text, never record data. The prompt shortener
+ * (ai/entraGrantPrompt.ts) recognises the trailing qualifier section by these exact strings (#3706).
+ */
+export const ENTRA_GRANT_QUALIFIERS: readonly string[] = [
+  NOT_OBSERVED,
+  REQUESTED,
+  TRUNCATED,
+  DELEGATED_NOTE,
+  UNIDENTIFIED,
+  DATA_REACH_NOTE,
+];
 const ID_SHORT = 8;
 const digest = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const short = (id: string): string => (id.length > ID_SHORT ? `${id.slice(0, ID_SHORT)}…` : id);
@@ -185,7 +199,7 @@ function build(b: Base): EntraAppChange {
         ? worst(b.severity, "High")
         : b.severity;
   const qualifiers = attempted
-    ? [...b.qualifiers.filter((q) => q !== NOT_OBSERVED), "requested, not granted"]
+    ? [...b.qualifiers.filter((q) => q !== NOT_OBSERVED), REQUESTED]
     : b.qualifiers;
   const summary = [
     `${posture}${b.object ? ` ${b.object}` : ""}`,
@@ -310,7 +324,7 @@ function credentialChangesOf(r: EntraAuditRecord, removal: boolean, p: EntraProp
         object: `for ${subject.name || short(subject.id)}`,
         atomic: `overflow:${p.rawDigest}`,
         severity: "High",
-        qualifiers: ["truncated — the complete list is in the raw record"],
+        qualifiers: [TRUNCATED],
       }),
     );
   return rows;
@@ -429,7 +443,7 @@ function overflowRow(
     atomic: `overflow:${rawDigest}`,
     severity: "High",
     mitre: ["T1528"],
-    qualifiers: ["truncated — the complete list is in the raw record"],
+    qualifiers: [TRUNCATED],
     words: "",
   });
 }
@@ -580,7 +594,10 @@ function roleChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
       kind: removal ? "role-removed" : "role-assigned",
       verb: `${verbBase} ${roleName}`,
       infinitive: `${infinitive} ${roleName}`,
-      detail: `${removal ? "from" : "to"} ${memberWord} ${subject.name}${activation ? " (PIM activation)" : ""}`,
+      // #3706: the member is the object slot (150 chars reserved), never part of the posture —
+      // the 90-char posture slot clipped a long UPN after a long role name.
+      detail: "",
+      object: `${removal ? "from" : "to"} ${memberWord} ${subject.name}${activation ? " (PIM activation)" : ""}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `role:${roleAtomic}`,
@@ -617,7 +634,8 @@ function ownerChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
       kind: removal ? "owner-removed" : "owner-added",
       verb: `${removal ? "removes" : "adds"} owner ${label(owner)}`,
       infinitive: `${removal ? "remove" : "add"} owner ${label(owner)}`,
-      detail: `${removal ? "from" : "to"} ${appWord} ${subject.name}`,
+      detail: "",
+      object: `${removal ? "from" : "to"} ${appWord} ${subject.name}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `owner:${owner.id || owner.upn}`,

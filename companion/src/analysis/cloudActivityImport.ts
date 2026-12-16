@@ -23,6 +23,13 @@ import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
 import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute.js";
 import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
+import {
+  AZURE_VM_EXTENSION_WRITE_RE,
+  callerHistory,
+  extensionTarget,
+  type AzureCallSighting,
+  type CallerHistory,
+} from "./azureVmExtension.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
 import { renderLoggingDescription } from "./loggingChange.js";
@@ -236,11 +243,28 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
 
 // ───────────────────────────── Azure ─────────────────────────────
 
+const AZURE_CALL_ID_KEYS = ["correlationId", "CorrelationId", "operationId", "OperationId"];
+
+/** The caller, IP, time and call id of one Azure record — what the extension-write check reads. */
+function azureSighting(rec: Row): AzureCallSighting {
+  return {
+    caller: pickStr(rec, ["caller", "Caller", "identity.claims.name"]),
+    ip: cleanIp(
+      pickStr(rec, ["httpRequest.clientIpAddress", "claims.ipaddr", "CallerIpAddress", "callerIpAddress"]),
+    ),
+    time: normalizeTime(pickStr(rec, ["eventTimestamp", "time", "TimeGenerated", "timeStamp"])),
+    callId: pickStr(rec, AZURE_CALL_ID_KEYS),
+    op: pickStr(rec, ["operationName.value", "operationName", "OperationNameValue", "OperationName"]),
+    resource: pickStr(rec, ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"]),
+  };
+}
+
 function mapAzure(
   rec: Row,
   sink: Map<string, SiemIoc>,
   recordIndex: number,
   debug?: ImportDebugRecorder,
+  history?: CallerHistory,
 ): MappedEvent | null {
   const op = pickStr(
     rec,
@@ -280,8 +304,12 @@ function mapAzure(
   const mitre = [...(def?.mitre ?? [])];
   if (failed) severity = worst(severity, "Medium");
   if (ip) addIoc(sink, "ip", ip);
+  // #3707: an extension write from an IP this caller has not used before in the upload is Medium.
+  const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
+  const newSource = extWrite && !history?.familiar(azureSighting(rec));
+  if (newSource) severity = worst(severity, "Medium");
 
-  const shortRes = resource.split("/").slice(-2).join("/");
+  const shortRes = extWrite ? extensionTarget(resource) : resource.split("/").slice(-2).join("/");
   // Remote execution names its TARGET machine, not the last two path segments (which, for the
   // managed form, are `runCommands/<command-name>` — a child, not the VM). The parent VM or the
   // scale-set instance (`<set>/<instanceId>` — an instance number alone is not an identity) is the
@@ -320,6 +348,11 @@ function mapAzure(
   if (exec) description += ` → ${exec.display} — the script body is not in the Activity Log`;
   else if (roleGrant?.titleSuffix) description += roleGrant.titleSuffix;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
+  if (newSource) {
+    description += ip
+      ? ` — first time this caller is seen from ${ip} in this upload`
+      : " — no caller IP to compare with this caller's usual source";
+  }
   if (failed) description += ` [${status}]`;
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
@@ -353,7 +386,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(logging
@@ -555,6 +588,9 @@ function parseActivityRecords(
   // Over the whole upload: coverage describes the export itself, duplicates included (#2301).
   const indexBase = opts.recordIndexBase ?? 0;
   const rowRecords: number[] = [];
+  // Every Azure record of the upload, duplicates included: a record already imported is still
+  // history for the extension-write check (#3707).
+  const history = callerHistory(all.filter(isAzure).map(azureSighting));
   const noteRows = (recordIndex: number) => {
     while (rowRecords.length < mapped.length) rowRecords.push(recordIndex);
   };
@@ -578,7 +614,7 @@ function parseActivityRecords(
     } else if (isAzure(rec)) {
       azureRecords.push(rec);
       if (duplicate) return;
-      const m = mapAzure(rec, iocSink, indexBase + recordIndex, opts.debug);
+      const m = mapAzure(rec, iocSink, indexBase + recordIndex, opts.debug, history);
       if (m) {
         sawAzure = true;
         mapped.push(

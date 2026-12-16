@@ -79,7 +79,7 @@ import.
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
 | **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
-| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc) |
+| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
 | **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON or NDJSON; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
@@ -162,9 +162,10 @@ import adds only the records the case does not already have, and its import resu
   (`N conflicting record(s) kept and flagged`).
 - **A record the severity floor or the event cap dropped is not remembered**, so a later import can still add
   it.
-- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs. A flow
-  record is its exact line (AWS) or its tuple with its NIC and rule (Azure), so the bytes an AWS export adds to
-  the [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
+- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs, Azure
+  traffic analytics. A flow record is its exact line (AWS), its tuple with its NIC and rule (Azure), or one
+  observed address pair of a traffic analytics row, so the bytes an export adds to the
+  [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
 - **Cloud and EDR logs that skip records already imported:** Okta, Google Workspace, Kubernetes audit, Azure
   Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
   `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
@@ -2071,6 +2072,96 @@ three feeds the beacon detector (an interval-aggregated row would read as a low-
   dropped counters and the drop reason. Bytes are user payload only (no headers), so they do not
   compare to the other two providers. **The records are sampled**: a flow that does not appear is
   not evidence that no traffic occurred, and the import note says so.
+
+### Azure traffic analytics (NTANetAnalytics, NTAIpDetails)
+
+Network Watcher **traffic analytics** writes processed flow logs to Log Analytics. A JSON Lines export
+of its tables (one row per line, the `Type` column naming the table) is recognised by itself, and a
+large one is read from disk one line at a time, so a 200 MB export never has to fit in memory.
+
+- **NTANetAnalytics** — one network-flow event per capturing NIC, flow (source, destination, port,
+  protocol, direction, allow/deny, rule) and UTC day. Repeated intervals of the same flow fold into one
+  counted event whose bytes are added up each way, with Azure's own VM names on both ends. A row that
+  lists several public addresses (`DestPublicIps`) becomes one flow per address, each with its own
+  bytes. Ordinary flows stay **Info** (super-timeline only). The import grades up:
+    - a flow with a **threat verdict** — `FlowType` `MaliciousFlow`, or an address an NTAIpDetails row in
+      the same file marks with a threat type: **High** when allowed, **Low** when denied;
+    - **bytes leaving a workload** to a public address in one day: **High** at 1 GiB or more to an
+      external address, **Medium** at 100 MiB; **Medium** at 1 GiB or more to an Azure-owned address
+      (for example a storage account);
+    - a flow **allowed after the same flow was denied** earlier the same day at the same NIC: **Medium**.
+
+    Every graded row says why. Status rows, link-local chatter (LLMNR, mDNS) and malformed rows are
+    counted in the import note.
+- **NTAIpDetails** — an address with a `ThreatType` becomes an IOC carrying the verdict, plus one event
+  per address (**Medium** for C2, malware and phishing; **Low** for other threat types). Rows without a
+  threat type are reference data and are counted, not imported.
+- **NTATopologyDetails** — reference data: counted and skipped.
+
+The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first, and the note says how many
+flow groups of each severity were over the cap. Importing the same export again skips every record the
+case already holds, so bytes are never counted twice. An NTAIpDetails file imported **separately** does
+not re-grade flows that are already in the case.
+
+### Azure Application Gateway access and WAF logs
+
+The Application Gateway importer reads the gateway's access log and its Web Application Firewall
+(WAF) log, in any of the three shapes Azure writes them:
+
+- the Log Analytics tables `AGWAccessLogs` and `AGWFirewallLogs` (JSON lines or a JSON array);
+- the older `AzureDiagnostics` table, rows with `Category` `ApplicationGatewayAccessLog` or
+  `ApplicationGatewayFirewallLog`;
+- the diagnostic-settings export to a storage account (`PT1H.json`, `{"records": [...]}`).
+
+Drop or upload the file; it is detected by the record's category or table together with the
+client address and a status, URI or rule id. A large or gzipped export is read in batches, like a
+large CloudTrail export. Records of any other kind in the same file are counted in the import note
+and not read.
+
+**Access records** become web requests, read like a web server's access log:
+`GET /Track.aspx?ref=… -> 200 (1486b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50`.
+The client address is the gateway's own connection peer, and it becomes an IP indicator. The
+request target the client sent is decoded and checked for attack shapes, as in
+[Web access logs: decoded requests and attack shapes](#web-access-logs-decoded-requests-and-attack-shapes).
+The backend server, its status, a rewritten URI, the gateway's error, the WAF mode and the
+transaction id are in the event detail. A record with no request line (a TLS or connection
+failure) is an Info event that says so.
+
+| Access record | Event severity |
+|---|---|
+| ordinary request | **Info** (super-timeline) |
+| 401 / 403 / 407 | **Low** |
+| attack shape in the decoded request, or a secret in the URL | **Medium**, T1190 |
+| the WAF matched an attack rule on this request (same upload) | **Medium**, T1190 |
+| ... did not block it, no custom rule allowed it, and the gateway answered 2xx | **High**, T1190 |
+
+**WAF records** become detections, graded by the rule that matched — never by the action (a
+gateway in Detection mode blocks nothing) and never by the message (an anomaly-score message carries
+the score):
+
+| WAF rule | Event severity |
+|---|---|
+| SQL injection, command execution, XSS, path traversal / LFI, RFI, PHP, Java, protocol attack, session fixation, Microsoft web-shell, CVE and AppSec rules | **Medium**, T1190 |
+| anomaly score (949xxx, 959xxx, 980xxx), protocol enforcement, scanner detection (T1595), custom rules, bad bots | **Low** |
+| Bot Manager classification | **Info** |
+
+The grade is the WAF's own: the matched data in a WAF event is the attacker's payload, so content
+tagger rules may tag a WAF event but never change its severity or techniques.
+
+**Repeated requests fold into one event with a count**: requests by method, status, client, host,
+WAF verdict, attack shape and path (the query is not part of it); WAF matches by gateway, policy,
+rule set, rule, action, client and path. A scanner's thousands of identical requests and matches
+become a few rows.
+
+**Joining requests to their WAF verdict.** Each WAF match names its request's transaction id. When
+the access and WAF records are in the **same upload** — the `AzureDiagnostics` table holds both, or
+an export of both tables in one file — each request shows its WAF verdict
+(`[waf: matched, not blocked: SQLi — answered 2xx]`, or `blocked`, or `allowed by a custom rule`),
+in any record order. A transaction id is joined only within the gateway that logged it; a record that
+names no gateway is not joined. Up to 250,000 transactions are joined; any past that are counted in the
+import note (a large, streamed import shows them as one Low event).
+**Two separate uploads are not joined**: the access file's requests carry no WAF verdict (the
+import note says so), and the WAF file's matches stand on their own.
 
 ### AWS GuardDuty findings
 

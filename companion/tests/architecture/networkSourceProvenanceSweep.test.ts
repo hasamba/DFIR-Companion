@@ -69,10 +69,12 @@ const SITES: Record<string, number> = {
   // #993/#1156's own Zeek/Squid pair
   "webChainRows.ts": 1,
   "combinedLogImport.ts": 1,
+  "appGatewayAccess.ts": 1, // App Gateway access ClientIp — the gateway's immediate TCP peer, same basis as the combined log (#3692)
   // Found by this sweep, each verified against the file's own raw-field read (#1265):
   "siemImport.ts": 1, // Windows EVTX IpAddress/SourceIp/SourceAddress — OS kernel-level
   "awsFlowLogImport.ts": 1, // VPC Flow Log srcaddr — AWS network plane
   "azureFlowLogImport.ts": 1, // VNet flow tuple srcIp — Azure network plane (#1294)
+  "azureTrafficAnalytics.ts": 1, // traffic analytics flow pair src — Azure network plane (#3693)
   "gcpFlowLogImport.ts": 1, // VPC Flow Log connection.src_ip — Google network plane (#1294)
   "sentinelLinuxImport.ts": 1, // VMConnection (VM Insights) SourceIp — Azure Monitor flow record (#2098)
   "dnsWireRows.ts": 1, // Zeek dns.log id.orig_h

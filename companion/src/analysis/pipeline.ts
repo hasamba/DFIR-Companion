@@ -438,21 +438,21 @@ export class AnalysisPipeline {
   ): Promise<InvestigationState> {
     return ingest.importAzureStorageLog(this.importCtx, ...args);
   }
-
   importAwsFlowLog(...args: ImporterArgs<typeof ingest.importAwsFlowLog>): Promise<InvestigationState> {
     return ingest.importAwsFlowLog(this.importCtx, ...args);
   }
   importAzureFlowLog(...args: ImporterArgs<typeof ingest.importAzureFlowLog>): Promise<InvestigationState> {
     return ingest.importAzureFlowLog(this.importCtx, ...args);
   }
+  importAzureTraffic(...args: ImporterArgs<typeof ingest.importAzureTraffic>): Promise<InvestigationState> {
+    return ingest.importAzureTraffic(this.importCtx, ...args); // #3693
+  }
   importGcpFlowLog(...args: ImporterArgs<typeof ingest.importGcpFlowLog>): Promise<InvestigationState> {
     return ingest.importGcpFlowLog(this.importCtx, ...args);
   }
-
   importDiskImageLog(...args: ImporterArgs<typeof ingest.importDiskImageLog>): Promise<InvestigationState> {
     return ingest.importDiskImageLog(this.importCtx, ...args);
   }
-
   importBulkExtractorUrl(
     ...args: ImporterArgs<typeof ingest.importBulkExtractorUrl>
   ): Promise<InvestigationState> {
@@ -545,15 +545,15 @@ export class AnalysisPipeline {
   importGuardDuty(...args: ImporterArgs<typeof ingest.importGuardDuty>): Promise<InvestigationState> {
     return ingest.importGuardDuty(this.importCtx, ...args);
   }
-
+  importAppGateway(...args: ImporterArgs<typeof ingest.importAppGateway>): Promise<InvestigationState> {
+    return ingest.importAppGateway(this.importCtx, ...args);
+  }
   importK8sAudit(...args: ImporterArgs<typeof ingest.importK8sAudit>): Promise<InvestigationState> {
     return ingest.importK8sAudit(this.importCtx, ...args);
   }
-
   importOsquery(...args: ImporterArgs<typeof ingest.importOsquery>): Promise<InvestigationState> {
     return ingest.importOsquery(this.importCtx, ...args);
   }
-
   importPlaso(...args: ImporterArgs<typeof ingest.importPlaso>): Promise<InvestigationState> {
     return ingest.importPlaso(this.importCtx, ...args);
   }
