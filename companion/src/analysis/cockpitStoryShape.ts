@@ -1,4 +1,4 @@
-import { extractAccounts } from "./assetGraph.js";
+import { eventAccounts } from "./eventAccounts.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
@@ -30,13 +30,27 @@ export function parseTime(value: string | undefined): number | null {
 // they count and can be filtered to, but never decide a first-seen time.
 export function chronological(events: readonly ForensicEvent[]): ForensicEvent[] {
   return events
-    .map((event, index) => ({ event, index, time: parseTime(event.timestamp) }))
-    .sort((a, b) => {
-      if (a.time === null || b.time === null)
-        return Number(a.time === null) - Number(b.time === null) || a.index - b.index;
-      return a.time - b.time || a.index - b.index;
-    })
+    .map(decorateChronological)
+    .sort(compareChronological)
     .map((item) => item.event);
+}
+
+// The two halves of chronological, exported so cockpitStoryYielding.ts sorts the same way (#3668).
+// `index` is the event's place in the array being sorted: it breaks every tie, so the order is total.
+export interface ChronologicalItem {
+  event: ForensicEvent;
+  index: number;
+  time: number | null;
+}
+
+export function decorateChronological(event: ForensicEvent, index: number): ChronologicalItem {
+  return { event, index, time: parseTime(event.timestamp) };
+}
+
+export function compareChronological(a: ChronologicalItem, b: ChronologicalItem): number {
+  if (a.time === null || b.time === null)
+    return Number(a.time === null) - Number(b.time === null) || a.index - b.index;
+  return a.time - b.time || a.index - b.index;
 }
 
 interface Dated {
@@ -53,30 +67,79 @@ function eventEnd(event: ForensicEvent): Dated | null {
   return start === null ? null : { at: event.timestamp, time: start };
 }
 
-function span(ordered: readonly ForensicEvent[]): Pick<CockpitStoryShape, "firstAt" | "lastAt" | "dwellMs"> {
-  const first = ordered.find((event) => parseTime(event.timestamp) !== null);
-  const firstTime = parseTime(first?.timestamp);
-  let last: Dated | null = null;
-  for (const event of ordered) {
-    const end = eventEnd(event);
-    if (end && (!last || end.time > last.time)) last = end;
+// The shape's per-event steps (#3668): span, hosts and accounts, fed the chronological events one at
+// a time. deriveStoryShape runs them in one go; cockpitStoryYielding.ts runs the same steps in slices.
+export interface StoryShapeAccumulator {
+  add(event: ForensicEvent): void;
+  finish(): CockpitStoryShape;
+}
+
+export function createStoryShapeAccumulator(aliasIndex?: HostAliasIndex): StoryShapeAccumulator {
+  const span = createSpan();
+  // One host per identity, shown as first seen (or by the merged name — see storyHostName).
+  const hosts = new Map<string, string>();
+  const accounts = new Map<string, string>();
+  const hostValues = hostsOf(aliasIndex);
+  const hostKeyOf = hostKey(aliasIndex);
+  return {
+    add(event) {
+      addToSpan(span, event);
+      touchValues(hosts, hostValues(event), hostKeyOf);
+      touchValues(accounts, accountsOf(event), (value) => value);
+    },
+    finish() {
+      const hostList = [...hosts.values()];
+      const accountList = [...accounts.values()];
+      return {
+        ...spanOf(span),
+        hosts: hostList.slice(0, STORY_SHAPE_LIMIT),
+        hostsTotal: hostList.length,
+        accounts: accountList.slice(0, STORY_SHAPE_LIMIT),
+        accountsTotal: accountList.length,
+      };
+    },
+  };
+}
+
+// `first` is the first dated event fed in (the earliest, as the feed is chronological); `last` the
+// latest instant any event covers — on a tie the first one fed in keeps it.
+interface SpanState {
+  first: ForensicEvent | undefined;
+  firstTime: number | null;
+  last: Dated | null;
+}
+
+function createSpan(): SpanState {
+  return { first: undefined, firstTime: null, last: null };
+}
+
+function addToSpan(span: SpanState, event: ForensicEvent): void {
+  if (!span.first) {
+    const time = parseTime(event.timestamp);
+    if (time !== null) {
+      span.first = event;
+      span.firstTime = time;
+    }
   }
+  const end = eventEnd(event);
+  if (end && (!span.last || end.time > span.last.time)) span.last = end;
+}
+
+function spanOf(span: SpanState): Pick<CockpitStoryShape, "firstAt" | "lastAt" | "dwellMs"> {
+  const { first, firstTime, last } = span;
   if (!first || firstTime === null || !last) return { firstAt: null, lastAt: null, dwellMs: null };
   return { firstAt: first.timestamp, lastAt: last.at, dwellMs: last.time - firstTime };
 }
 
-// Distinct values in the order their first event appears; `ordered` is chronological, so this is
+// Distinct values in the order their first event appears; the feed is chronological, so this is
 // first-touch order with undated events' values last. `keyOf` decides what counts as the same
 // value; the first-seen spelling is the one kept.
-function firstTouch(
-  ordered: readonly ForensicEvent[],
-  valuesOf: (event: ForensicEvent) => string[],
-  keyOf: (value: string) => string = (value) => value,
-): string[] {
-  const seen = new Map<string, string>();
-  for (const event of ordered)
-    for (const value of valuesOf(event)) if (!seen.has(keyOf(value))) seen.set(keyOf(value), value);
-  return [...seen.values()];
+function touchValues(
+  seen: Map<string, string>,
+  values: readonly string[],
+  keyOf: (value: string) => string,
+): void {
+  for (const value of values) if (!seen.has(keyOf(value))) seen.set(keyOf(value), value);
 }
 
 // The host name the story shows for a raw asset spelling (#2066). Without an alias index it is the
@@ -103,23 +166,15 @@ function hostKey(aliasIndex?: HostAliasIndex): (host: string) => string {
   return aliasIndex ? (host) => resolveHost(aliasIndex, host) : (host) => host.toLowerCase();
 }
 
-function accountsOf(event: ForensicEvent): string[] {
-  return extractAccounts(event.description ?? "");
+function accountsOf(event: ForensicEvent): readonly string[] {
+  return eventAccounts(event); // #3664: read once per event, shared with the other panels
 }
 
 export function deriveStoryShape(
   events: readonly ForensicEvent[],
   aliasIndex?: HostAliasIndex,
 ): CockpitStoryShape {
-  const ordered = chronological(events);
-  // One host per identity, shown as first seen (or by the merged name — see storyHostName).
-  const hosts = firstTouch(ordered, hostsOf(aliasIndex), hostKey(aliasIndex));
-  const accounts = firstTouch(ordered, accountsOf);
-  return {
-    ...span(ordered),
-    hosts: hosts.slice(0, STORY_SHAPE_LIMIT),
-    hostsTotal: hosts.length,
-    accounts: accounts.slice(0, STORY_SHAPE_LIMIT),
-    accountsTotal: accounts.length,
-  };
+  const acc = createStoryShapeAccumulator(aliasIndex);
+  for (const event of chronological(events)) acc.add(event);
+  return acc.finish();
 }

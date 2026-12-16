@@ -4,6 +4,7 @@ import { buildAdversaryHintsResult } from "../adversaryHints.js";
 import { loadAdversaryGroupsDataset, adversaryHintEnvOptions } from "../adversaryGroupsData.js";
 import { gapOptionsFor } from "../gapHostHistory.js";
 import type { HostAliasIndex } from "../hostAlias.js";
+import { trackedWork } from "../pendingWork.js";
 import { classifyImportYield, type ImportMetaStore, type ImportYieldWarning } from "../importMeta.js";
 import {
   renderCloudCoverage,
@@ -11,10 +12,17 @@ import {
   type CloudCoverageStore,
   type CloudCoverageSummary,
 } from "../cloudCoverage.js";
-import { buildKnownUnknownItems, renderKnownUnknowns, type KnownUnknownItem } from "../knownUnknowns.js";
+import {
+  buildKnownUnknownItems,
+  renderKnownUnknowns,
+  type KnownUnknownItem,
+  type KnownUnknownsOptions,
+} from "../knownUnknowns.js";
+import { buildKnownUnknownItemsYielding } from "../knownUnknownsYielding.js";
 import { loadKnownPlaybooks } from "../knownPlaybooksData.js";
 import { buildPlaybookMatchResult, playbookMatchEnvOptions } from "../playbookMatch.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
+import { yieldToEventLoop } from "../yieldToEventLoop.js";
 import { loadScopedEvents, type AiCallContext } from "./aiContext.js";
 
 /**
@@ -52,13 +60,52 @@ export function knownUnknownItems(
     // #230: the top playbook match, so an unobserved step of a chain the case otherwise follows
     // becomes a named gap. Scored over the SCOPED events, exactly as the panel and report see them.
     const playbook = buildPlaybookMatchResult(scopedEvents, loadKnownPlaybooks(), playbookMatchEnvOptions());
-    return buildKnownUnknownItems(state, scopedEvents, {
-      gapOptions: gapOptionsFor(state),
-      nextTechniques: hints.nextTechniques,
-      playbookMatch: playbook.matches[0] ?? null,
-      yieldWarning,
-      aliasIndex,
-    });
+    return buildKnownUnknownItems(
+      state,
+      scopedEvents,
+      knownUnknownsOptions(state, hints, playbook, yieldWarning, aliasIndex),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function knownUnknownsOptions(
+  state: InvestigationState,
+  hints: ReturnType<typeof buildAdversaryHintsResult>,
+  playbook: ReturnType<typeof buildPlaybookMatchResult>,
+  yieldWarning: ImportYieldWarning | null | undefined,
+  aliasIndex: HostAliasIndex | undefined,
+): KnownUnknownsOptions {
+  return {
+    gapOptions: gapOptionsFor(state),
+    nextTechniques: hints.nextTechniques,
+    playbookMatch: playbook.matches[0] ?? null,
+    yieldWarning,
+    aliasIndex,
+  };
+}
+
+// knownUnknownItems for the panel GET (#3666): the same items, with the host ranking and the collect
+// directives built in slices and a turn for the event loop between the steps, so a large case does not
+// hold the server while it opens. Equally defensive: any failure, sync or async, gives [].
+export async function knownUnknownItemsYielding(
+  state: InvestigationState,
+  scopedEvents: ForensicEvent[],
+  yieldWarning?: ImportYieldWarning | null,
+  aliasIndex?: HostAliasIndex,
+): Promise<KnownUnknownItem[]> {
+  try {
+    const hints = buildAdversaryHintsResult(state, loadAdversaryGroupsDataset(), adversaryHintEnvOptions());
+    await yieldToEventLoop();
+    const playbook = buildPlaybookMatchResult(scopedEvents, loadKnownPlaybooks(), playbookMatchEnvOptions());
+    await yieldToEventLoop();
+    // `return await`, not `return`: the rejection must land in this catch, not in the caller.
+    return await buildKnownUnknownItemsYielding(
+      state,
+      scopedEvents,
+      knownUnknownsOptions(state, hints, playbook, yieldWarning, aliasIndex),
+    );
   } catch {
     return [];
   }
@@ -113,7 +160,9 @@ export async function knownUnknownsForCase(
   const loaded = await reader.load(caseId, { signal });
   if (signal?.aborted) throw abortError(); // a departed client skips the scoped read (#2128)
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
-  return knownUnknownItems(loaded, scoped, await loadYieldWarning(ctx, caseId));
+  const yieldWarning = await loadYieldWarning(ctx, caseId);
+  // Tracked: a client that leaves mid-derive keeps its heavy-read slot until the derive ends.
+  return trackedWork(() => knownUnknownItemsYielding(loaded, scoped, yieldWarning));
 }
 
 // Per-upload cloud coverage (#1063): the SINGLE structured source both the synthesis prompt block

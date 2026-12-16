@@ -144,6 +144,7 @@ export interface CockpitInput {
   hostAliasIndex?: HostAliasIndex;
   // #3469: hosts ruled out of scope (canonical spellings), left out of the story. Absent → none.
   outOfScopeSpellings?: readonly string[];
+  story?: CockpitStory; // #3668: the route derives it in slices; absent → derived here in one go
   investigator?: string;
   now?: string;
   sinceHandoff?: CockpitHandoffBaseline | null; // #3239
@@ -771,12 +772,14 @@ export function deriveCockpit(input: CockpitInput): CockpitSnapshot {
     sections,
     parked: prioritize(parked),
     readiness: { ready: readinessReady, blockers: sections.blockers },
-    story: deriveCockpitStory(
-      input.state,
-      input.synthMeta,
-      input.hostAliasIndex,
-      input.outOfScopeSpellings ? new Set(input.outOfScopeSpellings) : undefined,
-    ),
+    story:
+      input.story ??
+      deriveCockpitStory(
+        input.state,
+        input.synthMeta,
+        input.hostAliasIndex,
+        input.outOfScopeSpellings ? new Set(input.outOfScopeSpellings) : undefined,
+      ),
     sinceHandoff: input.sinceHandoff ?? null,
   };
 }

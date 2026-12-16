@@ -58,9 +58,19 @@
       "note": "Linux appliance VM, but its logs are collectable"
     },
     {
+      "vendor": "Broadcom",
+      "product": "^vmware vcenter( server)?( and cloud foundation)?$",
+      "note": "vCenter under KEV's Broadcom vendor name; Linux appliance VM, but its logs are collectable"
+    },
+    {
       "vendor": "Synacor",
       "product": "^zimbra collabo",
       "note": "mail server on Linux; /opt/zimbra identifies it"
+    },
+    {
+      "vendor": "ONLYOFFICE",
+      "product": "^(workspace|docs)$",
+      "note": "self-hosted collaboration/document server; install folder identifies it"
     },
     {
       "vendor": "Atlassian",
@@ -332,13 +342,23 @@
       "reason": "edge appliance: no endpoint telemetry reaches it (#3607)"
     },
     {
+      "vendor": "VMware",
+      "product": "^tools$",
+      "reason": "operating system / client / runtime: on every host, so listing it would bury real leads"
+    },
+    {
+      "vendor": "Broadcom",
+      "product": "^vmware esx",
+      "reason": "edge appliance: no endpoint telemetry reaches it (#3607)"
+    },
+    {
       "vendor": "Progress",
       "product": "loadmaster",
       "reason": "edge appliance: no endpoint telemetry reaches it (#3607)"
     }
   ],
   "reviewed": {
-    "catalogVersion": "2026.12.11",
+    "catalogVersion": "2026.12.15",
     "cves": [
       "CVE-2002-0367",
       "CVE-2004-0210",
@@ -1955,6 +1975,7 @@
       "CVE-2026-123158",
       "CVE-2026-123218",
       "CVE-2026-123890",
+      "CVE-2026-123903",
       "CVE-2026-124194",
       "CVE-2026-125160",
       "CVE-2026-125350",
@@ -1979,6 +2000,7 @@
       "CVE-2026-136858",
       "CVE-2026-139934",
       "CVE-2026-140097",
+      "CVE-2026-142119",
       "CVE-2026-142748",
       "CVE-2026-144435",
       "CVE-2026-145693",
@@ -2413,6 +2435,7 @@
       "CVE-2022-47986",
       "CVE-2023-0669",
       "CVE-2023-20269",
+      "CVE-2023-20867",
       "CVE-2023-21529",
       "CVE-2023-22515",
       "CVE-2023-22518",
@@ -2506,6 +2529,7 @@
       "CVE-2025-49706",
       "CVE-2025-52691",
       "CVE-2025-53770",
+      "CVE-2025-54309",
       "CVE-2025-55182",
       "CVE-2025-5777",
       "CVE-2025-60710",

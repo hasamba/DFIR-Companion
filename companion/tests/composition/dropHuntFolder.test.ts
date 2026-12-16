@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { writeFile, mkdir } from "node:fs/promises";
 import { expectedRowKeys, huntTree, writeTree, type HuntLayout } from "../helpers/huntExportFixture.js";
 import { dropLog, exists, listFiles, makeHarness } from "../helpers/dropHuntHarness.js";
+import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 
 // #2714: an unzipped Velociraptor hunt export in the drop folder imports every row exactly once,
 // with the client folder's host, and sets every other copy and the metadata aside in _skipped/.
@@ -93,15 +94,25 @@ describe("drop folder — unzipped Velociraptor hunt export (#2714)", () => {
     expect(await exists(join(h.dropDir, evtxLike))).toBe(false); // handled as an ordinary file
   });
 
-  it("a crash after the copies moved, then a restart, imports every row exactly once", async () => {
-    const h = await makeHarness();
-    await writeTree(h.dropDir, huntTree("full", "Hunt1"));
-    await h.sweep();
-    h.hangAfter = 2; // copies + metadata moved; the third import never returns
-    await h.sweepUntilHang();
-    h.restart(); // fresh in-memory state over the same case dir
-    await h.sweep();
-    await h.sweep();
-    expect(h.rowKeys()).toEqual(expectedRowKeys("full"));
-  });
+  it(
+    "a crash after the copies moved, then a restart, imports every row exactly once",
+    async () => {
+      const h = await makeHarness();
+      await writeTree(h.dropDir, huntTree("full", "Hunt1"));
+      await h.sweep();
+      h.hangAfter = 2; // copies + metadata moved; the third import never returns
+      await h.sweepUntilHang();
+      // The sweep imports up to 4 files at once, so the two that returned are still being moved to
+      // _processed/ when the third hangs. A real crash stops those moves too; here they keep running,
+      // so let them finish before the "restart", or they race the new drop folder (#3658).
+      await pollFor("the two finished imports to leave drop/", async () =>
+        (await listFiles(h.dropDir)).filter((p) => p.startsWith("Hunt1/")).length === 1 ? true : null,
+      );
+      h.restart(); // fresh in-memory state over the same case dir
+      await h.sweep();
+      await h.sweep();
+      expect(h.rowKeys()).toEqual(expectedRowKeys("full"));
+    },
+    POLL_TIMEOUT_MS * 3,
+  );
 });

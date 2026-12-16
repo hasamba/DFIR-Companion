@@ -12,7 +12,7 @@ import { hasFieldValue, matchEvent, ruleFields, SEVERITIES, type CompiledRuleset
 import { withClrUsageLogNote } from "./clrUsageLogNote.js";
 import { capLabSetupSeverity, labSetupOf } from "./labSetupTransfer.js";
 import { keepsVendorGrade } from "./vendorGrade.js";
-import { createSliceClock, yieldToEventLoop } from "./yieldToEventLoop.js";
+import { createItemSliceClock, yieldSlice } from "./yieldToEventLoop.js";
 
 /** Per-rule outcome for a run — its match count, the events it hit, and the actions it carries. */
 export interface RuleMatch {
@@ -131,13 +131,14 @@ export function createTaggerAccumulator(ruleset: CompiledRuleset, sampleSize = 0
       });
     },
     async addYielding(events) {
-      // The clock is read after every pair, matched or not, and carries across rules.
-      const clock = createSliceClock();
+      // The clock is checked after every pair, matched or not, and carries across rules; it reads
+      // the timer only every few cheap pairs (#3671).
+      const clock = createItemSliceClock();
       for (let ruleIndex = 0; ruleIndex < ruleset.rules.length; ruleIndex++) {
         const rule = ruleset.rules[ruleIndex];
         for (const event of events) {
           visit(rule, ruleIndex, event);
-          if (clock.due()) await yieldToEventLoop();
+          if (clock.due()) await yieldSlice(clock);
         }
       }
     },

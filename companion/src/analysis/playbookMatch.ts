@@ -28,7 +28,6 @@
 // named group did it — see PLAYBOOK_MATCH_CAVEAT, which every surface must render.
 
 import { baseTechniqueId, normalizeTechniqueId, BASE_MATCH_WEIGHT } from "./adversaryHints.js";
-import { sortByEventTime } from "./forensicSort.js";
 import { UNKNOWN_HOST } from "./sessionSegmentation.js";
 import { tacticForTechniques, type IrisTactic } from "./mitreTactics.js";
 import type { ForensicEvent } from "./stateTypes.js";
@@ -153,12 +152,25 @@ export function playbookMatchEnvOptions(): Required<PlaybookMatchOptions> {
 // techniques (all at the same instant); they are emitted in array order, deduped only against the
 // immediately-preceding technique so a later real occurrence of the same technique still advances
 // the sequence. Events with no parseable technique id contribute nothing. Ordering uses the shared
-// sortByEventTime, which PARSES the timestamps — a plain string sort silently mis-orders mixed UTC
-// offsets and floats empty timestamps to the front, and order is the whole point of this module.
+// byEventTime order (forensicSort.ts), which PARSES the timestamps — a plain string sort silently
+// mis-orders mixed UTC offsets and floats empty timestamps to the front, and order is the whole point
+// of this module.
+//
+// Speed (#3669): only events that carry techniques are sorted, each timestamp is parsed once rather
+// than on every comparison, and the comparator keeps byEventTime's meaning (unparseable last, ties
+// equal). Array.prototype.sort is stable and the filter keeps relative order, so the tagged events
+// come out in exactly the order a full byEventTime sort gives them; untagged events emit nothing and
+// never touch `last`, so dropping them first cannot change the sequence.
 export function observedTechniqueSequence(events: readonly ForensicEvent[]): ObservedTechnique[] {
+  const keyed: { e: ForensicEvent; t: number }[] = [];
+  for (const e of events) {
+    if ((e.mitreTechniques ?? []).length === 0) continue;
+    keyed.push({ e, t: Date.parse(e.timestamp) });
+  }
+  keyed.sort(byParsedTime);
   const seq: ObservedTechnique[] = [];
   let last: string | null = null;
-  for (const e of sortByEventTime([...events])) {
+  for (const { e } of keyed) {
     for (const raw of e.mitreTechniques ?? []) {
       const id = normalizeTechniqueId(raw);
       if (!id) continue;
@@ -168,6 +180,16 @@ export function observedTechniqueSequence(events: readonly ForensicEvent[]): Obs
     }
   }
   return seq;
+}
+
+// byEventTime's comparator over a pre-parsed instant: both unparseable → equal, unparseable last.
+function byParsedTime(a: { t: number }, b: { t: number }): number {
+  const va = Number.isNaN(a.t);
+  const vb = Number.isNaN(b.t);
+  if (va && vb) return 0;
+  if (va) return 1;
+  if (vb) return -1;
+  return a.t - b.t;
 }
 
 // The scopes a case is matched at: the whole timeline, plus one slice per NAMED host. See the scope
@@ -199,43 +221,95 @@ export function observedSequences(events: readonly ForensicEvent[]): ObservedSeq
   return sequences;
 }
 
+// Where each technique sits in one observed sequence (#3669). The original walk scanned the whole
+// remaining sequence for every step and ran the id regex on every element it visited, which on a
+// dense case is tens of millions of regex calls. The index answers the same two questions — "first
+// position >= cursor holding this id / this base" and "is it present at all" — by lookup. Positions
+// are pushed in ascending order, so each list is sorted and binary-searchable. It is built from the
+// sequence it is used with and lives only for one matchPlaybook / rankPlaybooks call, so it can never
+// describe a stale array.
+interface SequenceIndex {
+  posById: Map<string, number[]>;
+  posByBase: Map<string, number[]>;
+}
+
+function pushPosition(map: Map<string, number[]>, key: string, i: number): void {
+  const list = map.get(key);
+  if (list) list.push(i);
+  else map.set(key, [i]);
+}
+
+function indexSequence(observed: readonly ObservedTechnique[]): SequenceIndex {
+  const posById = new Map<string, number[]>();
+  const posByBase = new Map<string, number[]>();
+  const baseOf = new Map<string, string | null>();
+  for (let i = 0; i < observed.length; i++) {
+    const id = observed[i].technique;
+    let base = baseOf.get(id);
+    if (base === undefined) {
+      base = baseTechniqueId(id);
+      baseOf.set(id, base);
+    }
+    pushPosition(posById, id, i);
+    if (base) pushPosition(posByBase, base, i);
+  }
+  return { posById, posByBase };
+}
+
+// The ids that satisfy a step and their (non-empty) bases, worked out once per step.
+interface StepIds {
+  exactIds: readonly string[];
+  baseIds: readonly string[];
+}
+
+function stepIds(step: PlaybookStep): StepIds {
+  const exactIds = stepTechniqueIds(step);
+  const baseIds = [...new Set(exactIds.map((id) => baseTechniqueId(id)).filter((b): b is string => !!b))];
+  return { exactIds, baseIds };
+}
+
+// The smallest position >= from across the given keys' sorted position lists, or -1.
+function firstPositionFrom(map: Map<string, number[]>, keys: readonly string[], from: number): number {
+  let best = -1;
+  for (const key of keys) {
+    const list = map.get(key);
+    if (!list) continue;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (list[mid] < from) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < list.length && (best === -1 || list[lo] < best)) best = list[lo];
+  }
+  return best;
+}
+
 // Try to match a single playbook step against the observed sequence from a cursor onward, returning
 // the matched technique + kind + the next cursor, or null when no in-order match exists. The step is
 // satisfied by its own technique OR any documented alternative (see PlaybookStep.alternatives). An
-// exact (full-id) match is preferred over a base-only match at the same cursor position: the walk
-// looks ahead for an exact match before accepting a partial one, so a coarse tag doesn't mask a
-// precise one.
+// exact (full-id) match is preferred over a base-only match: the first exact hit at or after the
+// cursor wins wherever it sits, so a coarse tag doesn't mask a precise one; only when there is none
+// does the first base-only hit count.
 function matchStep(
-  step: PlaybookStep,
+  ids: StepIds,
   observed: readonly ObservedTechnique[],
+  index: SequenceIndex,
   from: number,
 ): { observed: ObservedTechnique; kind: "exact" | "base"; next: number } | null {
-  const exactIds = new Set(stepTechniqueIds(step));
-  if (exactIds.size === 0) return null;
-  const baseIds = new Set([...exactIds].map((id) => baseTechniqueId(id)).filter(Boolean));
-  let partial: { observed: ObservedTechnique; next: number } | null = null;
-  for (let i = from; i < observed.length; i++) {
-    const obs = observed[i];
-    if (exactIds.has(obs.technique)) return { observed: obs, kind: "exact", next: i + 1 };
-    const obsBase = baseTechniqueId(obs.technique);
-    if (obsBase && baseIds.has(obsBase)) {
-      if (!partial) partial = { observed: obs, next: i + 1 };
-    }
-  }
-  return partial ? { observed: partial.observed, kind: "base", next: partial.next } : null;
+  if (ids.exactIds.length === 0) return null;
+  const exactAt = firstPositionFrom(index.posById, ids.exactIds, from);
+  if (exactAt !== -1) return { observed: observed[exactAt], kind: "exact", next: exactAt + 1 };
+  const baseAt = firstPositionFrom(index.posByBase, ids.baseIds, from);
+  return baseAt === -1 ? null : { observed: observed[baseAt], kind: "base", next: baseAt + 1 };
 }
 
 // Does this step's technique (or any alternative) appear ANYWHERE in the sequence, in or out of
 // order? Distinguishes a step the case never evidenced (`missing`) from one it evidenced at a
 // position that breaks the chain (`out-of-order`).
-function stepSeenAnywhere(step: PlaybookStep, observed: readonly ObservedTechnique[]): boolean {
-  const exactIds = new Set(stepTechniqueIds(step));
-  const baseIds = new Set([...exactIds].map((id) => baseTechniqueId(id)).filter(Boolean));
-  return observed.some((o) => {
-    if (exactIds.has(o.technique)) return true;
-    const b = baseTechniqueId(o.technique);
-    return !!b && baseIds.has(b);
-  });
+function stepSeenAnywhere(ids: StepIds, index: SequenceIndex): boolean {
+  return ids.exactIds.some((id) => index.posById.has(id)) || ids.baseIds.some((b) => index.posByBase.has(b));
 }
 
 // Score one playbook against one observed sequence: walk the steps in order, advancing the cursor on
@@ -244,6 +318,10 @@ function stepSeenAnywhere(step: PlaybookStep, observed: readonly ObservedTechniq
 // cursor reached it (it exists, just not at a position that keeps the chain). The score is the
 // in-order matched fraction weighted by match kind (exact = 1, base = BASE_MATCH_WEIGHT).
 export function matchPlaybook(playbook: Playbook, sequence: ObservedSequence): PlaybookMatch {
+  return matchIndexed(playbook, sequence, indexSequence(sequence.techniques));
+}
+
+function matchIndexed(playbook: Playbook, sequence: ObservedSequence, index: SequenceIndex): PlaybookMatch {
   const observed = sequence.techniques;
   const steps: PlaybookStepMatch[] = [];
   let cursor = 0;
@@ -254,7 +332,8 @@ export function matchPlaybook(playbook: Playbook, sequence: ObservedSequence): P
 
   for (const step of playbook.steps) {
     const tactic = stepTactic(step);
-    const m = matchStep(step, observed, cursor);
+    const ids = stepIds(step);
+    const m = matchStep(ids, observed, index, cursor);
     if (m) {
       steps.push({
         step,
@@ -271,7 +350,7 @@ export function matchPlaybook(playbook: Playbook, sequence: ObservedSequence): P
     } else {
       // The technique exists somewhere but appeared before the cursor (already consumed) → out-of-order;
       // never observed at all → missing.
-      const seen = stepSeenAnywhere(step, observed);
+      const seen = stepSeenAnywhere(ids, index);
       if (seen) outOfOrder++;
       steps.push({ step, status: seen ? "out-of-order" : "missing", ...(tactic ? { tactic } : {}) });
     }
@@ -317,12 +396,14 @@ export function rankPlaybooks(
 ): PlaybookMatch[] {
   const topN = Math.max(1, Math.floor(opts.topN ?? DEFAULT_TOP_N));
   const minScore = opts.minScore ?? DEFAULT_MIN_SCORE;
-  const usable = sequences.filter((s) => s.techniques.length > 0);
+  const usable = sequences
+    .filter((s) => s.techniques.length > 0)
+    .map((s) => ({ s, index: indexSequence(s.techniques) })); // once per scope, not per playbook
   if (usable.length === 0) return [];
 
   const matches: PlaybookMatch[] = [];
   for (const p of playbooks) {
-    const best = usable.map((s) => matchPlaybook(p, s)).sort(betterMatch)[0];
+    const best = usable.map(({ s, index }) => matchIndexed(p, s, index)).sort(betterMatch)[0];
     if (!best) continue;
     if (best.matchedCount < MIN_MATCHED_STEPS) continue;
     if (best.score < minScore) continue;

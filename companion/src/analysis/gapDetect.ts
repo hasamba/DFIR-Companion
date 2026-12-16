@@ -7,7 +7,6 @@ import {
   type InvestigationState,
   type Severity,
 } from "./stateTypes.js";
-import { byEventTime } from "./forensicSort.js";
 import { dropCollectorBoundedGaps } from "./gapCollectorEdges.js";
 import type { HostHistoryMarker } from "./gapHostHistory.js";
 
@@ -198,9 +197,11 @@ function sourcesOf(e: ForensicEvent): string[] {
 }
 
 // Median of a non-empty numeric list (copies + sorts; even length averages the two middle values).
+// A typed-array sort is numeric without a comparator call; the values are finite, so it orders them
+// exactly as `(a, b) => a - b` would (#3672).
 function median(values: number[]): number {
   if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = Float64Array.from(values).sort();
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
@@ -215,16 +216,35 @@ function quantileSorted(sorted: number[], q: number): number {
   return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
+// One dated event with its start time parsed once (#3672). Each timestamp used to be parsed 10-12
+// times across the sort comparator, the outlier fence, both passes and the per-source filter.
+interface DatedRow {
+  readonly e: ForensicEvent;
+  readonly s: number;
+}
+
+// The dated events in time order, each paired with its parsed start. Undated rows drop out. The
+// comparator gives the same result as byEventTime on dated rows and Array#sort is stable, so the
+// order (equal timestamps included) is exactly the one `filter(dated).sort(byEventTime)` produced.
+function datedRows(events: readonly ForensicEvent[]): DatedRow[] {
+  const rows: DatedRow[] = [];
+  for (const e of events) {
+    const s = startMs(e);
+    if (!Number.isNaN(s)) rows.push({ e, s });
+  }
+  return rows.sort((a, b) => a.s - b.s);
+}
+
 // Drop MIS-DATED temporal outliers from a time-ascending event list, for gap analysis only. The robust
 // core span is the p2.5→p97.5 range (so strays can't inflate it); any event lying more than `factor` ×
 // that span outside the core is removed — keying on MAGNITUDE so a real (small-multiple) gap survives
 // while a year-scale stray is dropped. Below OUTLIER_MIN_EVENTS, with factor ≤ 0 / a degenerate (zero)
 // core span, or if trimming would leave < 2 events, no trimming happens. Pure. See
 // GapOptions.outlierSpanFactor for the rationale.
-function dropTimeOutliers(dated: readonly ForensicEvent[], factor: number): readonly ForensicEvent[] {
+function dropTimeOutliers(dated: readonly DatedRow[], factor: number): readonly DatedRow[] {
   const n = dated.length;
   if (factor <= 0 || n < OUTLIER_MIN_EVENTS) return dated;
-  const starts = dated.map(startMs); // already ascending (dated is time-sorted)
+  const starts = dated.map((r) => r.s); // already ascending (dated is time-sorted)
   const coreLo = quantileSorted(starts, OUTLIER_CORE_LO_Q);
   const coreHi = quantileSorted(starts, OUTLIER_CORE_HI_Q);
   const coreSpan = coreHi - coreLo;
@@ -277,6 +297,23 @@ function firstIndexGreater(arr: number[], x: number): number {
   return lo;
 }
 
+// Each source's own stream as ascending indexes into the dated list, built in one pass (#3672). An
+// event naming a source twice is listed once, as `includes` counted it.
+function ownIndexesBySource(srcs: readonly string[][], allSources: readonly string[]): Map<string, number[]> {
+  const out = new Map<string, number[]>(allSources.map((s) => [s, []]));
+  srcs.forEach((list, i) => {
+    const seen = list.length > 1 ? new Set<string>() : null;
+    for (const s of list) {
+      if (seen) {
+        if (seen.has(s)) continue;
+        seen.add(s);
+      }
+      out.get(s)?.push(i);
+    }
+  });
+  return out;
+}
+
 // Detect suspicious silent periods in a forensic timeline. Returns gaps worst-first (complete before
 // partial, then longest, then earliest). An empty or fully-undated timeline yields no gaps.
 export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOptions = {}): TimelineGap[] {
@@ -284,19 +321,27 @@ export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOp
   const densityFactor = Math.max(0, opts.densityFactor ?? DEFAULT_GAP_DENSITY_FACTOR);
   const activeHours = opts.activeHours ?? null;
 
-  const datedAll = events.filter((e) => !Number.isNaN(startMs(e))).sort(byEventTime);
-  if (datedAll.length < 2) return [];
+  const rowsAll = datedRows(events);
+  if (rowsAll.length < 2) return [];
 
   // Drop mis-dated stray events (wrong-year timestamps) so they can't manufacture a giant false gap.
-  const dated = dropTimeOutliers(datedAll, opts.outlierSpanFactor ?? DEFAULT_GAP_OUTLIER_SPAN);
-  if (dated.length < 2) return [];
+  const rows = dropTimeOutliers(rowsAll, opts.outlierSpanFactor ?? DEFAULT_GAP_OUTLIER_SPAN);
+  if (rows.length < 2) return [];
 
-  const starts = dated.map(startMs);
-  const allSources = [...new Set(dated.flatMap(sourcesOf))].sort();
+  // Per-event start, end and sources, computed once and read by index from here on (#3672).
+  const n = rows.length;
+  const dated = rows.map((r) => r.e);
+  const starts = rows.map((r) => r.s);
+  const ends = rows.map((r) => {
+    const end = r.e.endTimestamp ? Date.parse(r.e.endTimestamp) : NaN;
+    return Number.isNaN(end) ? r.s : end; // endMs, reusing the parsed start
+  });
+  const srcs = dated.map(sourcesOf);
+  const allSources = [...new Set(srcs.flat())].sort();
 
   // Density baseline: the median inter-event interval (seconds) across the whole timeline.
   const intervals: number[] = [];
-  for (let i = 1; i < dated.length; i++) intervals.push((starts[i] - starts[i - 1]) / 1000);
+  for (let i = 1; i < n; i++) intervals.push((starts[i] - starts[i - 1]) / 1000);
   const medianIntervalS = median(intervals);
 
   // A candidate window qualifies as a flagged gap when it clears the hard floor AND either overlaps
@@ -320,9 +365,9 @@ export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOp
     const lo = firstIndexGreater(starts, fromMs);
     const set = new Set<string>();
     const times: number[] = [];
-    for (let i = lo; i < dated.length && starts[i] < toMs; i++) {
+    for (let i = lo; i < n && starts[i] < toMs; i++) {
       times.push(starts[i]);
-      for (const s of sourcesOf(dated[i])) if (s !== exclude) set.add(s);
+      for (const s of srcs[i]) if (s !== exclude) set.add(s);
     }
     let darkFrom = fromMs;
     let darkTo = fromMs;
@@ -349,17 +394,17 @@ export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOp
   // Pass A — COMPLETE silence on the full timeline. Walk chronologically, tracking the running END of
   // activity so a long aggregated event doesn't open a false gap. A qualifying window between the
   // running end and the next event's start is a stretch where NOTHING logged → all sources silent.
-  let prevEndMs = endMs(dated[0]);
-  let prevEndTs = endTsStr(dated[0]);
-  let prevId = dated[0].id;
-  for (let i = 1; i < dated.length; i++) {
+  // `prevIdx` is the event that set the running end; its display string is built only for a gap.
+  let prevEndMs = ends[0];
+  let prevIdx = 0;
+  for (let i = 1; i < n; i++) {
     const e = dated[i];
     const sMs = starts[i];
     if (sMs > prevEndMs && qualifies(prevEndMs, sMs)) {
       const durationSeconds = Math.round((sMs - prevEndMs) / 1000);
       candidates.push({
         id: "",
-        startTimestamp: prevEndTs,
+        startTimestamp: endTsStr(dated[prevIdx]),
         endTimestamp: e.timestamp,
         durationSeconds,
         durationLabel: formatDuration(durationSeconds),
@@ -367,15 +412,13 @@ export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOp
         complete: true,
         silentSources: allSources,
         activeSources: [],
-        beforeEventId: prevId,
+        beforeEventId: dated[prevIdx].id,
         afterEventId: e.id,
       });
     }
-    const eEnd = endMs(e);
-    if (eEnd >= prevEndMs) {
-      prevEndMs = eEnd;
-      prevEndTs = endTsStr(e);
-      prevId = e.id;
+    if (ends[i] >= prevEndMs) {
+      prevEndMs = ends[i];
+      prevIdx = i;
     }
   }
 
@@ -384,13 +427,16 @@ export function detectTimelineGaps(events: readonly ForensicEvent[], opts: GapOp
   // SOME other source kept logging is a coverage blindspot for that tool (Medium). A window with no
   // activity at all is a complete gap already captured by Pass A, so it's skipped here.
   if (allSources.length >= 2) {
+    const ownBySource = ownIndexesBySource(srcs, allSources);
     for (const source of allSources) {
-      const own = dated.filter((e) => sourcesOf(e).includes(source));
-      for (let i = 1; i < own.length; i++) {
-        const a = own[i - 1];
-        const b = own[i];
-        const fromMs = endMs(a);
-        const bStart = startMs(b);
+      const own = ownBySource.get(source) ?? [];
+      for (let k = 1; k < own.length; k++) {
+        const ia = own[k - 1];
+        const ib = own[k];
+        const a = dated[ia];
+        const b = dated[ib];
+        const fromMs = ends[ia];
+        const bStart = starts[ib];
         if (!(bStart > fromMs) || !qualifies(fromMs, bStart)) continue;
         const { active, any, darkFrom, darkTo } = windowCoverage(fromMs, bStart, source);
         if (!any) continue; // total darkness — Pass A owns this window

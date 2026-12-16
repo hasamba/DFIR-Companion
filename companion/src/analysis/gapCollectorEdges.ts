@@ -34,7 +34,10 @@ export function dropCollectorBoundedGaps(
   gaps: readonly TimelineGap[],
   events: readonly ForensicEvent[],
 ): TimelineGap[] {
-  const byId = new Map(events.map((e) => [e.id, e] as const));
+  // Only complete gaps' edge ids are looked up; the last row with an id wins, as a full map would (#3672).
+  const wantIds = new Set(gaps.filter((g) => g.complete).flatMap((g) => [g.beforeEventId, g.afterEventId]));
+  const byId = new Map<string, ForensicEvent>();
+  if (wantIds.size) for (const e of events) if (wantIds.has(e.id)) byId.set(e.id, e);
   return gaps.filter(
     (g) =>
       !(g.complete && isCollectorRow(byId.get(g.beforeEventId)) && isCollectorRow(byId.get(g.afterEventId))),

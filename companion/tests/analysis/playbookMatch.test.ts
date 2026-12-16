@@ -8,10 +8,23 @@ import {
   BASE_MATCH_WEIGHT,
   DEFAULT_MIN_SCORE,
   PLAYBOOK_MATCH_CAVEAT,
+  DEFAULT_TOP_N,
+  MIN_MATCHED_STEPS,
+  stepTactic,
+  stepTechniqueIds,
   type ObservedSequence,
   type Playbook,
   type KnownPlaybooksDataset,
+  type ObservedTechnique,
+  type PlaybookMatch,
+  type PlaybookMatchOptions,
+  type PlaybookMatchResult,
+  type PlaybookStep,
+  type PlaybookStepMatch,
 } from "../../src/analysis/playbookMatch.js";
+import { baseTechniqueId, normalizeTechniqueId } from "../../src/analysis/adversaryHints.js";
+import { loadKnownPlaybooks } from "../../src/analysis/knownPlaybooksData.js";
+import { UNKNOWN_HOST } from "../../src/analysis/sessionSegmentation.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const ev = (id: string, timestamp: string, techniques: string[], asset?: string): ForensicEvent => ({
@@ -344,5 +357,383 @@ describe("buildPlaybookMatchResult", () => {
     }));
     const result = buildPlaybookMatchResult(events, dataset(playbooks), { topN: 2 });
     expect(result.matches).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// #3669: the matcher was re-indexed for speed. The output must stay IDENTICAL to the original
+// linear algorithm, so a naive copy of that algorithm lives here as the oracle and a seeded random
+// property test compares the two on every shape the timeline can take.
+// ---------------------------------------------------------------------------------------------
+
+function oracleByEventTime(a: ForensicEvent, b: ForensicEvent): number {
+  const ta = Date.parse(a.timestamp);
+  const tb = Date.parse(b.timestamp);
+  const va = Number.isNaN(ta);
+  const vb = Number.isNaN(tb);
+  if (va && vb) return 0;
+  if (va) return 1;
+  if (vb) return -1;
+  return ta - tb;
+}
+
+function oracleSequence(events: readonly ForensicEvent[]): ObservedTechnique[] {
+  const out: ObservedTechnique[] = [];
+  let last: string | null = null;
+  for (const e of [...events].sort(oracleByEventTime)) {
+    for (const raw of e.mitreTechniques ?? []) {
+      const id = normalizeTechniqueId(raw);
+      if (!id || id === last) continue;
+      out.push({ technique: id, eventId: e.id });
+      last = id;
+    }
+  }
+  return out;
+}
+
+function oracleSequences(events: readonly ForensicEvent[]): ObservedSequence[] {
+  const out: ObservedSequence[] = [{ scope: "case", techniques: oracleSequence(events) }];
+  const byHost = new Map<string, ForensicEvent[]>();
+  let unknown = 0;
+  for (const e of events) {
+    const host = e.asset || UNKNOWN_HOST;
+    if (host === UNKNOWN_HOST) {
+      unknown++;
+      continue;
+    }
+    byHost.set(host, [...(byHost.get(host) ?? []), e]);
+  }
+  if (byHost.size === 1 && unknown === 0) return out;
+  for (const [host, hostEvents] of [...byHost.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const techniques = oracleSequence(hostEvents);
+    if (techniques.length > 0) out.push({ scope: "host", host, techniques });
+  }
+  return out;
+}
+
+function oracleMatchStep(step: PlaybookStep, observed: readonly ObservedTechnique[], from: number) {
+  const exactIds = new Set(stepTechniqueIds(step));
+  if (exactIds.size === 0) return null;
+  const baseIds = new Set([...exactIds].map((id) => baseTechniqueId(id)).filter(Boolean));
+  let partial: { observed: ObservedTechnique; next: number } | null = null;
+  for (let i = from; i < observed.length; i++) {
+    const obs = observed[i];
+    if (exactIds.has(obs.technique)) return { observed: obs, kind: "exact" as const, next: i + 1 };
+    const b = baseTechniqueId(obs.technique);
+    if (b && baseIds.has(b) && !partial) partial = { observed: obs, next: i + 1 };
+  }
+  return partial ? { observed: partial.observed, kind: "base" as const, next: partial.next } : null;
+}
+
+function oracleSeen(step: PlaybookStep, observed: readonly ObservedTechnique[]): boolean {
+  const exactIds = new Set(stepTechniqueIds(step));
+  const baseIds = new Set([...exactIds].map((id) => baseTechniqueId(id)).filter(Boolean));
+  return observed.some((o) => {
+    if (exactIds.has(o.technique)) return true;
+    const b = baseTechniqueId(o.technique);
+    return !!b && baseIds.has(b);
+  });
+}
+
+function oracleMatchPlaybook(playbook: Playbook, sequence: ObservedSequence): PlaybookMatch {
+  const observed = sequence.techniques;
+  const steps: PlaybookStepMatch[] = [];
+  let cursor = 0;
+  let matched = 0;
+  let exact = 0;
+  let outOfOrder = 0;
+  let weighted = 0;
+  for (const step of playbook.steps) {
+    const tactic = stepTactic(step);
+    const m = oracleMatchStep(step, observed, cursor);
+    if (m) {
+      steps.push({
+        step,
+        status: "matched",
+        ...(tactic ? { tactic } : {}),
+        matchedTechnique: m.observed.technique,
+        matchedEventId: m.observed.eventId,
+        matchKind: m.kind,
+      });
+      matched++;
+      if (m.kind === "exact") exact++;
+      weighted += m.kind === "exact" ? 1 : BASE_MATCH_WEIGHT;
+      cursor = m.next;
+    } else {
+      const seen = oracleSeen(step, observed);
+      if (seen) outOfOrder++;
+      steps.push({ step, status: seen ? "out-of-order" : "missing", ...(tactic ? { tactic } : {}) });
+    }
+  }
+  return {
+    name: playbook.name,
+    description: playbook.description,
+    ...(playbook.reference ? { reference: playbook.reference } : {}),
+    score: Math.round((weighted / Math.max(1, playbook.steps.length)) * 100),
+    matchedCount: matched,
+    exactCount: exact,
+    outOfOrderCount: outOfOrder,
+    missingCount: playbook.steps.length - matched - outOfOrder,
+    scope: sequence.scope,
+    ...(sequence.host ? { host: sequence.host } : {}),
+    steps,
+  };
+}
+
+function oracleBetter(a: PlaybookMatch, b: PlaybookMatch): number {
+  return (
+    b.score - a.score ||
+    b.exactCount - a.exactCount ||
+    b.matchedCount - a.matchedCount ||
+    a.name.localeCompare(b.name)
+  );
+}
+
+function oracleRank(
+  playbooks: readonly Playbook[],
+  sequences: readonly ObservedSequence[],
+  opts: PlaybookMatchOptions = {},
+): PlaybookMatch[] {
+  const topN = Math.max(1, Math.floor(opts.topN ?? DEFAULT_TOP_N));
+  const minScore = opts.minScore ?? DEFAULT_MIN_SCORE;
+  const usable = sequences.filter((s) => s.techniques.length > 0);
+  if (usable.length === 0) return [];
+  const matches: PlaybookMatch[] = [];
+  for (const p of playbooks) {
+    const best = usable.map((s) => oracleMatchPlaybook(p, s)).sort(oracleBetter)[0];
+    if (!best || best.matchedCount < MIN_MATCHED_STEPS || best.score < minScore) continue;
+    matches.push(best);
+  }
+  return matches.sort(oracleBetter).slice(0, topN);
+}
+
+function oracleResult(
+  events: readonly ForensicEvent[],
+  ds: KnownPlaybooksDataset,
+  opts: PlaybookMatchOptions = {},
+): PlaybookMatchResult {
+  const scopes = oracleSequences(events);
+  const minScore = opts.minScore ?? DEFAULT_MIN_SCORE;
+  return {
+    observed: (scopes.find((s) => s.scope === "case")?.techniques ?? []).map((t) => t.technique),
+    scopes,
+    matches: oracleRank(ds.playbooks, scopes, { ...opts, minScore }),
+    minScore,
+    caveat: PLAYBOOK_MATCH_CAVEAT,
+    source: ds.source,
+    generated: ds.generated,
+  };
+}
+
+// Deterministic PRNG so a parity failure always reproduces from its seed.
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Ids chosen to collide on base technique, to include invalid and non-canonical spellings, and to
+// overlap the bundled catalog and the synthetic playbooks below.
+const ID_POOL = [
+  "T1566.001",
+  "T1566.002",
+  "T1059.001",
+  "T1059.003",
+  "T1059",
+  "T1003.001",
+  "T1003",
+  "T1021.002",
+  "T1021.001",
+  "T1486",
+  "T1490",
+  "T1190",
+  "T1078",
+  "T1133",
+  "T1105",
+  "T1071.001",
+  " t1059.001 ",
+  "bogus",
+  "",
+  "T12",
+];
+const HOSTS = ["HOST-A", "HOST-B", "HOST-C", ""];
+
+function randomEvents(rnd: () => number, n: number, hostPool: readonly string[]): ForensicEvent[] {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
+  const base = Date.UTC(2026, 0, 1);
+  return Array.from({ length: n }, (_, i) => {
+    const r = rnd();
+    // Coarse buckets make timestamp ties common; a few events are undated or unparseable.
+    const timestamp =
+      r < 0.05
+        ? ""
+        : r < 0.08
+          ? "not a date"
+          : new Date(base + Math.floor(rnd() * 20) * 60_000).toISOString();
+    const k = rnd();
+    const techniques =
+      k < 0.35 ? [] : k < 0.75 ? [pick(ID_POOL)] : [pick(ID_POOL), pick(ID_POOL), pick(ID_POOL)];
+    const host = pick(hostPool);
+    return ev(`r${i}`, timestamp, techniques, host || undefined);
+  });
+}
+
+function randomPlaybooks(rnd: () => number): Playbook[] {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
+  return Array.from({ length: 4 }, (_, p) => ({
+    name: `Synthetic-${p}`,
+    description: "",
+    steps: Array.from({ length: 2 + Math.floor(rnd() * 5) }, (_, s) => ({
+      technique: pick(ID_POOL),
+      name: `step-${s}`,
+      ...(rnd() < 0.3 ? { alternatives: [pick(ID_POOL), pick(ID_POOL)] } : {}),
+    })),
+  }));
+}
+
+describe("index parity with the original linear matcher (#3669)", () => {
+  const real = loadKnownPlaybooks();
+
+  it("buildPlaybookMatchResult equals the oracle on 200 seeded random timelines", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rnd = mulberry32(seed);
+      const hostPool = seed % 7 === 0 ? ["HOST-A"] : HOSTS; // some single-host cases
+      const events = randomEvents(rnd, 1 + Math.floor(rnd() * 80), hostPool);
+      const synthetic = dataset([...randomPlaybooks(rnd), conti]);
+      const opts: PlaybookMatchOptions = seed % 2 === 0 ? { topN: 10, minScore: 0 } : {};
+      for (const ds of [real, synthetic]) {
+        const label = `seed ${seed} / ${ds.source}`;
+        expect(buildPlaybookMatchResult(events, ds, opts), label).toEqual(oracleResult(events, ds, opts));
+      }
+    }
+  });
+
+  it("matchPlaybook equals the oracle on raw, non-normalized sequences", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rnd = mulberry32(10_000 + seed);
+      const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
+      const s = seq(...Array.from({ length: Math.floor(rnd() * 30) }, () => pick(ID_POOL)));
+      for (const p of [...randomPlaybooks(rnd), conti, ...real.playbooks]) {
+        expect(matchPlaybook(p, s), `seed ${seed} / ${p.name}`).toEqual(oracleMatchPlaybook(p, s));
+      }
+      expect(rankPlaybooks(real.playbooks, [s], { minScore: 0, topN: 50 })).toEqual(
+        oracleRank(real.playbooks, [s], { minScore: 0, topN: 50 }),
+      );
+    }
+  });
+});
+
+describe("pinned ordering and matching cases (#3669)", () => {
+  it("keeps input order for tied timestamps, across untagged events in between", () => {
+    const t = "2026-01-01T00:00:00Z";
+    const s = observedTechniqueSequence([
+      ev("a", t, ["T1486"]),
+      ev("x", t, []),
+      ev("b", t, ["T1078"]),
+      ev("y", t, []),
+      ev("c", t, ["T1190"]),
+    ]);
+    expect(s.map((o) => o.eventId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("sorts undated events last and keeps two undated events in input order", () => {
+    const s = observedTechniqueSequence([
+      ev("u1", "", ["T1486"]),
+      ev("d", "2026-01-01T00:00:00Z", ["T1078"]),
+      ev("u2", "garbage", ["T1190"]),
+    ]);
+    expect(s.map((o) => o.eventId)).toEqual(["d", "u1", "u2"]);
+  });
+
+  it("does not break the consecutive dedupe on an untagged or all-invalid event in between", () => {
+    const s = observedTechniqueSequence([
+      ev("a", "2026-01-01T00:00:00Z", ["T1486"]),
+      ev("b", "2026-01-01T00:00:01Z", []),
+      ev("c", "2026-01-01T00:00:02Z", ["bogus", "nope"]),
+      ev("d", "2026-01-01T00:00:03Z", ["T1486"]),
+    ]);
+    expect(s).toEqual([{ technique: "T1486", eventId: "a" }]);
+  });
+
+  it("matches at the base technique when only a sibling sub-technique was observed", () => {
+    const pb: Playbook = { name: "P", description: "", steps: [{ technique: "T1059.001", name: "PS" }] };
+    const m = matchPlaybook(pb, seq("T1059.003"));
+    expect(m.steps[0]).toMatchObject({ status: "matched", matchKind: "base", matchedTechnique: "T1059.003" });
+  });
+
+  it("prefers a LATER exact match over an earlier partial one", () => {
+    const pb: Playbook = { name: "P", description: "", steps: [{ technique: "T1059.001", name: "PS" }] };
+    const m = matchPlaybook(pb, seq("T1059.003", "T1486", "T1059.001"));
+    expect(m.steps[0]).toMatchObject({ matchKind: "exact", matchedEventId: "e2" });
+  });
+
+  it("separates out-of-order (only before the cursor) from missing (never present), with counts", () => {
+    const pb: Playbook = {
+      name: "P",
+      description: "",
+      steps: [
+        { technique: "T1078", name: "a" },
+        { technique: "T1486", name: "b" },
+        { technique: "T1003.001", name: "c" },
+        { technique: "T1190", name: "d" },
+      ],
+    };
+    const m = matchPlaybook(pb, seq("T1003.001", "T1078", "T1486"));
+    expect(m.steps.map((x) => x.status)).toEqual(["matched", "matched", "out-of-order", "missing"]);
+    expect([m.matchedCount, m.outOfOrderCount, m.missingCount]).toEqual([2, 1, 1]);
+  });
+
+  it("lets a documented alternative satisfy a step", () => {
+    const pb: Playbook = {
+      name: "P",
+      description: "",
+      steps: [
+        { technique: "T1190", name: "entry", alternatives: ["T1133"] },
+        { technique: "T1486", name: "enc" },
+      ],
+    };
+    const m = matchPlaybook(pb, seq("T1133", "T1486"));
+    expect(m.steps[0]).toMatchObject({ status: "matched", matchKind: "exact", matchedTechnique: "T1133" });
+    expect(m.score).toBe(100);
+  });
+
+  it("gives the unknown-asset bucket no host scope, and a single-host case no host scopes", () => {
+    const single = observedSequences([
+      ev("a", "2026-01-01T00:00:00Z", ["T1078"], "HOST-A"),
+      ev("b", "2026-01-01T00:00:01Z", ["T1486"], "HOST-A"),
+    ]);
+    expect(single.map((s) => s.scope)).toEqual(["case"]);
+    const withUnknown = observedSequences([
+      ev("a", "2026-01-01T00:00:00Z", ["T1078"], "HOST-A"),
+      ev("b", "2026-01-01T00:00:01Z", ["T1486"]),
+      ev("c", "2026-01-01T00:00:02Z", ["T1190"], ""),
+    ]);
+    expect(withUnknown.map((s) => `${s.scope}:${s.host ?? "-"}`)).toEqual(["case:-", "host:HOST-A"]);
+  });
+
+  it("gives the same answer when one sequence is matched twice, and after it is changed", () => {
+    const s = seq("T1566.001", "T1059.001");
+    const first = matchPlaybook(conti, s);
+    expect(matchPlaybook(conti, s)).toEqual(first);
+    // A caller that edits its own sequence must see the edit, never a cached index of the old one.
+    s.techniques.push({ technique: "T1003.001", eventId: "late" });
+    const after = matchPlaybook(conti, s);
+    expect(after).toEqual(oracleMatchPlaybook(conti, s));
+    expect(after.matchedCount).toBe(3);
+  });
+
+  it("does not mutate or reorder the caller's events", () => {
+    const events = [
+      ev("b", "2026-01-01T00:00:01Z", ["T1486"], "HOST-B"),
+      ev("a", "2026-01-01T00:00:00Z", ["T1078"], "HOST-A"),
+    ];
+    const snapshot = structuredClone(events);
+    buildPlaybookMatchResult(events, dataset([conti]));
+    expect(events).toEqual(snapshot);
   });
 });

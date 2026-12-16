@@ -1,4 +1,7 @@
+import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { scoreIocsFromState } from "../analysis/iocRiskScore.js";
+import { scoreIocsFromStateYielding } from "../analysis/iocRiskYielding.js";
+import { trackedWork } from "../analysis/pendingWork.js";
 
 /** The full-fidelity context GET /cases/:id/ioc-risk scores with (#63). */
 export type IocRiskInputs = NonNullable<Parameters<typeof scoreIocsFromState>[1]>;
@@ -19,4 +22,16 @@ export async function loadIocRiskInputs(options: IocRiskStores): Promise<IocRisk
   const nsrlHashes = options.nsrlStore ? await options.nsrlStore.load() : new Set<string>();
   const whitelistRules = options.iocWhitelistStore ? await options.iocWhitelistStore.load() : [];
   return { kevCatalog, nsrlHashes, whitelistRules };
+}
+
+/**
+ * GET /cases/:id/ioc-risk's scoring: in slices (#3664), and tracked, so a client that leaves
+ * mid-scoring keeps its heavy-read slot until the scoring ends, as when it was one block.
+ */
+export async function scoreIocRiskTracked(
+  state: InvestigationState,
+  options: IocRiskStores,
+): ReturnType<typeof scoreIocsFromStateYielding> {
+  const inputs = await loadIocRiskInputs(options);
+  return trackedWork(() => scoreIocsFromStateYielding(state, inputs));
 }

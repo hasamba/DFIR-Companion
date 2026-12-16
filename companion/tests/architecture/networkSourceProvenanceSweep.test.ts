@@ -179,7 +179,7 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "agnostic",
     why: "grouping/display sourceIp; already falls back to flat e.srcIp and to description parsing — the weakest trust class on purpose",
   },
-  "evidenceGraph.ts": {
+  "evidenceGraphBuild.ts": {
     kind: "agnostic",
     why: "network_flow edge srcIp -> dstIp:port — a graph of what the records say, mapped through the legacy upgrader itself",
   },
