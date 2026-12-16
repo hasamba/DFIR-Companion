@@ -3346,8 +3346,15 @@ reached, whether the file was gzip) is written to `drop-log.txt` and the *last i
 Hayabusa timeline saved as JSON Lines (one detection per line, as a Velociraptor hunt's Hayabusa
 result is) is read line by line when it is over the cap, and imports exactly as a smaller copy would;
 a Hayabusa CSV or pretty-printed JSON timeline over the cap is still refused. A
-`.gz` file of any other kind is refused with *"gzip uploads are read only for cloud audit exports"*
-and moved to `_failed/`; decompress it and drop it again. Any other file over the cap is refused and
+`.gz` file of any other kind is decompressed next to itself, in the same folder: `auth.log.2.gz`
+becomes `auth.log.2`, `Security.evtx.gz` becomes `Security.evtx`, `logs.tgz` becomes `logs.tar`. The
+`.gz` moves to `_processed/`, `drop-log.txt` names the new file, and the next sweep imports it like
+any dropped file, so the host still comes from an `asset=<HOST>/` folder. The decompressed file
+follows the same size rules as any other, so a decompressed log over the cap that does not stream
+still ends in `_failed/`. A name that is already
+taken gets `_1`, `_2`, …; nothing in the folder is overwritten. A `.gz` that decompresses to more
+than 8 GB, or is corrupt or cut short, is refused and moved to `_failed/`, and no partial file is left.
+The Import button and Import-from-path still refuse a `.gz` that is not a cloud export. Any other file over the cap is refused and
 moved to `_failed/`; import it from its path on the server instead. A file that is still being written
 when it is read moves to `_failed/` with *"the file changed while it was being read"*; drop it again
 when it is complete.
