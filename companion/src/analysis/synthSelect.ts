@@ -31,6 +31,12 @@ import {
   repeatedCloudAnchors,
 } from "./synthSelectOperation.js";
 import {
+  busyMediumCap,
+  busyMediumRows,
+  keepAnchorsWithBusyShare,
+  type BusyPeriod,
+} from "./synthBusyPeriod.js";
+import {
   capDisclosure,
   rankCompromisedAssets,
   rankVerdictLines,
@@ -250,18 +256,23 @@ export function selectSynthesisEventsAnnotated(
       keepOneAnchor,
       anchorEvents.length > max ? max - earliestReserve - reserve : max - reserve,
     );
-    const keptAnchors = [...anchorEvents].sort(anchorRank(rarityOf)).slice(0, anchorBudget);
+    const ranked = [...anchorEvents].sort(anchorRank(rarityOf));
+    // #3708: the busy period's Medium rows take a few anchor seats, and its High rows a guaranteed share.
+    const busy = busyShare(events, ranked, anchorBudget, max, seatOptions.busyPeriod, rarityOf);
+    const keptAnchors = busy ? busy.anchors : ranked.slice(0, anchorBudget);
 
     const kept = new Map<string, SelectionClass>(keptAnchors.map((e) => [e.id, "anchor" as const]));
     // #2585: a missing cloud operation takes the seat of a REPEATED cloud anchor (its operation keeps
     // another seat), lowest-ranked first — before the command seats, which read `kept` for shadowing.
-    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations);
+    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy?.reserved);
+    // Seated after the swap, so the swap (anchors only) can never take a reserved Medium seat.
+    for (const e of busy?.medium ?? []) if (kept.size < max && !kept.has(e.id)) kept.set(e.id, "burst");
     // A trimmed anchor no longer shows its command, so a seat it shadowed is needed again; such a seat
     // takes an earliest-reserve slot, never an anchor's.
     let seated = 0;
     for (const s of seats) {
       if (seated >= reserveLimit || kept.size >= max) break;
-      if (s.shadowedBy.some((id) => kept.has(id))) continue;
+      if (kept.has(s.event.id) || s.shadowedBy.some((id) => kept.has(id))) continue;
       kept.set(s.event.id, "command");
       seated++;
     }
@@ -429,6 +440,25 @@ export interface CommandSeatOptions {
   anchorShown?: boolean;
   /** Cloud operation keys the caller already shows outside this selection (pinned rows, #2585). */
   shownOperations?: ReadonlySet<string>;
+  /** The busiest suspicious period (#3708): a guaranteed seat share when the anchors overflow. */
+  busyPeriod?: BusyPeriod | null;
+}
+
+// Overflow (#3708): with a busy period, up to busyMediumCap(max) of the anchor seats go to its Medium
+// rows (never a Critical's seat), and the anchors kept from what is left give the period its share.
+function busyShare(
+  events: readonly ForensicEvent[],
+  ranked: readonly ForensicEvent[],
+  anchorBudget: number,
+  max: number,
+  period: BusyPeriod | null | undefined,
+  rarityOf?: (e: ForensicEvent) => number,
+): { anchors: ForensicEvent[]; reserved: ReadonlySet<string>; medium: ForensicEvent[] } | null {
+  if (!period) return null;
+  const critical = ranked.filter((e) => e.severity === "Critical").length;
+  const room = Math.max(0, Math.min(busyMediumCap(max), anchorBudget - critical));
+  const medium = busyMediumRows(events, period, new Set<string>(), rarityOf).slice(0, room);
+  return { ...keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length), medium };
 }
 
 // Overflow rank of the anchors: severest, then rarest, then earliest. The tail is dropped first.
@@ -448,10 +478,15 @@ function swapInOperations(
   kept: Map<string, SelectionClass>,
   max: number,
   shownOperations?: ReadonlySet<string>,
+  reserved?: ReadonlySet<string>, // #3708: Critical + the busy period's share — never swapped out
 ): void {
   const shown = operationKeys(keptAnchors);
   const missing = missingOperations(events, (k) => shown.has(k) || !!shownOperations?.has(k));
-  const out = repeatedCloudAnchors(keptAnchors, operationShare(max, missing.length));
+  const out = repeatedCloudAnchors(
+    keptAnchors,
+    operationShare(max, missing.length),
+    (e) => !!reserved?.has(e.id),
+  );
   out.forEach((e, i) => {
     kept.delete(e.id);
     kept.set(missing[i].id, "operation");

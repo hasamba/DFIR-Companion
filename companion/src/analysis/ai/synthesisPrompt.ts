@@ -8,6 +8,7 @@ import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { promptCandidates, type CollapsedPrompt } from "../synthGroup.js";
 import { unsentOperationCount } from "../synthSelectOperation.js";
 import { buildSynthesisCoverage, type SynthesisCoverage } from "../synthMeta.js";
+import { splitByBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import type { selectSynthesisEventsAnnotated } from "../synthSelect.js";
 import { getSynthesisPrompt } from "./prompts/index.js";
 import { yieldToEventLoop } from "../yieldToEventLoop.js";
@@ -179,6 +180,8 @@ export async function buildSynthesisPrompt(
     promptEvents: timeline.promptEvents,
     grouping: timeline.grouping,
     omittedInfo: timeline.omittedInfo,
+    foldedCopies: timeline.foldedCopies,
+    busyPeriod: timeline.busyPeriod,
     promptTokensEstimate: overhead + estimateTokens(timelineText),
   });
 
@@ -207,17 +210,19 @@ export async function buildSynthesisPrompt(
   };
 }
 
-interface CoverageInput {
+export interface CoverageInput {
   state: InvestigationState;
   inWindowEvents: ForensicEvent[];
   scopedEvents: ForensicEvent[];
   promptEvents: ForensicEvent[];
   grouping: CollapsedPrompt;
   omittedInfo: number;
+  foldedCopies: number;
+  busyPeriod: BusyPeriod | null;
   promptTokensEstimate: number;
 }
 
-interface CoverageAudit {
+export interface CoverageAudit {
   shownIds: Set<string>;
   representedEvents: ForensicEvent[];
   coverage: SynthesisCoverage;
@@ -233,17 +238,18 @@ interface CoverageAudit {
  * counting only the representative would report the rest as "omitted for the size limit", the
  * opposite of the truth.
  */
-function auditCoverage(i: CoverageInput): CoverageAudit {
+export function auditCoverage(i: CoverageInput): CoverageAudit {
   const shownIds = new Set<string>();
   let groupEntries = 0;
   let groupedEvents = 0;
   for (const e of i.promptEvents) {
     shownIds.add(e.id);
-    const members = i.grouping.memberIdsByRepresentative.get(e.id);
-    if (!members) continue;
+    for (const id of i.grouping.memberIdsByRepresentative.get(e.id) ?? []) shownIds.add(id);
+    // Only a real burst counts as a grouped entry; a folded export copy (#3708) is not one.
+    const group = i.grouping.groupById.get(e.id);
+    if (!group) continue;
     groupEntries += 1;
-    groupedEvents += members.length;
-    for (const id of members) shownIds.add(id);
+    groupedEvents += group.memberIds.length;
   }
   const omittedHighSeverity = i.scopedEvents.filter(
     (e) => !shownIds.has(e.id) && (e.severity === "Critical" || e.severity === "High"),
@@ -269,6 +275,15 @@ function auditCoverage(i: CoverageInput): CoverageAudit {
       omittedInfo: i.omittedInfo,
       omittedHighSeverity,
       omittedCloudOperations,
+      foldedCopies: i.foldedCopies,
+      // #3708: where the FINAL prompt rows (after the token fit) fell around the busiest period.
+      busyPeriod: i.busyPeriod
+        ? {
+            start: i.busyPeriod.start,
+            end: i.busyPeriod.end,
+            ...splitByBusyPeriod(i.promptEvents, i.busyPeriod),
+          }
+        : null,
       promptTokensEstimate: i.promptTokensEstimate,
     }),
     truncatedNote:

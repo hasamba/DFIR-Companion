@@ -1055,6 +1055,11 @@ describe("renderMarkdownReport", () => {
       omittedCloudOperations: 3,
       groupEntries: 0,
       groupedEvents: 0,
+      foldedCopies: 0,
+      busyPeriodStart: "",
+      busyPeriodEnd: "",
+      sentInBusyPeriod: 0,
+      sentOutsideBusyPeriod: 0,
       promptTokensEstimate: 61000,
     };
 

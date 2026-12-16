@@ -7,6 +7,7 @@ import type { AnalysisRunOutput } from "./analysisRunTypes.js";
 import type { ScopeWindow } from "./scope.js";
 import type { InvestigationState, Severity } from "./stateTypes.js";
 import type { SynthFallback, SynthesisCoverage } from "./synthMeta.js";
+import { busyPeriodSplit, duplicateCopiesFolded } from "./synthCoverageText.js";
 
 export function uniqueProviderModels(
   providers: Array<AIProvider | undefined>,
@@ -223,6 +224,8 @@ export async function recordSynthesisRun(
         ...(input.coverage.omittedCloudOperations > 0
           ? [`${input.coverage.omittedCloudOperations} cloud operation(s) not sent to the AI`]
           : []),
+        ...[busyPeriodSplit(input.coverage)].filter(Boolean),
+        ...(input.coverage.foldedCopies > 0 ? [duplicateCopiesFolded(input.coverage.foldedCopies)] : []),
         ...(input.citationWarnings ?? []),
       ],
     },
