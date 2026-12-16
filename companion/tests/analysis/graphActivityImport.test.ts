@@ -223,6 +223,20 @@ describe("aggregation and dedup (#3689)", () => {
     expect(a.hashIdentified).toBe(false);
   });
 
+  it("without a RequestId, two alike requests at different times stay two records (review)", () => {
+    const strip = (r: Record<string, unknown>) => ({ ...r, RequestId: "" });
+    const a = cloudRecordIdentity(
+      "graph-activity",
+      strip(mgal({ n: 1, method: "POST", uri: `${G}/applications` })),
+    );
+    const b = cloudRecordIdentity(
+      "graph-activity",
+      strip(mgal({ n: 1, method: "POST", uri: `${G}/applications`, time: "2026-11-01T15:00:00Z" })),
+    );
+    expect(a.hashIdentified).toBe(true);
+    expect(a.key).not.toBe(b.key);
+  });
+
   it("a different request under the same id is a conflict", () => {
     const a = cloudRecordIdentity("graph-activity", mgal({ n: 5, uri: `${G}/users` }));
     const b = cloudRecordIdentity("graph-activity", mgal({ n: 5, uri: `${G}/groups` }));

@@ -107,5 +107,10 @@ describe("Graph activity streaming import (#3689)", () => {
     expect(bulk).toHaveLength(1);
     expect(bulk[0].severity).toBe("Medium");
     expect(bulk[0].description).toContain("read 60 distinct mail message(s)");
+    // Replaying the same export adds no second finding: its requests are all duplicates (review).
+    const again = await t.pipeline.importCloudFile("c1", "graph", path, { ...base(2), batchRecords: 10 });
+    expect(
+      again.state.forensicTimeline.filter((e) => /^Graph API bulk mailbox read/.test(e.description)),
+    ).toHaveLength(1);
   });
 });

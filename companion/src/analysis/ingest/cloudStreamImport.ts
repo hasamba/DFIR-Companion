@@ -167,6 +167,7 @@ async function preliminaryPass(
 ): Promise<Preliminary> {
   if (!provider.preliminary) return {};
   const learner = provider.preliminary();
+  if (!learner.add) return learner.finish(); // per-import state only: nothing to learn in a first pass
   for await (const { raw } of batches(path, provider, size, () => {})) {
     abortIfCancelled(signal);
     learner.add(raw);

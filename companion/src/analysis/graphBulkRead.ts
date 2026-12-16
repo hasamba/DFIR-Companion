@@ -78,8 +78,13 @@ function readerKey(r: GraphRequest, kind: Kind): { key: string; label: string } 
   };
 }
 
+export interface GraphBulkReadCounter {
+  add(records: readonly Row[]): void;
+  finish(): SiemEvent[];
+}
+
 /** A bounded accumulator: feed records in any order (one file, or a stream batch by batch). */
-export function createGraphBulkReadCounter(): { add(records: readonly Row[]): void; finish(): SiemEvent[] } {
+export function createGraphBulkReadCounter(): GraphBulkReadCounter {
   const groups = new Map<string, Group>();
   return {
     add(records) {

@@ -169,8 +169,10 @@ function ualAuditData(rec: Row): Row | null {
 /** What `payloadHash` covers: for UAL the `AuditData` audit record when present (#2548), else the whole record. */
 function payloadOf(provider: CloudRecordProvider, rec: Row): Row {
   // A Graph request (#3689): the fields both tables share, so the same request exported from the
-  // other table (or XDR's repeat of it under a new ReportId) is a duplicate, not a conflict.
-  if (provider === "graph-activity")
+  // other table (or XDR's repeat of it under a new ReportId) is a duplicate, not a conflict. A row
+  // with no RequestId is keyed by this hash, so it covers the whole row (time, token, client request
+  // id): two requests alike in every shared field hours apart must stay two.
+  if (provider === "graph-activity" && graphActivityRecordId(rec))
     return graphRequestPayload(readGraphRequest(rec), text(rec, "RequestUri"));
   return provider === "ual" ? (ualAuditData(rec) ?? rec) : rec;
 }

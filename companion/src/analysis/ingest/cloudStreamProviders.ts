@@ -33,7 +33,8 @@ import { parseCloudActivity } from "../cloudActivityImport.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import { graphFacts, parseGraphActivity, GRAPH_ACTIVITY_SOURCE } from "../graphActivityImport.js";
-import { createGraphBulkReadCounter } from "../graphBulkRead.js";
+import { createGraphBulkReadCounter, type GraphBulkReadCounter } from "../graphBulkRead.js";
+import { isDuplicateRecord } from "../cloudRecordGate.js";
 import type { SummaryScope } from "../summaryScope.js";
 
 type Row = Record<string, unknown>;
@@ -65,8 +66,8 @@ export interface BatchContext {
 export interface Preliminary {
   resolver?: Resolver;
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
-  /** Graph bulk mailbox / drive read rows, counted over the WHOLE file (#3689), not the summary window. */
-  bulkReads?: SiemEvent[];
+  /** Graph bulk mailbox / drive reads (#3689): a per-import counter each batch feeds its admitted records. */
+  graphBulk?: GraphBulkReadCounter;
 }
 
 export interface StreamProvider {
@@ -76,7 +77,7 @@ export interface StreamProvider {
   /** CSV row adapter for the reader (the CloudTrail console CSV). */
   csvAdapt?: (row: Row) => Row;
   /** A preliminary pass, when the importer has whole-file lookups. */
-  preliminary?: () => { add(raw: Row[]): void; finish(): Preliminary };
+  preliminary?: () => { add?(raw: Row[]): void; finish(): Preliminary }; // no `add`: per-import state, no pass
   prepare(raw: Row[], pre: Preliminary): Row[];
   identities(records: Row[]): CloudRecordIdentity[];
   map(records: Row[], ctx: BatchContext, pre: Preliminary): BatchMapping;
@@ -285,18 +286,17 @@ const guardDuty: StreamProvider = {
 };
 
 // Microsoft Graph request logs (#3689): a large or gzipped MicrosoftGraphActivityLogs /
-// GraphAPIAuditEvents export. The bulk-read summaries need every record, not the first window, so
-// they are counted in the preliminary pass (distinct targets: a duplicate record adds nothing).
+// GraphAPIAuditEvents export. The bulk-read summaries need every record, not the first window: each
+// batch feeds its ledger-admitted records to a per-import counter, so a replayed export adds nothing.
 const graph: StreamProvider = {
   kind: "graph",
   source: GRAPH_ACTIVITY_SOURCE,
-  preliminary() {
-    const counter = createGraphBulkReadCounter();
-    return { add: (raw) => counter.add(raw), finish: () => ({ bulkReads: counter.finish() }) };
-  },
+  preliminary: () => ({ finish: () => ({ graphBulk: createGraphBulkReadCounter() }) }),
   prepare: (raw) => raw,
   identities: (records) => records.map((rec) => cloudRecordIdentity("graph-activity", rec)),
-  map(records, ctx) {
+  map(records, ctx, pre) {
+    // A request the case already holds adds nothing to a bulk-read count (the whole-file path agrees).
+    pre.graphBulk?.add(records.filter((_, i) => !isDuplicateRecord(ctx.gate, i)));
     const r = parseGraphActivity("", {
       records,
       recordGate: ctx.gate,
@@ -307,7 +307,7 @@ const graph: StreamProvider = {
     return { ...asMapping(r), signInObservations: [] };
   },
   facts: (rec) => graphFacts(rec),
-  summaries: (_window, pre) => pre.bulkReads ?? [],
+  summaries: (_window, pre) => pre.graphBulk?.finish() ?? [],
 };
 
 const PROVIDERS: Record<StreamKind, StreamProvider> = {
