@@ -90,6 +90,7 @@ describe("scriptCommandMatches", () => {
       "Invoke-WmiMethod Win32_ShadowCopy Create -ArgumentList 'C:\\'",
       "([WMIClass]'Win32_ShadowCopy').Create('C:\\','ClientAccessible')",
       '([wmiclass]"root\\cimv2:Win32_ShadowCopy").Create("C:\\", "ClientAccessible")',
+      '$class = [WMICLASS]"root\\cimv2:win32_shadowcopy"; $class.create("C:\\", "ClientAccessible")',
       "(Get-WmiObject -List Win32_ShadowCopy).Create('C:\\','ClientAccessible')",
       "wmic.exe shadowcopy call create Volume='C:\\'",
     ];
@@ -104,6 +105,15 @@ describe("scriptCommandMatches", () => {
       const head = cmd.slice(0, 12).toLowerCase();
       expect(facts.some((f) => f.command.toLowerCase().startsWith(head))).toBe(true);
       expect(scriptCommandTechniques(cmd + " # nightly backup")).toEqual([]);
+    });
+
+    it("follows a [WMIClass] variable to its .Create on the next statement, and no other variable", () => {
+      const assign = "$s = [wmiclass]'Win32_ShadowCopy'";
+      expect(scriptCommandTechniques(`${assign}\r\n$s.Create('C:\\','ClientAccessible')${NTDS}`)).toContain(
+        "T1003.003",
+      );
+      expect(scriptCommandTechniques(`${assign}\r\n$t.Create('C:\\')${NTDS}`)).toEqual([]);
+      expect(scriptCommandTechniques(`${assign}\r\n$s.Create('C:\\') # backup`)).toEqual([]);
     });
 
     it("keeps the context on the same line, as for vssadmin", () => {

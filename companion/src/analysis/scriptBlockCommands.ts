@@ -76,8 +76,9 @@ const TEXT_SCAN = 20000;
 // stage or a comment is not this call. A quoted string or a `{…}` hashtable in the gap is stepped
 // over whole, so `-ClassName Win32_ShadowCopy -MethodName Create` written inside another call's
 // argument (a Win32_Process CommandLine) is never read as this call's parameters (#3728 review).
-// An indirect receiver (`$c = [wmiclass]'…'; $c.Create(…)`) is not tracked — another object's
-// `.Create(` would satisfy it.
+// A [WMIClass] variable is followed to its `.Create(` only on the very next statement and only
+// through the SAME variable name (`$c = [wmiclass]'…'; $c.Create(…)`): another object's `.Create(`
+// never satisfies it.
 const SC_GAP = String.raw`(?:[^\r\n;|#{}'"]|\{[^{}\r\n]{0,120}\}|'[^'\r\n]{0,80}'|"[^"\r\n]{0,80}"){0,100}?`;
 const SC_CLASS = String.raw`['"]?(?:root[\\/]cimv2:)?win32_shadowcopy['"]?(?![\w-])`;
 const SC_CREATE = String.raw`['"]?create['"]?(?![\w-])`;
@@ -100,6 +101,7 @@ const SHADOW_COPY_CREATE = new RegExp(
     String.raw`\binvoke-wmimethod[ \t]+${SC_CLASS}[ \t]+${SC_CREATE}${SC_WMI_ARGS}`,
     // ([WMIClass]'Win32_ShadowCopy').Create(…) and (Get-WmiObject -List Win32_ShadowCopy).Create(…).
     String.raw`\([ \t]*\[wmiclass\][ \t]*${SC_CLASS}[ \t]*\)[ \t]*\.create[ \t]*\(`,
+    String.raw`\$(?<scv>\w{1,40})[ \t]*=[ \t]*\[wmiclass\][ \t]*${SC_CLASS}[ \t]*(?:;|\r?\n)[ \t]*\$\k<scv>[ \t]*\.create[ \t]*\(`,
     String.raw`\([ \t]*get-wmiobject\b(?=[^\r\n;|#()]{0,100}?[ \t]-list\b)[^\r\n;|#()]{0,100}?[ \t]${SC_CLASS}[^\r\n;|#()]{0,40}?\)[ \t]*\.create[ \t]*\(`,
   ].join("|"),
   "i",
