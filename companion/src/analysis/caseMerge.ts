@@ -169,7 +169,11 @@ export async function flushMergeSession(
     else await store.save(merged);
   } catch (err) {
     let committed = false;
-    const hooks: MergeCommitHooks = { onSaved: () => (committed = true), onUnknown: () => undefined };
+    let unknown = false;
+    const hooks: MergeCommitHooks = {
+      onSaved: () => (committed = true),
+      onUnknown: () => (unknown = true),
+    };
     try {
       await settleFailedWrite(store, caseId, merged, last.delta, last.ctx, hooks, err);
     } catch {
@@ -177,7 +181,7 @@ export async function flushMergeSession(
     }
     if (!committed) {
       session.discard();
-      throw new MergeFlushError(labels, err);
+      throw new MergeFlushError(labels, err, unknown);
     }
   }
   if (saved) {

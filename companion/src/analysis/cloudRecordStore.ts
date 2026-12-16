@@ -181,9 +181,9 @@ export class CloudRecordStore {
       caseId,
       identities.map((i) => i.key),
     );
-    for (const [key, hashes] of pending ?? []) {
-      if (identities.some((i) => i.key === key))
-        known.set(key, new Set([...(known.get(key) ?? []), ...hashes]));
+    for (const key of new Set(identities.map((i) => i.key))) {
+      const held = pending?.get(key);
+      if (held) known.set(key, new Set([...(known.get(key) ?? []), ...held]));
     }
     return verdictsFor(identities, known);
   }

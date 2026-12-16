@@ -155,6 +155,25 @@ describe("merge session (#3676)", () => {
     expect(queued).toHaveBeenCalledTimes(1);
   });
 
+  it("a save that threw with an outcome that cannot be checked is a failed flush marked unknown", async () => {
+    const store = fakeStore(emptyState("c1"));
+    store.save.mockRejectedValueOnce(new Error("worker gone"));
+    store.loadOverviewWithoutIocs.mockRejectedValueOnce(new Error("case unreadable"));
+    const s = new MergeSession("c1");
+    await mergeIntoCase(
+      store as unknown as StateStore,
+      "c1",
+      delta("a"),
+      ctx("a"),
+      addNote("a"),
+      undefined,
+      s,
+    );
+    const err = await flushMergeSession(store as unknown as StateStore, s).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MergeFlushError);
+    expect((err as MergeFlushError).unknown).toBe(true);
+  });
+
   it("afterSave runs at once when nothing is held", async () => {
     const s = new MergeSession("c1");
     const fn = vi.fn(async () => {});

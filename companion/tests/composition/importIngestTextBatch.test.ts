@@ -326,6 +326,15 @@ describe("drop-folder text batch ≡ the same files merged one by one (#3676)", 
     expect(await createDropBatchMarker(h.store).read("c1")).toBeNull();
   });
 
+  it("a save whose outcome cannot be checked fails the files but keeps the crash marker for the next sweep", async () => {
+    const h = await harness({ trigger: true });
+    vi.spyOn(h.stateStore, "saveFullForMerge").mockRejectedValueOnce(new Error("worker gone"));
+    vi.spyOn(h.stateStore, "loadOverviewWithoutIocs").mockRejectedValueOnce(new Error("case unreadable"));
+    const { r } = await runBatch(h, "mdehunting", await h.put(MDE()));
+    expect(r.results.every((x) => !x.ok)).toBe(true);
+    expect(await createDropBatchMarker(h.store).read("c1")).toHaveLength(4);
+  });
+
   it("an analyst edit issued during a hold waits for its save, and survives it", async () => {
     const h = await harness({ trigger: true });
     const order: string[] = [];

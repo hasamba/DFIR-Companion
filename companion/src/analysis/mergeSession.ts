@@ -145,11 +145,16 @@ export function runInMergeSession<T>(session: MergeSession, fn: () => Promise<T>
   return als.run(session, fn);
 }
 
-/** A flush whose save did not land: every merge it held failed with it. */
+/**
+ * A flush whose save did not land: every merge it held failed with it. `unknown`: the save threw and
+ * the case could not be read to tell whether it committed — as for a single import, the files fail,
+ * but rows of them may be in the case.
+ */
 export class MergeFlushError extends Error {
   constructor(
     readonly labels: readonly string[],
     readonly cause: unknown,
+    readonly unknown = false,
   ) {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = "MergeFlushError";

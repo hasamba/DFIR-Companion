@@ -244,7 +244,7 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
       });
       for (const s of steps.filter((x) => x.held)) {
         s.result = { relpath: s.file.relpath, ok: false, reason, error: err.cause };
-        s.discarded = true;
+        s.discarded = !err.unknown; // an unknown outcome keeps the crash marker: its rows may be in
       }
     }
     // A file that reached its import and was not dropped with a failed save may have rows in the
