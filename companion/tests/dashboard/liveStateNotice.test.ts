@@ -3,6 +3,7 @@
 // to the same `state` handler a full push used to reach. A legacy full `state` frame still renders.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
+import { createLanePool, runPanelLoaders } from "../../../public/js/case-load-progress.js";
 
 class FakeSocket {
   static CONNECTING = 0;
@@ -497,5 +498,52 @@ describe("the reconnect catch-up's state read shares the notice read loop (#3679
     stateReads(h.requests)[1].resolve({ caseId: "INC-1", v: "right" });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.messages.map((m) => m.state?.v)).toEqual(["right"]);
+  });
+});
+
+// #3679 code review: the catch-up's state read carries its own abort signal. If the 5-minute ceiling
+// fires while the request is still queued for a lane, the queued waiter must not leak the lane when
+// it is finally granted — the aborted request is never put on the wire and the lane comes back.
+describe("a catch-up state read aborted while queued for a lane (#3679)", () => {
+  it("is never sent and hands its lane back", async () => {
+    const realFetch = globalThis.fetch;
+    const sent: string[] = [];
+    let releaseHold: () => void = () => {};
+    globalThis.fetch = ((url: string, init?: { signal?: AbortSignal }) => {
+      if (init?.signal?.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
+      sent.push(url);
+      if (url === "/hold") return new Promise((res) => (releaseHold = () => res(new Response("{}"))));
+      return Promise.resolve(new Response("{}"));
+    }) as typeof fetch;
+    try {
+      const lanes = createLanePool(1);
+      const runCtl = new AbortController();
+      const readCtl = new AbortController(); // the live loop's own per-read controller
+      let readFailed = false;
+      runPanelLoaders(
+        [
+          ["hold", () => fetch("/hold").then((r) => r.json())],
+          [
+            "state",
+            () =>
+              fetch("/cases/INC-1/state", { signal: readCtl.signal }).catch(() => {
+                readFailed = true;
+              }),
+          ],
+        ],
+        null,
+        { lanes, concurrency: 4, signal: runCtl.signal },
+      );
+      expect(lanes.snapshot()).toEqual({ cap: 1, running: 1, waiting: 1 });
+      readCtl.abort(); // the hard ceiling fires while the read is still queued
+      releaseHold();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readFailed).toBe(true);
+      expect(sent).toEqual(["/hold"]); // the aborted read never reached the wire
+      expect(lanes.snapshot()).toEqual({ cap: 1, running: 0, waiting: 0 });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
