@@ -51,6 +51,7 @@ export const PSTRANSCRIPT_SOURCE = "PowerShell transcript";
 const IMPORTER = "pstranscript";
 const DESCRIPTION_CAP = 600;
 const MESSAGE_CAP = 16_000;
+const OUTPUT_CHUNK_CHARS = 12_000; // leaves room in MESSAGE_CAP for the context lines
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
 
 export interface PsTranscriptParseResult extends SiemParseResult {
@@ -58,6 +59,8 @@ export interface PsTranscriptParseResult extends SiemParseResult {
   transcripts: number;
   /** Rows of a Log Analytics export that were not transcript rows. */
   skipped: number;
+  /** Distinct output lines past the per-transcript limit, not kept. */
+  outputOmitted: number;
   /** True when any time came from a transcript's own (local, zone-less) clock. */
   localClock: boolean;
 }
@@ -173,7 +176,10 @@ function mapEvent(e: EventInput, sink: Map<string, SiemIoc>): MappedEvent {
   };
 }
 
-function transcriptEvents(t: Transcript, sink: Map<string, SiemIoc>): MappedEvent[] {
+function transcriptEvents(
+  t: Transcript,
+  sink: Map<string, SiemIoc>,
+): { ran: MappedEvent[]; output: MappedEvent[] } {
   const commands = t.commands.map((c) =>
     mapEvent(
       {
@@ -205,24 +211,48 @@ function transcriptEvents(t: Transcript, sink: Map<string, SiemIoc>): MappedEven
     ),
   );
   const o = t.output;
-  const output = o
-    ? [
-        mapEvent(
-          {
-            t,
-            kind: "output" as const,
-            text: o.lines.join("\n"),
-            timestamp: o.timestamp,
-            observed: o.observed,
-            localClock: o.localClock,
-            locator: `${t.file}#output`,
-            header: t.commands[0]?.header ?? t.header,
-          },
-          sink,
-        ),
-      ]
-    : [];
-  return [...launches, ...commands, ...output];
+  const output = (o ? outputChunks(o.lines) : []).map((text, i) =>
+    mapEvent(
+      {
+        t,
+        kind: "output",
+        text,
+        timestamp: o!.timestamp,
+        observed: o!.observed,
+        localClock: o!.localClock,
+        locator: `${t.file}#output${i + 1}`,
+        header: t.commands[0]?.header ?? t.header,
+      },
+      sink,
+    ),
+  );
+  return { ran: [...launches, ...commands], output };
+}
+
+/** Whole lines, packed into chunks that each fit one event's message — nothing is cut off. */
+function outputChunks(lines: readonly string[]): string[] {
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  let size = 0;
+  for (const raw of lines) {
+    const line = raw.slice(0, OUTPUT_CHUNK_CHARS);
+    if (cur.length && size + line.length + 1 > OUTPUT_CHUNK_CHARS) {
+      chunks.push(cur.join("\n"));
+      cur = [];
+      size = 0;
+    }
+    cur.push(line);
+    size += line.length + 1;
+  }
+  if (cur.length) chunks.push(cur.join("\n"));
+  return chunks;
+}
+
+// Sorted by time (stable, timeless last) so a group collapsed across transcripts shows the identity
+// — file, process ID, locator — of its EARLIEST occurrence, matching the group's start time.
+function byTime(events: MappedEvent[]): MappedEvent[] {
+  const key = (e: MappedEvent) => e.timestamp || "~";
+  return [...events].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 function buildResult(
@@ -233,12 +263,18 @@ function buildResult(
   opts: SiemImportOptions,
 ): PsTranscriptParseResult {
   const sink = new Map<string, SiemIoc>();
-  const mapped = transcripts.flatMap((t) => transcriptEvents(t, sink));
-  const { events, groups } = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: opts.maxEvents ?? maxEventsDefault(),
-  });
+  const parts = transcripts.map((t) => transcriptEvents(t, sink));
+  const ranMapped = byTime(parts.flatMap((p) => p.ran));
+  const outMapped = byTime(parts.flatMap((p) => p.output));
+  const mapped = [...ranMapped, ...outMapped];
+  // Commands and launches take the event budget first; output fills what is left, so a long run of
+  // printed lines can never push a command the analyst typed out of the import.
+  const cap = opts.maxEvents ?? maxEventsDefault();
+  const agg = { aggregate: opts.aggregate, minSeverity: opts.minSeverity };
+  const ran = aggregateEvents(ranMapped, { ...agg, maxEvents: cap });
+  const out = aggregateEvents(outMapped, { ...agg, maxEvents: Math.max(0, cap - ran.events.length) });
+  const events = [...ran.events, ...out.events];
+  const groups = ran.groups + out.groups;
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
   opts.debug?.skipped("unrecognized_record", skipped);
   const hosts = new Map<string, number>();
@@ -254,6 +290,7 @@ function buildResult(
     hostname: [...hosts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
     transcripts: transcripts.length,
     skipped,
+    outputOmitted: transcripts.reduce((n, t) => n + (t.output?.omitted ?? 0), 0),
     localClock: transcripts.some((t) =>
       [...t.commands, ...t.sessions].some((c) => c.localClock && c.timestamp),
     ),

@@ -721,8 +721,11 @@ What you see:
 - **One event per PowerShell launch**: *"PowerShell transcript session started"* with the full
   `powershell.exe` command line from the transcript header. It is graded on its own, so an
   `-EncodedCommand` launch shows there and does not raise the commands that ran in it.
-- **One output event per transcript** with the lines the commands printed and PowerShell's error records.
-  It is Info and is not graded by the command tables, but you can search it and the content tagger reads it.
+- **Output events per transcript** with the lines the commands printed and PowerShell's error records.
+  Long output is split over several events, whole lines each. Output is Info and is not graded by the
+  command tables, but you can search it and the content tagger reads it.
+- **Commands and launches come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
+  Output events use what is left, and the import note says how many groups were over the limit.
 - The same command, launch or output from one user on one host is **one row with a count**, with its first
   and last time. Automation runs the same commands thousands of times.
 - Lines PowerShell writes for itself on every run (`$global:?` and the `Out-String` record) are left out.

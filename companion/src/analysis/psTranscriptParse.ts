@@ -69,6 +69,8 @@ export interface TranscriptSession {
  */
 export interface TranscriptOutput {
   lines: string[];
+  /** Distinct lines past OUTPUT_LINES_CAP, not kept. */
+  omitted: number;
   timestamp: string;
   observed: string;
   localClock: boolean;
@@ -159,11 +161,16 @@ const OUTPUT_LINES_CAP = 2000;
 /** Collects distinct output lines, first-seen order, with the time of the first one. */
 class OutputSink {
   private readonly seen = new Set<string>();
+  private readonly over = new Set<string>();
   private first: { time: string; observed: string } | null = null;
   constructor(private readonly localClock: boolean) {}
   add(line: string, time: string, observed: string): void {
     const l = line.trimEnd();
-    if (!l.trim() || this.seen.size >= OUTPUT_LINES_CAP) return;
+    if (!l.trim() || this.seen.has(l)) return;
+    if (this.seen.size >= OUTPUT_LINES_CAP) {
+      if (this.over.size < OUTPUT_LINES_CAP * 10) this.over.add(l); // counted, bounded
+      return;
+    }
     this.seen.add(l);
     this.first ??= { time, observed };
   }
@@ -171,6 +178,7 @@ class OutputSink {
     if (!this.first) return null;
     return {
       lines: [...this.seen],
+      omitted: this.over.size,
       timestamp: this.first.time,
       observed: this.first.observed,
       localClock: this.localClock,

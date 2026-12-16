@@ -308,4 +308,47 @@ describe("#3694 Log Analytics rows (unordered)", () => {
     expect(t.output?.lines).toEqual(["contoso\\alice", "explorer"]); // `True` is $global:?'s own output
     expect(t.output?.timestamp).toBe("2099-01-02T03:04:10Z");
   });
+
+  it("gives commands the event budget before output, so printed lines never push a command out", () => {
+    const files = Array.from(
+      { length: 6 },
+      (_, i) => String.raw`C:\T\PowerShell_transcript.WS01.F${i}.20990102030405.txt`,
+    );
+    const outputOnly = files.flatMap((f, i) =>
+      rows([...header("powershell.exe", "1"), `printed line ${i}`], f),
+    );
+    const cmd = rows(
+      [...header("powershell.exe", "1"), "PS>Invoke-Thing -Rare"],
+      String.raw`C:\T\PowerShell_transcript.WS01.Zz.20990102030405.txt`,
+    );
+    const p = parsePsTranscript(jsonl([...outputOnly, ...cmd]), "x.jsonl", { aggregate: true, maxEvents: 3 });
+    expect(p.events.some((e) => e.description.endsWith(": Invoke-Thing -Rare"))).toBe(true);
+    expect(p.groups).toBeGreaterThan(p.kept);
+  });
+
+  it("splits long output into whole-line chunks, so a line far into it is still kept", () => {
+    const filler = Array.from({ length: 400 }, (_, i) => `line ${i} ${"x".repeat(60)}`);
+    const lines = [...header("powershell.exe", "1"), "PS>Get-Stuff", ...filler, "MARKER-AFTER-LONG-OUTPUT"];
+    const p = parsePsTranscript(jsonl(rows(lines)), "x.jsonl", { aggregate: true });
+    const outs = p.events.filter((e) => e.description.startsWith("PowerShell transcript output"));
+    expect(outs.length).toBeGreaterThan(1);
+    expect(outs.every((e) => (e.message ?? "").length <= 16_000)).toBe(true);
+    expect(outs.some((e) => e.message?.includes("MARKER-AFTER-LONG-OUTPUT"))).toBe(true);
+  });
+
+  it("shows the earliest occurrence's transcript on a command collapsed across files, whatever the row order", () => {
+    const late = rows(
+      [...header("powershell.exe", "9"), "PS>Get-Date"],
+      String.raw`C:\T\PowerShell_transcript.WS01.Late.20990102030405.txt`,
+    ).map((r) => ({ ...r, TimeGenerated: "2099-01-03T00:00:00Z" }));
+    const early = rows(
+      [...header("powershell.exe", "8"), "PS>Get-Date"],
+      String.raw`C:\T\PowerShell_transcript.WS01.Early.20990102030405.txt`,
+    );
+    const p = parsePsTranscript(jsonl([...late, ...early]), "x.jsonl", { aggregate: true });
+    const cmd = p.events.find((e) => e.description.endsWith(": Get-Date"))!;
+    expect(cmd.count).toBe(2);
+    expect(cmd.message).toContain("PowerShell_transcript.WS01.Early.");
+    expect(cmd.message).toContain("Process ID: 8");
+  });
 });

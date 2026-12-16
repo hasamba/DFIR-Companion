@@ -18,6 +18,9 @@ function transcriptNote(parsed: PsTranscriptParseResult, rawCount: number): stri
     describeFloor(rawCount, parsed.events.length) +
     (parsed.skipped ? `, ${parsed.skipped} row(s) skipped (not a transcript line)` : "") +
     (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+    (parsed.outputOmitted
+      ? `, ${parsed.outputOmitted} distinct output line(s) over the per-transcript limit not kept`
+      : "") +
     (parsed.localClock ? "; transcript times are the host's local clock, read as UTC" : "") +
     `, ${parsed.iocs.length} IOC(s)`
   );
