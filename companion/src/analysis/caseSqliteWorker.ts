@@ -755,7 +755,13 @@ async function dispatch(message) {
 
 parentPort.on("message", async (message) => {
   try {
-    parentPort.postMessage({ requestId: message.requestId, value: await dispatch(message) });
+    const value = await dispatch(message);
+    try {
+      parentPort.postMessage({ requestId: message.requestId, value });
+    } catch (error) { // #3660: a session whose token never reached the caller is closed here
+      if (message.op === "loadStateOpen" && value && value.session !== undefined) closeLoadSession(value.session);
+      throw error;
+    }
   } catch (error) {
     parentPort.postMessage({
       requestId: message.requestId,

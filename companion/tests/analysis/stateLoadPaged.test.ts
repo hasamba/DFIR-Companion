@@ -9,7 +9,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CASE_SQLITE_WORKER_SOURCE, caseSqliteWorker } from "../../src/analysis/caseSqliteWorker.js";
-import { CaseSqliteWorkerPool, type ReadSession } from "../../src/analysis/caseSqliteWorkerPool.js";
+import { CaseSqliteWorkerPool } from "../../src/analysis/caseSqliteWorkerPool.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 import { upgradeForensicEvent } from "../../src/analysis/canonicalEvent.js";
 import {
@@ -84,8 +84,13 @@ async function oracle(slimCanonical = false): Promise<State> {
 }
 const paged = (opts: StateLoadPagingOptions = {}, slim = false) =>
   loadStatePaged(dbPath, [], slim, { pool, ...opts });
-const sessionsOpen = () =>
-  pool.withReadSession(dbPath, (s: ReadSession) => s.request<number>({ op: "loadStateSessions" }));
+// Sessions open on every reader thread (each lane asked directly, so none is missed).
+const sessionsOpen = async (): Promise<number> => {
+  const lanes = (pool as unknown as { readers: { request<T>(m: Record<string, unknown>): Promise<T> }[] })
+    .readers;
+  const counts = await Promise.all(lanes.map((lane) => lane.request<number>({ op: "loadStateSessions" })));
+  return counts.reduce((a, b) => a + b, 0);
+};
 
 function setPayload(rowOrdinal: number, payload: string): void {
   const DatabaseSync = loadDatabaseSync();
@@ -268,6 +273,45 @@ describe("paged load session lifetime (#3660)", () => {
       },
     });
     expect(kills).toBe(2); // the second attempt reached page 1 too
+    expect(JSON.stringify(got)).toBe(JSON.stringify(expected));
+    expect(await sessionsOpen()).toBe(0);
+  });
+
+  it("an overview reply that cannot be cloned rejects and leaves no session open", async () => {
+    await save(caseState(rowsOf(4)));
+    const DatabaseSync = loadDatabaseSync();
+    const db = new DatabaseSync(dbPath);
+    try {
+      const deep = "[".repeat(50_000) + "]".repeat(50_000); // JSON.parse takes it; structured clone does not
+      db.prepare("UPDATE storage_meta SET value=? WHERE key='investigation'").run(
+        `{"caseId":"c1","deep":${deep}}`,
+      );
+    } finally {
+      db.close();
+    }
+    await expect(paged({ pageRows: 2 })).rejects.toThrow();
+    expect(await sessionsOpen()).toBe(0);
+  });
+
+  it("a reader lost while the file is initialised never opens a session on its replacement", async () => {
+    await save(caseState(rowsOf(6)));
+    const expected = await oracle();
+    const DatabaseSync = loadDatabaseSync();
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec("PRAGMA journal_mode=DELETE"); // readers answer NEEDS_INIT until the writer converts it
+    } finally {
+      db.close();
+    }
+    const internals = pool as unknown as { ensureDatabase(key: string): Promise<boolean> };
+    const ensure = internals.ensureDatabase.bind(pool);
+    let killed = 0;
+    internals.ensureDatabase = async (key) => {
+      if (killed++ === 0) await killReaders();
+      return ensure(key);
+    };
+    const got = await paged({ pageRows: 2 });
+    expect(killed).toBe(1);
     expect(JSON.stringify(got)).toBe(JSON.stringify(expected));
     expect(await sessionsOpen()).toBe(0);
   });

@@ -366,17 +366,22 @@ export class CaseSqliteWorkerPool {
     const lane = this.leastBusyReader();
     const generation = lane.start();
     lane.sessions++;
+    // Every post checks the thread first (synchronously before it), so no op of the session, the
+    // retry after initialisation included, ever reaches a replacement thread.
+    const post = <R>(message: WorkerMessage): Promise<R> => {
+      if (lane.generation !== generation) return Promise.reject(sessionLost());
+      return lane.request<R>({ ...message, dbPath });
+    };
     const request = async <R>(message: WorkerMessage): Promise<R> => {
       const op = String(message.op);
       if (!READ_OPS.has(op)) throw new Error(`a read session cannot run ${op}`);
-      if (lane.generation !== generation) throw sessionLost();
       try {
-        return await lane.request<R>({ ...message, dbPath });
+        return await post<R>(message);
       } catch (error) {
         if (lane.generation !== generation) throw sessionLost();
         if ((error as NodeJS.ErrnoException).code !== NEEDS_INIT) throw error;
         await this.ensureDatabase(dbPath);
-        return await lane.request<R>({ ...message, dbPath });
+        return await post<R>(message);
       }
     };
     try {
