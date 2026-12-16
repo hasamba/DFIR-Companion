@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AZURE_DNS_INFO_GROUPS_MAX,
+  boundedLines,
   looksLikeAzureDns,
   parseAzureDns,
   parseAzureDnsFile,
@@ -171,6 +172,17 @@ describe("aggregation", () => {
     expect(words).toContain("zone transfer of example.com");
   });
 
+  it("reads rows inside a records / value container, as detection does", () => {
+    for (const key of ["records", "value"]) {
+      const text = JSON.stringify({ [key]: [qlog(), qlog(), asim()] });
+      expect(detectImportKind("export.json", text)).toBe("azuredns");
+      const p = parseAzureDns(text);
+      expect(p.total).toBe(3);
+      expect(p.events).toHaveLength(2);
+      expect(p.iocs.map((i) => i.value).sort()).toEqual(["app.example.com", "www.example.com"]);
+    }
+  });
+
   it("counts skipped and malformed lines", () => {
     const p = parseAzureDns(
       [JSON.stringify(qlog()), "{not json", JSON.stringify(qlog({ QueryName: "" }))].join("\n"),
@@ -223,6 +235,8 @@ describe("grading", () => {
       "",
     );
     expect(tunnelLabel(`${tunnel}.t.example.net`, false)).toBe("");
+    // A long run of one hex digit is an identifier, not encoded data.
+    expect(tunnelLabel(`${"0".repeat(48)}.t.example.net`, true)).toBe("");
     // A load balancer's generated name: `<32 hex>-<16 hex>` is a host label, not encoded data.
     expect(tunnelLabel("a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5-0f1e2d3c4b5a6978.elb.example.com", true)).toBe("");
     expect(tunnelLabel("mfrggzdfmztwq2lknnwg23tpobyxe43uov3ho6dzpiysa4k.t.example.net", true)).not.toBe("");
@@ -292,7 +306,43 @@ describe("bounds", () => {
   });
 });
 
+describe("boundedLines", () => {
+  async function* from(...chunks: string[]) {
+    yield* chunks;
+  }
+  const collect = async (it: AsyncIterable<string | null>) => {
+    const out: (string | null)[] = [];
+    for await (const l of it) out.push(l);
+    return out;
+  };
+
+  it("drops a line past the bound while splitting and resumes at the next line", async () => {
+    expect(await collect(boundedLines(from("ab\ncd", "efghij", "klm\r\nxy\n", "z"), 5))).toEqual([
+      "ab",
+      null,
+      "",
+      "xy",
+      "z",
+    ]);
+    expect(await collect(boundedLines(from("a\nbcdefgh"), 3))).toEqual(["a", null]);
+  });
+});
+
 describe("file parse", () => {
+  it("keeps the rows around an oversized middle record", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "azdns-"));
+    try {
+      const path = join(dir, "DNSQueryLogs.jsonl");
+      writeFileSync(path, [JSON.stringify(qlog()), "x".repeat(5000), JSON.stringify(qlog())].join("\n"));
+      const p = await parseAzureDnsFile(path, { chunkBytes: 256, maxLineChars: 2000 });
+      expect(p.malformed).toBe(1);
+      expect(p.events).toHaveLength(1);
+      expect(p.events[0].count).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads a JSON Lines file line by line to the same result as the text parse", async () => {
     const dir = mkdtempSync(join(tmpdir(), "azdns-"));
     try {

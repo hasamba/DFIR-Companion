@@ -2132,7 +2132,8 @@ Two Log Analytics tables are read as DNS lookups, as JSON Lines or a JSON array:
 Private Resolver and DNS security policy). Each is recognised by its `Type` column, or by its own
 columns when the export left `Type` out. A large JSON Lines export (32 MB or more, or over the drop
 folder's size limit) is read from disk line by line, so a multi-gigabyte table imports without being
-held in memory.
+held in memory. A JSON export that wraps the rows in `records` or `value` is read too, and a line
+longer than 1 MB is skipped and counted.
 
 These tables hold millions of rows, so repeated identical lookups become **one row**: the same name,
 type, response code, source and destination, network (VNet or DNS server) and policy decision. The
@@ -2146,7 +2147,7 @@ destination.
 | A DNS policy blocked the query (`Block`, `Deny`, `Drop`, `Sinkhole`) | **High** |
 | A DNS security policy alerted on it (`Alert`) | **Medium** |
 | A threat-intel category or name (`ThreatCategory` / `ThreatName`) | **High** |
-| A subdomain label of 40 or more characters that is all hex, or high-entropy with no hyphen (possible DNS tunnelling) | **Low**, T1071.004 |
+| A subdomain label of 40 or more characters, with no hyphen and high entropy (possible DNS tunnelling; an all-hex label needs less, a run of one repeated digit never counts) | **Low**, T1071.004 |
 | Any other lookup, NXDOMAIN and `REFUSED` included | **Info** |
 
 An Info row never reaches the forensic timeline, so ordinary lookups are in the super-timeline only.

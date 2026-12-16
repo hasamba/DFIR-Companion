@@ -15,7 +15,7 @@
 // the shared one (most severe, then noisiest).
 
 import { isIP } from "node:net";
-import type { SiemEvent } from "./siemImport.js";
+import { extractRecords, type SiemEvent } from "./siemImport.js";
 import { capEvents, maxEventsDefault } from "./eventAggregate.js";
 import type { SiemIoc } from "./iocSink.js";
 import { rankedIocs, noteIocRank } from "./iocSink.js";
@@ -25,7 +25,7 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { breakHashRuns, identityMark, showToken } from "./recordIdentity.js";
 import { siemRecordFromLine } from "./siemJsonLinesFile.js";
-import { readDecodedText, textLines } from "./streamedTextFile.js";
+import { readDecodedText } from "./streamedTextFile.js";
 import { readAzureDnsRow, type AzureDnsRow } from "./azureDnsRecord.js";
 import type { Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
@@ -46,6 +46,9 @@ const NAME_SHOWN_MAX = 180;
 const VALUE_SHOWN_MAX = 120;
 const TUNNEL_LABEL_MIN = 40;
 const TUNNEL_ENTROPY_MIN = 3.5;
+// Hex carries at most 4 bits per character (hex of plain text ~3.4), so an all-hex label is held to a
+// lower bar — never zero: a run of one repeated digit is an identifier, not encoded data.
+const HEX_ENTROPY_MIN = 3;
 const DNS_TUNNEL_TECHNIQUE = "T1071.004";
 
 const BLOCKED = /^(?:block|den(?:y|ied)|drop|sinkhole)/i;
@@ -113,9 +116,8 @@ export function tunnelLabel(name: string, valid: boolean): string {
     if (l.length < TUNNEL_LABEL_MIN) continue;
     // A hyphen marks a generated host name (load balancers: `<hex>-<hex>`, app proxies), not encoded data.
     if (l.includes("-")) continue;
-    // Hex-encoded data (dnscat2-style) has at most 4 bits per character, and hex of plain text far
-    // less, so an all-hex label this long qualifies on its own; anything else needs the entropy.
-    if (HEX_LABEL.test(l) || shannonEntropy(l.toLowerCase()) >= TUNNEL_ENTROPY_MIN) return l;
+    const h = shannonEntropy(l.toLowerCase());
+    if (h >= (HEX_LABEL.test(l) ? HEX_ENTROPY_MIN : TUNNEL_ENTROPY_MIN)) return l;
   }
   return "";
 }
@@ -413,21 +415,53 @@ function addLine(agg: AzureDnsAggregator, line: string): void {
   agg.add(rec, rec === null);
 }
 
-/** Whole-text parse: a JSON array, one JSON object, or JSON Lines. */
+/**
+ * Lines split on CR or LF, with the length bound enforced WHILE splitting: a line that grows past
+ * `max` is dropped through its next terminator and yielded once as `null` (counted malformed), so a
+ * corrupt multi-gigabyte tail never becomes one string.
+ */
+export async function* boundedLines(
+  chunks: AsyncIterable<string>,
+  max = AZURE_DNS_MAX_LINE_CHARS,
+): AsyncGenerator<string | null, void, undefined> {
+  let carry = "";
+  let dropping = false;
+  for await (const chunk of chunks) {
+    let from = 0;
+    for (let i = 0; i < chunk.length; i++) {
+      const c = chunk.charCodeAt(i);
+      if (c !== 10 && c !== 13) continue;
+      if (dropping) dropping = false;
+      else yield carry + chunk.slice(from, i);
+      carry = "";
+      from = i + 1;
+    }
+    if (dropping) continue;
+    carry += chunk.slice(from);
+    if (carry.length > max) {
+      carry = "";
+      dropping = true;
+      yield null;
+    }
+  }
+  if (carry && !dropping) yield carry;
+}
+
+/** Whole-text parse: JSON Lines, or one JSON value read the SIEM importer's way (an array, or a
+ *  `records` / `value` / `data` … container — the containers detection samples inside). */
 export function parseAzureDns(text: string, opts: { maxEvents?: number } = {}): AzureDnsParseResult {
   const agg = createAzureDnsAggregator(opts);
   const body = text.replace(/^\uFEFF/, "").trim();
-  let whole: unknown;
-  if (body.startsWith("[") || (body.startsWith("{") && !/\}\s*[\r\n]+\s*\{/.test(body))) {
+  let whole = false;
+  if (body.startsWith("[") || body.startsWith("{")) {
     try {
-      whole = JSON.parse(body);
+      JSON.parse(body);
+      whole = true;
     } catch {
-      whole = undefined;
+      whole = false; // JSON Lines
     }
   }
-  if (Array.isArray(whole))
-    for (const rec of whole) agg.add(rec && typeof rec === "object" ? (rec as Row) : null);
-  else if (whole && typeof whole === "object") agg.add(whole as Row);
+  if (whole) for (const rec of extractRecords(body).records) agg.add(rec);
   else for (const line of body.split(/\r\n|\r|\n/)) addLine(agg, line);
   return agg.finish(undefined, text);
 }
@@ -435,10 +469,13 @@ export function parseAzureDns(text: string, opts: { maxEvents?: number } = {}): 
 /** A JSON Lines file read from disk line by line (a 3.5 GB export never becomes one string). */
 export async function parseAzureDnsFile(
   path: string,
-  opts: { maxEvents?: number; signal?: AbortSignal; chunkBytes?: number } = {},
+  opts: { maxEvents?: number; signal?: AbortSignal; chunkBytes?: number; maxLineChars?: number } = {},
 ): Promise<AzureDnsParseResult> {
   const agg = createAzureDnsAggregator(opts);
   const text = readDecodedText(path, { signal: opts.signal, chunkBytes: opts.chunkBytes });
-  for await (const line of textLines(text.chunks)) addLine(agg, line);
+  for await (const line of boundedLines(text.chunks, opts.maxLineChars)) {
+    if (line === null) agg.add(null, true);
+    else addLine(agg, line);
+  }
   return agg.finish(text.sourceArtifactHash());
 }
