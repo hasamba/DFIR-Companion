@@ -49,7 +49,7 @@ export async function deriveCockpitStoryYielding(
 
   // One sliced walk of the timeline does what the sync derive does in three: the staged events and
   // their out-of-scope split, the tactic groups (in timeline order) and the stale count. Every sliced
-  // pass pays a clock read per item, so the passes are kept few.
+  // pass pays for its slice clock, so the passes are kept few.
   const split = createScopeSplit(outOfScope, aliasIndex);
   const byTactic = new Map<IrisTactic, ForensicEvent[]>();
   const isStale = staleCheck(storySynthesizedAt(synthMeta));
