@@ -161,7 +161,7 @@ export interface DropFolderDeps {
   admitImport?: Parameters<typeof createDropWholeReader>[0]["admit"];
   dropEarlyMarkBytes?: number;
   dropWholeReadSafeBytes?: number; // #2813: a whole-read ceiling below the cap, injected by tests
-  dropGunzipMaxBytes?: number; // the most a dropped gzip may decompress to; tests lower it
+  dropDiskLimits?: Parameters<typeof createGzipDropHandler>[1]; // gzip bound, free-space probe (#3673)
   ingestVeloArtifactMap?: IngestArtifactMap; // a Velociraptor offline collection zip's rows (#3336)
   ingestVeloArtifactFile?: IngestArtifactFile; // its results over the in-memory cap, streamed (#3356)
 }
@@ -219,7 +219,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     dropMaxBytes,
     veloSinkWired: () => !!options.bulkImportSink, // #2705
   }); // #2336
-  const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropGunzipMaxBytes);
+  const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits);
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
   // An offline collection zip is checked first (#3336); its results over the cap stream (#3356).
@@ -234,7 +234,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     offline || null,
     createHuntZipHandler({
       ...{ dropMaxBytes, resolveImportKind, ingestStreamed, recordImportFailure },
-      ...{ streamDropFile, stateDir, held: heldStore }, // #2746
+      ...{ streamDropFile, stateDir, held: heldStore, freeSpace: deps.dropDiskLimits?.freeSpace }, // #2746
     }),
   ); // #2714
   // #1866: keyed by (case id, generation), so a deleted case's sweep state never carries into a

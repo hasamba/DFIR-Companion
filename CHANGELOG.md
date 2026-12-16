@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Drop folder never fills the evidence disk** — a dropped `.gz` or a hunt zip's large result file is only written when the disk keeps 1 GB free; a hunt zip waits in the drop folder until space is freed (closes #3673)
 - **No freeze from the playbook, asset graph, host ranking and IOC-risk panels** — on a large case they now compute in small steps, so the server keeps answering; the playbook's first build reuses the case copy already in memory (closes #3664)
 - **No freeze from the Known Unknowns panel** — its host ranking and collection directives compute in small steps instead of one long block (closes #3666)
 - **Faster evidence graph** — a quadratic duplicate check is gone and the panel and playbook build it in small steps (closes #3667)

@@ -17,6 +17,8 @@
  *   refuses the whole zip.
  * - A member over DFIR_DROP_MAX_BYTES is staged on disk and handed to the drop streamer (Velociraptor
  *   JSON Lines, cloud exports, Plaso — #2336, #2705); anything else that large fails, extracted.
+ * - A member too large for the disk's free space minus its reserve is not staged (#3673): the zip stays
+ *   in drop/ with its progress kept, and carries on once space is freed.
  */
 import { basename, extname } from "node:path";
 import type { DropFileStat } from "../analysis/dropScan.js";
@@ -76,6 +78,8 @@ export function createHuntZipHandler(deps: HuntZipDeps): HandleHuntZip {
   // Outcomes this process knows but may not have written (a ledger append failed), by archive id:
   // a retry in the same process never imports such a member twice.
   const remembered = new Map<string, Map<string, MemberOutcome>>();
+  // Members waiting for disk space whose drop-log line is written (once per process, not per poll).
+  const diskWaits = new Set<string>();
   return async (args) => {
     const key = `${args.fullPath}\0${args.file.size}\0${args.file.mtimeMs}`;
     if (notHunt.has(key)) return null;
@@ -95,7 +99,7 @@ export function createHuntZipHandler(deps: HuntZipDeps): HandleHuntZip {
         remember(notHunt, key);
         return null;
       }
-      return await processHunt(deps, args, zip, members, run, remembered);
+      return await processHunt(deps, args, zip, members, run, { remembered, diskWaits });
     } finally {
       await handle.close().catch(() => undefined); // never zip.close(): it closes this descriptor
     }
@@ -145,8 +149,9 @@ async function processHunt(
   zip: ZipFile,
   members: readonly ZipMember[],
   initial: HuntRun,
-  remembered: Map<string, Map<string, MemberOutcome>>,
+  memory: { remembered: Map<string, Map<string, MemberOutcome>>; diskWaits: Set<string> },
 ): Promise<DropOutcome> {
+  const { remembered } = memory;
   const zipRel = args.file.relpath.replace(/\\/g, "/");
   const id = huntZipId(zipRel, args.file.size, members);
   const ledger = await openHuntZipLedger(deps.stateDir(args.caseId), id, {
@@ -174,10 +179,23 @@ async function processHunt(
     ? await holdZipMembers({
         ...{ store: deps.held, caseId: args.caseId, dropDir: args.dropDir, zipRel, zip },
         ...{ plans: run.plans, byName: run.byName, ledger, log },
+        ...{ freeSpace: deps.freeSpace, diskWaits: memory.diskWaits },
       })
     : { held: new Set<string>(), failedHolds: 0 };
   const now = imports.filter((n) => !holds.held.has(n));
-  const { fresh, interrupted } = await importMembers(deps, args, zip, run, now, ledger, log, zipRel, memo);
+  const waits = { all: memory.diskWaits, zipKey: id };
+  const { fresh, interrupted } = await importMembers(
+    deps,
+    args,
+    zip,
+    run,
+    now,
+    ledger,
+    log,
+    zipRel,
+    memo,
+    waits,
+  );
   for (const r of run.refused) {
     if (ledger.done.has(r.name)) continue;
     log.push({ status: "FAILED", relpath: `${zipRel}!${r.name}`, reason: r.reason });
@@ -216,6 +234,7 @@ async function importMembers(
   log: DropLogEntry[],
   zipRel: string,
   memo: Map<string, MemberOutcome>,
+  waits: { all: Set<string>; zipKey: string },
 ): Promise<{ fresh: boolean; interrupted?: string }> {
   let fresh = false;
   const total = imports.length;
@@ -227,7 +246,7 @@ async function importMembers(
     fresh = true;
     args.onProgress?.({ done: handled, total, current: name });
     const debug: ImportDebugRecorder = createImportDebugRecorder();
-    const res: MemberOutcome = await importHuntMember(deps, {
+    const result = await importHuntMember(deps, {
       caseId: args.caseId,
       dropDir: args.dropDir,
       zipRelpath: zipRel,
@@ -236,6 +255,17 @@ async function importMembers(
       modelCall: args.modelCall,
       debug,
     });
+    const waitKey = `${waits.zipKey}\0${name}`;
+    if ("deferred" in result) {
+      // #3673: no room to stage it — not recorded, so the next sweep tries this member again.
+      if (!waits.all.has(waitKey)) {
+        waits.all.add(waitKey);
+        log.push({ status: "PENDING", relpath: `${zipRel}!${name}`, reason: result.deferred });
+      }
+      return { fresh, interrupted: result.deferred };
+    }
+    waits.all.delete(waitKey);
+    const res: MemberOutcome = result;
     memo.set(name, res);
     args.onProgress?.({ done: ++handled, total });
     if (!res.ok) log.push({ status: "FAILED", relpath: `${zipRel}!${name}`, reason: res.reason });

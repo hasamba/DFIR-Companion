@@ -5,6 +5,9 @@ import type { HuntHeldStore } from "../analysis/huntHeldStore.js";
 import { writeZipMember, type ZipFile, type ZipMember } from "../storage/zipMembers.js";
 import type { HuntZipLedger } from "./dropHuntZipLedger.js";
 import { extractHeldMember } from "./dropHuntExtract.js";
+import { DROP_HELD } from "../analysis/dropScan.js";
+import { assertDiskRoom, DiskBudgetError, diskRoomReason, type FreeSpaceProbe } from "./dropDiskBudget.js";
+import { join } from "node:path";
 
 /**
  * A hunt zip's members over the size limits (#2746, #2755). Each is extracted to
@@ -13,7 +16,8 @@ import { extractHeldMember } from "./dropHuntExtract.js";
  * imported nor failed. The zip then completes as usual: it no longer waits in drop/.
  *
  * Only members not yet in the ledger are measured; a member whose extraction fails stays unrecorded
- * and is tried again on the next run (the zip stays in drop/, see `failedHolds`).
+ * and is tried again on the next run (the zip stays in drop/, see `failedHolds`) — including one the
+ * disk has no room for (#3673): it is not extracted until space is freed.
  */
 export interface ZipHoldResult {
   /** Members on hold (this run or recorded earlier): not imported. */
@@ -34,6 +38,10 @@ export async function holdZipMembers(a: {
   byName: ReadonlyMap<string, ZipMember>;
   ledger: HuntZipLedger;
   log: DropLogEntry[];
+  /** Free space where a held member is written (#3673); absent → statfs. */
+  freeSpace?: FreeSpaceProbe;
+  /** Members already logged as waiting for disk space: logged once per process, not once per poll. */
+  diskWaits?: Set<string>;
 }): Promise<ZipHoldResult> {
   const held = new Set([...a.ledger.done].filter(([, o]) => o.held).map(([name]) => name));
   const limits = huntArtifactLimitsFromEnv();
@@ -48,6 +56,7 @@ export async function holdZipMembers(a: {
     if (a.ledger.done.has(h.path)) continue; // imported, failed or held already
     const member = a.byName.get(h.path)!;
     try {
+      await assertDiskRoom(join(a.dropDir, DROP_HELD), member.entry.uncompressedSize, a.freeSpace);
       const rel = await extractHeldMember(a.dropDir, a.zipRel, h.path, (out) =>
         writeZipMember(a.zip, member.entry, out),
       );
@@ -62,12 +71,26 @@ export async function holdZipMembers(a: {
         reason: `${HOLD_REASON} — in ${rel}`,
       });
       held.add(h.path);
+      a.diskWaits?.delete(`${a.zipRel}\0${h.path}`); // a later shortage is logged afresh
     } catch (e) {
       failedHolds += 1;
       held.add(h.path); // never imported past its limit; the next run tries the hold again
+      const relpath = `${a.zipRel}!${h.path}`;
+      if (e instanceof DiskBudgetError) {
+        const key = `${a.zipRel}\0${h.path}`;
+        if (a.diskWaits?.has(key)) continue;
+        a.diskWaits?.add(key);
+        const reason = diskRoomReason(
+          e.freeBytes,
+          "set this oversized result file aside",
+          "retried on the next sweep",
+        );
+        a.log.push({ status: "PENDING", relpath, reason });
+        continue;
+      }
       a.log.push({
         status: "FAILED",
-        relpath: `${a.zipRel}!${h.path}`,
+        relpath,
         reason: `over the hunt artifact size limit, could not be set aside (${(e as Error).message}) — retried on the next sweep`,
       });
     }

@@ -27,6 +27,7 @@ import { siemFallbackWarning } from "../routes/importNotes.js";
 import type { IngestDiskFile } from "./importIngestDisk.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
 import { gunzipBesideDrop } from "./dropGunzip.js";
+import type { FreeSpaceProbe } from "./dropDiskBudget.js";
 
 export { isGzipMagic };
 
@@ -118,19 +119,27 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
   };
 }
 
+/** What the drop folder may write to disk when it decompresses or extracts; tests lower or inject these. */
+export interface DropDiskLimits {
+  /** The most a dropped gzip may decompress to (default DROP_GUNZIP_MAX_BYTES). */
+  gunzipMaxBytes?: number;
+  /** Free space on the disk written to (#3673; default statfs). */
+  freeSpace?: FreeSpaceProbe;
+}
+
 /**
  * The gzip-head case of a top-level drop file: always answered here, never handed to a tool as a
  * raw binary. A cloud export streams; any other gzip is decompressed beside itself for the next sweep.
  */
 export function createGzipDropHandler(
   stream: StreamDropFile,
-  gunzipMaxBytes?: number,
+  limits: DropDiskLimits = {},
 ): (...args: Parameters<StreamDropFile>) => Promise<StreamedDropResult> {
   return async (caseId, fullPath, relpath, debug) => {
     const r = await stream(caseId, fullPath, relpath, debug);
     if (r && !r.gzipNotStreamed) return r;
     // fullPath is drop/<relpath>: climbing one level per relpath segment gives drop/ back.
     const dropDir = resolve(fullPath, ...relpath.split(/[\\/]/).map(() => ".."));
-    return gunzipBesideDrop(dropDir, fullPath, gunzipMaxBytes);
+    return gunzipBesideDrop(dropDir, fullPath, limits.gunzipMaxBytes, limits.freeSpace);
   };
 }

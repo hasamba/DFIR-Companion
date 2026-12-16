@@ -5,6 +5,7 @@ import { buildZip, huntTree } from "../helpers/huntExportFixture.js";
 import { dropLog, exists, listFiles, makeHarness, type Harness } from "../helpers/dropHuntHarness.js";
 import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
 import { decideHeldFile } from "../../src/analysis/dropHeldFiles.js";
+import { DROP_DISK_HEADROOM_BYTES } from "../../src/composition/dropDiskBudget.js";
 
 // #2746 / #2755: a hunt result over the size limits waits as a file in drop/_held/; Import anyway moves
 // it back into drop/ (it imports), Skip moves it to drop/_skipped/ (moving it back imports it).
@@ -58,6 +59,31 @@ describe("drop folder — hunt zip results over the size limits (#2755)", () => 
     expect(await dropLog(h.dropDir)).toMatch(
       /IMPORTED\s+hunt\.zip\s+— 1 result file\(s\) held over the size limit/,
     );
+  });
+
+  it("#3673: an oversized member the disk has no room for is not set aside; the zip waits until space is freed", async () => {
+    process.env.DFIR_HUNT_ARTIFACT_HOST_MAX_MB = "0.1";
+    process.env.DFIR_HUNT_ARTIFACT_TOTAL_MAX_MB = "0";
+    const h = await makeHarness();
+    h.freeBytes = DROP_DISK_HEADROOM_BYTES + 1024; // the small members fit in memory; the 200 KB one has no room
+    await writeFile(join(h.dropDir, "hunt.zip"), await buildZip(inflated([PSLIST_A], 200)));
+    await settle(h);
+    let files = await listFiles(h.dropDir);
+    expect(files).toContain("hunt.zip");
+    expect(files.filter((f) => f.startsWith("_held/"))).toEqual([]);
+    await settle(h);
+    const log = await dropLog(h.dropDir);
+    expect(log).toMatch(
+      /PENDING\s+hunt\.zip!.*not enough free disk space to set this oversized result file aside/,
+    );
+    expect(log.match(/not enough free disk space/g)).toHaveLength(1); // once, not once per poll
+
+    h.freeBytes = undefined;
+    await settle(h);
+    files = await listFiles(h.dropDir);
+    expect(files).toContain("_processed/hunt.zip");
+    expect(files).toContain(`_held/hunt/${PSLIST_A}`);
+    expect(h.calls).toHaveLength(8); // every other member imported exactly once across both runs
   });
 
   it("#2805: one artifact is never summed across PCs — small per-PC files all import", async () => {

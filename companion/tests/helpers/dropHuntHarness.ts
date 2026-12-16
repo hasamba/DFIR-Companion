@@ -49,6 +49,8 @@ export interface Harness {
   notified: NotificationEvent[];
   /** Streamed (from-disk) imports are recorded in `calls` too, not refused (#3594). */
   diskIngest?: boolean;
+  /** The free disk space the sweep sees (#3673); undefined → unknown, so only the size bounds apply. */
+  freeBytes?: number;
   /** The case's activity log, when the test passed one (#3368). */
   activity?: ActivityLogStore;
 }
@@ -158,6 +160,7 @@ function build(h: Harness): DropFolder {
     captureBuffers: new Map(),
     flush: refuse,
     ...(h.dropWholeReadSafeBytes ? { dropWholeReadSafeBytes: h.dropWholeReadSafeBytes } : {}),
+    dropDiskLimits: { freeSpace: async () => h.freeBytes }, // #3673: read per call; a test frees space between sweeps
   });
 }
 
