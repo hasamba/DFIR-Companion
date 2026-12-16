@@ -59,6 +59,7 @@ import {
   looksLikeVelociraptorFile,
   sqliteRowStateCsvSig,
 } from "./importDetectSources.js";
+import { isVeloArtifactMap } from "./veloArtifactMap.js";
 
 // The kind list lives in importerSpec.ts, where a custom importer id is checked against it — one array, so the union and the shadow-guard can never drift.
 export type ImportKind = (typeof IMPORT_KINDS)[number];
@@ -206,6 +207,10 @@ function isVeloNotebookRow(s: Row): boolean {
   return isObject(det) && typeof getCI(det, "Name") === "string" && isObject(getCI(s, "EventData"));
 }
 function isVelociraptor(s: Row, root: unknown): boolean {
+  return isVeloRow(s) || isVeloArtifactMap(root, CONTAINER_KEYS, isVeloRow); // map: key or row evidence (#3695)
+}
+// Velociraptor's own row fields — also run on a map's bucket rows, which jsonSample does not unwrap.
+function isVeloRow(s: Row): boolean {
   // `_Source` is Velociraptor's stamp: a STRING naming the artifact. Elasticsearch's `_source` is the
   // hit wrapper: an OBJECT holding the document. The case-insensitive lookup cannot tell the keys
   // apart, so the value's type does — an object here is an ES hit and belongs to the SIEM importer, which checks `_source` itself (#1022).
@@ -236,17 +241,7 @@ function isVelociraptor(s: Row, root: unknown): boolean {
   )
     return true;
   // Windows.Forensics.Usn (journal): Usn record number + Reason bitmask are unique to the USN journal.
-  if (getCI(s, "Usn") != null && getCI(s, "Reason") != null) return true;
-  return isArtifactMap(root);
-}
-function isArtifactMap(root: unknown): boolean {
-  if (!isObject(root) || Array.isArray(root)) return false;
-  const entries = Object.entries(root);
-  return (
-    entries.length > 0 &&
-    entries.every(([k, v]) => Array.isArray(v) && !CONTAINER_KEYS.includes(k.toLowerCase())) &&
-    entries.some(([, v]) => (v as unknown[]).some(isObject))
-  );
+  return getCI(s, "Usn") != null && getCI(s, "Reason") != null;
 }
 // Security Onion Console events (Alerts / Hunt), as the browser extension pushes them or as a raw SOC API export. Claimed BEFORE isVelociraptor: the extension stamps `_Source` on every row, and isVelociraptor treats any `_Source` as its own — so SO rows would otherwise mis-route there and lose their `event.severity_label` verdict. Specific enough to claim ahead of the SIEM catch-all.
 function isSecurityOnion(s: Row): boolean {
