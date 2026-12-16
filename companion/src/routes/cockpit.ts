@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { caseOpenState } from "./caseOpenState.js";
 import { deriveCockpit, type CockpitAction, type CockpitSnapshot } from "../analysis/cockpit.js";
+import type { CockpitStory } from "../analysis/cockpitStory.js";
 import { deriveCockpitStoryYielding } from "../analysis/cockpitStoryYielding.js";
 import { trackedWork } from "../analysis/pendingWork.js";
 import { CockpitStore } from "../analysis/cockpitStore.js";
@@ -27,6 +28,30 @@ import { NO_SCOPE, ScopeStore, type ScopeWindow } from "../analysis/scope.js";
 import { projectScope } from "../analysis/scopeProject.js";
 
 const CARD_ACTIONS = new Set<CockpitAction>(["pin", "unpin", "dismiss", "restore", "defer", "assign"]);
+
+/**
+ * The story a card action's snapshot carries instead of a derived one. A card action reads only the
+ * cards (allCards) and answers its decision, so it never derives the story: two actions on one card
+ * then have only short awaits and apply in the order they arrive. Its sections never read the story.
+ */
+const CARD_ACTION_STORY: CockpitStory = {
+  stages: [],
+  missingStages: [],
+  shape: {
+    firstAt: null,
+    lastAt: null,
+    dwellMs: null,
+    hosts: [],
+    hostsTotal: 0,
+    accounts: [],
+    accountsTotal: 0,
+  },
+  conclusion: "",
+  attackerPath: "",
+  synthesizedAt: null,
+  staleEventCount: 0,
+  conclusionsOutOfDate: false,
+};
 
 function allCards(snapshot: CockpitSnapshot) {
   return [
@@ -142,6 +167,7 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     caseId: string,
     requestedInvestigator?: unknown,
     signal?: AbortSignal,
+    withStory = true,
   ): Promise<CockpitSnapshot | null> {
     if (!(await store.caseExists(caseId))) return null;
     const stateStore = options.stateStore;
@@ -190,14 +216,16 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     const scoped = stateWithoutFalsePositives(projectScope(state, timeScope), markers);
     // #3668: the story in slices, so a large case's open does not hold the server for seconds.
     // Tracked: a client that leaves mid-derive keeps its heavy-read slot until the derive ends.
-    const story = await trackedWork(() =>
-      deriveCockpitStoryYielding(
-        scoped,
-        synthMeta,
-        aliasIndex,
-        outOfScopeSpellings ? new Set(outOfScopeSpellings) : undefined,
-      ),
-    );
+    const story = withStory
+      ? await trackedWork(() =>
+          deriveCockpitStoryYielding(
+            scoped,
+            synthMeta,
+            aliasIndex,
+            outOfScopeSpellings ? new Set(outOfScopeSpellings) : undefined,
+          ),
+        )
+      : CARD_ACTION_STORY;
     if (signal?.aborted) return null; // #2121: the caller has gone
     const snapshot = deriveCockpit({
       state: scoped,
@@ -306,7 +334,8 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
     }
     const caseId = req.params.id;
     try {
-      const snapshot = await loadSnapshot(caseId, requestedActor);
+      const snapshot = await loadSnapshot(caseId, requestedActor, undefined, false); // no story
+
       if (!snapshot) return res.status(404).json({ error: `case ${caseId} does not exist` });
       const actor = snapshot.investigator;
       const card = allCards(snapshot).find((item) => item.id === req.params.cardId);
