@@ -127,7 +127,8 @@ describe("Graph sign-in export — every sign-in type goes to the m365 importer 
     expect(detectImportKind("x.jsonl", ndjson(bare))).not.toBe("m365");
   });
 
-  it("Defender advanced-hunting AADSpnSignInEventsBeta rows keep their current importer", () => {
+  // Not claimed by the Graph sign-in signature; since #3688 the Defender advanced-hunting importer reads them.
+  it("Defender advanced-hunting AADSpnSignInEventsBeta rows go to the advanced-hunting importer, not m365", () => {
     const ahRow = {
       Timestamp: "2026-03-02T10:00:00Z",
       Application: "Backup Sync",
@@ -144,7 +145,7 @@ describe("Graph sign-in export — every sign-in type goes to the m365 importer 
       Country: "",
       ReportId: "r-1",
     };
-    expect(detectImportKind("spn.json", ndjson(ahRow))).toBe("siem");
+    expect(detectImportKind("spn.json", ndjson(ahRow))).toBe("mdehunting");
   });
 });
 
