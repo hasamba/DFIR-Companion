@@ -76,6 +76,64 @@ describe("scriptCommandMatches", () => {
     expect(scriptCommandTechniques("vssadmin create shadow /for=D: for the nightly backup")).toEqual([]);
   });
 
+  describe("PowerShell CIM / WMI shadow-copy creation (#3728)", () => {
+    const NTDS =
+      " ; Copy-Item \\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1\\Windows\\NTDS\\ntds.dit C:\\x";
+    const creations = [
+      "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{Volume='C:\\'; Context='ClientAccessible'}",
+      "Invoke-CimMethod -MethodName Create -ClassName Win32_ShadowCopy -Arguments @{Volume='C:\\'}",
+      "invoke-cimmethod -Namespace root/cimv2 -ClassName 'Win32_ShadowCopy' -MethodName 'Create' -Arguments @{Volume='C:\\'}",
+      "Get-CimClass -ClassName Win32_ShadowCopy | Invoke-CimMethod -MethodName Create -Arguments @{Volume='C:\\'}",
+      "Invoke-WmiMethod -Class Win32_ShadowCopy -Name Create -ArgumentList 'C:\\','ClientAccessible'",
+      "Invoke-WmiMethod -Name Create -Class Win32_ShadowCopy -ArgumentList 'C:\\'",
+      "Invoke-WmiMethod -Path Win32_ShadowCopy -Name Create -ArgumentList 'C:\\'",
+      "Invoke-WmiMethod Win32_ShadowCopy Create -ArgumentList 'C:\\'",
+      "([WMIClass]'Win32_ShadowCopy').Create('C:\\','ClientAccessible')",
+      '([wmiclass]"root\\cimv2:Win32_ShadowCopy").Create("C:\\", "ClientAccessible")',
+      "(Get-WmiObject -List Win32_ShadowCopy).Create('C:\\','ClientAccessible')",
+      "wmic.exe shadowcopy call create Volume='C:\\'",
+    ];
+
+    it.each(creations)("claims T1003.003 with NTDS context on the line: %s", (cmd) => {
+      expect(scriptCommandTechniques(cmd + NTDS)).toContain("T1003.003");
+    });
+
+    it.each(creations)("reports the command but claims nothing for a backup-only call: %s", (cmd) => {
+      const facts = scriptCommandMatches(cmd + " # nightly backup");
+      // The evidence names the call itself (clipped for display), with no technique.
+      const head = cmd.slice(0, 12).toLowerCase();
+      expect(facts.some((f) => f.command.toLowerCase().startsWith(head))).toBe(true);
+      expect(scriptCommandTechniques(cmd + " # nightly backup")).toEqual([]);
+    });
+
+    it("keeps the context on the same line, as for vssadmin", () => {
+      expect(scriptCommandTechniques(creations[0] + "\r\ncopy ntds.dit C:\\x")).toEqual([]);
+      expect(scriptCommandTechniques(creations[0] + "\ncopy ntds.dit C:\\x")).toEqual([]);
+    });
+
+    it.each([
+      "Get-CimInstance Win32_ShadowCopy | Remove-CimInstance",
+      "Get-WmiObject Win32_ShadowCopy | Select-Object ID, InstallDate, CreationTime",
+      "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Revert -Arguments @{Note='Create'}",
+      "Invoke-WmiMethod -Class Win32_ShadowCopy -Name Revert # Create later",
+      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='Win32_ShadowCopy'}",
+      "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create-Other",
+      "$c = [wmiclass]'Win32_ShadowCopy'; $other.Create('C:\\')",
+    ])("does not read other operations as creation: %s", (cmd) => {
+      const facts = scriptCommandMatches(cmd + NTDS);
+      expect(facts.some((f) => f.techniques.includes("T1003.003"))).toBe(false);
+    });
+
+    it("a backup-only call earlier in the text does not hide a later one with NTDS context", () => {
+      const cmd = "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create";
+      expect(scriptCommandTechniques(`${cmd} # backup\n${cmd}${NTDS}`)).toContain("T1003.003");
+      expect(scriptCommandTechniques(`${cmd}${NTDS}\n${cmd} # backup`)).toContain("T1003.003");
+      expect(
+        scriptCommandTechniques("vssadmin create shadow # backup\nvssadmin create shadow" + NTDS),
+      ).toContain("T1003.003");
+    });
+  });
+
   it("reads nltest /dclist as remote-system discovery, not domain trust discovery", () => {
     expect(scriptCommandTechniques("nltest /dclist:LAB.INVALID")).toEqual(["T1018"]);
     expect(scriptCommandTechniques("nltest /domain_trusts /all_trusts")).toEqual(["T1482"]);

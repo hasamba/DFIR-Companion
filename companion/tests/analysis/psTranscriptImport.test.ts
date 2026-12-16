@@ -217,6 +217,22 @@ describe("#3694 grading — the 4104 script-block tables, on the command alone",
     const p = parsePsTranscript(text, "t.txt");
     expect(p.events.find((e) => e.description.includes("Invoke-Mimikatz"))?.severity).toBe("High");
   });
+
+  it("reads CIM shadow-copy creation as NTDS dumping only beside ntds.dit, without changing its grade (#3728)", () => {
+    const create =
+      "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{Volume='C:\\'}";
+    const copy = "copy \\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1\\Windows\\NTDS\\ntds.dit C:\\x";
+    const text = [...header("powershell.exe", "1"), SEP, `PS>${create}; ${copy}`, SEP, `PS>${create}`].join(
+      "\n",
+    );
+    const p = parsePsTranscript(text, "t.txt");
+    const commands = p.events.filter((e) => e.description.includes("Win32_ShadowCopy"));
+    const withNtds = commands.find((e) => e.description.includes("ntds.dit"));
+    const alone = commands.find((e) => !e.description.includes("ntds.dit"));
+    expect(withNtds?.mitreTechniques).toContain("T1003.003");
+    expect(alone?.mitreTechniques ?? []).not.toContain("T1003.003");
+    expect(alone?.severity).toBe("Info"); // a backup product's own call stays untagged and ungraded
+  });
 });
 
 describe("#3694 Log Analytics rows (unordered)", () => {
