@@ -531,7 +531,7 @@ describe("a catch-up state read aborted while queued for a lane (#3679)", () => 
               }),
           ],
         ],
-        null,
+        undefined,
         { lanes, concurrency: 4, signal: runCtl.signal },
       );
       expect(lanes.snapshot()).toEqual({ cap: 1, running: 1, waiting: 1 });
