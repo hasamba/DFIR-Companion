@@ -163,6 +163,10 @@ async function importStaged(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<Hu
   let reason: string;
   try {
     const r = await deps.streamDropFile(a.caseId, staged.path, relpath, a.debug);
+    if (r?.deferred) {
+      await rm(staged.path, { force: true });
+      return { deferred: r.deferred }; // memory held by other imports: the zip resumes next sweep (#3687)
+    }
     if (r?.ok) {
       await rm(staged.path, { force: true });
       const counts = r.counts ? { counts: r.counts } : {}; // #2982
