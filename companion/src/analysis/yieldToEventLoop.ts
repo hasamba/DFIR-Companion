@@ -14,18 +14,57 @@ export function yieldToEventLoop(): Promise<void> {
 export const SLICE_BUDGET_MS = 25;
 
 /**
+ * A slice clock: `due()` says the current slice has used its budget; `restart(sharing)` starts a
+ * fresh slice of `budget / sharing`. Sliced loops resume with `yieldSlice`, which restarts the clock
+ * after the turn: the time a loop sat suspended while other loops ran is not billed to its next slice
+ * (else a resumed loop was due again after a few items while a newly started one ran full slices, and
+ * the newest sliced read starved the older ones), and the loops suspended together share one budget
+ * per turn (else every turn ran a full slice of each of them back to back).
+ */
+export interface SliceClock {
+  due(): boolean;
+  restart(sharing?: number): void;
+}
+
+/** Sliced loops suspended in `yieldSlice` right now: the loops that resume in the same turn. */
+let suspendedSlices = 0;
+
+/**
+ * The yield of a sliced loop whose clock is due: one event-loop turn, then a fresh slice that shares
+ * the budget with the other sliced loops that were suspended alongside it. A loop that runs alone
+ * gets the whole budget, as before.
+ */
+export async function yieldSlice(clock: SliceClock): Promise<void> {
+  suspendedSlices++;
+  await yieldToEventLoop();
+  const sharing = suspendedSlices; // this loop and those still waiting to resume
+  suspendedSlices--;
+  clock.restart(sharing);
+}
+
+/** Yield to the event loop when `clock` is due (yieldSlice); a phase-boundary turn for a sliced derive. */
+export async function yieldIfDue(clock: SliceClock): Promise<void> {
+  if (clock.due()) await yieldSlice(clock);
+}
+
+/**
  * A slice clock for a long loop (#2716): `due()` says the current slice has used its budget and
- * starts the next one. The loop awaits `yieldToEventLoop()` only when it is due, so a short run never
+ * starts the next one. The loop awaits `yieldSlice()` only when it is due, so a short run never
  * yields and a long one yields about every `budgetMs`.
  */
-export function createSliceClock(budgetMs = SLICE_BUDGET_MS): { due(): boolean } {
+export function createSliceClock(budgetMs = SLICE_BUDGET_MS): SliceClock {
   let start = performance.now();
+  let slice = budgetMs;
   return {
     due() {
       const now = performance.now();
-      if (now - start < budgetMs) return false;
+      if (now - start < slice) return false;
       start = now;
       return true;
+    },
+    restart(sharing = 1) {
+      slice = budgetMs / Math.max(1, sharing);
+      start = performance.now();
     },
   };
 }
@@ -40,21 +79,29 @@ const MAX_CHECK_STRIDE = 32;
  * about an eighth of the budget. Heavy items and budget 0 read it on every call. Phase-boundary
  * callers, whose calls follow heavy work of varying cost, keep the exact `createSliceClock`.
  */
-export function createItemSliceClock(budgetMs = SLICE_BUDGET_MS): { due(): boolean } {
+export function createItemSliceClock(budgetMs = SLICE_BUDGET_MS): SliceClock {
   let start = performance.now();
   let lastRead = start;
+  let slice = budgetMs;
   let stride = 1; // the first call always reads the clock
   let pending = 0;
   return {
     due() {
       if (++pending < stride) return false;
       const now = performance.now();
-      stride = nextStride(budgetMs, (now - lastRead) / pending);
+      stride = nextStride(slice, (now - lastRead) / pending);
       lastRead = now;
       pending = 0;
-      if (now - start < budgetMs) return false;
+      if (now - start < slice) return false;
       start = now;
       return true;
+    },
+    restart(sharing = 1) {
+      const now = performance.now();
+      slice = budgetMs / Math.max(1, sharing);
+      start = now;
+      lastRead = now; // the suspended time is not a cost per call
+      pending = 0;
     },
   };
 }
@@ -76,7 +123,7 @@ export async function mapYielding<T, R>(
   const out: R[] = new Array<R>(items.length);
   for (let i = 0; i < items.length; i++) {
     out[i] = fn(items[i], i);
-    if (clock.due()) await yieldToEventLoop();
+    if (clock.due()) await yieldSlice(clock);
   }
   return out;
 }
@@ -90,6 +137,6 @@ export async function forEachYielding<T>(
   const clock = createItemSliceClock(budgetMs);
   for (let i = 0; i < items.length; i++) {
     fn(items[i], i);
-    if (clock.due()) await yieldToEventLoop();
+    if (clock.due()) await yieldSlice(clock);
   }
 }

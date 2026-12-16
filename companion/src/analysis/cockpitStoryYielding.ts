@@ -32,7 +32,7 @@ import {
   forEachYielding,
   mapYielding,
   SLICE_BUDGET_MS,
-  yieldToEventLoop,
+  yieldIfDue,
 } from "./yieldToEventLoop.js";
 
 export async function deriveCockpitStoryYielding(
@@ -43,9 +43,7 @@ export async function deriveCockpitStoryYielding(
   budgetMs: number = SLICE_BUDGET_MS,
 ): Promise<CockpitStory> {
   const clock = createSliceClock(budgetMs);
-  const turn = async (): Promise<void> => {
-    if (clock.due()) await yieldToEventLoop();
-  };
+  const turn = (): Promise<void> => yieldIfDue(clock);
 
   // One sliced walk of the timeline does what the sync derive does in three: the staged events and
   // their out-of-scope split, the tactic groups (in timeline order) and the stale count. Every sliced

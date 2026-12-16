@@ -81,3 +81,117 @@ describe("forEachYielding", () => {
     expect(clock0.reads()).toBeLessThan(10_000 / 16);
   });
 });
+
+// Fairness: a clock that kept its slice start across a yield billed the time the loop sat
+// suspended (other loops running) to its next slice, so a resumed loop was due again after a few
+// items while a newly started loop ran full slices: the newest sliced read starved the older ones.
+describe("slice clocks restart after a yield", () => {
+  /** A settable fake `performance.now` that only moves when the test or an item moves it. */
+  function settableClock(): { advance: (ms: number) => void } {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    return { advance: (ms) => (now += ms) };
+  }
+
+  it("createSliceClock.restart() starts a fresh slice, not billing the suspended time", () => {
+    const t = settableClock();
+    const clock = createSliceClock(25);
+    t.advance(25);
+    expect(clock.due()).toBe(true);
+    t.advance(100); // suspended while other work ran
+    clock.restart();
+    t.advance(10);
+    expect(clock.due()).toBe(false);
+    t.advance(15);
+    expect(clock.due()).toBe(true);
+  });
+
+  it("createItemSliceClock.restart() starts a fresh slice and does not shrink the stride", () => {
+    const t = settableClock();
+    const clock = createItemSliceClock(25);
+    let calls = 0;
+    const runUntilDue = (): number => {
+      let n = 0;
+      for (;;) {
+        t.advance(1);
+        n++;
+        calls++;
+        if (clock.due()) return n;
+      }
+    };
+    const first = runUntilDue();
+    t.advance(500); // suspended
+    clock.restart();
+    const second = runUntilDue();
+    expect(calls).toBe(first + second);
+    // A fresh slice runs about the full budget (1 ms items, 25 ms budget), not a stride of one item.
+    expect(second).toBeGreaterThanOrEqual(25);
+    expect(second).toBeLessThanOrEqual(25 + 4);
+  });
+
+  it("two sliced loops share the CPU in order: the one started first finishes first", async () => {
+    const t = settableClock();
+    const order: string[] = [];
+    const runs: string[] = [];
+    const loop = (name: string) =>
+      forEachYielding(
+        Array.from({ length: 300 }, (_, i) => i),
+        () => {
+          t.advance(1); // every item costs 1 ms of fake time
+          if (runs[runs.length - 1] !== name) runs.push(name);
+        },
+        25,
+      ).then(() => order.push(name));
+    const a = loop("A");
+    // Let A run a few slices alone, then start B.
+    for (let i = 0; i < 3; i++) await new Promise<void>((r) => setImmediate(r));
+    const b = loop("B");
+    await Promise.all([a, b]);
+    expect(order).toEqual(["A", "B"]);
+    // Alternating slices: neither loop is reduced to a few items per turn.
+    const switches = runs.length;
+    expect(switches).toBeLessThan((600 / 12) * 2);
+  });
+
+  it("loops suspended together share one budget per turn; a lone loop keeps the whole budget", async () => {
+    const t = settableClock();
+    // Slices: the items each loop runs between two of its yields, in the order they ran.
+    let slices: { name: string; items: number }[] = [];
+    let open = new Map<string, { name: string; items: number }>();
+    const loop = (name: string, length: number) =>
+      forEachYielding(
+        Array.from({ length }, (_, i) => i),
+        () => {
+          t.advance(1);
+          let slice = open.get(name);
+          if (!slice) {
+            slice = { name, items: 0 };
+            open.set(name, slice);
+            slices.push(slice);
+          }
+          slice.items++;
+        },
+        24,
+      );
+    const realSetImmediate = globalThis.setImmediate;
+    vi.spyOn(globalThis, "setImmediate").mockImplementation((cb) =>
+      realSetImmediate(() => {
+        open = new Map(); // a yield closes every loop's open slice
+        cb();
+      }),
+    );
+
+    await loop("solo", 100);
+    // Alone: the whole budget (to within the clock's read stride of 3 items at this budget).
+    expect(slices[0].items).toBeGreaterThanOrEqual(24);
+    expect(slices[0].items).toBeLessThanOrEqual(27);
+    slices = [];
+    open = new Map();
+    await Promise.all([loop("A", 240), loop("B", 240), loop("C", 240)]);
+    // After the first slices, three loops share each turn: about 24 / 3 = 8 items each, so one turn
+    // (a slice of A, B and C) is about one budget, not three.
+    const middle = slices.slice(6, -6).map((r) => r.items);
+    expect(middle.length).toBeGreaterThan(10);
+    for (const items of middle) expect(items).toBeLessThanOrEqual(9);
+  });
+});

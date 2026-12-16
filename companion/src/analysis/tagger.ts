@@ -12,7 +12,7 @@ import { hasFieldValue, matchEvent, ruleFields, SEVERITIES, type CompiledRuleset
 import { withClrUsageLogNote } from "./clrUsageLogNote.js";
 import { capLabSetupSeverity, labSetupOf } from "./labSetupTransfer.js";
 import { keepsVendorGrade } from "./vendorGrade.js";
-import { createItemSliceClock, yieldToEventLoop } from "./yieldToEventLoop.js";
+import { createItemSliceClock, yieldSlice } from "./yieldToEventLoop.js";
 
 /** Per-rule outcome for a run — its match count, the events it hit, and the actions it carries. */
 export interface RuleMatch {
@@ -138,7 +138,7 @@ export function createTaggerAccumulator(ruleset: CompiledRuleset, sampleSize = 0
         const rule = ruleset.rules[ruleIndex];
         for (const event of events) {
           visit(rule, ruleIndex, event);
-          if (clock.due()) await yieldToEventLoop();
+          if (clock.due()) await yieldSlice(clock);
         }
       }
     },
