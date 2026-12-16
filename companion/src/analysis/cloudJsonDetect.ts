@@ -9,6 +9,7 @@
 import { getCI, str } from "./siemImport.js";
 import { isAzureStorageLog } from "./azureStorageLogImport.js";
 import { isAzureFlowLogUpload } from "./azureFlowLogImport.js";
+import { isAzureTrafficAnalytics } from "./azureTrafficDetect.js";
 import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
@@ -17,7 +18,7 @@ import { isGuardDutyUpload } from "./guardDutyRecord.js";
 type Row = Record<string, unknown>;
 
 export type CloudJsonKind =
-  "azureflowlog" | "gcpflowlog" | "aws" | "cloud" | "azurestoragelog" | "m365" | "guardduty";
+  "azureflowlog" | "azuretraffic" | "gcpflowlog" | "aws" | "cloud" | "azurestoragelog" | "m365" | "guardduty";
 
 export function isAws(s: Row): boolean {
   return !!getCI(s, "eventName") && !!getCI(s, "eventSource");
@@ -40,6 +41,7 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   // A GuardDuty findings export (#2361) — its own signature (finding type + GuardDuty service/ARN,
   // never Security Hub ASFF), first: a finding has no field any later check reads.
   if (isGuardDutyUpload(root, sample)) return "guardduty";
+  if (isAzureTrafficAnalytics(sample)) return "azuretraffic"; // #3693: NTANetAnalytics / NTAIpDetails / NTATopologyDetails
   if (isAzureFlowLogUpload(root, sample)) return "azureflowlog";
   if (isGcpFlowLogEntry(sample)) return "gcpflowlog";
   if (isAws(sample)) return "aws";

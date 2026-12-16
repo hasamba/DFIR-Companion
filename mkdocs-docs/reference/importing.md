@@ -79,7 +79,7 @@ import.
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
 | **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
-| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc) |
+| **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
 | **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON or NDJSON; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
@@ -162,9 +162,10 @@ import adds only the records the case does not already have, and its import resu
   (`N conflicting record(s) kept and flagged`).
 - **A record the severity floor or the event cap dropped is not remembered**, so a later import can still add
   it.
-- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs. A flow
-  record is its exact line (AWS) or its tuple with its NIC and rule (Azure), so the bytes an AWS export adds to
-  the [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
+- **Flow logs that skip records already imported:** AWS VPC Flow Logs, Azure virtual network flow logs, Azure
+  traffic analytics. A flow record is its exact line (AWS), its tuple with its NIC and rule (Azure), or one
+  observed address pair of a traffic analytics row, so the bytes an export adds to the
+  [Data Leaving the Network](dashboard.md) panel count once when two exports overlap.
 - **Cloud and EDR logs that skip records already imported:** Okta, Google Workspace, Kubernetes audit, Azure
   Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
   `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
@@ -2071,6 +2072,36 @@ three feeds the beacon detector (an interval-aggregated row would read as a low-
   dropped counters and the drop reason. Bytes are user payload only (no headers), so they do not
   compare to the other two providers. **The records are sampled**: a flow that does not appear is
   not evidence that no traffic occurred, and the import note says so.
+
+### Azure traffic analytics (NTANetAnalytics, NTAIpDetails)
+
+Network Watcher **traffic analytics** writes processed flow logs to Log Analytics. A JSON Lines export
+of its tables (one row per line, the `Type` column naming the table) is recognised by itself, and a
+large one is read from disk one line at a time, so a 200 MB export never has to fit in memory.
+
+- **NTANetAnalytics** — one network-flow event per capturing NIC, flow (source, destination, port,
+  protocol, direction, allow/deny, rule) and UTC day. Repeated intervals of the same flow fold into one
+  counted event whose bytes are added up each way, with Azure's own VM names on both ends. A row that
+  lists several public addresses (`DestPublicIps`) becomes one flow per address, each with its own
+  bytes. Ordinary flows stay **Info** (super-timeline only). The import grades up:
+    - a flow with a **threat verdict** — `FlowType` `MaliciousFlow`, or an address an NTAIpDetails row in
+      the same file marks with a threat type: **High** when allowed, **Low** when denied;
+    - **bytes leaving a workload** to a public address in one day: **High** at 1 GiB or more to an
+      external address, **Medium** at 100 MiB; **Medium** at 1 GiB or more to an Azure-owned address
+      (for example a storage account);
+    - a flow **allowed after the same flow was denied** earlier the same day at the same NIC: **Medium**.
+
+    Every graded row says why. Status rows, link-local chatter (LLMNR, mDNS) and malformed rows are
+    counted in the import note.
+- **NTAIpDetails** — an address with a `ThreatType` becomes an IOC carrying the verdict, plus one event
+  per address (**Medium** for C2, malware and phishing; **Low** for other threat types). Rows without a
+  threat type are reference data and are counted, not imported.
+- **NTATopologyDetails** — reference data: counted and skipped.
+
+The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first, and the note says how many
+flow groups of each severity were over the cap. Importing the same export again skips every record the
+case already holds, so bytes are never counted twice. An NTAIpDetails file imported **separately** does
+not re-grade flows that are already in the case.
 
 ### AWS GuardDuty findings
 

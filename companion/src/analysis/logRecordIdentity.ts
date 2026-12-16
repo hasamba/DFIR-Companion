@@ -53,7 +53,8 @@ export type LogRecordImporter =
   | "combined-log" // the exact access-log line
   | "falco" // a Falco alert's canonical JSON
   | "sysdig" // a sysdig event's canonical JSON
-  | "srum-network"; // a SrumECmd NetworkUsages row (its header-keyed canonical JSON)
+  | "srum-network" // a SrumECmd NetworkUsages row (its header-keyed canonical JSON)
+  | "azure-traffic-analytics"; // #3693: one observed pair of a traffic analytics row (its canonical JSON + the pair)
 
 const MINUTE_MS = 60_000;
 const EVICT_AFTER_MS = 10 * MINUTE_MS;
