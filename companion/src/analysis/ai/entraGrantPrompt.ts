@@ -9,8 +9,8 @@
 // So a grant row over budget is cut from the END, where every part is curated text this importer
 // wrote: the qualifier section (exact strings), the `[outcome]` marker and the capability phrase.
 // What is left ends with the subject. It loses the capability words first, then — only when they no
-// longer fit — the qualifiers; the rest is head + " … " + a tail long enough for the longest subject
-// phrase. Nothing is located from the front, so a name an attacker chose (an initiator called
+// longer fit — the qualifiers; the rest is head + " … " + a tail long enough for the grant clause
+// (verb, role or owner, subject), sized from the last grant verb. Nothing is located from the front, so a name an attacker chose (an initiator called
 // "x assigns directory role … to user decoy") cannot move the kept span.
 
 import { ENTRA_GRANT_QUALIFIERS } from "../entraAppChange.js";
@@ -28,10 +28,21 @@ const OUTCOME_RE = / \[(?:failure|timeout|unknownFutureValue|unknown)\]$/;
 // The shortest stored stub of a clipped capability phrase (awsDescription drops a share under 8).
 const CLIPPED_MIN = 7;
 /**
- * The tail a grant row keeps: the longest subject phrase — "to service principal " + a 60-char
+ * The least tail a grant row keeps: the longest subject phrase — "to service principal " + a 60-char
  * label + " (PIM activation)", or "for " + 60 + " (admin consent, for one user xxxxxxxx…)" — with room.
  */
 export const ENTRA_GRANT_TAIL_MIN = 110;
+/**
+ * The most: the whole grant clause of a role or owner row — "adds owner <60> to service principal
+ * <60>", "activates directory role <60> to service principal <60> (PIM activation)" — and with the
+ * 40-char head floor and " … " still inside the 240-char synthesis budget.
+ */
+export const ENTRA_GRANT_TAIL_MAX = 190;
+// The grant verb that opens the posture (lower case, as the builder writes it). Only a length hint:
+// the LAST match sizes the tail, so a decoy earlier in the row (an initiator's name) changes nothing,
+// and one inside a later name only shortens the tail to the subject floor.
+const POSTURE_VERB =
+  /(?:self-grant: )?(?:attempted to )?\b(?:assigns?|activates?|removes?|adds?|grants?|revokes?|grant lists)\b/g;
 
 /** True when `text` is an Entra audit row whose posture is a grant this module shortens. */
 export function isEntraGrantRow(text: string): boolean {
@@ -59,6 +70,14 @@ function withoutWords(text: string): string {
   return text;
 }
 
+/** The tail `core` needs: from the last grant verb to the end, within [TAIL_MIN, TAIL_MAX]. */
+function tailNeed(core: string): number {
+  let last = -1;
+  for (const m of core.matchAll(POSTURE_VERB)) last = m.index;
+  const need = last >= 0 ? core.length - last : 0;
+  return Math.min(ENTRA_GRANT_TAIL_MAX, Math.max(ENTRA_GRANT_TAIL_MIN, need));
+}
+
 /**
  * The grant row shortened to about `max` characters with its subject whole, or null when `text`
  * is not an Entra grant row. `cut(text, max, tail)` is the caller's head-and-tail cut. The result
@@ -76,7 +95,8 @@ export function shortenEntraGrant(
   const [rest, qualifiers] = cutSuffix(text, QUALIFIERS_RE);
   const [withWords, outcome] = cutSuffix(rest, OUTCOME_RE);
   const core = withoutWords(withWords);
-  const floor = headMin + ellipsis.length + ENTRA_GRANT_TAIL_MIN;
+  const tail = tailNeed(core);
+  const floor = headMin + ellipsis.length + tail;
   for (const suffix of [`${outcome}${qualifiers}`, outcome]) {
     const room = max - suffix.length;
     if (core.length <= room) return `${core}${suffix}`;

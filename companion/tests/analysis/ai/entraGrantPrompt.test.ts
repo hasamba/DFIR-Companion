@@ -211,6 +211,27 @@ describe("outcomes and pressure", () => {
     expect(p).toContain(note.trim());
     expect(p).toContain(`to user ${label(LONG_UPN)}`);
   });
+  it("under note pressure an owner add keeps the verb, the owner and the application whole", () => {
+    const [d] = stored(
+      record("Add owner to service principal", [
+        { type: "User", id: "u-owner", userPrincipalName: LONG_UPN },
+        { type: "ServicePrincipal", id: CLIENT_SP, displayName: LONG_SP },
+      ]),
+      LONG_SIGMA_TITLE,
+    );
+    const note = ` [initial access: ${"synthetic correlation reason ".repeat(6).trim()}]`;
+    const p = promptDescription(`${d}${note}`);
+    expect(p).toContain(`adds owner ${label(LONG_UPN)} to service principal ${label(LONG_SP)}`);
+    expect(p).toContain(note.trim());
+  });
+  it("under note pressure an eligible custom role keeps the verb, eligibility, role and recipient", () => {
+    // 50 characters: the posture slot (90) holds "assigns eligible directory role " + 58 at most.
+    const role = "Synthetic Custom Privileged Authentication Role 02";
+    const [d] = stored(roleGrant(LONG_UPN, role, "", "Add eligible member to role"), LONG_SIGMA_TITLE);
+    const note = ` [initial access: ${"synthetic correlation reason ".repeat(6).trim()}]`;
+    const p = promptDescription(`${d}${note}`);
+    expect(p).toContain(`assigns eligible directory role ${role} to user ${label(LONG_UPN)}`);
+  });
   it("a decoy posture in the initiator's name does not steal the kept span", () => {
     const decoy = "x assigns directory role Global Administrator to user decoy@corp.example";
     const [d] = stored(
