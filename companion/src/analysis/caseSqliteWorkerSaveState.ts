@@ -21,9 +21,19 @@
 //
 // Every other kind is small, and several have no id at all, so it keeps the positional rewrite it
 // always had.
+//
+// #3676: a full save of a large case spent most of its time cloning every row object to this
+// thread. stateStore.saveFull now ships the timeline as JSON text ("shipped rows", built by
+// shipForensicRows in stateStoreShip.ts): each row's id and its payload string, plus the row object
+// itself for any row whose JSON reading could differ from the object (an undefined field, NaN, a
+// Date, ...), so those rows take exactly the path they always did. An unchanged row is compared as
+// text and never parsed; only a row that is inserted or rewritten is parsed, and the parsed object is
+// the same one structured clone would have delivered.
 export const SAVE_STATE_WORKER_SOURCE = String.raw`
-function writeStateKind(db, writer, kind, values) {
-  if (kind === "forensicTimeline") return writeStateKindById(db, writer, kind, values);
+function writeStateKind(db, writer, kind, values, shipped) {
+  if (kind === "forensicTimeline") {
+    return writeStateKindById(db, writer, kind, shipped ? shippedRows(kind, shipped) : objectRows(kind, values));
+  }
   const existing = new Map(db.prepare(
     "SELECT row_id, ordinal, payload FROM entities WHERE kind=? ORDER BY ordinal"
   ).all(kind).map((row) => [row.ordinal, row]));
@@ -107,7 +117,30 @@ function fillOrdinalGaps(assigned, anchor) {
   return true;
 }
 
-function writeStateKindById(db, writer, kind, values) {
+// The rows a save writes, read through one interface: count, the entity id, the payload text it
+// is compared and stored as, and the entity the value and term indexes are built from.
+function objectRows(kind, values) {
+  return {
+    count: values.length,
+    id: (i) => entityIdOf(kind, values[i]),
+    payload: (i) => entityProjection(kind, values[i], 0).payload,
+    entity: (i) => values[i],
+  };
+}
+
+// #3676: a shipped timeline. objects[k] is row objectAt[k], sent as itself (see the header).
+function shippedRows(kind, shipped) {
+  const objects = new Map();
+  for (let k = 0; k < shipped.objectAt.length; k++) objects.set(shipped.objectAt[k], shipped.objects[k]);
+  return {
+    count: shipped.payloads.length,
+    id: (i) => (objects.has(i) ? entityIdOf(kind, objects.get(i)) : shipped.ids[i]),
+    payload: (i) => (objects.has(i) ? entityProjection(kind, objects.get(i), 0).payload : shipped.payloads[i]),
+    entity: (i) => (objects.has(i) ? objects.get(i) : JSON.parse(shipped.payloads[i])),
+  };
+}
+
+function writeStateKindById(db, writer, kind, rows) {
   const stored = db.prepare(
     "SELECT row_id, ordinal, entity_id FROM entities WHERE kind=? ORDER BY ordinal"
   ).all(kind);
@@ -119,7 +152,7 @@ function writeStateKindById(db, writer, kind, values) {
     if (group) { group.push(row); group.duplicated = true; } else byId.set(row.entity_id, [row]);
   }
   const readPayload = db.prepare("SELECT payload FROM entities WHERE row_id=?");
-  const priors = new Array(values.length);
+  const priors = new Array(rows.count);
   const kept = new Set();
   const take = (ordinal, prior) => {
     kept.add(prior.row_id);
@@ -129,8 +162,8 @@ function writeStateKindById(db, writer, kind, values) {
   // Each stored duplicate's payload is read once into a payload -> rows bucket: linear, however
   // large or reordered the group.
   const buckets = new Map();
-  for (let ordinal = 0; ordinal < values.length; ordinal++) {
-    const entityId = entityIdOf(kind, values[ordinal]);
+  for (let ordinal = 0; ordinal < rows.count; ordinal++) {
+    const entityId = rows.id(ordinal);
     const group = entityId == null ? null : byId.get(entityId);
     if (!group || !group.duplicated) continue;
     if (!buckets.has(entityId)) {
@@ -142,15 +175,15 @@ function writeStateKindById(db, writer, kind, values) {
       }
       buckets.set(entityId, byPayload);
     }
-    const same = buckets.get(entityId).get(entityProjection(kind, values[ordinal], ordinal).payload);
+    const same = buckets.get(entityId).get(rows.payload(ordinal));
     const row = same && same.shift();
     if (row) take(ordinal, row);
   }
   // Then every entry still unmatched takes its group's next unclaimed row, in stored order. The
   // cursor only moves forward, so this pass is linear too.
-  for (let ordinal = 0; ordinal < values.length; ordinal++) {
+  for (let ordinal = 0; ordinal < rows.count; ordinal++) {
     if (priors[ordinal]) continue;
-    const entityId = entityIdOf(kind, values[ordinal]);
+    const entityId = rows.id(ordinal);
     const group = entityId == null ? null : byId.get(entityId);
     if (!group) continue;
     let next = group.next || 0;
@@ -163,21 +196,26 @@ function writeStateKindById(db, writer, kind, values) {
   const setOrdinal = db.prepare("UPDATE entities SET ordinal=? WHERE row_id=?");
   const setValueOrdinal = db.prepare("UPDATE entity_values SET ordinal=? WHERE row_id=?");
   const assigned = keepOrdinals(priors.map((prior) => (prior ? prior.ordinal : undefined)));
-  for (let i = 0; i < values.length; i++) {
+  for (let i = 0; i < rows.count; i++) {
     const prior = priors[i];
     if (prior && prior.ordinal !== assigned[i]) setOrdinal.run(-prior.row_id, prior.row_id);
   }
-  for (let i = 0; i < values.length; i++) {
-    const projection = entityProjection(kind, values[i], assigned[i]);
+  // Only a row that is written is projected (and, shipped, parsed): an unchanged row is compared by
+  // its payload text alone.
+  const write = (i, rowId) => {
+    const entity = rows.entity(i);
+    const projection = entityProjection(kind, entity, assigned[i]);
+    if (rowId === undefined) writer.insert(projection, entity);
+    else writer.update(rowId, projection, entity);
+  };
+  for (let i = 0; i < rows.count; i++) {
     const prior = priors[i];
-    if (!prior) { writer.insert(projection, values[i]); continue; }
+    if (!prior) { write(i); continue; }
     if (prior.ordinal !== assigned[i]) {
       setOrdinal.run(assigned[i], prior.row_id);
       setValueOrdinal.run(assigned[i], prior.row_id);
     }
-    if (readPayload.get(prior.row_id).payload !== projection.payload) {
-      writer.update(prior.row_id, projection, values[i]);
-    }
+    if (readPayload.get(prior.row_id).payload !== rows.payload(i)) write(i, prior.row_id);
   }
 }
 `;

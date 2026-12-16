@@ -81,7 +81,7 @@ const hasNote = (s: InvestigationState | string, re: RegExp) =>
 
 // Fault the write carrying `re`'s note: "before" fails without writing, "after" writes and then fails.
 function faultWrite(
-  method: "save" | "saveFull" | "mergeApply",
+  method: "save" | "saveFullForMerge" | "mergeApply",
   when: "before" | "after",
   msg: string,
   re = NOTE,
@@ -101,8 +101,8 @@ async function seedIndexedCase(): Promise<void> {
 }
 
 describe("pipeline merge: a write that committed and then lost its reply keeps the import (#3587)", () => {
-  it("full path (saveFull)", async () => {
-    const write = faultWrite("saveFull", "after", "worker reply lost");
+  it("full path (saveFullForMerge)", async () => {
+    const write = faultWrite("saveFullForMerge", "after", "worker reply lost");
     const commit = vi.spyOn(cloudRecordStore, "commit");
     const state = await importFirewall(makePipeline({ incremental: true }));
     expect(write).toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe("pipeline merge: a write that committed and then lost its reply keeps t
 
 describe("a write that did not commit, or cannot be checked, still fails the import (#3587)", () => {
   it("a full save that failed without committing rejects", async () => {
-    faultWrite("saveFull", "before", "disk I/O error");
+    faultWrite("saveFullForMerge", "before", "disk I/O error");
     await expect(importFirewall(makePipeline({ incremental: true }))).rejects.toThrow(/disk I\/O error/);
     expect(await noteCount(NOTE)).toBe(0);
   });
@@ -138,7 +138,7 @@ describe("a write that did not commit, or cannot be checked, still fails the imp
   });
 
   it("a write whose outcome cannot be checked rejects with the write's error", async () => {
-    faultWrite("saveFull", "after", "worker reply lost");
+    faultWrite("saveFullForMerge", "after", "worker reply lost");
     vi.spyOn(stateStore, "loadOverviewWithoutIocs").mockRejectedValue(new Error("database is locked"));
     await expect(importFirewall(makePipeline({ incremental: true }))).rejects.toThrow(/worker reply lost/);
   });

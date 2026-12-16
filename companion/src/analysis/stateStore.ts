@@ -11,12 +11,12 @@ import { requestIocCandidates } from "./iocCandidatesRequest.js";
 import { type ForensicEvent, type InvestigationState, emptyState } from "./stateTypes.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import { withStringIocValues } from "./iocValueCoerce.js";
-import { compactEventProvenance } from "./canonicalProvenanceCompact.js";
 import type { OperationalMetricsStore, QueryIndex, QueryOperation } from "./operationalMetrics.js";
 import { IocJournalReader, type IocOutline } from "./iocJournal.js";
 import { asStateLoadCorruption, readingStateStore } from "./stateLoadCorrupt.js";
 import { parseForensicPage, type WorkerForensicPage } from "./forensicPagePayloads.js";
 import { loadStatePaged } from "./stateLoadPaged.js";
+import { objectSave, shippedSave, storedForm, type FullSave, type SavedFull } from "./stateStoreShip.js";
 import {
   EMPTY_OUTLINE,
   type ForensicOutline,
@@ -170,9 +170,7 @@ const toForensicRow = (row: WorkerRow): ForensicRow => ({
   version: row.version,
   event: upgradeForensicEvent(row.entity),
 });
-// What save() writes for a forensic row, so a targeted write stores exactly what a full save would.
-export const storedForm = (e: ForensicEvent): ForensicEvent =>
-  compactEventProvenance(upgradeForensicEvent(e));
+export { storedForm }; // stateStoreShip.ts
 
 /** Which forensic rows mergeRows reads (analysis/caseSqliteWorkerMerge.ts). */
 export type MergeRowSelect = (
@@ -344,29 +342,30 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
   }
 
   /**
-   * save() for the importer merge's full path (analysis/caseMerge.ts): it also marks the merge index
-   * unsettled in the same transaction, and returns the merge generation as the save left it.
+   * save(), returning the merge generation as the save left it; `unsettleMerge` also marks the merge
+   * index unsettled in the same transaction (the importer merge's full save: saveFullForMerge).
    */
   async saveFull(state: InvestigationState, unsettleMerge = false): Promise<number> {
     const startedAt = performance.now();
-    // #1874: a verbose (pre-1.1.0) envelope is written back compact — lossless, and only once.
-    const canonicalState = state.forensicTimeline.length
-      ? {
-          ...state,
-          forensicTimeline: state.forensicTimeline.map((e) =>
-            compactEventProvenance(upgradeForensicEvent(e)),
-          ),
-        }
-      : state;
-    const generation = await caseSqliteWorker.request<number>({
-      op: "saveState",
-      dbPath: this.databasePath(canonicalState.caseId),
-      state: canonicalState,
-      unsettleMerge,
-    });
-    this.recordQuery("state_save", "entity", startedAt, canonicalState.forensicTimeline.length);
+    return (await this.postFull(objectSave(state), unsettleMerge, startedAt)).generation;
+  }
+
+  /** saveFull for the importer merge (#3676): the rows go as JSON text, built in slices. */
+  async saveFullForMerge(state: InvestigationState, unsettleMerge = false): Promise<SavedFull> {
+    const startedAt = performance.now();
+    return this.postFull(await shippedSave(state), unsettleMerge, startedAt);
+  }
+
+  private async postFull(save: FullSave, unsettleMerge: boolean, startedAt: number): Promise<SavedFull> {
+    const { state, forensicRows, count } = save;
+    const dbPath = this.databasePath(state.caseId);
+    const message = { op: "saveState", dbPath, state, unsettleMerge };
+    const generation = await caseSqliteWorker.request<number>(
+      forensicRows ? { ...message, forensicRows } : message,
+    );
+    this.recordQuery("state_save", "entity", startedAt, count);
     void this.onRetry;
-    return generation;
+    return { generation, payloads: forensicRows?.payloads };
   }
 
   async queryForensicTimeline(caseId: string, query: EntityQuery = {}): Promise<EntityPage<ForensicEvent>> {

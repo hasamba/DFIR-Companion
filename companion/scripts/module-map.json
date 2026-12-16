@@ -1161,6 +1161,7 @@
     "stateStore.ts": "storage",
     "stateLoadCorrupt.ts": "storage",
     "stateLoadPaged.ts": "storage",
+    "stateStoreShip.ts": "storage",
     "iocValueCoerce.ts": "storage",
     "serviceFingerprintTypes.ts": "shared",
     "stateTypes.ts": "shared",

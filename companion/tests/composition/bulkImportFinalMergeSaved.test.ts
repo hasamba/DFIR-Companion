@@ -156,7 +156,11 @@ const hasBulkNote = (s: Pick<InvestigationState, "timeline">) =>
 
 // Wrap one store write so that only the final merge's write (the one carrying the bulk note) is
 // faulted: "before" fails without writing, "after" writes and then fails (a lost acknowledgement).
-function faultFinalWrite(method: "save" | "saveFull" | "mergeApply", when: "before" | "after", msg: string) {
+function faultFinalWrite(
+  method: "save" | "saveFullForMerge" | "mergeApply",
+  when: "before" | "after",
+  msg: string,
+) {
   const real = (StateStore.prototype[method] as (...a: unknown[]) => Promise<unknown>).bind(stateStore);
   return vi.spyOn(stateStore, method as "save").mockImplementation((async (...args: unknown[]) => {
     const first = args[0] as InvestigationState | string;
@@ -270,14 +274,14 @@ describe("batched import — a write whose outcome is unknown is checked, not gu
 
   it("a full save that committed and then failed keeps the import", async () => {
     const before = await snapshot();
-    faultFinalWrite("saveFull", "after", "worker reply lost");
+    faultFinalWrite("saveFullForMerge", "after", "worker reply lost");
     await runImport(makePipeline({ incremental: true }));
     await expectKept(before);
   });
 
   it("a full save that failed without committing rolls the run back", async () => {
     const before = await snapshot();
-    faultFinalWrite("saveFull", "before", "disk I/O error");
+    faultFinalWrite("saveFullForMerge", "before", "disk I/O error");
     await expect(runImport(makePipeline({ incremental: true }))).rejects.toThrow(/disk I\/O error/);
     await expectRolledBack(before);
   });
