@@ -24,14 +24,12 @@ export function looksLikeArtifactName(key: string): boolean {
 // An Azure Resource Manager object (`az … list` output) — its `id` is the resource path.
 const isAzureResourceRow = (r: Row): boolean => /^\/subscriptions\//i.test(String(r["id"] ?? ""));
 
-// The first object row in any bucket — the map's representative row (no copy of a large map).
-function firstRow(entries: [string, unknown][]): Row | null {
-  for (const [, v] of entries) {
+// Each bucket's first object row — one per artifact, so the check never depends on bucket order.
+const bucketHeads = (entries: [string, unknown][]): Row[] =>
+  entries.flatMap(([, v]) => {
     const hit = (v as unknown[]).find(isObject);
-    if (hit) return hit;
-  }
-  return null;
-}
+    return hit ? [hit] : [];
+  });
 
 /**
  * True for a Velociraptor artifact map. `containerKeys` are wrapper keys (`records`, `results`, …)
@@ -46,9 +44,9 @@ export function isVeloArtifactMap(
   const entries = Object.entries(root);
   if (entries.length === 0) return false;
   if (!entries.every(([k, v]) => Array.isArray(v) && !containerKeys.includes(k.toLowerCase()))) return false;
-  const first = firstRow(entries);
-  if (!first) return false;
-  if (isVeloRow(first)) return true;
-  if (isAzureResourceRow(first)) return false;
+  const heads = bucketHeads(entries);
+  if (heads.length === 0) return false;
+  if (heads.some(isVeloRow)) return true; // a stamped bucket anywhere proves the collection
+  if (heads.some(isAzureResourceRow)) return false;
   return entries.every(([k]) => looksLikeArtifactName(k));
 }

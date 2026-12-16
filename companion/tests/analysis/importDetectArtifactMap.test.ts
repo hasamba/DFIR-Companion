@@ -109,3 +109,30 @@ describe("Velociraptor artifact-map detection needs Velociraptor evidence (#3695
     ).not.toBe("velociraptor");
   });
 });
+
+describe("artifact-map routing does not depend on bucket order (#3695 review)", () => {
+  it("a stamped bucket after an unstamped one routes the same as the reverse order", () => {
+    const unstamped: [string, unknown[]] = ["Inventory", [{ Name: "a" }]];
+    const stamped: [string, unknown[]] = ["Extra", [{ _Source: "Custom.Extra", Name: "b" }]];
+    const forward = JSON.stringify(Object.fromEntries([unstamped, stamped]));
+    const reverse = JSON.stringify(Object.fromEntries([stamped, unstamped]));
+    expect(detectImportKind("export.json", forward)).toBe("velociraptor");
+    expect(detectImportKind("export.json", reverse)).toBe("velociraptor");
+  });
+
+  it("an Azure resource bucket anywhere keeps the map out, whatever the order", () => {
+    const azure: [string, unknown[]] = [
+      "Web01.Corp.Example",
+      [vmExtension("Web01", "agent", "AzureMonitorWindowsAgent")],
+    ];
+    const plain: [string, unknown[]] = ["Windows.System.Pslist", [{ Name: "a" }]];
+    for (const order of [
+      [azure, plain],
+      [plain, azure],
+    ]) {
+      expect(detectImportKind("export.json", JSON.stringify(Object.fromEntries(order)))).not.toBe(
+        "velociraptor",
+      );
+    }
+  });
+});
