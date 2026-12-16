@@ -32,7 +32,9 @@ import { detectGapsWithWaves, gapOptionsFor } from "../analysis/activityWaves.js
 import { buildSwimlaneData, type SwimlaneData, type SwimlaneGroupBy } from "../analysis/swimlane.js";
 import { deriveIocSources } from "../analysis/iocCorroboration.js";
 import { buildAdversaryHintsResult, type AdversaryHintsResult } from "../analysis/adversaryHints.js";
-import { rankHosts, type HostRankingResult } from "../analysis/hostRanking.js";
+import type { HostRankingResult } from "../analysis/hostRanking.js";
+import { rankHostsYielding } from "../analysis/hostRankingYielding.js";
+import { trackedWork } from "../analysis/pendingWork.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import type { CaseFleetInventory } from "../analysis/velociraptorClientStore.js";
 import {
@@ -359,7 +361,9 @@ export class ReportWriter {
   // time `window` (#83) further narrows the graph to events in that range before overrides apply.
   async assetGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<AssetGraph> {
     const state = await this.loadFilteredState(caseId, false, signal);
-    const graph = await buildAssetGraphYielding(state, window); // #3664: in slices
+    // #3664: in slices. Tracked, so a client that leaves mid-derive keeps its heavy-read slot until
+    // the derive ends, as it did when the derive was one block.
+    const graph = await trackedWork(() => buildAssetGraphYielding(state, window));
     const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
     return applyAssetOverrides(graph, overrides);
   }
@@ -368,7 +372,8 @@ export class ReportWriter {
   // demand with the same scope/legitimate filtering as the report. An optional time `window` (#83)
   // narrows it to events in that range.
   async evidenceGraph(caseId: string, window?: TimeWindow, signal?: AbortSignal): Promise<EvidenceGraphRead> {
-    return evidenceGraphReadYielding(await this.loadFilteredState(caseId, false, signal), window); // #3667
+    const state = await this.loadFilteredState(caseId, false, signal);
+    return trackedWork(() => evidenceGraphReadYielding(state, window)); // #3667: in slices, tracked
   }
 
   // Ordered lateral-movement chains (entry host → pivot → ... → target, #92) for the case, derived
@@ -468,7 +473,8 @@ export class ReportWriter {
       { assetOverrides: this.assetOverrides, fleet: this.fleet },
       caseId,
     );
-    return rankHosts(state, { aliasIndex });
+    // In slices, so a large case does not hold the server while it opens; tracked like the others.
+    return trackedWork(() => rankHostsYielding(state, { aliasIndex }));
   }
 
   // D3FEND defensive countermeasures (#178): for each ATT&CK technique the case identified, the

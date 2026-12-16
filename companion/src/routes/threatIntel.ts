@@ -9,6 +9,7 @@ import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enric
 import { enrichIocs } from "../enrichment/enrichService.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { scoreIocsFromStateYielding } from "../analysis/iocRiskYielding.js";
+import { trackedWork } from "../analysis/pendingWork.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
 import { sendAllIocChains, sendOneIocChain, sendProvenanceFailure } from "./iocProvenanceChainOne.js";
 import { parseWhitelistText, toWhitelistCsv, validateRuleInput } from "../analysis/iocWhitelist.js";
@@ -157,7 +158,9 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       }
       const state = await loadCaseOpenState(ctx, req.params.id, res);
       if (clientGone(res)) return; // #2121: no scoring for a client that has gone
-      return res.status(200).json(await scoreIocsFromStateYielding(state, await loadIocRiskInputs(options)));
+      // Tracked: a client that leaves mid-scoring keeps its heavy-read slot until the scoring ends.
+      const inputs = await loadIocRiskInputs(options);
+      return res.status(200).json(await trackedWork(() => scoreIocsFromStateYielding(state, inputs)));
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

@@ -4,6 +4,7 @@ import { buildAdversaryHintsResult } from "../adversaryHints.js";
 import { loadAdversaryGroupsDataset, adversaryHintEnvOptions } from "../adversaryGroupsData.js";
 import { gapOptionsFor } from "../gapHostHistory.js";
 import type { HostAliasIndex } from "../hostAlias.js";
+import { trackedWork } from "../pendingWork.js";
 import { classifyImportYield, type ImportMetaStore, type ImportYieldWarning } from "../importMeta.js";
 import {
   renderCloudCoverage,
@@ -159,7 +160,9 @@ export async function knownUnknownsForCase(
   const loaded = await reader.load(caseId, { signal });
   if (signal?.aborted) throw abortError(); // a departed client skips the scoped read (#2128)
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
-  return knownUnknownItemsYielding(loaded, scoped, await loadYieldWarning(ctx, caseId));
+  const yieldWarning = await loadYieldWarning(ctx, caseId);
+  // Tracked: a client that leaves mid-derive keeps its heavy-read slot until the derive ends.
+  return trackedWork(() => knownUnknownItemsYielding(loaded, scoped, yieldWarning));
 }
 
 // Per-upload cloud coverage (#1063): the SINGLE structured source both the synthesis prompt block
