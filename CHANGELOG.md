@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
 - **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **Azure DNS query logs import** — ASimDnsActivityLogs and DNSQueryLogs are read from disk and aggregated per lookup; policy blocks, alerts, threat tags and tunnelling-shaped names are graded up, queried domains become IOCs (closes #3691)
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)

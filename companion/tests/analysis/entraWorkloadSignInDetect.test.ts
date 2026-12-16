@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { detectImportKind, detectImportKindEx } from "../../src/analysis/importDetect.js";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
+import { isEntraSignIn } from "../../src/analysis/ualLogon.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #3690: one Graph /auditLogs/signIns export, saved per sign-in type. Every type shares the
@@ -127,7 +128,8 @@ describe("Graph sign-in export — every sign-in type goes to the m365 importer 
     expect(detectImportKind("x.jsonl", ndjson(bare))).not.toBe("m365");
   });
 
-  it("Defender advanced-hunting AADSpnSignInEventsBeta rows keep their current importer", () => {
+  // Not claimed by the Graph sign-in signature; since #3688 the Defender advanced-hunting importer reads them.
+  it("Defender advanced-hunting AADSpnSignInEventsBeta rows go to the advanced-hunting importer, not m365", () => {
     const ahRow = {
       Timestamp: "2026-03-02T10:00:00Z",
       Application: "Backup Sync",
@@ -144,7 +146,7 @@ describe("Graph sign-in export — every sign-in type goes to the m365 importer 
       Country: "",
       ReportId: "r-1",
     };
-    expect(detectImportKind("spn.json", ndjson(ahRow))).toBe("siem");
+    expect(detectImportKind("spn.json", ndjson(ahRow))).toBe("mdehunting");
   });
 });
 
@@ -194,5 +196,52 @@ describe("Graph sign-in export — one row of each type through the m365 importe
       expect(e).toBeDefined();
       expect(parseLoginEvent({ ...e, id: "x", asset: "" } as unknown as ForensicEvent)).toBeNull();
     }
+  });
+});
+
+describe("Graph user sign-ins that carry the client app's servicePrincipalId (#3700)", () => {
+  const appSp = { servicePrincipalId: "99999999-0000-4000-8000-000000000009" };
+
+  it("are user sign-ins; workload-typed rows are not, even with a user name", () => {
+    expect(isEntraSignIn({ ...interactive, ...appSp })).toBe(true);
+    expect(isEntraSignIn({ ...nonInteractive, ...appSp })).toBe(true);
+    expect(isEntraSignIn(servicePrincipal)).toBe(false);
+    expect(isEntraSignIn(managedIdentity)).toBe(false);
+    for (const types of [
+      ["servicePrincipal"],
+      ["managedIdentity"],
+      ["interactiveUser", "servicePrincipal"],
+    ]) {
+      expect(isEntraSignIn({ ...interactive, ...appSp, signInEventTypes: types })).toBe(false);
+    }
+  });
+
+  it("record sign-in observations and feed the spray pass", () => {
+    const wrongPassword = {
+      ...interactive,
+      ...appSp,
+      id: "u-3",
+      status: { errorCode: 50126, failureReason: "Invalid username or password." },
+    };
+    const mfaInterrupt = {
+      ...nonInteractive,
+      ...appSp,
+      id: "u-4",
+      status: { errorCode: 50074, failureReason: "Strong authentication is required." },
+    };
+    const r = parseM365Audit(JSON.stringify([{ ...interactive, ...appSp }, wrongPassword, mfaInterrupt]));
+    expect(r.signInObservations).toHaveLength(3);
+    expect(r.sprayCandidates.map((c) => c.outcome).sort()).toEqual(["failed", "success"]);
+  });
+
+  it("workload-typed rows with a user name add no observation or spray candidate", () => {
+    const rows = [["servicePrincipal"], ["managedIdentity"]].map((types) => ({
+      ...interactive,
+      ...appSp,
+      signInEventTypes: types,
+    }));
+    const r = parseM365Audit(JSON.stringify(rows));
+    expect(r.signInObservations).toHaveLength(0);
+    expect(r.sprayCandidates).toHaveLength(0);
   });
 });

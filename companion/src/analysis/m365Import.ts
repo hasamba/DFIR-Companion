@@ -414,7 +414,7 @@ function signInOutcome(raw: unknown, failureReason: string): { outcome: SignInOu
   return { outcome: credential ? "credential-failure" : "other-failure", code };
 }
 
-function mapSignIn(
+export function mapSignIn(
   rec: Row,
   sink: Map<string, SiemIoc>,
   index: number,
