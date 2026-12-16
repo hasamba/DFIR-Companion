@@ -6,13 +6,14 @@
 // tests pin that the reverse never happens either (a flow predicate never claims an activity,
 // audit or storage fixture).
 
-import { getCI, str } from "./siemImport.js";
+import { getCI, isObject, str } from "./siemImport.js";
 import { isAzureStorageLog } from "./azureStorageLogImport.js";
 import { isAzureFlowLogUpload } from "./azureFlowLogImport.js";
 import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 import { isGuardDutyUpload } from "./guardDutyRecord.js";
+import { isServicePrincipalSignIn } from "./entraAuditImport.js";
 
 type Row = Record<string, unknown>;
 
@@ -36,6 +37,21 @@ export function isAzure(s: Row): boolean {
   );
 }
 
+/**
+ * A Graph `/auditLogs/signIns` row for a service principal or managed identity (#3690): the m365
+ * importer's own workload predicate (empty user, a service principal), so detection and the
+ * importer's classification never disagree — plus Graph's own timestamp and a sign-in outcome or
+ * client app id. The timestamp guard keeps Defender `AADSpnSignInEventsBeta` rows (`Timestamp`,
+ * no `createdDateTime`) on their current route.
+ */
+export function isGraphWorkloadSignIn(s: Row): boolean {
+  return (
+    isServicePrincipalSignIn(s) &&
+    !!str(getCI(s, "createdDateTime")).trim() &&
+    (isObject(getCI(s, "status")) || !!str(getCI(s, "appId")).trim())
+  );
+}
+
 export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | null {
   // A GuardDuty findings export (#2361) — its own signature (finding type + GuardDuty service/ARN,
   // never Security Hub ASFF), first: a finding has no field any later check reads.
@@ -49,6 +65,8 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   if (isLogAnalyticsEntra(sample)) return "m365";
   // So does an Entra record exported by diagnostic settings (PT1H.json), with the Graph record under `properties` (#2304).
   if (isAzureDiagnosticEntra(sample)) return "m365";
+  // A Graph sign-in for a workload identity has no user, so the user sign-in signature misses it.
+  if (isGraphWorkloadSignIn(sample)) return "m365";
   if (isAzure(sample)) return "cloud";
   return null;
 }
