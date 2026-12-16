@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Azure Application Gateway access and WAF logs import** — `AGWAccessLogs` / `AGWFirewallLogs` and the older `AzureDiagnostics` form become web requests and WAF detections graded by rule, joined per transaction in one upload (closes #3692)
+- **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
 - **Microsoft Graph activity logs import** — MicrosoftGraphActivityLogs and Defender XDR GraphAPIAuditEvents become one event per request: app credential, role, consent and Conditional Access changes graded High, routine reads aggregated in the super-timeline, bulk mailbox / drive reads summarised (closes #3689)
 - **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
 - **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)

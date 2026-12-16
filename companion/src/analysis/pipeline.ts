@@ -327,11 +327,9 @@ export class AnalysisPipeline {
   importChainsaw(...args: ImporterArgs<typeof ingest.importChainsaw>): Promise<InvestigationState> {
     return ingest.importChainsaw(this.importCtx, ...args);
   }
-
   importHayabusa(...args: ImporterArgs<typeof ingest.importHayabusa>): Promise<InvestigationState> {
     return ingest.importHayabusa(this.importCtx, ...args);
   }
-
   importVelociraptor(...args: ImporterArgs<typeof ingest.importVelociraptor>): Promise<InvestigationState> {
     return ingest.importVelociraptor(this.importCtx, ...args);
   }
@@ -544,6 +542,9 @@ export class AnalysisPipeline {
   importGuardDuty(...args: ImporterArgs<typeof ingest.importGuardDuty>): Promise<InvestigationState> {
     return ingest.importGuardDuty(this.importCtx, ...args);
   }
+  importAppGateway(...args: ImporterArgs<typeof ingest.importAppGateway>): Promise<InvestigationState> {
+    return ingest.importAppGateway(this.importCtx, ...args);
+  }
   importGraphActivity(...args: ImporterArgs<typeof ingest.importGraphActivity>): Promise<InvestigationState> {
     return ingest.importGraphActivity(this.importCtx, ...args);
   }
@@ -553,7 +554,6 @@ export class AnalysisPipeline {
   importOsquery(...args: ImporterArgs<typeof ingest.importOsquery>): Promise<InvestigationState> {
     return ingest.importOsquery(this.importCtx, ...args);
   }
-
   importPlaso(...args: ImporterArgs<typeof ingest.importPlaso>): Promise<InvestigationState> {
     return ingest.importPlaso(this.importCtx, ...args);
   }

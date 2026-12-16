@@ -32,6 +32,8 @@ import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { parseCloudActivity } from "../cloudActivityImport.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
+import { agwJoinOverflowRows, agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
+import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
 import { graphFacts, parseGraphActivity, GRAPH_ACTIVITY_SOURCE } from "../graphActivityImport.js";
 import { createGraphBulkReadCounter, type GraphBulkReadCounter } from "../graphBulkRead.js";
 import { isDuplicateRecord } from "../cloudRecordGate.js";
@@ -39,7 +41,7 @@ import type { SummaryScope } from "../summaryScope.js";
 
 type Row = Record<string, unknown>;
 
-export type StreamKind = "m365" | "aws" | "cloud" | "guardduty" | "graph"; // the import kinds (importIngest.ts dispatch)
+export type StreamKind = "m365" | "aws" | "cloud" | "guardduty" | "azureappgateway" | "graph"; // the import kinds (importIngest.ts dispatch)
 
 export interface BatchMapping {
   mapped: MappedEvent[];
@@ -65,6 +67,8 @@ export interface BatchContext {
 /** What the preliminary pass learned over the whole file (M365 only; the others need none). */
 export interface Preliminary {
   resolver?: Resolver;
+  /** App Gateway (#3692): every WAF verdict of the upload, by gateway + transaction. */
+  appGateway?: AgwJoin;
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
   /** Graph bulk mailbox / drive reads (#3689): a per-import counter each batch feeds its admitted records. */
   graphBulk?: GraphBulkReadCounter;
@@ -285,6 +289,33 @@ const guardDuty: StreamProvider = {
   summaries: () => [],
 };
 
+// Azure Application Gateway access + WAF logs (#3692): a large export streams. The preliminary pass
+// learns the upload's WAF verdicts so an access row joins its transaction in any batch, whatever
+// the record order. Its one summary row discloses a join past its bound.
+const appGateway: StreamProvider = {
+  kind: "azureappgateway",
+  source: AGW_ACCESS_SOURCE,
+  preliminary() {
+    const learner = createAgwJoinLearner();
+    return { add: (raw) => learner.add(raw), finish: () => ({ appGateway: learner.finish() }) };
+  },
+  prepare: (raw) => raw,
+  identities: (records) => records.map((rec) => cloudRecordIdentity("azure-app-gateway", rec)),
+  map(records, ctx, pre) {
+    const r = parseAppGateway("", {
+      records,
+      recordGate: ctx.gate,
+      recordIndexBase: ctx.base,
+      debug: ctx.debug,
+      rowsOnly: true,
+      join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
+    });
+    return { ...asMapping(r), signInObservations: [] };
+  },
+  facts: (rec) => agwRowFacts(rec),
+  summaries: (window, pre) => agwJoinOverflowRows(pre.appGateway, window),
+};
+
 // Microsoft Graph request logs (#3689): a large or gzipped MicrosoftGraphActivityLogs /
 // GraphAPIAuditEvents export. The bulk-read summaries need every record, not the first window: each
 // batch feeds its ledger-admitted records to a per-import counter, so a replayed export adds nothing.
@@ -315,11 +346,19 @@ const PROVIDERS: Record<StreamKind, StreamProvider> = {
   aws,
   cloud: cloudActivity,
   guardduty: guardDuty,
+  azureappgateway: appGateway,
   graph,
 };
 
 /** The import kinds that stream (the route dispatches only these). */
-export const STREAM_KINDS: readonly StreamKind[] = ["m365", "aws", "cloud", "guardduty", "graph"];
+export const STREAM_KINDS: readonly StreamKind[] = [
+  "m365",
+  "aws",
+  "cloud",
+  "guardduty",
+  "azureappgateway",
+  "graph",
+];
 
 export function isStreamKind(kind: string): kind is StreamKind {
   return (STREAM_KINDS as readonly string[]).includes(kind);

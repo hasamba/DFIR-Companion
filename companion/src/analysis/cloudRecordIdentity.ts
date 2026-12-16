@@ -9,6 +9,8 @@
 //   - GCP: project + timestamp + insertId (Google's own dedup identity; insertId alone is not enough)
 //   - Azure Activity: subscription + eventDataId, else correlationId + operationId + eventTimestamp
 //   - GuardDuty finding: account + region + Id + UpdatedAt (each update is its own observation)
+//   - App Gateway access record: gateway resource id + TransactionId. A WAF record has no id of its
+//     own (one transaction carries many rule hits, even of one rule), so it is content-hashed.
 //   - Graph request (#3689): RequestId, the same in MicrosoftGraphActivityLogs and GraphAPIAuditEvents
 // A record with no usable id is identified by the SHA-256 of its canonical form and flagged
 // `hashIdentified`, so the analyst can tell a provider id from a content hash.
@@ -21,6 +23,7 @@
 
 import { createHash } from "node:crypto";
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
+import { agwFields, agwGateway, agwKindOf, field } from "./appGatewayRecord.js";
 import { graphActivityRecordId, graphRequestPayload, readGraphRequest } from "./graphActivityRecord.js";
 
 type Row = Record<string, unknown>;
@@ -34,6 +37,7 @@ export type CloudRecordProvider =
   | "gcp"
   | "azure-activity"
   | "guardduty"
+  | "azure-app-gateway"
   | "graph-activity";
 
 export interface CloudRecordIdentity {
@@ -141,6 +145,14 @@ export function guardDutyRecordId(rec: Row): string | null {
   return id ? [text(rec, "AccountId"), text(rec, "Region"), id, guardDutyVersion(rec)].join("|") : null;
 }
 
+/** App Gateway (#3692): an access record by gateway + transaction id; a WAF record, or one naming no gateway, is hashed. */
+export function appGatewayRecordId(rec: Row): string | null {
+  const f = agwFields(rec);
+  const txn = field(f, "transactionid").toLowerCase();
+  const gateway = agwGateway(f);
+  return agwKindOf(f) === "access" && txn && gateway ? `${gateway}|access|${txn}` : null;
+}
+
 const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {
   cloudtrail: cloudTrailRecordId,
   ual: ualRecordId,
@@ -150,6 +162,7 @@ const ID_OF: Record<CloudRecordProvider, (rec: Row) => string | null> = {
   gcp: gcpRecordId,
   "azure-activity": azureActivityRecordId,
   guardduty: guardDutyRecordId,
+  "azure-app-gateway": appGatewayRecordId,
   "graph-activity": graphActivityRecordId,
 };
 

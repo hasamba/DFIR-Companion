@@ -13,7 +13,12 @@ import {
   type M365ImportOptions,
 } from "../m365Import.js";
 import { parseOktaSystemLogGated, type OktaImportOptions } from "../oktaImport.js";
-import { parseMdeHunting, MDE_HUNTING_SOURCE, type MdeHuntingImportOptions } from "../mdeHuntingImport.js";
+import {
+  parseMdeHunting,
+  mdeSignInIdentities,
+  MDE_HUNTING_SOURCE,
+  type MdeHuntingImportOptions,
+} from "../mdeHuntingImport.js";
 import type { GoogleWorkspaceImportOptions } from "../googleWorkspaceImport.js";
 import { parseGoogleWorkspaceReportGated } from "../googleWorkspaceParse.js";
 import {
@@ -27,6 +32,7 @@ import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
 import { parseOsqueryLog, type OsqueryImportOptions } from "../osqueryImport.js";
+import { extractRecords } from "../siemImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
@@ -260,11 +266,36 @@ export async function importMdeHunting(
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<InvestigationState> {
-  const parsedRaw = parseMdeHunting(text, { ...opts.mdehunting, debug: opts.debug });
+  // Sign-in rows (#3688) dedupe against the case's record ledger BEFORE aggregation, so the old and
+  // new names of one sign-in table — in one file or two — never put the same sign-in in twice.
+  const records = text.trim() ? extractRecords(text).records : [];
+  let positions: ReadonlyMap<number, number> = new Map();
+  const plan = await planCloudRecords(ctx, caseId, opts.idPrefix, () => {
+    const signIns = mdeSignInIdentities(records);
+    positions = signIns.positions;
+    return signIns.identities;
+  });
+  recordCloudRecordDebug(plan, opts.debug);
+  const dedupNote = cloudRecordNote(plan);
+  const parsedRaw = parseMdeHunting(text, {
+    ...opts.mdehunting,
+    debug: opts.debug,
+    records,
+    recordGate: plan.gate,
+    signInPositions: positions,
+    provenance: plan.provenance,
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Defender advanced hunting", parsed.total);
+    return noteEmptyImport(
+      ctx,
+      caseId,
+      opts,
+      "Defender advanced hunting",
+      parsed.total,
+      dedupNote || undefined,
+    );
 
   const delta = deltaSchema.parse({
     findings: [],
@@ -281,19 +312,22 @@ export async function importMdeHunting(
       `Defender advanced hunting import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
-      `, ${parsed.iocs.length} IOC(s)`,
+      `, ${parsed.iocs.length} IOC(s)` +
+      (dedupNote ? `, ${dedupNote}` : ""),
     summary: "",
   });
 
-  return ctx.withStateLock(caseId, async () => {
-    const state = await mergeAndSaveDelta(ctx, caseId, delta, {
+  const state = await ctx.withStateLock(caseId, async () => {
+    const s = await mergeAndSaveDelta(ctx, caseId, delta, {
       windowSequence: -1,
       timestamp: opts.importedAt,
       sourceScreenshots: [opts.label],
     });
     opts.onProgress?.(1, 1);
-    return state;
+    return s;
   });
+  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  return state;
 }
 
 // Import Azure Storage resource diagnostic logs (#931 item 4) — the data-plane half of the
