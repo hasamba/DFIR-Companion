@@ -16,6 +16,7 @@ import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 import { isGuardDutyUpload } from "./guardDutyRecord.js";
 import { looksLikeAzureDns } from "./azureDnsRecord.js";
+import { isGraphActivityRecord } from "./graphActivityRecord.js";
 import { isServicePrincipalSignIn } from "./entraAuditImport.js";
 
 type Row = Record<string, unknown>;
@@ -30,7 +31,8 @@ export type CloudJsonKind =
   | "azureappgateway"
   | "m365"
   | "guardduty"
-  | "azuredns";
+  | "azuredns"
+  | "graph";
 
 export function isAws(s: Row): boolean {
   return !!getCI(s, "eventName") && !!getCI(s, "eventSource");
@@ -76,6 +78,10 @@ export function detectCloudJson(root: unknown, sample: Row): CloudJsonKind | nul
   // Azure DNS query logs (#3691): ASimDnsActivityLogs / DNSQueryLogs, by Log Analytics `Type` or their
   // own columns; before the Azure activity catch-all (a DNSQueryLogs row carries OperationName).
   if (looksLikeAzureDns(sample)) return "azuredns";
+  // A Microsoft Graph request row (#3689) — MicrosoftGraphActivityLogs or Defender XDR's
+  // GraphAPIAuditEvents. Before every later cloud check and before importDetect's Defender advanced-
+  // hunting signature: Graph rows carry no field those read, but the order is pinned by tests.
+  if (isGraphActivityRecord(sample)) return "graph";
   if (isAzureTrafficAnalytics(sample)) return "azuretraffic"; // #3693: NTANetAnalytics / NTAIpDetails / NTATopologyDetails
   if (isAzureFlowLogUpload(root, sample)) return "azureflowlog";
   if (isGcpFlowLogEntry(sample)) return "gcpflowlog";

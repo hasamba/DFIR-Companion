@@ -125,6 +125,7 @@ async function preliminary(
 ): Promise<Preliminary> {
   if (!provider.preliminary) return {};
   const learner = provider.preliminary();
+  if (!learner.add) return learner.finish(); // per-import state only: nothing to learn in a first pass
   for (const page of pages) {
     abortIfCancelled(signal);
     const stream = await openCloudRecordStream(page.path, { adapt: provider.csvAdapt });

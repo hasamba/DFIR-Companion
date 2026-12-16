@@ -403,6 +403,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         return observe(pipeline.importGuardDuty(caseId, text, base));
       case "azureappgateway":
         return observe(pipeline.importAppGateway(caseId, text, base));
+      case "graph":
+        return observe(pipeline.importGraphActivity(caseId, text, base));
       case "cloudsnapshot":
         return observe(pipeline.importCloudSnapshot(caseId, text, base));
       case "k8s":
