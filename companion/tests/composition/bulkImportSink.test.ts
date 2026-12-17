@@ -330,3 +330,55 @@ describe("importVelociraptor on the bulk path with real stores", () => {
     expect((await stateStore.load("c1")).forensicTimeline).toHaveLength(10);
   });
 });
+
+// #3760: a THOR self-scan row collected through Velociraptor carries the collector origin on the
+// bulk path too, so a rule naming the collector's own tool cannot lift it into the forensic table —
+// while the same rule still lifts an unmarked sample-corpus row. Synthetic data.
+describe("importVelociraptor bulk path: THOR self-scan rows (#3760)", () => {
+  it("holds a Tools-tree THOR row at Info and still raises a corpus row", async () => {
+    await writeFile(
+      join(dir, "user.yaml"),
+      `thor-tool:
+  any:
+    - { field: description, contains: ['thor64.exe'] }
+  tags: ['hacktool']
+  severity: High
+`,
+    );
+    const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "25" })!;
+    const pipeline = pipelineWith(sink);
+    const thor = (file: string) => ({
+      Line: JSON.stringify({
+        time: "2026-06-03T09:43:07Z",
+        hostname: "WS01",
+        scanid: "S-1",
+        level: "Alert",
+        module: "Filescan",
+        message: "Malicious file found",
+        file,
+      }),
+      Fqdn: "WS01",
+    });
+    const text = JSON.stringify({
+      "Generic.Scanner.ThorZIP": [
+        thor("C:\\Program Files\\Velociraptor\\Tools\\tmp4711\\thor64.exe"),
+        thor("C:\\Users\\a\\Downloads\\EVTX-ATTACK-SAMPLES\\x\\thor64.exe"),
+      ],
+    });
+    const state = await pipeline.importVelociraptor("c1", text, {
+      label: "0019_velo-flow_Generic.Scanner.ThorZIP.json",
+      idPrefix: "19",
+      importedAt: IMPORTED_AT,
+    });
+    const raised = state.forensicTimeline.filter((e) => e.severity === "High");
+    expect(raised.map((e) => e.path)).toEqual([
+      "C:\\Users\\a\\Downloads\\EVTX-ATTACK-SAMPLES\\x\\thor64.exe",
+    ]);
+    // The collector's own row is in the raw record, Info and marked; it never reached the forensic table.
+    const superRows = (await superStore.query("c1", { limit: 10 })).events;
+    const own = superRows.find((e) => e.path?.includes("\\Velociraptor\\Tools\\"));
+    expect(own?.severity).toBe("Info");
+    expect(own?.origin).toBe("collector");
+    expect(state.forensicTimeline.some((e) => e.path === own?.path)).toBe(false);
+  });
+});

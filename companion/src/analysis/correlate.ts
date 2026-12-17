@@ -295,7 +295,9 @@ function mergeGroup(
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
       Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
       trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
-      b.description.length - a.description.length,
+      b.description.length - a.description.length ||
+      // #3760: on a tie the unmarked row leads (origin follows the primary), whichever was read first
+      Number(a.origin === "collector") - Number(b.origin === "collector"),
   )[0];
   const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
   const sources = realSources(events);
