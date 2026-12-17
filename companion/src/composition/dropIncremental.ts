@@ -29,7 +29,7 @@ export interface SweepRecorder {
 }
 
 export function createSweepRecorder(d: SweepRecorderDeps): SweepRecorder {
-  let logged = { imported: 0, submitted: 0, failed: 0 };
+  let logged = { imported: 0, submitted: 0, failed: 0, skipped: 0 };
   let loggedPending = d.loggedPending;
   let chain: Promise<void> = Promise.resolve();
   let queued = false;
@@ -39,6 +39,7 @@ export function createSweepRecorder(d: SweepRecorderDeps): SweepRecorder {
     const imported = tally.imported.slice(logged.imported);
     const submittedAll = tally.submitted.slice(logged.submitted);
     const failed = tally.failed.slice(logged.failed);
+    const skipped = (tally.skipped ?? []).slice(logged.skipped);
     const snapshot = {
       imported: [...tally.imported],
       failed: [...tally.failed],
@@ -66,6 +67,7 @@ export function createSweepRecorder(d: SweepRecorderDeps): SweepRecorder {
         imported: imported.filter((r) => !submittedPaths.has(r)),
         submitted: submittedAll,
         failed,
+        skipped,
         pendingRawInputs: snapshot.pendingRawInputs,
         warned: snapshot.warned,
       },
@@ -85,6 +87,7 @@ export function createSweepRecorder(d: SweepRecorderDeps): SweepRecorder {
       imported: logged.imported + imported.length,
       submitted: logged.submitted + submittedAll.length,
       failed: logged.failed + failed.length,
+      skipped: logged.skipped + skipped.length,
     };
     loggedPending = nextLoggedPending;
     d.setLoggedPending(nextLoggedPending);
