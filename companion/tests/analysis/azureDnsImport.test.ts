@@ -158,6 +158,20 @@ describe("aggregation", () => {
     expect(words).toContain("response to query");
   });
 
+  it("reads a large string EventCount as the record weight, capped at a million (#3730)", () => {
+    const p = parseAzureDns(
+      jsonl(
+        asim({ DnsQuery: "big.example.com", EventCount: "250000" }),
+        asim({ DnsQuery: "huge.example.com", EventCount: "2000000" }),
+        asim({ DnsQuery: "bad.example.com", EventCount: "12abc" }),
+      ),
+    );
+    const countFor = (name: string) => p.events.find((e) => e.description.includes(name))!.count ?? 1;
+    expect(countFor("big.example.com")).toBe(250000);
+    expect(countFor("huge.example.com")).toBe(1_000_000);
+    expect(countFor("bad.example.com")).toBe(1);
+  });
+
   it("accepts native answer arrays", () => {
     const p = parseAzureDns(jsonl(qlog({ Answer: [{ Type: "A", RData: "203.0.113.9" }] })));
     expect(p.events[0].description).toContain("203.0.113.9");

@@ -2313,8 +2313,9 @@ longer than 1 MB is skipped and counted.
 
 These tables hold millions of rows, so repeated identical lookups become **one row**: the same name,
 type, response code, source and destination, network (VNet or DNS server) and policy decision. The
-row shows how many records it stands for, the first and last time, and the distinct values the
-server returned (up to eight, then a count). The record's two ends are shown as the record states
+row shows how many records it stands for (an ASIM row's `EventCount` is added in, whether the
+export writes it as a number or as text, up to 1,000,000 per record), the first and last time, and
+the distinct values the server returned (up to eight, then a count). The record's two ends are shown as the record states
 them: a Windows DNS Server's response record names the server as its source and the client as its
 destination.
 

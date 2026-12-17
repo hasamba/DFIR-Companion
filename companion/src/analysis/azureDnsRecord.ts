@@ -88,6 +88,13 @@ function intOf(v: unknown): number | undefined {
   return undefined;
 }
 
+/** A record count such as ASIM `EventCount`: wider than `intOf`, which reads 16-bit codes. */
+function countOf(v: unknown): number | undefined {
+  if (typeof v === "number" && Number.isInteger(v)) return v;
+  if (typeof v === "string" && /^\d{1,9}$/.test(v.trim())) return Number(v.trim());
+  return undefined;
+}
+
 function tableOf(rec: Row): AzureDnsTable | null {
   const t = text(field(rec, "Type")).toLowerCase();
   if (t === ASIM_TABLE) return "ASimDnsActivityLogs";
@@ -187,7 +194,7 @@ function readAsim(rec: Row): AzureDnsRow | null {
   const when = timeOf(rec, "TimeGenerated", "EventStartTime");
   const raw = text(field(rec, "DnsQuery"));
   if (!when || !raw) return null;
-  const weight = intOf(field(rec, "EventCount"));
+  const weight = countOf(field(rec, "EventCount"));
   const action = text(field(rec, "DvcAction"));
   return {
     table: "ASimDnsActivityLogs",
