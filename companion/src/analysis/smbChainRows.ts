@@ -24,6 +24,9 @@ import type { SmbChain, SmbJoinState } from "./smbChainJoin.js";
 import type { SmbObservation } from "./smbChainRead.js";
 import type { TransferObservation } from "./webChainRead.js";
 import type { SmbBlock, SmbFileinfoJoin, SmbOutcome } from "./canonicalWeb.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
+import { createRowRaiser, worstRaisedFirst, type Raise } from "./rowRaiser.js";
+import { hasBidiControl } from "./bidiControl.js";
 
 const DESCRIPTION_MAX = 600;
 
@@ -79,6 +82,24 @@ function endpointsAgree(op: SmbObservation, t: TransferObservation): boolean {
   return opAddrs.every((a) => tAddrs.includes(a));
 }
 
+// The upload's SMB fileinfo transfers by flow and transaction: a lookup per operation, not a scan
+// of every transfer (#3770 maps every chain inside a pre-grade scope, not only the budget's).
+type FileinfoIndex = Map<string, TransferObservation[]>;
+const flowTx = (flowId: string, txId: string): string => `${flowId}\u0000${txId}`;
+
+function indexFileinfo(fileinfoTransfers: readonly TransferObservation[]): FileinfoIndex {
+  const index: FileinfoIndex = new Map();
+  for (const t of fileinfoTransfers) {
+    if ((t.over ?? "").toUpperCase() !== "SMB" || t.source !== "suricata-fileinfo") continue;
+    if (!t.flowId || !t.txId) continue;
+    const key = flowTx(t.flowId, t.txId);
+    const list = index.get(key);
+    if (list) list.push(t);
+    else index.set(key, [t]);
+  }
+  return index;
+}
+
 /**
  * The fileinfo record over SMB (`app_proto: "smb"`) matching this operation's `flowId + txId` —
  * Suricata's own identifier pair for the transaction. `flow_id` is a per-sensor correlation id,
@@ -90,11 +111,10 @@ function endpointsAgree(op: SmbObservation, t: TransferObservation): boolean {
  */
 function matchFileinfo(
   op: SmbObservation,
-  transfers: readonly TransferObservation[],
+  index: FileinfoIndex,
 ): { join: SmbFileinfoJoin; transfer?: TransferObservation } {
   if (!op.flowId || !op.txId) return { join: "not applicable" };
-  const candidates = transfers.filter((t) => {
-    if (t.source !== "suricata-fileinfo" || t.flowId !== op.flowId || t.txId !== op.txId) return false;
+  const candidates = (index.get(flowTx(op.flowId, op.txId)) ?? []).filter((t) => {
     if (op.observer?.name && t.observer?.name && op.observer.name !== t.observer.name) return false;
     return endpointsAgree(op, t);
   });
@@ -257,16 +277,21 @@ function mapOperation(
   fileinfo: { join: SmbFileinfoJoin; transfer?: TransferObservation },
   joinState: SmbJoinState,
   operationsOmitted: number,
+  envelope = true,
 ): MappedEvent {
   const block = smbBlock(op, fileinfo.join, joinState, operationsOmitted);
-  const canonical = canonicalOf(op, block, fileinfo.transfer);
+  // A pre-grade probe (#3770) skips the envelope, most of a row's cost: the rules read the row's
+  // fields, and the one annotator that reads an SMB envelope (bidiMasquerade.ts: is the `path` the
+  // row's own file?) matters only for a name holding a bidi control, so such a row keeps it.
+  const canonical =
+    envelope || hasBidiControl(op.filename) ? canonicalOf(op, block, fileinfo.transfer) : undefined;
   const factDigest = keyDigest(stableJson(stripLocators(block)));
   return {
     timestamp: op.timestamp,
     description: describeOperation(op, block, fileinfo.transfer),
     severity: "Info",
     mitre: [],
-    canonical,
+    ...(canonical ? { canonical } : {}),
     origin: "wire",
     aggKey: `smb|${op.command}|${factDigest}`,
     sources: ["Suricata"],
@@ -313,15 +338,61 @@ export function mapSmbRows(
   fileinfoTransfers: readonly TransferObservation[],
   overflow = 0,
 ): MappedEvent[] {
-  const smbFileinfo = fileinfoTransfers.filter((t) => (t.over ?? "").toUpperCase() === "SMB");
-  const rows: MappedEvent[] = [];
-  for (const chain of chains) {
-    if (chain.create)
-      rows.push(mapOperation(chain.create, matchFileinfo(chain.create, smbFileinfo), chain.joinState, 0));
-    const omitted = chain.operationsTotal - chain.operations.length;
-    for (const op of chain.operations)
-      rows.push(mapOperation(op, matchFileinfo(op, smbFileinfo), chain.joinState, omitted));
-  }
+  const index = indexFileinfo(fileinfoTransfers);
+  const rows = chains.flatMap((chain) => chainRows(chain, index));
   if (overflow > 0) rows.push(overflowRow(overflow));
   return rows;
+}
+
+function chainRows(chain: SmbChain, index: FileinfoIndex, envelope = true): MappedEvent[] {
+  const rows: MappedEvent[] = [];
+  if (chain.create)
+    rows.push(mapOperation(chain.create, matchFileinfo(chain.create, index), chain.joinState, 0, envelope));
+  const omitted = chain.operationsTotal - chain.operations.length;
+  for (const op of chain.operations)
+    rows.push(mapOperation(op, matchFileinfo(op, index), chain.joinState, omitted, envelope));
+  return rows;
+}
+
+export interface SmbRows {
+  /** Rows a tagger rule raises (#3770): from every chain, worst first, at most `budget`. */
+  raised: MappedEvent[];
+  /** The rest of the first `budget` chains' rows (arrival order), then the read-bound row. */
+  ranked: MappedEvent[];
+}
+
+/**
+ * The SMB family under the import's event budget. Inside a pre-grade scope (#3727) every chain's
+ * rows are graded before the arrival-order cut (#3770): a late PSEXESVC.exe write on ADMIN$ that
+ * `win_smb_admin_share` grades Medium leaves apart for the aggregator to grade and cut by severity.
+ * No scope, or no raise: exactly the rows of the first `budget` chains.
+ */
+export function selectSmbRows(
+  chains: readonly SmbChain[],
+  fileinfoTransfers: readonly TransferObservation[],
+  overflow: number,
+  budget: number,
+  grader: RowPreGrader | undefined = currentImportPreGrader(),
+): SmbRows {
+  if (!grader)
+    return { raised: [], ranked: mapSmbRows(tallySmbChains(chains, budget), fileinfoTransfers, overflow) };
+  // No memo: a row's words name its file, so repeats are rare and the keys cost more than they save.
+  const raiseOf = createRowRaiser(grader, { memo: false });
+  const index = indexFileinfo(fileinfoTransfers);
+  const raised: { chain: number; row: number; raise: Raise }[] = [];
+  const unraised: { chain: number; row: number }[] = [];
+  chains.forEach((chain, i) => {
+    chainRows(chain, index, false).forEach((probe, k) => {
+      const raise = raiseOf(probe);
+      if (raise) raised.push({ chain: i, row: k, raise });
+      else if (i < budget) unraised.push({ chain: i, row: k });
+    });
+  });
+  // Only the kept rows are built in full, each chain once.
+  const full = new Map<number, MappedEvent[]>();
+  const rowOf = (x: { chain: number; row: number }): MappedEvent =>
+    (full.get(x.chain) ?? full.set(x.chain, chainRows(chains[x.chain], index)).get(x.chain)!)[x.row];
+  const ranked = unraised.map(rowOf);
+  if (overflow > 0) ranked.push(overflowRow(overflow));
+  return { raised: worstRaisedFirst(raised, budget).map(rowOf), ranked };
 }

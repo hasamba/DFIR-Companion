@@ -22,13 +22,13 @@
 
 import {
   tallyTls,
-  tallyTlsOverflow,
   TLS_SHAPES_MAX,
   type CertJoinNote,
   type CertRef,
   type TlsObservation,
   type TlsTally,
 } from "./tlsSession.js";
+import { createTlsShapeRaiser, mergeLateShape, type TlsShapeRaiser } from "./tlsShapeRaise.js";
 
 /** Session and certificate observations retained per upload; the rest are counted and folded. */
 export const TLS_OBSERVATIONS_MAX = 65_536;
@@ -47,14 +47,19 @@ export interface TlsObservations {
   sessionsTotal: number;
   /** Certificate observations with an identity, retained or not. */
   certsTotal: number;
+  /** The import's TLS shape raiser (#3770), made when the store is; absent outside a pre-grade scope. */
+  raiser?: TlsShapeRaiser;
 }
 
 export function emptyTlsObservations(): TlsObservations {
+  const sessionTally = new Map<string, TlsTally>();
+  const raiser = createTlsShapeRaiser(sessionTally);
   return {
+    ...(raiser ? { raiser } : {}),
     sessions: [],
     certs: [],
     certTally: new Map(),
-    sessionTally: new Map(),
+    sessionTally,
     lateTally: new Map(),
     sessionsTotal: 0,
     certsTotal: 0,
@@ -63,7 +68,7 @@ export function emptyTlsObservations(): TlsObservations {
 
 export function addTls(store: TlsObservations, o: TlsObservation): void {
   if (o.kind === "certificate") {
-    tallyTls(o, store.certTally);
+    tallyTls(o, store.certTally, store.raiser);
     if (!o.cert) return;
     store.certsTotal += 1;
     if (store.certs.length < TLS_OBSERVATIONS_MAX) store.certs.push(o);
@@ -71,7 +76,7 @@ export function addTls(store: TlsObservations, o: TlsObservation): void {
   }
   store.sessionsTotal += 1;
   if (store.sessions.length < TLS_OBSERVATIONS_MAX) store.sessions.push(o);
-  else tallyTls(o, store.lateTally);
+  else tallyTls(o, store.lateTally, store.raiser);
 }
 
 /** Fold the late tally into the session tally: a shape already there adds its count; a new one takes a slot or overflows. */
@@ -82,10 +87,11 @@ export function mergeLateTally(store: TlsObservations): void {
       existing.count += late.count;
       if (late.firstTs && (!existing.firstTs || late.firstTs < existing.firstTs))
         existing.firstTs = late.firstTs;
-    } else if (late.overflow || store.sessionTally.size >= TLS_SHAPES_MAX) {
-      // A late overflow row, or a shape past the bound: its records join the session overflow row.
-      tallyTlsOverflow(late.first, store.sessionTally, late.count, late.firstTs);
-    } else store.sessionTally.set(key, late);
+      if (existing.overflow) store.raiser?.carry(existing, late.raise);
+    } else {
+      // A new shape takes a slot; a late overflow row, or a shape past the bound, joins the overflow row.
+      mergeLateShape(store.sessionTally, key, late, TLS_SHAPES_MAX, store.raiser);
+    }
   }
   store.lateTally = new Map();
 }

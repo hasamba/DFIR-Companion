@@ -1,6 +1,7 @@
 import { overCapNote } from "./overCapNote.js";
 import { parseExporterFlowNdjson, type ExporterFlowOptions } from "../exporterFlowImport.js";
 import { extractNetworkRecords, parseNetworkLogs, type NetworkImportOptions } from "../networkImport.js";
+import { ungradedNote } from "../networkImportDecisions.js";
 import { deltaSchema } from "../responseSchema.js";
 import { parseSecurityOnionGated, type SecurityOnionImportOptions } from "../securityOnionImport.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -173,6 +174,7 @@ export async function importNetwork(
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +
+      (ungradedNote(parsedRaw) ? `; ${ungradedNote(parsedRaw)}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
   };

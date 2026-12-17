@@ -124,7 +124,11 @@ export function tallyFlow(row: Row, ts: string, sink: Map<string, FlowAgg>, gate
   return true;
 }
 
-export function mapFlow(f: FlowAgg, host: string): MappedEvent {
+/**
+ * `envelope: false` builds the row without its canonical envelope — a pre-grade probe (#3770): the
+ * rules read the row's fields, and no aggregator annotator reads a flow's envelope.
+ */
+export function mapFlow(f: FlowAgg, host: string, envelope = true): MappedEvent {
   const peer = `${f.src} → ${f.dst}${f.port ? `:${f.port}` : ""}`;
   const proto = [f.proto, f.service].filter(Boolean).join("/");
   let description =
@@ -133,48 +137,54 @@ export function mapFlow(f: FlowAgg, host: string): MappedEvent {
     ` ${humanBytes(f.origBytes ?? 0)} sent, ${humanBytes(f.respBytes ?? 0)} received`;
   if (host) description += ` @ ${host}`;
   const destinationPort = Number(f.port);
-  const canonical = createCanonicalEvent({
-    event: { category: "network", type: "flow", action: "connect" },
-    ...(f.src ? { actor: { kind: "network", address: f.src } } : {}),
-    ...(f.dst
-      ? {
-          target: {
-            kind: "network",
-            address: f.dst,
-            ...(Number.isInteger(destinationPort) && destinationPort > 0 ? { port: destinationPort } : {}),
-          },
-        }
-      : {}),
-    network: {
-      ...(f.src ? { source: { address: f.src, provenance: "edge-observed" } } : {}),
-      ...(f.dst
-        ? {
-            destination: {
-              address: f.dst,
-              ...(Number.isInteger(destinationPort) && destinationPort > 0 ? { port: destinationPort } : {}),
-            },
-          }
-        : {}),
-      ...(f.proto ? { protocol: f.proto } : {}),
-    },
-    time: { observed: f.firstTs, normalized: f.firstTs },
-    evidence: {
-      rawRecords: [{ source: "zeek-conn", locator: `flow:${f.src}|${f.dst}|${f.port}|${f.proto}` }],
-    },
-    producer: { importer: "network", parserVersion: "1", mappingVersion: "zeek-flow-v1" },
-    rawFieldMap: {
-      "time.observed": ["ts"],
-      ...(f.src ? { "actor.address": ["id.orig_h"], "network.source.address": ["id.orig_h"] } : {}),
-      ...(f.dst ? { "target.address": ["id.resp_h"], "network.destination.address": ["id.resp_h"] } : {}),
-      ...(Number.isInteger(destinationPort) && destinationPort > 0
-        ? {
-            "target.port": ["id.resp_p"],
-            "network.destination.port": ["id.resp_p"],
-          }
-        : {}),
-      ...(f.proto ? { "network.protocol": ["proto"] } : {}),
-    },
-  });
+  const canonical = !envelope
+    ? undefined
+    : createCanonicalEvent({
+        event: { category: "network", type: "flow", action: "connect" },
+        ...(f.src ? { actor: { kind: "network", address: f.src } } : {}),
+        ...(f.dst
+          ? {
+              target: {
+                kind: "network",
+                address: f.dst,
+                ...(Number.isInteger(destinationPort) && destinationPort > 0
+                  ? { port: destinationPort }
+                  : {}),
+              },
+            }
+          : {}),
+        network: {
+          ...(f.src ? { source: { address: f.src, provenance: "edge-observed" } } : {}),
+          ...(f.dst
+            ? {
+                destination: {
+                  address: f.dst,
+                  ...(Number.isInteger(destinationPort) && destinationPort > 0
+                    ? { port: destinationPort }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(f.proto ? { protocol: f.proto } : {}),
+        },
+        time: { observed: f.firstTs, normalized: f.firstTs },
+        evidence: {
+          rawRecords: [{ source: "zeek-conn", locator: `flow:${f.src}|${f.dst}|${f.port}|${f.proto}` }],
+        },
+        producer: { importer: "network", parserVersion: "1", mappingVersion: "zeek-flow-v1" },
+        rawFieldMap: {
+          "time.observed": ["ts"],
+          ...(f.src ? { "actor.address": ["id.orig_h"], "network.source.address": ["id.orig_h"] } : {}),
+          ...(f.dst ? { "target.address": ["id.resp_h"], "network.destination.address": ["id.resp_h"] } : {}),
+          ...(Number.isInteger(destinationPort) && destinationPort > 0
+            ? {
+                "target.port": ["id.resp_p"],
+                "network.destination.port": ["id.resp_p"],
+              }
+            : {}),
+          ...(f.proto ? { "network.protocol": ["proto"] } : {}),
+        },
+      });
   return {
     timestamp: f.firstTs,
     description: description.slice(0, 600),
@@ -183,7 +193,7 @@ export function mapFlow(f: FlowAgg, host: string): MappedEvent {
     // a flow on its own asserts nothing about technique.
     severity: "Info",
     mitre: [],
-    canonical,
+    ...(canonical ? { canonical } : {}),
     // Already unique per flow: the aggregator passes these through; the description, not `count`, carries the tally.
     aggKey: `zeek|conn|${f.src}|${f.dst}|${f.port}|${f.proto}`.slice(0, 400),
     sources: ["Zeek"],

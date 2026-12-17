@@ -58,3 +58,59 @@ export function worseRaise(a: Raise | undefined, b: Raise): Raise {
     taggerRaisedFrom: top.taggerRaisedFrom,
   };
 }
+
+/** Grades a row shape once per key; `ungraded` counts calls past the grading cap. */
+export interface ShapeRaiser {
+  /**
+   * The shape's raise, null when no rule raises it, undefined past the cap (never graded).
+   * `capped: false` grades a shape the caller's own bound already limits, past the cap too.
+   */
+  raise(key: string, build: () => MappedEvent, capped?: boolean): Raise | null | undefined;
+  readonly ungraded: number;
+}
+
+/**
+ * A raiser for row SHAPES (#3769, #3770): `build` maps the shape's first record to the row it would
+ * be, graded once per shape key. A shape that keeps folding past its bound is graded once; the
+ * cache holds at most ROW_RAISE_MEMO_CHARS of keys. The row memo is off: every shape row carries
+ * its own identity mark, so no two rows share a grade key. Past `gradesMax` grades a new shape is
+ * not graded and is counted, for a family whose distinct shapes have no read bound.
+ */
+export function createShapeRaiser(grader: RowPreGrader, gradesMax = Infinity): ShapeRaiser {
+  const raiseOf = createRowRaiser(grader, { memo: false });
+  const cache = new Map<string, Raise | null>();
+  let cacheChars = 0;
+  let graded = 0;
+  let ungraded = 0;
+  return {
+    get ungraded() {
+      return ungraded;
+    },
+    raise(key, build, capped = true) {
+      const hit = cache.get(key);
+      if (hit !== undefined) return hit;
+      if (capped && graded >= gradesMax) {
+        ungraded++;
+        return undefined;
+      }
+      graded++;
+      const raise = raiseOf(build());
+      if (cacheChars + key.length <= ROW_RAISE_MEMO_CHARS) {
+        cache.set(key, raise);
+        cacheChars += key.length;
+      }
+      return raise;
+    },
+  };
+}
+
+/**
+ * The worst-raised items first (stable: ties keep the caller's order), at most `budget` — the
+ * aggregator keeps no more than its event budget, worst severity first, so a longer list is work
+ * it would cut (#3770).
+ */
+export function worstRaisedFirst<T extends { raise: Raise }>(items: readonly T[], budget: number): T[] {
+  return [...items]
+    .sort((a, b) => SEVERITY_RANK[a.raise.severity] - SEVERITY_RANK[b.raise.severity])
+    .slice(0, budget);
+}

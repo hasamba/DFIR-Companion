@@ -1278,6 +1278,7 @@
     "timestompDetect.ts": "analysis/detect",
     "tlp.ts": "shared",
     "tlsSession.ts": "analysis/ingest",
+    "tlsShapeRaise.ts": "analysis/ingest",
     "tlsSessionWords.ts": "analysis/ingest",
     "tlsGraphJoin.ts": "analysis/ingest",
     "tlsGraphNodes.ts": "analysis/ingest",

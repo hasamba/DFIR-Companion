@@ -36,8 +36,16 @@ the extra sets fold into one summary row, so an answer a rule grades higher stay
 Zeek and Suricata DNS lookups are graded the same way before the importer's 8,192-lookup limit and
 its share of the event limit, so a lookup of a name a rule grades higher is kept even when it comes
 last in a large capture. If more than 8,192 such lookups are graded higher, the rest fold into the
-summary row, and that row keeps the highest grade. DNS records past the first 65,536 in one upload,
-and flow, TLS, web and SMB rows, are not graded this way yet.
+summary row, and that row keeps the highest grade. Zeek and Suricata flow, TLS, web and SMB rows
+are graded the same way before each importer's own limits (flows by size, the 8,192 TLS and web
+shapes, SMB operations in file order) and its share of the event limit. A late PsExec copy to
+`ADMIN$` among thousands of ordinary SMB operations, or a small flow to a known-bad address among
+bigger ones, keeps its grade. Flow rows the bundled RDP rule grades Low (port 3389) now outrank
+ungraded telemetry at the event limit, so a capture with many RDP flows can fill the network share
+of the limit with them. One upload grades at most 100,000 distinct flows, and at most 100,000
+distinct TLS certificates and sessions past the first 65,536; the import note says how many flows
+and TLS records it did not check. DNS, web and SMB
+records past the first 65,536 in one upload are not graded this way yet.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
 what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.

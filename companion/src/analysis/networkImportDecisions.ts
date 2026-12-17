@@ -1,4 +1,8 @@
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
+import { createRowRaiser, worstRaisedFirst, type Raise } from "./rowRaiser.js";
+import type { MappedEvent } from "./siemImport.js";
+import { mapFlow, type FlowAgg } from "./zeekConnFlows.js";
 
 // Split out of networkImport.ts (#1736), which sits at the 800-line cap: the telemetry budget's
 // round-robin and the debug record of how each row's stream was chosen.
@@ -35,4 +39,79 @@ export function noteNetworkStream(
   else if (zpath) debug.fallback("zeek_path");
   else if (fileStream) debug.fallback("zeek_filename_stream");
   else debug.fallback("zeek_inferred_stream");
+}
+
+/**
+ * Distinct flows one import grades before the byte-order cut (#3770). Flows have no shape bound, so
+ * grading is linear in them (~80 µs a flow with the bundled rules); past this, flows keep the plain
+ * byte order and are counted for the import note. Precedent: #3752's Azure DNS grading cap.
+ */
+export const FLOW_GRADES_MAX = 100_000;
+
+const flowBytes = (f: FlowAgg): number => (f.origBytes ?? 0) + (f.respBytes ?? 0);
+
+export interface FlowSelection {
+  /** Flows a tagger rule raises: outside the byte order and the round-robin, worst first, ≤ budget. */
+  raised: MappedEvent[];
+  /** The rest, biggest first, up to `budget`. */
+  ranked: MappedEvent[];
+  /** Flows past the grading cap, never checked against the rules. */
+  ungraded: number;
+  /** Flows neither list kept. */
+  omitted: number;
+}
+
+/**
+ * Select the flows biggest-first and truncate HERE, before handing them to the shared aggregator: that
+ * aggregator orders Info rows by time alone, so its cut would fall on flows in an order that has
+ * nothing to do with volume (the 1.5 GB bulk-clone flow lost, a 292 KB one kept). Inside an import's
+ * pre-grade scope (#3727) each flow is graded first, in arrival order up to `gradesMax` (#3770): a
+ * flow a rule raises — a small C2 flow the byte order would cut — leaves apart for the aggregator to
+ * grade and cut by severity. No scope, or no raise: exactly the byte-order selection.
+ */
+export function selectFlows(
+  sink: ReadonlyMap<string, FlowAgg>,
+  host: string,
+  budget: number,
+  grader: RowPreGrader | undefined = currentImportPreGrader(),
+  gradesMax = FLOW_GRADES_MAX,
+): FlowSelection {
+  const rest: FlowAgg[] = [];
+  const raised: { f: FlowAgg; raise: Raise }[] = [];
+  const raiseOf = grader ? createRowRaiser(grader, { memo: false }) : undefined; // flows never repeat
+  let graded = 0;
+  for (const f of sink.values()) {
+    if (!raiseOf || graded >= gradesMax) {
+      rest.push(f);
+      continue;
+    }
+    graded++;
+    // The probe carries no envelope (most of a row's cost); only the kept rows are built in full.
+    const raise = raiseOf(mapFlow(f, host, false));
+    if (raise) raised.push({ f, raise });
+    else rest.push(f);
+  }
+  const ranked = rest
+    .sort((a, b) => flowBytes(b) - flowBytes(a))
+    .slice(0, budget)
+    .map((f) => mapFlow(f, host));
+  const kept = worstRaisedFirst(
+    raised.sort((a, b) => flowBytes(b.f) - flowBytes(a.f)),
+    budget,
+  ).map((x) => mapFlow(x.f, host));
+  return {
+    raised: kept,
+    ranked,
+    ungraded: raiseOf ? sink.size - graded : 0,
+    omitted: sink.size - ranked.length - kept.length,
+  };
+}
+
+/** The import note's clause for rows the pre-grade never checked (#3770); "" when there are none. */
+export function ungradedNote(p: { flowsUngraded?: number; tlsRecordsUngraded?: number }): string {
+  const parts = [
+    ...(p.flowsUngraded ? [`${p.flowsUngraded} flow(s)`] : []),
+    ...(p.tlsRecordsUngraded ? [`${p.tlsRecordsUngraded} TLS record(s)`] : []),
+  ];
+  return parts.length ? `${parts.join(" and ")} not checked against the tagger rules` : "";
 }
