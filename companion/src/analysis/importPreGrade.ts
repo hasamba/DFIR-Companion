@@ -53,6 +53,15 @@ export async function withImportPreGrade<T>(taggerStore: RulesSource, fn: () => 
 }
 
 /**
+ * Run one whole-file import graded by rules the caller already read and checked — an import replay
+ * pins the rules it compared with its parent's, so the importer cannot grade with a pack that changed
+ * after the check (#3747). With no rules (the pre-grade off), `fn` runs as withImportPreGrade would.
+ */
+export function withPinnedPreGrade<T>(rules: PreGradeRules | null, fn: () => Promise<T>): Promise<T> {
+  return rules ? runInImportPreGrade(createPreGrader(rules.ruleset), fn) : fn();
+}
+
+/**
  * The pipeline methods that stream a stored file. They are not whole-file imports: the cloud stream
  * pre-grades its own batches, and the Plaso, Velociraptor and Windows-log streams keep their own path.
  */
