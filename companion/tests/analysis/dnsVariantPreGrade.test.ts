@@ -148,6 +148,21 @@ describe("SIEM DNS variants past the bound are graded before they fold (#3765)",
     expect(bad.every((e) => e.severity === "High")).toBe(true);
   });
 
+  it("a stronger answer grade than the name's own is kept; an answer graded no higher than the name folds", async () => {
+    const text = elastic([
+      ...ordinary("flux.example.test", DNS_VARIANTS_MAX + 4),
+      sysmon22("flux.example.test", "203.0.113.66", 400), // High by its answer, Medium by its name
+      sysmon22("flux.example.test", "203.0.113.150", 401), // Medium by both: nothing lost
+    ]);
+    const graded = await scoped(() => parseSiemExport(text));
+    const [bad] = carrying(graded.events, "203.0.113.66");
+    expect(bad?.severity).toBe("High");
+    expect(carrying(graded.events, "203.0.113.150")).toHaveLength(0);
+    const overflow = overflowOf(graded.events, "flux.example.test")!;
+    expect(overflow.count).toBe(5);
+    expect(overflow.severity).toBe("Medium");
+  });
+
   it("a repeated raised variant past the bound stays one row", async () => {
     const text = elastic([...flux, sysmon22("cdn.example.test", "203.0.113.66", 200)]);
     const graded = await scoped(() => parseSiemExport(text));
