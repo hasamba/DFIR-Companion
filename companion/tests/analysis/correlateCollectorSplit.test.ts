@@ -1,0 +1,276 @@
+// #3764: a collector-marked row (the collector's own finding about its own exe or Tools tree) that
+// correlation joined with a DIFFERENT, unmarked Info row on a shared hash or path used to win the shown
+// row on trust, execution identity or text length — and the merged row kept the mark, so the settle
+// tagger never read the absorbed row's own text. Such a group now splits into its marked and its
+// unmarked members, each merged on its own, so the collector row stays held and the other row is graded
+// exactly as it would be alone. Same-record groups (#1477), the #3760 exact-duplicate pair and any group
+// with an above-Info member merge as before. Synthetic data.
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { correlateEvents, correlateEventsTracked } from "../../src/analysis/correlate.js";
+import { mergeDelta } from "../../src/analysis/stateMerge.js";
+import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
+import type { AnalysisDelta } from "../../src/analysis/responseSchema.js";
+import { CaseStore } from "../../src/storage/caseStore.js";
+import { StateStore } from "../../src/analysis/stateStore.js";
+import { TagsStore } from "../../src/analysis/tags.js";
+import { TaggerStore } from "../../src/analysis/taggerStore.js";
+import { autoTagNewEvents } from "../../src/analysis/taggerAuto.js";
+
+const HASH = "ab".repeat(32);
+const TOOL = "C:\\Program Files\\Velociraptor\\Tools\\tmp4711\\yara64.exe";
+const T = "2026-06-03T09:43:07Z";
+
+const row = (id: string, p: Partial<ForensicEvent> = {}): ForensicEvent => ({
+  id,
+  timestamp: T,
+  description: "file listed — yara64.exe",
+  severity: "Info",
+  mitreTechniques: [],
+  relatedFindingIds: [],
+  sourceScreenshots: [],
+  asset: "WS01",
+  path: TOOL,
+  sources: ["MFT"],
+  ...p,
+});
+
+// The collector's own YARA self-scan of its Tools-tree binary: longer text, so it wins the shown row.
+const selfScan = (id = "y1", p: Partial<ForensicEvent> = {}): ForensicEvent =>
+  row(id, {
+    origin: "collector",
+    description:
+      "Velociraptor YARA: HKTL_Generic_Scanner matched C:\\Program Files\\Velociraptor\\Tools\\yara64.exe",
+    sha256: HASH,
+    sources: ["Velociraptor"],
+    ...p,
+  });
+
+const both = <X>(a: X, b: X): X[][] => [
+  [a, b],
+  [b, a],
+];
+
+const marked = (out: ForensicEvent[]) => out.filter((e) => e.origin === "collector");
+const plain = (out: ForensicEvent[]) => out.filter((e) => e.origin !== "collector");
+
+describe("a collector row never holds a different unmarked Info row (#3764)", () => {
+  it("a self-scan joined by hash and path to a listing stays two rows, in either order", () => {
+    const listing = row("m1", { sha256: HASH, message: "MFT entry 4711" });
+    for (const events of both(selfScan(), listing)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(2);
+      expect(marked(out)).toHaveLength(1);
+      expect(marked(out)[0].description).toContain("HKTL_Generic_Scanner");
+      expect(plain(out)).toHaveLength(1);
+      expect(plain(out)[0].id).toBe("m1");
+      expect(plain(out)[0].message).toBe("MFT entry 4711");
+    }
+  });
+
+  it("a collector row that wins on execution identity does not hold a path neighbour", () => {
+    const launch = row("c1", {
+      origin: "collector",
+      description: "Process launched by the Velociraptor client",
+      commandLine: `"${TOOL}" -r rules.yar C:\\`,
+      sources: ["Sysmon"],
+    });
+    const prefetch = row("p1", { description: "Prefetch: YARA64.EXE run", sources: ["Prefetch"] });
+    for (const events of both(launch, prefetch)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(2);
+      expect(out.find((e) => e.id === "p1")?.origin).toBeUndefined();
+      expect(out.find((e) => e.id === "c1")?.origin).toBe("collector");
+    }
+  });
+
+  it("a collector row that wins on trust does not hold a lower-trust neighbour", () => {
+    const yara = selfScan("y1", { description: "short", sources: ["THOR"] });
+    const listing = row("m1", { sha256: HASH, description: "file listed — yara64.exe (longer text here)" });
+    for (const events of both(yara, listing)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(2);
+      expect(out.find((e) => e.id === "m1")?.origin).toBeUndefined();
+    }
+  });
+
+  it("unmarked members stay together when they split from the collector row", () => {
+    const a = row("m1", { sha256: HASH });
+    const b = row("m2", { sha256: HASH, description: "Amcache: yara64.exe present", sources: ["Amcache"] });
+    for (const events of [
+      [selfScan(), a, b],
+      [b, a, selfScan()],
+      [a, selfScan(), b],
+    ]) {
+      const { events: out, absorbedInto } = correlateEventsTracked(events);
+      expect(out).toHaveLength(2);
+      expect(marked(out).map((e) => e.id)).toEqual(["y1"]);
+      const merged = plain(out)[0];
+      expect(merged.origin).toBeUndefined();
+      expect([...absorbedInto.values()].every((id) => id === merged.id)).toBe(true);
+      expect(absorbedInto.has("y1")).toBe(false);
+    }
+  });
+
+  it("a second correlation pass is a no-op", () => {
+    const listing = row("m1", { sha256: HASH });
+    const amcache = row("m2", {
+      sha256: HASH,
+      description: "Amcache: yara64.exe present",
+      sources: ["Amcache"],
+    });
+    for (const events of [
+      [selfScan(), listing, amcache],
+      [amcache, listing, selfScan()],
+    ]) {
+      const once = correlateEvents(events);
+      expect(correlateEvents(once)).toEqual(once);
+    }
+  });
+
+  it("a process reading joined by pid does not bridge its path neighbour under the collector row", () => {
+    const sysmon = row("s1", {
+      origin: "collector",
+      description: "Process Create (rule 2c) — yara64.exe with a long collector command line",
+      commandLine: `"${TOOL}" -r rules.yar C:\\`,
+      pid: 4242,
+      sources: ["Sysmon"],
+    });
+    const edr = row("e1", {
+      description: "EDR: process yara64.exe",
+      commandLine: `"${TOOL}" -r rules.yar C:\\`,
+      pid: 4242,
+      sources: ["EDR"],
+    });
+    const listing = row("m1", { description: "file listed", sources: ["MFT"] });
+    for (const events of [
+      [sysmon, edr, listing],
+      [listing, edr, sysmon],
+    ]) {
+      const out = correlateEvents(events);
+      const held = marked(out);
+      expect(held.map((e) => e.id)).toEqual(["s1"]);
+      expect(plain(out).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("collector merges that must not change (#1477, #3760)", () => {
+  it("the same record read twice stays one held Info row, even from one source joined by hash", () => {
+    const a = selfScan("y1", { sourceRecordId: "rec-9" });
+    const b = row("m1", { sha256: HASH, sourceRecordId: "rec-9", sources: ["Velociraptor"] });
+    for (const events of both(a, b)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(1);
+      expect(out[0].origin).toBe("collector");
+      expect(out[0].severity).toBe("Info");
+    }
+  });
+
+  it("an exact duplicate pair stays one unmarked row (#3760)", () => {
+    const a = row("e1", { origin: "collector", sources: ["Velociraptor"] });
+    const b = row("e2", { sources: ["Velociraptor"] });
+    for (const events of both(a, b)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(1);
+      expect(out[0].origin).toBeUndefined();
+    }
+  });
+
+  it("an above-Info unmarked row still absorbs the collector row", () => {
+    const high = row("d1", {
+      sha256: HASH,
+      severity: "High",
+      description: "Defender: HackTool found",
+      sources: ["Defender"],
+    });
+    for (const events of both(selfScan(), high)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(1);
+      expect(out[0].id).toBe("d1");
+      expect(out[0].severity).toBe("High");
+      expect(out[0].origin).toBeUndefined();
+    }
+  });
+
+  it("two collector rows sharing a hash still merge, marked", () => {
+    const out = correlateEvents([
+      selfScan("y1"),
+      selfScan("y2", { description: "Velociraptor YARA: other rule" }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].origin).toBe("collector");
+  });
+});
+
+// ── settle: the real state merge, then the route-seam tagger on the persisted rows ──
+
+const RULES = `listing_rule:
+  any:
+    - { field: description, contains: ['file listed'] }
+  tags: ['probe']
+  severity: High
+`;
+
+let dir: string;
+let stateStore: StateStore;
+let tagsStore: TagsStore;
+let taggerStore: TaggerStore;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "dfir-collector-split-"));
+  const cases = new CaseStore(dir);
+  for (const caseId of ["c1", "c2"])
+    await cases.createCase({ caseId, name: "n", investigator: "i", aiProvider: "mock" });
+  stateStore = new StateStore(cases);
+  tagsStore = new TagsStore(cases);
+  const def = join(dir, "default.yaml");
+  await writeFile(def, RULES);
+  taggerStore = new TaggerStore(join(dir, "user.yaml"), [def]);
+  delete process.env.TAGGER_AUTO;
+  delete process.env.TAGGER_SCOPE;
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const delta = (events: ForensicEvent[]): AnalysisDelta => ({
+  findings: [],
+  iocs: [],
+  mitreTechniques: [],
+  threadsOpened: [],
+  threadsClosed: [],
+  timelineNote: "",
+  summary: "",
+  // the rows here carry only "collector" or no origin, which the delta schema accepts
+  forensicEvents: events as NonNullable<AnalysisDelta["forensicEvents"]>,
+});
+const ctx = { windowSequence: 1, timestamp: "2026-06-04T00:00:00.000Z", sourceScreenshots: [] };
+
+describe("the settle tagger raises the real row and holds the collector row (#3764)", () => {
+  it("in either order, and a later merge keeps both", async () => {
+    const listing = row("m1", { sha256: HASH });
+    for (const [caseId, events] of [
+      ["c1", [selfScan(), listing]],
+      ["c2", [listing, selfScan()]],
+    ] as const) {
+      const state = mergeDelta(emptyState(caseId), delta([...events]), ctx);
+      await stateStore.save(state);
+      const added = (await stateStore.load(caseId)).forensicTimeline;
+      await autoTagNewEvents({ taggerStore, tagsStore, stateStore }, caseId, added);
+      let timeline = (await stateStore.load(caseId)).forensicTimeline;
+      expect(timeline.find((e) => e.id === "m1")?.severity).toBe("High");
+      expect(timeline.find((e) => e.id === "y1")?.severity).toBe("Info");
+      expect(timeline.find((e) => e.id === "y1")?.origin).toBe("collector");
+      // The next merge folds the self-scan into the raised row, which an above-Info row always did.
+      const again = mergeDelta(await stateStore.load(caseId), delta([]), ctx);
+      timeline = again.forensicTimeline;
+      const raised = timeline.find((e) => e.id === "m1");
+      expect(raised?.severity).toBe("High");
+      expect(raised?.origin).toBeUndefined();
+    }
+  });
+});

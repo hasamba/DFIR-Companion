@@ -49,7 +49,9 @@ describe("correlation picks the shown row, and so the mark, independent of row o
       expect(correlateEvents(events)[0].message).toBe("real copy");
   });
 
-  it("a collector row that wins on its own merits keeps the mark over shorter inventory", () => {
+  // #3764: it keeps the mark and its text, but no longer absorbs the listing — a different record the
+  // settle tagger must be able to grade on its own text.
+  it("a collector row that wins on its own merits keeps the mark, and the inventory row stays its own", () => {
     const marked = row("e1", {
       origin: "collector",
       description: `${row("x").description} [YARA HKTL]`,
@@ -61,9 +63,11 @@ describe("correlation picks the shown row, and so the mark, independent of row o
       [listing, marked],
     ]) {
       const merged = correlateEvents(events);
-      expect(merged).toHaveLength(1);
-      expect(merged[0].origin).toBe("collector");
-      expect(merged[0].description).toContain("YARA HKTL");
+      expect(merged).toHaveLength(2);
+      const held = merged.find((e) => e.id === "e1");
+      expect(held?.origin).toBe("collector");
+      expect(held?.description).toContain("YARA HKTL");
+      expect(merged.find((e) => e.id === "e2")?.origin).toBeUndefined();
     }
   });
 
