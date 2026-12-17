@@ -17,6 +17,7 @@
 //     never claimed.
 
 import { createHash } from "node:crypto";
+import { cutRankedSummaries } from "./gwsSummaryCut.js";
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -407,12 +408,13 @@ export function gwsOAuthLifecycles(records: readonly Row[]): MappedEvent[] {
         b.c.grants.size - a.c.grants.size ||
         a.c.clientId.localeCompare(b.c.clientId),
     );
-  const rows = findings
-    .slice(0, GWS_LIFECYCLES_MAX)
-    .map((f) => summaryRow(f.c, f.tier, f.grade, incomplete, coverage));
-  if (findings.length > GWS_LIFECYCLES_MAX)
-    rows.push(omittedRow(findings.length - GWS_LIFECYCLES_MAX, findings[GWS_LIFECYCLES_MAX].grade));
-  return rows;
+  return cutRankedSummaries({
+    ranked: findings,
+    max: GWS_LIFECYCLES_MAX,
+    build: (f) => summaryRow(f.c, f.tier, f.grade, incomplete, coverage),
+    gradeOf: (f) => f.grade,
+    omitted: omittedRow,
+  });
 }
 
 function coveredTier(c: Client): ScopeTier | "unknown" {

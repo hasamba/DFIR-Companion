@@ -56,7 +56,8 @@ export function azureDnsOmissions(p: AzureDnsParseResult): string[] {
     p.skipped ? `${plural(p.skipped, "record")} skipped (not a usable Azure DNS record)` : "",
     p.malformed ? `${plural(p.malformed, "line")} not readable as JSON` : "",
     p.overflowInfo
-      ? `${plural(p.overflowInfo, "ordinary lookup record")} past the ${"group"} bound, not kept`
+      ? `${plural(p.overflowInfo, "ordinary lookup record")} past the ${"group"} bound, not kept` +
+        (p.overflowUngraded ? ` (${p.overflowUngraded} of them not checked against the tagger rules)` : "")
       : "",
     p.overflowGraded ? `${plural(p.overflowGraded, "graded record")} past the group bound, not kept` : "",
     p.overCap ? `${plural(p.overCap, "group")} over the event cap` : "",

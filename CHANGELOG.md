@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Large disk reads, Azure DNS and Google Workspace summaries grade with tagger rules before their own cuts** — SIEM, EVTX XML, Hayabusa and Azure traffic files read from disk, Azure DNS lookups past its group bound, and the OAuth, Takeout and Drive-exposure summaries no longer cut a row a tagger rule grades High (closes #3752)
 - **THOR self-scan rows in a Velociraptor collection stay at Info** — a THOR finding collected through Velociraptor on the collector's own client exe or Tools tree is marked as the collector's own, so the tagger no longer raises it back into the forensic timeline (closes #3760)
 - **THOR self-scan rows stay at Info after import** — a THOR finding on the collector's own client exe or Tools tree is marked as the collector's own, so the tagger no longer raises it back into the forensic timeline (closes #3754)
 - **Azure traffic analytics flows keep a tagger rule's grade** — the importer's own flow grading no longer overwrites a grade a tagger rule set, so the flow is not cut at the event limit (closes #3753)
