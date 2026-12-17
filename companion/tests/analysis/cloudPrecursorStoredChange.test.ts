@@ -74,4 +74,27 @@ describe("stored-change lookup past the scan cap (#3739)", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("asks the store for stored text only, so legacy rows without an envelope cannot fill the budget", async () => {
+    const queries: Record<string, unknown>[] = [];
+    await promoteCrossUploadPrecursors(
+      {
+        superTimeline: {
+          query: async () => ({ events: [], total: 0, origins: [], hosts: [], labelsAvailable: [] }),
+        },
+        forensic: {
+          queryForensicTimeline: async (_c, q) => {
+            queries.push(q as Record<string, unknown>);
+            return { entities: [], nextCursor: null, total: 0 };
+          },
+          hasForensicEventIds: async () => new Set<string>(),
+        },
+      },
+      "c1",
+      withPrecursorRows(emptyPrecursorSeen(), [
+        precursor("own", "2021-07-29T14:05:00Z", "check", "s3 GetBucketVersioning"),
+      ]),
+    );
+    expect(queries[0]).toMatchObject({ searchPrefilter: true, searchStoredOnly: true });
+  });
 });

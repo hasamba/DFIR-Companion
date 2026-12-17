@@ -107,6 +107,8 @@ async function storedChange(
       // timeline from the start and missed a change past PRECURSOR_SCAN_ROWS unrelated rows.
       searchLike: `%${key}%`,
       searchPrefilter: true,
+      // A change carries its importer-stamped block, so a row with no stored envelope never is one.
+      searchStoredOnly: true,
       limit: PAGE_ROWS,
       includeTotal: false,
       ...(cursor !== undefined ? { cursor } : {}),
