@@ -10,6 +10,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { maxEventsDefault } from "./siemImport.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { isDetectionToolLocation } from "./veloDetectionNoise.js";
 import { createDecisionTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
 import { contentMismatch, THOR_LIFECYCLE_MODULES as LIFECYCLE_MODULES } from "./thorRowMap.js";
@@ -58,6 +59,7 @@ export interface ThorEvent {
   processName?: string; // for parent→child chain validation (ProcessCheck rows)
   parentName?: string;
   timeBasis?: "scan"; // `timestamp` is the THOR scan time, not the artifact's own time (#2684)
+  taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3746)
 }
 
 export interface ThorIoc {
@@ -179,6 +181,19 @@ function collectIocs(row: Row, sink: Map<string, ThorIoc>): void {
   }
 }
 
+/** One merged finding, graded by the import's tagger rules (#3746) — a new object when raised. */
+function preGradeThor(e: ThorEvent, sig: string, grader: RowPreGrader): ThorEvent {
+  const { mitreTechniques, id: _id, count: _count, endTimestamp: _end, timeBasis: _basis, ...fields } = e;
+  const graded = grader.gradeOne({ ...fields, mitre: mitreTechniques, aggKey: sig });
+  if (graded.severity === e.severity) return e;
+  return {
+    ...e,
+    severity: graded.severity,
+    mitreTechniques: graded.mitre,
+    ...(graded.taggerRaisedFrom ? { taggerRaisedFrom: graded.taggerRaisedFrom } : {}),
+  };
+}
+
 // Parse a THOR JSON-Lines report into forensic events + IOCs, dropping scan noise.
 export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}): ThorParseResult {
   const dropInfo = opts.dropInfo ?? true;
@@ -196,6 +211,8 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
   // Dedup identical findings (same module/message/subject/rule), accumulating a count.
   const bySig = new Map<string, ThorEvent>();
   const order: string[] = [];
+  // Signatures with a copy demoted as the collector's own tooling: no tagger rule may lift them (#3746).
+  const selfScan = new Set<string>();
   const tally = opts.debug ? createDecisionTally() : undefined;
 
   // A line holding a non-empty JSON array of findings (e.g. a /push body's `events` array, sent as
@@ -290,6 +307,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
       (path ?? "");
     if (severity !== "Info" && (isDetectionToolLocation(flaggedLoc) || isDetectionToolLocation(path ?? ""))) {
       severity = "Info";
+      selfScan.add(sig);
       tally?.observed.add("detection_tool_location");
     }
 
@@ -345,8 +363,15 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     collectIocs(row, iocSink);
   }
 
+  // The tagger's severity rules, BEFORE the cap below (#3746): THOR cuts with its own cap, so the
+  // shared aggregator's import pre-grade (#3727) never sees these rows. A self-scan row is held.
+  const preGrader = currentImportPreGrader();
+  const events = order.map((s) => {
+    const e = bySig.get(s)!;
+    const held = e.severity === "Info" && selfScan.has(s); // still graded as the collector's own tooling
+    return preGrader && !held ? preGradeThor(e, s, preGrader) : e;
+  });
   // Most-severe first, then keep input order; cap for safety.
-  const events = order.map((s) => bySig.get(s)!);
   events.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
   const capped = events.slice(0, maxEvents);
   tally?.omitted.add("over_event_cap", events.length - capped.length);
