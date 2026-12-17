@@ -14,7 +14,7 @@ const TOTAL_MAX = 600;
 const HEAD_MAX = 120; // `AWS <name> (<src>) by <who ≤ 50> from <ip> in <region>` — the caller bounds who
 const POSTURE_MAX = 90; // posture + outcome, adjacent to the head
 const OUTCOME_MAX = 40; // `denied (<code ≤ 30>)`
-const OBJECT_MAX = 150;
+export const OBJECT_MAX = 150;
 const TAIL_MAX = 70; // `[ua ≤ 30] [root] [<errorCode ≤ 30>]` — the caller bounds each part
 const QUALIFIERS_MAX = 130; // sized for the three messages the IAM decoder may need at once (128)
 // The caller's identity words (#931 item 5) sit after the head. They are attacker-shaped in part

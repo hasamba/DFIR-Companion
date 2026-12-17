@@ -614,6 +614,7 @@
     "ecarImport.ts": "analysis/ingest",
     "emailImport.ts": "analysis/ingest",
     "entraAppChange.ts": "analysis/detect",
+    "entraGrantObject.ts": "analysis/detect",
     "entraAuditImport.ts": "analysis/ingest",
     "entraLicenceDetail.ts": "analysis/detect",
     "entraPrivilegePath.ts": "analysis/ingest",

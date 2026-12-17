@@ -185,8 +185,8 @@ describe("application permissions", () => {
       class: "directory RBAC",
       delegated: false,
     });
-    expect(c.posture).toBe("grants application permission RoleManagement.ReadWrite.Directory");
-    expect(c.object).toBe("on Microsoft Graph for svc-sync");
+    expect(c.posture).toBe("grants application permission");
+    expect(c.object).toBe("RoleManagement.ReadWrite.Directory on Microsoft Graph for svc-sync");
     expect(c.summary).toContain("on Microsoft Graph for svc-sync");
     expect(c.words).toContain("any directory role, Global Administrator included");
     expect(c.severity).toBe("High");
@@ -296,7 +296,7 @@ describe("consent and delegated grants", () => {
     });
     expect(changes[2].consent).toMatchObject({ allUsers: true, principalId: "", entryId: "g2" });
     expect(changes.every((c) => c.capability?.delegated)).toBe(true);
-    expect(changes[1].posture).toContain("grants delegated permission Mail.ReadWrite");
+    expect(changes[1].summary).toContain("grants delegated permission Mail.ReadWrite on ");
     expect(changes[1].qualifiers).toContain("delegated — as the signed-in user, within that user's access");
   });
   it("the API of a consent entry is only an object id: unidentified, and the grade follows the delegated rules", () => {
@@ -342,7 +342,7 @@ describe("consent and delegated grants", () => {
       ),
     );
     expect(app.capability?.delegated).toBe(false);
-    expect(app.posture).toContain("grants application permission Mail.Read");
+    expect(app.summary).toContain("grants application permission Mail.Read on ");
     const all = one(
       decodeEntraAppChanges(
         consent(`[] => [${entry("g1", "", "AllPrincipals", "Mail.Read")}]`, { admin: true, all: true }),

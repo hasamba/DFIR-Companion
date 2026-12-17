@@ -19,6 +19,7 @@ import {
   type EntraTarget,
   type KeyDescription,
 } from "./entraAuditRecord.js";
+import { grantObject } from "./entraGrantObject.js";
 
 // Entra application changes, read from the one audit record each arrives in (#931 item 1).
 //
@@ -348,18 +349,17 @@ function permissionChange(
   const cls = cap?.class ?? "";
   const removal = opts.kind.endsWith("-removed");
   const noun = opts.delegated ? "delegated permission" : "application permission";
-  const where = opts.resource.api
-    ? `on ${opts.resource.api}`
-    : `on API ${opts.resource.name || short(opts.resource.id) || "unknown"}`;
-  const forSubject = ` for ${opts.subject.name || short(opts.subject.id)}`;
-  const consentWords = [
-    opts.consent?.admin === true ? "admin consent" : opts.consent?.admin === false ? "user consent" : "",
-    opts.consent?.allUsers === true
-      ? "for all users"
-      : opts.consent?.allUsers === false
-        ? `for one user${opts.consent.principalId ? ` ${short(opts.consent.principalId)}` : ""}`
-        : "",
-  ].filter(Boolean);
+  // #3742: the permission name leads the bounded object slot (entraGrantObject.ts), never the 90-char
+  // posture slot the failure wording shares; the success sentence reads exactly as before.
+  const object = grantObject({
+    value: opts.value,
+    api: opts.resource.api,
+    apiName: opts.resource.name || short(opts.resource.id),
+    grantee: opts.subject.name || short(opts.subject.id),
+    admin: opts.consent?.admin ?? null,
+    allUsers: opts.consent?.allUsers ?? null,
+    principalShort: opts.consent?.principalId ? short(opts.consent.principalId) : "",
+  });
   // GRADE — set by the decoder: an application permission by its class on an identified API,
   // Medium on an unidentified one whatever the spelling; a delegated scope by the consent's reach
   // and the scope's class, Low for the ordinary one-user scopes.
@@ -381,10 +381,10 @@ function permissionChange(
   return build({
     r,
     kind: opts.kind,
-    verb: `${removal ? "revokes" : "grants"} ${noun} ${opts.value}`,
-    infinitive: `${removal ? "revoke" : "grant"} ${noun} ${opts.value}`,
+    verb: `${removal ? "revokes" : "grants"} ${noun}`,
+    infinitive: `${removal ? "revoke" : "grant"} ${noun}`,
     detail: "",
-    object: `${where}${forSubject}${consentWords.length ? ` (${consentWords.join(", ")})` : ""}`,
+    object,
     subject: opts.subject,
     resource: opts.resource,
     atomic: opts.atomic,

@@ -35,7 +35,10 @@ export const ENTRA_GRANT_TAIL_MIN = 110;
 /**
  * The most: the whole grant clause of a role or owner row — "adds owner <60> to service principal
  * <60>", "activates directory role <60> to service principal <60>" — and with the 40-char head
- * floor and " … " still inside the 240-char synthesis budget.
+ * floor and " … " still inside the 240-char synthesis budget. #3742: a permission row's clause is
+ * its posture (≤ 59 with the outcome word) plus the whole object slot (≤ 150: the permission name,
+ * the API, the grantee, the consent words). Less the longest `[outcome]` marker (21) this tail is
+ * still 169, so the cut lands in the posture words and the object is always kept whole.
  */
 export const ENTRA_GRANT_TAIL_MAX = 190;
 // The grant verb that opens the posture (lower case, as the builder writes it). Only a length hint:

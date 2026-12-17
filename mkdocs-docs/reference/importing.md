@@ -2638,6 +2638,14 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   scopes Medium; a data-write or identity scope High; admin consent for all users of a data or
   identity scope High. `IsAppOnly` consent grants application permissions and reads as such. A
   consent listing more than 32 scopes shows 32 and one more row saying how many were cut.
+- **Permission names stay whole** — on failed, timed-out, result-unknown, revoke and self-grant
+  rows too: `attempted to grant application permission — failed
+  DeviceManagementServiceConfig.ReadWrite.All on Microsoft Graph for Sync`. The grantee and the
+  consent reach (`for all users` / `for one user`) are never cut either. When a long permission, a
+  long app name and the consent words do not all fit, the row shortens the rest first, in this
+  order: the one-user id, the name of an API that is not identified, the API's short name
+  (`on Graph`), then `admin consent` to `admin`, then the consent kind. The full values stay in the
+  stored event.
 - **Directory roles** — `assigns directory role Global Administrator to service principal Sync —
   can manage everything in the tenant`: each built-in role carries its documented capability
   (`Application Administrator — can add credentials to any application and consent on its behalf —

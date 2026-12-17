@@ -421,3 +421,124 @@ describe("mapEntraAuditRows — long role and owner names are never clipped (#37
     expect(d).toContain(`attempted to add owner — failed ${UPN_60} to service principal ${SP_60}`);
   });
 });
+
+// #3742 — a long permission name is whole in the stored description on every row shape: the name
+// leads the reserved object slot, never the 90-char posture slot the failure wording shares. The
+// grantee and the consent reach are whole too; only recoverable text and curated wording give way.
+describe("mapEntraAuditRows — long permission names are never clipped (#3742)", () => {
+  const GRAPH_APP = "00000003-0000-0000-c000-000000000000";
+  const GRAPH_SP = "3c8e4d2b-2222-4bbb-9ccc-000000000002";
+  const OTHER_APP = "44444444-5555-6666-7777-888888888888";
+  // Real Microsoft Graph permission names (43 and 55 characters).
+  const NAME_43 = "DeviceManagementServiceConfig.ReadWrite.All";
+  const NAME_55 = "DeviceManagementManagedDevices.PrivilegedOperations.All";
+  // Every display name here is synthetic; the stored label is 60 characters, trailing space trimmed.
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const API_LONG = "Synthetic Line Of Business Records Archive Service Endpoint1";
+  const prop = (displayName: string, newValue: unknown) => ({ displayName, oldValue: null, newValue });
+  const appRole = (
+    value: string,
+    result: string,
+    opts: { remove?: boolean; appId?: string; apiName?: string; over?: Record<string, unknown> } = {},
+  ) =>
+    roleAssignment({
+      activityDisplayName: opts.remove
+        ? "Remove app role assignment from service principal"
+        : "Add app role assignment to service principal",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: GRAPH_SP,
+          displayName: opts.apiName ?? "Microsoft Graph",
+          modifiedProperties: [
+            prop("AppRole.Id", "role-id-synth"),
+            prop("AppRole.Value", value),
+            prop("ServicePrincipal.AppId", APP_ID),
+            prop("ServicePrincipal.DisplayName", SP_LONG),
+            prop("ServicePrincipal.ObjectID", SP_ID),
+            prop("TargetId.ServicePrincipalNames", [opts.appId ?? GRAPH_APP]),
+          ],
+        },
+      ],
+      ...opts.over,
+    });
+  const delegated = (scope: string, result: string, consentType: string) =>
+    roleAssignment({
+      activityDisplayName: "Add delegated permission grant",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: GRAPH_SP,
+          displayName: "Microsoft Graph",
+          modifiedProperties: [
+            prop("DelegatedPermissionGrant.Scope", scope),
+            prop("DelegatedPermissionGrant.ConsentType", consentType),
+            prop("DelegatedPermissionGrant.PrincipalId", "9f9f9f9f-aaaa-4bbb-8ccc-000000000009"),
+            prop("ServicePrincipal.ObjectID", SP_ID),
+            prop("ServicePrincipal.DisplayName", SP_LONG),
+            prop("TargetId.ServicePrincipalNames", [GRAPH_APP]),
+          ],
+        },
+      ],
+    });
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+
+  const outcomes: Array<[string, string]> = [
+    ["failure", "failed"],
+    ["timeout", "timed out"],
+    ["unknownFutureValue", "result unknown"],
+  ];
+  for (const [result, word] of outcomes) {
+    for (const name of [NAME_43, NAME_55]) {
+      it(`a ${result} application grant keeps the whole ${name.length}-char name and grantee`, () => {
+        const d = describeOf(appRole(name, result));
+        expect(d).toContain(
+          `attempted to grant application permission — ${word} ${name} on Microsoft Graph for ${SP_60}`,
+        );
+      });
+    }
+  }
+  it("a failed revoke keeps the whole name", () => {
+    const d = describeOf(appRole(NAME_55, "failure", { remove: true }));
+    expect(d).toContain(
+      `attempted to revoke application permission — failed ${NAME_55} on Microsoft Graph for ${SP_60}`,
+    );
+  });
+  it("a self-grant keeps the whole name; the success sentence is the one the tag rules match", () => {
+    const d = describeOf(
+      appRole(NAME_55, "success", {
+        over: { initiatedBy: { app: { appId: APP_ID, servicePrincipalId: SP_ID, displayName: "Sync" } } },
+      }),
+    );
+    expect(d).toContain(
+      `self-grant: grants application permission ${NAME_55} on Microsoft Graph for ${SP_60}`,
+    );
+  });
+  it("a failed one-user delegated grant keeps the name, the grantee and 'for one user'", () => {
+    const d = describeOf(delegated(NAME_55, "failure", "Principal"));
+    expect(d).toContain(`attempted to grant delegated permission — failed ${NAME_55} on `);
+    expect(d).toContain(` for ${SP_60} (for one user)`);
+  });
+  it("a failed all-users delegated grant keeps the name, the grantee and 'for all users'", () => {
+    const d = describeOf(delegated(NAME_55, "failure", "AllPrincipals"));
+    expect(d).toContain(`— failed ${NAME_55} on `);
+    expect(d).toContain(` for ${SP_60} (for all users)`);
+  });
+  it("an unidentified API with a long name gives way before the permission and the grantee", () => {
+    const d = describeOf(appRole(NAME_55, "failure", { appId: OTHER_APP, apiName: API_LONG }));
+    expect(d).toContain(`— failed ${NAME_55} on API Synthetic`);
+    expect(d).toMatch(new RegExp(`… for ${SP_60}`));
+    expect(d).toContain("API not identified in this record");
+  });
+  it("an ordinary success row reads exactly as before", () => {
+    const d = describeOf(appRole("Mail.Read", "success"));
+    expect(d).toContain("grants application permission Mail.Read on Microsoft Graph for ");
+  });
+});

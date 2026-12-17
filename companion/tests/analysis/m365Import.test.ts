@@ -633,7 +633,7 @@ describe("parseM365Audit — Entra application changes (#931 item 1)", () => {
     const e = r.events[0];
     expect(e.severity).toBe("Medium");
     expect(e.description).toMatch(
-      /attempted to grant application permission RoleManagement\.ReadWrite\.Directory — failed on Microsoft Graph for/,
+      /attempted to grant application permission — failed RoleManagement\.ReadWrite\.Directory on Microsoft Graph for/,
     );
     expect(e.description).toContain("requested, not granted");
   });
