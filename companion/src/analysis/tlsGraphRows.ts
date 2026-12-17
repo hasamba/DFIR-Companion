@@ -20,7 +20,8 @@ import {
 } from "./tlsGraphNodes.js";
 import { mapTlsRows, tallyTls, type TlsTally } from "./tlsSession.js";
 import { currentImportPreGrader } from "./importPreGradeScope.js";
-import { createRowRaiser } from "./rowRaiser.js";
+import { createShapeRaiser } from "./rowRaiser.js";
+import { TLS_GRADES_MAX } from "./tlsShapeRaise.js";
 import { ends, refWords, show } from "./tlsSessionWords.js";
 
 const DESCRIPTION_MAX = 600;
@@ -323,6 +324,8 @@ function mapOverflow(o: TlsGraphOverflow, g: TlsGraph): MappedEvent {
     description: `[overflow: ${plural(o.count, `${KIND_WORDS[o.kind]} node`)} beyond the retained bound folded; none shown]${sensor}${identityMark(key)}`,
     severity: "Info",
     mitre: [],
+    // The raise of the raised nodes it holds (#3770): its words show none, so no rule re-finds it.
+    ...(o.raise ? { ...o.raise, mitre: [...o.raise.mitre] } : {}),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "tls-graph" },
       tlsGraph: {
@@ -358,33 +361,48 @@ export function mapTlsGraphRows(g: TlsGraph, budget: number): MappedEvent[] {
  * to their x509 records and folded first, the late sessions merged after them, the certificate
  * shapes from their own tally), and the graph rows. Inside a pre-grade scope (#3770) the third
  * list holds the rows a tagger rule raises, taken out before either family's budget cut: the
- * raised shapes (tlsShapeRaise.ts) and the retained graph nodes a rule raises. The nodes past
- * TLS_NODES_MAX are folded before any grading; their names are on the graded session rows.
+ * raised shapes (tlsShapeRaise.ts), the graph nodes a rule raises (every node graded before the
+ * TLS_NODES_MAX cut, those past it up to TLS_GRADES_MAX; the fourth value counts the nodes past
+ * that cap), and an overflow row that carries a raise.
  */
 export function tlsFamilies(
   store: TlsObservations,
   budget: number,
-): [MappedEvent[], MappedEvent[], MappedEvent[]] {
+): [MappedEvent[], MappedEvent[], MappedEvent[], number] {
   const joined = joinSessionsToCertificates(store);
   for (const o of joined) tallyTls(o, store.sessionTally, store.raiser);
   mergeLateTally(store);
   const tally = new Map([...store.certTally, ...store.sessionTally]);
-  const graph = buildTlsGraph(store, joined);
   const grader = currentImportPreGrader();
-  if (!grader) return [mapTlsRows(tally, budget), mapTlsGraphRows(graph, budget), []];
+  if (!grader) {
+    const graph = buildTlsGraph(store, joined);
+    return [mapTlsRows(tally, budget), mapTlsGraphRows(graph, budget), [], 0];
+  }
+  // Retained-position nodes are graded uncapped (part A); those past the bound up to the cap.
+  const nodeRaiser = createShapeRaiser(grader, TLS_GRADES_MAX);
+  const graph = buildTlsGraph(
+    store,
+    joined,
+    (n, g, pastBound) =>
+      nodeRaiser.raise(`${n.kind}|${n.sensor}|${n.id}`, () => mapNode(n, g, false), pastBound) ?? undefined,
+  );
   const raisedShapes = new Map<string, TlsTally>();
   const rest = new Map<string, TlsTally>();
   for (const [key, t] of tally) (t.raise ? raisedShapes : rest).set(key, t);
-  const raiseOf = createRowRaiser(grader, { memo: false }); // every node row carries its own mark
-  const raisedNodes: TlsNode[] = [];
-  const restNodes: TlsNode[] = [];
-  for (const n of graph.nodes) (raiseOf(mapNode(n, graph, false)) ? raisedNodes : restNodes).push(n);
+  const raisedNodes = graph.nodes.filter((n) => graph.raises?.has(n));
+  const restNodes = graph.nodes.filter((n) => !graph.raises?.has(n));
+  const overflows = [...graph.overflow.values()];
   return [
     mapTlsRows(rest, budget),
     [
       ...restNodes.slice(0, budget).map((n) => mapNode(n, graph)),
-      ...[...graph.overflow.values()].map((o) => mapOverflow(o, graph)),
+      ...overflows.filter((o) => !o.raise).map((o) => mapOverflow(o, graph)),
     ],
-    [...mapTlsRows(raisedShapes, raisedShapes.size), ...raisedNodes.map((n) => mapNode(n, graph))],
+    [
+      ...mapTlsRows(raisedShapes, raisedShapes.size),
+      ...raisedNodes.map((n) => mapNode(n, graph)),
+      ...overflows.filter((o) => o.raise).map((o) => mapOverflow(o, graph)),
+    ],
+    nodeRaiser.ungraded,
   ];
 }

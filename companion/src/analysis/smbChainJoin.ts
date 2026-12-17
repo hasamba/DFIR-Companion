@@ -17,16 +17,22 @@
 // true total — never "first N seen, denial or not."
 
 import type { SmbObservation } from "./smbChainRead.js";
+import type { LateRecordRaiser } from "./lateRecordRaise.js";
 
-/** Observations retained; records past it are counted, never read or joined. */
+/**
+ * Observations retained; records past it are counted, never joined — inside an import's pre-grade
+ * scope each is graded first, and one a tagger rule raises is kept (lateRecordRaise.ts, #3770).
+ */
 export const SMB_OBSERVATIONS_MAX = 65_536;
 /** Operations kept per file (`flowId + fuid`); the rest are counted, never silently dropped. */
 export const SMB_BUCKET_MAX = 64;
 
 export interface SmbOperations {
   observations: SmbObservation[];
-  /** Records past SMB_OBSERVATIONS_MAX — never read, never joined. */
+  /** Records past SMB_OBSERVATIONS_MAX — never joined. */
   overflow: number;
+  /** Records past the bound a tagger rule raises (#3770); absent outside a pre-grade scope. */
+  late?: LateRecordRaiser<SmbObservation>;
 }
 
 export function emptySmbOperations(): SmbOperations {
@@ -34,11 +40,8 @@ export function emptySmbOperations(): SmbOperations {
 }
 
 export function addSmb(sink: SmbOperations, o: SmbObservation): void {
-  if (sink.observations.length >= SMB_OBSERVATIONS_MAX) {
-    sink.overflow++;
-    return;
-  }
-  sink.observations.push(o);
+  if (sink.observations.length < SMB_OBSERVATIONS_MAX) sink.observations.push(o);
+  else if (!sink.late?.offer(o)) sink.overflow++;
 }
 
 export type SmbJoinState =

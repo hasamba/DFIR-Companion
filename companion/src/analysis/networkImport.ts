@@ -21,7 +21,14 @@
 
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
-import { interleave, noteNetworkStream, selectFlows } from "./networkImportDecisions.js";
+import {
+  interleave,
+  noteNetworkStream,
+  selectFlows,
+  ungradedCounts,
+  type UngradedCounts,
+} from "./networkImportDecisions.js";
+import { admitLateRecords, attachLateRaisers } from "./lateRecordRaise.js";
 import { readSuricataCertificates, readSuricataTls, readZeekSsl, readZeekX509 } from "./tlsSession.js";
 import { addTls, emptyTlsObservations } from "./tlsGraphJoin.js";
 import { tlsFamilies } from "./tlsGraphRows.js";
@@ -180,7 +187,8 @@ export function inferZeekStream(row: Row): string {
   return "";
 }
 
-export interface NetworkParseResult {
+// UngradedCounts: the rows the import's pre-grade never checked against the tagger rules (#3770).
+export interface NetworkParseResult extends UngradedCounts {
   events: SiemEvent[];
   iocs: SiemIoc[];
   total: number; // records found
@@ -190,10 +198,6 @@ export interface NetworkParseResult {
   alerts: number; // detection records (Suricata alert + Zeek notice) seen
   format: string; // "suricata" | "zeek" | "mixed" | "empty"
   hostname: string;
-  // Rows the import's pre-grade never checked against the tagger rules (#3770): flows past
-  // FLOW_GRADES_MAX, records of new certificate and late-session TLS shapes past TLS_GRADES_MAX. Absent when none.
-  flowsUngraded?: number;
-  tlsRecordsUngraded?: number;
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -517,6 +521,8 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   const webObs = emptyWebObservations();
   const dnsObs = emptyDnsObservations();
   const smbOps = emptySmbOperations();
+  const late = { dns: dnsObs, web: webObs, smb: smbOps };
+  attachLateRaisers(late); // records past the DNS / web / SMB read bounds, graded as read (#3770)
   let flowHost = "";
   let alerts = 0;
   let sawSuricata = false,
@@ -624,7 +630,8 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   if (flows.omitted > 0) opts.debug?.omitted("over_flow_budget", flows.omitted);
   // TLS session rows (the retained sessions joined to their x509 records first) and the
   // relationship rows one upload establishes (#997) are two families.
-  const [tlsRows, tlsGraphRows, tlsRaised] = tlsFamilies(tlsObs, flowBudget);
+  const [tlsRows, tlsGraphRows, tlsRaised, tlsNodesUngraded] = tlsFamilies(tlsObs, flowBudget);
+  admitLateRecords(late);
   pairSuricataQueries(dnsObs.dns, dnsObs.suricataQueries); // #996 — before the join reads dnsObs.dns
   // Request and transfer rows: joined through the identifiers both records carry, each chain's
   // indicators minted against its row key so the hash IOC's provenance names the transfer row.
@@ -634,7 +641,13 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   const dnsRows = mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget);
   // SMB operation rows, joined by file identity (not share context) and to a matching fileinfo
   // transfer where one exists (#1085, importer half of #933 item 4).
-  const smbRows = selectSmbRows(joinSmbChains(smbOps), webObs.transfers, smbOps.overflow, flowBudget);
+  const smbRows = selectSmbRows(
+    joinSmbChains(smbOps),
+    webObs.transfers,
+    smbOps.overflow,
+    flowBudget,
+    smbOps.late?.overflowRaise.get("smb"),
+  );
   mapped.push(...flows.raised, ...tlsRaised, ...webRows.raised, ...dnsRows.raised, ...smbRows.raised);
   const telemetryBudget = Math.max(0, flowBudget - mapped.length);
   mapped.push(
@@ -666,7 +679,13 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     alerts,
     format,
     hostname,
-    ...(flows.ungraded ? { flowsUngraded: flows.ungraded } : {}),
-    ...(tlsObs.raiser?.ungraded ? { tlsRecordsUngraded: tlsObs.raiser.ungraded } : {}),
+    ...ungradedCounts({
+      flowsUngraded: flows.ungraded,
+      tlsRecordsUngraded: tlsObs.raiser?.ungraded,
+      tlsNodesUngraded,
+      dnsRecordsUngraded: dnsObs.late?.ungraded,
+      webRecordsUngraded: (webObs.lateRequests?.ungraded ?? 0) + (webObs.lateTransfers?.ungraded ?? 0),
+      smbRecordsUngraded: smbOps.late?.ungraded,
+    }),
   };
 }

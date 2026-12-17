@@ -9,7 +9,9 @@
 // returned for another name. Every lead state names what the records establish and no more:
 // order and address, never cause.
 //
-// Bounds: DNS observations past DNS_OBSERVATIONS_MAX are counted per source and never read;
+// Bounds: DNS observations past DNS_OBSERVATIONS_MAX are counted per source and never joined —
+// inside an import's pre-grade scope each is graded first, and one a tagger rule raises is kept
+// beside the retained ones (lateRecordRaise.ts, #3770);
 // connection records past CONN_INDEX_MAX disable the join for every lead (no partial index ever
 // computes a "first connection"); each pair's list is sorted once, every lookup is a binary
 // search or a prefix read, and nothing scans a pair's list per lead.
@@ -17,6 +19,7 @@
 import { DNS_FIXED_WINDOW_S, DNS_WINDOW_SLACK_S, gapBand } from "./canonicalDns.js";
 import type { DnsGapBand, DnsLeadState, DnsReply } from "./canonicalDns.js";
 import type { ConnObservation, DnsObservation, DnsSource, SuricataQueryCandidate } from "./dnsWireRead.js";
+import type { LateRecordRaiser } from "./lateRecordRaise.js";
 
 // Re-exported unchanged for this file's own existing importers (siemDnsConnJoin.ts,
 // dnsWireWords.ts, dnsWireRows.ts, quarantineJoin.ts) — the real definitions moved to
@@ -70,6 +73,8 @@ export interface DnsObservations {
   connUnplaced: number;
   /** Suricata query-type events, held only to pair against a v1 answer's missing question (#996). */
   suricataQueries: SuricataQueryCandidate[];
+  /** Records past DNS_OBSERVATIONS_MAX a tagger rule raises (#3770); absent outside a pre-grade scope. */
+  late?: LateRecordRaiser<DnsObservation>;
 }
 
 export function emptyDnsObservations(): DnsObservations {
@@ -88,6 +93,11 @@ export function addDns(sink: DnsObservations, o: DnsObservation): void {
     sink.dns.push(o);
     return;
   }
+  if (!sink.late?.offer(o)) countDnsOverflow(sink, o);
+}
+
+/** One record past the read bound, counted against its source's overflow row. */
+export function countDnsOverflow(sink: DnsObservations, o: DnsObservation): void {
   const over = sink.dnsOverflow.get(o.source);
   if (over) {
     over.count += 1;

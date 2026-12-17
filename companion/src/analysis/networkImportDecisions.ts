@@ -107,11 +107,38 @@ export function selectFlows(
   };
 }
 
+/**
+ * Rows an import's pre-grade never checked against the tagger rules (#3770): flows past
+ * FLOW_GRADES_MAX, records of new TLS shapes past TLS_GRADES_MAX, TLS graph nodes, and DNS / web /
+ * SMB records past their read bound, beyond each grading cap. Absent when none.
+ */
+export interface UngradedCounts {
+  flowsUngraded?: number;
+  tlsRecordsUngraded?: number;
+  tlsNodesUngraded?: number;
+  dnsRecordsUngraded?: number;
+  webRecordsUngraded?: number;
+  smbRecordsUngraded?: number;
+}
+
+const UNGRADED_WORDS: [keyof UngradedCounts, string][] = [
+  ["flowsUngraded", "flow(s)"],
+  ["tlsRecordsUngraded", "TLS record(s)"],
+  ["tlsNodesUngraded", "TLS graph node(s)"],
+  ["dnsRecordsUngraded", "DNS record(s)"],
+  ["webRecordsUngraded", "web record(s)"],
+  ["smbRecordsUngraded", "SMB record(s)"],
+];
+
+/** Only the non-zero counts, so a result with none carries no field (byte-identical output). */
+export function ungradedCounts(p: Partial<Record<keyof UngradedCounts, number | undefined>>): UngradedCounts {
+  return Object.fromEntries(UNGRADED_WORDS.flatMap(([k]) => (p[k] ? [[k, p[k]]] : [])));
+}
+
 /** The import note's clause for rows the pre-grade never checked (#3770); "" when there are none. */
-export function ungradedNote(p: { flowsUngraded?: number; tlsRecordsUngraded?: number }): string {
-  const parts = [
-    ...(p.flowsUngraded ? [`${p.flowsUngraded} flow(s)`] : []),
-    ...(p.tlsRecordsUngraded ? [`${p.tlsRecordsUngraded} TLS record(s)`] : []),
-  ];
-  return parts.length ? `${parts.join(" and ")} not checked against the tagger rules` : "";
+export function ungradedNote(p: UngradedCounts): string {
+  const parts = UNGRADED_WORDS.flatMap(([k, words]) => (p[k] ? [`${p[k]} ${words}`] : []));
+  if (!parts.length) return "";
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `${list} not checked against the tagger rules`;
 }

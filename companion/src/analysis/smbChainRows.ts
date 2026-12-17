@@ -20,7 +20,7 @@
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
 import type { MappedEvent } from "./siemImport.js";
 import { breakHashRuns, identityMark, keyDigest, showToken } from "./recordIdentity.js";
-import type { SmbChain, SmbJoinState } from "./smbChainJoin.js";
+import { joinSmbChains, type SmbChain, type SmbJoinState } from "./smbChainJoin.js";
 import type { SmbObservation } from "./smbChainRead.js";
 import type { TransferObservation } from "./webChainRead.js";
 import type { SmbBlock, SmbFileinfoJoin, SmbOutcome } from "./canonicalWeb.js";
@@ -313,12 +313,14 @@ export function tallySmbChains(chains: readonly SmbChain[], budget: number): Smb
 }
 
 /** One Info row disclosing SMB records the importer never read — the global SMB_OBSERVATIONS_MAX bound. */
-function overflowRow(count: number): MappedEvent {
+function overflowRow(count: number, raise?: Raise): MappedEvent {
   return {
     timestamp: "",
     description: `SMB: ${count} record${count === 1 ? "" : "s"} not read — the upload's SMB record bound was reached`,
     severity: "Info",
     mitre: [],
+    // The raise of the late raised records it counts (#3770): its words show none of them.
+    ...(raise ? { ...raise, mitre: [...raise.mitre] } : {}),
     origin: "wire",
     aggKey: "smb|overflow",
     sources: ["Suricata"],
@@ -372,6 +374,7 @@ export function selectSmbRows(
   fileinfoTransfers: readonly TransferObservation[],
   overflow: number,
   budget: number,
+  overflowRaise?: Raise,
   grader: RowPreGrader | undefined = currentImportPreGrader(),
 ): SmbRows {
   if (!grader)
@@ -393,6 +396,21 @@ export function selectSmbRows(
   const rowOf = (x: { chain: number; row: number }): MappedEvent =>
     (full.get(x.chain) ?? full.set(x.chain, chainRows(chains[x.chain], index)).get(x.chain)!)[x.row];
   const ranked = unraised.map(rowOf);
-  if (overflow > 0) ranked.push(overflowRow(overflow));
-  return { raised: worstRaisedFirst(raised, budget).map(rowOf), ranked };
+  const kept = worstRaisedFirst(raised, budget).map(rowOf);
+  if (overflow > 0) (overflowRaise ? kept : ranked).push(overflowRow(overflow, overflowRaise));
+  return { raised: kept, ranked };
+}
+
+/**
+ * A record past the read bound on its own (lateRecordRaise.ts, #3770): its shape key (every fact
+ * but the per-record locators and time) and its row without an envelope, as `selectSmbRows` grades it.
+ */
+export function smbProbeKey(o: SmbObservation): string {
+  const { locator: _l, timestamp: _t, smbId: _s, txId: _x, ...facts } = o;
+  return `smb|${stableJson(facts)}`;
+}
+
+export function smbProbeRow(o: SmbObservation): MappedEvent {
+  const chain = joinSmbChains({ observations: [o], overflow: 0 })[0];
+  return chainRows(chain, new Map(), false)[0];
 }

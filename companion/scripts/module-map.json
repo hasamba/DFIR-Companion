@@ -593,6 +593,7 @@
     "dnsRecord.ts": "analysis/ingest",
     "dnsVariantPreGrade.ts": "analysis/ingest",
     "rowRaiser.ts": "analysis/ingest",
+    "lateRecordRaise.ts": "analysis/ingest",
     "dnsServerRecord.ts": "analysis/ingest",
     "dnsResolverEndpointJoin.ts": "analysis/timeline",
     "supportBundleZip.ts": "analysis/ingest",

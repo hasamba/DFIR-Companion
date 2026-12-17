@@ -129,6 +129,20 @@ function shapeRaiser(
   };
 }
 
+/**
+ * The row one DNS record would map to on its own, without an envelope: the pre-grade probe of a
+ * record past the read bound (lateRecordRaise.ts, #3770), graded exactly as a new shape is above.
+ */
+export function dnsProbeRow(key: string, chain: DnsChain): MappedEvent {
+  const ttl = ttlRange(chain.dns);
+  const first: DnsTallyRow = { chain, ...(ttl ? { ttl } : {}) };
+  return mapRow(
+    { key, source: chain.dns.source, first, count: 1, firstTs: chain.dns.timestamp, rank: 0 },
+    undefined,
+    false,
+  );
+}
+
 // The TTLs the WINDOWS were read against: address values only — a CNAME's TTL bounds no lead.
 function ttlRange(d: DnsObservation): { min: number; max: number } | undefined {
   let range: { min: number; max: number } | undefined;
@@ -144,7 +158,8 @@ function ttlRange(d: DnsObservation): { min: number; max: number } | undefined {
  * Fold every joined chain into row shapes, then mint each retained row's query indicator against
  * its key so the domain IOC's provenance names the row. Minting per RETAINED row (not per chain)
  * keeps one name queried by ten thousand clients from appending ten thousand keys one by one.
- * Records past the retained bound join their source's overflow row: counted, never read.
+ * Records past the retained bound join their source's overflow row: counted, never joined (a
+ * record a rule raises is kept instead, lateRecordRaise.ts, #3770).
  */
 export function tallyDnsChains(
   obs: DnsObservations,
@@ -190,6 +205,9 @@ export function tallyDnsChains(
       sink.overflowRaise.set(folded.source, worseRaise(sink.overflowRaise.get(folded.source), lost));
   }
   for (const [source, over] of obs.dnsOverflow) foldOverflow(sink, source, over.firstTs, over.count);
+  // Late raised records that did not fit the kept list carry their raise onto the overflow row (#3770).
+  for (const [source, raise] of obs.late?.overflowRaise ?? [])
+    sink.overflowRaise.set(source, worseRaise(sink.overflowRaise.get(source), raise));
   const keysByIoc = new Map<string, { ioc: SiemIoc; keys: string[] }>();
   for (const row of sink.rows.values()) {
     const d = row.first?.chain.dns;

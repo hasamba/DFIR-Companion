@@ -15,6 +15,7 @@ import {
 } from "../siemImport.js";
 import { clockDisputeText } from "../siemFieldPick.js";
 import { parseSocrates, type SocratesImportOptions } from "../socratesImport.js";
+import { ungradedNote } from "../networkImportDecisions.js";
 
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import { parseTheHive, type TheHiveImportOptions } from "../theHiveImport.js";
@@ -585,7 +586,8 @@ export async function importSocrates(
     timelineNote:
       `SO-CRATES import (${parsed.format}): ${parsed.events.length} detection event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      ` — ${parsed.alerts} Suricata alert(s), ${parsed.yara} YARA, ${parsed.sigma} Sigma, ${parsed.iocs.length} IOC(s)`,
+      ` — ${parsed.alerts} Suricata alert(s), ${parsed.yara} YARA, ${parsed.sigma} Sigma, ${parsed.iocs.length} IOC(s)` +
+      (ungradedNote(parsedRaw) ? `; ${ungradedNote(parsedRaw)}` : ""),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);

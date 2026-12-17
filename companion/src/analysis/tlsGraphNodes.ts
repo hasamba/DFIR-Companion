@@ -5,11 +5,14 @@
 // "at least" past it; every derived claim (a name not listed by the certificate, an issuer string
 // shared, the same DNS names on a renewal) is made only when the records it needs are complete
 // and agree, and otherwise says why it was not made. Retention is order-independent: nodes are
-// built completely, sorted, and the first TLS_NODES_MAX per kind are kept.
+// built completely, sorted, and the first TLS_NODES_MAX per kind are kept. Inside an import's
+// pre-grade scope (#3770) every node is graded before that cut: the raised ones are kept first, and
+// one that still folds carries its raise onto the overflow row.
 
 import type { TlsGraphLead, TlsGraphNodeKind } from "./canonicalTls.js";
 import { asciiName, isValidQueryName } from "./dnsRecord.js";
 import { keyDigest } from "./recordIdentity.js";
+import { worseRaise, worstRaisedFirst, type Raise } from "./rowRaiser.js";
 import { sensorKeyOf, type TlsObservations } from "./tlsGraphJoin.js";
 import { isTlsHostname, NAMES_KEPT_MAX, type CertRef, type TlsObservation } from "./tlsSession.js";
 import { show } from "./tlsSessionWords.js";
@@ -132,10 +135,20 @@ export interface TlsGraphOverflow {
   sources: string[];
   count: number;
   firstTs: string;
+  /** The worst raise of the raised nodes it holds (#3770); absent outside a pre-grade scope. */
+  raise?: Raise;
 }
+
+/**
+ * A node's raise inside a pre-grade scope (#3770), undefined when none or not graded. `pastBound`:
+ * the node sorts past TLS_NODES_MAX of its kind (graded up to the caller's cap).
+ */
+export type TlsNodeRaiser = (n: TlsNode, g: TlsGraph, pastBound: boolean) => Raise | undefined;
 
 export interface TlsGraph {
   nodes: TlsNode[];
+  /** The retained nodes a tagger rule raises (#3770); absent outside a pre-grade scope. */
+  raises?: Map<TlsNode, Raise>;
   /** Nodes past TLS_NODES_MAX, counted per kind, sensor and source set — `kind|sensor|sources` → row. */
   overflow: Map<string, TlsGraphOverflow>;
   coverage: {
@@ -406,7 +419,11 @@ function sameNamesOf(
   return namesDigest(a.dnsNames) === namesDigest(b.dnsNames);
 }
 
-export function buildTlsGraph(store: TlsObservations, sessions: TlsObservation[]): TlsGraph {
+export function buildTlsGraph(
+  store: TlsObservations,
+  sessions: TlsObservation[],
+  raiseOf?: TlsNodeRaiser,
+): TlsGraph {
   const nodes = new Map<string, TlsNode>();
   const get = (kind: TlsGraphNodeKind, id: string, sensor: string): TlsNode => {
     const key = `${kind}|${sensor}|${id}`;
@@ -507,24 +524,71 @@ export function buildTlsGraph(store: TlsObservations, sessions: TlsObservation[]
       (a.first ?? Number.MAX_SAFE_INTEGER) - (b.first ?? Number.MAX_SAFE_INTEGER) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
-  const kept: TlsNode[] = [];
+  const graph: TlsGraph = { nodes: [], overflow: new Map(), coverage };
+  return raiseOf ? retainRaised(graph, built, raiseOf) : retain(graph, built);
+}
+
+function retain(graph: TlsGraph, built: readonly TlsNode[]): TlsGraph {
   const perKind = new Map<TlsGraphNodeKind, number>();
-  const overflow: TlsGraph["overflow"] = new Map();
   for (const n of built) {
     const k = perKind.get(n.kind) ?? 0;
     if (k < TLS_NODES_MAX) {
       perKind.set(n.kind, k + 1);
-      kept.push(n);
-      continue;
-    }
-    const ts = n.first !== undefined ? new Date(n.first).toISOString() : "";
-    const sources = [...n.sources].sort();
-    const key = `${n.kind}|${n.sensor}|${sources.join(",")}`;
-    const over = overflow.get(key);
-    if (over) {
-      over.count += 1;
-      if (ts && (!over.firstTs || ts < over.firstTs)) over.firstTs = ts;
-    } else overflow.set(key, { kind: n.kind, sensor: n.sensor, sources, count: 1, firstTs: ts });
+      graph.nodes.push(n);
+    } else foldNode(graph.overflow, n, undefined);
   }
-  return { nodes: kept, overflow, coverage };
+  return graph;
+}
+
+// Inside a pre-grade scope (#3770): every node graded (past the bound, up to the raiser's cap), then
+// per kind the raised nodes first, worst first, then the unraised in order, up to TLS_NODES_MAX; a
+// raised node that still folds carries its raise onto the overflow row. No raise: `retain` exactly.
+function retainRaised(graph: TlsGraph, built: readonly TlsNode[], raiseOf: TlsNodeRaiser): TlsGraph {
+  const graded = new Map<TlsNode, Raise>();
+  const byKind = new Map<TlsGraphNodeKind, TlsNode[]>();
+  for (const n of built) {
+    const list = byKind.get(n.kind) ?? byKind.set(n.kind, []).get(n.kind)!;
+    const raise = raiseOf(n, graph, list.length >= TLS_NODES_MAX);
+    if (raise) graded.set(n, raise);
+    list.push(n);
+  }
+  const raises = new Map<TlsNode, Raise>();
+  const keep = new Set<TlsNode>();
+  for (const list of byKind.values()) {
+    const raised = worstRaisedFirst(
+      list.flatMap((node) => (graded.has(node) ? [{ node, raise: graded.get(node)! }] : [])),
+      TLS_NODES_MAX,
+    );
+    for (const x of raised) {
+      keep.add(x.node);
+      raises.set(x.node, x.raise);
+    }
+    const plain = list.filter((n) => !graded.has(n)).slice(0, TLS_NODES_MAX - raised.length);
+    for (const n of plain) keep.add(n);
+  }
+  for (const n of built) {
+    if (keep.has(n)) graph.nodes.push(n);
+    else foldNode(graph.overflow, n, graded.get(n));
+  }
+  return { ...graph, raises };
+}
+
+function foldNode(overflow: TlsGraph["overflow"], n: TlsNode, raise: Raise | undefined): void {
+  const ts = n.first !== undefined ? new Date(n.first).toISOString() : "";
+  const sources = [...n.sources].sort();
+  const key = `${n.kind}|${n.sensor}|${sources.join(",")}`;
+  const over = overflow.get(key);
+  if (over) {
+    over.count += 1;
+    if (ts && (!over.firstTs || ts < over.firstTs)) over.firstTs = ts;
+    if (raise) over.raise = worseRaise(over.raise, raise);
+  } else
+    overflow.set(key, {
+      kind: n.kind,
+      sensor: n.sensor,
+      sources,
+      count: 1,
+      firstTs: ts,
+      ...(raise ? { raise: worseRaise(undefined, raise) } : {}),
+    });
 }

@@ -279,8 +279,7 @@ function fold(sink: WebSink, shape: Shape, raiser?: ShapeRaiser): void {
     if (ts && (!existing.firstTs || ts < existing.firstTs)) existing.firstTs = ts;
     return;
   }
-  const probe = { kind, source, first, inspection, count: 1, firstTs: ts, key, namesFile, graded };
-  const raise = raiser?.raise(key, () => mapRow(probe, false)) ?? undefined;
+  const raise = raiser?.raise(key, () => mapRow(probeTally(shape), false)) ?? undefined;
   const rank = priority(shape) + (raise ? RAISED_RANK : 0);
   const retained = sink.byPriority.reduce((n, set) => n + set.size, 0);
   if (retained >= WEB_SHAPES_MAX) {
@@ -313,7 +312,8 @@ function fold(sink: WebSink, shape: Shape, raiser?: ShapeRaiser): void {
 /**
  * Fold every joined chain into row shapes, minting each chain's indicators against its row key so
  * the hash IOC's provenance names the transfer row (extractedFrom). Records past the retained
- * bound (WebObservations overflow) join their source's overflow row: counted, never read.
+ * bound (WebObservations overflow) join their source's overflow row: counted, never joined (a record
+ * a rule raises is kept instead, lateRecordRaise.ts, #3770).
  */
 export function tallyWebChains(
   obs: WebObservations,
@@ -325,59 +325,78 @@ export function tallyWebChains(
   const raiser = grader ? createShapeRaiser(grader) : undefined;
   const requests = newWebSink();
   const transfers = newWebSink();
-  const hasDigest = (x: { sha256?: string; md5?: string; sha1?: string }): boolean =>
-    !!(x.sha256 || x.md5 || x.sha1);
   for (const c of joined.requests) {
-    const inspection = inspect(c);
-    const key = requestKey(c, inspection);
+    const shape = requestShape(c);
     const rowIocs = new Map<string, SiemIoc>();
     requestIocs(c, rowIocs);
-    mergeRowIocs(iocSink, rowIocs, key);
-    const cov = hopCoverage(c);
-    const namesFile = c.bodies.some((h) => {
-      const coverage = cov(h);
-      return !!h.transfer && !!coverage && isFileIdentity(coverage) && hasDigest(h.transfer);
-    });
-    const graded = Boolean(inspection.attack) || inspection.spillFamilies.length > 0;
-    fold(
-      requests,
-      {
-        key,
-        kind: "web",
-        source: c.req.source,
-        ts: c.req.timestamp,
-        first: c,
-        namesFile,
-        graded,
-        inspection,
-      },
-      raiser,
-    );
+    mergeRowIocs(iocSink, rowIocs, shape.key);
+    fold(requests, shape, raiser);
   }
   for (const c of joined.transfers) {
-    const key = transferKey(c);
+    const shape = transferShape(c);
     const rowIocs = new Map<string, SiemIoc>();
     transferIocs(c, rowIocs);
-    mergeRowIocs(iocSink, rowIocs, key);
-    const namesFile = isFileIdentity(c.coverage) && hasDigest(c.xfer);
-    fold(
-      transfers,
-      {
-        key,
-        kind: "transfer",
-        source: c.xfer.source,
-        ts: c.xfer.timestamp,
-        first: c,
-        namesFile,
-        graded: false,
-      },
-      raiser,
-    );
+    mergeRowIocs(iocSink, rowIocs, shape.key);
+    fold(transfers, shape, raiser);
   }
-  for (const [source, n] of obs.requestsOverflow) foldOverflow(requests, "web", source, "", n);
-  for (const [source, n] of obs.transfersOverflow) foldOverflow(transfers, "transfer", source, "", n);
+  // Late raised records that did not fit the kept list carry their raise onto the overflow row (#3770).
+  for (const [source, n] of obs.requestsOverflow)
+    foldOverflow(requests, "web", source, "", n, obs.lateRequests?.overflowRaise.get(source));
+  for (const [source, n] of obs.transfersOverflow)
+    foldOverflow(transfers, "transfer", source, "", n, obs.lateTransfers?.overflowRaise.get(source));
   return { requests, transfers };
 }
+
+const hasDigest = (x: { sha256?: string; md5?: string; sha1?: string }): boolean =>
+  !!(x.sha256 || x.md5 || x.sha1);
+
+function requestShape(c: RequestChain): Shape {
+  const inspection = inspect(c);
+  const cov = hopCoverage(c);
+  const namesFile = c.bodies.some((h) => {
+    const coverage = cov(h);
+    return !!h.transfer && !!coverage && isFileIdentity(coverage) && hasDigest(h.transfer);
+  });
+  return {
+    key: requestKey(c, inspection),
+    kind: "web",
+    source: c.req.source,
+    ts: c.req.timestamp,
+    first: c,
+    namesFile,
+    graded: Boolean(inspection.attack) || inspection.spillFamilies.length > 0,
+    inspection,
+  };
+}
+
+function transferShape(c: TransferChain): Shape {
+  return {
+    key: transferKey(c),
+    kind: "transfer",
+    source: c.xfer.source,
+    ts: c.xfer.timestamp,
+    first: c,
+    namesFile: isFileIdentity(c.coverage) && hasDigest(c.xfer),
+    graded: false,
+  };
+}
+
+/**
+ * One request or transfer chain's shape key and the row it would map to, without an envelope: the
+ * pre-grade probe of a record past the read bound (lateRecordRaise.ts, #3770), as `fold` grades it.
+ */
+export function webProbe(
+  c: RequestChain | TransferChain,
+  kind: "web" | "transfer",
+): { key: string; probe: () => MappedEvent } {
+  const shape = kind === "web" ? requestShape(c as RequestChain) : transferShape(c as TransferChain);
+  return { key: shape.key, probe: () => mapRow(probeTally(shape), false) };
+}
+
+const probeTally = (shape: Shape): WebTally => {
+  const { kind, source, first, inspection, ts, key, namesFile, graded } = shape;
+  return { kind, source, first, inspection, count: 1, firstTs: ts, key, namesFile, graded };
+};
 
 // ───────────────────────────── rows ─────────────────────────────
 

@@ -43,9 +43,16 @@ shapes, SMB operations in file order) and its share of the event limit. A late P
 bigger ones, keeps its grade. Flow rows the bundled RDP rule grades Low (port 3389) now outrank
 ungraded telemetry at the event limit, so a capture with many RDP flows can fill the network share
 of the limit with them. One upload grades at most 100,000 distinct flows, and at most 100,000
-distinct TLS certificates and sessions past the first 65,536; the import note says how many flows
-and TLS records it did not check. DNS, web and SMB
-records past the first 65,536 in one upload are not graded this way yet.
+distinct TLS certificates and sessions past the first 65,536. TLS relationship (graph) rows are
+graded before their 8,192-per-kind limit, so a rule-matched name or certificate is kept first.
+
+DNS, web and SMB records past the first 65,536 of each kind in one upload are still not joined,
+but each is checked against the rules as it is read. A record a rule grades higher is kept and
+shown as its own row, with its joins worked out like the others; up to 8,192 such record shapes
+are kept per kind, worst grade first, and the rest are counted in the summary row, which keeps the
+highest grade. Repeats of a kept record are counted in the summary row. One upload checks at most
+100,000 distinct shapes past the limit per kind. The import note (Network and SO-CRATES imports)
+says how many flows, TLS records, TLS graph nodes, and DNS, web and SMB records it did not check.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
 what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
