@@ -12,6 +12,10 @@ import { createTimelineSelection } from "../../src/analysis/ai/synthesisPromptEv
 import { auditCoverage } from "../../src/analysis/ai/synthesisPrompt.js";
 import { busyPeriodSplit, coverageLabel } from "../../src/analysis/synthMeta.js";
 import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
+import { parseM365Audit } from "../../src/analysis/m365Import.js";
+import { parseCloudTrail } from "../../src/analysis/awsImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
 
 // #3733: suspicious cloud sign-ins OUTSIDE the busiest period (a spray hours before the burst) keep a
 // small, capped share of the prompt — one seat per account + source address pair, earliest first.
@@ -134,6 +138,113 @@ describe("which rows are cloud sign-ins", () => {
   });
 });
 
+/** An imported row as the forensic timeline holds it. */
+const row = (e: SiemEvent): ForensicEvent => ({
+  id: "imported",
+  timestamp: e.timestamp,
+  description: e.description,
+  severity: e.severity,
+  mitreTechniques: [],
+  relatedFindingIds: [],
+  sourceScreenshots: [],
+  canonical: e.canonical,
+});
+
+describe("cloud sign-ins as the real importers write them", () => {
+  // The severities are recorded so the report can say which real rows qualify on their own grade.
+  it("an Entra sign-in-log failure", () => {
+    const [imported] = parseM365Audit(
+      JSON.stringify([
+        {
+          id: "s-1",
+          createdDateTime: "2026-03-10T09:00:00Z",
+          userPrincipalName: "user01@example.test",
+          ipAddress: "203.0.113.7",
+          appDisplayName: "Office 365 Exchange Online",
+          status: { errorCode: 50126 },
+          riskLevelDuringSignIn: "none",
+        },
+      ]),
+    ).events;
+    const e = row(imported);
+    expect(isCloudSignIn(e)).toBe(true);
+    expect(signInPairKey(e)).toBe("user01@example.test|203.0.113.7");
+  });
+
+  it("a UAL UserLoginFailed", () => {
+    const [imported] = parseM365Audit(
+      JSON.stringify([
+        {
+          Id: "u-1",
+          OrganizationId: "tenant-a",
+          CreationTime: "2026-03-10T09:00:00",
+          Operation: "UserLoginFailed",
+          Workload: "AzureActiveDirectory",
+          RecordType: 15,
+          UserId: "user01@example.test",
+          ClientIP: "203.0.113.7",
+        },
+      ]),
+    ).events;
+    const e = row(imported);
+    expect(isCloudSignIn(e)).toBe(true);
+    expect(signInPairKey(e)).toBe("user01@example.test|203.0.113.7");
+    expect(e.severity).toBe("Medium");
+  });
+
+  it("an AWS ConsoleLogin", () => {
+    const [imported] = parseCloudTrail(
+      JSON.stringify({
+        Records: [
+          {
+            eventVersion: "1.08",
+            eventTime: "2026-03-10T09:00:00Z",
+            eventSource: "signin.amazonaws.com",
+            eventName: "ConsoleLogin",
+            awsRegion: "us-east-1",
+            sourceIPAddress: "203.0.113.7",
+            userIdentity: {
+              type: "IAMUser",
+              principalId: "AIDAEXAMPLE000000001",
+              arn: "arn:aws:iam::111111111111:user/user01",
+              accountId: "111111111111",
+              userName: "user01",
+            },
+            responseElements: { ConsoleLogin: "Failure" },
+            eventID: "00000000-0000-4000-8000-0000000000e1",
+          },
+        ],
+      }),
+    ).events;
+    const e = row(imported);
+    expect(isCloudSignIn(e)).toBe(true);
+    expect(signInPairKey(e)).toMatch(/user01.*\|203\.0\.113\.7$/);
+  });
+
+  it("a Google Workspace login_failure", () => {
+    const [imported] = parseGoogleWorkspaceReport(
+      JSON.stringify([
+        {
+          kind: "admin#reports#activity",
+          id: {
+            time: "2026-03-10T09:00:00.000Z",
+            uniqueQualifier: "-1",
+            applicationName: "login",
+            customerId: "C01abc",
+          },
+          actor: { email: "user01@example.test", profileId: "1234" },
+          ipAddress: "203.0.113.7",
+          events: [{ type: "login", name: "login_failure", parameters: [] }],
+        },
+      ]),
+    ).events;
+    const e = row(imported);
+    expect(isCloudSignIn(e)).toBe(true);
+    expect(signInPairKey(e)).toBe("user01@example.test|203.0.113.7");
+    expect(e.severity).toBe("Medium");
+  });
+});
+
 describe("out-of-burst sign-in seats in the overflow branch (#3733)", () => {
   const rows = caseRows();
   const period = findBusyPeriod(rows) as BusyPeriod;
@@ -202,6 +313,20 @@ describe("out-of-burst sign-in seats in the overflow branch (#3733)", () => {
     expect(sel.events).toHaveLength(600);
   });
 
+  it("High sign-ins the anchors already keep do not use up the seats of a later Medium spray", () => {
+    // 25 one-off High sign-in pairs, two days before; the anchors keep them (rare build rows rank first).
+    const early = Array.from({ length: 25 }, (_, i) =>
+      signIn(`build-signin-${i}`, 5 * HOUR + i * HOUR, "High", `svc${word(i)}@example.test`, "192.0.2.20"),
+    );
+    const all = [...rows, ...early];
+    const sel = selectSynthesisEventsAnnotated(all, 600, (e) => (e.id.startsWith("build") ? 1 : 0.05), [], {
+      busyPeriod: findBusyPeriod(all),
+    });
+    expect(early.every((e) => sel.classOf.get(e.id) === "anchor")).toBe(true);
+    expect(sel.counts.signin).toBe(signInSeatCap(600));
+    expect(signInIds(sel).every((id) => id.startsWith("spray"))).toBe(true);
+  });
+
   it("only the sign-in seats it uses come out of the anchors", () => {
     const base = selectSynthesisEventsAnnotated(
       rows.filter((e) => !e.id.startsWith("spray")),
@@ -229,6 +354,20 @@ describe("out-of-burst sign-in seats in the normal branch (#3733)", () => {
     expect(p).not.toBeNull();
     const sel = selectSynthesisEventsAnnotated(rows, 100, rarityOf, [], { busyPeriod: p });
     expect(signInIds(sel)).toEqual(["spray-0", "spray-1", "spray-2"]); // signInSeatCap(100) = 3
+  });
+
+  it("the earliest rows do not take the sign-ins' room when the anchors nearly fill the cap", () => {
+    const rows: ForensicEvent[] = [];
+    for (let i = 0; i < 400; i++) rows.push(ev(`low-${i}`, Math.floor(i * 0.12 * HOUR), "Low"));
+    for (let i = 0; i < 90; i++) rows.push(ev(`atk-${i}`, 60 * HOUR + i * 30_000, "High"));
+    for (let i = 0; i < 5; i++) rows.push(ev(`early-${i}`, 10 * HOUR + i * HOUR, "High"));
+    for (let i = 0; i < 6; i++)
+      rows.push(signIn(`spray-${i}`, 57 * HOUR + i * 60_000, "Medium", user(i), SPRAY_IP));
+    const p = findBusyPeriod(rows) as BusyPeriod;
+    expect(p).not.toBeNull();
+    const sel = selectSynthesisEventsAnnotated(rows, 100, rarityOf, [], { busyPeriod: p });
+    expect(sel.counts.anchor).toBe(95); // the normal branch: every anchor kept
+    expect(signInIds(sel)).toEqual(["spray-0", "spray-1", "spray-2"]);
   });
 
   it("changes nothing when no suspicious sign-in sits outside the period", () => {

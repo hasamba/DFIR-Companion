@@ -11,9 +11,10 @@ import type { SelectionClass } from "./ai/synthSelectClass.js";
  * case those rows competed for what the burst left and could be cut, so the model described the attack
  * but not how it started. This module picks a small, capped set of them.
  *
- * A CANDIDATE is a cloud identity sign-in row (Entra / M365 sign-in log, UAL UserLoggedIn /
- * UserLoginFailed, AWS ConsoleLogin — by the row's own first raw record, so an endpoint, firewall or
- * derived pattern row never qualifies), graded Medium or higher, dated, and outside the busy period.
+ * A CANDIDATE is a cloud identity sign-in row (Entra / M365 sign-in log, Defender XDR sign-in table,
+ * UAL UserLoggedIn / UserLoginFailed, AWS ConsoleLogin, Google Workspace login — by the row's own first
+ * raw record, so an endpoint, firewall or derived pattern row never qualifies), graded Medium or
+ * higher, dated, and outside the busy period.
  * Product decision (#3733): only the suspicious ones; a routine Low sign-in takes no seat.
  *
  * ORDER. One row per distinct account + source address pair, its earliest row; pairs earliest first,
@@ -35,19 +36,24 @@ export function signInSeatCap(max: number): number {
   return Math.min(SIGNIN_SEAT_MAX, Math.max(1, Math.floor(max * SIGNIN_SEAT_FRACTION)));
 }
 
-// Sign-in log sources: every authentication row they carry is a sign-in.
-const SIGNIN_SOURCES: ReadonlySet<string> = new Set(["m365-signin", "entra-signin"]);
+// Sign-in log sources (Entra / M365 sign-in logs, and the Defender XDR sign-in tables the Entra
+// mapper reads): a row there is a sign-in when the mapper typed it one. That leaves out the derived
+// spray / MFA-fatigue pattern rows and every other Defender table.
+const SIGNIN_SOURCES: ReadonlySet<string> = new Set(["m365-signin", "entra-signin", "mde-advanced-hunting"]);
+const SIGNIN_TYPES: ReadonlySet<string> = new Set(["signin", "sign-in"]);
 // Audit-log sources where only named operations are sign-ins.
 const SIGNIN_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   "m365-ual": new Set(["userloggedin", "userloginfailed"]),
   "aws-cloudtrail": new Set(["consolelogin"]),
+  "google-workspace": new Set(["login_success", "login_failure", "login_challenge", "suspicious_login"]),
 };
 
 /** Whether a row is a cloud identity sign-in, by its own first raw record. */
 export function isCloudSignIn(e: ForensicEvent): boolean {
   const c = e.canonical;
   const source = c?.evidence?.rawRecords?.[0]?.source ?? "";
-  if (SIGNIN_SOURCES.has(source)) return c?.event?.category === "authentication";
+  if (SIGNIN_SOURCES.has(source))
+    return c?.event?.category === "authentication" && SIGNIN_TYPES.has(c.event.type ?? "");
   const ops = SIGNIN_OPERATIONS[source];
   return !!ops && ops.has((c?.event?.action ?? "").trim().toLowerCase());
 }
@@ -96,26 +102,30 @@ export function outOfBurstSignIns(
   return [...first.values()].sort((a, b) => byEventTime(a, b) || a.id.localeCompare(b.id));
 }
 
-// Overflow (#3733): seat the out-of-burst sign-ins whose pair no kept row shows; the seats a shown
-// pair leaves go back to the next-ranked anchors, so the anchors lose only what the sign-ins use.
+// Overflow (#3733): spend `seats` on the candidates, in order, skipping a row already kept and a pair a
+// kept row shows. Seats the candidates cannot use go back to the trimmed anchors, best-ranked first —
+// never to an anchor already in `kept` or one a cloud-operation swap took out.
 export function seatSignIns(
   events: readonly ForensicEvent[],
-  ranked: readonly ForensicEvent[],
   kept: Map<string, SelectionClass>,
-  signIns: readonly ForensicEvent[],
+  candidates: readonly ForensicEvent[],
+  seats: number,
+  trimmed: readonly ForensicEvent[],
   max: number,
 ): void {
   const shown = signInPairKeys(events.filter((e) => kept.has(e.id)));
-  let unused = 0;
-  for (const e of signIns) {
+  let left = seats;
+  for (const e of candidates) {
+    if (left <= 0 || kept.size >= max) break;
     const key = signInPairKey(e);
-    if (kept.has(e.id) || (key !== null && shown.has(key))) unused++;
-    else if (kept.size < max) kept.set(e.id, "signin");
+    if (kept.has(e.id) || (key !== null && shown.has(key))) continue;
+    kept.set(e.id, "signin");
+    left--;
   }
-  for (const e of ranked) {
-    if (unused <= 0 || kept.size >= max) break;
+  for (const e of trimmed) {
+    if (left <= 0 || kept.size >= max) break;
     if (kept.has(e.id)) continue;
     kept.set(e.id, "anchor");
-    unused--;
+    left--;
   }
 }
