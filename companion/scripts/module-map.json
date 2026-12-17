@@ -986,6 +986,8 @@
     "mdeHuntingInventory.ts": "analysis/ingest",
     "mdeHuntingProcess.ts": "analysis/ingest",
     "mdeHuntingSignIn.ts": "analysis/ingest",
+    "mdeHuntingCsvDetect.ts": "analysis/ingest",
+    "mdeHuntingRecords.ts": "analysis/ingest",
     "mdeHuntingTables.ts": "analysis/ingest",
     "oktaImport.ts": "analysis/ingest",
     "operationalCapacity.ts": "analysis/case",

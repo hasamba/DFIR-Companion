@@ -1,6 +1,5 @@
 import type { Severity } from "./stateTypes.js";
 import {
-  extractRecords,
   aggregateEvents,
   addIoc,
   oneLine,
@@ -19,6 +18,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
 import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
+import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
@@ -412,7 +412,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   };
   const trimmed = input.trim();
   if (!trimmed) return empty;
-  const records = opts.records ?? extractRecords(trimmed).records;
+  const records = opts.records ?? readMdeHuntingRecords(trimmed).records;
   const total = records.length;
   if (total === 0) return empty;
 
