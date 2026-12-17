@@ -25,3 +25,22 @@ export function collectorRecordGrade(
   if (!id || !events.every((e) => e.sourceRecordId === id)) return null;
   return events.some((e) => e.origin === "collector") ? { severity: "Info", origin: "collector" } : null;
 }
+
+/**
+ * The origin a merged group carries (#3760). A same-record group keeps the collector mark (above). A
+ * group of DIFFERENT records (joined on path, hash or description) keeps the primary's collector mark
+ * only when EVERY member carries it: the primary is picked by severity, trust and length, so between
+ * two Info copies of one finding — the collector's own tool and an intruder's row naming the same file
+ * — it is whichever was read first. Inheriting the mark from it froze the intruder's row at Info,
+ * hidden from the settle tagger, depending on row order. Any other origin passes through unchanged.
+ */
+export function mergedOrigin(
+  primaryOrigin: ForensicEvent["origin"],
+  events: readonly ForensicEvent[],
+  collector: { origin: "collector" } | null,
+): Pick<ForensicEvent, "origin"> {
+  if (collector) return { origin: collector.origin };
+  if (!primaryOrigin) return {};
+  if (primaryOrigin === "collector" && !events.every((e) => e.origin === "collector")) return {};
+  return { origin: primaryOrigin };
+}
