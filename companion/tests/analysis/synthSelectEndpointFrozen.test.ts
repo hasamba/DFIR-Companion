@@ -54,11 +54,12 @@ function endpointCase(
               schemaVersion: 1,
               event: {
                 category: "cloud",
-                type: "activity-operation",
+                type: "flow",
                 action: `Microsoft.Compute/op${i % 7}`,
               },
-              evidence: { rawRecords: [{ source: "azure-activity", locator: `record:${i}` }] },
-              producer: { importer: "azure-activity", parserVersion: "1", mappingVersion: "x" },
+              // #3732: Azure Activity is an audit source now; the flow log is not.
+              evidence: { rawRecords: [{ source: "azure-vnet-flow-log", locator: `record:${i}` }] },
+              producer: { importer: "azure-vnet-flow-log", parserVersion: "1", mappingVersion: "x" },
             } as unknown as ForensicEvent["canonical"],
           }
         : {}),
@@ -120,7 +121,7 @@ describe("endpoint selection is unchanged by the cloud-operation seats (#2585)",
     );
   });
 
-  it("rows with a non-audit cloud envelope (Azure Activity) are not cloud operations here", () => {
+  it("rows with a non-audit cloud envelope (Azure flow log) are not cloud operations here", () => {
     const events = endpointCase(5, 400, 0.1, true);
     expect(digest(selectSynthesisEventsAnnotated(events, 110, rarityFor(events)))).toBe("9912503e66825ef2");
   });
