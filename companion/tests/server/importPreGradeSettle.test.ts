@@ -19,13 +19,13 @@ import { captureImportBaseline, releaseImportBaseline } from "../../src/analysis
 import type { AppOptions } from "../../src/composition/appOptions.js";
 
 // #3727: a whole-file Defender import kept DFIR_MAX_EVENTS groups, cut by grade, BEFORE the content
-// tagger ran at the settle — so a row a rule grades High, timed after a page of Low rows, was cut as
+// tagger ran at the settle — so a row only a rule grades High (the importer and #3744 leave it Low), timed after a page of Low rows, was cut as
 // Low and reached neither timeline. Through the import scope the rule grades it before the cut.
 // Synthetic rows only.
 
 const RULES = `office-child-ps:
   any:
-    - { field: commandLine, contains: ['powershell.exe -nop'] }
+    - { field: commandLine, contains: ['reportgen.exe -mode weekly'] }
   tags: ['office-child']
   mitre: ['T1059.001']
   severity: High
@@ -46,13 +46,7 @@ const evidence = [
   ...[1, 2, 3].map((i) =>
     line(i, `svc${i}.exe`, `svc${i}.exe -run ${i}`, "cmd.exe", `2026-01-01T00:00:0${i}.000Z`),
   ),
-  line(
-    9,
-    "powershell.exe",
-    "powershell.exe -nop -w hidden -c iex",
-    "WINWORD.EXE",
-    "2026-01-02T00:00:00.000Z",
-  ),
+  line(9, "reportgen.exe", "reportgen.exe -mode weekly-export", "WINWORD.EXE", "2026-01-02T00:00:00.000Z"),
 ].join("\n");
 
 let root: string;
@@ -121,8 +115,8 @@ async function importOnce(label: string, opts: { scoped: boolean; minSeverity?: 
   }
 }
 
-const powershell = async () =>
-  (await stateStore.load("c1")).forensicTimeline.find((e) => e.commandLine?.includes("powershell"));
+const ruleRow = async () =>
+  (await stateStore.load("c1")).forensicTimeline.find((e) => e.commandLine?.includes("reportgen"));
 
 describe("a whole-file import grades with the tagger before its cap and floor (#3727)", () => {
   beforeEach(() => {
@@ -134,12 +128,12 @@ describe("a whole-file import grades with the tagger before its cap and floor (#
 
   it("without the scope the rule's row is cut at the cap and never reaches the timeline", async () => {
     await importOnce("a.json", { scoped: false });
-    expect(await powershell()).toBeUndefined();
+    expect(await ruleRow()).toBeUndefined();
   });
 
   it("through the import scope it survives the cap at High, with its raw grade recorded", async () => {
     await importOnce("a.json", { scoped: true });
-    const row = await powershell();
+    const row = await ruleRow();
     expect(row).toMatchObject({ severity: "High", taggerRaisedFrom: "Low" });
     expect(row?.mitreTechniques).toContain("T1059.001");
     const state = await stateStore.load("c1");
@@ -148,9 +142,9 @@ describe("a whole-file import grades with the tagger before its cap and floor (#
 
   it("survives a Medium severity floor, and a re-import keeps it unrevised", async () => {
     await importOnce("a.json", { scoped: true, minSeverity: "Medium" });
-    expect(await powershell()).toMatchObject({ severity: "High" });
+    expect(await ruleRow()).toMatchObject({ severity: "High" });
     await importOnce("a-again.json", { scoped: true, minSeverity: "Medium" });
-    const again = await powershell();
+    const again = await ruleRow();
     expect(again).toMatchObject({ severity: "High", taggerRaisedFrom: "Low" });
     expect(again?.revisions).toBeUndefined();
   });

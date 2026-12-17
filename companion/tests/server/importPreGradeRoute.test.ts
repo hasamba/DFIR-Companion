@@ -19,7 +19,7 @@ import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const RULES = `office-child-ps:
   any:
-    - { field: commandLine, contains: ['powershell.exe -nop'] }
+    - { field: commandLine, contains: ['reportgen.exe -mode weekly'] }
   tags: ['office-child']
   severity: High
 `;
@@ -39,13 +39,7 @@ const evidence = [
   ...[1, 2, 3].map((i) =>
     line(i, `svc${i}.exe`, `svc${i}.exe -run ${i}`, "cmd.exe", `2026-01-01T00:00:0${i}.000Z`),
   ),
-  line(
-    9,
-    "powershell.exe",
-    "powershell.exe -nop -w hidden -c iex",
-    "WINWORD.EXE",
-    "2026-01-02T00:00:00.000Z",
-  ),
+  line(9, "reportgen.exe", "reportgen.exe -mode weekly-export", "WINWORD.EXE", "2026-01-02T00:00:00.000Z"),
 ].join("\n");
 
 let dir: string;
@@ -109,7 +103,7 @@ async function importAndRead(): Promise<ForensicEvent[]> {
 describe("the generic /import route pre-grades a whole-file import (#3727)", () => {
   it("keeps the rule's row past the cap at High", async () => {
     const rows = await importAndRead();
-    const ps = rows.find((e) => e.commandLine?.includes("powershell"));
+    const ps = rows.find((e) => e.commandLine?.includes("reportgen"));
     expect(ps).toMatchObject({ severity: "High", taggerRaisedFrom: "Low" });
   });
 
@@ -117,6 +111,6 @@ describe("the generic /import route pre-grades a whole-file import (#3727)", () 
     process.env.TAGGER_AUTO = "false";
     const rows = await importAndRead();
     expect(rows.length).toBe(3);
-    expect(rows.some((e) => e.commandLine?.includes("powershell"))).toBe(false);
+    expect(rows.some((e) => e.commandLine?.includes("reportgen"))).toBe(false);
   });
 });
