@@ -14,9 +14,7 @@
 // collector row's grade says nothing about the others'. The aggregator strips sourceRecordId from
 // any collapsed member, so a group with one absent is never same-record.
 
-import { SEVERITY_RANK, type ForensicEvent, type Severity } from "./stateTypes.js";
-import { trustForSources, type SourceTrustMap } from "./sourceTrust.js";
-import { executionIdentity } from "./chainSignature.js";
+import type { ForensicEvent, Severity } from "./stateTypes.js";
 
 /** The grade and origin a same-record merge must carry, or null when the group is not one. */
 export function collectorRecordGrade(
@@ -26,23 +24,6 @@ export function collectorRecordGrade(
   const id = primary.sourceRecordId;
   if (!id || !events.every((e) => e.sourceRecordId === id)) return null;
   return events.some((e) => e.origin === "collector") ? { severity: "Info", origin: "collector" } : null;
-}
-
-// The shown row of a correlation group (mergeGroup's primary; its origin is the merged row's origin).
-// Most SEVERE first — a Critical detection's wording must win over an Info row of the same fact — then
-// a row that states the COMMAND LINE (#1476: only the launch's text tells the analyst what ran; a write
-// and a launch never share a group, #1557), then highest TRUST (#66), then the longest description.
-// #3760: on a full tie the unmarked row leads, whichever was read first. Here, not in correlate.ts, so
-// the collector split below reads the same rule mergeGroup does.
-export function primaryMember(events: readonly ForensicEvent[], trustMap?: SourceTrustMap): ForensicEvent {
-  return [...events].sort(
-    (a, b) =>
-      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-      Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
-      trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
-      b.description.length - a.description.length ||
-      Number(a.origin === "collector") - Number(b.origin === "collector"),
-  )[0];
 }
 
 // #3764: a collector row joined with a DIFFERENT, unmarked Info row (a shared hash or path, or a pid
@@ -59,7 +40,7 @@ export function primaryMember(events: readonly ForensicEvent[], trustMap?: Sourc
 // member an exact duplicate of an unmarked one, the unmarked copy shown — one observation read twice.
 export function splitCollectorHold(
   events: readonly ForensicEvent[],
-  trustMap: SourceTrustMap | undefined,
+  primaryOf: (events: readonly ForensicEvent[]) => ForensicEvent, // correlate.ts's shown-row rule
   duplicateKey: (e: ForensicEvent) => string,
 ): ForensicEvent[][] {
   // A reading of the same log record as a collector row is that row's observation (#1477): it stays
@@ -72,9 +53,9 @@ export function splitCollectorHold(
   const held = events.filter(isHeld);
   const rest = events.filter((e) => !isHeld(e));
   if (!held.length || !rest.length || events.some((e) => e.severity !== "Info")) return [[...events]];
-  if (collectorRecordGrade(primaryMember(events, trustMap), events)) return [[...events]];
+  if (collectorRecordGrade(primaryOf(events), events)) return [[...events]];
   const restKeys = new Set(rest.map(duplicateKey));
   const readTwice = held.every((e) => restKeys.has(duplicateKey(e)));
-  if (readTwice && primaryMember(events, trustMap).origin !== "collector") return [[...events]];
+  if (readTwice && primaryOf(events).origin !== "collector") return [[...events]];
   return [held, rest]; // the caller groups each side again (a link only the collector row made is gone)
 }
