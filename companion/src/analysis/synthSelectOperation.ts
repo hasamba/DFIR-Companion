@@ -10,8 +10,11 @@ import { byEventTime } from "./forensicSort.js";
  * which a cloud row's actor/target/IP text defeats. The operation the importer itself read is the
  * stable key: `canonical.event.action` on the row's own audit-log envelope.
  *
- * Scope (product decision on #2585): Microsoft 365 / Entra / Exchange unified audit, AWS CloudTrail
- * and GCP audit rows only. Every other row has no key, so an endpoint case selects exactly as before.
+ * Scope (product decisions on #2585 and #3732): Microsoft 365 / Entra / Exchange unified audit, AWS
+ * CloudTrail, GCP audit and the Azure Activity log. Every other row has no key, so an endpoint case
+ * selects exactly as before. Azure keys on the operation name (`operationName`) lower-cased, so the
+ * upper-case export spelling is the same operation; cross-export copies are folded before selection
+ * (#3708), so one operation exported twice is still one candidate.
  */
 
 /** Share of the prompt cap reserved for one row per distinct cloud operation not already seated. */
@@ -25,11 +28,17 @@ const AUDIT_SOURCE_FAMILY: Readonly<Record<string, string>> = {
   "entra-audit": "m365", // the Graph-shaped Entra audit export
   "aws-cloudtrail": "aws",
   "gcp-audit": "gcp",
+  "azure-activity": "azure", // #3732: activity-operation, logging-change and storage-key-list rows
 };
 
 // Summary rows DERIVED from those logs cite the same source but are not one operation each
-// (mailboxChain.ts, gcpServiceAccountJoin.ts); their "omitted" rows are cap notes.
-const DERIVED_EVENT_TYPES: ReadonlySet<string> = new Set(["mailbox-chain", "service-account-join"]);
+// (mailboxChain.ts, gcpServiceAccountJoin.ts, azureComputeRow.ts / azureVmssComputeRow.ts); their
+// "omitted" rows are cap notes.
+const DERIVED_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "mailbox-chain",
+  "service-account-join",
+  "compute-lifecycle",
+]);
 
 /** `<family>|<operation>` for a cloud audit row, or null for every other row. */
 export function cloudOperationKey(e: ForensicEvent): string | null {
