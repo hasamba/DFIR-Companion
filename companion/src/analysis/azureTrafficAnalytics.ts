@@ -31,9 +31,11 @@
 //
 // MEMORY. Rows are read one at a time (from disk past 32 MB); what is held is one group per distinct
 // flow tuple per day, bounded by AZURE_TRAFFIC_GROUPS_MAX (a row with a threat verdict is never dropped
-// by that bound), then capped to DFIR_MAX_EVENTS most-severe first. The groups past the cap are handed
-// back as `overflow` (#3725): the ingest step sends the ordinary (Info) ones to the super-timeline.
-// Every drop is counted in the note.
+// by that bound). Past that bound a new group is graded on its first observation before it is dropped
+// (#3758): one that grades above Info (the importer's own rules, or the import's tagger rules) is held,
+// up to AZURE_TRAFFIC_RAISED_GROUPS_MAX more groups; an ordinary one is dropped. Then capped to
+// DFIR_MAX_EVENTS most-severe first. The groups past the cap are handed back as `overflow` (#3725): the
+// ingest step sends the ordinary (Info) ones to the super-timeline. Every drop is counted in the note.
 //
 // Pure, deterministic, NO AI call.
 
@@ -76,6 +78,8 @@ export const AZURE_TRAFFIC_SOURCE = "Azure traffic analytics";
 export const AZURE_TRAFFIC_FORMAT = AZURE_TRAFFIC_IMPORTER;
 /** Distinct flow groups one import holds before further new groups are counted and dropped. */
 export const AZURE_TRAFFIC_GROUPS_MAX = 200_000;
+/** Groups past that bound still held because their first observation grades above Info (#3758). */
+export const AZURE_TRAFFIC_RAISED_GROUPS_MAX = 10_000;
 
 export interface AzureTrafficOptions {
   maxEvents?: number;
@@ -83,6 +87,9 @@ export interface AzureTrafficOptions {
   recordLedger?: LineRecordLedger;
   /** Threat addresses the case already holds (ingest/azureThreatSeed.ts, #3724): ip -> label. */
   knownThreats?: ReadonlyMap<string, string>;
+  /** The two group bounds (tests): AZURE_TRAFFIC_GROUPS_MAX and AZURE_TRAFFIC_RAISED_GROUPS_MAX by default. */
+  groupsMax?: number;
+  raisedGroupsMax?: number;
 }
 
 export interface AzureTrafficParseResult {
@@ -115,9 +122,15 @@ export interface AzureTrafficParseResult {
   dropped: number;
 }
 
-type GateItem =
-  | { kind: "pair"; fields: FlowRowFields; pair: FlowPair; threat: string; ordinal: number; locator: string }
-  | { kind: "threat"; threat: IpThreat; ordinal: number; locator: string };
+type PairItem = {
+  kind: "pair";
+  fields: FlowRowFields;
+  pair: FlowPair;
+  threat: string;
+  ordinal: number;
+  locator: string;
+};
+type GateItem = PairItem | { kind: "threat"; threat: IpThreat; ordinal: number; locator: string };
 
 const DAY_MS = 86_400_000;
 const CONFLICT_SUFFIX = "|record-conflict";
@@ -147,7 +160,7 @@ function newResult(): AzureTrafficParseResult {
   };
 }
 
-function pairRow(item: Extract<GateItem, { kind: "pair" }>, aggKey: string, first: boolean): MappedEvent {
+function pairRow(item: PairItem, aggKey: string, first: boolean): MappedEvent {
   const { fields: f, pair } = item;
   const srcPrivate = isPrivateAddress(pair.src);
   const dstPrivate = isPrivateAddress(pair.dst);
@@ -170,7 +183,7 @@ function pairRow(item: Extract<GateItem, { kind: "pair" }>, aggKey: string, firs
   };
 }
 
-function flowEnvelope(item: Extract<GateItem, { kind: "pair" }>, subscription: string) {
+function flowEnvelope(item: PairItem, subscription: string) {
   const { fields: f, pair } = item;
   return createCanonicalEvent({
     event: { category: "network", type: "flow", action: /^denied$/i.test(f.status) ? "deny" : "allow" },
@@ -245,6 +258,7 @@ export class AzureTrafficBuilder {
   private readonly gate;
   // The import's tagger pre-grade (#3727), applied once per FINISHED row in finish() (#3753).
   private readonly preGrader: RowPreGrader | undefined = currentImportPreGrader();
+  private heldPastBound = 0; // groups admitted past the Info bound because they graded above Info (#3758)
 
   constructor(private readonly opts: AzureTrafficOptions = {}) {
     this.agg = createEventAggregator({
@@ -346,9 +360,9 @@ export class AzureTrafficBuilder {
     let facts = this.facts.get(key);
     const isNew = !facts;
     if (!facts) {
-      if (this.facts.size >= AZURE_TRAFFIC_GROUPS_MAX && !item.threat && !this.knownThreat(pair))
-        return void this.result.groupOverflow++;
       facts = { fields: f, threat: item.threat, leaving: 0, pairKey: this.pairKey(f, pair) };
+      if (this.pastBound(item) && !this.holdPastBound(item, key, facts))
+        return void this.result.groupOverflow++;
       this.facts.set(key, facts);
     }
     this.result.pairs++;
@@ -367,6 +381,31 @@ export class AzureTrafficBuilder {
       stampLineRow(pairRow(item, key, isNew || verdict === "conflict"), verdict, identity),
       item.ordinal,
     );
+  }
+
+  /** A new group would exceed the Info bound (a threat-verdict group is never bounded). */
+  private pastBound(item: PairItem): boolean {
+    const max = this.opts.groupsMax ?? AZURE_TRAFFIC_GROUPS_MAX;
+    return this.facts.size >= max && !item.threat && !this.knownThreat(item.pair);
+  }
+
+  /**
+   * #3758: grade the new group's first observation, as finish() would grade a group of one, before the
+   * bound drops it — the importer's rules from the facts known so far, then the import's tagger rules on
+   * that text. Held when the grade is above Info and the extra room is not used up. The held group is graded
+   * again on its finished row like every other group, so this decides holding only, never the grade.
+   */
+  private holdPastBound(item: PairItem, key: string, facts: GroupFacts): boolean {
+    if (this.heldPastBound >= (this.opts.raisedGroupsMax ?? AZURE_TRAFFIC_RAISED_GROUPS_MAX)) return false;
+    const { mitre, ...row } = pairRow(item, key, true);
+    const first = { ...row, id: "", mitreTechniques: mitre };
+    const graded = preGradeRow(
+      this.gradeWith(first, { ...facts, leaving: leavingBytes(item.pair) }),
+      this.preGrader,
+    );
+    if (graded.severity === "Info") return false;
+    this.heldPastBound++;
+    return true;
   }
 
   private knownThreat(pair: FlowPair): boolean {
@@ -432,6 +471,11 @@ export class AzureTrafficBuilder {
       ? this.facts.get(conflict ? e.aggKey.slice(0, -CONFLICT_SUFFIX.length) : e.aggKey)
       : undefined;
     if (!facts) return e; // a threat-intelligence row: graded and described at mapping
+    return this.gradeWith(e, facts, conflict);
+  }
+
+  /** The row with the importer's grade and text for these group facts. */
+  private gradeWith(e: SiemEvent, facts: GroupFacts, conflict = false): SiemEvent {
     const known = this.opts.knownThreats;
     const inUpload = facts.threat || this.threats.get(e.srcIp ?? "") || this.threats.get(e.dstIp ?? "") || "";
     const threat = inUpload || known?.get(e.srcIp ?? "") || known?.get(e.dstIp ?? "") || "";

@@ -35,20 +35,43 @@ export interface OverflowWrite {
   settled: SiemEvent[];
 }
 
+type FloorRow = { severity: Severity; taggerRaisedFrom?: Severity };
+
 /**
- * The Info groups past the cap, after the import's floor. The floor's "does this import grade at all"
- * gate is taken over every group the import graded (kept and over the cap), as applySeverityFloor
- * would on the whole set: on the all-Info overflow alone it would always pass.
+ * Whether the import's minimum-severity floor applies (#3757). The floor's "does this import grade at all"
+ * gate is taken ONCE, over every group the import graded (kept and over the cap), as applySeverityFloor
+ * would on the whole set: on the all-Info overflow alone it would always pass, and on the kept rows alone
+ * it can miss the importer's own grades when rule-raised rows (#3753) took the kept slots.
  */
+export function floorApplies(
+  kept: readonly FloorRow[],
+  overflow: readonly FloorRow[],
+  minSeverity: Severity | undefined,
+): boolean {
+  if (!minSeverity || minSeverity === "Info") return false;
+  return hasGradedSeverity(kept) || hasGradedSeverity(overflow);
+}
+
+const atOrAbove = <T extends FloorRow>(rows: readonly T[], min: Severity): T[] =>
+  rows.filter((e) => SEVERITY_RANK[e.severity] <= SEVERITY_RANK[min]);
+
+/** The kept rows at or above the floor, decided on the same row set as the over-cap rows. */
+export function floorKept<T extends FloorRow>(
+  kept: T[],
+  overflow: readonly FloorRow[],
+  minSeverity: Severity | undefined,
+): T[] {
+  return minSeverity && floorApplies(kept, overflow, minSeverity) ? atOrAbove(kept, minSeverity) : kept;
+}
+
+/** The Info groups past the cap, after the import's floor (the same decision as the kept rows). */
 export function infoOverflow(
   kept: readonly SiemEvent[],
   overflow: readonly SiemEvent[],
   minSeverity: Severity | undefined,
 ): { rows: SiemEvent[]; floored: number } {
   const info = overflow.filter((e) => e.severity === "Info");
-  const graded = hasGradedSeverity(kept) || hasGradedSeverity(overflow);
-  const floors = !!minSeverity && minSeverity !== "Info" && graded;
-  const rows = floors ? info.filter((e) => SEVERITY_RANK[e.severity] <= SEVERITY_RANK[minSeverity]) : info;
+  const rows = minSeverity && floorApplies(kept, overflow, minSeverity) ? atOrAbove(info, minSeverity) : info;
   return { rows, floored: info.length - rows.length };
 }
 
