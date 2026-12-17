@@ -6,6 +6,7 @@ import { boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { SiemEvent } from "./siemImport.js";
 import type { FlowRowFields } from "./azureTrafficRows.js";
 import { isAllowedStatus, threatGrade } from "./azureThreatMerge.js";
+import type { RowPreGrader } from "./importPreGradeScope.js";
 
 export { isAllowedStatus };
 
@@ -118,4 +119,37 @@ export function describeFlowGroup(e: SiemEvent, facts: GroupFacts, reasons: stri
     `; ${count} observation(s), ${span}${bytes}` +
     (reasons.length ? `. Graded: ${reasons.join("; ")}` : "");
   return boundedTextTo(text, 600);
+}
+
+/**
+ * The finished row with the tagger's severity rules applied (#3753), BEFORE the importer's cut reads its
+ * grade. The rows reach here ungraded by the shared aggregator (its pre-grade is off for this importer):
+ * a flow is graded once, from the importer's own grade and on its final text, as the settle tagger will
+ * read it. Raise-only, so the result is the higher of the two grades; `taggerRaisedFrom` is the own grade
+ * when a rule raised it, and absent otherwise (set-or-clear: never a stale marker).
+ */
+export function preGradeRow(e: SiemEvent, grader: RowPreGrader | undefined): SiemEvent {
+  const { taggerRaisedFrom: _stale, ...own } = e;
+  if (!grader) return own;
+  const graded = grader.gradeOne({
+    timestamp: e.timestamp,
+    description: e.description,
+    severity: e.severity,
+    mitre: e.mitreTechniques,
+    aggKey: e.aggKey ?? "",
+    ...(e.origin ? { origin: e.origin } : {}),
+    ...(e.canonical ? { canonical: e.canonical } : {}),
+    ...(e.sources ? { sources: e.sources } : {}),
+    ...(e.asset ? { asset: e.asset } : {}),
+    ...(e.srcIp ? { srcIp: e.srcIp } : {}),
+    ...(e.dstIp ? { dstIp: e.dstIp } : {}),
+    ...(e.port !== undefined ? { port: e.port } : {}),
+  });
+  if (graded.severity === e.severity) return own;
+  return {
+    ...own,
+    severity: graded.severity,
+    mitreTechniques: graded.mitre,
+    taggerRaisedFrom: e.severity,
+  };
 }

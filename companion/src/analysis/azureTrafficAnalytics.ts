@@ -63,10 +63,12 @@ import {
   describeFlowGroup,
   gradeFlowGroup,
   isAllowedStatus,
+  preGradeRow,
   threatSeverity,
   type GroupFacts,
 } from "./azureTrafficGrade.js";
 import { addThreatLabel, AZURE_TRAFFIC_IMPORTER } from "./azureThreatMerge.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 
 type Row = Record<string, unknown>;
 
@@ -241,10 +243,15 @@ export class AzureTrafficBuilder {
   private readonly threats = new Map<string, string>(); // ip -> threat label (same-file NTAIpDetails)
   private readonly identify = createLineIdentifier("azure-traffic-analytics");
   private readonly gate;
+  // The import's tagger pre-grade (#3727), applied once per FINISHED row in finish() (#3753).
+  private readonly preGrader: RowPreGrader | undefined = currentImportPreGrader();
 
   constructor(private readonly opts: AzureTrafficOptions = {}) {
     this.agg = createEventAggregator({
       maxEvents: Infinity,
+      // Off here: an observation's row has no text yet and its grade is replaced below, so a per-row raise
+      // would be graded on a placeholder, then overwritten (and could swap the group's envelope away).
+      preGrade: false,
       ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
     });
     this.gate = createLineGate<GateItem>(opts.recordLedger, (item, verdict, identity) =>
@@ -393,7 +400,8 @@ export class AzureTrafficBuilder {
   async finish(): Promise<AzureTrafficParseResult> {
     await this.gate.drain();
     const { events } = this.agg.finish();
-    const graded = events.map((e) => this.regrade(e));
+    // The importer's grade, then the tagger's rules on the final row, both before the cut (#3753).
+    const graded = events.map((e) => preGradeRow(this.regrade(e), this.preGrader));
     const max = this.opts.maxEvents ?? maxEventsDefault();
     const kept = capEvents(graded, max);
     const keptSet = new Set(kept);

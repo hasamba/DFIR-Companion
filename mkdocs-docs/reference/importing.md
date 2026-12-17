@@ -2192,7 +2192,8 @@ large one is read from disk one line at a time, so a 200 MB export never has to 
   threat type are reference data and are counted, not imported.
 - **NTATopologyDetails** — reference data: counted and skipped.
 
-The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first. Ordinary (Info) flow groups
+The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first, including a flow a
+tagger rule grades (the rule reads the flow's final text before the cap). Ordinary (Info) flow groups
 over the cap go to the super-timeline, where they can be searched and promoted (the AI never reads them),
 and the note says how many. Graded flow groups over the cap are not imported; the note counts them, and
 raising `DFIR_MAX_EVENTS` and importing again brings them in. Importing the same export again skips every record the
