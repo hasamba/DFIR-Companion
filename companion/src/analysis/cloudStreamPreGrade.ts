@@ -86,6 +86,8 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
   };
   return {
     gradeOne,
+    // The rules read no time (taggerRules.ts), so a row's grade is its matcher view without one.
+    gradeKey: (m) => JSON.stringify([{ ...asEvent(m), timestamp: "" }, m.origin ?? ""]),
     grade(rows) {
       let raised = 0;
       const out = rows.map((m) => {

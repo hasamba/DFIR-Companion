@@ -1,5 +1,6 @@
 import { stampSourceArtifactHash } from "./canonicalEvent.js";
 import { boundDnsVariants } from "./dnsRecord.js";
+import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
 import { isOsBehaviourCandidateRow, OsBehaviourLedger } from "./osBehaviourRules.js";
 import {
   createEventAggregator,
@@ -61,6 +62,8 @@ export class WindowsEventBuilder {
   private dnsHeld: MappedEvent[] = [];
   private readonly dnsIocs: HeldDnsIocs = new Map(); // #1642 — linked once each row's key is final
   private dnsOrdinals: number[] = [];
+  // The import's tagger rules on a variant about to fold, read with the aggregator's scope (#3765).
+  private readonly dnsKeeper = createDnsVariantKeeper();
   private readonly conns: SiemConnCandidate[] = [];
   private total = 0;
   private readonly tally: SiemDebugTally; // #1736 — per-attempt mapping decisions
@@ -129,7 +132,7 @@ export class WindowsEventBuilder {
     this.dnsHeld = [];
     this.dnsOrdinals = [];
     if (!dns.length) return;
-    if (this.opts.aggregate !== false) boundDnsVariants(dns, this.iocSink); // dnsRecord.ts, #933 item 2
+    if (this.opts.aggregate !== false) boundDnsVariants(dns, this.iocSink, this.dnsKeeper); // #933 item 2, #3765
     runWindowsDnsConnJoin(dns, this.iocSink, this.dnsIocs, this.conns); // #996 — always after boundDnsVariants
     for (const [i, m] of dns.entries()) {
       this.aggregator.add(m, ordinals[i]);

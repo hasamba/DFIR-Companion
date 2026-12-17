@@ -48,6 +48,7 @@ import { secretSpillSignal } from "./secretSpillRules.js";
 import { accountChangeOverlay } from "./lookalikeAccount.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
+import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
 import { mergeRowIocsHoldingDns, runWindowsDnsConnJoin, type HeldDnsIocs } from "./siemDnsConnJoin.js";
 import { WIN_EVENTS, channelTable, windowsDnsOverlay, type WinEventDef } from "./winEventTables.js";
 export { WIN_EVENTS, type WinEventDef };
@@ -1408,7 +1409,7 @@ export function buildSiemResult(
     mapped.push(m);
   }
 
-  if (opts.aggregate !== false) boundDnsVariants(mapped, iocSink); // dnsRecord.ts, #933 item 2
+  if (opts.aggregate !== false) boundDnsVariants(mapped, iocSink, createDnsVariantKeeper()); // #933 item 2, #3765
   runWindowsDnsConnJoin(mapped, iocSink, dnsIocs); // #996 — always after boundDnsVariants
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
