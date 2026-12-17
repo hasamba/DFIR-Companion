@@ -9,6 +9,13 @@
 // Rows are Info with no technique — every web visit is exactly this shape. A row whose lead names
 // an observed contact inside the window ranks first under the import's event budget (a stronger
 // basis, not a higher grade), then rows answered with an address, then the rest.
+//
+// Inside an import's pre-grade scope (#3727) each NEW shape is graded once as the aggregator would
+// grade it (#3769), because the shape bound and the family budget both cut before the aggregator
+// does: a shape a tagger rule raises takes a raised rank tier above all three, so it survives the
+// bound, and its row leaves apart from the family budget (networkImport.ts grades and cuts it by
+// severity). A raised shape that still folds past the bound carries its raise onto the overflow
+// row. The rank is still not a grade: the aggregator grades every row itself. No scope, no grading.
 
 import type { DnsBlock, DnsLead } from "./canonicalDns.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
@@ -16,7 +23,9 @@ import { isIndicatorName } from "./dnsRecord.js";
 import { DNS_WINDOW_SLACK_S, type DnsChain, type DnsObservations, type Lead } from "./dnsConnJoin.js";
 import type { DnsObservation, DnsSource } from "./dnsWireRead.js";
 import { dnsHead, dnsTags, outcomeState, sensorWords } from "./dnsWireWords.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { identityMark, keyDigest, packTags } from "./recordIdentity.js";
+import { ROW_RAISE_MEMO_CHARS, createRowRaiser, worseRaise, type Raise } from "./rowRaiser.js";
 import {
   foldOverflow,
   foldShape,
@@ -29,6 +38,8 @@ import type { MappedEvent, SiemIoc } from "./siemImport.js";
 
 /** Distinct row shapes one import keeps; every later new shape folds into an overflow row. */
 export const DNS_SHAPES_MAX = 8192;
+/** The first rank of the raised tier: a shape a tagger rule raises ranks here plus its plain rank. */
+export const DNS_RAISED_RANK = 3;
 const DESCRIPTION_MAX = 600;
 const RETURNED_ENVELOPE_MAX = 32;
 
@@ -36,6 +47,13 @@ export interface DnsTallyRow {
   chain: DnsChain;
   /** The TTL range across the folded observations' returned values; absent when none carried one. */
   ttl?: { min: number; max: number };
+  /** The pre-grade's raise of the shape as first seen (#3769); absent outside a scope or unraised. */
+  raise?: Raise;
+}
+
+/** The retained shapes, and per source the worst raise of the raised shapes its overflow row holds. */
+export interface DnsTally extends ShapeSink<DnsTallyRow> {
+  overflowRaise: Map<string, Raise>;
 }
 
 const OVERFLOW_KEY = (source: string): string => `dns|${source}|overflow`;
@@ -87,6 +105,30 @@ const rankOf = (c: DnsChain): number =>
 
 // ───────────────────────────── tally ─────────────────────────────
 
+// A new shape's raise, graded on the row it would map to (one record). Cached by shape key so a
+// shape that keeps folding past the bound is graded once; the cache holds at most the memo's chars.
+// The probe carries no envelope: the rules read the row's fields, never `canonical`, and the
+// aggregator's annotators read only the process / file / remote-thread envelope a DNS row lacks —
+// and building one per shape (schema parse, provenance compaction) was most of the probe's cost.
+function shapeRaiser(
+  grader: RowPreGrader,
+): (key: string, source: string, first: DnsTallyRow) => Raise | null {
+  const raiseOf = createRowRaiser(grader, { memo: false }); // every probe's mark is its own key
+  const cache = new Map<string, Raise | null>();
+  let cacheChars = 0;
+  return (key, source, first) => {
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const shape = { key, source, first, count: 1, firstTs: first.chain.dns.timestamp, rank: 0 };
+    const raise = raiseOf(mapRow(shape, undefined, false));
+    if (cacheChars + key.length <= ROW_RAISE_MEMO_CHARS) {
+      cache.set(key, raise);
+      cacheChars += key.length;
+    }
+    return raise;
+  };
+}
+
 // The TTLs the WINDOWS were read against: address values only — a CNAME's TTL bounds no lead.
 function ttlRange(d: DnsObservation): { min: number; max: number } | undefined {
   let range: { min: number; max: number } | undefined;
@@ -108,8 +150,13 @@ export function tallyDnsChains(
   obs: DnsObservations,
   chains: DnsChain[],
   iocSink: Map<string, SiemIoc>,
-): ShapeSink<DnsTallyRow> {
-  const sink = newShapeSink<DnsTallyRow>(DNS_SHAPES_MAX, 3, OVERFLOW_KEY);
+  grader: RowPreGrader | undefined = currentImportPreGrader(),
+): DnsTally {
+  const sink: DnsTally = {
+    ...newShapeSink<DnsTallyRow>(DNS_SHAPES_MAX, 2 * DNS_RAISED_RANK, OVERFLOW_KEY),
+    overflowRaise: new Map(),
+  };
+  const raiseOf = grader ? shapeRaiser(grader) : undefined;
   for (const chain of chains) {
     const key = dnsKey(chain);
     const ttl = ttlRange(chain.dns);
@@ -127,13 +174,20 @@ export function tallyDnsChains(
             : ttl,
         };
     }
-    foldShape(sink, {
+    const source = chain.dns.source;
+    const first: DnsTallyRow = { chain, ...(ttl ? { ttl } : {}) };
+    const raise = existing || !raiseOf ? null : raiseOf(key, source, first);
+    const folded = foldShape(sink, {
       key,
-      source: chain.dns.source,
+      source,
       ts: chain.dns.timestamp,
-      first: { chain, ...(ttl ? { ttl } : {}) },
-      rank: rankOf(chain),
+      first: raise ? { ...first, raise } : first,
+      rank: (raise ? DNS_RAISED_RANK : 0) + rankOf(chain),
     });
+    // A raised shape that folded (itself, or evicted by a higher raised tier) must not fold silently.
+    const lost = folded?.first?.raise;
+    if (folded && lost)
+      sink.overflowRaise.set(folded.source, worseRaise(sink.overflowRaise.get(folded.source), lost));
   }
   for (const [source, over] of obs.dnsOverflow) foldOverflow(sink, source, over.firstTs, over.count);
   const keysByIoc = new Map<string, { ioc: SiemIoc; keys: string[] }>();
@@ -286,7 +340,7 @@ function envelopeOf(t: ShapeRow<DnsTallyRow>): CanonicalEventEnvelope {
 
 const sourcesOf = (source: DnsSource | string): string[] => [source.startsWith("zeek") ? "Zeek" : "Suricata"];
 
-function mapRow(t: ShapeRow<DnsTallyRow>): MappedEvent {
+function mapRow(t: ShapeRow<DnsTallyRow>, overflowRaise?: Raise, envelope = true): MappedEvent {
   const mark = identityMark(t.key);
   const n = t.count;
   const tail = ` — ${n} record${n === 1 ? "" : "s"}`;
@@ -296,6 +350,8 @@ function mapRow(t: ShapeRow<DnsTallyRow>): MappedEvent {
       description: `[overflow: ${n} DNS record${n === 1 ? "" : "s"} beyond the retained bounds folded; none shown]${mark}`,
       severity: "Info",
       mitre: [],
+      // The raise of the raised shapes it holds (#3769): its words show none, so no rule re-finds it.
+      ...(overflowRaise ? { ...overflowRaise, mitre: [...overflowRaise.mitre] } : {}),
       canonical: envelopeOf(t),
       aggKey: t.key,
       sources: sourcesOf(t.source),
@@ -311,7 +367,7 @@ function mapRow(t: ShapeRow<DnsTallyRow>): MappedEvent {
     description: `${head}${packTags(dnsTags(chain, ttl), Math.max(0, room))}${sensor}${tail}${mark}`,
     severity: "Info",
     mitre: [],
-    canonical: envelopeOf(t),
+    ...(envelope ? { canonical: envelopeOf(t) } : {}),
     aggKey: t.key,
     sources: sourcesOf(d.source),
     origin: "wire",
@@ -321,7 +377,24 @@ function mapRow(t: ShapeRow<DnsTallyRow>): MappedEvent {
   };
 }
 
-/** Rows with an in-window contact first, then answered rows, then the most seen — up to `budget`. */
-export function mapDnsRows(sink: ShapeSink<DnsTallyRow>, budget: number): MappedEvent[] {
-  return rankedRows(sink, budget).map(mapRow);
+export interface DnsRows {
+  /** Rows a tagger rule raises (#3769): outside the family budget, bounded by DNS_SHAPES_MAX. */
+  raised: MappedEvent[];
+  /** The rest: in-window contacts first, then answered rows, then the most seen — up to `budget`. */
+  ranked: MappedEvent[];
+}
+
+export function mapDnsRows(sink: DnsTally, budget: number): DnsRows {
+  const isRaised = (t: ShapeRow<DnsTallyRow>): boolean =>
+    t.overflow ? sink.overflowRaise.has(t.source) : t.rank >= DNS_RAISED_RANK;
+  const all = rankedRows(sink, sink.rows.size);
+  const toRow = (t: ShapeRow<DnsTallyRow>): MappedEvent =>
+    mapRow(t, t.overflow ? sink.overflowRaise.get(t.source) : undefined);
+  return {
+    raised: all.filter(isRaised).map(toRow),
+    ranked: all
+      .filter((t) => !isRaised(t))
+      .slice(0, budget)
+      .map(toRow),
+  };
 }

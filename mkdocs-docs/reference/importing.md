@@ -33,6 +33,11 @@ Plaso and large Velociraptor files are not yet. A rule hit does not
 make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full. A SIEM
 DNS lookup that returns more distinct answer sets than the import keeps for one query is graded before
 the extra sets fold into one summary row, so an answer a rule grades higher stays its own row.
+Zeek and Suricata DNS lookups are graded the same way before the importer's 8,192-lookup limit and
+its share of the event limit, so a lookup of a name a rule grades higher is kept even when it comes
+last in a large capture. If more than 8,192 such lookups are graded higher, the rest fold into the
+summary row, and that row keeps the highest grade. DNS records past the first 65,536 in one upload,
+and flow, TLS, web and SMB rows, are not graded this way yet.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
 what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
@@ -1496,7 +1501,9 @@ event establishes a query and stays indicator-only.
   binary search over a list sorted once, so a beacon that resolves and connects every second for
   a day joins in seconds.
 - **Grading and indicators.** Every row is Info with no technique — a web visit is exactly this
-  shape; the lead is a stronger basis, not a higher grade. The queried name is a domain indicator
+  shape; the lead is a stronger basis, not a higher grade. When automatic tagging is on, a lookup a
+  tagger rule grades higher is kept ahead of the 8,192-shape limit and the family's budget share,
+  and the aggregator then grades it (see "The floor, the event limit and the content tagger"). The queried name is a domain indicator
   by the same rule as the Windows records (a real name with a dot, in wire form), minted against
   the row so its provenance names the row; a returned address is never an indicator, even when
   connected — the contact is a fact on the row, not a reputation claim about the address.

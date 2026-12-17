@@ -623,22 +623,28 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   // — the event budget less the detection rows already mapped, which outrank telemetry at the
   // shared aggregator's cut — so the largest family (a day of dns.log) cannot evict the biggest
   // flow at that cut, which orders Info rows by time alone.
-  const telemetryBudget = Math.max(0, flowBudget - mapped.length);
   // TLS session rows (the retained sessions joined to their x509 records first) and the
   // relationship rows one upload establishes (#997) are two families.
   const [tlsRows, tlsGraphRows] = tlsFamilies(tlsObs, flowBudget);
   pairSuricataQueries(dnsObs.dns, dnsObs.suricataQueries); // #996 — before the join reads dnsObs.dns
+  // Request and transfer rows: joined through the identifiers both records carry, each chain's
+  // indicators minted against its row key so the hash IOC's provenance names the transfer row.
+  // Tallied before DNS: both mint into iocSink, and its order is the IOC list's order.
+  const webRows = mapWebRows(tallyWebChains(webObs, joinWebChain(webObs), iocSink), flowBudget);
+  // DNS exchange rows with the leads the upload's connection records establish (#996). Rows a
+  // tagger rule raises (#3769) join the detection rows, outside the round-robin, for the
+  // aggregator to grade and cut by severity.
+  const dnsRows = mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget);
+  mapped.push(...dnsRows.raised);
+  const telemetryBudget = Math.max(0, flowBudget - mapped.length);
   mapped.push(
     ...interleave(
       [
         flows.map((f) => mapFlow(f, flowHost)),
         tlsRows,
         tlsGraphRows,
-        // Request and transfer rows: joined through the identifiers both records carry, each chain's
-        // indicators minted against its row key so the hash IOC's provenance names the transfer row.
-        mapWebRows(tallyWebChains(webObs, joinWebChain(webObs), iocSink), flowBudget),
-        // DNS exchange rows with the leads the upload's connection records establish (#996).
-        mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget),
+        webRows,
+        dnsRows.ranked,
         // SMB operation rows, joined by file identity (not share context) and to a matching
         // fileinfo transfer where one exists (#1085, importer half of #933 item 4).
         mapSmbRows(tallySmbChains(joinSmbChains(smbOps), flowBudget), webObs.transfers, smbOps.overflow),
