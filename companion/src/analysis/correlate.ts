@@ -29,7 +29,7 @@ import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
-import { collectorRecordGrade, splitCollectorHold } from "./collectorMerge.js";
+import { collectorMergeView, splitCollectorHold } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
@@ -309,8 +309,8 @@ function mergeGroup(
   // must survive, or the timestomp comparison loses its input at the merge.
   // Every registered note from every member, deduplicated, in member order — not one note from
   // one member: a non-primary row carrying two passes' notes used to keep only its first (#987).
-  const collector = collectorRecordGrade(primary, events); // #1477; build-time notes #1698
-  const { buildTime, allNotes, notes } = mergeDerivedNotes(primary, events, DERIVED_NOTE_ALL, !!collector);
+  const { record, hold, donors } = collectorMergeView(primary, events, exactKey); // #1477, #3768; #1698
+  const { buildTime, allNotes, notes } = mergeDerivedNotes(primary, events, DERIVED_NOTE_ALL, record);
   const fileModified = primary.fileModified ?? events.find((e) => e.fileModified)?.fileModified;
   // Combined across every correlated member, not just `primary` (#933 item 21) — same reasoning
   // as `sources`/`provenance` below: a marking on a non-primary member must not disappear just
@@ -335,9 +335,8 @@ function mergeGroup(
       ? `${cleanDescription(primary.description)} ${notes.join(" ")}`.trim()
       : primary.description,
     ...(fileModified ? { fileModified } : {}),
-    severity:
-      collector?.severity ?? events.reduce<Severity>((acc, e) => worstSeverity(acc, e.severity), "Info"),
-    ...(collector ? { origin: collector.origin } : {}),
+    severity: hold?.severity ?? events.reduce<Severity>((acc, e) => worstSeverity(acc, e.severity), "Info"),
+    ...(hold ? { origin: hold.origin } : {}),
     timestamp: times[0] ?? primary.timestamp,
     mitreTechniques: uniq(events.flatMap((e) => e.mitreTechniques)),
     relatedFindingIds: uniq(events.flatMap((e) => e.relatedFindingIds)),
@@ -370,7 +369,7 @@ function mergeGroup(
       primary.assetRecord ??
       events.find((e) => e.assetRecord && (e.asset ?? "") === (primary.asset ?? ""))?.assetRecord,
     callerName: primary.callerName, // the suffix the caller-name carry wrote follows the shown text (#2490)
-    message: primary.message ?? events.find((e) => e.message)?.message,
+    message: primary.message ?? donors.find((e) => e.message)?.message,
     veloUrl: primary.veloUrl ?? events.find((e) => e.veloUrl)?.veloUrl,
     partlyReadArtifact: partlyReadArtifactOf(events), // every member, not the primary (#1651)
     timeBasis: timeBasisOf(events, times[0] ?? primary.timestamp), // follows the kept time (#2684)
@@ -380,17 +379,17 @@ function mergeGroup(
     transfer: primary.transfer, // #3235: the shown row's counters; byte rows carry no correlation key
     path: primary.path ?? events.find((e) => e.path)?.path,
     asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202
-    processName: primary.processName ?? events.find((e) => e.processName)?.processName,
-    parentName: primary.parentName ?? events.find((e) => e.parentName)?.parentName,
+    processName: primary.processName ?? donors.find((e) => e.processName)?.processName,
+    parentName: primary.parentName ?? donors.find((e) => e.parentName)?.parentName,
     pid: primary.pid ?? events.find((e) => e.pid !== undefined)?.pid,
-    commandLine: primary.commandLine ?? events.find((e) => e.commandLine)?.commandLine,
-    chainSignature: primary.chainSignature ?? events.find((e) => e.chainSignature)?.chainSignature,
-    chainCheck: primary.chainCheck ?? events.find((e) => e.chainCheck)?.chainCheck,
+    commandLine: primary.commandLine ?? donors.find((e) => e.commandLine)?.commandLine,
+    chainSignature: primary.chainSignature ?? donors.find((e) => e.chainSignature)?.chainSignature,
+    chainCheck: primary.chainCheck ?? donors.find((e) => e.chainCheck)?.chainCheck,
     action: primary.action ?? events.find((e) => e.action)?.action,
     srcIp: primary.srcIp ?? events.find((e) => e.srcIp)?.srcIp,
     dstIp: primary.dstIp ?? events.find((e) => e.dstIp)?.dstIp,
     port: primary.port ?? events.find((e) => e.port !== undefined)?.port,
-    deobfuscated: primary.deobfuscated ?? events.find((e) => e.deobfuscated)?.deobfuscated,
+    deobfuscated: primary.deobfuscated ?? donors.find((e) => e.deobfuscated)?.deobfuscated,
     // The typed envelope is a union too (#965): the primary is picked for severity and trust, and a
     // High Sigma hit over a Defender record carries no envelope of its own — spreading only the
     // primary threw away the importer's action/outcome/object the episode pass reads.
