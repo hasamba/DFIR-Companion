@@ -25,3 +25,50 @@ export function collectorRecordGrade(
   if (!id || !events.every((e) => e.sourceRecordId === id)) return null;
   return events.some((e) => e.origin === "collector") ? { severity: "Info", origin: "collector" } : null;
 }
+
+// #3764: a collector row joined with a DIFFERENT, unmarked Info row (a shared hash or path, or a reading
+// that bridged one) used to win the shown row on command line, trust or length, and the merged row kept
+// its mark — so the settle tagger never read the absorbed row's own text, whatever rule it matched.
+// Dropping the mark instead lets the collector's own text be raised (#3760). So such a group splits: its
+// held members merge on their own (held, as before) and the rest merge on their own (graded as they
+// would be alone). The caller groups each side again, so a link that ran only through the collector row
+// (its hash to one row, its path to another) joins nothing. The split never depends on which side won
+// the shown row, so a second pass sees two rows that split again: correlation stays idempotent.
+//
+// The held side is the marked rows plus another reading of the SAME observation — the same log record
+// (#1477) or the same process creation (pid / command-line signature, the host+pid and command-line
+// steps): a second tool's reading of the collector's own launch must not be raised on its own text.
+//
+// Unchanged: a group the record rule already holds (collectorRecordGrade); a group with an above-Info
+// member (it wins the shown row, so the merged row is unmarked and never held); and the #3760 pair —
+// every marked row an exact duplicate of an unmarked one, the unmarked copy shown.
+export function splitCollectorHold(
+  events: readonly ForensicEvent[],
+  primaryOf: (events: readonly ForensicEvent[]) => ForensicEvent, // correlate.ts's shown-row rule
+  duplicateKey: (e: ForensicEvent) => string,
+): ForensicEvent[][] {
+  const marked = events.filter((e) => e.origin === "collector");
+  if (events.length < 2 || !marked.length || marked.length === events.length) return [[...events]];
+  if (events.some((e) => e.severity !== "Info")) return [[...events]];
+  const observations = new Set(marked.flatMap(observationKeys));
+  const isHeld = (e: ForensicEvent): boolean =>
+    e.origin === "collector" || observationKeys(e).some((k) => observations.has(k));
+  const held = events.filter(isHeld);
+  const rest = events.filter((e) => !isHeld(e));
+  if (!rest.length) return [[...events]];
+  const primary = primaryOf(events);
+  if (collectorRecordGrade(primary, events)) return [[...events]];
+  const restKeys = new Set(rest.map(duplicateKey));
+  const readTwice = marked.every((e) => restKeys.has(duplicateKey(e)));
+  if (readTwice && primary.origin !== "collector") return [[...events]];
+  return [held, rest];
+}
+
+/** What ties a reading to one observation: its log record, its process id, its command-line signature. */
+function observationKeys(e: ForensicEvent): string[] {
+  return [
+    ...(e.sourceRecordId ? [`record:${e.sourceRecordId}`] : []),
+    ...(e.pid !== undefined ? [`pid:${e.pid}`] : []),
+    ...(e.chainSignature ? [`chain:${e.chainSignature}`] : []),
+  ];
+}

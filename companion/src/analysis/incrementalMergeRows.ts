@@ -3,7 +3,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import type { MergeStoredRow } from "./caseSqliteWorkerMerge.js";
 import { storedForm, type StateStore } from "./stateStore.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
-import { correlateEventsTracked, correlationGroups } from "./correlate.js";
+import { correlateEventsTracked } from "./correlate.js";
 import { runTimelineChain } from "./stateMerge.js";
 import { correlationKeys } from "./mergeIndex.js";
 import { groupBulkReadsWithDropped } from "./cloudBulkRead.js";
@@ -174,6 +174,7 @@ export async function foldsNextTime(
   for (const e of outputs) for (const k of correlationKeys(e)) keys.add(k);
   const around = await correlationClosure(store, caseId, keys, heldRowIds, limit);
   if (!around) return null;
-  const groups = correlationGroups([...around.map(eventOf), ...outputs], { distinctBareHosts }); // #3248
-  return groups.some((g) => g.length > 1);
+  // A fold, not a raw group: a collector split (#3764) leaves a correlated pair as two rows for good.
+  const next = correlateEventsTracked([...around.map(eventOf), ...outputs], { distinctBareHosts }); // #3248
+  return next.absorbedInto.size > 0;
 }

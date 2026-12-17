@@ -29,7 +29,7 @@ import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
-import { collectorRecordGrade } from "./collectorMerge.js";
+import { collectorRecordGrade, splitCollectorHold } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
@@ -268,6 +268,17 @@ export function cleanDescription(d: string): string {
 
 /** A row's exact key without the host — what step 0 matches and recordReadingKeys hashes (#3261). */
 const readingKey = (e: ForensicEvent): string => `${e.timestamp} ${cleanDescription(e.description)}`;
+const exactKey = (e: ForensicEvent): string => `${readingKey(e)} ${shortHost(e.asset)}`; // step 0's key
+// Shown row: most SEVERE, COMMAND LINE (#1476, #1557), TRUST (#66), longest text, unmarked on a tie (#3760).
+const primaryOf = (events: readonly ForensicEvent[], trustMap?: SourceTrustMap): ForensicEvent =>
+  [...events].sort(
+    (a, b) =>
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+      Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
+      trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
+      b.description.length - a.description.length ||
+      Number(a.origin === "collector") - Number(b.origin === "collector"),
+  )[0];
 
 // Merge a group of events (≥1) into one canonical event. The PRIMARY's id is kept — the member whose
 // text is shown, so an exact-id re-import of it restates the same content — and every other member's
@@ -280,25 +291,7 @@ function mergeGroup(
   windowMs: number,
   distinct?: ReadonlySet<string>,
 ): ForensicEvent {
-  // Primary (its description is the canonical shown text): most SEVERE first — a Critical detection's
-  // wording must win over an Info row of the same fact — then highest TRUST (#66: prefer the reliable
-  // tool's phrasing over a noisy artifact row), then the longest description as the final tie-break.
-  // Between members of one severity, a row that states the COMMAND LINE beats one that does not,
-  // ahead of tool trust: a file-write and the launch of that file in the same second describe one
-  // artifact, and only the launch's text tells the analyst what ran — the write row winning on trust
-  // left three NetExec launches recorded as "file created" (#1476). That holds only for UNTYPED rows:
-  // a row whose envelope records the write, and one that records the launch, never share a group at
-  // all (#1557, writeOrLaunch above), since a High write outranks a Medium launch before this rule
-  // is ever read and the launch's command line then sat under the write's text.
-  const primary = [...events].sort(
-    (a, b) =>
-      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-      Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
-      trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
-      b.description.length - a.description.length ||
-      // #3760: on a tie the unmarked row leads (origin follows the primary), whichever was read first
-      Number(a.origin === "collector") - Number(b.origin === "collector"),
-  )[0];
+  const primary = primaryOf(events, trustMap); // its description is the canonical shown text
   const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
   const sources = realSources(events);
   const times = events
@@ -756,6 +749,13 @@ export function correlationGroups(
   return groups.map((members) => members.map((m) => evs[m]));
 }
 
+// #3764: a group a collector row would hold splits in two, each side grouped again (no collector-only link).
+function collectorParts(members: number[], evs: ForensicEvent[], opts: CorrelateOptions): ForensicEvent[][] {
+  const group = members.map((m) => evs[m]);
+  const sides = splitCollectorHold(group, (g) => primaryOf(g, opts.sourceTrust), exactKey);
+  return sides.length < 2 ? sides : sides.flatMap((side) => correlationGroups(side, opts));
+}
+
 /** correlateEvents, plus every folded-away member id → the id of the event that kept it (#1714). */
 export function correlateEventsTracked(
   events: readonly ForensicEvent[],
@@ -775,16 +775,16 @@ export function correlateEventsTracked(
     };
   const { evs, groups } = groupEvents(events, opts);
   const out: ForensicEvent[] = [];
-  for (const members of groups) {
-    if (members.length > 1) {
-      const group = members.map((m) => evs[m]);
-      const windowMs = (opts.windowSeconds ?? 2) * 1000;
+  const windowMs = (opts.windowSeconds ?? 2) * 1000;
+  const parts = groups.flatMap((members) => collectorParts(members, evs, opts));
+  for (const group of parts) {
+    if (group.length > 1) {
       const merged = mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);
       for (const e of group) if (e.id !== merged.id) absorbedInto.set(e.id, merged.id);
       out.push(merged);
     } else {
       // Singleton: still strip any legacy corroboration note so old state self-heals.
-      const e = evs[members[0]];
+      const e = group[0];
       out.push(CORRO_NOTE.test(e.description) ? { ...e, description: cleanDescription(e.description) } : e);
     }
   }

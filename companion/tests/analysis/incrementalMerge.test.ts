@@ -219,6 +219,45 @@ describe("incremental importer merge — same result as the full merge", () => {
     expect(state.eventAliases).toBeDefined();
   });
 
+  it("a collector self-scan and a listing sharing its hash stay two rows, and the case stays stable (#3764)", async () => {
+    const sha = "c".repeat(64);
+    const tool = "C:\\Program Files\\Velociraptor\\Tools\\tmp1\\yara64.exe";
+    await importBoth(delta(batch("a", 20)));
+    const yara = {
+      id: "y1",
+      timestamp: day(5),
+      description: "Velociraptor YARA: HKTL rule matched the collector's own yara64.exe",
+      sha256: sha,
+      path: tool,
+      severity: "Info" as const,
+      origin: "collector" as const,
+      sources: ["Velociraptor"],
+    };
+    const listing = {
+      id: "m1",
+      timestamp: day(5),
+      description: "file listed",
+      sha256: sha,
+      path: tool,
+      severity: "Info" as const,
+      sources: ["MFT"],
+    };
+    expect(await importBoth(delta([yara]))).toBe(true);
+    expect(await importBoth(delta([listing]))).toBe(true);
+    let state = await expectSame();
+    expect(
+      state.forensicTimeline
+        .filter((e) => e.sha256 === sha)
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["m1", "y1"]);
+    expect((await store.mergeSnapshot("inc"))?.meta?.stable).not.toBe(false);
+    expect(await importBoth(delta(batch("k", 3)))).toBe(true);
+    state = await expectSame();
+    expect(state.forensicTimeline.find((e) => e.id === "y1")?.origin).toBe("collector");
+    expect(state.forensicTimeline.find((e) => e.id === "m1")?.origin).toBeUndefined();
+  });
+
   it("re-anchors guessed outlier years on the case's dominant year, and again when it moves", async () => {
     await importBoth(delta(batch("a", 30)));
     const guessed = (id: string, year: number): Ev => ({
