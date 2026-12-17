@@ -13,6 +13,7 @@
 //   - a scheduled record never joins a job; a Drive folder named Takeout is never a stage.
 
 import { createHash } from "node:crypto";
+import { cutRankedSummaries } from "./gwsSummaryCut.js";
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -264,10 +265,13 @@ export function gwsTakeoutLifecycles(records: readonly Row[]): MappedEvent[] {
       (a, b) =>
         RANK[b.grade] - RANK[a.grade] || a.job.first - b.job.first || a.job.id.localeCompare(b.job.id),
     );
-  const out = rows.slice(0, GWS_TAKEOUT_MAX).map(({ job, grade }) => summaryRow(job, grade, coverage));
-  if (rows.length > GWS_TAKEOUT_MAX)
-    out.push(omittedRow(rows.length - GWS_TAKEOUT_MAX, rows[GWS_TAKEOUT_MAX].grade));
-  return out;
+  return cutRankedSummaries({
+    ranked: rows,
+    max: GWS_TAKEOUT_MAX,
+    build: ({ job, grade }) => summaryRow(job, grade, coverage),
+    gradeOf: (r) => r.grade,
+    omitted: omittedRow,
+  });
 }
 
 /** Download started → High; prepared → Medium; requested only → Medium; a failed / canceled completion with no download → Low. */

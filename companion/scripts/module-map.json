@@ -704,6 +704,7 @@
     "gwsDriveExposure.ts": "analysis/ingest",
     "gwsOAuth.ts": "analysis/detect",
     "gwsOAuthLifecycle.ts": "analysis/ingest",
+    "gwsSummaryCut.ts": "analysis/ingest",
     "gwsTakeout.ts": "analysis/ingest",
     "graphContext.ts": "analysis/detect",
     "hayabusaAct.ts": "analysis/ingest",

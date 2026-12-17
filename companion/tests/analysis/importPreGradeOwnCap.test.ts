@@ -264,7 +264,7 @@ describe("a large Azure DNS file read from disk opens the import scope (#3746)",
     const ctx = ctxSeeing(seen);
     await importWindowsLogFileLogged(ctx, "c1", "azuredns", "/nonexistent/a.jsonl", "a.jsonl", base);
     await importWindowsLogFileLogged(ctx, "c1", "siem", "/nonexistent/b.jsonl", "b.jsonl", base);
-    expect(seen).toEqual({ azuredns: true, siem: false });
+    expect(seen).toEqual({ azuredns: true, siem: true }); // every disk kind since #3752
   });
 
   it("no scope when the tagger is off; a held outer scope is honoured", async () => {
