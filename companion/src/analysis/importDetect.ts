@@ -5,7 +5,7 @@
 
 import { isObject, getCI, getPath, str, parseConcatenatedJson } from "./siemImport.js";
 import { detectCloudJson } from "./cloudJsonDetect.js";
-import { azureConfigSnapshotLabel } from "./azureConfigSnapshot.js";
+import { azureConfigSnapshotRootLabel } from "./azureConfigSnapshot.js";
 import { cloudExportCsvKind } from "./cloudExportDetect.js";
 import { isAwsFlowLogLine } from "./awsFlowLogImport.js";
 import { isDiskImageLog } from "./diskImageAcquisitionLog.js";
@@ -88,7 +88,7 @@ function firstObj(arr: unknown[]): Row | null {
 }
 
 // Parse the file as JSON (whole, or first NDJSON line) and unwrap one representative record.
-function jsonSample(text: string): { root: unknown; sample: Row | null } {
+function jsonSample(text: string): { root: unknown; sample: Row | null; whole?: true } {
   const t = text.trim();
   let root: unknown;
   if (t[0] === "{" || t[0] === "[") {
@@ -98,6 +98,8 @@ function jsonSample(text: string): { root: unknown; sample: Row | null } {
       root = undefined;
     }
   }
+  // The whole text parsed as one value — never an NDJSON line or the first of concatenated values.
+  const whole = root !== undefined ? { whole: true as const } : {};
   if (root === undefined) {
     // NDJSON: first parseable object line.
     for (const line of t.split(/\r\n|\r|\n/)) {
@@ -115,24 +117,25 @@ function jsonSample(text: string): { root: unknown; sample: Row | null } {
     // Concatenated pretty-printed JSON values (Hayabusa `json-timeline` default) — sample the first.
     root = parseConcatenatedJson(t)[0];
   }
-  if (Array.isArray(root)) return { root, sample: firstObj(root) };
+  if (Array.isArray(root)) return { root, sample: firstObj(root), ...whole };
   if (isObject(root)) {
     const hits = getPath(root, "hits.hits");
-    if (Array.isArray(hits)) return { root, sample: firstObj(hits) };
+    if (Array.isArray(hits)) return { root, sample: firstObj(hits), ...whole };
     for (const k of CONTAINER_KEYS) {
       const arr = getCI(root, k);
-      if (Array.isArray(arr)) return { root, sample: firstObj(arr) };
+      if (Array.isArray(arr)) return { root, sample: firstObj(arr), ...whole };
     }
-    return { root, sample: root };
+    return { root, sample: root, ...whole };
   }
   return { root, sample: null };
 }
 
 // An Azure configuration snapshot (#3731) is never imported: it takes only the unconfident SIEM
 // fallback's place, so every specific importer keeps first claim; the skip sentence is in importKindHints.
-function fallbackOrSkip(kind: ImportKind, sample: Row, text: string): ImportKind {
-  if (kind !== "siem" || isSiem(sample)) return kind;
-  return azureConfigSnapshotLabel(text) ? "unknown" : kind;
+// Only a strictly parsed whole document (`whole`) is judged: a partial read never skips a file.
+function fallbackOrSkip(kind: ImportKind, sample: Row, root: unknown, whole?: true): ImportKind {
+  if (kind !== "siem" || isSiem(sample) || !whole) return kind;
+  return azureConfigSnapshotRootLabel(root) ? "unknown" : kind;
 }
 
 // ───────────────────────────── JSON record signatures (ordered) ─────────────────────────────
@@ -663,13 +666,13 @@ export function detectImportKind(filename: string, text: string): ImportKind {
 
   // JSON / NDJSON.
   if (t[0] === "{" || t[0] === "[") {
-    const { root, sample } = jsonSample(t);
+    const { root, sample, whole } = jsonSample(t);
     // Rekall's JSON renderer is a list of [directive, payload] statements (arrays, not objects), so
     // jsonSample finds no representative object — detect it from the root shape first.
     if (isRekallCommandList(root)) return "memory";
     // Intact's wrapper by PREFIX — ABOVE the structural checks, which a truncated payload defeats; its pattern is exact enough to claim nothing else (#776).
     if (looksLikeIntactPrefix(t)) return "memory";
-    if (sample) return vrHint(fallbackOrSkip(detectJson(root, sample), sample, t));
+    if (sample) return vrHint(fallbackOrSkip(detectJson(root, sample), sample, root, whole));
     // No representative object — but a Velociraptor-named file is still Velociraptor, so route it to
     // that importer rather than rejecting the whole file. This is what saved DetectRaptor's
     // HijackLibsMFT pack (a `{HijackLibInfo:{…}}` NDJSON shape jsonSample could not sample): the auto

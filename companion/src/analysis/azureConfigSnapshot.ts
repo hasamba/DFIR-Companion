@@ -31,9 +31,6 @@ const EVENT_FIELDS = new Set([
   "eventdataid",
 ]);
 
-// Only checked when the head mentions a subscription, so a large non-Azure file is never parsed twice.
-const HEAD_PROBE_CHARS = 4096;
-
 const KNOWN_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\/diagnosticsettings$/i, "diagnostic settings"],
   [/^microsoft\.compute\/virtualmachines\/extensions$/i, "VM extensions"],
@@ -100,19 +97,23 @@ function snapshotLabel(rows: readonly Obj[]): string {
   return labelForType(String(original ?? best));
 }
 
+/** The label of an already strictly parsed WHOLE document that is a snapshot, else null. */
+export function azureConfigSnapshotRootLabel(root: unknown): string | null {
+  const rows = snapshotRows(root);
+  return rows ? snapshotLabel(rows) : null;
+}
+
 /** The snapshot's label when the whole text is an Azure configuration snapshot, else null. */
 export function azureConfigSnapshotLabel(text: string): string | null {
   const t = (text ?? "").trim();
   if (t[0] !== "[" && t[0] !== "{") return null;
-  if (!/\/subscriptions\//i.test(t.slice(0, HEAD_PROBE_CHARS))) return null;
   let root: unknown;
   try {
     root = JSON.parse(t);
   } catch {
     return null; // NDJSON, concatenated values or a truncated head: never skipped on a partial read
   }
-  const rows = snapshotRows(root);
-  return rows ? snapshotLabel(rows) : null;
+  return azureConfigSnapshotRootLabel(root);
 }
 
 /** The analyst-facing sentence for a skipped snapshot, else undefined. */

@@ -146,3 +146,20 @@ describe("routing: a snapshot is not imported (#3731)", () => {
     });
   });
 });
+
+describe("the whole-document check has no head limit (#3731)", () => {
+  it("a resource whose id comes after a large properties block is still a snapshot", () => {
+    const big = {
+      properties: { note: "x".repeat(10_000) },
+      id: `${SUB}/resourceGroups/rg-example/providers/Microsoft.Network/networkSecurityGroups/nsg-a`,
+      name: "nsg-a",
+      type: "Microsoft.Network/networkSecurityGroups",
+    };
+    expect(detectImportKind("nsgs.json", JSON.stringify([big]))).toBe("unknown");
+  });
+
+  it("JSON Lines of resources is judged by no partial record: it is not skipped", () => {
+    const ndjson = [restNsg("a"), restNsg("b")].map((r) => JSON.stringify(r)).join("\n");
+    expect(detectImportKind("nsgs.jsonl", ndjson)).not.toBe("unknown");
+  });
+});
