@@ -223,6 +223,16 @@ severity — otherwise the next import silently undid the promotion (#1432). A m
 and the four coverage notes the merge builds (#2497, recognised by fixed id plus the `Coverage`
 source in `coverageEventTime.ts`) are exempt the same way; the order is unchanged.
 
+A whole-file import also reads the tagger's rules **before** its own event cap and severity floor
+(#3727). `analysis/importPreGradeScope.ts` carries the tagger's grader through one import, and the
+shared aggregator (`eventAggregate.ts`) raises each row it adds, raise-only, so a row a rule would
+grade High is not cut by the 2,000-group cap or a remembered floor before the settle tagger can see
+it. The pre-grade keeps the settle tagger's exemptions (collector rows, lab-setup rows capped at
+Medium, vendor-graded and Critical rows) and stamps `taggerRaisedFrom`; the floor's "ungraded file"
+exemption reads the importer's own grade, not the pre-graded one. Watson chat pastes opt out, so their
+raises stay held proposals (#2918). The settle order above is unchanged: the import-time pre-grade
+only decides which rows survive the cut.
+
 The second row demote never touches is one whose promotion window has not happened yet (#2891). The
 import stamp writes `gradePending` in the same row write as `importedAt` / `importBatchId`, and only
 the tagger's finished run removes it (`analysis/gradeMark.ts`). The case-wide demote
