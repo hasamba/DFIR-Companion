@@ -24,6 +24,7 @@ import { byEventTime } from "../forensicSort.js";
 import { pinCap, promotedTag, rankPins } from "./promotedEvidence.js";
 import { foldExportCopies } from "../synthExportCopies.js";
 import { findBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
+import { signInPairKeys } from "../synthSignInSeats.js";
 import {
   commandSeatCap,
   findingSessionRowIds,
@@ -155,6 +156,7 @@ export function createTimelineSelection(
         // A cloud operation a pinned row already shows takes no operation seat (#2585).
         shownOperations: operationKeys(pins),
         busyPeriod, // #3708: measured once per run, not per re-selection
+        shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
     );
     return {

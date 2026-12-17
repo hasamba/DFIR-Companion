@@ -1060,6 +1060,7 @@ describe("renderMarkdownReport", () => {
       busyPeriodEnd: "",
       sentInBusyPeriod: 0,
       sentOutsideBusyPeriod: 0,
+      signInSeatsOutsideBusyPeriod: 0,
       promptTokensEstimate: 61000,
     };
 

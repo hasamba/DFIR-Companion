@@ -57,4 +57,10 @@ describe("evidence mix labels (#1586)", () => {
   it("names the reserved busiest-period Medium seats (#3708)", async () => {
     expect(mix(await labels(), { anchor: 24, burst: 6 })).toBe("24 anchors · 6 busiest-period Medium");
   });
+
+  it("names the reserved out-of-burst sign-in seats (#3733)", async () => {
+    expect(mix(await labels(), { anchor: 24, signin: 4 })).toBe(
+      "24 anchors · 4 sign-ins outside busiest period",
+    );
+  });
 });
