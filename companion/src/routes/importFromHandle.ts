@@ -4,6 +4,7 @@ import type { FileHandle } from "node:fs/promises";
 import { IMPORT_FILE_UNKNOWN_MESSAGE, unknownImportResponse } from "../analysis/importKindHints.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { aiExtractionFromDebug } from "../analysis/importMeta.js";
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { matchFpPropagation } from "../analysis/fpPropagation.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
@@ -246,7 +247,7 @@ export async function importFromHandle(
       baseline = section.baseline;
       return streaming
         ? cloudStream.runStoredFile(ctx, { kind, caseId, storedName, base })
-        : dispatchImport(kind, caseId, text, base);
+        : withRulesReadFor(caseId, storedName, () => dispatchImport(kind, caseId, text, base)); // #3747
     };
 
     run()

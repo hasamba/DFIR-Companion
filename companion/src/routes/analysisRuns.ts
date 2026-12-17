@@ -15,6 +15,7 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
+import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
 import { beginImportSection, type ImportSection } from "./importSection.js";
 import { gradeArmOf } from "./importSettle.js";
@@ -205,8 +206,11 @@ async function replayImportSection(
   // Without a baseline there is nothing to settle or diff against: refuse before the case changes.
   if (!baseline || !settleDeps) throw new Error("the case could not be snapshotted for the replay");
   // Preflight checked the rules before the replay queued for the case; they may have changed while it
-  // waited. Check again inside the section, and record the hash checked here (#1891 review).
-  const rules = await activeRulesHash(ctx);
+  // waited. Check again inside the section, and record the hash checked here (#1891 review). The
+  // pre-grade's read IS the check, pinned for the importer, so it cannot grade with rules that
+  // changed after it (#3747); with the pre-grade off, the active rules are checked as before.
+  const preGrade = await loadPreGradeRules(ctx.options.taggerStore);
+  const rules = preGrade?.rulesHash ?? (await activeRulesHash(ctx));
   if (run.versions.rules && rules !== run.versions.rules) {
     throw new Error("the tagger rules changed while the replay waited for the case");
   }
@@ -215,12 +219,14 @@ async function replayImportSection(
   const label = `replay-${run.id}`;
   // The kind is the recorded run's, so nothing was sniffed (#1736).
   debug?.detected(kind, { confident: true, decision: "replay" });
-  await ctx.dispatchImport(kind, run.caseId, text, {
-    label,
-    ...(debug ? { debug } : {}),
-    idPrefix: `replay-${Date.now()}`,
-    importedAt: startedAt,
-  });
+  await withPinnedPreGrade(preGrade, () =>
+    ctx.dispatchImport(kind, run.caseId, text, {
+      label,
+      ...(debug ? { debug } : {}),
+      idPrefix: `replay-${Date.now()}`,
+      importedAt: startedAt,
+    }),
+  );
   // The settle writes the "[import] … done" line itself (#1438). A settle failure still fails the
   // replay, after its rows are graded so the next demote cannot move them untagged (#2891).
   const target = { caseId: run.caseId, storedNames: [label], tag: "replay" };
@@ -232,7 +238,7 @@ async function replayImportSection(
     parentRunId: run.id,
     startedAt,
     finishedAt: new Date().toISOString(),
-    // The rules checked in the section — the active ones, as a live import records them.
+    // The rules checked in the section — the ones the pre-grade graded with, as a live import records.
     versions: { importer: run.versions.importer, schema: run.versions.schema, ...(rules ? { rules } : {}) },
     input: { artifacts: [artifact], ...receipt.input },
     configuration: run.configuration,

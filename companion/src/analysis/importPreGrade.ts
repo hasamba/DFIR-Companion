@@ -2,6 +2,7 @@ import { createPreGrader } from "./cloudStreamPreGrade.js";
 import { inImportPreGradeScope, runInImportPreGrade } from "./importPreGradeScope.js";
 import { readTaggerSettings } from "./taggerRun.js";
 import { hashManifestValue } from "./analysisRunHash.js";
+import { noteRulesRead } from "./importRulesRead.js";
 import type { CompiledRuleset } from "./taggerRules.js";
 import type { TaggerStore } from "./taggerStore.js";
 
@@ -33,7 +34,9 @@ export async function loadPreGradeRules(taggerStore: RulesSource): Promise<PreGr
   if (!settings.auto || settings.scope === "super" || !taggerStore) return null;
   try {
     const snap = await taggerStore.snapshot();
-    return { ruleset: snap.ruleset, rulesHash: hashManifestValue(snap.text) };
+    const rulesHash = hashManifestValue(snap.text);
+    noteRulesRead(rulesHash); // the run record of the file this import reads names it (#3747)
+    return { ruleset: snap.ruleset, rulesHash };
   } catch {
     return null; // an invalid hand-edited ruleset: the settle tagger skips it too
   }
@@ -46,6 +49,15 @@ export async function loadPreGradeRules(taggerStore: RulesSource): Promise<PreGr
 export async function withImportPreGrade<T>(taggerStore: RulesSource, fn: () => Promise<T>): Promise<T> {
   if (inImportPreGradeScope()) return fn();
   const rules = await loadPreGradeRules(taggerStore);
+  return rules ? runInImportPreGrade(createPreGrader(rules.ruleset), fn) : fn();
+}
+
+/**
+ * Run one whole-file import graded by rules the caller already read and checked — an import replay
+ * pins the rules it compared with its parent's, so the importer cannot grade with a pack that changed
+ * after the check (#3747). With no rules (the pre-grade off), `fn` runs as withImportPreGrade would.
+ */
+export function withPinnedPreGrade<T>(rules: PreGradeRules | null, fn: () => Promise<T>): Promise<T> {
   return rules ? runInImportPreGrade(createPreGrader(rules.ruleset), fn) : fn();
 }
 

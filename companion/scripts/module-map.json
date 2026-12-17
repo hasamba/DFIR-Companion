@@ -138,6 +138,7 @@
     "cloudStreamReader.ts": "analysis/ingest",
     "importPreGrade.ts": "analysis/ingest",
     "importPreGradeScope.ts": "analysis/ingest",
+    "importRulesRead.ts": "analysis/ingest",
     "jsonRecordStream.ts": "analysis/ingest",
     "pendingWork.ts": "shared",
     "absorbedCitations.ts": "analysis/timeline",

@@ -19,7 +19,8 @@ import { hashManifestValue } from "../../src/analysis/analysisRunHash.js";
 
 // #3591: a streamed cloud import's run record names the rules the import itself used — the
 // pre-grader's read at the start of the stream — not a separate read taken after the settle. When
-// the pre-grader is off, or the import did not stream, the record keeps today's "active now" hash.
+// the pre-grader is off the record keeps the "active now" hash; an import that did not stream names
+// its whole-file pre-grade read (#3747, tests/server/importWholeFileRulesHash.test.ts).
 
 const PACK_A = `stop-logging:
   any:
@@ -144,7 +145,7 @@ describe("a streamed cloud import's run record names the rules it used (#3591)",
     const rec = await importRecord(runStore);
     expect(rec.versions.rules).toBe(hashManifestValue(PACK_A));
 
-    // The stashed hash was used once: the next, unstreamed import of the case names the active rules.
+    // The stashed hash was used once: the next, unstreamed import of the case names its own read (B).
     const small = JSON.stringify({ Records: [record(3, "ListUsers")] });
     const res = await request(app).post("/cases/c1/import").send({ filename: "ct.json", text: small });
     expect(res.status, JSON.stringify(res.body)).toBe(202);
@@ -164,9 +165,9 @@ describe("a streamed cloud import's run record names the rules it used (#3591)",
     expect(rec.versions.rules).toBe(hashManifestValue(PACK_B));
   });
 
-  it("a small cloud import that does not stream keeps the active-now hash", async () => {
+  it("a small cloud import that does not stream names its own whole-file pre-grade read", async () => {
     const { app, runStore } = await makeApp();
-    packReads = 1; // the pack already reads as B: nothing streamed, so nothing pre-graded
+    packReads = 1; // the pack already reads as B: the whole-file pre-grade reads B (#3747)
     const small = JSON.stringify({ Records: [record(3, "StopLogging")] });
     const res = await request(app).post("/cases/c1/import").send({ filename: "ct.json", text: small });
     expect(res.status, JSON.stringify(res.body)).toBe(202);

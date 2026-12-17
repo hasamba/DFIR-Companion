@@ -231,7 +231,10 @@ it. The pre-grade keeps the settle tagger's exemptions (collector rows, lab-setu
 Medium, vendor-graded and Critical rows) and stamps `taggerRaisedFrom`; the floor's "ungraded file"
 exemption reads the importer's own grade, not the pre-graded one. Watson chat pastes opt out, so their
 raises stay held proposals (#2918). The settle order above is unchanged: the import-time pre-grade
-only decides which rows survive the cut.
+only decides which rows survive the cut. The rules hash of that read is what the import's run record
+names (#3747): `loadPreGradeRules` reports it to the per-file collector the route opens around the
+import (`analysis/importRulesRead.ts`), so a pack switched before the record is written does not
+change it. An importer that reads the rules any other way must report its read there too.
 
 The second row demote never touches is one whose promotion window has not happened yet (#2891). The
 import stamp writes `gradePending` in the same row write as `importedAt` / `importBatchId`, and only

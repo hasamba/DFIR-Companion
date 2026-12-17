@@ -37,6 +37,7 @@ import {
   type ImportBaseline,
 } from "../analysis/importBaseline.js";
 import { announceCaseMerge } from "../analysis/caseMerge.js";
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { MergeFlushError, type MergeSession } from "../analysis/mergeSession.js";
 import { runMergeHold, type MergeHoldDeps } from "../analysis/pipelineMergeSession.js";
 import { SUPER_ROWS_PER_IMPORT_MAX } from "../analysis/cloudStreamLimits.js";
@@ -455,7 +456,8 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
     const held = () => session.heldLabels.includes(p.storedName);
     const kept = (): number => debug.summary().counts?.kept ?? 0;
     try {
-      await deps.dispatchImport(batch.kind, caseId, text, base);
+      // The batch's run record names the rules each file's pre-grade read (#3747).
+      await withRulesReadFor(caseId, p.storedName, () => deps.dispatchImport(batch.kind, caseId, text, base));
       await recordImportRows(store, caseId, p.seq, debug.summary().counts); // #2790
     } catch (err) {
       // Thrown after its merge was held: the rows are saved with the hold, so the file stands.

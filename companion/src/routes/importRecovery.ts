@@ -8,6 +8,7 @@ import { runUnlocked } from "./importSettleRows.js";
 import { diffIocs } from "../analysis/iocsDiff.js";
 import { lastCommittedImportBatch } from "../analysis/importResume.js";
 import { storedImportItemCursor } from "../analysis/importItemCursor.js";
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { addedForensicEvents, diffTimeline } from "../analysis/timelineDiff.js";
 import type { ImportBase, RouteContext } from "./context.js";
@@ -156,7 +157,10 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             await runDiskImport(ctx, parameters.kind, job.caseId, artifactPath, parameters.storedName, base);
           } else {
             text = decodeImportedText(await readFile(artifactPath)); // BOM-aware, as the first run read it
-            await ctx.dispatchImport(parameters.kind, job.caseId, text, base);
+            const t = text; // the run record names the rules this attempt's pre-grade read (#3747)
+            await withRulesReadFor(caseId, parameters.storedName, () =>
+              ctx.dispatchImport(parameters.kind, caseId, t, base),
+            );
           }
 
           const imported = await options.stateStore.load(job.caseId);

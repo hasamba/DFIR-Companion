@@ -106,7 +106,7 @@ async function harness() {
     configuration: {},
     output: { entityIds: [], hashes: [], claims: [] },
   });
-  return { app, stateStore, superTimelineStore, runStore, importLock };
+  return { app, stateStore, superTimelineStore, runStore, importLock, taggerStore };
 }
 
 async function superEvents(store: SuperTimelineStore): Promise<ForensicEvent[]> {
@@ -194,5 +194,25 @@ describe("import replay settles like a live import (#1891)", () => {
     expect(response.body.error).toContain("rules changed");
     expect((await stateStore.load("c1")).forensicTimeline).toHaveLength(0);
     expect((await runStore.list("c1")).filter((r) => r.parentRunId === "siem-import")).toHaveLength(0);
+  });
+
+  it("grades with the rules it checked, though they change right after the check (#3747)", async () => {
+    const { app, runStore, taggerStore } = await harness();
+    const parentRules = hashManifestValue((await taggerStore.readActive()).text);
+    // The rules change the moment the replay has checked them inside its section — after the
+    // preflight's read and the section's read. A later read would see the edit.
+    const readActive = taggerStore.readActive.bind(taggerStore);
+    const snapshot = taggerStore.snapshot.bind(taggerStore);
+    let reads = 0;
+    const afterRead = async <T>(v: T): Promise<T> => {
+      if (++reads === 2)
+        await writeFile(join(root, "user.yaml"), RULES.replace("severity: High", "severity: Medium"));
+      return v;
+    };
+    vi.spyOn(taggerStore, "readActive").mockImplementation(async () => afterRead(await readActive()));
+    vi.spyOn(taggerStore, "snapshot").mockImplementation(async () => afterRead(await snapshot()));
+    expect((await request(app).post("/cases/c1/analysis-runs/siem-import/replay")).status).toBe(200);
+    const child = (await runStore.list("c1")).find((r) => r.parentRunId === "siem-import");
+    expect(child?.versions.rules).toBe(parentRules);
   });
 });
