@@ -74,8 +74,7 @@ export interface EntityQuery extends HuntFieldFilters {
   searchFoldChars?: readonly string[];
   searchFoldNeedle?: string;
   searchEdgeObserved?: boolean;
-  /** #3739: the value is always stored text, so rows whose envelope only a read-time upgrade adds are skipped. */
-  searchStoredOnly?: boolean;
+  searchStoredOnly?: boolean; // #3739: the value is stored text; skip rows only a read-time upgrade adds
   /** Internal/export optimization: skip the full matching-row count when only cursor batches matter. */
   includeTotal?: boolean;
 }
