@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **S3 precursor join finds a stored change in a large case** — the lookup of an access key's earlier privileged change now filters by the key, so a change stored past the first 5,000 forensic rows still joins (closes #3739)
+- **Azure configuration snapshots are skipped, not imported** — diagnostic-settings, VM-extension and other ARM resource lists are refused on upload and moved to the drop folder's `_skipped/` with a SKIPPED line that says what they are (closes #3731)
 - **Azure traffic analytics threat join across uploads** — an NTAIpDetails file imported on its own re-grades the flows already in the case (allowed High, denied Low, demoted flows promoted), and flows imported after it are graded as in one upload (closes #3724)
 - **Azure traffic analytics over-cap flows reach the super-timeline** — ordinary flow groups past `DFIR_MAX_EVENTS` are searchable in the super-timeline instead of dropped; the note still counts them (closes #3725)
 - **PowerShell shadow-copy creation recognised** — `Invoke-CimMethod` / `Invoke-WmiMethod` / `[WMIClass]` calls that create a Win32_ShadowCopy are read like `vssadmin create shadow`, tagged NTDS dumping only beside ntds.dit or the SAM hive (closes #3728)

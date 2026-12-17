@@ -15,7 +15,7 @@ import { basename, dirname, join } from "node:path";
 import { lstat } from "node:fs/promises";
 import { isSafeDropRelpath, resolveInsideDropDir } from "../storage/dropRelpath.js";
 import { CaseKeyedMap, type PerCaseMap } from "../storage/caseKeyedState.js";
-import type { DropFingerprint, ProcessedVersion, StuckDropFile } from "../analysis/dropScan.js";
+import type { DropFingerprint, DropMoveTo, ProcessedVersion, StuckDropFile } from "../analysis/dropScan.js";
 
 export type { DropFingerprint, ProcessedVersion };
 import { logLine } from "../logging/serverLogger.js";
@@ -28,7 +28,7 @@ export interface DropStuckTracker {
    * caller knows which version it imported (`processed`), only if the file is still that version.
    * `processed: null` means the caller looked and could not tell: never remember it then (#2283).
    */
-  record(dropDir: string, relpath: string, ok: boolean, processed?: ProcessedVersion): Promise<void>;
+  record(dropDir: string, relpath: string, ok: DropMoveTo, processed?: ProcessedVersion): Promise<void>;
   /**
    * The version a caller is about to process, for `record` (#2283): size + mtime of a regular file
    * whose parent is inside drop/ on disk, else null — a traversal relpath, a symlinked parent or a
@@ -39,7 +39,7 @@ export interface DropStuckTracker {
   retry(
     dropDir: string,
     held: ReadonlyMap<string, StuckDropFile>,
-    move: (dropDir: string, relpath: string, ok: boolean, processed?: ProcessedVersion) => Promise<void>,
+    move: (dropDir: string, relpath: string, ok: DropMoveTo, processed?: ProcessedVersion) => Promise<void>,
   ): Promise<void>;
 }
 
@@ -49,7 +49,7 @@ export function createDropStuckTracker(casesRoot: () => string): DropStuckTracke
   async function record(
     dropDir: string,
     relpath: string,
-    ok: boolean,
+    ok: DropMoveTo,
     processed?: ProcessedVersion,
   ): Promise<void> {
     // Unverified version: holding it back could archive records nobody processed (#2283).
@@ -71,7 +71,7 @@ export function createDropStuckTracker(casesRoot: () => string): DropStuckTracke
   async function retry(
     dropDir: string,
     held: ReadonlyMap<string, StuckDropFile>,
-    move: (dropDir: string, relpath: string, ok: boolean, processed?: ProcessedVersion) => Promise<void>,
+    move: (dropDir: string, relpath: string, ok: DropMoveTo, processed?: ProcessedVersion) => Promise<void>,
   ): Promise<void> {
     for (const [relpath, s] of held) {
       // A moved file leaves the listing, so excludeStuck drops its entry on the next sweep.

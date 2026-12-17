@@ -15,7 +15,8 @@ export const DROP_LOG_FILE = "drop-log.txt";
 // been handed the file at that point. Its verdicts land minutes later, or the analysis fails — either
 // way a second line follows. Logging the handoff as IMPORTED would make this file claim an import that
 // had not happened, and would still claim it if the analysis later failed.
-// SKIPPED (#2714): a hunt export's duplicate copies and metadata, set aside in _skipped/ — one line per hunt.
+// SKIPPED (#2714): a hunt export's duplicate copies and metadata, set aside in _skipped/ — one line per hunt;
+// also (#3731) one line per file set aside on purpose — an Azure configuration snapshot, never imported.
 export type DropLogStatus = "IMPORTED" | "SUBMITTED" | "FAILED" | "PENDING" | "SKIPPED";
 
 export interface DropLogEntry {
@@ -66,6 +67,8 @@ export function buildSweepLogEntries(
     pendingRawInputs: readonly { relpath: string; ext: string; configured: boolean }[];
     /** Imported, but with a caveat the analyst must read (a guessed JSON kind, #1824). */
     warned?: readonly { relpath: string; reason: string }[];
+    /** Set aside in _skipped/, not imported and not failed (#3731). */
+    skipped?: readonly { relpath: string; reason: string }[];
   },
   loggedPending: ReadonlySet<string>,
 ): { entries: DropLogEntry[]; nextLoggedPending: Set<string> } {
@@ -80,6 +83,11 @@ export function buildSweepLogEntries(
       reason: s.reason,
     })),
     ...sweep.failed.map((f): DropLogEntry => ({ status: "FAILED", relpath: f.relpath, reason: f.reason })),
+    ...(sweep.skipped ?? []).map((s): DropLogEntry => ({
+      status: "SKIPPED",
+      relpath: s.relpath,
+      reason: s.reason,
+    })),
     ...sweep.pendingRawInputs
       .filter((p) => !loggedPending.has(p.relpath))
       .map((p): DropLogEntry => ({

@@ -22,6 +22,7 @@ import {
 } from "./importWindowsLogStream.js";
 import { maxImportFileBytes } from "../analysis/ingest/importFileCap.js";
 import { sniffImportFileHeadDetail, readImportFileBounded } from "./importFileHead.js";
+import { confirmSnapshotOnWholeFile } from "./importSnapshotConfirm.js";
 import { CHANGED_WHILE_IMPORTING } from "./receiptedFile.js";
 import { cancellableByParse, isAiDependent, refuseAiOffImport, refuseDetectedImport } from "./importKinds.js";
 import { siemFallbackWarning } from "./importNotes.js";
@@ -100,7 +101,14 @@ export async function importFromHandle(
   if (!sample.trim()) return res.status(400).json({ error: "file is empty" });
 
   const debug = createImportDebugRecorder(); // this attempt's, detection first (#1736)
-  const kind = ctx.resolveImportKind()(originalName.replace(/\.gz$/i, ""), sample, debug);
+  const resolveKind = (t: string) => ctx.resolveImportKind()(originalName.replace(/\.gz$/i, ""), t, debug);
+  let kind = resolveKind(sample);
+  try {
+    // A head that reads as an Azure configuration snapshot is confirmed on the whole file (#3731).
+    ({ kind, sample } = await confirmSnapshotOnWholeFile(handle, kind, sample, gzip, resolveKind));
+  } catch (err) {
+    return res.status(400).json({ error: `cannot read file: ${(err as Error).message}` });
+  }
   // best-effort unknown hint: a truncated head gives no capa hint; then no provider / AI budget.
   const unknown = () => unknownImportResponse(originalName, sample, IMPORT_FILE_UNKNOWN_MESSAGE);
   const hasSynthesisProvider = options.pipeline?.hasSynthesisProvider() === true;

@@ -39,7 +39,6 @@ import { dropToolFor, suggestedToolForExtension, type ToolConfig } from "../inte
 import { createToolRunCache, type ToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { ingestCapture } from "../ingest/captureIngest.js";
 import { detectBinaryImportKind } from "../analysis/macBinaryDetect.js";
-import { unknownImportHintFor } from "../analysis/importKindHints.js";
 import { MAX_INPUT_BYTES } from "../analysis/bplistReader.js";
 import { FileTooLargeError } from "../storage/boundedRead.js";
 import { maxImportFileBytes } from "../routes/importFileHead.js";
@@ -75,18 +74,21 @@ import {
   DROP_PROCESSED,
   DROP_FAILED,
   DROP_SKIPPED,
+  dropMoveFolder,
+  type DropMoveTo,
   DROP_README,
   DROP_README_TEXT,
   type DropFileStat,
   type StuckDropFile,
 } from "../analysis/dropScan.js";
 import { createSweepRecorder } from "./dropIncremental.js";
+import { unknownDropOutcome } from "./dropUnknown.js";
 import { createDropLinkReporter, type DropLink } from "./dropLinkReport.js";
 import { dropImportHost } from "./kapeImportHost.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { dropActivityHook, notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
-import { emitImportDebug, logSiemFallback } from "../routes/importDebugEmit.js";
+import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
 import type { RegisteredJob } from "../analysis/jobManager.js";
 import type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "./importIngest.js";
@@ -178,7 +180,7 @@ export interface DropFolder {
   /** Handled files whose move out of drop/ failed, held back from re-import while unchanged (#2281). */
   readonly stuck: PerCaseMap<Map<string, StuckDropFile>>;
   ensureDropFolders(caseId: string): Promise<void>;
-  moveDropFile(dropDir: string, relpath: string, ok: boolean, processed?: ProcessedVersion): Promise<void>;
+  moveDropFile(dropDir: string, relpath: string, ok: DropMoveTo, processed?: ProcessedVersion): Promise<void>;
   /** The version of a drop file about to be processed, to pass to moveDropFile (#2283). */
   fingerprintDropFile(dropDir: string, relpath: string): Promise<DropFingerprint | null>;
   scanCaseDrops(caseId: string): Promise<void>;
@@ -328,11 +330,11 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   function moveDropFile(
     dropDir: string,
     relpath: string,
-    ok: boolean,
+    ok: DropMoveTo,
     processed?: ProcessedVersion,
   ): Promise<void> {
     return store
-      .withCaseWrite(dropDir, () => moveDropFileAdmitted(dropDir, relpath, ok ? DROP_PROCESSED : DROP_FAILED))
+      .withCaseWrite(dropDir, () => moveDropFileAdmitted(dropDir, relpath, dropMoveFolder(ok)))
       .catch(async (e: unknown) => {
         await stuckFiles.record(dropDir, relpath, ok, processed);
         throw e;
@@ -576,18 +578,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       const text = await readWholeText(caseId, full, file.size); // guarded before the read (#2785)
       if (!text.trim()) return { ok: false, reason: "empty file" };
       const kind = resolveImportKind(name, text, debug);
-      // Same named reason the /import routes give (#1302): a capa-shaped report whose flavor isn't
-      // "static" is real upstream but unsupported, and the analyst should read that, not a generic
-      // "unrecognized" — in the status record, the notification and drop-log.txt alike (#1308).
-      // The same helper names a binary plist and the login-item containers (#1301, #1360, #1392).
-      if (kind === "unknown") {
-        emitImportDebug(caseId, debug, "failed"); // the refusal's detection decision (#1736)
-        return {
-          ok: false,
-          reason:
-            unknownImportHintFor(name, text) ?? "unrecognized file type (not a supported import format)",
-        };
-      }
+      // A named reason (#1302, #1308), or an Azure configuration snapshot set aside in _skipped/ (#3731).
+      if (kind === "unknown") return unknownDropOutcome(caseId, name, text, debug);
       // asset=<HOST>/ declares the host (#1496); else a KAPE `<HOST>\<Category>\` folder is a candidate (#3610).
       const assetHost = dropImportHost(file.relpath);
       const r = await ingestStreamed(
@@ -730,15 +722,17 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         inFlight, // #2713
         ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
-      const { imported, failed, pendingRawInputs } = tally;
+      const { imported, failed, pendingRawInputs, skipped = [] } = tally;
       if (job) await options.jobManager?.finish(job.jobId);
-      if (imported.length === 0 && failed.length === 0 && pendingRawInputs.length === 0)
+      if (!imported.length && !failed.length && !pendingRawInputs.length && !skipped.length)
         return parked.forget(caseId);
       // Per-file writes already happened in the sweep; this settles anything left (a pending file).
       await recorder.flush(tally);
       await parked.record(caseId, park, pendingRawInputs); // after the banner write it checks
 
-      logLine(`[drop] ${caseId}: ${imported.length} imported, ${failed.length} failed`);
+      logLine(
+        `[drop] ${caseId}: ${imported.length} imported, ${failed.length} failed, ${skipped.length} skipped`,
+      );
       notifyDropSweep(dispatchNotify, caseId, tally); // #2978: under the channel's imports toggle
     } catch (err) {
       // A sweep-level failure (listing/meta/store I/O) must terminate the job — a job stuck "running"

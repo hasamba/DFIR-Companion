@@ -87,6 +87,11 @@ export const DROP_SKIPPED = "_skipped";
 export const DROP_HELD = "_held";
 /** Encrypted Velociraptor collections no known password opened, waiting for the analyst's (#3336). */
 export const DROP_ENCRYPTED = "_encrypted";
+/** Where a handled drop file goes: true → _processed/, false → _failed/, "skipped" → _skipped/ (#3731). */
+export type DropMoveTo = boolean | "skipped";
+/** The reserved subfolder a handled file moves to. */
+export const dropMoveFolder = (to: DropMoveTo): string =>
+  to === "skipped" ? DROP_SKIPPED : to ? DROP_PROCESSED : DROP_FAILED;
 
 // The usage hint dropped into an empty drop/ folder; ignored by the scanner.
 export const DROP_README = "README.txt";
@@ -246,7 +251,7 @@ export type ProcessedVersion = DropFingerprint | null;
 export interface StuckDropFile {
   size: number;
   mtimeMs: number;
-  ok: boolean;
+  ok: DropMoveTo;
 }
 
 export interface StuckResult {
@@ -274,9 +279,9 @@ export function excludeStuck(
 }
 
 /** The analyst-facing caveat for a file that was handled but could not be moved out of drop/. */
-export function stuckMoveNote(ok: boolean, message: string): string {
-  const [dest, again] = ok ? [DROP_PROCESSED, "re-imported"] : [DROP_FAILED, "processed again"];
-  return `could not be moved to ${dest}/ (${message}) — left in drop/; it will not be ${again} unless it changes`;
+export function stuckMoveNote(ok: DropMoveTo, message: string): string {
+  const again = ok === true ? "re-imported" : "processed again";
+  return `could not be moved to ${dropMoveFolder(ok)}/ (${message}) — left in drop/; it will not be ${again} unless it changes`;
 }
 
 /** Await a drop-file move: "" when it moved, else "; <stuckMoveNote>" to append to a drop-log reason. */

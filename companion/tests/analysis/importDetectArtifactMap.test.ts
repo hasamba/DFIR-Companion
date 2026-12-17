@@ -48,7 +48,7 @@ describe("Velociraptor artifact-map detection needs Velociraptor evidence (#3695
   it("an object keyed by Azure resource IDs is not Velociraptor", () => {
     expect(detectImportKind("diagnostic-settings.json", diagnosticSettings)).not.toBe("velociraptor");
     expect(detectImportKindEx("0010_diagnostic-settings.json", diagnosticSettings)).toEqual({
-      kind: "siem",
+      kind: "unknown", // an Azure configuration snapshot is skipped, never imported (#3731)
       confident: false,
     });
   });
@@ -56,7 +56,7 @@ describe("Velociraptor artifact-map detection needs Velociraptor evidence (#3695
   it("an object keyed by host names is not Velociraptor", () => {
     expect(detectImportKind("vm-extensions.json", vmExtensions)).not.toBe("velociraptor");
     expect(detectImportKindEx("0023_vm-extensions.json", vmExtensions)).toEqual({
-      kind: "siem",
+      kind: "unknown", // an Azure configuration snapshot is skipped, never imported (#3731)
       confident: false,
     });
   });
