@@ -27,9 +27,9 @@ records the grade the importer gave, so a later re-import of the same file canno
 This happens only when automatic tagging is on (`TAGGER_AUTO`) and the tagger scope is not
 super-timeline only. It does not apply to Watson chat pastes, where the tagger's raises wait for your
 approval. Large cloud audit exports that are read in a stream grade their batches the same way, and so
-do THOR reports and Azure DNS query logs (also when a large Azure DNS file is read from disk), which
-apply their own limit. The other streamed reads (Plaso, large Velociraptor files, and large Windows
-log files other than Azure DNS) do not yet. A rule hit does not
+do THOR reports and Azure DNS query logs, which apply their own limit. Large files read from disk
+(SIEM JSON Lines, EVTX XML, Hayabusa, Azure traffic analytics and Azure DNS) are graded the same way.
+Plaso and large Velociraptor files are not yet. A rule hit does not
 make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full. A SIEM
 DNS lookup that returns more distinct answer sets than the import keeps for one query is graded before
 the extra sets fold into one summary row, so an answer a rule grades higher stays its own row.
