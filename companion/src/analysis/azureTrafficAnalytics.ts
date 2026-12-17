@@ -31,7 +31,9 @@
 //
 // MEMORY. Rows are read one at a time (from disk past 32 MB); what is held is one group per distinct
 // flow tuple per day, bounded by AZURE_TRAFFIC_GROUPS_MAX (a row with a threat verdict is never dropped
-// by that bound), then capped to DFIR_MAX_EVENTS most-severe first. Every drop is counted in the note.
+// by that bound), then capped to DFIR_MAX_EVENTS most-severe first. The groups past the cap are handed
+// back as `overflow` (#3725): the ingest step sends the ordinary (Info) ones to the super-timeline.
+// Every drop is counted in the note.
 //
 // Pure, deterministic, NO AI call.
 
@@ -104,6 +106,8 @@ export interface AzureTrafficParseResult {
   kept: number;
   /** Groups past the event cap, by severity. */
   overCap: Partial<Record<Severity, number>>;
+  /** The groups past the event cap, graded and described like the kept ones (#3725). */
+  overflow: SiemEvent[];
   /** Pairs not held because the group bound was reached. */
   groupOverflow: number;
   dropped: number;
@@ -135,6 +139,7 @@ function newResult(): AzureTrafficParseResult {
     groups: 0,
     kept: 0,
     overCap: {},
+    overflow: [],
     groupOverflow: 0,
     dropped: 0,
   };
@@ -393,7 +398,8 @@ export class AzureTrafficBuilder {
     const kept = capEvents(graded, max);
     const keptSet = new Set(kept);
     const overCap: Partial<Record<Severity, number>> = {};
-    for (const e of graded) if (!keptSet.has(e)) overCap[e.severity] = (overCap[e.severity] ?? 0) + 1;
+    const overflow = graded.filter((e) => !keptSet.has(e));
+    for (const e of overflow) overCap[e.severity] = (overCap[e.severity] ?? 0) + 1;
     kept.sort(
       (a, b) =>
         SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
@@ -407,6 +413,7 @@ export class AzureTrafficBuilder {
       groups: graded.length,
       kept: kept.length,
       overCap,
+      overflow,
       dropped: Math.max(0, this.result.pairs + this.result.threatRows - represented),
     };
   }

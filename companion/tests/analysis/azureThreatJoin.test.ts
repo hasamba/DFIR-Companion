@@ -142,6 +142,20 @@ describe("threat file second: earlier flows are re-graded (#3724)", () => {
     );
   });
 
+  it("an ordinary flow the first import put over the event cap (#3725) is promoted too", async () => {
+    const prev = process.env.DFIR_MAX_EVENTS;
+    process.env.DFIR_MAX_EVENTS = "1";
+    try {
+      await importFile([egressRow([pub("198.51.100.7", 200 * MIB, 0)]), allowedToC2()]);
+    } finally {
+      if (prev === undefined) delete process.env.DFIR_MAX_EVENTS;
+      else process.env.DFIR_MAX_EVENTS = prev;
+    }
+    expect(await superRows(C2)).toHaveLength(1); // over the cap, written to the super-timeline
+    await importFile([threat()]);
+    expect((await flowsTo(C2)).map((e) => e.severity)).toEqual(["High"]);
+  });
+
   it("raises a flow the forensic timeline already holds, keeping its own reason", async () => {
     await importFile([egressRow([pub(C2, 200 * MIB, 0)])]); // Medium: 200 MiB to an external address
     const [before] = await flowsTo(C2);

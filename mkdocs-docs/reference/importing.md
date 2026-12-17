@@ -2173,8 +2173,10 @@ large one is read from disk one line at a time, so a 200 MB export never has to 
   threat type are reference data and are counted, not imported.
 - **NTATopologyDetails** — reference data: counted and skipped.
 
-The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first, and the note says how many
-flow groups of each severity were over the cap. Importing the same export again skips every record the
+The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first. Ordinary (Info) flow groups
+over the cap go to the super-timeline, where they can be searched and promoted (the AI never reads them),
+and the note says how many. Graded flow groups over the cap are not imported; the note counts them, and
+raising `DFIR_MAX_EVENTS` and importing again brings them in. Importing the same export again skips every record the
 case already holds, so bytes are never counted twice.
 
 **The threat and flow files can arrive in either order.** A flow file imported after its NTAIpDetails
@@ -2183,8 +2185,8 @@ flows already in the case by the same rule: a graded flow keeps its own reasons 
 `[threat address: …]` note, and an ordinary flow that was in the super-timeline only is promoted into
 the forensic timeline, at most 200 per import (allowed flows first). The import note says how many
 were promoted and how many were left; search the address in the super-timeline to see the rest. A
-flow an earlier import dropped (over the event cap, or under a minimum severity) cannot be re-graded,
-and threat rows imported before this version are not used.
+graded flow an earlier import left over the event cap, or one under a minimum severity, cannot be
+re-graded, and threat rows imported before this version are not used.
 
 ### Azure Application Gateway access and WAF logs
 
