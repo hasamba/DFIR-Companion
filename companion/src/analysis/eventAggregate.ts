@@ -139,6 +139,11 @@ export interface AggregateOptions {
   minSeverity?: Severity;
   maxEvents?: number;
   provenance?: AggregateProvenance;
+  /**
+   * false: skip the import-time pre-grade (#3727) for this aggregator — the caller grades its finished
+   * groups itself before its own cut (Azure traffic analytics, #3753). Default true.
+   */
+  preGrade?: boolean;
 }
 
 // How many record references one event carries inline; the relation holds the rest.
@@ -179,7 +184,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   // The case's own DFIR infrastructure, read once per aggregator (collectorDeployment.ts, #1460).
   const collector = loadCollectorInfrastructure();
   // The import's pre-grader, when an import entry point opened one (importPreGradeScope.ts, #3727).
-  const preGrader = currentImportPreGrader();
+  const preGrader = opts.preGrade === false ? undefined : currentImportPreGrader();
 
   return {
     add(row: MappedEvent, ordinal: number = arrivals): void {
