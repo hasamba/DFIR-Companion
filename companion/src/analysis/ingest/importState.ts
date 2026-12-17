@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import type { PlasoParseResult } from "../plasoImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -333,7 +334,7 @@ export async function persistPlasoParsed(
     timelineNote:
       `Plaso import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };

@@ -36,8 +36,6 @@ import type { SummaryScope } from "./summaryScope.js";
 import {
   ENTRA_SIGN_IN_CATEGORY_MARKER,
   entraSignInCategory,
-  isEntraSignIn,
-  readEntraSignIn,
   shownUserAgent,
   ualFailureDetail,
   ualLogonUserAgent,
@@ -83,7 +81,7 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 import { cloudRecordIdentity, m365RecordProvider, type CloudRecordIdentity } from "./cloudRecordIdentity.js";
 import { gateRecords, gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
-import { signInObservation } from "./signInObservation.js";
+import { entraSignInEvidence, signInOutcome } from "./entraSignInObservation.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 
 type Row = Record<string, unknown>;
@@ -377,43 +375,6 @@ function mapUal(
 // is mostly interrupts, so the old rule graded routine noise as an attack. Enumerating the
 // credential failures is bounded; enumerating everything that is NOT one is not.
 //
-// Codes and meanings from Microsoft's AADSTS reference (learn.microsoft.com/entra/identity-platform
-// /reference-error-codes). A code outside this set is still reported as a failure — it just does
-// not carry an attack technique.
-const CREDENTIAL_FAILURE_CODES = new Set([
-  50034, // UserAccountNotFound — the account does not exist (enumeration / spray fan-out)
-  50056, // Invalid or null password
-  50064, // CredentialAuthenticationError — username/password validation failed
-  50126, // InvalidUserNameOrPassword — the wrong-password code
-]);
-
-// 50053 is NOT in that set, because Microsoft documents it as two different conditions: IdsLocked
-// ("the account is locked because the user tried to sign in too many times with an incorrect user
-// ID or password") OR a sign-in blocked because it came from an IP address with malicious activity.
-// The first is the strongest single spray signal there is; the second is a risk/policy block that
-// says nothing about passwords. Asserting T1110 for both would re-introduce, in the allow-list
-// meant to end it, exactly the overstatement this classifier exists to remove. Microsoft's own
-// remediation advice is to read the Failure Reason to tell them apart, so that is what decides —
-// and an absent or unrecognised reason stays the conservative side of the split.
-const LOCKOUT_REASON = /\block(?:ed|out)?\b/i;
-
-// The outcome of one sign-in record, kept separate from severity so a missing, empty or malformed
-// status can never take the success path. `Number(x) || 0` used to fold a non-numeric errorCode
-// into 0 — the same value a genuine success carries — and an ABSENT status took that path too,
-// even though a record reaches this mapper on a risk field alone, with no status at all. Only a
-// finite numeric zero is a success now; everything unreadable is `unknown` and says so.
-type SignInOutcome = "success" | "credential-failure" | "other-failure" | "unknown";
-
-function signInOutcome(raw: unknown, failureReason: string): { outcome: SignInOutcome; code: number | null } {
-  if (raw === undefined || raw === null || raw === "") return { outcome: "unknown", code: null };
-  const code = Number(raw);
-  if (!Number.isFinite(code)) return { outcome: "unknown", code: null };
-  if (code === 0) return { outcome: "success", code: 0 };
-  const credential =
-    CREDENTIAL_FAILURE_CODES.has(code) || (code === 50053 && LOCKOUT_REASON.test(failureReason));
-  return { outcome: credential ? "credential-failure" : "other-failure", code };
-}
-
 export function mapSignIn(
   rec: Row,
   sink: Map<string, SiemIoc>,
@@ -647,49 +608,10 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       const row = mapSignIn(rec, iocSink, at, opts.debug);
       mapped.push(snapshot ? applySigmaMatches(row, sigmaFor("azure-signinlogs", rec), snapshot) : row);
       sawSignin = true;
-      if (isEntraSignIn(rec)) {
-        const s = readEntraSignIn(rec);
-        const hostOrTenant = s.resourceTenant || s.homeTenant;
-        // Only a genuine credential failure counts as a spray attempt — an MFA interruption,
-        // a Conditional Access block, an expired password, or an unreadable status is a
-        // failure for OTHER reasons and must never inflate a spray count (Codex review, P1).
-        // Reuses the same `signInOutcome` classification `mapSignIn` uses, so the two never
-        // disagree about what "failed" means for the same record.
-        const failureReason = pickStr(rec, ["status.failureReason", "status.additionalDetails"]);
-        const { outcome } = signInOutcome(
-          getPath(rec, "status.errorCode") ?? getCI(rec, "errorCode"),
-          failureReason,
-        );
-        const sprayOutcome =
-          outcome === "credential-failure" ? "failed" : outcome === "success" ? "success" : null;
-        // The observation store keeps every sign-in, MFA interruptions included (#2301) — the
-        // exclusion above guards the spray count only, and the store's spray reader filters too.
-        if (s.user && hostOrTenant && s.observed) {
-          const recordId = gate?.identities[index]?.key;
-          signInObservations.push(
-            signInObservation({
-              rec,
-              account: s.user,
-              sourceIp: s.ip,
-              tenant: hostOrTenant,
-              observed: s.observed,
-              locator: `record:${at}`,
-              recordId,
-              sprayOutcome,
-            }),
-          );
-        }
-        if (s.user && s.ip && hostOrTenant && s.observed && sprayOutcome) {
-          sprayCandidates.push({
-            timestamp: normalizeTime(s.observed),
-            account: s.user,
-            sourceIp: s.ip,
-            hostOrTenant,
-            outcome: sprayOutcome,
-            locator: `record:${at}`,
-          });
-        }
-      }
+      // The observation and spray candidate (#1104, #2301), shared with the AH sign-in importer (#3713).
+      const evidence = entraSignInEvidence(rec, `record:${at}`, gate?.identities[index]?.key);
+      if (evidence.observation) signInObservations.push(evidence.observation);
+      if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
     } else if (kind === "spsignin") {
       mapped.push(mapSpSignIn(rec, iocSink, at));
       sawSignin = true;

@@ -1,3 +1,4 @@
+import { runWithoutImportPreGrade } from "../analysis/importPreGradeScope.js";
 import { labSetupPaths } from "../analysis/labSetupTransfer.js";
 import type { TagOutcome } from "../analysis/gradeMark.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -115,11 +116,14 @@ async function parseInSection(
   );
   try {
     if (!section.baseline) return { kind: "text", reason: "Watson could not make a snapshot of the case" };
-    await ctx.dispatchImport(kind, caseId, text, {
-      label: paste.storedName,
-      idPrefix: `watson-${paste.id}`,
-      importedAt: new Date().toISOString(),
-    });
+    // No import-time pre-grade (#3727): the paste's tagger raises are held as proposals, never applied.
+    await runWithoutImportPreGrade(() =>
+      ctx.dispatchImport(kind, caseId, text, {
+        label: paste.storedName,
+        idPrefix: `watson-${paste.id}`,
+        importedAt: new Date().toISOString(),
+      }),
+    );
     onImported();
     // A settle failure settles the paste's rows first (#2891) — with the HELD tagger, so a recovery
     // never applies a promotion the analyst has not accepted. #2909: when the held tagger did read the

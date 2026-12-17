@@ -16,6 +16,24 @@ Before importing, you can set a **minimum severity** filter. Events below the fl
 !!! tip "Remember this choice"
     Check **Remember this choice — don't ask again** on the prompt to skip it on future imports and reuse the saved floor. Manage or clear the saved choice in **Settings → General → Import severity**. Per-browser, no server round-trip.
 
+### The floor, the event limit and the content tagger
+
+When a file is read whole, the floor and the event limit (`DFIR_MAX_EVENTS`, 2,000 grouped rows by
+default) both look at an event's grade **after** the content tagger's severity rules have graded it. A
+row that a tagger rule grades High, for example PowerShell started by Word, is therefore kept even when
+the importer gave it Low, it sits after thousands of other rows, or the floor is Medium. The tagger
+records the grade the importer gave, so a later re-import of the same file cannot lower the row again.
+
+This happens only when automatic tagging is on (`TAGGER_AUTO`) and the tagger scope is not
+super-timeline only. It does not apply to Watson chat pastes, where the tagger's raises wait for your
+approval. Large cloud audit exports that are read in a stream grade their batches the same way; the
+other streamed reads (Plaso, large Velociraptor and Windows log files) and the few importers that apply
+their own limit (THOR, Azure DNS, Google Workspace, firewall and VPN logs) do not yet. A rule hit does not
+make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full.
+
+Rows that the event limit still cuts are not in either timeline. The import note counts them and says
+what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
+
 ## Which host did this file come from?
 
 A Windows log export downloaded from the Velociraptor GUI, a notebook or a triage ZIP names no
@@ -81,7 +99,7 @@ import.
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
 | **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails); **Azure DNS query logs** — Sentinel `ASimDnsActivityLogs` and `DNSQueryLogs` (Azure DNS Private Resolver / DNS security policy) — see [Azure DNS query logs](#azure-dns-query-logs) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
-| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON or NDJSON; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
+| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON or NDJSON; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. A process creation (`ProcessCreated`) has its command line graded by the same command rules as Sysmon and CrowdStrike process rows: shadow-copy or backup deletion and other recovery inhibition grade High (T1490), encoded or hidden PowerShell grades Medium. A process started from a temp or other user-writable folder, or from an uncommon LOLBin such as `mshta.exe`, now grades Medium instead of Low, as it already does for Sysmon. File, registry and network rows are not graded by the command line of the process that made them. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once. User sign-ins also feed password-spray detection (within the upload and across uploads) and MFA-fatigue detection, together with Entra sign-in exports of the same tenant; a sign-in that is in both an Entra export and an advanced-hunting export counts once. An advanced-hunting sign-in row does not say whether an MFA prompt was denied or timed out, so an advanced-hunting export alone never produces an MFA-fatigue finding: its successful sign-ins can complete a sequence whose denied prompts came from an Entra sign-in export; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
 | **macOS** | Unified log (`log show --style json`), LSQuarantine download provenance — quarantine rows carry both the data URL and the referring origin URL; **persistence artifacts** — LaunchAgent/LaunchDaemon plists, cron and shell profiles (see [Collecting macOS persistence artifacts](#collecting-macos-persistence-artifacts)) |
 | **Mobile** | iLEAPP / ALEAPP TSV exports (iOS and Android extractions), one artifact per import. Generic by design: LEAPP artifacts share no schema, so the parser finds each row's time column and renders the rest. A table with no time column (installed apps, permissions, accounts) is imported **undated** — see below |
@@ -2313,8 +2331,9 @@ longer than 1 MB is skipped and counted.
 
 These tables hold millions of rows, so repeated identical lookups become **one row**: the same name,
 type, response code, source and destination, network (VNet or DNS server) and policy decision. The
-row shows how many records it stands for, the first and last time, and the distinct values the
-server returned (up to eight, then a count). The record's two ends are shown as the record states
+row shows how many records it stands for (an ASIM row's `EventCount` is added in, whether the
+export writes it as a number or as text, up to 1,000,000 per record), the first and last time, and
+the distinct values the server returned (up to eight, then a count). The record's two ends are shown as the record states
 them: a Windows DNS Server's response record names the server as its source and the client as its
 destination.
 
@@ -2610,10 +2629,12 @@ tenant takeover. Each of those is an Entra directory-audit record, and each used
 permission itself never shown. Both export shapes (the Graph `directoryAudits` object and the
 Unified Audit Log's AzureActiveDirectory record) now read the same way, one row per change:
 
-- **Credentials** — `adds Password credential 9c1d2e3f… "deploy" (2 now) for Sync`: the
+- **Credentials** — `adds Password credential (2 now) 9c1d2e3f-… "deploy" for Sync`: the
   credential ADDED is the record's new list minus its old list, by key id. Two credentials in one
   record are two rows. No secret value exists in the record and none is stored; a removal reads
-  `removes …` and is Low.
+  `removes …` and is Low. The key id, the key name (up to 40 characters) and the application are
+  always whole, on failed, timed-out and result-unknown rows too: `attempted to add
+  AsymmetricX509Cert credential (2 now) — failed <key id> "<key name>" for <app>`.
 - **Application permissions** — `grants application permission RoleManagement.ReadWrite.Directory
   on Microsoft Graph for Sync — read and write all directory RBAC settings (any directory role,
   Global Administrator included, to any principal)`. The words are Microsoft's own description of
@@ -2637,6 +2658,14 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   scopes Medium; a data-write or identity scope High; admin consent for all users of a data or
   identity scope High. `IsAppOnly` consent grants application permissions and reads as such. A
   consent listing more than 32 scopes shows 32 and one more row saying how many were cut.
+- **Permission names stay whole** — on failed, timed-out, result-unknown, revoke and self-grant
+  rows too: `attempted to grant application permission — failed
+  DeviceManagementServiceConfig.ReadWrite.All on Microsoft Graph for Sync`. The grantee and the
+  consent reach (`for all users` / `for one user`) are never cut either. When a long permission, a
+  long app name and the consent words do not all fit, the row shortens the rest first, in this
+  order: the one-user id, the name of an API that is not identified, the API's short name
+  (`on Graph`), then `admin consent` to `admin`, then the consent kind. The full values stay in the
+  stored event.
 - **Directory roles** — `assigns directory role Global Administrator to service principal Sync —
   can manage everything in the tenant`: each built-in role carries its documented capability
   (`Application Administrator — can add credentials to any application and consent on its behalf —
@@ -2644,8 +2673,11 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   Administrator, Privileged Authentication Administrator, Application Administrator, Cloud
   Application Administrator, Partner Tier2 Support, Hybrid Identity Administrator), Medium for the
   other built-in administrator roles, and only the name for a custom role — nothing is claimed
-  about a role the table does not know. `eligible` and `(PIM activation)` are kept in the words —
-  an eligible assignment is not an active one.
+  about a role the table does not know. `eligible` and `activates` (a PIM activation) are kept in
+  the words — an eligible assignment is not an active one. The role name (up to 60 characters) and
+  the member are both always whole, on eligible, self-grant and failed rows too:
+  `attempted to assign eligible directory role — failed <role> to user <member>`. An owner row
+  works the same way: `attempted to add owner — failed <owner> to service principal <app>`.
 - **Self-grant** — when the initiating application IS the subject (by id, never by name), the row
   starts `self-grant:` and is High.
 - **Attempts** — `attempted to grant application permission … — failed … [requested, not granted]`,

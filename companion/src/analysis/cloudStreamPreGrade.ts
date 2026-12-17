@@ -16,8 +16,11 @@ import { raiseSeverity } from "./tagger.js";
 import { SEVERITY_RANK, type ForensicEvent, type Severity } from "./stateTypes.js";
 import type { MappedEvent } from "./siemImport.js";
 import { keepsVendorGrade } from "./vendorGrade.js";
+import { capLabSetupSeverity, labSetupFolder, labSetupPaths } from "./labSetupTransfer.js";
+import { protectedFromCap } from "./buildTimeWindow.js";
+import type { RowPreGrader } from "./importPreGradeScope.js";
 
-export interface PreGrader {
+export interface PreGrader extends RowPreGrader {
   /** Graded copies of the rows (a raised row is a new object), and how many a rule raised. */
   grade(rows: readonly MappedEvent[]): { rows: MappedEvent[]; raised: number };
 }
@@ -52,27 +55,43 @@ function asEvent(m: MappedEvent): ForensicEvent {
 /**
  * A grader over `ruleset`'s severity rules; null ruleset (tagger off, scope "super", no rules)
  * grades nothing, which is what the settle tagger would do to the forensic timeline in that case.
+ *
+ * At parity with the settle tagger's applyToForensicEvent (#3727): a vendor-graded or Critical row and
+ * a row the import attributed to the case's own collector (#1477) keep their grade; a row in a
+ * lab-setup folder is raised no higher than the lab-setup cap (#1946), as the settle's cap would
+ * leave it; and a raised row records the import grade it was raised from (#2182), so a re-import that
+ * restates the raw grade cannot drop it back.
  */
 export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
   const rules = (ruleset?.rules ?? []).filter((r) => r.severity && r.severity !== "Info");
+  // The most severe grade any rule sets: a row already at or above it cannot be raised.
+  const topRank = Math.min(...rules.map((r) => SEVERITY_RANK[r.severity!]));
+  const labPaths = labSetupPaths();
+  const gradeOne = (m: MappedEvent): MappedEvent => {
+    if (!rules.length || SEVERITY_RANK[m.severity] <= topRank) return m;
+    if (m.origin === "collector" || keepsVendorGrade(m)) return m;
+    const event = asEvent(m);
+    let severity: Severity = m.severity;
+    const mitre = [...m.mitre];
+    for (const rule of rules) {
+      if (SEVERITY_RANK[rule.severity!] >= SEVERITY_RANK[severity]) continue;
+      if (!matchEvent(event, rule)) continue;
+      severity = raiseSeverity(severity, rule.severity);
+      for (const t of rule.mitre) if (!mitre.includes(t)) mitre.push(t);
+    }
+    if (severity !== m.severity && labSetupFolder(event, labPaths) && !protectedFromCap(event))
+      severity = raiseSeverity(m.severity, capLabSetupSeverity(severity));
+    if (severity === m.severity) return m;
+    return { ...m, severity, mitre, taggerRaisedFrom: m.taggerRaisedFrom ?? m.severity };
+  };
   return {
+    gradeOne,
     grade(rows) {
-      if (!rules.length) return { rows: [...rows], raised: 0 };
       let raised = 0;
       const out = rows.map((m) => {
-        if (m.severity === "Critical" || keepsVendorGrade(m)) return m;
-        const event = asEvent(m);
-        let severity: Severity = m.severity;
-        const mitre = [...m.mitre];
-        for (const rule of rules) {
-          if (SEVERITY_RANK[rule.severity!] >= SEVERITY_RANK[severity]) continue;
-          if (!matchEvent(event, rule)) continue;
-          severity = raiseSeverity(severity, rule.severity);
-          for (const t of rule.mitre) if (!mitre.includes(t)) mitre.push(t);
-        }
-        if (severity === m.severity) return m;
-        raised++;
-        return { ...m, severity, mitre };
+        const graded = gradeOne(m);
+        if (graded !== m) raised++;
+        return graded;
       });
       return { rows: out, raised };
     },

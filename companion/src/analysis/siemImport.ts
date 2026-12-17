@@ -97,6 +97,7 @@ export interface SiemEvent extends Pick<
   ForensicEvent,
   "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity" | "transfer"
 > {
+  taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3727)
   id: string;
   timestamp: string;
   description: string;
@@ -512,6 +513,7 @@ export interface MappedEvent extends Pick<
   ForensicEvent,
   "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"
 > {
+  taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3727)
   timestamp: string;
   description: string;
   severity: Severity;

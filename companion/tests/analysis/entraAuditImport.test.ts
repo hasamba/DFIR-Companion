@@ -337,3 +337,282 @@ describe("parseM365Audit — Microsoft first-party service principal provisionin
     expect(e.severity).toBe("High");
   });
 });
+
+// #3723 — a long role or owner name is whole in the stored description on every row shape: the
+// name sits in the reserved object slot with the member, never in the 90-char posture slot.
+describe("mapEntraAuditRows — long role and owner names are never clipped (#3723)", () => {
+  // 62 characters: stored at 60 (NAME_MAX). Every name here is synthetic.
+  const ROLE_62 = "Synthetic Tenant Identity Governance Approver Role For Break-Gl";
+  const ROLE = ROLE_62.slice(0, 60);
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const UPN_LONG = "helpdesk.operations.contractor.synth.0042@corp-sub.example.co";
+  // The stored label: 60 characters at most, trailing space trimmed.
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const UPN_60 = UPN_LONG.slice(0, 60).trimEnd();
+  const roleRow = (activity: string, result: string, over: Record<string, unknown> = {}) =>
+    roleAssignment({
+      activityDisplayName: activity,
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: SP_ID,
+          displayName: SP_LONG,
+          modifiedProperties: [
+            { displayName: "Role.DisplayName", oldValue: null, newValue: ROLE_62 },
+            { displayName: "Role.ObjectID", oldValue: null, newValue: "role-obj-synth" },
+          ],
+        },
+      ],
+      ...over,
+    });
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+  const shapes: Array<[string, string, string]> = [
+    ["eligible grant", "Add eligible member to role", "success"],
+    ["failed eligible grant", "Add eligible member to role", "failure"],
+    ["failed grant", "Add member to role", "failure"],
+    ["failed activation", "Add member to role completed (PIM activation)", "failure"],
+    ["timed-out activation", "Add member to role completed (PIM activation)", "timeout"],
+    ["failed removal", "Remove eligible member from role", "failure"],
+  ];
+  for (const [name, activity, result] of shapes) {
+    it(`${name}: the whole stored role name and the whole member`, () => {
+      const d = describeOf(roleRow(activity, result));
+      const dir = /^remove/i.test(activity) ? "from" : "to";
+      expect(d).toContain(`${ROLE} ${dir} service principal ${SP_60}`);
+    });
+  }
+  it("a self-grant by the service principal keeps the whole role name and member", () => {
+    const d = describeOf(
+      roleRow("Add member to role", "success", {
+        initiatedBy: { app: { appId: APP_ID, servicePrincipalId: SP_ID, displayName: SP_LONG } },
+      }),
+    );
+    expect(d).toContain("self-grant: assigns directory role");
+    expect(d).toContain(`${ROLE} to service principal ${SP_60}`);
+  });
+  it("a failed eligible grant reads attempt, outcome, then role and member", () => {
+    const d = describeOf(roleRow("Add eligible member to role", "failure"));
+    expect(d).toContain(
+      `attempted to assign eligible directory role — failed ${ROLE} to service principal ${SP_60}`,
+    );
+  });
+  it("a PIM activation is worded by its verb, with no redundant suffix", () => {
+    const d = describeOf(roleRow("Add member to role completed (PIM activation)", "success"));
+    expect(d).toContain(`activates directory role ${ROLE} to service principal ${SP_60}`);
+    // The operation name in the head still says so; the grant clause no longer repeats it.
+    expect(d).not.toContain(`${SP_60} (PIM activation)`);
+  });
+  it("a failed owner add keeps the whole owner and the whole application", () => {
+    const d = describeOf(
+      roleAssignment({
+        activityDisplayName: "Add owner to service principal",
+        result: "failure",
+        targetResources: [
+          { type: "User", id: "u-owner", userPrincipalName: UPN_LONG },
+          { type: "ServicePrincipal", id: SP_ID, displayName: SP_LONG },
+        ],
+      }),
+    );
+    expect(d).toContain(`attempted to add owner — failed ${UPN_60} to service principal ${SP_60}`);
+  });
+});
+
+// #3742 — a long permission name is whole in the stored description on every row shape: the name
+// leads the reserved object slot, never the 90-char posture slot the failure wording shares. The
+// grantee and the consent reach are whole too; only recoverable text and curated wording give way.
+describe("mapEntraAuditRows — long permission names are never clipped (#3742)", () => {
+  const GRAPH_APP = "00000003-0000-0000-c000-000000000000";
+  const GRAPH_SP = "3c8e4d2b-2222-4bbb-9ccc-000000000002";
+  const OTHER_APP = "44444444-5555-6666-7777-888888888888";
+  // Real Microsoft Graph permission names (43 and 55 characters).
+  const NAME_43 = "DeviceManagementServiceConfig.ReadWrite.All";
+  const NAME_55 = "DeviceManagementManagedDevices.PrivilegedOperations.All";
+  // Every display name here is synthetic; the stored label is 60 characters, trailing space trimmed.
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const API_LONG = "Synthetic Line Of Business Records Archive Service Endpoint1";
+  const prop = (displayName: string, newValue: unknown) => ({ displayName, oldValue: null, newValue });
+  const appRole = (
+    value: string,
+    result: string,
+    opts: { remove?: boolean; appId?: string; apiName?: string; over?: Record<string, unknown> } = {},
+  ) =>
+    roleAssignment({
+      activityDisplayName: opts.remove
+        ? "Remove app role assignment from service principal"
+        : "Add app role assignment to service principal",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: GRAPH_SP,
+          displayName: opts.apiName ?? "Microsoft Graph",
+          modifiedProperties: [
+            prop("AppRole.Id", "role-id-synth"),
+            prop("AppRole.Value", value),
+            prop("ServicePrincipal.AppId", APP_ID),
+            prop("ServicePrincipal.DisplayName", SP_LONG),
+            prop("ServicePrincipal.ObjectID", SP_ID),
+            prop("TargetId.ServicePrincipalNames", [opts.appId ?? GRAPH_APP]),
+          ],
+        },
+      ],
+      ...opts.over,
+    });
+  const delegated = (scope: string, result: string, consentType: string) =>
+    roleAssignment({
+      activityDisplayName: "Add delegated permission grant",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: GRAPH_SP,
+          displayName: "Microsoft Graph",
+          modifiedProperties: [
+            prop("DelegatedPermissionGrant.Scope", scope),
+            prop("DelegatedPermissionGrant.ConsentType", consentType),
+            prop("DelegatedPermissionGrant.PrincipalId", "9f9f9f9f-aaaa-4bbb-8ccc-000000000009"),
+            prop("ServicePrincipal.ObjectID", SP_ID),
+            prop("ServicePrincipal.DisplayName", SP_LONG),
+            prop("TargetId.ServicePrincipalNames", [GRAPH_APP]),
+          ],
+        },
+      ],
+    });
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+
+  const outcomes: Array<[string, string]> = [
+    ["failure", "failed"],
+    ["timeout", "timed out"],
+    ["unknownFutureValue", "result unknown"],
+  ];
+  for (const [result, word] of outcomes) {
+    for (const name of [NAME_43, NAME_55]) {
+      it(`a ${result} application grant keeps the whole ${name.length}-char name and grantee`, () => {
+        const d = describeOf(appRole(name, result));
+        expect(d).toContain(
+          `attempted to grant application permission — ${word} ${name} on Microsoft Graph for ${SP_60}`,
+        );
+      });
+    }
+  }
+  it("a failed revoke keeps the whole name", () => {
+    const d = describeOf(appRole(NAME_55, "failure", { remove: true }));
+    expect(d).toContain(
+      `attempted to revoke application permission — failed ${NAME_55} on Microsoft Graph for ${SP_60}`,
+    );
+  });
+  it("a self-grant keeps the whole name; the success sentence is the one the tag rules match", () => {
+    const d = describeOf(
+      appRole(NAME_55, "success", {
+        over: { initiatedBy: { app: { appId: APP_ID, servicePrincipalId: SP_ID, displayName: "Sync" } } },
+      }),
+    );
+    expect(d).toContain(
+      `self-grant: grants application permission ${NAME_55} on Microsoft Graph for ${SP_60}`,
+    );
+  });
+  it("a failed one-user delegated grant keeps the name, the grantee and 'for one user'", () => {
+    const d = describeOf(delegated(NAME_55, "failure", "Principal"));
+    expect(d).toContain(`attempted to grant delegated permission — failed ${NAME_55} on `);
+    expect(d).toContain(` for ${SP_60} (for one user)`);
+  });
+  it("a failed all-users delegated grant keeps the name, the grantee and 'for all users'", () => {
+    const d = describeOf(delegated(NAME_55, "failure", "AllPrincipals"));
+    expect(d).toContain(`— failed ${NAME_55} on `);
+    expect(d).toContain(` for ${SP_60} (for all users)`);
+  });
+  it("an unidentified API with a long name gives way before the permission and the grantee", () => {
+    const d = describeOf(appRole(NAME_55, "failure", { appId: OTHER_APP, apiName: API_LONG }));
+    expect(d).toContain(`— failed ${NAME_55} on API Synthetic`);
+    expect(d).toMatch(new RegExp(`… for ${SP_60}`));
+    expect(d).toContain("API not identified in this record");
+  });
+  it("an ordinary success row reads exactly as before", () => {
+    const d = describeOf(appRole("Mail.Read", "success"));
+    expect(d).toContain("grants application permission Mail.Read on Microsoft Graph for ");
+  });
+});
+
+// #3743 — a credential row keeps the whole key id and the whole key name on every row shape: both sit
+// in the reserved object slot with the application, never in the 90-char posture slot the failure
+// wording shares (a failed certificate row used to cut the key id itself).
+describe("mapEntraAuditRows — credential key ids and names are never clipped (#3743)", () => {
+  // Every value here is synthetic. A 36-char GUID key id and a 40-char key name.
+  const KEY_ID = "8f3c2a1e-5b7d-4c9e-a1f2-3d4e5f6a7b8c";
+  const KEY_NAME = "Terraform pipeline client secret 2024Q2x";
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const key = (type: string) =>
+    `[KeyIdentifier=${KEY_ID},KeyType=${type},KeyUsage=Verify,DisplayName=${KEY_NAME}]`;
+  const credRow = (type: string, result: string, remove: boolean) => {
+    const listed = JSON.stringify([key(type)]);
+    return roleAssignment({
+      activityDisplayName: remove
+        ? "Remove service principal credentials"
+        : "Add service principal credentials",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: SP_ID,
+          displayName: SP_LONG,
+          modifiedProperties: [
+            {
+              displayName: "KeyDescription",
+              oldValue: remove ? listed : JSON.stringify([]),
+              newValue: remove ? JSON.stringify([]) : listed,
+            },
+          ],
+        },
+      ],
+    });
+  };
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+  const outcomes: Array<[string, string]> = [
+    ["success", ""],
+    ["failure", "failed"],
+    ["timeout", "timed out"],
+    ["unknownFutureValue", "result unknown"],
+  ];
+  for (const type of ["Password", "AsymmetricX509Cert"]) {
+    for (const remove of [false, true]) {
+      for (const [result, word] of outcomes) {
+        it(`${type} ${remove ? "remove" : "add"}, ${result}: whole key id, whole name, outcome and app`, () => {
+          const d = describeOf(credRow(type, result, remove));
+          const count = remove ? 0 : 1;
+          const posture = word
+            ? `attempted to ${remove ? "remove" : "add"} ${type} credential (${count} now) — ${word}`
+            : `${remove ? "removes" : "adds"} ${type} credential (${count} now)`;
+          expect(d).toContain(`${posture} ${KEY_ID} "${KEY_NAME}" for ${SP_60}`);
+        });
+      }
+    }
+  }
+  it("an owner row on a 61-char owner name cut at a space has no double space", () => {
+    const d = describeOf(
+      roleAssignment({
+        activityDisplayName: "Add owner to service principal",
+        targetResources: [
+          { type: "User", id: "u-owner", displayName: SP_LONG },
+          { type: "ServicePrincipal", id: SP_ID, displayName: SP_LONG },
+        ],
+      }),
+    );
+    expect(d).toContain(`adds owner ${SP_60} to service principal ${SP_60}`);
+    expect(d).not.toContain("  ");
+  });
+});

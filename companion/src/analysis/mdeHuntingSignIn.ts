@@ -7,6 +7,7 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { canonicalJson, type CloudRecordIdentity } from "./cloudRecordIdentity.js";
 import { field, jsonArray, MDE_HUNTING_SOURCE, plainText, readField } from "./mdeHuntingFields.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { entraSignInEvidence, type SignInEvidence } from "./entraSignInObservation.js";
 
 // Defender XDR advanced-hunting sign-in tables (#3688): AADSignInEventsBeta / EntraIdSignInEvents
 // (users) and AADSpnSignInEventsBeta / EntraIdSpnSignInEvents (service principals). Each row is
@@ -19,6 +20,9 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 // payload hash is taken over the translated projection — not the raw row, which differs between the
 // twins (`Type`, columns one name has and the other lacks). Importing one twin after the other then
 // skips the second as duplicates, across files and within one file.
+//
+// A user sign-in also records the sign-in observation and spray candidate a Graph sign-in records
+// (#3713), through the same shared helper, so password-spray and MFA-fatigue detection cover it.
 
 type Row = Record<string, unknown>;
 
@@ -191,4 +195,25 @@ export function ahSignInIdentity(row: Row, spn: boolean): CloudRecordIdentity {
   if (!reportId) return { key: `${family}|sha256:${payloadHash}`, payloadHash, hashIdentified: true };
   const tenant = (field(row, "TenantId") || field(row, "ResourceTenantId")).toLowerCase();
   return { key: `${family}|${tenant}|${reportId}`, payloadHash, hashIdentified: false };
+}
+
+/**
+ * The observation and spray candidate of one AH user sign-in (#3713), read through the Graph
+ * importer's own helper. The tenant is added to a COPY of the translated row: the projection
+ * `graphUserSignIn` returns is what the ledger hashes, so it must not change. ResourceTenantId is
+ * the Entra tenant the sign-in was made to; TenantId (which a Log Analytics-shaped export can fill
+ * with the workspace's tenant) is the fallback. `recordId` is the AH ledger key: AH and Graph ids
+ * differ, so the store keeps both copies of a sign-in both exports hold, and the detectors collapse
+ * them (spray on ip|tenant|account|second|outcome, fatigue on tenant|account|success second).
+ * An AH row holds no MFA step detail, so a bare 500121 stays "unconfirmed" and never counts as a
+ * rejected prompt.
+ */
+export function ahSignInEvidence(row: Row, index: number, recordId?: string): SignInEvidence {
+  const rec: Row = {
+    ...graphUserSignIn(row),
+    resourceTenantId: field(row, "ResourceTenantId") || field(row, "TenantId"),
+    sessionId: field(row, "SessionId"),
+    correlationId: field(row, "CorrelationId"),
+  };
+  return entraSignInEvidence(rec, `record:${index}`, recordId);
 }

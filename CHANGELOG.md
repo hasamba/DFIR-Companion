@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Tagger-graded rows survive the event cap and severity floor** — whole-file imports grade with the content tagger before the 2,000-group cap and the minimum-severity floor, so a row a rule grades High is no longer cut first; the over-cap note says to raise `DFIR_MAX_EVENTS` or search the raw file (closes #3727)
+- **Defender advanced-hunting sign-ins feed spray and MFA-fatigue detection** — AADSignInEventsBeta / EntraIdSignInEvents user sign-ins record sign-in observations like Graph exports, without double-counting a sign-in held in both (closes #3713)
+- **Defender process command lines graded** — ProcessCreated rows are graded by the shared command tables like Sysmon: shadow-copy / backup deletion High (T1490), encoded PowerShell and temp-path or uncommon built-in tools Medium (closes #3744)
+- **Entra permission names stay whole** — failed, revoked and self-grant permission rows keep the whole permission name, the grantee and the consent reach (closes #3742)
+- **Entra credential rows stay whole** — certificate and secret add/remove rows keep the whole key id, key name and app on every outcome (closes #3743)
+- **Entra role and owner names stay whole** — eligible, failed and self-grant role rows and failed owner adds keep the whole role or owner name (closes #3723)
+- **Azure DNS lookup counts read from text** — an ASIM `EventCount` of 100,000 or more given as text is counted, not read as 1 (closes #3730)
+- **Same-id recreate debounce test is stable on slow runners** — the test drives the debounce on a fake clock (closes #3741)
 - **S3 precursor join finds a stored change in a large case** — the lookup of an access key's earlier privileged change now filters by the key, so a change stored past the first 5,000 forensic rows still joins (closes #3739)
 - **Azure configuration snapshots are skipped, not imported** — diagnostic-settings, VM-extension and other ARM resource lists are refused on upload and moved to the drop folder's `_skipped/` with a SKIPPED line that says what they are (closes #3731)
 - **Azure traffic analytics threat join across uploads** — an NTAIpDetails file imported on its own re-grades the flows already in the case (allowed High, denied Low, demoted flows promoted), and flows imported after it are graded as in one upload (closes #3724)

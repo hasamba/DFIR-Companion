@@ -68,8 +68,11 @@ describe("credentials", () => {
     const changes = decodeEntraAppChanges(r);
     expect(changes).toHaveLength(2);
     expect(changes[0].kind).toBe("credential-added");
-    expect(changes[0].posture).toBe('adds Password credential k-new1 "deploy" (3 now)');
-    expect(changes[1].posture).toBe('adds AsymmetricX509Cert credential k-new2 "CN=x" (3 now)');
+    // #3743: the key id and name are the object slot; the posture keeps the verb, type and count.
+    expect(changes[0].posture).toBe("adds Password credential (3 now)");
+    expect(changes[0].object).toBe('k-new1 "deploy" for svc-sync');
+    expect(changes[1].posture).toBe("adds AsymmetricX509Cert credential (3 now)");
+    expect(changes[1].object).toBe('k-new2 "CN=x" for svc-sync');
     expect(changes[0].subject).toMatchObject({ id: SP, name: "svc-sync" });
     expect(changes[0].severity).toBe("High");
     expect(changes[0].mitre).toContain("T1098.001");
@@ -145,7 +148,8 @@ describe("credentials", () => {
     ]);
     const c = one(decodeEntraAppChanges(r));
     expect(c.kind).toBe("credential-removed");
-    expect(c.posture).toContain("removes Password credential k1");
+    expect(c.posture).toBe("removes Password credential (0 now)");
+    expect(c.object).toMatch(/^k1 "s" for /);
     expect(c.severity).toBe("Low");
   });
 });
@@ -185,8 +189,8 @@ describe("application permissions", () => {
       class: "directory RBAC",
       delegated: false,
     });
-    expect(c.posture).toBe("grants application permission RoleManagement.ReadWrite.Directory");
-    expect(c.object).toBe("on Microsoft Graph for svc-sync");
+    expect(c.posture).toBe("grants application permission");
+    expect(c.object).toBe("RoleManagement.ReadWrite.Directory on Microsoft Graph for svc-sync");
     expect(c.summary).toContain("on Microsoft Graph for svc-sync");
     expect(c.words).toContain("any directory role, Global Administrator included");
     expect(c.severity).toBe("High");
@@ -296,7 +300,7 @@ describe("consent and delegated grants", () => {
     });
     expect(changes[2].consent).toMatchObject({ allUsers: true, principalId: "", entryId: "g2" });
     expect(changes.every((c) => c.capability?.delegated)).toBe(true);
-    expect(changes[1].posture).toContain("grants delegated permission Mail.ReadWrite");
+    expect(changes[1].summary).toContain("grants delegated permission Mail.ReadWrite on ");
     expect(changes[1].qualifiers).toContain("delegated — as the signed-in user, within that user's access");
   });
   it("the API of a consent entry is only an object id: unidentified, and the grade follows the delegated rules", () => {
@@ -342,7 +346,7 @@ describe("consent and delegated grants", () => {
       ),
     );
     expect(app.capability?.delegated).toBe(false);
-    expect(app.posture).toContain("grants application permission Mail.Read");
+    expect(app.summary).toContain("grants application permission Mail.Read on ");
     const all = one(
       decodeEntraAppChanges(
         consent(`[] => [${entry("g1", "", "AllPrincipals", "Mail.Read")}]`, { admin: true, all: true }),
@@ -392,9 +396,10 @@ describe("directory roles", () => {
       ),
     );
     expect(c.kind).toBe("role-assigned");
-    // #3706: the member sits in the reserved object slot, never in the 90-char posture slot.
-    expect(c.posture).toBe("assigns directory role Global Administrator");
-    expect(c.object).toBe("to service principal svc-sync");
+    // #3706, #3723: the role and the member sit in the reserved object slot, never in the 90-char
+    // posture slot.
+    expect(c.posture).toBe("assigns directory role");
+    expect(c.object).toBe("Global Administrator to service principal svc-sync");
     expect(c.role).toMatchObject({
       tier: "tier-0",
       templateId: GA,
@@ -428,7 +433,10 @@ describe("directory roles", () => {
       ),
     );
     expect(act.posture).toContain("activates directory role");
-    expect(act.summary).toContain("(PIM activation)");
+    // #3723: the verb carries the activation; no " (PIM activation)" suffix eats the object slot.
+    expect(act.summary).toContain("activates directory role Global Administrator to user");
+    expect(act.summary).not.toContain("(PIM activation)");
+    expect(act.role).toMatchObject({ activation: true });
   });
   it("two custom roles without a template id are two keys; a removal is Low", () => {
     const custom = (name: string, objectId: string) =>
@@ -583,8 +591,9 @@ describe("owners, unknown operations, UAL shape", () => {
       ),
     );
     expect(c.kind).toBe("owner-added");
-    expect(c.posture).toBe("adds owner u@example.invalid");
-    expect(c.object).toBe("to service principal svc-sync");
+    expect(c.posture).toBe("adds owner");
+    // #3723: the owner is in the object slot with the application.
+    expect(c.object).toBe("u@example.invalid to service principal svc-sync");
     expect(c.subject.id).toBe(SP);
   });
   it("an operation outside the table yields no change", () => {
@@ -629,5 +638,62 @@ describe("owners, unknown operations, UAL shape", () => {
     const b = one(decodeEntraAppChanges(g));
     expect(a.posture).toBe(b.posture);
     expect(a.aggKey).toBe(b.aggKey);
+  });
+});
+
+// #3743: a name cut at 60 characters never keeps a trailing space, which read "…Tenant  to …".
+describe("cut labels", () => {
+  it("a 61-character service principal name with a space at character 60 is stored trimmed", () => {
+    const NAME_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const r = graph("Add owner to service principal", [
+      { type: "User", id: USER, displayName: NAME_61 },
+      { type: "ServicePrincipal", id: SP, displayName: NAME_61 },
+    ]);
+    const c = one(decodeEntraAppChanges(r));
+    expect(c.subject.name).toBe(NAME_61.slice(0, 59));
+    expect(c.object).not.toContain("  ");
+    expect(c.object).toBe(`${NAME_61.slice(0, 59)} to service principal ${NAME_61.slice(0, 59)}`);
+  });
+
+  it("a 61-character role name with a space at character 60 leaves no double space on the role row", () => {
+    const ROLE_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const c = one(
+      decodeEntraAppChanges(
+        graph("Add member to role", [
+          {
+            type: "User",
+            id: USER,
+            userPrincipalName: "analyst@example.test",
+            modifiedProperties: [P("Role.DisplayName", ROLE_61), P("Role.ObjectID", "role-obj-61")],
+          },
+        ]),
+      ),
+    );
+    expect(c.object).not.toContain("  ");
+    expect(c.object).toContain(`${ROLE_61.slice(0, 59)} to user`);
+  });
+
+  it("a 61-character app-role grantee with a space at character 60 is stored trimmed", () => {
+    const NAME_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const c = one(
+      decodeEntraAppChanges(
+        graph("Add app role assignment to service principal", [
+          {
+            type: "ServicePrincipal",
+            id: GRAPH_SP,
+            displayName: "Microsoft Graph",
+            modifiedProperties: [
+              P("AppRole.Id", "role-id-1"),
+              P("AppRole.Value", "Mail.Read"),
+              P("ServicePrincipal.AppId", "app-1"),
+              P("ServicePrincipal.DisplayName", NAME_61),
+              P("ServicePrincipal.ObjectID", SP),
+              P("TargetId.ServicePrincipalNames", [GRAPH_APP, "https://graph.microsoft.com"]),
+            ],
+          },
+        ]),
+      ),
+    );
+    expect(c.subject.name).toBe(NAME_61.slice(0, 59));
   });
 });

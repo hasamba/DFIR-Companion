@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import {
   cloudRecordNote,
   planCloudRecords,
@@ -169,7 +170,7 @@ export async function importM365(
     timelineNote:
       `Microsoft 365 import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
@@ -241,7 +242,7 @@ export async function importOkta(
     timelineNote:
       `Okta import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses,
     summary: "",
@@ -251,7 +252,9 @@ export async function importOkta(
 
 // Import a Microsoft 365 Defender / Defender XDR advanced-hunting export (#2097). Deterministic (no
 // AI call): plain rows default Low; DCSync-shaped replication, AD FS DKM reads, Domain Admins
-// enumeration and delegated permission grants are graded up by mdeHuntingImport.ts.
+// enumeration and delegated permission grants are graded up by mdeHuntingImport.ts, as are Defender
+// detections, offensive tools (#3707) and process creations whose command line the shared command
+// tables grade (#3744).
 export async function importMdeHunting(
   ctx: ImportContext,
   caseId: string,
@@ -285,8 +288,30 @@ export async function importMdeHunting(
     signInPositions: positions,
     provenance: plan.provenance,
   });
-  const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
-  recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  // User sign-ins feed cross-upload spray and MFA fatigue exactly as Graph sign-ins do (#3713):
+  // stored as Entra ("m365") observations, so both sources pair in one store.
+  const { events: crossRows, retentionNote } = await crossUploadSprayRows(
+    ctx,
+    caseId,
+    opts,
+    parsedRaw.sprayCandidates,
+    { source: MDE_HUNTING_SOURCE, importer: "mdehunting", mappingVersion: "mde-spray-cross-v1" },
+    parsedRaw.signInObservations,
+  );
+  const { events: fatigueRows } = await mfaFatigueRows(
+    ctx,
+    caseId,
+    opts.idPrefix,
+    parsedRaw.signInObservations,
+  );
+  const derived = [...crossRows, ...fatigueRows];
+  const parsed = {
+    ...parsedRaw,
+    events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
+  };
+  recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
+  if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
+  if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return noteEmptyImport(
       ctx,
@@ -294,7 +319,7 @@ export async function importMdeHunting(
       opts,
       "Defender advanced hunting",
       parsed.total,
-      dedupNote || undefined,
+      [dedupNote, retentionNote].filter(Boolean).join("; ") || undefined,
     );
 
   const delta = deltaSchema.parse({
@@ -303,17 +328,19 @@ export async function importMdeHunting(
     mitreTechniques: [],
     forensicEvents: parsed.events.map((e, i) => ({
       ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
+      // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
+      id: fatigueEventId(e) ?? `${opts.idPrefix}e${i + 1}`,
       sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
     })),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
       `Defender advanced hunting import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
-      describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (dedupNote ? `, ${dedupNote}` : ""),
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (retentionNote ? `; ${retentionNote}` : ""),
     summary: "",
   });
 
@@ -374,7 +401,7 @@ export async function importAzureStorageLog(
     timelineNote:
       `Azure Storage log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses,
     summary: "",
@@ -440,7 +467,7 @@ export async function importGoogleWorkspace(
     timelineNote:
       `Google Workspace import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       clauses,
@@ -487,7 +514,7 @@ export async function importHindsight(
     timelineNote:
       `Hindsight import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };
@@ -540,7 +567,7 @@ export async function importMacos(
     timelineNote:
       `macOS import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };
@@ -596,7 +623,7 @@ export async function importLeapp(
     timelineNote:
       `LEAPP import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       // A row with no usable time cell is kept undated (#932 item 12); the note says how many, so
       // "why is this one (undated)?" has an answer in the import record.
       (parsed.undated > 0 ? `, ${parsed.undated} undated` : "") +
@@ -665,7 +692,7 @@ export async function importK8sAudit(
     timelineNote:
       `Kubernetes audit import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses,
     summary: "",
@@ -710,7 +737,7 @@ export async function importOsquery(
     timelineNote:
       `osquery import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };

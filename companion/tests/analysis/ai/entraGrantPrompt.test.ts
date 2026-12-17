@@ -116,7 +116,7 @@ describe("every grant kind keeps its subject at the longest label, with and with
     [
       "PIM activation",
       roleGrant(LONG_UPN, "Global Administrator", GA, "Add member to role completed (PIM activation)"),
-      [`to user ${label(LONG_UPN)} (PIM activation)`],
+      [`activates directory role Global Administrator to user ${label(LONG_UPN)}`],
     ],
     [
       "role to a service principal",
@@ -203,6 +203,91 @@ describe("outcomes and pressure", () => {
     const p = promptDescription(d);
     expect(p).toContain(label(LONG_UPN));
     expect(p).toContain("[failure]");
+  });
+  // #3723: the outcome now sits between the verb and the role, so the grant clause of a failed
+  // eligible row can outgrow the tail; the role and the member, at the end, stay whole.
+  for (const result of ["failure", "timeout", "unknownFutureValue"]) {
+    it(`a ${result} eligible grant keeps the whole role and the whole member in the prompt`, () => {
+      const [d] = stored(
+        { ...roleGrant(LONG_UPN, LONG_ROLE, "", "Add eligible member to role"), result },
+        LONG_SIGMA_TITLE,
+      );
+      const clause = `${label(LONG_ROLE)} to user ${label(LONG_UPN)}`;
+      expect(d).toContain(clause);
+      for (const max of [PROMPT_DESCRIPTION_MAX, PROMPT_DESCRIPTION_WIDE_MAX]) {
+        const p = promptDescription(d, max);
+        expect(p.length).toBeLessThanOrEqual(max);
+        expect(p).toContain(clause);
+      }
+    });
+  }
+  it("a failed eligible grant to a service principal keeps the longest clause whole", () => {
+    const rec = record(
+      "Add eligible member to role",
+      [
+        {
+          type: "ServicePrincipal",
+          id: CLIENT_SP,
+          displayName: LONG_SP,
+          modifiedProperties: [P("Role.DisplayName", LONG_ROLE)],
+        },
+      ],
+      { result: "unknownFutureValue" },
+    );
+    const [d] = stored(rec, LONG_SIGMA_TITLE);
+    const clause = `${label(LONG_ROLE)} to service principal ${label(LONG_SP)}`;
+    expect(d).toContain(clause);
+    const p = promptDescription(d);
+    expect(p.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    expect(p).toContain(clause);
+  });
+  // #3742: the permission name now leads the object slot, after the outcome; the longest failed
+  // permission clause keeps the name, the API and the grantee whole in the prompt.
+  const NAME_55 = "DeviceManagementManagedDevices.PrivilegedOperations.All";
+  const permissionGrant = (result: string, consentType?: string) =>
+    record(
+      consentType ? "Add delegated permission grant" : "Add app role assignment to service principal",
+      [
+        {
+          type: "ServicePrincipal",
+          id: GRAPH_SP,
+          displayName: "Microsoft Graph",
+          modifiedProperties: [
+            ...(consentType
+              ? [
+                  P("DelegatedPermissionGrant.Scope", NAME_55),
+                  P("DelegatedPermissionGrant.ConsentType", consentType),
+                ]
+              : [P("AppRole.Id", "role-id-1"), P("AppRole.Value", NAME_55)]),
+            P("ServicePrincipal.ObjectID", CLIENT_SP),
+            P("ServicePrincipal.DisplayName", LONG_SP),
+            P("TargetId.ServicePrincipalNames", [GRAPH_APP]),
+          ],
+        },
+      ],
+      { result },
+    );
+  for (const result of ["failure", "timeout", "unknownFutureValue"]) {
+    it(`a ${result} grant of a 55-char permission keeps the name and the grantee whole`, () => {
+      const [d] = stored(permissionGrant(result), LONG_SIGMA_TITLE);
+      const clause = `${NAME_55} on Microsoft Graph for ${label(LONG_SP)}`;
+      expect(d).toContain(clause);
+      for (const max of [PROMPT_DESCRIPTION_MAX, PROMPT_DESCRIPTION_WIDE_MAX]) {
+        const p = promptDescription(d, max);
+        expect(p.length).toBeLessThanOrEqual(max);
+        expect(p).toContain(clause);
+        expect(p).toContain(`[${result}]`);
+      }
+    });
+  }
+  it("a failed all-users delegated grant keeps the name, the grantee and the consent reach", () => {
+    const [d] = stored(permissionGrant("unknownFutureValue", "AllPrincipals"), LONG_SIGMA_TITLE);
+    // The full wording is over the 150-char object slot, so the API label shortens first.
+    const clause = `${NAME_55} on Graph for ${label(LONG_SP)} (for all users)`;
+    expect(d).toContain(clause);
+    const p = promptDescription(d);
+    expect(p.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    expect(p).toContain(clause);
   });
   it("derived notes keep their priority and the subject still survives", () => {
     const [d] = stored(roleGrant(LONG_UPN), LONG_SIGMA_TITLE);

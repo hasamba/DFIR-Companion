@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { parseExporterFlowNdjson, type ExporterFlowOptions } from "../exporterFlowImport.js";
 import { extractNetworkRecords, parseNetworkLogs, type NetworkImportOptions } from "../networkImport.js";
 import { deltaSchema } from "../responseSchema.js";
@@ -96,7 +97,7 @@ export async function importSnort(
     timelineNote:
       `Snort import (${parsed.format}): ${parsed.events.length} alert(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       clauses,
     summary: "",
   };

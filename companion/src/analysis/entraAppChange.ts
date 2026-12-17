@@ -19,6 +19,7 @@ import {
   type EntraTarget,
   type KeyDescription,
 } from "./entraAuditRecord.js";
+import { grantObject } from "./entraGrantObject.js";
 
 // Entra application changes, read from the one audit record each arrives in (#931 item 1).
 //
@@ -136,8 +137,9 @@ const propText = (r: EntraAuditRecord, name: string): string => {
 };
 const targetOf = (r: EntraAuditRecord, ...types: string[]): EntraTarget | undefined =>
   r.targets.find((t) => types.some((x) => x.toLowerCase() === t.type.toLowerCase()));
+// #3743: a name cut at NAME_MAX never keeps a trailing space ("…Tenant  to …" on role and owner rows).
 const label = (t: { name: string; upn: string; id: string } | undefined): string =>
-  (t?.upn || t?.name || short(t?.id ?? "")).slice(0, NAME_MAX);
+  (t?.upn || t?.name || short(t?.id ?? "")).slice(0, NAME_MAX).trimEnd();
 
 // The API behind a resource, from its immutable app id in `TargetId.ServicePrincipalNames` (or a
 // `ServicePrincipalNames`/`AppId` property); a display name is a label and never an identity.
@@ -241,7 +243,7 @@ const clientSubject = (r: EntraAuditRecord): EntraAppChange["subject"] => {
   if (id) {
     return {
       id,
-      name: (propText(r, "ServicePrincipal.DisplayName") || short(id)).slice(0, NAME_MAX),
+      name: (propText(r, "ServicePrincipal.DisplayName") || short(id)).slice(0, NAME_MAX).trimEnd(),
       appId: propText(r, "ServicePrincipal.AppId"),
       type: "ServicePrincipal",
     };
@@ -304,10 +306,14 @@ function credentialChangesOf(r: EntraAuditRecord, removal: boolean, p: EntraProp
   const rows = shown.map((k) =>
     build({
       ...base,
-      verb: `${removal ? "removes" : "adds"} ${k.keyType || "unknown-type"} credential ${k.keyId.slice(0, 36)}`,
-      infinitive: `${removal ? "remove" : "add"} ${k.keyType || "unknown-type"} credential ${k.keyId.slice(0, 36)}`,
-      detail: `"${k.displayName.slice(0, 40)}" (${newList.length} now)`,
-      object: `for ${subject.name || short(subject.id)}`,
+      verb: `${removal ? "removes" : "adds"} ${k.keyType || "unknown-type"} credential`,
+      infinitive: `${removal ? "remove" : "add"} ${k.keyType || "unknown-type"} credential`,
+      // #3743: the key id and the key name are the object slot (150 reserved), never the 90-char
+      // posture slot the failure wording shares, which cut the name on nearly every row and the key
+      // id itself on a failed certificate row. Worst posture: "attempted to remove AsymmetricX509Cert
+      // credential (16 now)" + " — result unknown" = 75. Worst object: 36 + ' "' + 40 + '" for ' + 60 = 144.
+      detail: `(${newList.length} now)`,
+      object: `${k.keyId.slice(0, 36)} "${k.displayName.slice(0, 40).trimEnd()}" for ${subject.name || short(subject.id)}`,
       atomic: `cred:${k.keyId}`,
       severity: "High",
       credential: k,
@@ -348,18 +354,17 @@ function permissionChange(
   const cls = cap?.class ?? "";
   const removal = opts.kind.endsWith("-removed");
   const noun = opts.delegated ? "delegated permission" : "application permission";
-  const where = opts.resource.api
-    ? `on ${opts.resource.api}`
-    : `on API ${opts.resource.name || short(opts.resource.id) || "unknown"}`;
-  const forSubject = ` for ${opts.subject.name || short(opts.subject.id)}`;
-  const consentWords = [
-    opts.consent?.admin === true ? "admin consent" : opts.consent?.admin === false ? "user consent" : "",
-    opts.consent?.allUsers === true
-      ? "for all users"
-      : opts.consent?.allUsers === false
-        ? `for one user${opts.consent.principalId ? ` ${short(opts.consent.principalId)}` : ""}`
-        : "",
-  ].filter(Boolean);
+  // #3742: the permission name leads the bounded object slot (entraGrantObject.ts), never the 90-char
+  // posture slot the failure wording shares; the success sentence reads exactly as before.
+  const object = grantObject({
+    value: opts.value,
+    api: opts.resource.api,
+    apiName: opts.resource.name || short(opts.resource.id),
+    grantee: opts.subject.name || short(opts.subject.id),
+    admin: opts.consent?.admin ?? null,
+    allUsers: opts.consent?.allUsers ?? null,
+    principalShort: opts.consent?.principalId ? short(opts.consent.principalId) : "",
+  });
   // GRADE — set by the decoder: an application permission by its class on an identified API,
   // Medium on an unidentified one whatever the spelling; a delegated scope by the consent's reach
   // and the scope's class, Low for the ordinary one-user scopes.
@@ -381,10 +386,10 @@ function permissionChange(
   return build({
     r,
     kind: opts.kind,
-    verb: `${removal ? "revokes" : "grants"} ${noun} ${opts.value}`,
-    infinitive: `${removal ? "revoke" : "grant"} ${noun} ${opts.value}`,
+    verb: `${removal ? "revokes" : "grants"} ${noun}`,
+    infinitive: `${removal ? "revoke" : "grant"} ${noun}`,
     detail: "",
-    object: `${where}${forSubject}${consentWords.length ? ` (${consentWords.join(", ")})` : ""}`,
+    object,
     subject: opts.subject,
     resource: opts.resource,
     atomic: opts.atomic,
@@ -410,7 +415,7 @@ function appRoleChanges(r: EntraAuditRecord, removal: boolean, resolve?: Resolve
   const subject = clientSubject(r);
   const t = r.targets[0];
   const { appId, api } = apiOf(r, t?.id ?? "", resolve);
-  const resource = { id: t?.id ?? "", name: (t?.name ?? "").slice(0, NAME_MAX), appId, api };
+  const resource = { id: t?.id ?? "", name: (t?.name ?? "").slice(0, NAME_MAX).trimEnd(), appId, api };
   return [
     permissionChange(r, {
       kind: removal ? "app-permission-removed" : "app-permission-granted",
@@ -458,7 +463,7 @@ function delegatedGrantChanges(r: EntraAuditRecord, removal: boolean, resolve?: 
   const { appId, api } = apiOf(r, resourceId, resolve);
   const resource = {
     id: resourceId,
-    name: (t?.name ?? "").slice(0, NAME_MAX),
+    name: (t?.name ?? "").slice(0, NAME_MAX).trimEnd(),
     appId,
     api,
   };
@@ -551,7 +556,7 @@ function roleChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
   const member = targetOf(r, "User", "ServicePrincipal", "Group", "Application") ?? r.targets[0];
   const known = templateId ? roleTier(templateId) : null;
   const tier: RoleTier = known?.tier ?? "other";
-  const roleName = (name || known?.name || short(objectId)).slice(0, NAME_MAX);
+  const roleName = (name || known?.name || short(objectId)).slice(0, NAME_MAX).trimEnd();
   const op = r.operation.toLowerCase();
   const eligible = /eligible/.test(op);
   const activation = /activation/.test(op);
@@ -592,12 +597,13 @@ function roleChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
     build({
       r,
       kind: removal ? "role-removed" : "role-assigned",
-      verb: `${verbBase} ${roleName}`,
-      infinitive: `${infinitive} ${roleName}`,
-      // #3706: the member is the object slot (150 chars reserved), never part of the posture —
-      // the 90-char posture slot clipped a long UPN after a long role name.
+      verb: verbBase,
+      infinitive,
+      // #3706, #3723: the role AND the member are the object slot (150 reserved), never the 90-char
+      // posture slot, which clipped either one on an eligible, self-grant or failed row. Worst case
+      // 60 + " from service principal " + 60 = 144; the verb says "activates", so no PIM suffix.
       detail: "",
-      object: `${removal ? "from" : "to"} ${memberWord} ${subject.name}${activation ? " (PIM activation)" : ""}`,
+      object: `${roleName} ${removal ? "from" : "to"} ${memberWord} ${subject.name}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `role:${roleAtomic}`,
@@ -632,10 +638,10 @@ function ownerChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
     build({
       r,
       kind: removal ? "owner-removed" : "owner-added",
-      verb: `${removal ? "removes" : "adds"} owner ${label(owner)}`,
-      infinitive: `${removal ? "remove" : "add"} owner ${label(owner)}`,
-      detail: "",
-      object: `${removal ? "from" : "to"} ${appWord} ${subject.name}`,
+      verb: `${removal ? "removes" : "adds"} owner`,
+      infinitive: `${removal ? "remove" : "add"} owner`,
+      detail: "", // #3723: the owner is in the object slot, so a failed add never clips it
+      object: `${label(owner)} ${removal ? "from" : "to"} ${appWord} ${subject.name}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `owner:${owner.id || owner.upn}`,

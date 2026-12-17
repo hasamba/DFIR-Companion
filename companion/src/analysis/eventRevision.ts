@@ -56,17 +56,24 @@ export function preCapSeverity(e: ForensicEvent): Severity {
   return e.buildTime?.cappedFrom ?? (lab?.tag === "lab-setup" ? lab.cappedFrom : undefined) ?? e.severity;
 }
 
-/** The severity and tagger marker a merge writes onto `existing` when `incoming` restates it (#2182). */
+/**
+ * The severity and tagger marker a merge writes onto `existing` when `incoming` restates it (#2182).
+ * An incoming row the import's pre-grade already raised (#3727) carries its own raw grade as
+ * `taggerRaisedFrom`: its grade is the tagger's, so the marker moves with it.
+ */
 export function mergedSeverity(
   existing: ForensicEvent,
-  incoming: Pick<ForensicEvent, "severity">,
+  incoming: Pick<ForensicEvent, "severity" | "taggerRaisedFrom">,
   ctx: { changeSource?: string },
 ): { severity: Severity; taggerRaisedFrom?: Severity } {
-  if (!existing.taggerRaisedFrom || ctx.changeSource) return { severity: incoming.severity };
+  const raw = ctx.changeSource ? undefined : incoming.taggerRaisedFrom;
+  const marked = (severity: Severity): { severity: Severity; taggerRaisedFrom?: Severity } =>
+    raw ? { severity, taggerRaisedFrom: raw } : { severity };
+  if (!existing.taggerRaisedFrom || ctx.changeSource) return marked(incoming.severity);
   const held = preCapSeverity(existing);
   // SEVERITY_RANK: 0 = Critical. A grade at or above the tagger's one is the importer's own call.
-  if (SEVERITY_RANK[incoming.severity] <= SEVERITY_RANK[held]) return { severity: incoming.severity };
-  return { severity: held, taggerRaisedFrom: incoming.severity };
+  if (SEVERITY_RANK[incoming.severity] <= SEVERITY_RANK[held]) return marked(incoming.severity);
+  return { severity: held, taggerRaisedFrom: raw ?? incoming.severity };
 }
 
 // A correlation pass appends a registered "[name: …]" note and may re-grade the row AFTER the merge.

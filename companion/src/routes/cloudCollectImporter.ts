@@ -8,6 +8,7 @@
 // A page of a kind that summarizes per collection skips its own whole-export summaries; the
 // collection summary (#2482) is landed and settled here like a page, under its fixed label.
 
+import { preGradedPipeline } from "../analysis/importPreGrade.js";
 import {
   captureImportBaseline,
   releaseImportBaseline,
@@ -101,7 +102,7 @@ async function importSummary(
   onSettled?: CollectSettled,
 ): Promise<void> {
   const store = stateStoreOf(ctx);
-  const pipeline = ctx.options.pipeline;
+  const pipeline = preGradedPipeline(ctx.options.pipeline, ctx.options.taggerStore); // #3727
   if (!pipeline) throw new Error("pipeline is not configured");
   const baseline = await captureImportBaseline(store, caseId, {
     markGrade: gradeArmOf(routeSettleDeps(ctx)),

@@ -13,6 +13,7 @@
  * paths stay decoupled, and each one's comment says where its parallel lives, so a change to the
  * super-only field mapping is visibly a change in two places rather than invisibly one.
  */
+import { preGradedPipeline } from "../analysis/importPreGrade.js";
 import { open } from "node:fs/promises";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { DemoteOptions, TagOutcome } from "../analysis/gradeMark.js";
@@ -308,7 +309,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
       debug?: ImportDebugRecorder;
     } & AiAgentHostOptions,
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string; counts?: ImportCounts }> {
-    const pipeline = options.pipeline;
+    const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
     if (!pipeline) throw new Error("AI pipeline not configured");
     opts.debug?.detected("velociraptor", { confident: true, decision: "explicit_route" }); // a row map
     // Evidence first (#1874): stored before the section, so the memory guard below can refuse the

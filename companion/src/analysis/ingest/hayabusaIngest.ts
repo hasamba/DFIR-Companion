@@ -11,6 +11,7 @@
  * Hayabusa importer is whole-file, and that is the cap the drop folder applies to the same file.
  * Moved out of endpointImports.ts, which had no room under the file-size cap.
  */
+import { overCapNote } from "./overCapNote.js";
 import {
   looksLikeHayabusaNamedExport,
   parseHayabusaRecordsYielding,
@@ -132,7 +133,7 @@ async function importHayabusaParsed(
     timelineNote:
       `Hayabusa import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +

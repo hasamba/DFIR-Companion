@@ -603,7 +603,7 @@ describe("parseM365Audit — Entra application changes (#931 item 1)", () => {
     const r = parseM365Audit(JSON.stringify([cred, plain]), { aggregate: false });
     const c = r.events.find((e) => e.description.includes("credential"))!;
     expect(c.severity).toBe("High");
-    expect(c.description).toContain('adds Password credential k-1 "deploy" (1 now) for Sync');
+    expect(c.description).toContain('adds Password credential (1 now) k-1 "deploy" for Sync');
     const p = r.events.find((e) => e.description.includes("Update user"))!;
     expect(p.description).toBe(
       "Entra audit: Update user by admin@victim.com from 203.0.113.60 → bob@victim.com",
@@ -633,7 +633,7 @@ describe("parseM365Audit — Entra application changes (#931 item 1)", () => {
     const e = r.events[0];
     expect(e.severity).toBe("Medium");
     expect(e.description).toMatch(
-      /attempted to grant application permission RoleManagement\.ReadWrite\.Directory — failed on Microsoft Graph for/,
+      /attempted to grant application permission — failed RoleManagement\.ReadWrite\.Directory on Microsoft Graph for/,
     );
     expect(e.description).toContain("requested, not granted");
   });

@@ -29,13 +29,16 @@ const OUTCOME_RE = / \[(?:failure|timeout|unknownFutureValue|unknown)\]$/;
 const CLIPPED_MIN = 7;
 /**
  * The least tail a grant row keeps: the longest subject phrase — "to service principal " + a 60-char
- * label + " (PIM activation)", or "for " + 60 + " (admin consent, for one user xxxxxxxx…)" — with room.
+ * label, or "for " + 60 + " (admin consent, for one user xxxxxxxx…)" — with room.
  */
 export const ENTRA_GRANT_TAIL_MIN = 110;
 /**
  * The most: the whole grant clause of a role or owner row — "adds owner <60> to service principal
- * <60>", "activates directory role <60> to service principal <60> (PIM activation)" — and with the
- * 40-char head floor and " … " still inside the 240-char synthesis budget.
+ * <60>", "activates directory role <60> to service principal <60>" — and with the 40-char head
+ * floor and " … " still inside the 240-char synthesis budget. #3742: a permission row's clause is
+ * its posture (≤ 59 with the outcome word) plus the whole object slot (≤ 150: the permission name,
+ * the API, the grantee, the consent words). Less the longest `[outcome]` marker (21) this tail is
+ * still 169, so the cut lands in the posture words and the object is always kept whole.
  */
 export const ENTRA_GRANT_TAIL_MAX = 190;
 // The grant verb that opens the posture (lower case, as the builder writes it). Only a length hint:
@@ -70,12 +73,17 @@ function withoutWords(text: string): string {
   return text;
 }
 
-/** The tail `core` needs: from the last grant verb to the end, within [TAIL_MIN, TAIL_MAX]. */
-function tailNeed(core: string): number {
+/**
+ * The tail `core` needs: from the last grant verb to the end, within [TAIL_MIN, TAIL_MAX less the
+ * `[outcome]` marker kept after it]. #3723: on a failed row the outcome word sits inside the grant
+ * clause, which can then outgrow TAIL_MAX; the marker's room comes off the front of the verb, never
+ * off the role or the subject at the end (at most 144 characters).
+ */
+function tailNeed(core: string, outcome: string): number {
   let last = -1;
   for (const m of core.matchAll(POSTURE_VERB)) last = m.index;
   const need = last >= 0 ? core.length - last : 0;
-  return Math.min(ENTRA_GRANT_TAIL_MAX, Math.max(ENTRA_GRANT_TAIL_MIN, need));
+  return Math.min(ENTRA_GRANT_TAIL_MAX - outcome.length, Math.max(ENTRA_GRANT_TAIL_MIN, need));
 }
 
 /**
@@ -95,7 +103,7 @@ export function shortenEntraGrant(
   const [rest, qualifiers] = cutSuffix(text, QUALIFIERS_RE);
   const [withWords, outcome] = cutSuffix(rest, OUTCOME_RE);
   const core = withoutWords(withWords);
-  const tail = tailNeed(core);
+  const tail = tailNeed(core, outcome);
   const floor = headMin + ellipsis.length + tail;
   for (const suffix of [`${outcome}${qualifiers}`, outcome]) {
     const room = max - suffix.length;

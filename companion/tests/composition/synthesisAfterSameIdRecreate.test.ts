@@ -2,7 +2,7 @@
 // Before: the debounce timer, the in-flight mark and the deferral waiter were keyed by case id
 // alone, so the old case's debounced kick fired for the new case, and the new case's first kick
 // waited behind the deleted case's hung run.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,13 +52,36 @@ async function harness(debounceMs: number) {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("synthesis state across delete + same-id re-create (#1866)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // #3741: only the debounce clock is faked, so the real-disk delete can take as long as it likes
+  // without the old timer firing for the still-live case first. Disk I/O and promises stay real.
+  const fakeDebounceClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const DEBOUNCE_MS = 40;
+
+  it("positive control: the fake clock drives the debounce into a synthesis", async () => {
+    fakeDebounceClock();
+    const { analysis, runs, create } = await harness(DEBOUNCE_MS);
+    await create();
+    analysis.scheduleSynthesis(ID);
+    vi.advanceTimersByTime(DEBOUNCE_MS * 2);
+    vi.useRealTimers();
+    await pollFor("the debounced run to start", async () => (runs.length === 1 ? true : undefined));
+    runs[0].release();
+  });
+
   it("the deleted case's pending debounce never fires a synthesis for the new case", async () => {
-    const { analysis, runs, create, deleteCase } = await harness(40);
+    fakeDebounceClock();
+    const { analysis, runs, create, deleteCase } = await harness(DEBOUNCE_MS);
     await create();
     analysis.scheduleSynthesis(ID); // debounce pending
     await deleteCase();
     await create();
-    await wait(100);
+    vi.advanceTimersByTime(DEBOUNCE_MS * 2);
+    vi.useRealTimers();
+    await wait(50); // let any synthesis the timer started reach the pipeline
     expect(runs, "the old debounce timer must be cleared on delete").toHaveLength(0);
   });
 

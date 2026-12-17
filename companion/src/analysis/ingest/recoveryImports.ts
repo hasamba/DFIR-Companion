@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { parseBulkExtractorUrl, type BulkExtractorUrlOptions } from "../bulkExtractorUrlImport.js";
 import { parseBulkExtractorCarved, type BulkExtractorCarvedOptions } from "../bulkExtractorCarvedImport.js";
 import { parseSqliteRowStateCsv, type SqliteRowStateOptions } from "../sqliteRowStateImport.js";
@@ -88,7 +89,7 @@ export async function importBulkExtractorUrl(
     timelineNote:
       `bulk_extractor url.txt import: ${parsed.events.length} recovered URL fragment(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.malformedRows ? `, ${parsed.malformedRows} malformed row(s)` : "") +
       (parsed.notCitedValues
         ? `, ${parsed.notCitedValues} distinct value(s) beyond the per-upload cap`
@@ -173,7 +174,7 @@ export async function importBulkExtractorCarved(
     timelineNote:
       `bulk_extractor ${parsed.recorder} carved-object import: ${parsed.events.length} carved file(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.malformedRows ? `, ${parsed.malformedRows} malformed row(s)` : "") +
       (parsed.notCitedValues
         ? `, ${parsed.notCitedValues} distinct digest(s) beyond the per-upload cap`

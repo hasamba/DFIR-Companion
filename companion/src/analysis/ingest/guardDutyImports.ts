@@ -4,6 +4,7 @@
 // Each finding is identified by account + region + id + update time (cloudRecordIdentity.ts), so an
 // identical re-import is dropped as a duplicate and an updated finding lands as a new observation.
 
+import { overCapNote } from "./overCapNote.js";
 import { guardDutyNoteDetail, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { readGuardDutyRecords } from "../guardDutyRecord.js";
 import { cloudRecordIdentity } from "../cloudRecordIdentity.js";
@@ -76,7 +77,7 @@ export async function importGuardDuty(
     timelineNote:
       `AWS GuardDuty import: ${parsed.events.length} event(s) from ${parsed.total} finding(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (extra ? `, ${extra}` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +
