@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **THOR and Azure DNS imports grade with tagger rules before their own event limit** — a finding or lookup a tagger rule grades High is no longer cut by the importer's own cap, large Azure DNS files included (closes #3746)
 - **Tagger-graded rows survive the event cap and severity floor** — whole-file imports grade with the content tagger before the 2,000-group cap and the minimum-severity floor, so a row a rule grades High is no longer cut first; the over-cap note says to raise `DFIR_MAX_EVENTS` or search the raw file (closes #3727)
 - **Defender advanced-hunting sign-ins feed spray and MFA-fatigue detection** — AADSignInEventsBeta / EntraIdSignInEvents user sign-ins record sign-in observations like Graph exports, without double-counting a sign-in held in both (closes #3713)
 - **Defender process command lines graded** — ProcessCreated rows are graded by the shared command tables like Sysmon: shadow-copy / backup deletion High (T1490), encoded PowerShell and temp-path or uncommon built-in tools Medium (closes #3744)

@@ -9,6 +9,7 @@ import { formatImportCancelled, formatImportMerged, formatImportStart } from "..
 import type { ImportBase } from "./context.js";
 import type { SettleContext } from "./routeSettleDeps.js";
 import { emitImportDebug } from "./importDebugEmit.js";
+import { withImportPreGrade } from "../analysis/importPreGrade.js";
 
 /**
  * A large SIEM / EDR JSON Lines export or Windows Event XML export, read from the stored evidence file
@@ -103,21 +104,26 @@ export async function importWindowsLogFileLogged(
   log.info(formatImportStart({ caseId, label: storedName, kind, bytes }), { caseId });
   const startedAt = Date.now();
   try {
-    const state = await options.pipeline.importWindowsLogFile(caseId, kind, storedPath, {
-      label: base.label,
-      idPrefix: base.idPrefix,
-      importedAt: base.importedAt,
-      minSeverity: base.minSeverity,
-      debug: base.debug,
-      signal: base.signal,
-      onProgress: base.onProgress,
-      onParseProgress: base.onParseProgress,
-      startBatch: base.startBatch,
-      // The analyst-declared host, as the whole-text Hayabusa dispatch passes it (#3594); SIEM and
-      // EVTX XML ignore it there too.
-      ...(base.assetHost ? { assetHost: base.assetHost } : {}),
-      ...(base.fromVelociraptor ? { fromVelociraptor: true } : {}),
-    });
+    const pipeline = options.pipeline;
+    const run = () =>
+      pipeline.importWindowsLogFile(caseId, kind, storedPath, {
+        label: base.label,
+        idPrefix: base.idPrefix,
+        importedAt: base.importedAt,
+        minSeverity: base.minSeverity,
+        debug: base.debug,
+        signal: base.signal,
+        onProgress: base.onProgress,
+        onParseProgress: base.onParseProgress,
+        startBatch: base.startBatch,
+        // The analyst-declared host, as the whole-text Hayabusa dispatch passes it (#3594); SIEM and
+        // EVTX XML ignore it there too.
+        ...(base.assetHost ? { assetHost: base.assetHost } : {}),
+        ...(base.fromVelociraptor ? { fromVelociraptor: true } : {}),
+      });
+    // Azure DNS cuts with its own cap, so its large-file read grades with the tagger's rules first, as
+    // its whole-text import does (#3746). The other disk kinds keep their path (importPreGrade.ts).
+    const state = await (kind === "azuredns" ? withImportPreGrade(options.taggerStore, run) : run());
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "parsed"); // as dispatchImport: the caller still settles
     return state;

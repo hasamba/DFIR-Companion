@@ -27,6 +27,7 @@ import { breakHashRuns, identityMark, showToken } from "./recordIdentity.js";
 import { siemRecordFromLine } from "./siemJsonLinesFile.js";
 import { readDecodedText } from "./streamedTextFile.js";
 import { readAzureDnsRow, type AzureDnsRow } from "./azureDnsRecord.js";
+import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import type { Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 
@@ -69,6 +70,7 @@ interface Group {
   severity: Severity;
   reasons: string[];
   mitre: string[];
+  taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3746)
 }
 
 export interface AzureDnsParseResult {
@@ -265,12 +267,35 @@ function toEvent(g: Group): SiemEvent {
     description: describe(g),
     severity: g.severity,
     mitreTechniques: g.mitre,
+    ...(g.taggerRaisedFrom ? { taggerRaisedFrom: g.taggerRaisedFrom } : {}),
     canonical,
     aggKey: g.key,
     sources: [AZURE_DNS_SOURCE],
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
   };
+}
+
+/**
+ * The group with the tagger's severity rules applied (#3746), BEFORE the cap below reads its grade: this
+ * importer cuts with its own cap, so the shared aggregator's pre-grade (#3727) never sees its rows. The
+ * rules match the group's final text (record count and answers included), as the settle tagger will.
+ * The description built here is dropped; toEvent builds it again for the kept groups alone.
+ */
+function preGradeGroup(g: Group, grader: RowPreGrader): Group {
+  const r = g.row;
+  const graded = grader.gradeOne({
+    timestamp: new Date(g.firstMs).toISOString(),
+    description: describe(g),
+    severity: g.severity,
+    mitre: g.mitre,
+    aggKey: g.key,
+    sources: [AZURE_DNS_SOURCE],
+    ...(isIP(r.src) ? { srcIp: r.src } : {}),
+    ...(isIP(r.dst) ? { dstIp: r.dst } : {}),
+  });
+  if (graded.severity === g.severity) return g;
+  return { ...g, severity: graded.severity, mitre: graded.mitre, taggerRaisedFrom: graded.taggerRaisedFrom };
 }
 
 export interface AzureDnsAggregator {
@@ -286,6 +311,8 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
   let malformed = 0;
   let overflowInfo = 0;
   let overflowGraded = 0;
+  // The import's pre-grader, when an import entry point opened one (importPreGradeScope.ts, #3746).
+  const preGrader = currentImportPreGrader();
 
   function addRow(r: AzureDnsRow, ordinal: number): void {
     tables.add(r.table);
@@ -350,6 +377,7 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
       addRow(r, ordinal);
     },
     finish(hash, text) {
+      if (preGrader) for (const [key, g] of groups) groups.set(key, preGradeGroup(g, preGrader));
       const ordered = [...groups.values()].sort((a, b) => a.firstMs - b.firstMs || a.ordinal - b.ordinal);
       // Cut on light rows first (the cap reads severity, count and time only), then build the
       // description and envelope for the kept rows alone: 90,000 envelopes cost tens of seconds.
