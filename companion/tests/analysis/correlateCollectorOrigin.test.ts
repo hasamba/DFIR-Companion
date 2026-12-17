@@ -1,11 +1,14 @@
-// #3760: a correlation group of DIFFERENT records (joined on path / description) keeps the collector
-// mark only when every member carries it. The primary between two Info copies of one finding is
-// whichever was read first, so inheriting its mark froze an unmarked copy at Info depending on row
-// order. A same-record group still keeps the mark (#1477). Synthetic data.
+// #3760: a merged correlation group takes its origin from the primary — the member whose text is
+// shown, which is what the settle tagger reads. Between two otherwise equal Info copies of one finding
+// the primary used to be whichever was read first, so a collector copy could hide a real copy behind
+// its mark by row order alone. On a tie the unmarked copy now leads. A collector row that wins on its
+// own merits keeps the mark (its text must not be raised), and a same-record group keeps it (#1477).
+// Synthetic data.
 import { describe, it, expect } from "vitest";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
+const HASH = "ef".repeat(32);
 const TOOL = "C:\\Program Files\\Velociraptor\\Tools\\tmp4711\\thor64.exe";
 
 const row = (id: string, p: Partial<ForensicEvent> = {}): ForensicEvent => ({
@@ -22,8 +25,8 @@ const row = (id: string, p: Partial<ForensicEvent> = {}): ForensicEvent => ({
   ...p,
 });
 
-describe("correlation keeps a collector mark only when every member carries it (#3760)", () => {
-  it("a marked and an unmarked record lose the mark, in either order", () => {
+describe("correlation picks the shown row, and so the mark, independent of row order (#3760)", () => {
+  it("equal marked and unmarked records merge unmarked, in either order", () => {
     const marked = row("e1", { origin: "collector" });
     const plain = row("e2");
     for (const events of [
@@ -44,6 +47,24 @@ describe("correlation keeps a collector mark only when every member carries it (
       [plain, marked],
     ])
       expect(correlateEvents(events)[0].message).toBe("real copy");
+  });
+
+  it("a collector row that wins on its own merits keeps the mark over shorter inventory", () => {
+    const marked = row("e1", {
+      origin: "collector",
+      description: `${row("x").description} [YARA HKTL]`,
+      sha256: HASH,
+    });
+    const listing = row("e2", { description: "file listed — thor64.exe", sha256: HASH });
+    for (const events of [
+      [marked, listing],
+      [listing, marked],
+    ]) {
+      const merged = correlateEvents(events);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].origin).toBe("collector");
+      expect(merged[0].description).toContain("YARA HKTL");
+    }
   });
 
   it("two marked records keep it", () => {

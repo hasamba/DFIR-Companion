@@ -29,7 +29,7 @@ import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
-import { collectorRecordGrade, mergedOrigin } from "./collectorMerge.js";
+import { collectorRecordGrade } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
@@ -295,8 +295,9 @@ function mergeGroup(
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
       Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
       trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
-      Number(a.origin === "collector") - Number(b.origin === "collector") || // #3760: the real row's text
-      b.description.length - a.description.length,
+      b.description.length - a.description.length ||
+      // #3760: on a tie the unmarked row leads (origin follows the primary), whichever was read first
+      Number(a.origin === "collector") - Number(b.origin === "collector"),
   )[0];
   const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
   const sources = realSources(events);
@@ -330,7 +331,6 @@ function mergeGroup(
     recordReaders: _primaryReaders,
     recordReadersRecordId: _primaryLineageId,
     recordReadingKeys: _primaryReadingKeys,
-    origin: primaryOrigin,
     ...primaryFields
   } = primary;
   // Which tools read THAT record (#3203, #3260), and the readings it hides (#3261): correlateLineage.ts.
@@ -344,7 +344,7 @@ function mergeGroup(
     ...(fileModified ? { fileModified } : {}),
     severity:
       collector?.severity ?? events.reduce<Severity>((acc, e) => worstSeverity(acc, e.severity), "Info"),
-    ...mergedOrigin(primaryOrigin, events, collector), // #1477; a group of different records: #3760
+    ...(collector ? { origin: collector.origin } : {}),
     timestamp: times[0] ?? primary.timestamp,
     mitreTechniques: uniq(events.flatMap((e) => e.mitreTechniques)),
     relatedFindingIds: uniq(events.flatMap((e) => e.relatedFindingIds)),
