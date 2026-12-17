@@ -365,3 +365,51 @@ describe("Defender process command lines (#3744)", () => {
     expect(e.mitreTechniques ?? []).not.toContain("T1490");
   });
 });
+
+// #3745: Defender records a process started through WMI (wmic, wmiexec, Invoke-WmiMethod) as a
+// DeviceEvents ProcessCreatedUsingWmiQuery row. Per Microsoft's DeviceEvents schema its FileName,
+// FolderPath and ProcessCommandLine describe the CREATED process; the Initiating* columns are the
+// WMI host. It is graded the same way a ProcessCreated row is.
+describe("Defender processes created through WMI (#3745)", () => {
+  const viaWmi = (image: string, cmd: string) =>
+    one({
+      ActionType: "ProcessCreatedUsingWmiQuery",
+      FileName: image.split("\\").pop() ?? image,
+      FolderPath: image,
+      ProcessCommandLine: cmd,
+      InitiatingProcessFileName: "WmiPrvSE.exe",
+      InitiatingProcessFolderPath: "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+      InitiatingProcessCommandLine: "C:\\Windows\\system32\\wbem\\wmiprvse.exe -secured -Embedding",
+    });
+
+  it("grades shadow-copy deletion High with T1490", () => {
+    const e = viaWmi("C:\\Windows\\System32\\vssadmin.exe", "vssadmin.exe delete shadows /all /quiet");
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).toContain("T1490");
+  });
+
+  it("grades an offensive tool launched through WMI High as the running tool", () => {
+    const e = viaWmi(
+      "C:\\Users\\Public\\mimikatz.exe",
+      "mimikatz.exe privilege::debug sekurlsa::logonpasswords exit",
+    );
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).toContain("T1003");
+  });
+
+  it("shows the created process with the WMI host as its parent", () => {
+    const e = viaWmi("C:\\Windows\\System32\\vssadmin.exe", "vssadmin.exe delete shadows /all /quiet");
+    expect(e.processName).toBe("C:\\Windows\\System32\\vssadmin.exe");
+    expect(e.parentName).toBe("C:\\Windows\\System32\\wbem\\WmiPrvSE.exe");
+    expect(e.commandLine).toBe("vssadmin.exe delete shadows /all /quiet");
+  });
+
+  it("leaves a benign installer launched through WMI Low", () => {
+    const e = viaWmi(
+      "C:\\Windows\\System32\\msiexec.exe",
+      "msiexec.exe /i C:\\Windows\\ccmcache\\1a\\client.msi /qn",
+    );
+    expect(e.severity).toBe("Low");
+    expect(e.mitreTechniques ?? []).toEqual([]);
+  });
+});
