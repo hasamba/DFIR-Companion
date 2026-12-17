@@ -162,3 +162,83 @@ describe("the cross-upload threat join keeps a tagger raise (#3724 path, #3753)"
     expect(raised?.taggerRaisedFrom).toBe("Info");
   });
 });
+
+// #3758: past the 200,000-group memory bound a new group was dropped before any rule saw it. A group whose
+// first observation grades above Info (a tagger rule, or the importer's own grade) is now held, inside a
+// second, smaller bound; an ordinary group is still dropped and counted.
+describe("the traffic analytics group bound grades before it drops (#3758)", () => {
+  const bounded = { groupsMax: 3, raisedGroupsMax: 1 };
+  const late = (ip: string, minute: number, up = 1000) =>
+    egressRow([pub(ip, up, 500)], {
+      FlowStartTime: `2026-01-10T03:${String(minute).padStart(2, "0")}:00.000Z`,
+    });
+
+  it("without a scope the rule's flow past the bound is dropped (the control)", async () => {
+    const r = await parseAzureTraffic(jsonl([...ordinary(3), late("203.0.113.50", 1)]), bounded);
+    expect(to(r.events, "203.0.113.50")).toBeUndefined();
+    expect(r.groupOverflow).toBe(1);
+  });
+
+  it("in scope the rule's flow past the bound is held and graded; an ordinary one is still dropped", async () => {
+    const rows = [...ordinary(3), late("203.0.113.50", 1), netRow({ DestIp: "10.20.8.8" })];
+    const r = await scoped(() => parseAzureTraffic(jsonl(rows), bounded));
+    const flow = to(r.events, "203.0.113.50");
+    expect(flow?.severity).toBe("High");
+    expect(flow?.taggerRaisedFrom).toBe("Info");
+    expect(to(r.events, "10.20.8.8")).toBeUndefined();
+    expect(r.groupOverflow).toBe(1);
+    expect(r.groups).toBe(4);
+  });
+
+  it("a later observation of a held group folds into it", async () => {
+    const again = egressRow([pub("203.0.113.50", 1000, 500)], {
+      FlowIntervalStartTime: "2026-01-10T04:00:00Z",
+      FlowIntervalEndTime: "2026-01-10T04:30:00Z",
+      FlowStartTime: "2026-01-10T04:05:00.000Z",
+    });
+    const r = await scoped(() =>
+      parseAzureTraffic(jsonl([...ordinary(3), late("203.0.113.50", 1), again]), bounded),
+    );
+    expect(to(r.events, "203.0.113.50")?.count).toBe(2);
+    expect(r.groupOverflow).toBe(0);
+  });
+
+  it("the extra room is bounded: past it a raised group is dropped too", async () => {
+    const rows = [...ordinary(3), late("203.0.113.50", 1), late("203.0.113.60", 2)];
+    const r = await scoped(() => parseAzureTraffic(jsonl(rows), bounded));
+    expect(to(r.events, "203.0.113.50")?.severity).toBe("High");
+    expect(to(r.events, "203.0.113.60")).toBeUndefined();
+    expect(r.groupOverflow).toBe(1);
+  });
+
+  it("a flow the importer itself grades (>= 100 MiB egress) is held past the bound, no scope needed", async () => {
+    const r = await parseAzureTraffic(jsonl([...ordinary(3), late("198.51.100.7", 1, 200 * MIB)]), bounded);
+    expect(to(r.events, "198.51.100.7")?.severity).toBe("Medium");
+    expect(r.groupOverflow).toBe(0);
+  });
+
+  it("a held group is graded again on its finished text: a raise that no longer matches is dropped", async () => {
+    // The rule matches the one-observation text only; the second observation changes the count.
+    const once = createPreGrader(
+      compileRuleset({
+        single: {
+          any: [{ field: "description", contains: "; 1 observation(s)" }],
+          severity: "High",
+          tags: ["t"],
+        },
+      }),
+    );
+    const again = netRow({
+      DestIp: "10.20.8.8",
+      FlowIntervalStartTime: "2026-01-10T04:00:00Z",
+      FlowIntervalEndTime: "2026-01-10T04:30:00Z",
+      FlowStartTime: "2026-01-10T04:05:00.000Z",
+    });
+    const rows = [...ordinary(3), netRow({ DestIp: "10.20.8.8" }), again];
+    const r = await runInImportPreGrade(once, () => parseAzureTraffic(jsonl(rows), bounded));
+    const flow = [...r.events, ...r.overflow].find((e) => e.dstIp === "10.20.8.8");
+    expect(flow?.count).toBe(2);
+    expect(flow?.severity).toBe("Info");
+    expect(flow?.taggerRaisedFrom).toBeUndefined();
+  });
+});
