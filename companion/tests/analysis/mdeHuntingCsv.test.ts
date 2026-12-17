@@ -118,6 +118,18 @@ describe("advanced-hunting CSV records (#3714)", () => {
     expect(row.ErrorCode).toBe(50126);
     expect(row.Timestamp).toBe("");
   });
+  it("converts the ErrorCode_long and ErrorCode_int forms too", () => {
+    const [row] = readMdeHuntingRecords(
+      csv([{ ErrorCode_long: "50126", ErrorCode_int: "0", ErrorCode_string: "7" }]),
+    ).records as Row[];
+    expect([row.ErrorCode_long, row.ErrorCode_int, row.ErrorCode_string]).toEqual([50126, 0, "7"]);
+  });
+  it("NDJSON with a damaged first line keeps its valid records", () => {
+    const text = `not json at all\n${JSON.stringify(PROCESS)}\n${JSON.stringify(DCSYNC)}`;
+    const read = readMdeHuntingRecords(text);
+    expect(read.records).toHaveLength(2);
+    expect(read.format).not.toBe("csv");
+  });
   it("grades CSV rows as the JSON rows are graded", () => {
     const fromCsv = parseMdeHunting(csv([DCSYNC, PROCESS]), {
       records: readMdeHuntingRecords(csv([DCSYNC, PROCESS])).records,
@@ -161,6 +173,24 @@ describe("advanced-hunting CSV import, AI off (#3714)", () => {
     const { pipeline } = await harness();
     const s = await pipeline.importMdeHunting("c1", csv([DCSYNC, PROCESS]), opts("a1", "csv"));
     expect(s.forensicTimeline.some((e) => e.severity === "High")).toBe(true);
+  });
+  it("a sign-in exported with ErrorCode_long as JSON and then as CSV is one record", async () => {
+    const { pipeline } = await harness();
+    const suffixed = (r: Row): Row => {
+      const { ErrorCode, ...rest } = r;
+      return { ...rest, ErrorCode_long: ErrorCode };
+    };
+    const rows = [
+      SIGNIN("2026-01-05T10:00:00.0000000Z", 50126, "r1"),
+      SIGNIN("2026-01-05T10:01:00.0000000Z", 0, "r2"),
+    ].map(suffixed);
+    const first = await pipeline.importMdeHunting(
+      "c1",
+      rows.map((r) => JSON.stringify(r)).join("\n"),
+      opts("a1", "json"),
+    );
+    const second = await pipeline.importMdeHunting("c1", csv(rows), opts("a2", "csv"));
+    expect(second.forensicTimeline.length).toBe(first.forensicTimeline.length);
   });
   it("the same sign-in from a JSON export and then a CSV export is one record, not a conflict", async () => {
     const { pipeline } = await harness();

@@ -15,6 +15,8 @@ export interface MdeHuntingRecords {
 }
 
 const WHOLE_NUMBER = /^-?\d+$/;
+// ErrorCode and its Log Analytics numeric-suffix forms (the field reader accepts all three).
+const ERROR_CODE_KEY = /^errorcode(?:_long|_int)?$/i;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
 /**
@@ -27,8 +29,7 @@ function ahCsvRow(row: Row): Row {
     Object.entries(row).map(([k, v]) => {
       const s = typeof v === "string" ? v.trim() : v;
       if (s === "") return [k, ""];
-      if (k.toLowerCase() === "errorcode" && typeof s === "string" && WHOLE_NUMBER.test(s))
-        return [k, Number(s)];
+      if (ERROR_CODE_KEY.test(k) && typeof s === "string" && WHOLE_NUMBER.test(s)) return [k, Number(s)];
       return [k, v];
     }),
   );
@@ -39,6 +40,10 @@ export function readMdeHuntingRecords(text: string): MdeHuntingRecords {
   const t = stripBom(text).body.trimStart();
   if (!t.trim()) return { records: [], format: "empty" };
   if (t[0] === "{" || t[0] === "[") return extractRecords(text);
+  // NDJSON with a damaged first line still recovers its object lines, as before; only text that
+  // yields no JSON record at all is read as a CSV table.
+  const json = extractRecords(text);
+  if (json.records.length > 0) return json;
   const { records, format } = readCloudRecords(text, ahCsvRow);
   return { records, format };
 }
