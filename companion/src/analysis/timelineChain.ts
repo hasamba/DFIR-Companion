@@ -19,6 +19,7 @@ import { corroborateInjectionSequences } from "./injectionSequence.js";
 import { markRansomwarePrecursors } from "./ransomwarePrecursor.js";
 import { raiseCasePrecursors } from "./cloudPrecursorMerge.js";
 import { raiseCaseBecPairs } from "./m365BecMerge.js";
+import { raiseCaseTrafficThreats } from "./azureThreatMerge.js";
 import { explainCertutilTransfers } from "./certutilTransfer.js";
 import {
   explainMetadataAccess,
@@ -145,6 +146,9 @@ export function timelinePasses(
     (events) => markRansomwarePrecursors(events, { distinctBareHosts: distinct }),
     raiseCasePrecursors,
     raiseCaseBecPairs,
+    // An Azure traffic analytics flow to or from an NTAIpDetails threat address a separate upload
+    // brought (#3724): Allowed -> High, Denied -> Low, as in one upload. Only raises.
+    raiseCaseTrafficThreats,
     // Say what a certutil transfer actually did — where it connected, what it wrote — by stitching
     // the command to the network and file records of the same process (#908 item 4). Here, because
     // those three legs arrive from different importers.

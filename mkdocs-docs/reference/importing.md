@@ -2158,8 +2158,9 @@ large one is read from disk one line at a time, so a 200 MB export never has to 
   counted event whose bytes are added up each way, with Azure's own VM names on both ends. A row that
   lists several public addresses (`DestPublicIps`) becomes one flow per address, each with its own
   bytes. Ordinary flows stay **Info** (super-timeline only). The import grades up:
-    - a flow with a **threat verdict** — `FlowType` `MaliciousFlow`, or an address an NTAIpDetails row in
-      the same file marks with a threat type: **High** when allowed, **Low** when denied;
+    - a flow with a **threat verdict** — `FlowType` `MaliciousFlow`, or an address an NTAIpDetails row
+      marks with a threat type, in the same file or in an earlier import: **High** when allowed, **Low**
+      when denied;
     - **bytes leaving a workload** to a public address in one day: **High** at 1 GiB or more to an
       external address, **Medium** at 100 MiB; **Medium** at 1 GiB or more to an Azure-owned address
       (for example a storage account);
@@ -2176,8 +2177,16 @@ The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first. O
 over the cap go to the super-timeline, where they can be searched and promoted (the AI never reads them),
 and the note says how many. Graded flow groups over the cap are not imported; the note counts them, and
 raising `DFIR_MAX_EVENTS` and importing again brings them in. Importing the same export again skips every record the
-case already holds, so bytes are never counted twice. An NTAIpDetails file imported **separately** does
-not re-grade flows that are already in the case.
+case already holds, so bytes are never counted twice.
+
+**The threat and flow files can arrive in either order.** A flow file imported after its NTAIpDetails
+file is graded as if both were one upload. An NTAIpDetails file imported after the flows re-grades the
+flows already in the case by the same rule: a graded flow keeps its own reasons and gains a
+`[threat address: …]` note, and an ordinary flow that was in the super-timeline only is promoted into
+the forensic timeline, at most 200 per import (allowed flows first). The import note says how many
+were promoted and how many were left; search the address in the super-timeline to see the rest. A
+graded flow an earlier import left over the event cap, or one under a minimum severity, cannot be
+re-graded, and threat rows imported before this version are not used.
 
 ### Azure Application Gateway access and WAF logs
 

@@ -3,6 +3,11 @@
 // A small upload is parsed from its text; a large one is read from the stored file one line at a time
 // (routes/importWindowsLogStream.ts decides). Both are gated against the case's record ledger and
 // committed through the Azure VNet flow import's own plan -> merge -> settle lifecycle.
+//
+// The threat join across uploads (#3724): the parse is seeded with the threat addresses the case holds
+// (azureThreatSeed.ts), and an import that brings threat rows promotes the earlier flows they mark
+// from the super-timeline (azureThreatPromote.ts); flows already in the forensic timeline are raised by
+// the merge chain (azureThreatMerge.ts).
 
 import { parseAzureTraffic, parseAzureTrafficFile } from "../azureTrafficFile.js";
 import { AZURE_TRAFFIC_SOURCE, type AzureTrafficParseResult } from "../azureTrafficAnalytics.js";
@@ -15,6 +20,9 @@ import { abortIfCancelled, noteEmptyImport } from "./importState.js";
 import { infoOverflow, overflowClause, prepareOverflow, type OverflowWrite } from "./azureTrafficOverflow.js";
 import type { ImportContext } from "./importContext.js";
 import { recordCounts, recordParsedImport } from "./parsedDebug.js";
+import { seedKnownThreats, threatSeedNote, type ThreatSeed } from "./azureThreatSeed.js";
+import { promoteThreatFlows, threatPromotionNote } from "./azureThreatPromote.js";
+import { threatIntelOf } from "../azureThreatMerge.js";
 import {
   finishLedgerPlan,
   ledgerClauses,
@@ -41,7 +49,9 @@ export async function importAzureTraffic(
   opts: AzureTrafficImportOptions,
 ): Promise<InvestigationState> {
   const plan = planLogRecords(ctx, caseId, opts.idPrefix);
-  return commitAzureTraffic(ctx, caseId, await parseAzureTraffic(text, ledgerOpt(plan)), plan, opts);
+  const seed = await seedKnownThreats(ctx.opts.stateStore, caseId);
+  const parsed = await parseAzureTraffic(text, { ...ledgerOpt(plan), knownThreats: seed.threats });
+  return commitAzureTraffic(ctx, caseId, parsed, plan, seed, opts);
 }
 
 /** The same import read from the stored evidence file, one line at a time. */
@@ -57,8 +67,13 @@ export async function importAzureTrafficFile(
     return ctx.opts.stateStore.load(caseId);
   }
   const plan = planLogRecords(ctx, caseId, opts.idPrefix);
-  const parsed = await parseAzureTrafficFile(storedPath, ledgerOpt(plan), { signal: opts.signal });
-  return commitAzureTraffic(ctx, caseId, parsed, plan, opts);
+  const seed = await seedKnownThreats(ctx.opts.stateStore, caseId);
+  const parsed = await parseAzureTrafficFile(
+    storedPath,
+    { ...ledgerOpt(plan), knownThreats: seed.threats },
+    { signal: opts.signal },
+  );
+  return commitAzureTraffic(ctx, caseId, parsed, plan, seed, opts);
 }
 
 const plural = (n: number, one: string): string => `${n} ${one}`;
@@ -132,9 +147,17 @@ async function commitAzureTraffic(
   caseId: string,
   parsedRaw: AzureTrafficParseResult,
   plan: LogRecordPlan,
+  seed: ThreatSeed,
   opts: AzureTrafficImportOptions,
 ): Promise<InvestigationState> {
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
+  // Earlier flows the threat rows entering the forensic timeline now mark (#3724): the one raw read.
+  const promoted = await promoteThreatFlows(
+    { superTimeline: ctx.opts.superTimelineStore, forensic: ctx.opts.stateStore },
+    caseId,
+    parsed.events.filter((e) => threatIntelOf(e) !== null),
+    opts.signal,
+  );
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   recordCounts(opts.debug, "skipped", [
     ["status_row", parsed.statusRows],
@@ -148,7 +171,12 @@ async function commitAzureTraffic(
   const body = deltaBody(parsed, opts.idPrefix);
   const overflow = await writeOverflow(ctx, caseId, parsedRaw, body, opts);
   const detail = detailOf(parsed, overflow);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0 && !overflow?.written) {
+  if (
+    parsed.events.length === 0 &&
+    parsed.iocs.length === 0 &&
+    !overflow?.written &&
+    promoted.events.length === 0
+  ) {
     const empty = [detail, dedupNote].filter(Boolean).join(", ");
     return noteEmptyImport(ctx, caseId, opts, AZURE_TRAFFIC_SOURCE, parsed.total, empty || undefined);
   }
@@ -161,10 +189,17 @@ async function commitAzureTraffic(
     (detail ? `, ${detail}` : "") +
     `, ${parsed.iocs.length} IOC(s). Flows are grouped per capturing NIC, flow tuple and UTC day; bytes ` +
     `are summed over the group's intervals; VM names are Azure's own annotation; a threat verdict is ` +
-    `traffic analytics' (MaliciousFlow, or an NTAIpDetails row in this file)` +
+    `traffic analytics' (MaliciousFlow, or an NTAIpDetails row in this file or already in the case; ` +
+    `a graded flow an earlier import left over the event cap, or one under the severity floor, cannot be ` +
+    `re-graded)` +
+    threatSeedNote(seed) +
+    threatPromotionNote(promoted) +
     clauses +
     ".";
   // The ledger marks seen what reached the case: the kept events and the over-cap rows written.
   const settled = [...parsed.events, ...(overflow?.settled ?? [])];
-  return saveAndSettle(ctx, caseId, deltaSchema.parse({ ...body, timelineNote }), result, settled, opts);
+  // Earlier flows promoted from the super-timeline keep their own ids and are not this import's records.
+  const forensicEvents = [...body.forensicEvents, ...promoted.events];
+  const delta = deltaSchema.parse({ ...body, forensicEvents, timelineNote });
+  return saveAndSettle(ctx, caseId, delta, result, settled, opts);
 }

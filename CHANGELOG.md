@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Azure configuration snapshots are skipped, not imported** — diagnostic-settings, VM-extension and other ARM resource lists are refused on upload and moved to the drop folder's `_skipped/` with a SKIPPED line that says what they are (closes #3731)
+- **Azure traffic analytics threat join across uploads** — an NTAIpDetails file imported on its own re-grades the flows already in the case (allowed High, denied Low, demoted flows promoted), and flows imported after it are graded as in one upload (closes #3724)
 - **Azure traffic analytics over-cap flows reach the super-timeline** — ordinary flow groups past `DFIR_MAX_EVENTS` are searchable in the super-timeline instead of dropped; the note still counts them (closes #3725)
 - **PowerShell shadow-copy creation recognised** — `Invoke-CimMethod` / `Invoke-WmiMethod` / `[WMIClass]` calls that create a Win32_ShadowCopy are read like `vssadmin create shadow`, tagged NTDS dumping only beside ntds.dit or the SAM hive (closes #3728)
 - **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
