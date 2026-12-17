@@ -17,6 +17,8 @@ import type { MappedEvent } from "./siemImport.js";
 export interface RowPreGrader {
   /** The row, raised by the rules that outrank it — a new object when raised, else the same one. */
   gradeOne(m: MappedEvent): MappedEvent;
+  /** Everything gradeOne reads of the row: equal keys, equal grades (a memo for repeated rows, #3765). */
+  gradeKey?(m: MappedEvent): string;
 }
 
 // null: an import that must NOT pre-grade (a Watson paste, whose raises are held as proposals, #2918).

@@ -442,10 +442,24 @@ function overlayOf(input: DnsOverlayInput): DnsOverlay {
 
 /** Distinct returned-value sets one query keeps as separate rows before the rest fold into one. */
 export const DNS_VARIANTS_MAX = 64;
+/** Further sets per query kept because a tagger rule raises them and their fold would not (#3765). */
+export const DNS_RAISED_VARIANTS_MAX = 64;
 const DNS_RESULT_SEGMENT = /:r[0-9a-f]{32}$/;
 const DNS_OVERFLOW = ":r-overflow";
 const RETURNED_TAG =
   / \[returned: [^\]]*\]| \[the record also carries returned values: [^\]]*\]| #[A-Za-z0-9_-]{22}$/g;
+
+interface DnsVariantRow {
+  aggKey: string;
+  description: string;
+  canonical?: { dns?: Record<string, unknown> };
+}
+
+/** The import's tagger rules on a variant about to fold (dnsVariantPreGrade.ts, #3765). */
+export interface DnsVariantKeeper<T extends DnsVariantRow> {
+  /** The grade the row gets as it stands, when it outranks the grade its folded form would get. */
+  lostRaise(row: T, folded: Pick<DnsVariantRow, "aggKey" | "description">): Partial<T> | undefined;
+}
 
 /**
  * Bound the returned-value VARIANTS one query may keep (#933 item 2): an authority that answers a
@@ -455,12 +469,19 @@ const RETURNED_TAG =
  * later distinct set is rewritten onto ONE overflow key per base, with words that say sets were
  * folded and show none of them as representative. Rewrites in place; IOC provenance recorded under
  * a rewritten key follows the row.
+ *
+ * With a `keeper` (an import's tagger rules in scope, #3765), a later set is graded before it folds:
+ * one a rule raises only while its returned values show (a fast-flux name's one known-bad answer) is
+ * kept verbatim, up to DNS_RAISED_VARIANTS_MAX per base; past that it folds and the overflow row
+ * carries the raise. Sets no rule raises, or whose fold a rule raises alike, fold as before.
  */
-export function boundDnsVariants(
-  mapped: Array<{ aggKey: string; description: string; canonical?: { dns?: Record<string, unknown> } }>,
+export function boundDnsVariants<T extends DnsVariantRow>(
+  mapped: T[],
   sink: Map<string, { sourceAggKeys?: string[] }>,
+  keeper?: DnsVariantKeeper<T>,
 ): void {
   const seen = new Map<string, Set<string>>();
+  const raised = new Map<string, Set<string>>();
   const rewritten = new Map<string, string>();
   for (const row of mapped) {
     const m = DNS_RESULT_SEGMENT.exec(row.aggKey);
@@ -472,14 +493,24 @@ export function boundDnsVariants(
       digests.add(m[0]);
       continue;
     }
+    const kept = raised.get(base) ?? new Set<string>();
+    if (kept.has(m[0])) continue; // a set already kept for its raise: the same row
     const overflowKey = `${base}${DNS_OVERFLOW}`;
-    rewritten.set(row.aggKey, overflowKey);
-    row.aggKey = overflowKey;
     // The row's own mark went with its returned tag; the overflow row carries a mark of ITS key, or
     // two queries whose shown names clip alike would read alike after import.
-    row.description =
-      `${row.description.replace(RETURNED_TAG, "")} [overflow: distinct returned-value sets beyond ${DNS_VARIANTS_MAX} for this query folded; none shown]` +
-      identityMark(overflowKey);
+    const folded = {
+      aggKey: overflowKey,
+      description:
+        `${row.description.replace(RETURNED_TAG, "")} [overflow: distinct returned-value sets beyond ${DNS_VARIANTS_MAX} for this query folded; none shown]` +
+        identityMark(overflowKey),
+    };
+    const lost = keeper?.lostRaise(row, folded);
+    if (lost && kept.size < DNS_RAISED_VARIANTS_MAX) {
+      raised.set(base, kept.add(m[0]));
+      continue;
+    }
+    rewritten.set(row.aggKey, overflowKey);
+    Object.assign(row, lost, folded); // past the raised bound, the overflow row carries the raise
     // The envelope must not present one folded set as the row's: it shows none, and says so.
     if (row.canonical?.dns) row.canonical.dns = { ...row.canonical.dns, returned: [], folded: true };
   }
