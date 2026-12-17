@@ -448,7 +448,8 @@ super-timeline and puts the flows into the import's forensic delta, raised, with
 `[threat address: …]` note that says they were promoted. The bounds:
 
 - **Keyed and structured.** At most 50 threat addresses per import, IP shapes only. The read is the
-  super-timeline's text query on the address, at most 5,000 rows per address. A row is kept only if
+  super-timeline's prefiltered batch reader on the address (a keyset scan with the stored-JSON
+  prefilter in SQL, no counts or facets), at most 5,000 candidate rows per address. A row is kept only if
   its importer-stamped envelope says it is a traffic analytics flow no threat has graded yet, with
   that exact source or destination address.
 - **Capped and disclosed.** At most 200 rows per import, allowed (High) before denied (Low), earliest

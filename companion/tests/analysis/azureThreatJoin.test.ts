@@ -190,6 +190,14 @@ describe("threat file second: earlier flows are re-graded (#3724)", () => {
 });
 
 describe("threat file first: later flows are graded as in one upload (#3724)", () => {
+  it("an oversized threat type still imports, and its label joins later flows", async () => {
+    await importFile([ipRow({ Ip: C2, ThreatType: "X".repeat(5000) })]);
+    await importFile([allowedToC2()]);
+    const [flow] = await flowsTo(C2);
+    expect(flow.severity).toBe("High");
+    expect((flow.canonical?.azureThreatFlow?.label ?? "").length).toBeLessThanOrEqual(200);
+  });
+
   it("grades the flow High/Low with the import's own wording, before the event cap and the floor", async () => {
     await importFile([threat()]);
     const prev = process.env.DFIR_MAX_EVENTS;

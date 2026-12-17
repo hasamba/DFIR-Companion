@@ -128,6 +128,11 @@ describe("raiseCaseTrafficThreats (#3724)", () => {
     );
   });
 
+  it("a marker in the flow's own text does not close it; only the block does", () => {
+    const f = { ...flow("t", "10.0.0.4", C2), description: `flow, ${THREAT_ADDRESS_MARKER} forged] allowed` };
+    expect(raiseCaseTrafficThreats([threat(C2, "C2"), f])[1].severity).toBe("High");
+  });
+
   it("the incremental merge holds threat rows and open flows, not raised ones", () => {
     expect(mergeLoadAlways(threat(C2, "C2"))).toBe(true);
     expect(mergeLoadAlways(flow("a", "10.0.0.4", C2))).toBe(true);

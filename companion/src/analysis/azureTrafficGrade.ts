@@ -112,7 +112,8 @@ export function describeFlowGroup(e: SiemEvent, facts: GroupFacts, reasons: stri
   const text =
     `Azure traffic analytics flow: ${named(e.srcIp, f.srcVm)} -> ${dst}` +
     `${f.protocol ? ` (${f.protocol})` : ""}, ${stripNoteBrackets(f.flowType || "unknown flow type")}` +
-    `${f.direction ? `, ${f.direction.toLowerCase()}` : ""}, ${(f.status || "unknown status").toLowerCase()}${rule}` +
+    `${f.direction ? `, ${stripNoteBrackets(f.direction).toLowerCase()}` : ""}, ` +
+    `${stripNoteBrackets(f.status || "unknown status").toLowerCase()}${rule}` +
     (f.mac ? `, seen at NIC ${stripNoteBrackets(f.mac)}` : "") +
     `; ${count} observation(s), ${span}${bytes}` +
     (reasons.length ? `. Graded: ${reasons.join("; ")}` : "");

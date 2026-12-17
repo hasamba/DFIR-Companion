@@ -1062,11 +1062,13 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
       } as unknown as ForensicEvent["canonical"],
     });
 
-  it("reads the super-timeline only through one keyed query, and imports nothing AI-related", () => {
+  it("reads the super-timeline only through the prefiltered batch reader keyed by the address, and imports nothing AI-related", () => {
     const src = code(MODULE);
-    expect([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1])).toEqual(["query"]);
-    expect(src).toMatch(/store\.query\(caseId, \{\s*search: ip,\s*offset,\s*limit: PAGE_ROWS,/);
-    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/);
+    expect([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1])).toEqual(["eventBatchesWithText"]);
+    expect(src).toMatch(/store\.eventBatchesWithText\(caseId, ip\)/);
+    expect(src).not.toMatch(
+      /eventBatches\(|\.query\(|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/,
+    );
     for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
       expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
   });
@@ -1081,7 +1083,7 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
   it("the importer hands the store to the promotion and reads nothing else; the seed and the merge pass never name it", () => {
     const imp = code("../../src/analysis/ingest/azureTrafficImports.ts");
     expect(imp).toMatch(/promoteThreatFlows\(\s*\{ superTimeline: ctx\.opts\.superTimelineStore,/);
-    expect(imp).not.toMatch(/superTimelineStore[?!]?\.query\(|eventBatches|scanWindow|promoteSuperTimeline/);
+    expect(imp).not.toMatch(/superTimelineStore[?!]?\.\w+\(|eventBatches|scanWindow|promoteSuperTimeline/);
     for (const rel of [
       "../../src/analysis/ingest/azureThreatSeed.ts",
       "../../src/analysis/azureThreatMerge.ts",
@@ -1099,14 +1101,13 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
       flowRow("other", IP, "azure-vnet-flow"), // another importer's flow
       ev({ id: "plain", dstIp: IP }), // no envelope
     ];
-    const queries: unknown[] = [];
+    const terms: string[] = [];
     const result = await m.promoteThreatFlows(
       {
         superTimeline: {
-          query: async (_c, q) => {
-            queries.push(q);
-            const page = rows.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 0));
-            return { events: page, total: rows.length, origins: [], hosts: [], labelsAvailable: [] };
+          eventBatchesWithText: async function* (_c: string, term: string) {
+            terms.push(term);
+            for (let i = 0; i < rows.length; i += 100) yield rows.slice(i, i + 100);
           },
         },
         forensic: { hasForensicEventIds: async () => new Set<string>() },
@@ -1116,10 +1117,7 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
     );
     expect(result.events).toHaveLength(m.THREAT_PROMOTE_MAX);
     expect(result.events.every((e) => e.id.startsWith("ok") && e.severity === "High")).toBe(true);
-    for (const q of queries) {
-      expect(Object.keys(q as object).sort()).toEqual(["countCeiling", "limit", "offset", "search"]);
-      expect(q).toMatchObject({ search: IP });
-    }
+    expect(terms).toEqual([IP]); // only the IP-shaped address is looked up
     expect(m.threatPromotionNote(result)).toMatch(/30 more not promoted \(cap 200/);
   });
 
@@ -1129,10 +1127,12 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
     const result = await m.promoteThreatFlows(
       {
         superTimeline: {
-          query: async (_c, q) => {
-            read += q.limit ?? 0;
-            const events = Array.from({ length: q.limit ?? 0 }, (_, i) => ev({ id: `n${read}-${i}` }));
-            return { events, total: 1e9, origins: [], hosts: [], labelsAvailable: [] };
+          // An endless store: every batch is full of rows that are not flows.
+          eventBatchesWithText: async function* () {
+            for (;;) {
+              read += 500;
+              yield Array.from({ length: 500 }, (_, i) => ev({ id: `n${read}-${i}` }));
+            }
           },
         },
         forensic: { hasForensicEventIds: async () => new Set<string>() },
@@ -1140,7 +1140,7 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
       "c1",
       [threatRow("203.0.113.90")],
     );
-    expect(read).toBe(m.THREAT_SCAN_ROWS);
+    expect(read).toBe(m.THREAT_SCAN_ROWS + 500); // it stops in the first batch past the cap
     expect(result.scanTruncated).toBe(true);
     expect(m.threatPromotionNote(result)).toMatch(/stopped after 5000 super-timeline rows/);
   });

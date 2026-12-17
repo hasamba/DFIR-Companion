@@ -191,7 +191,7 @@ function flowEnvelope(item: Extract<GateItem, { kind: "pair" }>, subscription: s
 
 /** The label the threat join uses for a threat type (the same text in one upload and across uploads). */
 export const threatLabel = (threatType: string): string =>
-  stripNoteBrackets(`${threatType} (traffic analytics threat intelligence)`);
+  stripNoteBrackets(`${boundedTextTo(threatType, 120)} (traffic analytics threat intelligence)`);
 
 function threatRow(t: IpThreat, locator: string): MappedEvent {
   const desc = stripNoteBrackets(t.description);

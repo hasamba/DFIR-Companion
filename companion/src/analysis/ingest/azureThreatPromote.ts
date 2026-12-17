@@ -11,9 +11,10 @@
 //   - it runs only for the threat rows this import puts into the forensic timeline (after the
 //     ledger's dedup and the severity floor), keyed by their address — an IP only, at most
 //     THREAT_IPS_MAX per import;
-//   - it reads only through the super-timeline's text query on that address, at most
-//     THREAT_SCAN_ROWS rows per address, and keeps only rows whose importer-stamped envelope says they
-//     are an open traffic analytics flow with that exact source or destination address;
+//   - it reads only through the super-timeline's lean prefiltered batch reader on that address (a keyset
+//     scan whose stored-JSON prefilter runs in SQL: no counts, no facets), at most THREAT_SCAN_ROWS
+//     candidate rows per address, and keeps only rows whose importer-stamped envelope says they are an
+//     open traffic analytics flow with that exact source or destination address;
 //   - it promotes at most THREAT_PROMOTE_MAX rows, allowed (High) before denied (Low), earliest first,
 //     and the import's case timeline note says how many it promoted, how many it left, and when a cap
 //     stopped the lookup;
@@ -22,16 +23,14 @@
 import { isIP } from "node:net";
 import type { ForensicEvent } from "../stateTypes.js";
 import { SEVERITY_RANK } from "../stateTypes.js";
-import type { SuperQuery, SuperQueryResult } from "../superTimeline.js";
 import { flowAddresses, raiseTrafficFlow, threatAddresses } from "../azureThreatMerge.js";
 
 export const THREAT_PROMOTE_MAX = 200;
 export const THREAT_IPS_MAX = 50;
 export const THREAT_SCAN_ROWS = 5_000;
-const PAGE_ROWS = 500;
 
 export interface ThreatPromoteDeps {
-  superTimeline?: { query(caseId: string, q: SuperQuery): Promise<SuperQueryResult> };
+  superTimeline?: { eventBatchesWithText(caseId: string, term: string): AsyncIterable<ForensicEvent[]> };
   forensic: { hasForensicEventIds(caseId: string, ids: readonly string[]): Promise<Set<string>> };
 }
 
@@ -50,30 +49,27 @@ export interface ThreatPromotion {
 
 const NONE: ThreatPromotion = { events: [], found: 0, ipsSkipped: 0, scanTruncated: false };
 
-/** The super-timeline flows `ip` joins, raised — the one raw-record read. */
+/** The super-timeline flows `ip` joins, raised — the one raw-record read. Stops when the import is cancelled. */
 async function superFlows(
   store: NonNullable<ThreatPromoteDeps["superTimeline"]>,
   caseId: string,
   ip: string,
   threats: ReadonlyMap<string, string>,
+  signal?: AbortSignal,
 ): Promise<{ rows: ForensicEvent[]; truncated: boolean }> {
   const rows: ForensicEvent[] = [];
-  for (let offset = 0; offset < THREAT_SCAN_ROWS; offset += PAGE_ROWS) {
-    const { events } = await store.query(caseId, {
-      search: ip,
-      offset,
-      limit: PAGE_ROWS,
-      countCeiling: offset + PAGE_ROWS,
-    });
-    for (const e of events) {
-      // The text search over-returns (203.0.113.9 also finds 203.0.113.90): the address must be exact.
+  let read = 0;
+  for await (const batch of store.eventBatchesWithText(caseId, ip)) {
+    for (const e of batch) {
+      if (read++ >= THREAT_SCAN_ROWS) return { rows, truncated: true };
+      // The prefilter over-returns (203.0.113.9 also finds 203.0.113.90): the address must be exact.
       if (!flowAddresses(e).includes(ip)) continue;
       const raised = raiseTrafficFlow(e, threats, "promoted");
       if (raised) rows.push(raised);
     }
-    if (events.length < PAGE_ROWS) return { rows, truncated: false };
+    if (signal?.aborted) break;
   }
-  return { rows, truncated: true };
+  return { rows, truncated: false };
 }
 
 const byPriority = (a: ForensicEvent, b: ForensicEvent): number =>
@@ -89,6 +85,7 @@ export async function promoteThreatFlows(
   deps: ThreatPromoteDeps,
   caseId: string,
   threatRows: readonly Pick<ForensicEvent, "canonical">[],
+  signal?: AbortSignal,
 ): Promise<ThreatPromotion> {
   const store = deps.superTimeline;
   const threats = threatAddresses(threatRows);
@@ -98,7 +95,8 @@ export async function promoteThreatFlows(
   const found = new Map<string, ForensicEvent>();
   let scanTruncated = false;
   for (const ip of looked) {
-    const scan = await superFlows(store, caseId, ip, threats);
+    if (signal?.aborted) break;
+    const scan = await superFlows(store, caseId, ip, threats, signal);
     scanTruncated ||= scan.truncated;
     for (const e of scan.rows) if (!found.has(e.id)) found.set(e.id, e);
   }

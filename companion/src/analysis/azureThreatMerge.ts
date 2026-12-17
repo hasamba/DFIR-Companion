@@ -50,13 +50,9 @@ export function isTrafficFlow(e: Pick<ForensicEvent, "canonical">): boolean {
   return c?.producer?.importer === AZURE_TRAFFIC_IMPORTER && c.event?.type === "flow";
 }
 
-/** A flow no threat verdict has graded yet. */
-export function isOpenTrafficFlow(e: Pick<ForensicEvent, "canonical" | "description">): boolean {
-  return (
-    isTrafficFlow(e) &&
-    !e.canonical?.azureThreatFlow?.label &&
-    !(e.description ?? "").includes(THREAT_ADDRESS_MARKER)
-  );
+/** A flow no threat verdict has graded yet (by its block only, never its text). */
+export function isOpenTrafficFlow(e: Pick<ForensicEvent, "canonical">): boolean {
+  return isTrafficFlow(e) && !e.canonical?.azureThreatFlow?.label;
 }
 
 /** A threat-marked address row's address and label, or null. */

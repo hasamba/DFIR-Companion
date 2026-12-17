@@ -111,6 +111,7 @@ async function commitAzureTraffic(
     { superTimeline: ctx.opts.superTimelineStore, forensic: ctx.opts.stateStore },
     caseId,
     parsed.events.filter((e) => threatIntelOf(e) !== null),
+    opts.signal,
   );
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   recordCounts(opts.debug, "skipped", [
