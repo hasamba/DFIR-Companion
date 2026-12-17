@@ -63,7 +63,8 @@ export function withPinnedPreGrade<T>(rules: PreGradeRules | null, fn: () => Pro
 
 /**
  * The pipeline methods that stream a stored file. They are not whole-file imports: the cloud stream
- * pre-grades its own batches, and the Plaso, Velociraptor and Windows-log streams keep their own path.
+ * pre-grades its own batches, the Windows-log disk read opens its scope in importWindowsLogFileLogged
+ * (#3752), and the Plaso and Velociraptor streams keep their own path.
  */
 const STREAMED_IMPORTS: ReadonlySet<string> = new Set([
   "importCloudFile",

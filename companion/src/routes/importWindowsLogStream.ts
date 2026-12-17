@@ -121,9 +121,9 @@ export async function importWindowsLogFileLogged(
         ...(base.assetHost ? { assetHost: base.assetHost } : {}),
         ...(base.fromVelociraptor ? { fromVelociraptor: true } : {}),
       });
-    // Azure DNS cuts with its own cap, so its large-file read grades with the tagger's rules first, as
-    // its whole-text import does (#3746). The other disk kinds keep their path (importPreGrade.ts).
-    const state = await (kind === "azuredns" ? withImportPreGrade(options.taggerStore, run) : run());
+    // Every disk kind grades with the tagger's rules before its cut, as its whole-text import does
+    // (#3746 Azure DNS, #3752 the rest): the file never passes preGradedPipeline (importPreGrade.ts).
+    const state = await withImportPreGrade(options.taggerStore, run);
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "parsed"); // as dispatchImport: the caller still settles
     return state;

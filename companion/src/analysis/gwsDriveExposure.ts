@@ -26,6 +26,7 @@
 //     broadening events on a gating dimension — never invented from access presence.
 
 import type { Severity } from "./stateTypes.js";
+import { cutRankedSummaries } from "./gwsSummaryCut.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import type { DriveDirection, DriveExposureBlock, DriveSharingBlock } from "./canonicalGwsDrive.js";
@@ -255,10 +256,13 @@ export function gwsDriveExposureRows(records: readonly Row[]): MappedEvent[] {
     .filter((r): r is { row: MappedEvent; grade: Severity } => r !== null)
     .sort((a, b) => RANK[b.grade] - RANK[a.grade]);
 
-  const kept = rows.slice(0, GWS_EXPOSURE_MAX).map((r) => r.row);
-  if (rows.length > GWS_EXPOSURE_MAX)
-    kept.push(omittedRow(rows.length - GWS_EXPOSURE_MAX, rows[GWS_EXPOSURE_MAX].grade));
-  return kept;
+  return cutRankedSummaries({
+    ranked: rows,
+    max: GWS_EXPOSURE_MAX,
+    build: (r) => r.row,
+    gradeOf: (r) => r.grade,
+    omitted: omittedRow,
+  });
 }
 
 // ───────────────────────────── windows ─────────────────────────────

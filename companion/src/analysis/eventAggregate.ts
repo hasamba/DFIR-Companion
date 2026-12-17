@@ -1,6 +1,10 @@
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
-import { annotateCollectorDeployment, loadCollectorInfrastructure } from "./collectorDeployment.js";
+import {
+  annotateCollectorDeployment,
+  loadCollectorInfrastructure,
+  type CollectorInfrastructure,
+} from "./collectorDeployment.js";
 import { annotateBenignOsActivity } from "./benignOsActivity.js";
 import { annotateBidiMasquerade } from "./bidiMasquerade.js";
 import { combineMarkings } from "./tlp.js";
@@ -167,6 +171,25 @@ function noteMember(e: SiemEvent, key: string, m: MappedEvent, provenance?: Aggr
   );
 }
 
+/**
+ * The row as the aggregator grades it, in place — every step idempotent, so a row prepared early (a
+ * summary builder choosing its kept rows by their pre-grade, #3752) is unchanged when it arrives here.
+ */
+export function prepareAggregatedRow(
+  row: MappedEvent,
+  collector: CollectorInfrastructure = loadCollectorInfrastructure(),
+): void {
+  // FIRST, before any annotator below appends a note: a name holding note syntax is importer
+  // text, never a product note (#2574). A row noted before aggregation was neutralised then.
+  neutraliseRowNotes(row);
+  // Every importer ends here, so this is the one seam where the collector's own deployment
+  // (download from the configured server, msiexec install, the MSI's creation-time change) is
+  // recognised for every source at once. Before the floor, so a demoted row is floored as Info.
+  annotateCollectorDeployment(row, collector);
+  annotateBenignOsActivity(row); // ordinary Windows behaviour with a grader-visible shape (#1593)
+  annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
+}
+
 export function createEventAggregator(opts: AggregateOptions = {}): EventAggregator {
   const aggregate = opts.aggregate ?? true;
   const maxEvents = opts.maxEvents ?? maxEventsDefault();
@@ -184,15 +207,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   return {
     add(row: MappedEvent, ordinal: number = arrivals): void {
       arrivals++;
-      // FIRST, before any annotator below appends a note: a name holding note syntax is importer
-      // text, never a product note (#2574). A row noted before aggregation was neutralised then.
-      neutraliseRowNotes(row);
-      // Every importer ends here, so this is the one seam where the collector's own deployment
-      // (download from the configured server, msiexec install, the MSI's creation-time change) is
-      // recognised for every source at once. Before the floor, so a demoted row is floored as Info.
-      annotateCollectorDeployment(row, collector);
-      annotateBenignOsActivity(row); // ordinary Windows behaviour with a grader-visible shape (#1593)
-      annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
+      prepareAggregatedRow(row, collector);
       // The tagger's severity rules, AFTER the annotators (a collector row is held at its grade) and
       // BEFORE the floor and the cap, so neither cuts a row a rule would raise (#3727, CLAUDE.md §7).
       const m = preGrader ? preGrader.gradeOne(row) : row;

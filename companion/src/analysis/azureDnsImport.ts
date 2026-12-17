@@ -39,6 +39,12 @@ export const AZURE_DNS_SOURCE = "Azure DNS";
 /** Distinct groups one import holds; Info groups stop at AZURE_DNS_INFO_GROUPS_MAX. */
 export const AZURE_DNS_GROUPS_MAX = 100_000;
 export const AZURE_DNS_INFO_GROUPS_MAX = 90_000;
+/** Info groups over the Info bound that a tagger rule raised (#3752): their own bound, past the others. */
+export const AZURE_DNS_RULE_ADMITTED_MAX = 10_000;
+/** Over-bound Info rows graded per import, at most (~0.1 ms each with the bundled rules): a bound on the work. */
+export const AZURE_DNS_OVERFLOW_GRADES_MAX = 100_000;
+/** Characters of over-bound rows remembered as graded and not raised, so a repeat skips grading. */
+const AZURE_DNS_UNRAISED_MEMO_CHARS = 16 * 1024 * 1024;
 export const AZURE_DNS_IOCS_MAX = 5_000;
 /** A line longer than this is skipped and counted, never parsed. */
 export const AZURE_DNS_MAX_LINE_CHARS = 1 << 20;
@@ -124,7 +130,7 @@ export function tunnelLabel(name: string, valid: boolean): string {
   return "";
 }
 
-function grade(r: AzureDnsRow): Pick<Group, "severity" | "reasons" | "mitre"> {
+function grade(r: AzureDnsRow): GroupGrade {
   let severity: Severity = "Info";
   const reasons: string[] = [];
   const mitre: string[] = [];
@@ -298,6 +304,52 @@ function preGradeGroup(g: Group, grader: RowPreGrader): Group {
   return { ...g, severity: graded.severity, mitre: graded.mitre, taggerRaisedFrom: graded.taggerRaisedFrom };
 }
 
+type GroupGrade = Pick<Group, "severity" | "reasons" | "mitre">;
+
+function newGroup(r: AzureDnsRow, key: string, ordinal: number, graded: GroupGrade): Group {
+  return {
+    key,
+    row: { ...r, answers: [] },
+    firstMs: r.ms,
+    first: r.time,
+    lastMs: r.ms,
+    last: r.time,
+    records: 0,
+    answers: new Set(),
+    answersMore: 0,
+    ordinal,
+    ...graded,
+  };
+}
+
+/** Fold one record into the aggregator's own group. */
+function applyRow(g: Group, r: AzureDnsRow, ordinal: number): void {
+  g.records += r.weight;
+  if (r.ms < g.firstMs) {
+    g.firstMs = r.ms;
+    g.first = r.time;
+    g.ordinal = ordinal;
+  }
+  if (r.ms > g.lastMs) {
+    g.lastMs = r.ms;
+    g.last = r.time;
+  }
+  for (const a of r.answers) {
+    if (g.answers.has(a)) continue;
+    if (g.answers.size < ANSWERS_KEPT) g.answers.add(a);
+    else g.answersMore = Math.min(g.answersMore + 1, 9999);
+  }
+}
+
+/**
+ * What a one-row group's text is built from, beyond its key: the name, policy action and threat as
+ * recorded (the key holds their folded forms), the record weight and the answers. Equal here, equal
+ * text — so a row this matches was graded already.
+ */
+function overflowTextKey(r: AzureDnsRow, key: string): string {
+  return [key, r.query, r.action, r.threat, r.weight, r.answers.join("\u0003")].join("\u0002");
+}
+
 export interface AzureDnsAggregator {
   add(rec: Row | null, malformed?: boolean): void;
   finish(hash?: string, text?: string): AzureDnsParseResult;
@@ -313,52 +365,51 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
   let overflowGraded = 0;
   // The import's pre-grader, when an import entry point opened one (importPreGradeScope.ts, #3746).
   const preGrader = currentImportPreGrader();
+  let ruleAdmitted = 0; // Info groups a rule raised past the Info bound (#3752)
+  const unraised = new Set<string>();
+  let unraisedChars = 0;
+  let overflowGrades = 0;
 
   function addRow(r: AzureDnsRow, ordinal: number): void {
     tables.add(r.table);
     const key = groupKey(r);
-    let g = groups.get(key);
-    if (!g) {
-      const graded = grade(r);
-      if (
-        graded.severity === "Info"
-          ? groups.size >= AZURE_DNS_INFO_GROUPS_MAX
-          : groups.size >= AZURE_DNS_GROUPS_MAX
-      ) {
-        if (graded.severity === "Info") overflowInfo += r.weight;
-        else overflowGraded += r.weight;
-        return;
-      }
-      g = {
-        key,
-        row: { ...r, answers: [] },
-        firstMs: r.ms,
-        first: r.time,
-        lastMs: r.ms,
-        last: r.time,
-        records: 0,
-        answers: new Set(),
-        answersMore: 0,
-        ordinal,
-        ...graded,
-      };
-      groups.set(key, g);
+    const g = groups.get(key) ?? admit(r, key, ordinal);
+    if (g) applyRow(g, r, ordinal);
+  }
+
+  // A new group, or undefined when its bound is full. An Info group over the Info bound gets one more
+  // chance: the tagger's rules, on the group this row alone would make (#3752).
+  function admit(r: AzureDnsRow, key: string, ordinal: number): Group | undefined {
+    const graded = grade(r);
+    const base = groups.size - ruleAdmitted;
+    if (graded.severity !== "Info") {
+      if (base >= AZURE_DNS_GROUPS_MAX) return void (overflowGraded += r.weight);
+    } else if (base >= AZURE_DNS_INFO_GROUPS_MAX) {
+      if (!raisedOverBound(r, key, ordinal, graded)) return void (overflowInfo += r.weight);
+      ruleAdmitted++;
     }
-    g.records += r.weight;
-    if (r.ms < g.firstMs) {
-      g.firstMs = r.ms;
-      g.first = r.time;
-      g.ordinal = ordinal;
+    const g = newGroup(r, key, ordinal, graded);
+    groups.set(key, g);
+    return g;
+  }
+
+  // True when a rule raises the would-be group and the rule-admitted bound has room. Its own bound,
+  // outside the base-graded one, so no group admitted today loses its place. The work is bounded: a
+  // memo of the rows already graded and not raised (by every field their text is built from) spares a
+  // repeated lookup the grading, and at most AZURE_DNS_OVERFLOW_GRADES_MAX rows are graded per import.
+  function raisedOverBound(r: AzureDnsRow, key: string, ordinal: number, graded: GroupGrade): boolean {
+    if (!preGrader || ruleAdmitted >= AZURE_DNS_RULE_ADMITTED_MAX) return false;
+    const seen = overflowTextKey(r, key);
+    if (unraised.has(seen) || overflowGrades >= AZURE_DNS_OVERFLOW_GRADES_MAX) return false;
+    overflowGrades++;
+    const probe = newGroup(r, key, ordinal, graded);
+    applyRow(probe, r, ordinal);
+    if (preGradeGroup(probe, preGrader) !== probe) return true;
+    if (unraisedChars + seen.length <= AZURE_DNS_UNRAISED_MEMO_CHARS) {
+      unraised.add(seen);
+      unraisedChars += seen.length;
     }
-    if (r.ms > g.lastMs) {
-      g.lastMs = r.ms;
-      g.last = r.time;
-    }
-    for (const a of r.answers) {
-      if (g.answers.has(a)) continue;
-      if (g.answers.size < ANSWERS_KEPT) g.answers.add(a);
-      else g.answersMore = Math.min(g.answersMore + 1, 9999);
-    }
+    return false;
   }
 
   return {
