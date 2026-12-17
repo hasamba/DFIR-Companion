@@ -10,6 +10,7 @@ import {
   AZURE_DNS_RULE_ADMITTED_MAX,
   createAzureDnsAggregator,
 } from "../../src/analysis/azureDnsImport.js";
+import { azureDnsOmissions } from "../../src/analysis/ingest/azureDnsImports.js";
 import { parseSiemJsonLinesFile } from "../../src/analysis/siemJsonLinesFile.js";
 import { parseEvtxXmlFile } from "../../src/analysis/evtxXmlFile.js";
 import { gwsOAuthLifecycles, GWS_LIFECYCLES_MAX } from "../../src/analysis/gwsOAuthLifecycle.js";
@@ -159,6 +160,7 @@ describe("Azure DNS grades an over-bound lookup group before dropping it (#3752)
     const out = dnsRun(overflowTail);
     expect(hit(out.events, "c2-beacon")).toBeUndefined();
     expect(out.overflowInfo).toBe(8);
+    expect(out.overflowUngraded).toBeUndefined(); // no scope: nothing to disclose beyond today's note
   });
 
   it("inside a scope the raised group is admitted, weighted, and survives the cap; the rest are counted as before", async () => {
@@ -189,6 +191,9 @@ describe("Azure DNS grades an over-bound lookup group before dropping it (#3752)
     const out = await scoped(() => dnsRun(tail, 5));
     expect(out.groups).toBe(AZURE_DNS_INFO_GROUPS_MAX + AZURE_DNS_RULE_ADMITTED_MAX);
     expect(out.overflowInfo).toBe(2);
+    // The two rows no rule was checked against are said so in the import note.
+    expect(out.overflowUngraded).toBe(2);
+    expect(azureDnsOmissions(out).join(" ")).toContain("2 of them not checked against the tagger rules");
     expect(out.events.every((e) => e.severity === "High")).toBe(true);
   });
 });

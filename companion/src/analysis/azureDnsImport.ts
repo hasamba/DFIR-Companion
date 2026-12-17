@@ -95,6 +95,8 @@ export interface AzureDnsParseResult {
   /** Records past the group bound, by kind. */
   overflowInfo: number;
   overflowGraded: number;
+  /** Of overflowInfo, records no tagger rule was checked against: a pre-grade bound was full (#3752). */
+  overflowUngraded?: number;
   /** Groups the event cap cut. */
   overCap: number;
   /** Domains with no kept row to cite (still IOCs), and domains past the IOC cap. */
@@ -369,6 +371,7 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
   const unraised = new Set<string>();
   let unraisedChars = 0;
   let overflowGrades = 0;
+  let overflowUngraded = 0;
 
   function addRow(r: AzureDnsRow, ordinal: number): void {
     tables.add(r.table);
@@ -398,9 +401,13 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
   // memo of the rows already graded and not raised (by every field their text is built from) spares a
   // repeated lookup the grading, and at most AZURE_DNS_OVERFLOW_GRADES_MAX rows are graded per import.
   function raisedOverBound(r: AzureDnsRow, key: string, ordinal: number, graded: GroupGrade): boolean {
-    if (!preGrader || ruleAdmitted >= AZURE_DNS_RULE_ADMITTED_MAX) return false;
+    if (!preGrader) return false;
     const seen = overflowTextKey(r, key);
-    if (unraised.has(seen) || overflowGrades >= AZURE_DNS_OVERFLOW_GRADES_MAX) return false;
+    if (unraised.has(seen)) return false;
+    if (ruleAdmitted >= AZURE_DNS_RULE_ADMITTED_MAX || overflowGrades >= AZURE_DNS_OVERFLOW_GRADES_MAX) {
+      overflowUngraded += r.weight; // said in the import note: coverage ended here
+      return false;
+    }
     overflowGrades++;
     const probe = newGroup(r, key, ordinal, graded);
     applyRow(probe, r, ordinal);
@@ -447,6 +454,7 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
         malformed,
         overflowInfo,
         overflowGraded,
+        ...(overflowUngraded ? { overflowUngraded } : {}),
         overCap: ordered.length - events.length,
         uncitedDomains: iocs.uncited,
         domainsOverCap: iocs.overCap,

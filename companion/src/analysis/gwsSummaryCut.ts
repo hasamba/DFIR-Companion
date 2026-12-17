@@ -32,16 +32,18 @@ export function cutRankedSummaries<T>(s: RankedSummaries<T>): MappedEvent[] {
     if (s.ranked.length > s.max) rows.push(s.omitted(s.ranked.length - s.max, s.gradeOf(s.ranked[s.max])));
     return rows;
   }
+  // Each candidate is built, prepared and graded, then let go: only its grade is kept, and the winners
+  // are built again — so peak memory holds `max` rows, not one per finding. The builder is a pure
+  // function of its finding, so the rebuilt row is the one graded; the aggregator prepares it the same.
   const collector = loadCollectorInfrastructure();
   const scored = s.ranked.map((item, i) => {
     const row = s.build(item);
     prepareAggregatedRow(row, collector);
     const graded = grader.gradeOne(row);
-    const grade = graded === row ? s.gradeOf(item) : graded.severity;
-    return { row, i, grade };
+    return { i, grade: graded === row ? s.gradeOf(item) : graded.severity };
   });
   scored.sort((a, b) => SEVERITY_RANK[a.grade] - SEVERITY_RANK[b.grade] || a.i - b.i);
-  const rows = scored.slice(0, s.max).map((x) => x.row);
+  const rows = scored.slice(0, s.max).map((x) => s.build(s.ranked[x.i]));
   rows.push(s.omitted(scored.length - s.max, scored[s.max].grade));
   return rows;
 }
