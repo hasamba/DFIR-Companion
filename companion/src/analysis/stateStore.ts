@@ -74,6 +74,7 @@ export interface EntityQuery extends HuntFieldFilters {
   searchFoldChars?: readonly string[];
   searchFoldNeedle?: string;
   searchEdgeObserved?: boolean;
+  searchStoredOnly?: boolean; // #3739: the value is stored text; skip rows only a read-time upgrade adds
   /** Internal/export optimization: skip the full matching-row count when only cursor batches matter. */
   includeTotal?: boolean;
 }
@@ -391,6 +392,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         searchFoldChars: query.searchFoldChars,
         searchFoldNeedle: query.searchFoldNeedle,
         searchEdgeObserved: query.searchEdgeObserved,
+        searchStoredOnly: query.searchStoredOnly,
         includeTotal: query.includeTotal,
         rawPayloads: true, // #3560: the rows' stored JSON text, parsed on this thread
       },

@@ -103,7 +103,12 @@ async function storedChange(
   let cursor: number | undefined;
   for (let read = 0; read < PRECURSOR_SCAN_ROWS;) {
     const page = await deps.forensic.queryForensicTimeline(caseId, {
+      // The worker applies the pattern only with the prefilter on (#3739): without it this read the
+      // timeline from the start and missed a change past PRECURSOR_SCAN_ROWS unrelated rows.
       searchLike: `%${key}%`,
+      searchPrefilter: true,
+      // A change carries its importer-stamped block, so a row with no stored envelope never is one.
+      searchStoredOnly: true,
       limit: PAGE_ROWS,
       includeTotal: false,
       ...(cursor !== undefined ? { cursor } : {}),
