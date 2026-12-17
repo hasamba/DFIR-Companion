@@ -13,6 +13,8 @@ import {
 import { azureDnsOmissions } from "../../src/analysis/ingest/azureDnsImports.js";
 import { parseSiemJsonLinesFile } from "../../src/analysis/siemJsonLinesFile.js";
 import { parseEvtxXmlFile } from "../../src/analysis/evtxXmlFile.js";
+import { parseAzureTrafficFile } from "../../src/analysis/azureTrafficFile.js";
+import { egressRow, jsonl, netRow, pub } from "../helpers/azureTrafficFixtures.js";
 import { gwsOAuthLifecycles, GWS_LIFECYCLES_MAX } from "../../src/analysis/gwsOAuthLifecycle.js";
 import { gwsTakeoutLifecycles, GWS_TAKEOUT_MAX } from "../../src/analysis/gwsTakeout.js";
 import { gwsDriveExposureRows, GWS_EXPOSURE_MAX } from "../../src/analysis/gwsDriveExposure.js";
@@ -34,6 +36,11 @@ const RULES = compileRuleset({
     any: [{ field: "description", contains: "c2-beacon.example.test" }],
     severity: "High",
     tags: ["c2"],
+  },
+  watched_peer: {
+    any: [{ field: "dstIp", equals: "203.0.113.50" }],
+    severity: "High",
+    tags: ["watched"],
   },
   c2_answer: {
     any: [{ field: "description", contains: "203.0.113.66" }],
@@ -116,6 +123,21 @@ describe("the disk-read parsers grade with the tagger's rules before their cap (
     const graded = await scoped(() => parseEvtxXmlFile(path, { maxEvents: 3 }));
     expect(weekly(graded.events)?.severity).toBe("High");
   });
+
+  it("Azure traffic analytics: the file read grades the flow before its own cut (#3753's grade, this scope)", async () => {
+    const flows = [
+      egressRow([pub("203.0.113.50", 1000, 500)], { FlowStartTime: "2026-01-10T02:01:00.000Z" }),
+      ...Array.from({ length: 3 }, (_, i) =>
+        netRow({ DestIp: `10.20.3.${i + 1}`, FlowStartTime: `2026-01-10T02:2${i}:00.000Z` }),
+      ),
+    ];
+    const path = await fileOf(jsonl(flows), "jsonl");
+    const peer = (events: { dstIp?: string; severity: string }[]) =>
+      events.find((e) => e.dstIp === "203.0.113.50");
+    expect(peer((await parseAzureTrafficFile(path, { maxEvents: 3 })).events)).toBeUndefined();
+    const graded = await scoped(() => parseAzureTrafficFile(path, { maxEvents: 3 }));
+    expect(peer(graded.events)?.severity).toBe("High");
+  });
 });
 
 // ───────────────────────────── Azure DNS add-time bound ─────────────────────────────
@@ -155,48 +177,53 @@ const overflowTail = [
 const hit = <E extends { description: string }>(events: E[], text: string) =>
   events.find((e) => e.description.includes(text));
 
-describe("Azure DNS grades an over-bound lookup group before dropping it (#3752)", () => {
-  it("without a scope the rule's group is dropped at add time (the defect)", () => {
-    const out = dnsRun(overflowTail);
-    expect(hit(out.events, "c2-beacon")).toBeUndefined();
-    expect(out.overflowInfo).toBe(8);
-    expect(out.overflowUngraded).toBeUndefined(); // no scope: nothing to disclose beyond today's note
-  });
+// Each test fills the real 90,000-group bound (~5 s here): room for a slow CI shard.
+describe(
+  "Azure DNS grades an over-bound lookup group before dropping it (#3752)",
+  { timeout: 90_000 },
+  () => {
+    it("without a scope the rule's group is dropped at add time (the defect)", () => {
+      const out = dnsRun(overflowTail);
+      expect(hit(out.events, "c2-beacon")).toBeUndefined();
+      expect(out.overflowInfo).toBe(8);
+      expect(out.overflowUngraded).toBeUndefined(); // no scope: nothing to disclose beyond today's note
+    });
 
-  it("inside a scope the raised group is admitted, weighted, and survives the cap; the rest are counted as before", async () => {
-    const out = await scoped(() => dnsRun(overflowTail));
-    const kept = hit(out.events, "c2-beacon");
-    expect(kept?.severity).toBe("High");
-    expect(kept?.taggerRaisedFrom).toBe("Info");
-    expect(kept?.count).toBe(5);
-    expect(out.overflowInfo).toBe(3);
-    expect(out.groups).toBe(AZURE_DNS_INFO_GROUPS_MAX + 1);
-  });
+    it("inside a scope the raised group is admitted, weighted, and survives the cap; the rest are counted as before", async () => {
+      const out = await scoped(() => dnsRun(overflowTail));
+      const kept = hit(out.events, "c2-beacon");
+      expect(kept?.severity).toBe("High");
+      expect(kept?.taggerRaisedFrom).toBe("Info");
+      expect(kept?.count).toBe(5);
+      expect(out.overflowInfo).toBe(3);
+      expect(out.groups).toBe(AZURE_DNS_INFO_GROUPS_MAX + 1);
+    });
 
-  it("a repeated lookup is graded on each answer set, not skipped once one set missed", async () => {
-    const answered = (answer: string, sec: number) =>
-      asim("cdn.example.test", sec, {
-        DnsResponseName: JSON.stringify([{ RData: answer }]),
-        DnsResponseCode: 0,
-        DnsResponseCodeName: "NOERROR",
-      });
-    const out = await scoped(() => dnsRun([answered("10.9.9.9", 1), answered("203.0.113.66", 2)]));
-    expect(hit(out.events, "cdn.example.test")?.severity).toBe("High");
-  });
+    it("a repeated lookup is graded on each answer set, not skipped once one set missed", async () => {
+      const answered = (answer: string, sec: number) =>
+        asim("cdn.example.test", sec, {
+          DnsResponseName: JSON.stringify([{ RData: answer }]),
+          DnsResponseCode: 0,
+          DnsResponseCodeName: "NOERROR",
+        });
+      const out = await scoped(() => dnsRun([answered("10.9.9.9", 1), answered("203.0.113.66", 2)]));
+      expect(hit(out.events, "cdn.example.test")?.severity).toBe("High");
+    });
 
-  it("rule-admitted groups have their own bound", async () => {
-    const tail = Array.from({ length: AZURE_DNS_RULE_ADMITTED_MAX + 2 }, (_, i) =>
-      asim(`n${i}.c2-beacon.example.test`, i % 3600),
-    );
-    const out = await scoped(() => dnsRun(tail, 5));
-    expect(out.groups).toBe(AZURE_DNS_INFO_GROUPS_MAX + AZURE_DNS_RULE_ADMITTED_MAX);
-    expect(out.overflowInfo).toBe(2);
-    // The two rows no rule was checked against are said so in the import note.
-    expect(out.overflowUngraded).toBe(2);
-    expect(azureDnsOmissions(out).join(" ")).toContain("2 of them not checked against the tagger rules");
-    expect(out.events.every((e) => e.severity === "High")).toBe(true);
-  });
-});
+    it("rule-admitted groups have their own bound", async () => {
+      const tail = Array.from({ length: AZURE_DNS_RULE_ADMITTED_MAX + 2 }, (_, i) =>
+        asim(`n${i}.c2-beacon.example.test`, i % 3600),
+      );
+      const out = await scoped(() => dnsRun(tail, 5));
+      expect(out.groups).toBe(AZURE_DNS_INFO_GROUPS_MAX + AZURE_DNS_RULE_ADMITTED_MAX);
+      expect(out.overflowInfo).toBe(2);
+      // The two rows no rule was checked against are said so in the import note.
+      expect(out.overflowUngraded).toBe(2);
+      expect(azureDnsOmissions(out).join(" ")).toContain("2 of them not checked against the tagger rules");
+      expect(out.events.every((e) => e.severity === "High")).toBe(true);
+    });
+  },
+);
 
 // ───────────────────────────── Google Workspace summary caps ─────────────────────────────
 
