@@ -9,6 +9,7 @@ import {
   type CloudStreamDisclosure,
 } from "../analysis/cloudStreamDisclosure.js";
 import { loadPreGradeRules } from "../analysis/importPreGrade.js";
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import type { ImportBase, RouteContext } from "./context.js";
 import { emitImportDebug } from "./importDebugEmit.js";
 import { importPlasoFileLogged } from "./importPlasoStream.js";
@@ -70,32 +71,6 @@ export function streamedImportMeta(
   return d ? { linesIn: d.records, streamDisclosure: describeCloudStreamDisclosure(d) } : {};
 }
 
-// The hash of the rules each streamed import pre-graded with (#3591), keyed by (case, stored file) so
-// the run record names the rules its files used. Unlike the disclosures, a stash never clears the
-// case's other entries: a drop-folder batch streams up to 100 files before its one record consumes
-// them all. An entry no record consumes (a failed or resumed import) is keyed by a stored name no
-// later import reuses, and the oldest entries are evicted past RULES_HASH_STASH_MAX, so it never grows.
-const RULES_HASH_STASH_MAX = 1024; // ten full drop-folder batches (DROP_BATCH_MAX_FILES = 100)
-const rulesHashes = new Map<string, string>();
-
-function stashRulesHash(caseId: string, storedName: string, hash: string | undefined): void {
-  const key = keyOf(caseId, storedName);
-  rulesHashes.delete(key); // re-set below at the newest end, or left unset when no rules were used
-  if (hash === undefined) return;
-  rulesHashes.set(key, hash);
-  for (const k of rulesHashes.keys()) {
-    if (rulesHashes.size <= RULES_HASH_STASH_MAX) break;
-    rulesHashes.delete(k); // Map order is insertion order: the oldest go first
-  }
-}
-
-/** The hash of the rules that import's pre-grader read, once; undefined when it used none. */
-export function consumeCloudStreamRulesHash(caseId: string, storedName: string): string | undefined {
-  const hash = rulesHashes.get(keyOf(caseId, storedName));
-  rulesHashes.delete(keyOf(caseId, storedName));
-  return hash;
-}
-
 async function importCloudFileLogged(
   ctx: SettleContext,
   caseId: string,
@@ -135,7 +110,6 @@ async function importCloudFileLogged(
         (settle ? async (rows) => void (await settle.autoTagImported(caseId, rows)) : undefined),
     });
     stashDisclosure(caseId, storedName, disclosure);
-    stashRulesHash(caseId, storedName, preGrade?.rulesHash);
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "succeeded");
     return state;
@@ -149,8 +123,22 @@ async function importCloudFileLogged(
 }
 
 /** Run a stored upload that reads from disk: Plaso, a streamed cloud export, large Velociraptor JSON Lines,
- *  or a large SIEM JSON Lines / Windows Event XML export (#2823). */
+ *  or a large SIEM JSON Lines / Windows Event XML export (#2823). The rules a pre-grade read on the
+ *  way are kept for the file's run record (#3591, #3747). */
 export function runDiskImport(
+  ctx: SettleContext,
+  kind: string,
+  caseId: string,
+  storedPath: string,
+  storedName: string,
+  base: ImportBase,
+): Promise<InvestigationState> {
+  return withRulesReadFor(caseId, storedName, () =>
+    runDiskImportOf(ctx, kind, caseId, storedPath, storedName, base),
+  );
+}
+
+function runDiskImportOf(
   ctx: SettleContext,
   kind: string,
   caseId: string,
@@ -174,7 +162,8 @@ function runStored(
   a: { kind: string; caseId: string; storedName: string; text: string; base: ImportBase },
   dispatch: (kind: string, caseId: string, text: string, base: ImportBase) => Promise<unknown>,
 ): Promise<unknown> {
-  if (!streamsCloudImport(a.kind, a.text.length, false)) return dispatch(a.kind, a.caseId, a.text, a.base);
+  if (!streamsCloudImport(a.kind, a.text.length, false))
+    return withRulesReadFor(a.caseId, a.storedName, () => dispatch(a.kind, a.caseId, a.text, a.base)); // #3747
   const storedPath = join(ctx.store.importsDir(a.caseId), a.storedName);
   return runDiskImport(ctx, a.kind, a.caseId, storedPath, a.storedName, a.base);
 }

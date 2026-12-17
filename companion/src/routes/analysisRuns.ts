@@ -15,6 +15,7 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
+import { collectRulesReads } from "../analysis/importRulesRead.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
 import { beginImportSection, type ImportSection } from "./importSection.js";
 import { gradeArmOf } from "./importSettle.js";
@@ -215,12 +216,19 @@ async function replayImportSection(
   const label = `replay-${run.id}`;
   // The kind is the recorded run's, so nothing was sniffed (#1736).
   debug?.detected(kind, { confident: true, decision: "replay" });
-  await ctx.dispatchImport(kind, run.caseId, text, {
-    label,
-    ...(debug ? { debug } : {}),
-    idPrefix: `replay-${Date.now()}`,
-    importedAt: startedAt,
-  });
+  // #3747: the record names the rules the replay's pre-grade read, when it read any — the check above
+  // can pass and the pack still switch before the importer reads it.
+  let graded: string | undefined;
+  await collectRulesReads(
+    () =>
+      ctx.dispatchImport(kind, run.caseId, text, {
+        label,
+        ...(debug ? { debug } : {}),
+        idPrefix: `replay-${Date.now()}`,
+        importedAt: startedAt,
+      }),
+    (h) => (graded = h),
+  );
   // The settle writes the "[import] … done" line itself (#1438). A settle failure still fails the
   // replay, after its rows are graded so the next demote cannot move them untagged (#2891).
   const target = { caseId: run.caseId, storedNames: [label], tag: "replay" };
@@ -232,8 +240,12 @@ async function replayImportSection(
     parentRunId: run.id,
     startedAt,
     finishedAt: new Date().toISOString(),
-    // The rules checked in the section — the active ones, as a live import records them.
-    versions: { importer: run.versions.importer, schema: run.versions.schema, ...(rules ? { rules } : {}) },
+    // The rules the pre-grade read, else those checked in the section — as a live import records them.
+    versions: {
+      importer: run.versions.importer,
+      schema: run.versions.schema,
+      ...((graded ?? rules) ? { rules: graded ?? rules } : {}),
+    },
     input: { artifacts: [artifact], ...receipt.input },
     configuration: run.configuration,
     output: receipt.output,

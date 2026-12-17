@@ -1,4 +1,5 @@
 import { withImportPreGrade } from "../analysis/importPreGrade.js";
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import type { RouteContext } from "./context.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { Severity } from "../analysis/stateTypes.js";
@@ -193,9 +194,12 @@ export function commitDedicatedImport(
     );
     const startedAt = Date.now();
     try {
-      // The tagger's severity rules grade the rows before the importer's floor and cap (#3727).
-      await withImportPreGrade(options.taggerStore, () =>
-        commit.run({ debug, onSuperEvicted: capDropped.add, ...(signal ? { signal } : {}) }),
+      // The tagger's severity rules grade the rows before the importer's floor and cap (#3727); the
+      // run record names that read, not the rules active when it is written (#3747).
+      await withRulesReadFor(caseId, storedName, () =>
+        withImportPreGrade(options.taggerStore, () =>
+          commit.run({ debug, onSuperEvicted: capDropped.add, ...(signal ? { signal } : {}) }),
+        ),
       );
     } catch (err) {
       // A cancel can surface as a throw mid-import (an aborted model call) after earlier batches

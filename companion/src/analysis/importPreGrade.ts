@@ -2,6 +2,7 @@ import { createPreGrader } from "./cloudStreamPreGrade.js";
 import { inImportPreGradeScope, runInImportPreGrade } from "./importPreGradeScope.js";
 import { readTaggerSettings } from "./taggerRun.js";
 import { hashManifestValue } from "./analysisRunHash.js";
+import { noteRulesRead } from "./importRulesRead.js";
 import type { CompiledRuleset } from "./taggerRules.js";
 import type { TaggerStore } from "./taggerStore.js";
 
@@ -33,7 +34,9 @@ export async function loadPreGradeRules(taggerStore: RulesSource): Promise<PreGr
   if (!settings.auto || settings.scope === "super" || !taggerStore) return null;
   try {
     const snap = await taggerStore.snapshot();
-    return { ruleset: snap.ruleset, rulesHash: hashManifestValue(snap.text) };
+    const rulesHash = hashManifestValue(snap.text);
+    noteRulesRead(rulesHash); // the run record of the file this import reads names it (#3747)
+    return { ruleset: snap.ruleset, rulesHash };
   } catch {
     return null; // an invalid hand-edited ruleset: the settle tagger skips it too
   }
