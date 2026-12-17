@@ -116,7 +116,7 @@ describe("every grant kind keeps its subject at the longest label, with and with
     [
       "PIM activation",
       roleGrant(LONG_UPN, "Global Administrator", GA, "Add member to role completed (PIM activation)"),
-      [`to user ${label(LONG_UPN)} (PIM activation)`],
+      [`activates directory role Global Administrator to user ${label(LONG_UPN)}`],
     ],
     [
       "role to a service principal",
@@ -203,6 +203,43 @@ describe("outcomes and pressure", () => {
     const p = promptDescription(d);
     expect(p).toContain(label(LONG_UPN));
     expect(p).toContain("[failure]");
+  });
+  // #3723: the outcome now sits between the verb and the role, so the grant clause of a failed
+  // eligible row can outgrow the tail; the role and the member, at the end, stay whole.
+  for (const result of ["failure", "timeout", "unknownFutureValue"]) {
+    it(`a ${result} eligible grant keeps the whole role and the whole member in the prompt`, () => {
+      const [d] = stored(
+        { ...roleGrant(LONG_UPN, LONG_ROLE, "", "Add eligible member to role"), result },
+        LONG_SIGMA_TITLE,
+      );
+      const clause = `${label(LONG_ROLE)} to user ${label(LONG_UPN)}`;
+      expect(d).toContain(clause);
+      for (const max of [PROMPT_DESCRIPTION_MAX, PROMPT_DESCRIPTION_WIDE_MAX]) {
+        const p = promptDescription(d, max);
+        expect(p.length).toBeLessThanOrEqual(max);
+        expect(p).toContain(clause);
+      }
+    });
+  }
+  it("a failed eligible grant to a service principal keeps the longest clause whole", () => {
+    const rec = record(
+      "Add eligible member to role",
+      [
+        {
+          type: "ServicePrincipal",
+          id: CLIENT_SP,
+          displayName: LONG_SP,
+          modifiedProperties: [P("Role.DisplayName", LONG_ROLE)],
+        },
+      ],
+      { result: "unknownFutureValue" },
+    );
+    const [d] = stored(rec, LONG_SIGMA_TITLE);
+    const clause = `${label(LONG_ROLE)} to service principal ${label(LONG_SP)}`;
+    expect(d).toContain(clause);
+    const p = promptDescription(d);
+    expect(p.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    expect(p).toContain(clause);
   });
   it("derived notes keep their priority and the subject still survives", () => {
     const [d] = stored(roleGrant(LONG_UPN), LONG_SIGMA_TITLE);

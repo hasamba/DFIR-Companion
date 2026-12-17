@@ -2644,8 +2644,11 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   Administrator, Privileged Authentication Administrator, Application Administrator, Cloud
   Application Administrator, Partner Tier2 Support, Hybrid Identity Administrator), Medium for the
   other built-in administrator roles, and only the name for a custom role — nothing is claimed
-  about a role the table does not know. `eligible` and `(PIM activation)` are kept in the words —
-  an eligible assignment is not an active one.
+  about a role the table does not know. `eligible` and `activates` (a PIM activation) are kept in
+  the words — an eligible assignment is not an active one. The role name (up to 60 characters) and
+  the member are both always whole, on eligible, self-grant and failed rows too:
+  `attempted to assign eligible directory role — failed <role> to user <member>`. An owner row
+  works the same way: `attempted to add owner — failed <owner> to service principal <app>`.
 - **Self-grant** — when the initiating application IS the subject (by id, never by name), the row
   starts `self-grant:` and is High.
 - **Attempts** — `attempted to grant application permission … — failed … [requested, not granted]`,

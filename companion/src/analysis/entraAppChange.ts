@@ -592,12 +592,13 @@ function roleChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
     build({
       r,
       kind: removal ? "role-removed" : "role-assigned",
-      verb: `${verbBase} ${roleName}`,
-      infinitive: `${infinitive} ${roleName}`,
-      // #3706: the member is the object slot (150 chars reserved), never part of the posture —
-      // the 90-char posture slot clipped a long UPN after a long role name.
+      verb: verbBase,
+      infinitive,
+      // #3706, #3723: the role AND the member are the object slot (150 reserved), never the 90-char
+      // posture slot, which clipped either one on an eligible, self-grant or failed row. Worst case
+      // 60 + " from service principal " + 60 = 144; the verb says "activates", so no PIM suffix.
       detail: "",
-      object: `${removal ? "from" : "to"} ${memberWord} ${subject.name}${activation ? " (PIM activation)" : ""}`,
+      object: `${roleName} ${removal ? "from" : "to"} ${memberWord} ${subject.name}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `role:${roleAtomic}`,
@@ -632,10 +633,10 @@ function ownerChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
     build({
       r,
       kind: removal ? "owner-removed" : "owner-added",
-      verb: `${removal ? "removes" : "adds"} owner ${label(owner)}`,
-      infinitive: `${removal ? "remove" : "add"} owner ${label(owner)}`,
-      detail: "",
-      object: `${removal ? "from" : "to"} ${appWord} ${subject.name}`,
+      verb: `${removal ? "removes" : "adds"} owner`,
+      infinitive: `${removal ? "remove" : "add"} owner`,
+      detail: "", // #3723: the owner is in the object slot, so a failed add never clips it
+      object: `${label(owner)} ${removal ? "from" : "to"} ${appWord} ${subject.name}`,
       subject,
       resource: { id: "", name: "", appId: "", api: "" },
       atomic: `owner:${owner.id || owner.upn}`,

@@ -337,3 +337,87 @@ describe("parseM365Audit — Microsoft first-party service principal provisionin
     expect(e.severity).toBe("High");
   });
 });
+
+// #3723 — a long role or owner name is whole in the stored description on every row shape: the
+// name sits in the reserved object slot with the member, never in the 90-char posture slot.
+describe("mapEntraAuditRows — long role and owner names are never clipped (#3723)", () => {
+  // 62 characters: stored at 60 (NAME_MAX). Every name here is synthetic.
+  const ROLE_62 = "Synthetic Tenant Identity Governance Approver Role For Break-Gl";
+  const ROLE = ROLE_62.slice(0, 60);
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const UPN_LONG = "helpdesk.operations.contractor.synth.0042@corp-sub.example.co";
+  // The stored label: 60 characters at most, trailing space trimmed.
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const UPN_60 = UPN_LONG.slice(0, 60).trimEnd();
+  const roleRow = (activity: string, result: string, over: Record<string, unknown> = {}) =>
+    roleAssignment({
+      activityDisplayName: activity,
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: SP_ID,
+          displayName: SP_LONG,
+          modifiedProperties: [
+            { displayName: "Role.DisplayName", oldValue: null, newValue: ROLE_62 },
+            { displayName: "Role.ObjectID", oldValue: null, newValue: "role-obj-synth" },
+          ],
+        },
+      ],
+      ...over,
+    });
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+  const shapes: Array<[string, string, string]> = [
+    ["eligible grant", "Add eligible member to role", "success"],
+    ["failed eligible grant", "Add eligible member to role", "failure"],
+    ["failed grant", "Add member to role", "failure"],
+    ["failed activation", "Add member to role completed (PIM activation)", "failure"],
+    ["timed-out activation", "Add member to role completed (PIM activation)", "timeout"],
+    ["failed removal", "Remove eligible member from role", "failure"],
+  ];
+  for (const [name, activity, result] of shapes) {
+    it(`${name}: the whole stored role name and the whole member`, () => {
+      const d = describeOf(roleRow(activity, result));
+      const dir = /^remove/i.test(activity) ? "from" : "to";
+      expect(d).toContain(`${ROLE} ${dir} service principal ${SP_60}`);
+    });
+  }
+  it("a self-grant by the service principal keeps the whole role name and member", () => {
+    const d = describeOf(
+      roleRow("Add member to role", "success", {
+        initiatedBy: { app: { appId: APP_ID, servicePrincipalId: SP_ID, displayName: SP_LONG } },
+      }),
+    );
+    expect(d).toContain("self-grant: assigns directory role");
+    expect(d).toContain(`${ROLE} to service principal ${SP_60}`);
+  });
+  it("a failed eligible grant reads attempt, outcome, then role and member", () => {
+    const d = describeOf(roleRow("Add eligible member to role", "failure"));
+    expect(d).toContain(
+      `attempted to assign eligible directory role — failed ${ROLE} to service principal ${SP_60}`,
+    );
+  });
+  it("a PIM activation is worded by its verb, with no redundant suffix", () => {
+    const d = describeOf(roleRow("Add member to role completed (PIM activation)", "success"));
+    expect(d).toContain(`activates directory role ${ROLE} to service principal ${SP_60}`);
+    // The operation name in the head still says so; the grant clause no longer repeats it.
+    expect(d).not.toContain(`${SP_60} (PIM activation)`);
+  });
+  it("a failed owner add keeps the whole owner and the whole application", () => {
+    const d = describeOf(
+      roleAssignment({
+        activityDisplayName: "Add owner to service principal",
+        result: "failure",
+        targetResources: [
+          { type: "User", id: "u-owner", userPrincipalName: UPN_LONG },
+          { type: "ServicePrincipal", id: SP_ID, displayName: SP_LONG },
+        ],
+      }),
+    );
+    expect(d).toContain(`attempted to add owner — failed ${UPN_60} to service principal ${SP_60}`);
+  });
+});
