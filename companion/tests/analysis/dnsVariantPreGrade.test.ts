@@ -145,6 +145,8 @@ describe("SIEM DNS variants past the bound are graded before they fold (#3765)",
     const graded = await scoped(() => parseSiemExport(elastic([...flux, conn]), { maxEvents: 5 }));
     const bad = carrying(graded.events, "203.0.113.66").filter((e) => e.description.includes("[query:"));
     expect(bad.length).toBeGreaterThan(0);
+    // the join ran on the kept row: its key carries the connection outcome
+    expect(bad.every((e) => e.aggKey.includes("|conn:") && e.aggKey.includes("203.0.113.66="))).toBe(true);
     expect(bad.every((e) => e.severity === "High")).toBe(true);
   });
 

@@ -30,7 +30,9 @@ approval. Large cloud audit exports that are read in a stream grade their batche
 do THOR reports and Azure DNS query logs (also when a large Azure DNS file is read from disk), which
 apply their own limit. The other streamed reads (Plaso, large Velociraptor files, and large Windows
 log files other than Azure DNS) do not yet. A rule hit does not
-make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full.
+make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full. A SIEM
+DNS lookup that returns more distinct answer sets than the import keeps for one query is graded before
+the extra sets fold into one summary row, so an answer a rule grades higher stays its own row.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
 what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
