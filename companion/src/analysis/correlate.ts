@@ -269,8 +269,7 @@ export function cleanDescription(d: string): string {
 /** A row's exact key without the host — what step 0 matches and recordReadingKeys hashes (#3261). */
 const readingKey = (e: ForensicEvent): string => `${e.timestamp} ${cleanDescription(e.description)}`;
 const exactKey = (e: ForensicEvent): string => `${readingKey(e)} ${shortHost(e.asset)}`; // step 0's key
-// The shown row: most SEVERE, then a COMMAND LINE (#1476; a typed write and launch never meet, #1557),
-// TRUST (#66), the longest text, then the unmarked row on a tie (#3760). The #3764 split reads it too.
+// Shown row: most SEVERE, COMMAND LINE (#1476, #1557), TRUST (#66), longest text, unmarked on a tie (#3760).
 const primaryOf = (events: readonly ForensicEvent[], trustMap?: SourceTrustMap): ForensicEvent =>
   [...events].sort(
     (a, b) =>
