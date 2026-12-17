@@ -252,7 +252,9 @@ export async function importOkta(
 
 // Import a Microsoft 365 Defender / Defender XDR advanced-hunting export (#2097). Deterministic (no
 // AI call): plain rows default Low; DCSync-shaped replication, AD FS DKM reads, Domain Admins
-// enumeration and delegated permission grants are graded up by mdeHuntingImport.ts.
+// enumeration and delegated permission grants are graded up by mdeHuntingImport.ts, as are Defender
+// detections, offensive tools (#3707) and process creations whose command line the shared command
+// tables grade (#3744).
 export async function importMdeHunting(
   ctx: ImportContext,
   caseId: string,

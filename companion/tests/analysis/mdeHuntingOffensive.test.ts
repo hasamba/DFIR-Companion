@@ -187,9 +187,16 @@ describe("offensive tool execution (#3707)", () => {
   });
 
   it("a name only mentioned in text, or a look-alike, stays Low", () => {
+    // On a non-process row the command line is the initiating process's, which the #3707 grades never
+    // read. (A ProcessCreated command line naming a tool is graded by the shared tables — #3744.)
     expect(
-      one({ FileName: "notepad.exe", ProcessCommandLine: "notepad.exe C:\\notes\\rubeus-howto.txt" })
-        .severity,
+      one({
+        ActionType: "FileCreated",
+        FileName: "notes.txt",
+        FolderPath: "C:\\notes\\notes.txt",
+        InitiatingProcessFileName: "notepad.exe",
+        InitiatingProcessCommandLine: "notepad.exe C:\\notes\\rubeus-howto.txt",
+      }).severity,
     ).toBe("Low");
     expect(one({ FileName: "mk.exe" }).severity).toBe("Low");
     expect(one({ FileName: "MyRubeusHelper.exe" }).severity).toBe("Low");
@@ -282,5 +289,79 @@ describe("review follow-ups (#3707)", () => {
     const r = parseMdeHunting([...noise, load].map((x) => JSON.stringify(x)).join("\n"), { maxEvents: 2000 });
     const kept = r.events.find((e) => e.path === "C:\\inetpub\\temp\\Rubeus.exe");
     expect(kept?.severity).toBe("Medium");
+  });
+});
+
+// #3744: a Defender ProcessCreated row carries its command line in its own field, so the
+// command-line tag rules (shadow-copy-delete, …) never saw it and recovery inhibition stayed Low.
+// The importer now grades the created process's command line with the shared tables Sysmon and
+// CrowdStrike rows go through.
+describe("Defender process command lines (#3744)", () => {
+  const created = (image: string, cmd: string, over: Record<string, unknown> = {}) =>
+    one({
+      FileName: baseOf(image),
+      FolderPath: image,
+      ProcessCommandLine: cmd,
+      InitiatingProcessFileName: "cmd.exe",
+      InitiatingProcessFolderPath: "C:\\Windows\\System32\\cmd.exe",
+      ...over,
+    });
+  function baseOf(p: string): string {
+    return p.split("\\").pop() ?? p;
+  }
+
+  it("grades shadow-copy deletion High with T1490", () => {
+    const e = created("C:\\Windows\\System32\\vssadmin.exe", "vssadmin.exe delete shadows /all /quiet");
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).toContain("T1490");
+  });
+
+  it("grades a backup-catalog deletion High without stamping credential dumping", () => {
+    const e = created("C:\\Windows\\System32\\wbadmin.exe", "wbadmin delete backup -keepVersions:0 -quiet");
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).not.toContain("T1003");
+  });
+
+  it("grades an encoded PowerShell command Medium", () => {
+    const e = created(
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "powershell.exe -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAA=",
+    );
+    expect(e.severity).toBe("Medium");
+  });
+
+  it("grades a process started from a temp folder Medium, as Sysmon does", () => {
+    const e = created("C:\\Users\\alice\\AppData\\Local\\Temp\\upd.exe", "upd.exe /s");
+    expect(e.severity).toBe("Medium");
+  });
+
+  it("grades an uncommon LOLBin image Medium even with a plain command line", () => {
+    const e = created("C:\\Windows\\System32\\mshta.exe", "mshta.exe C:\\Users\\alice\\page.hta");
+    expect(e.severity).toBe("Medium");
+  });
+
+  it("grades a command line naming a Kerberos attack tool as Sysmon does", () => {
+    const e = created("C:\\Windows\\System32\\notepad.exe", "notepad.exe C:\\notes\\rubeus-howto.txt");
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).toContain("T1558.003");
+  });
+
+  it("leaves an ordinary service host Low", () => {
+    const e = created("C:\\Windows\\System32\\svchost.exe", "C:\\Windows\\System32\\svchost.exe -k netsvcs");
+    expect(e.severity).toBe("Low");
+    expect(e.mitreTechniques ?? []).toEqual([]);
+  });
+
+  it("does not grade a file row by the command line of the process that wrote it", () => {
+    const e = one({
+      ActionType: "FileCreated",
+      FileName: "note.txt",
+      FolderPath: "C:\\Users\\alice\\Documents\\note.txt",
+      InitiatingProcessFileName: "vssadmin.exe",
+      InitiatingProcessFolderPath: "C:\\Windows\\System32\\vssadmin.exe",
+      InitiatingProcessCommandLine: "vssadmin.exe delete shadows /all /quiet",
+    });
+    expect(e.severity).toBe("Low");
+    expect(e.mitreTechniques ?? []).not.toContain("T1490");
   });
 });

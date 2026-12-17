@@ -1,5 +1,6 @@
 import type { Severity } from "./stateTypes.js";
-import { getCI } from "./siemImport.js";
+import { getCI, isSuspiciousCmd } from "./siemImport.js";
+import { tradecraftSignal } from "./tradecraftRules.js";
 import { readField } from "./mdeHuntingFields.js";
 
 // The process and object a Defender XDR advanced-hunting row is about, and the grades that read
@@ -9,8 +10,10 @@ import { readField } from "./mdeHuntingFields.js";
 // Low at that point is evicted before the tagger ever runs (the late attack-window Mimikatz
 // detections in #3707 never reached the timeline for exactly that reason).
 //
-// Grades key on the process IMAGE (exact basename), the object path or a registry key — never on a
-// tool name that only appears in free text, so a command line that mentions "rubeus" stays Low.
+// The #3707 grades key on the process IMAGE (exact basename), the object path or a registry key —
+// never on a tool name that only appears in free text. A ProcessCreated row's own command line is
+// graded separately by the shared command tables (#3744), exactly as a Sysmon row is, so there a
+// command line naming "rubeus" grades the way tradecraftRules.ts says.
 
 type Row = Record<string, unknown>;
 
@@ -133,9 +136,28 @@ function esentutlGrade(view: MdeProcessView): Grade | null {
   return VSS_SWITCH_RE.test(view.commandLine) ? { severity: "Medium", mitre: ["T1006"] } : null;
 }
 
+const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong: "High", weak: "Medium" };
+
+// The created process's command line through the shared tables Sysmon and CrowdStrike rows go
+// through (#3744): shadow-copy / backup deletion, encoded PowerShell, a user-writable image path.
+// ProcessCreated only — on every other action type the command line is the INITIATING process's,
+// and grading there would raise every file, registry and network row that process produced.
+// MITRE comes from tradecraftSignal alone: isSuspiciousCmd carries no technique, and siemImport's
+// T1003 default would call a `wbadmin delete backup` credential dumping.
+function commandLineGrade(action: string, view: MdeProcessView): Grade | null {
+  if (!PROCESS_CREATED_RE.test(action)) return null;
+  const tc = tradecraftSignal(view.processName, view.commandLine);
+  const susp = isSuspiciousCmd(view.processName, view.commandLine);
+  const weight = tc?.weight === "strong" || susp === "strong" ? "strong" : tc || susp ? "weak" : null;
+  return weight ? { severity: WEIGHT_SEVERITY[weight], mitre: [...(tc?.mitre ?? [])] } : null;
+}
+
 /** Every #3707 grade that matches this row; the caller keeps the most severe and unions MITRE. */
 export function offensiveGrades(action: string, view: MdeProcessView): Grade[] {
-  return [antivirusGrade(action, view), toolGrade(view), esentutlGrade(view)].filter(
-    (g): g is Grade => g !== null,
-  );
+  return [
+    antivirusGrade(action, view),
+    toolGrade(view),
+    esentutlGrade(view),
+    commandLineGrade(action, view),
+  ].filter((g): g is Grade => g !== null);
 }
