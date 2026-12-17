@@ -11,7 +11,7 @@ import {
   type DropOutcome,
   type SweepTally,
 } from "../../src/composition/dropBatch.js";
-import type { DropFileStat } from "../../src/analysis/dropScan.js";
+import type { DropFileStat, DropMoveTo } from "../../src/analysis/dropScan.js";
 import { noteImportSectionStart } from "../../src/analysis/importAttempt.js";
 import { notifyDropSweep } from "../../src/composition/dropImportNotify.js";
 import { HUNT_ZIP_LEDGER_DIR, openHuntZipLedger } from "../../src/composition/dropHuntZipLedger.js";
@@ -254,7 +254,7 @@ describe("a file whose import rejects (#3687)", () => {
   };
 
   it("is recorded as failed and moved, and the other files still finish", async () => {
-    const moved: [string, boolean][] = [];
+    const moved: [string, DropMoveTo][] = [];
     const recorded: string[] = [];
     const tally = await runDropSweep([stat("bad.jsonl.gz"), stat("good.json")], {
       ...base,

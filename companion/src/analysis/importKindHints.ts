@@ -10,6 +10,7 @@ import {
 } from "./macBinaryDetect.js";
 import { isBinaryPlist } from "./macosPersistence.js";
 import { binaryContentImportHint } from "./binaryText.js";
+import { azureConfigSnapshotSkipReason } from "./azureConfigSnapshot.js";
 
 /**
  * The v1 SessionLoginItems.sfl, a login-item container this codebase names but does not decode
@@ -64,6 +65,7 @@ export function binaryPlistImportHint(filename: string, text: string): string | 
 /** The first specific hint that applies, else undefined so the caller prints its generic list. */
 export function unknownImportHintFor(filename: string, text: string): string | undefined {
   return (
+    azureConfigSnapshotSkipReason(text) ?? // #3731: a snapshot that detection set aside
     capaFlavorHintFor(text) ??
     binaryArtifactHintFor(filename) ??
     binaryPlistImportHint(filename, text) ??

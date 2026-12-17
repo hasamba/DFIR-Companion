@@ -10,7 +10,7 @@
 import { extname, join } from "node:path";
 import type { FileHandle } from "node:fs/promises";
 import type { DropFailure, PendingRawInput } from "../analysis/dropStatus.js";
-import type { DropFileStat } from "../analysis/dropScan.js";
+import type { DropFileStat, DropMoveTo } from "../analysis/dropScan.js";
 import { IMAGE_EXTS, stuckMoveNote } from "../analysis/dropScan.js";
 import { addCounts, type ImportCounts } from "../analysis/importNotification.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
@@ -48,6 +48,8 @@ export interface DropOutcome {
   deferred?: string;
   /** The import's settled counts (#2982); absent when the path could not see its settle. */
   counts?: ImportCounts;
+  /** Set aside, not imported and not a failure (#3731): moved to `_skipped/`, logged SKIPPED with this reason. */
+  skipped?: string;
   /** The import wrote its own "import" activity entry (an offline collection, #3357): the sweep adds none (#3368). */
   selfLogged?: true;
 }
@@ -58,6 +60,8 @@ export interface SweepTally {
   failed: DropFailure[];
   warned: DropFailure[];
   pendingRawInputs: PendingRawInput[];
+  /** Set aside in `_skipped/` with the reason (#3731); absent in older tallies. */
+  skipped?: DropFailure[];
   /** Each finished evidence import's settled counts, null when it returned none (#2982); a batch adds one. */
   counts?: (ImportCounts | null)[];
 }
@@ -91,7 +95,7 @@ export interface DropSweepDeps {
   moveDropFile: (
     dropDir: string,
     relpath: string,
-    ok: boolean,
+    ok: DropMoveTo,
     processed?: ProcessedVersion,
   ) => Promise<void>;
   /** The file left the watched area: forget its settle memory and its PENDING mark. */
@@ -134,6 +138,7 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
     failed: [],
     warned: [],
     pendingRawInputs: [],
+    skipped: [],
     counts: [],
   };
   const ordered = sortByRelpath(ready);
@@ -378,11 +383,12 @@ async function recordOutcome(
   }
   // A failed move is named to the analyst, merged into the file's one warning or failure
   // entry (buildSweepLogEntries reads only the first warning per file) (#2281).
-  const moveNote = await d.moveDropFile(d.dropDir, file.relpath, res.ok, file).then(
+  const to = res.skipped ? "skipped" : res.ok;
+  const moveNote = await d.moveDropFile(d.dropDir, file.relpath, to, file).then(
     () => undefined,
     (e) => {
       logLine(`[drop] move failed for ${file.relpath}: ${(e as Error).message}`);
-      return stuckMoveNote(res.ok, (e as Error).message);
+      return stuckMoveNote(to, (e as Error).message);
     },
   );
   // A submitted file still counts as "imported" for the dashboard's drop banner (it was
@@ -399,6 +405,8 @@ async function recordOutcome(
       tallyCounts(tally, res.counts);
       if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
     }
+  } else if (res.skipped) {
+    tally.skipped?.push({ relpath: file.relpath, reason: joinReasons(res.skipped, moveNote) }); // runDropSweep always sets it
   } else
     tally.failed.push({
       relpath: file.relpath,

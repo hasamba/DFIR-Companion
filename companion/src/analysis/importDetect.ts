@@ -5,6 +5,7 @@
 
 import { isObject, getCI, getPath, str, parseConcatenatedJson } from "./siemImport.js";
 import { detectCloudJson } from "./cloudJsonDetect.js";
+import { azureConfigSnapshotLabel } from "./azureConfigSnapshot.js";
 import { cloudExportCsvKind } from "./cloudExportDetect.js";
 import { isAwsFlowLogLine } from "./awsFlowLogImport.js";
 import { isDiskImageLog } from "./diskImageAcquisitionLog.js";
@@ -125,6 +126,13 @@ function jsonSample(text: string): { root: unknown; sample: Row | null } {
     return { root, sample: root };
   }
   return { root, sample: null };
+}
+
+// An Azure configuration snapshot (#3731) is never imported: it takes only the unconfident SIEM
+// fallback's place, so every specific importer keeps first claim; the skip sentence is in importKindHints.
+function fallbackOrSkip(kind: ImportKind, sample: Row, text: string): ImportKind {
+  if (kind !== "siem" || isSiem(sample)) return kind;
+  return azureConfigSnapshotLabel(text) ? "unknown" : kind;
 }
 
 // ───────────────────────────── JSON record signatures (ordered) ─────────────────────────────
@@ -661,7 +669,7 @@ export function detectImportKind(filename: string, text: string): ImportKind {
     if (isRekallCommandList(root)) return "memory";
     // Intact's wrapper by PREFIX — ABOVE the structural checks, which a truncated payload defeats; its pattern is exact enough to claim nothing else (#776).
     if (looksLikeIntactPrefix(t)) return "memory";
-    if (sample) return vrHint(detectJson(root, sample));
+    if (sample) return vrHint(fallbackOrSkip(detectJson(root, sample), sample, t));
     // No representative object — but a Velociraptor-named file is still Velociraptor, so route it to
     // that importer rather than rejecting the whole file. This is what saved DetectRaptor's
     // HijackLibsMFT pack (a `{HijackLibInfo:{…}}` NDJSON shape jsonSample could not sample): the auto
