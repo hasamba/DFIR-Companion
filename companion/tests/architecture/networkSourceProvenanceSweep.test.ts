@@ -166,6 +166,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "gated",
     why: "an analyst-marked friendly IP tags the row trusted-activity (hideable, marked to synthesis); a claimed or unstamped address must never confer trust (#2561)",
   },
+  "azureThreatMerge.ts": {
+    kind: "agnostic",
+    why: "join key: a traffic analytics flow's own addresses against an NTAIpDetails threat address (#3724); the result is a grade on that flow, never a host claim",
+  },
   "dnsCrossUploadConnJoin.ts": {
     kind: "agnostic",
     why: "src|dst address-pair join key against a sensor DNS row's own client|answer; a wrong value yields a spurious pair, never a host claim, and the header already says 'never a proven same-host'",

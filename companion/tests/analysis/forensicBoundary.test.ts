@@ -1022,6 +1022,130 @@ describe("the S3 ransomware-precursor promotion is the one automatic super-timel
   });
 });
 
+describe("the Azure traffic analytics threat-flow promotion is a bounded automatic read (#3724)", () => {
+  // A deliberate exception (ARCHITECTURE.md → "One automatic read: the Azure traffic analytics threat
+  // flow promotion"; user decision on #3724): a flow demoted before the NTAIpDetails file that marks
+  // its address arrived is promoted back, Allowed High / Denied Low. Bounded: keyed by the import's own
+  // held threat addresses, re-checked on the importer-stamped envelope; capped; disclosed; no AI.
+  const MODULE = "../../src/analysis/ingest/azureThreatPromote.ts";
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const code = (rel: string) =>
+    read(rel)
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join("\n");
+  const producer = {
+    importer: "azure-traffic-analytics",
+    parserVersion: "1",
+    mappingVersion: "m",
+    ruleVersions: [],
+  };
+  const flowRow = (id: string, dst: string, importer = "azure-traffic-analytics") =>
+    ev({
+      id,
+      dstIp: dst,
+      canonical: {
+        schemaVersion: "1.1.0",
+        event: { category: "network", type: "flow", action: "allow" },
+        network: { source: { address: "10.0.0.4" }, destination: { address: dst } },
+        azureThreatFlow: { allowed: true },
+        producer: { ...producer, importer },
+      } as unknown as ForensicEvent["canonical"],
+    });
+  const threatRow = (ip: string) =>
+    ev({
+      canonical: {
+        schemaVersion: "1.1.0",
+        event: { category: "network", type: "indicator" },
+        azureThreatIntel: { ip, label: "C2 (traffic analytics threat intelligence)" },
+        producer,
+      } as unknown as ForensicEvent["canonical"],
+    });
+
+  it("reads the super-timeline only through the prefiltered batch reader keyed by the address, and imports nothing AI-related", () => {
+    const src = code(MODULE);
+    expect([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1])).toEqual(["eventBatchesWithText"]);
+    expect(src).toMatch(/store\.eventBatchesWithText\(caseId, ip\)/);
+    expect(src).not.toMatch(
+      /eventBatches\(|\.query\(|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/,
+    );
+    for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
+      expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
+  });
+
+  it("states its caps as named constants", async () => {
+    const m = await import("../../src/analysis/ingest/azureThreatPromote.js");
+    expect(m.THREAT_PROMOTE_MAX).toBe(200);
+    expect(m.THREAT_IPS_MAX).toBe(50);
+    expect(m.THREAT_SCAN_ROWS).toBe(5_000);
+  });
+
+  it("the importer hands the store to the promotion and reads nothing else; the seed and the merge pass never name it", () => {
+    const imp = code("../../src/analysis/ingest/azureTrafficImports.ts");
+    expect(imp).toMatch(/promoteThreatFlows\(\s*\{ superTimeline: ctx\.opts\.superTimelineStore,/);
+    expect(imp).not.toMatch(/superTimelineStore[?!]?\.\w+\(|eventBatches|scanWindow|promoteSuperTimeline/);
+    for (const rel of [
+      "../../src/analysis/ingest/azureThreatSeed.ts",
+      "../../src/analysis/azureThreatMerge.ts",
+      "../../src/analysis/azureTrafficAnalytics.ts",
+    ])
+      expect(code(rel), rel).not.toMatch(/superTimeline|SuperTimeline/);
+  });
+
+  it("promotes only open flows of the importer with that exact address, under the cap, whatever the store returns", async () => {
+    const m = await import("../../src/analysis/ingest/azureThreatPromote.js");
+    const IP = "203.0.113.90";
+    const rows = [
+      ...Array.from({ length: m.THREAT_PROMOTE_MAX + 30 }, (_, i) => flowRow(`ok${i}`, IP)),
+      flowRow("near", "203.0.113.9"), // the text search over-returns a neighbour
+      flowRow("other", IP, "azure-vnet-flow"), // another importer's flow
+      ev({ id: "plain", dstIp: IP }), // no envelope
+    ];
+    const terms: string[] = [];
+    const result = await m.promoteThreatFlows(
+      {
+        superTimeline: {
+          eventBatchesWithText: async function* (_c: string, term: string) {
+            terms.push(term);
+            for (let i = 0; i < rows.length; i += 100) yield rows.slice(i, i + 100);
+          },
+        },
+        forensic: { hasForensicEventIds: async () => new Set<string>() },
+      },
+      "c1",
+      [threatRow(IP), threatRow("not-an-ip")],
+    );
+    expect(result.events).toHaveLength(m.THREAT_PROMOTE_MAX);
+    expect(result.events.every((e) => e.id.startsWith("ok") && e.severity === "High")).toBe(true);
+    expect(terms).toEqual([IP]); // only the IP-shaped address is looked up
+    expect(m.threatPromotionNote(result)).toMatch(/30 more not promoted \(cap 200/);
+  });
+
+  it("stops an address's scan at the row cap and says so in the import note", async () => {
+    const m = await import("../../src/analysis/ingest/azureThreatPromote.js");
+    let read = 0;
+    const result = await m.promoteThreatFlows(
+      {
+        superTimeline: {
+          // An endless store: every batch is full of rows that are not flows.
+          eventBatchesWithText: async function* () {
+            for (;;) {
+              read += 500;
+              yield Array.from({ length: 500 }, (_, i) => ev({ id: `n${read}-${i}` }));
+            }
+          },
+        },
+        forensic: { hasForensicEventIds: async () => new Set<string>() },
+      },
+      "c1",
+      [threatRow("203.0.113.90")],
+    );
+    expect(read).toBe(m.THREAT_SCAN_ROWS + 500); // it stops in the first batch past the cap
+    expect(result.scanTruncated).toBe(true);
+    expect(m.threatPromotionNote(result)).toMatch(/stopped after 5000 super-timeline rows/);
+  });
+});
+
 describe("Watson's forensic lookup reads the forensic timeline only (Task 11)", () => {
   // Watson may ask for more events than its packet carries. The forensic lookup selects from the
   // scoped forensic timeline its round already loads, never the raw record or any store behind it.
