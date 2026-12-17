@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { getCI, isObject, str } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
+import { isCollectorClientExePath, isCollectorToolTreePath } from "./detectionStackPaths.js";
 
 type Row = Record<string, unknown>;
 
@@ -115,6 +116,39 @@ export function isThorScannerNoise(row: unknown, artifact = ""): boolean {
   return !!getCI(row, "scanid") || !!getCI(row, "log_version") || /\bthor\b|thorzip/i.test(artifact);
 }
 
+// The fields that can name what THOR scanned. Every path-shaped one must be the collector's own.
+const SUBJECT_LOCATION_KEYS = [
+  "process_name",
+  "image_name",
+  "image_file",
+  "image_path",
+  "file",
+  "filename",
+  "filepath",
+  "path",
+];
+
+/**
+ * Is this finding's SUBJECT the collector's own tooling (#3754): its client exe or a file in its
+ * anchored Tools tree? Only then may the row carry `origin: "collector"`, which the settle tagger
+ * honours — so the claim is narrow. A log-entry or command finding never qualifies (its `file` is the
+ * log the line came from, and a command line is not a location); every path-shaped candidate field —
+ * every field describe() may name as the subject included — must agree; and a bare name must be the
+ * basename of one of them. A `\Velociraptor\` folder elsewhere or a sample-corpus
+ * folder is a name an intruder can pick (#720): those are demoted to Info but stay raisable.
+ * `get` reads one field: the THOR importer reads its own lower-case keys exactly, the Velociraptor
+ * path reads case-insensitively like the rest of thorFields (#3760).
+ */
+export function isCollectorOwnedSubject(row: Row, get: (r: Row, k: string) => unknown = getCI): boolean {
+  if (str(get(row, "entry")).trim() || str(get(row, "command")).trim()) return false;
+  const values = SUBJECT_LOCATION_KEYS.map((k) => str(get(row, k)).trim()).filter(Boolean);
+  const paths = values.filter((v) => /[\\/]/.test(v));
+  if (paths.length === 0) return false;
+  if (!paths.every((p) => isCollectorClientExePath(p) || isCollectorToolTreePath(p))) return false;
+  const names = new Set(paths.map((p) => (p.split(/[\\/]/).pop() ?? "").toLowerCase()));
+  return values.every((v) => /[\\/]/.test(v) || names.has(v.toLowerCase()));
+}
+
 export interface ThorFields {
   severity: Severity;
   description: string; // the row TITLE — deliberately free of " - " (see dashboard-text.js splitEventTitle)
@@ -126,6 +160,7 @@ export interface ThorFields {
   md5?: string;
   processName?: string;
   parentName?: string;
+  collectorOwned?: true; // the subject is the collector's own exe / Tools tree (#3760)
 }
 
 /**
@@ -189,6 +224,7 @@ export function thorFields(
     : firstStr(r, ["file", "image_file", "filepath", "image_path", "path"]) || undefined;
   const procName = firstStr(r, ["process_name", "image_name"]);
   const parent = firstStr(r, ["parent"]);
+  const collectorOwned = isCollectorOwnedSubject(r);
 
   return {
     // The scanner's grade, with two changes. A Notice from a lifecycle module (the "Lite version" and
@@ -207,8 +243,10 @@ export function thorFields(
     // The subject and rule are HASHED, not truncated, into the key. Slicing a fixed width off the
     // front discards exactly the tail that tells two long log entries apart, and aggregateEvents then
     // collapses them into one counted row — the loss this subject-aware key exists to prevent.
+    // A copy on the collector's own tooling gets its own group (#3760): the aggregator takes origin
+    // from a group's first row, so a marked and an unmarked copy must never share a key.
     aggKey:
-      `thor|${ctx.host ?? ""}|${module}|${message}|${digest(subject + "|" + firstStr(r, ["rulename_1", "matched_1", "reason_1"]))}`
+      `${collectorOwned ? "thor-collector" : "thor"}|${ctx.host ?? ""}|${module}|${message}|${digest(subject + "|" + firstStr(r, ["rulename_1", "matched_1", "reason_1"]))}`
         .toLowerCase()
         .slice(0, 400),
     mitre: pickTechniques(r),
@@ -217,6 +255,7 @@ export function thorFields(
     ...(subjectIsEntry ? {} : (hash(r, ["md5", "image_md5"], 32) ?? {})),
     ...(procName ? { processName: baseName(procName) } : {}),
     ...(parent ? { parentName: baseName(parent) } : {}),
+    ...(collectorOwned ? { collectorOwned: true as const } : {}),
   };
 }
 

@@ -12,12 +12,17 @@
 import { parseAzureTraffic, parseAzureTrafficFile } from "../azureTrafficFile.js";
 import { AZURE_TRAFFIC_SOURCE, type AzureTrafficParseResult } from "../azureTrafficAnalytics.js";
 import { deltaSchema } from "../responseSchema.js";
-import { applySeverityFloor } from "../severityFloor.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { describeFloor } from "./floorNote.js";
 import { abortIfCancelled, noteEmptyImport } from "./importState.js";
-import { infoOverflow, overflowClause, prepareOverflow, type OverflowWrite } from "./azureTrafficOverflow.js";
+import {
+  floorKept,
+  infoOverflow,
+  overflowClause,
+  prepareOverflow,
+  type OverflowWrite,
+} from "./azureTrafficOverflow.js";
 import type { ImportContext } from "./importContext.js";
 import { recordCounts, recordParsedImport } from "./parsedDebug.js";
 import { seedKnownThreats, threatSeedNote, type ThreatSeed } from "./azureThreatSeed.js";
@@ -150,7 +155,8 @@ async function commitAzureTraffic(
   seed: ThreatSeed,
   opts: AzureTrafficImportOptions,
 ): Promise<InvestigationState> {
-  const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
+  // One floor decision for the kept rows and the over-cap rows (#3757).
+  const parsed = { ...parsedRaw, events: floorKept(parsedRaw.events, parsedRaw.overflow, opts.minSeverity) };
   // Earlier flows the threat rows entering the forensic timeline now mark (#3724): the one raw read.
   const promoted = await promoteThreatFlows(
     { superTimeline: ctx.opts.superTimelineStore, forensic: ctx.opts.stateStore },
@@ -177,7 +183,9 @@ async function commitAzureTraffic(
     !overflow?.written &&
     promoted.events.length === 0
   ) {
-    const empty = [detail, dedupNote].filter(Boolean).join(", ");
+    const floored = parsedRaw.events.length - parsed.events.length;
+    const floorNote = floored ? `${floored} event(s) below the severity floor` : "";
+    const empty = [floorNote, detail, dedupNote].filter(Boolean).join(", ");
     return noteEmptyImport(ctx, caseId, opts, AZURE_TRAFFIC_SOURCE, parsed.total, empty || undefined);
   }
   const clauses = await ledgerClauses(ctx, caseId, "azure-traffic-analytics", dedupNote, parsed.events);

@@ -813,7 +813,8 @@ const META_KEY = /^(_ts|_Source|_Artifact|ArtifactName)$/i;
 
 function mapGeneric(row: Row, artifact: string, host: string, sink: Map<string, SiemIoc>): MappedEvent {
   // A THOR or BAM finding streamed through an artifact — Artifact + host let each prove itself.
-  const special = thorFields(row, { artifact, host }) ?? bamFields(row, { artifact, host });
+  const thor = thorFields(row, { artifact, host });
+  const special = thor ?? bamFields(row, { artifact, host });
   const { sha256, md5 } = collectRowIocs(row, sink);
   scrapeEvidence(row, sink); // URLs/IPs/hashes embedded in Message/Line/Content (key-driven extractors miss these)
   const msg = firstStr(row, GENERIC_MSG_KEYS);
@@ -843,7 +844,10 @@ function mapGeneric(row: Row, artifact: string, host: string, sink: Map<string, 
   // collector binary itself and the cached simulation corpus, exactly as the standalone THOR importer
   // does — demote on a detection-tooling LOCATION (never a bare filename). Same predicate as mapYara
   // and thorImport, so the three ingest paths agree on what "the tool found itself" means.
-  if (severity !== "Info" && (isDetectionToolLocation(procName) || isDetectionToolLocation(path))) {
+  // A THOR subject on the collector's own exe / Tools tree counts too: a ProcessCheck row may name it
+  // only in a full process_name path, which procName has already cut to its basename (#3760).
+  const selfScan = thor?.collectorOwned || isDetectionToolLocation(procName) || isDetectionToolLocation(path);
+  if (severity !== "Info" && selfScan) {
     severity = "Info";
   }
 
@@ -885,6 +889,8 @@ function mapGeneric(row: Row, artifact: string, host: string, sink: Map<string, 
   if (special?.mitre.length) m.mitre = [...special.mitre];
   for (const id of ransomMitre) if (!m.mitre.includes(id)) m.mitre.push(id);
   applyMftTimeHints(row, m); // MFT rows: $SI/$FN timestomping (T1070.006, → Medium) + copied-binary lead
+  // THOR rows only, and only while still Info: the settle tagger keeps it there (#3754, #3760)
+  if (thor?.collectorOwned && m.severity === "Info") m.origin = "collector";
   return m;
 }
 
@@ -1522,7 +1528,7 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
       // A DETECTION rule pack row that matched no signature lands in the generic key=value dump at
       // Info, invisible to synthesis; floor it to Medium ("a named rule fired"), only ever raising.
       if (!rdpArt && isDetectionArtifact(artifact)) {
-        for (const m of ms) if (m && m.severity === "Info") m.severity = "Medium";
+        for (const m of ms) if (m && m.severity === "Info" && m.origin !== "collector") m.severity = "Medium";
       }
       // A FLAT Windows row (bare EventID, no wrapper) also lands here — see overlayFlatWindowsEid.
       if (!rdpArt) for (const m of ms) if (m) overlayFlatWindowsEid(row, m);
