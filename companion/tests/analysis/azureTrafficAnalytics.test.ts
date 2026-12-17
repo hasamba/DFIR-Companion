@@ -287,6 +287,19 @@ describe("the event cap", () => {
     expect(r.overCap).toEqual({ Info: 3 });
     expect(r.groups).toBe(5);
   });
+
+  it("hands back the over-cap groups, graded and described, instead of discarding them (#3725)", async () => {
+    const rows = [
+      egressRow([pub("198.51.100.7", 2 * GIB, 0)]),
+      ...[1, 2, 3, 4].map((n) => netRow({ DestIp: `10.20.3.${n}` })),
+    ];
+    const r = await parseAzureTraffic(jsonl(rows), { maxEvents: 2 });
+    expect(r.overflow).toHaveLength(3);
+    expect(r.overflow.every((e) => e.severity === "Info")).toBe(true);
+    expect(r.overflow.every((e) => e.description.length > 0)).toBe(true);
+    const all = [...r.events, ...r.overflow].map((e) => e.dstIp).sort();
+    expect(new Set(all).size).toBe(5);
+  });
 });
 
 describe("reading from disk", () => {

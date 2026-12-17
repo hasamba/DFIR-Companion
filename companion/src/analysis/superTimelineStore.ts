@@ -213,7 +213,7 @@ export class SuperTimelineStore {
 
   constructor(
     private readonly cases: CaseStore,
-    private readonly max: number = DEFAULT_SUPER_MAX,
+    readonly max: number = DEFAULT_SUPER_MAX,
     private readonly operationalMetrics?: OperationalMetricsStore,
   ) {
     this.scanMemo = new SuperScanMemo(() => this.cases.casesRoot);
