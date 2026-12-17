@@ -26,9 +26,10 @@ records the grade the importer gave, so a later re-import of the same file canno
 
 This happens only when automatic tagging is on (`TAGGER_AUTO`) and the tagger scope is not
 super-timeline only. It does not apply to Watson chat pastes, where the tagger's raises wait for your
-approval. Large cloud audit exports that are read in a stream grade their batches the same way; the
-other streamed reads (Plaso, large Velociraptor and Windows log files) and the few importers that apply
-their own limit (THOR, Azure DNS, Google Workspace, firewall and VPN logs) do not yet. A rule hit does not
+approval. Large cloud audit exports that are read in a stream grade their batches the same way, and so
+do THOR reports and Azure DNS query logs (also when a large Azure DNS file is read from disk), which
+apply their own limit. The other streamed reads (Plaso, large Velociraptor files, and large Windows
+log files other than Azure DNS) do not yet. A rule hit does not
 make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
