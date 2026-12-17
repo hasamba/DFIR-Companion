@@ -122,8 +122,9 @@ timeline**, `Info` telemetry into the **super-timeline** only. Then:
 
 > **The model reads the forensic timeline. Nothing automatic reads the raw record.**
 
-One automatic, keyed read is the named exception (#2563): see "One automatic read: the S3
-ransomware-precursor promotion" below. It promotes; the model still never reads the raw record.
+Automatic, keyed reads are named exceptions: the S3 ransomware-precursor promotion (#2563), the
+Athar-matched IP promotion (#3169) and the Azure traffic analytics threat-flow promotion (#3724), each
+below. They promote; the model still never reads the raw record.
 
 The reason is not tidiness. A real case carries tens of thousands of prefetch, amcache and shellbag
 rows. Feeding them to a model exhausts the token budget and drowns the signal that earned the
@@ -432,6 +433,36 @@ check over a stored change, and the incremental merge holds both halves as LOAD 
 before #2563 carry no `awsPrecursor` block and are not joined. `forensicBoundary.test.ts` enforces
 the bounds: only this module reads the super-timeline from an import path, only through `query`
 with the key as the search term, under the caps, and it imports nothing AI-related.
+
+### One automatic read: the Azure traffic analytics threat-flow promotion (#3724)
+
+A **deliberate, named exception**, decided by the user on #3724. An NTAIpDetails row marks an address as
+a threat; a traffic analytics flow to or from it is High when allowed and Low when denied. A Log
+Analytics export puts the two tables in separate files. When the flow file comes first, an ordinary
+flow is `Info` and the demote moves it to the super-timeline, so no merge pass can raise it when the
+threat file arrives.
+
+So when a traffic analytics import puts threat rows into the forensic timeline (after the ledger's
+dedup and the severity floor), `analysis/ingest/azureThreatPromote.ts` looks their addresses up in the
+super-timeline and puts the flows into the import's forensic delta, raised, with a
+`[threat address: …]` note that says they were promoted. The bounds:
+
+- **Keyed and structured.** At most 50 threat addresses per import, IP shapes only. The read is the
+  super-timeline's prefiltered batch reader on the address (a keyset scan with the stored-JSON
+  prefilter in SQL, no counts or facets), at most 5,000 candidate rows per address. A row is kept only if
+  its importer-stamped envelope says it is a traffic analytics flow no threat has graded yet, with
+  that exact source or destination address.
+- **Capped and disclosed.** At most 200 rows per import, allowed (High) before denied (Low), earliest
+  first. The import's case timeline note says how many were promoted, how many were left (with the
+  advice to search the address), and when an address or scan cap stopped the lookup.
+- **No AI.** The model sees a promoted row only once it is in the forensic timeline.
+
+The other two orders need no exception. A flow file imported after its threat file is seeded with the
+threat rows the forensic timeline holds (`azureThreatSeed.ts`), so it is graded before the event cap
+and the floor, as in one upload. A flow already in the forensic timeline is raised by the merge chain's
+`azureThreatMerge.ts` pass, and the incremental merge holds threat rows and open flows as LOAD rows.
+Threat rows imported before #3724 carry no `azureThreatIntel` block and are not joined.
+`forensicBoundary.test.ts` enforces the bounds.
 
 ### One more automatic read: the Athar-matched IP promotion (#3169)
 
