@@ -135,6 +135,7 @@ const synthesisCoverageSchema = z.object({
   busyPeriodEnd: z.string().catch(""),
   sentInBusyPeriod: z.number().catch(0), // prompt rows inside that period
   sentOutsideBusyPeriod: z.number().catch(0), // dated prompt rows outside it
+  signInSeatsOutsideBusyPeriod: z.number().catch(0), // reserved seats for suspicious sign-ins outside it (#3733)
   promptTokensEstimate: z.number().catch(0), // ~size of the assembled synthesis prompt, in tokens
 });
 
@@ -165,7 +166,7 @@ export function buildSynthesisCoverage(input: {
   omittedCloudOperations?: number;
   // #3708: copies folded before selection, and how the sent rows split around the busiest period.
   foldedCopies?: number;
-  busyPeriod?: { start: string; end: string; inside: number; outside: number } | null;
+  busyPeriod?: { start: string; end: string; inside: number; outside: number; signInSeats?: number } | null;
 }): SynthesisCoverage {
   const nn = (n: number): number => (n > 0 ? n : 0);
   const omittedInfo = nn(input.omittedInfo ?? 0);
@@ -185,6 +186,7 @@ export function buildSynthesisCoverage(input: {
     busyPeriodEnd: input.busyPeriod?.end ?? "",
     sentInBusyPeriod: nn(input.busyPeriod?.inside ?? 0),
     sentOutsideBusyPeriod: nn(input.busyPeriod?.outside ?? 0),
+    signInSeatsOutsideBusyPeriod: nn(input.busyPeriod?.signInSeats ?? 0),
     promptTokensEstimate: nn(input.promptTokensEstimate),
   };
 }

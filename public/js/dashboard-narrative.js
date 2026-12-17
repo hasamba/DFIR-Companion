@@ -243,6 +243,7 @@
         account: "account logons",
         operation: "cloud operations",
         burst: "busiest-period Medium",
+        signin: "sign-ins outside busiest period",
         anchor_context: "context",
         corroborated: "corroborated",
         technique: "technique",
@@ -282,6 +283,9 @@
         const t = (iso) => `${String(iso).slice(0, 16).replace("T", " ")} UTC`;
         const sent = (cv.sentInBusyPeriod || 0) + (cv.sentOutsideBusyPeriod || 0);
         txt += ` · busiest period ${esc(t(cv.busyPeriodStart))}–${esc(t(cv.busyPeriodEnd))}: ${(cv.sentInBusyPeriod || 0).toLocaleString()} of ${sent.toLocaleString()} sent row${sent === 1 ? "" : "s"} inside, ${(cv.sentOutsideBusyPeriod || 0).toLocaleString()} outside`;
+        // #3733: reserved seats for suspicious cloud sign-ins outside that period.
+        if (cv.signInSeatsOutsideBusyPeriod > 0)
+          txt += ` (${cv.signInSeatsOutsideBusyPeriod.toLocaleString()} kept for suspicious sign-ins)`;
       }
       if (cv.foldedCopies > 0)
         txt += ` · ${cv.foldedCopies.toLocaleString()} duplicate export cop${cv.foldedCopies === 1 ? "y" : "ies"} folded`;

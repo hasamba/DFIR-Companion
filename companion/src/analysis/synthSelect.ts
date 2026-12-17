@@ -36,6 +36,7 @@ import {
   keepAnchorsWithBusyShare,
   type BusyPeriod,
 } from "./synthBusyPeriod.js";
+import { outOfBurstSignIns, seatSignIns, signInPairKeys, signInSeatCap } from "./synthSignInSeats.js";
 import {
   capDisclosure,
   rankCompromisedAssets,
@@ -258,7 +259,7 @@ export function selectSynthesisEventsAnnotated(
     );
     const ranked = [...anchorEvents].sort(anchorRank(rarityOf));
     // #3708: the busy period's Medium rows take a few anchor seats, and its High rows a guaranteed share.
-    const busy = busyShare(events, ranked, anchorBudget, max, seatOptions.busyPeriod, rarityOf);
+    const busy = busyShare(events, ranked, anchorBudget, max, seatOptions, rarityOf);
     const keptAnchors = busy ? busy.anchors : ranked.slice(0, anchorBudget);
 
     const kept = new Map<string, SelectionClass>(keptAnchors.map((e) => [e.id, "anchor" as const]));
@@ -267,6 +268,8 @@ export function selectSynthesisEventsAnnotated(
     swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy?.reserved);
     // Seated after the swap, so the swap (anchors only) can never take a reserved Medium seat.
     for (const e of busy?.medium ?? []) if (kept.size < max && !kept.has(e.id)) kept.set(e.id, "burst");
+    // #3733: then the out-of-burst sign-ins; a seat a shown pair leaves unused goes back to the anchors.
+    if (busy) seatSignIns(events, ranked, kept, busy.signIns, max);
     // A trimmed anchor no longer shows its command, so a seat it shadowed is needed again; such a seat
     // takes an earliest-reserve slot, never an anchor's.
     let seated = 0;
@@ -331,6 +334,17 @@ export function selectSynthesisEventsAnnotated(
     for (const e of missingOperations(events, skip).slice(0, opWant)) {
       if (capacityLeft() <= 0) break;
       claim(e.id, "operation");
+    }
+  }
+
+  // RESERVED (#3733): one row per suspicious cloud sign-in pair outside the busiest period, earliest
+  // first, that no seated row shows. Before the fractional fills, like the operation seats.
+  if (seatOptions.busyPeriod) {
+    const shown = signInPairKeys(events.filter((e) => classOf.has(e.id)));
+    for (const key of seatOptions.shownSignIns ?? []) shown.add(key);
+    for (const e of outOfBurstSignIns(events, seatOptions.busyPeriod, shown).slice(0, signInSeatCap(max))) {
+      if (capacityLeft() <= 0) break;
+      claim(e.id, "signin");
     }
   }
 
@@ -442,23 +456,40 @@ export interface CommandSeatOptions {
   shownOperations?: ReadonlySet<string>;
   /** The busiest suspicious period (#3708): a guaranteed seat share when the anchors overflow. */
   busyPeriod?: BusyPeriod | null;
+  /** Cloud sign-in account + address pairs the caller already shows (pinned rows, #3733). */
+  shownSignIns?: ReadonlySet<string>;
 }
 
 // Overflow (#3708): with a busy period, up to busyMediumCap(max) of the anchor seats go to its Medium
 // rows (never a Critical's seat), and the anchors kept from what is left give the period its share.
+// #3733: then up to signInSeatCap(max) more go to out-of-burst sign-ins (one per pair a Critical or
+// pinned row does not show), seated by seatSignIns.
 function busyShare(
   events: readonly ForensicEvent[],
   ranked: readonly ForensicEvent[],
   anchorBudget: number,
   max: number,
-  period: BusyPeriod | null | undefined,
+  seatOptions: CommandSeatOptions,
   rarityOf?: (e: ForensicEvent) => number,
-): { anchors: ForensicEvent[]; reserved: ReadonlySet<string>; medium: ForensicEvent[] } | null {
+): {
+  anchors: ForensicEvent[];
+  reserved: ReadonlySet<string>;
+  medium: ForensicEvent[];
+  signIns: ForensicEvent[];
+} | null {
+  const period = seatOptions.busyPeriod;
   if (!period) return null;
-  const critical = ranked.filter((e) => e.severity === "Critical").length;
+  const criticalRows = ranked.filter((e) => e.severity === "Critical");
+  const critical = criticalRows.length;
   const room = Math.max(0, Math.min(busyMediumCap(max), anchorBudget - critical));
   const medium = busyMediumRows(events, period, new Set<string>(), rarityOf).slice(0, room);
-  return { ...keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length), medium };
+  const shown = new Set([...signInPairKeys(criticalRows), ...(seatOptions.shownSignIns ?? [])]);
+  const signIns = outOfBurstSignIns(events, period, shown).slice(
+    0,
+    Math.max(0, Math.min(signInSeatCap(max), anchorBudget - critical - medium.length)),
+  );
+  const kept = keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length - signIns.length);
+  return { ...kept, medium, signIns };
 }
 
 // Overflow rank of the anchors: severest, then rarest, then earliest. The tail is dropped first.

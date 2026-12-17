@@ -182,6 +182,7 @@ export async function buildSynthesisPrompt(
     omittedInfo: timeline.omittedInfo,
     foldedCopies: timeline.foldedCopies,
     busyPeriod: timeline.busyPeriod,
+    signInSeats: timeline.selection.counts.signin,
     promptTokensEstimate: overhead + estimateTokens(timelineText),
   });
 
@@ -219,6 +220,8 @@ export interface CoverageInput {
   omittedInfo: number;
   foldedCopies: number;
   busyPeriod: BusyPeriod | null;
+  /** Reserved seats the final selection gave suspicious sign-ins outside that period (#3733). */
+  signInSeats?: number;
   promptTokensEstimate: number;
 }
 
@@ -282,6 +285,7 @@ export function auditCoverage(i: CoverageInput): CoverageAudit {
             start: i.busyPeriod.start,
             end: i.busyPeriod.end,
             ...splitByBusyPeriod(i.promptEvents, i.busyPeriod),
+            signInSeats: i.signInSeats ?? 0,
           }
         : null,
       promptTokensEstimate: i.promptTokensEstimate,
