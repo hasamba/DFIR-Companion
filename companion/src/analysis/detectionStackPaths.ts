@@ -157,3 +157,14 @@ export function isCollectorToolTreePath(value: string): boolean {
   const v = (value || "").trim().replace(DEVICE_PREFIX, "");
   return COLLECTOR_TOOL_TREE.test(v) && !PATH_TRAVERSAL.test(v);
 }
+
+// The collector's CLIENT EXE at its install root — the file the 64-bit MSI writes, anchored the same
+// way as the Tools tree above (#3754). A THOR sweep flags this exe itself (the real self-scan row is a
+// ProcessCheck on `C:\Program Files\Velociraptor\Velociraptor.exe`). Only the exe, not the whole
+// install root: any other file there is one this predicate cannot vouch for.
+const COLLECTOR_CLIENT_EXE = /^[a-z]:[\\/]program files[\\/]velociraptor[\\/]velociraptor\.exe$/i;
+
+export function isCollectorClientExePath(value: string): boolean {
+  const v = (value || "").trim().replace(DEVICE_PREFIX, "");
+  return COLLECTOR_CLIENT_EXE.test(v) && !PATH_TRAVERSAL.test(v);
+}

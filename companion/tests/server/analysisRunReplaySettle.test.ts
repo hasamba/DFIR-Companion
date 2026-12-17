@@ -56,7 +56,8 @@ let root: string;
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (root) await rm(root, { recursive: true, force: true });
+  // Windows can still hold the case database open for a moment after the response (EBUSY).
+  if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 async function harness() {
