@@ -31,7 +31,7 @@ export interface OverflowWrite {
   written: boolean;
   /** Info groups the import's minimum-severity floor removed. */
   floored: number;
-  /** The groups now in the case, for the record ledger; empty when an eviction may have taken any. */
+  /** The groups now in the case, for the record ledger; empty when an eviction may take any. */
   settled: SiemEvent[];
 }
 
@@ -86,10 +86,10 @@ export function prepareOverflow(
   rows: SiemEvent[],
   floored: number,
   opts: { idPrefix: string; label: string; source: string },
-): { write(caseId: string): Promise<OverflowWrite> } {
+): { write(caseId: string, keptRows: number): Promise<OverflowWrite> } {
   const events = superShape(rows, opts.idPrefix, opts.label, opts.source);
   return {
-    async write(caseId) {
+    async write(caseId, keptRows) {
       const store = ctx.opts.superTimelineStore;
       const base = { offered: rows.length, floored, retained: 0, evicted: 0 };
       if (!store || !events.length) return { ...base, written: false, settled: [] };
@@ -99,9 +99,12 @@ export function prepareOverflow(
         retained += r.retained;
         evicted += r.evicted.count;
       }
-      // An eviction during these appends may have taken some of these rows: leave every one of them
-      // unseen, so a re-import can bring back what went (a possible duplicate, never a loss).
-      return { ...base, retained, evicted, written: true, settled: evicted ? [] : rows };
+      // An eviction during these appends may have taken some of these rows, and so may the settle's
+      // dual-write of the kept rows that follows this import (insertion order: these go before them).
+      // Either way leave every one of them unseen, so a re-import can bring back what went (a possible
+      // duplicate, never a loss).
+      const room = !evicted && (await store.meta(caseId)).rows + keptRows <= store.max;
+      return { ...base, retained, evicted, written: true, settled: room ? rows : [] };
     },
   };
 }
@@ -121,9 +124,10 @@ export function overflowClause(
       `${w.offered} Info flow group(s) over the event cap (DFIR_MAX_EVENTS) sent to the super-timeline ` +
         `(searchable, not read by the AI)` +
         (w.written ? "" : " (NOT written — no super-timeline store configured)") +
-        (w.evicted
-          ? `; the super-timeline cap evicted ${w.evicted} row(s) on the way, so these groups are not ` +
-            `marked imported and a re-import can bring back any that went`
+        (w.evicted ? `; the super-timeline cap evicted ${w.evicted} row(s) on the way` : "") +
+        (w.written && !w.settled.length
+          ? `; the super-timeline is at its cap, so these groups are not marked imported and a ` +
+            `re-import can bring back any the cap drops`
           : ""),
     );
   }

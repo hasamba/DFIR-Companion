@@ -184,6 +184,18 @@ describe("Azure traffic analytics import (#3693)", () => {
     });
   });
 
+  it("over-cap groups the kept rows' super-timeline copy could evict stay re-importable", async () => {
+    // A cap of one: the over-cap row fits, but the kept row's dual-write at settle would evict it.
+    const file = jsonl([egressRow([pub("198.51.100.7", 3 * GIB, 0)]), netRow({ DestIp: "10.20.3.1" })]);
+    await withCap("1", async () => {
+      const { pipeline } = await makePipeline(true, 1);
+      const capped = await pipeline.importAzureTraffic("c1", file, opts("t1"));
+      expect(lastNote(capped)).toContain("not marked imported");
+      const second = await pipeline.importAzureTraffic("c1", file, opts("t2"));
+      expect(lastNote(second)).toContain("1 duplicate record(s) skipped");
+    });
+  });
+
   it("a denial the case already holds still makes this export's later allow denied-then-allowed", async () => {
     const { pipeline } = await makePipeline();
     const denied = netRow({

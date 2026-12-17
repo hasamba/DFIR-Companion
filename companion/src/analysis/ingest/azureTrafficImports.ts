@@ -124,7 +124,7 @@ async function writeOverflow(
     source: AZURE_TRAFFIC_SOURCE,
   });
   abortIfCancelled(opts.signal);
-  return pending.write(caseId);
+  return pending.write(caseId, body.forensicEvents.length);
 }
 
 async function commitAzureTraffic(
