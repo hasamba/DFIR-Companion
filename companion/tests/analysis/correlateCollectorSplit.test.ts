@@ -53,6 +53,23 @@ const both = <X>(a: X, b: X): X[][] => [
   [b, a],
 ];
 
+// The collector's own launch as Sysmon recorded it (marked) and as an EDR recorded it (unmarked), and a
+// file listing of the launched binary in the same second.
+const sysmonLaunch = row("s1", {
+  origin: "collector",
+  description: "Process Create (rule 2c) — yara64.exe with a long collector command line",
+  commandLine: `"${TOOL}" -r rules.yar C:\\`,
+  pid: 4242,
+  sources: ["Sysmon"],
+});
+const edrLaunch = row("e1", {
+  description: "EDR: process yara64.exe",
+  commandLine: `"${TOOL}" -r rules.yar C:\\`,
+  pid: 4242,
+  sources: ["EDR"],
+});
+const launchListing = row("m1", { description: "file listed", sources: ["MFT"] });
+
 const marked = (out: ForensicEvent[]) => out.filter((e) => e.origin === "collector");
 const plain = (out: ForensicEvent[]) => out.filter((e) => e.origin !== "collector");
 
@@ -130,29 +147,17 @@ describe("a collector row never holds a different unmarked Info row (#3764)", ()
     }
   });
 
-  it("a process reading joined by pid does not bridge its path neighbour under the collector row", () => {
-    const sysmon = row("s1", {
-      origin: "collector",
-      description: "Process Create (rule 2c) — yara64.exe with a long collector command line",
-      commandLine: `"${TOOL}" -r rules.yar C:\\`,
-      pid: 4242,
-      sources: ["Sysmon"],
-    });
-    const edr = row("e1", {
-      description: "EDR: process yara64.exe",
-      commandLine: `"${TOOL}" -r rules.yar C:\\`,
-      pid: 4242,
-      sources: ["EDR"],
-    });
-    const listing = row("m1", { description: "file listed", sources: ["MFT"] });
+  it("another tool's reading of the collector's launch stays held; its path neighbour does not", () => {
     for (const events of [
-      [sysmon, edr, listing],
-      [listing, edr, sysmon],
+      [sysmonLaunch, edrLaunch, launchListing],
+      [launchListing, edrLaunch, sysmonLaunch],
     ]) {
-      const out = correlateEvents(events);
-      const held = marked(out);
-      expect(held.map((e) => e.id)).toEqual(["s1"]);
-      expect(plain(out).length).toBeGreaterThan(0);
+      const { events: out, absorbedInto } = correlateEventsTracked(events);
+      expect(out).toHaveLength(2);
+      expect(marked(out).map((e) => e.id)).toEqual(["s1"]);
+      expect(absorbedInto.get("e1")).toBe("s1");
+      expect(plain(out).map((e) => e.id)).toEqual(["m1"]);
+      expect(correlateEvents(out)).toEqual(out);
     }
   });
 });
@@ -260,6 +265,11 @@ const RULES = `listing_rule:
     - { field: description, contains: ['file listed'] }
   tags: ['probe']
   severity: High
+edr_rule:
+  any:
+    - { field: description, contains: ['EDR: process'] }
+  tags: ['probe']
+  severity: High
 `;
 
 let dir: string;
@@ -299,6 +309,23 @@ const delta = (events: ForensicEvent[]): AnalysisDelta => ({
 const ctx = { windowSequence: 1, timestamp: "2026-06-04T00:00:00.000Z", sourceScreenshots: [] };
 
 describe("the settle tagger raises the real row and holds the collector row (#3764)", () => {
+  it("a second tool's reading of the collector's launch stays Info; the listing is raised", async () => {
+    for (const [caseId, events] of [
+      ["c1", [sysmonLaunch, edrLaunch, launchListing]],
+      ["c2", [launchListing, edrLaunch, sysmonLaunch]],
+    ] as const) {
+      await stateStore.save(mergeDelta(emptyState(caseId), delta([...events]), ctx));
+      const added = (await stateStore.load(caseId)).forensicTimeline;
+      await autoTagNewEvents({ taggerStore, tagsStore, stateStore }, caseId, added);
+      const timeline = (await stateStore.load(caseId)).forensicTimeline;
+      const held = timeline.find((e) => e.id === "s1");
+      expect(held?.severity).toBe("Info");
+      expect(held?.origin).toBe("collector");
+      expect(timeline.find((e) => e.id === "e1")).toBeUndefined(); // folded into the held row
+      expect(timeline.find((e) => e.id === "m1")?.severity).toBe("High");
+    }
+  });
+
   it("in either order, and a later merge keeps both", async () => {
     const listing = row("m1", { sha256: HASH });
     for (const [caseId, events] of [
