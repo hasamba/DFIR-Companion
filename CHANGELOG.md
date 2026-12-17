@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Azure configuration snapshots are skipped, not imported** — diagnostic-settings, VM-extension and other ARM resource lists are refused on upload and moved to the drop folder's `_skipped/` with a SKIPPED line that says what they are (closes #3731)
 - **PowerShell shadow-copy creation recognised** — `Invoke-CimMethod` / `Invoke-WmiMethod` / `[WMIClass]` calls that create a Win32_ShadowCopy are read like `vssadmin create shadow`, tagged NTDS dumping only beside ntds.dit or the SAM hive (closes #3728)
 - **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
 - **Azure Activity operations get their own synthesis seat** — a rare Run Command, VM extension or vault-secret read is no longer crowded out by thousands of repeats of one routine operation (closes #3732)
