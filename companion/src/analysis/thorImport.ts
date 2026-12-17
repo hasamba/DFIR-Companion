@@ -190,6 +190,7 @@ const SUBJECT_LOCATION_KEYS = [
   "image_file",
   "image_path",
   "file",
+  "filename",
   "filepath",
   "path",
 ];
@@ -197,13 +198,14 @@ const SUBJECT_LOCATION_KEYS = [
 /**
  * Is this finding's SUBJECT the collector's own tooling (#3754): its client exe or a file in its
  * anchored Tools tree? Only then may the row carry `origin: "collector"`, which the settle tagger
- * honours — so the claim is narrow. A log-entry finding never qualifies (its `file` is the log the
- * line came from, not the subject); every path-shaped candidate field must agree; and a bare process
- * name must be the basename of one of them. A `\Velociraptor\` folder elsewhere or a sample-corpus
+ * honours — so the claim is narrow. A log-entry or command finding never qualifies (its `file` is the
+ * log the line came from, and a command line is not a location); every path-shaped candidate field —
+ * every field describe() may name as the subject included — must agree; and a bare name must be the
+ * basename of one of them. A `\Velociraptor\` folder elsewhere or a sample-corpus
  * folder is a name an intruder can pick (#720): those are demoted to Info but stay raisable.
  */
 function isCollectorOwnedSubject(row: Row): boolean {
-  if (str(row.entry).trim()) return false;
+  if (str(row.entry).trim() || str(row.command).trim()) return false;
   const values = SUBJECT_LOCATION_KEYS.map((k) => str(row[k]).trim()).filter(Boolean);
   const paths = values.filter((v) => /[\\/]/.test(v));
   if (paths.length === 0) return false;

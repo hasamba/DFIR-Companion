@@ -96,6 +96,23 @@ describe("THOR self-scan rows carry the collector origin (#3754)", () => {
     expect(e.origin).toBeUndefined();
   });
 
+  it("a filename naming a file outside the tree is not marked", () => {
+    const [e] = one(finding({ filename: "C:\\Users\\Public\\rubeus.exe", image_path: TOOL }));
+    expect(e.description).toContain("C:\\Users\\Public\\rubeus.exe");
+    expect(e.origin).toBeUndefined();
+  });
+
+  it("a command finding is never marked", () => {
+    const [e] = one(
+      finding({
+        module: "ProcessCheck",
+        command: `"${CLIENT}" & C:\\Users\\x\\evil.exe`,
+        image_file: CLIENT,
+      }),
+    );
+    expect(e.origin).toBeUndefined();
+  });
+
   it("a bare process name that is not the image's own name is not marked", () => {
     const [e] = one(finding({ module: "ProcessCheck", process_name: "evil.exe", image_file: CLIENT }));
     expect(e.origin).toBeUndefined();
@@ -205,6 +222,15 @@ describe("the settle tagger holds a marked THOR self-scan row at Info (#3754)", 
     expect(row?.severity).toBe("Info");
     expect(row?.mitreTechniques).toContain("T1558");
     expect((await tagsStore.load("c1")).map((t) => t.label)).toContain("hacktool");
+  });
+
+  it("a row whose filename is outside the tree is raised at settle despite a Tools image_path", async () => {
+    const timeline = await importAndSettle([
+      finding({ filename: "C:\\Users\\Public\\rubeus.exe", image_path: TOOL }),
+    ]);
+    const row = timeline.find((e) => e.description.includes("C:\\Users\\Public\\rubeus.exe"));
+    expect(row?.origin).toBeUndefined();
+    expect(row?.severity).toBe("High");
   });
 
   it("an unmarked corpus self-scan row is still raised by a matching rule (#720 trade-off)", async () => {
