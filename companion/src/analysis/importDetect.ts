@@ -41,6 +41,7 @@ import { isKapeCopyLog, isKapeSkipLog } from "./kapeAcquisitionLog.js";
 import { looksLikeSyslog } from "./syslogImport.js";
 import { looksLikeZeekTsv } from "./zeekTsv.js";
 import { looksLikeMdeHunting } from "./mdeHuntingImport.js";
+import { mdeHuntingCsvSig } from "./mdeHuntingCsvDetect.js";
 import { looksLikeSentinelLinux } from "./sentinelLinuxImport.js";
 import { IMPORT_KINDS } from "./importerSpec.js";
 import type { EngineDetectContext } from "./declarativeImporter.js";
@@ -573,6 +574,7 @@ function detectCsv(text: string, filename: string): ImportKind {
   if (memprocfsYaraCsvSig(h)) return "memory";
   if (memprocfsFindevilCsvSig(h)) return "memory";
   if (velociraptorElasticCsvSig(h)) return "velociraptor";
+  if (mdeHuntingCsvSig(headers, rows)) return "mdehunting"; // the portal's Export (#3714)
   // A comma-delimited table with data rows → the generic (AI) CSV importer.
   if (headers.length >= 2 && rows.length > 0) return "csv";
   // One column is still a table — but ONLY when the file says so on three counts at once (this is

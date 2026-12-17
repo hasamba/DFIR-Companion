@@ -33,7 +33,7 @@ import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
 import { parseOsqueryLog, type OsqueryImportOptions } from "../osqueryImport.js";
-import { extractRecords } from "../siemImport.js";
+import { readMdeHuntingRecords, mdeHuntingCsvTimeNote } from "../mdeHuntingRecords.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
@@ -271,7 +271,10 @@ export async function importMdeHunting(
 ): Promise<InvestigationState> {
   // Sign-in rows (#3688) dedupe against the case's record ledger BEFORE aggregation, so the old and
   // new names of one sign-in table — in one file or two — never put the same sign-in in twice.
-  const records = text.trim() ? extractRecords(text).records : [];
+  // JSON, NDJSON or the portal's CSV Export (#3714), read once for the ledger and the mappers.
+  const read = readMdeHuntingRecords(text);
+  const records = read.records;
+  const timeNote = mdeHuntingCsvTimeNote(read);
   let positions: ReadonlyMap<number, number> = new Map();
   const plan = await planCloudRecords(ctx, caseId, opts.idPrefix, () => {
     const signIns = mdeSignInIdentities(records);
@@ -340,7 +343,8 @@ export async function importMdeHunting(
       overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (dedupNote ? `, ${dedupNote}` : "") +
-      (retentionNote ? `; ${retentionNote}` : ""),
+      (retentionNote ? `; ${retentionNote}` : "") +
+      (timeNote ? `; ${timeNote}` : ""),
     summary: "",
   });
 

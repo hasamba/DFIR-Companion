@@ -58,6 +58,16 @@ function mdeFile(n: number, rows = 12): string {
   return out.join("\n") + "\n";
 }
 
+// The same rows as the portal's CSV Export writes them (#3714).
+function mdeCsvFile(n: number): string {
+  const rows = mdeFile(n)
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, string>);
+  const headers = Object.keys(rows[0]);
+  return [headers.join(","), ...rows.map((r) => headers.map((h) => r[h]).join(","))].join("\r\n") + "\r\n";
+}
+
 function gcpFile(ids: number[]): string {
   return JSON.stringify(
     ids.map((i) => ({
@@ -279,6 +289,26 @@ describe("drop-folder text batch ≡ the same files merged one by one (#3676)", 
       expect(held.pushImportCheckpoint.mock.calls[0][2]).toContain("4 files");
     });
   }
+
+  it("advanced-hunting CSV exports batch like their JSON form, AI off (#3714)", async () => {
+    const csvFiles = {
+      "mde_000.csv": mdeCsvFile(0),
+      "mde_001.csv": mdeCsvFile(1),
+      "mde_002.csv": mdeCsvFile(2),
+      "mde_003.csv": mdeCsvFile(3),
+    };
+    const fromCsv = await harness({ trigger: false });
+    const fromJson = await harness({ trigger: false });
+    const a = await runBatch(fromCsv, "mdehunting", await fromCsv.put(csvFiles));
+    await runBatch(fromJson, "mdehunting", await fromJson.put(MDE()));
+    expect(a.r.rest).toEqual([]);
+    expect(a.r.results.every((r) => r.ok)).toBe(true);
+    expect(a.done).toEqual(Object.keys(csvFiles));
+    const sc = await snapshot(fromCsv);
+    const sj = await snapshot(fromJson);
+    expect(sc.forensic.length).toBe(sj.forensic.length);
+    expect(sc.forensic.length).toBeGreaterThan(60);
+  });
 
   it("a trigger case pays one whole-case load and one save per hold, not per file", async () => {
     const h = await harness({ trigger: true });
