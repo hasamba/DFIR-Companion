@@ -737,6 +737,18 @@ export function correlationGroups(
   return groups.map((members) => members.map((m) => evs[m]));
 }
 
+// A group a collector row would hold splits in two (#3764), and each side is grouped again: a link only
+// the collector row made must not fold two unrelated unmarked rows into one.
+function collectorParts(group: ForensicEvent[], opts: CorrelateOptions): ForensicEvent[][] {
+  const sides = splitCollectorHold(group, opts.sourceTrust, exactKey);
+  if (sides.length < 2) return sides;
+  return sides.flatMap((side) => {
+    if (side.length < 2) return [side];
+    const { evs, groups } = groupEvents(side, opts);
+    return groups.map((g) => g.map((i) => evs[i]));
+  });
+}
+
 /** correlateEvents, plus every folded-away member id → the id of the event that kept it (#1714). */
 export function correlateEventsTracked(
   events: readonly ForensicEvent[],
@@ -759,13 +771,12 @@ export function correlateEventsTracked(
   const windowMs = (opts.windowSeconds ?? 2) * 1000;
   const parts = groups.flatMap((members) =>
     members.length > 1
-      ? splitCollectorHold(
+      ? collectorParts(
           members.map((m) => evs[m]),
-          opts.sourceTrust,
-          exactKey,
+          opts,
         )
       : [[evs[members[0]]]],
-  ); // a collector row never holds a different unmarked Info row (#3764)
+  );
   for (const group of parts) {
     if (group.length > 1) {
       const merged = mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);

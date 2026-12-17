@@ -157,6 +157,54 @@ describe("a collector row never holds a different unmarked Info row (#3764)", ()
   });
 });
 
+describe("the split keeps a record's hold and adds no link of its own (#3764)", () => {
+  it("a collector record read twice stays held when an unrelated listing shares its hash", () => {
+    const veloReading = selfScan("y1", { sourceRecordId: "rec-7" });
+    const otherReading = row("r2", {
+      sha256: HASH,
+      sourceRecordId: "rec-7",
+      description: "Chainsaw: yara64.exe scan by the collector",
+      sources: ["Chainsaw"],
+    });
+    const listing = row("m1", { sha256: HASH, path: undefined });
+    for (const events of [
+      [veloReading, otherReading, listing],
+      [listing, otherReading, veloReading],
+    ]) {
+      const { events: once, absorbedInto } = correlateEventsTracked(events);
+      expect(once).toHaveLength(2);
+      const held = marked(once);
+      expect(held).toHaveLength(1);
+      expect(held[0].severity).toBe("Info");
+      expect(absorbedInto.get("r2") ?? "r2").toBe(held[0].id); // the other reading lives in the held row
+      expect(plain(once).map((e) => e.id)).toEqual(["m1"]);
+      expect(absorbedInto.has("m1")).toBe(false);
+      expect(correlateEvents(once)).toEqual(once);
+    }
+  });
+
+  it("two unmarked rows linked only through the collector row stay apart", () => {
+    const yara = selfScan("y1"); // hash + path
+    const byHash = row("a1", {
+      sha256: HASH,
+      path: undefined,
+      description: "AV log: hash seen",
+      sources: ["AV"],
+    });
+    const byPath = row("b1", { description: "file listed — yara64.exe", sources: ["MFT"] });
+    expect(correlateEvents([byHash, byPath])).toHaveLength(2);
+    for (const events of [
+      [yara, byHash, byPath],
+      [byPath, byHash, yara],
+    ]) {
+      const { events: out, absorbedInto } = correlateEventsTracked(events);
+      expect(out.map((e) => e.id).sort()).toEqual(["a1", "b1", "y1"]);
+      expect(absorbedInto.size).toBe(0);
+      expect(correlateEvents(out)).toEqual(out);
+    }
+  });
+});
+
 describe("collector merges that must not change (#1477, #3760)", () => {
   it("the same record read twice stays one held Info row, even from one source joined by hash", () => {
     const a = selfScan("y1", { sourceRecordId: "rec-9" });
