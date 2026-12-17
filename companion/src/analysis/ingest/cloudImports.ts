@@ -285,8 +285,30 @@ export async function importMdeHunting(
     signInPositions: positions,
     provenance: plan.provenance,
   });
-  const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
-  recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
+  // User sign-ins feed cross-upload spray and MFA fatigue exactly as Graph sign-ins do (#3713):
+  // stored as Entra ("m365") observations, so both sources pair in one store.
+  const { events: crossRows, retentionNote } = await crossUploadSprayRows(
+    ctx,
+    caseId,
+    opts,
+    parsedRaw.sprayCandidates,
+    { source: MDE_HUNTING_SOURCE, importer: "mdehunting", mappingVersion: "mde-spray-cross-v1" },
+    parsedRaw.signInObservations,
+  );
+  const { events: fatigueRows } = await mfaFatigueRows(
+    ctx,
+    caseId,
+    opts.idPrefix,
+    parsedRaw.signInObservations,
+  );
+  const derived = [...crossRows, ...fatigueRows];
+  const parsed = {
+    ...parsedRaw,
+    events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
+  };
+  recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
+  if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
+  if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return noteEmptyImport(
       ctx,
@@ -294,7 +316,7 @@ export async function importMdeHunting(
       opts,
       "Defender advanced hunting",
       parsed.total,
-      dedupNote || undefined,
+      [dedupNote, retentionNote].filter(Boolean).join("; ") || undefined,
     );
 
   const delta = deltaSchema.parse({
@@ -303,17 +325,19 @@ export async function importMdeHunting(
     mitreTechniques: [],
     forensicEvents: parsed.events.map((e, i) => ({
       ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
+      // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
+      id: fatigueEventId(e) ?? `${opts.idPrefix}e${i + 1}`,
       sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
     })),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
       `Defender advanced hunting import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
-      describeFloor(parsedRaw.events.length, parsed.events.length) +
+      describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
       (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (dedupNote ? `, ${dedupNote}` : ""),
+      (dedupNote ? `, ${dedupNote}` : "") +
+      (retentionNote ? `; ${retentionNote}` : ""),
     summary: "",
   });
 

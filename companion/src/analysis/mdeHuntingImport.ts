@@ -16,10 +16,12 @@ import {
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
-import { gateRows, type RecordGate } from "./cloudRecordGate.js";
+import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
 import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
-import { ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
+import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
+import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
+import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
 import { offensiveGrades, processViewOf, type MdeProcessView } from "./mdeHuntingProcess.js";
@@ -71,6 +73,10 @@ export interface MdeHuntingParseResult {
   dropped: number;
   groups: number;
   format: string; // "mde-advanced-hunting" | "empty"
+  /** The user sign-ins' spray candidates (#3713); importBatch is stamped by the ingest layer. */
+  sprayCandidates: SprayCandidate[];
+  /** The user sign-ins' observations for the sign-in observation store (#3713). */
+  signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
 }
 
 const DEFAULT_SEVERITY: Severity = "Low";
@@ -401,6 +407,8 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     dropped: 0,
     groups: 0,
     format: "empty",
+    sprayCandidates: [],
+    signInObservations: [],
   };
   const trimmed = input.trim();
   if (!trimmed) return empty;
@@ -410,6 +418,8 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
 
   const iocSink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
+  const sprayCandidates: SprayCandidate[] = [];
+  const signInObservations: MdeHuntingParseResult["signInObservations"] = [];
   const email: Record<"email" | "emailurl" | "emailattachment", EmailTableRow[]> = {
     email: [],
     emailurl: [],
@@ -435,6 +445,14 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       const slot = opts.signInPositions?.get(index);
       // A duplicate sign-in (its twin table, or an earlier import) maps to no row; the ingest layer counts it.
       mapped.push(...(slot === undefined ? rows : gateRows(opts.recordGate, slot, rows)));
+      // Users only, as for Graph; a duplicate records no second observation (#3713).
+      const duplicate = slot !== undefined && isDuplicateRecord(opts.recordGate, slot);
+      if (table === "signin" && !duplicate) {
+        const recordId = slot === undefined ? undefined : opts.recordGate?.identities[slot]?.key;
+        const evidence = ahSignInEvidence(raw, index, recordId);
+        if (evidence.observation) signInObservations.push(evidence.observation);
+        if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
+      }
     } else if (isInventoryTable(table)) mapped.push(mapInventoryRow(table, raw));
     else email[table].push({ row: raw, index });
   });
@@ -447,13 +465,27 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     provenance: opts.provenance,
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
+  // The in-upload spray summary (#3713), appended AFTER the cap under its own bound, as for Graph:
+  // a summary never evicts a source row, and kept / dropped / groups count source rows alone.
+  const spray = sprayCandidates.length
+    ? aggregateEvents(
+        sprayPatternRows(sprayCandidates, {
+          source: MDE_HUNTING_SOURCE,
+          importer: "mdehunting",
+          mappingVersion: "mde-spray-v1",
+        }),
+        { aggregate: opts.aggregate, minSeverity: opts.minSeverity, maxEvents: SPRAY_PATTERNS_MAX + 1 },
+      ).events
+    : [];
   return {
-    events,
+    events: [...events, ...spray],
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,
     dropped: Math.max(0, total - represented),
     groups,
     format: mapped.length ? "mde-advanced-hunting" : "empty",
+    sprayCandidates,
+    signInObservations,
   };
 }
