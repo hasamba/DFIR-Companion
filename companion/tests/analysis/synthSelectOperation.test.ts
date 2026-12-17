@@ -101,7 +101,7 @@ describe("cloudOperationKey (#2585)", () => {
   it("ignores endpoint rows, non-audit cloud sources and derived summary rows", () => {
     expect(cloudOperationKey(endpoint("e", 0, "High"))).toBeNull();
     expect(
-      cloudOperationKey(cloud("az", 0, "Low", "Microsoft.Compute/write", { source: "azure-activity" })),
+      cloudOperationKey(cloud("az", 0, "Low", "Microsoft.Compute/write", { source: "azure-vnet-flow-log" })),
     ).toBeNull();
     expect(cloudOperationKey(cloud("chain", 0, "High", "chain", { type: "mailbox-chain" }))).toBeNull();
     expect(
