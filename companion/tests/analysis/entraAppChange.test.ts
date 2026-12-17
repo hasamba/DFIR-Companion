@@ -68,8 +68,11 @@ describe("credentials", () => {
     const changes = decodeEntraAppChanges(r);
     expect(changes).toHaveLength(2);
     expect(changes[0].kind).toBe("credential-added");
-    expect(changes[0].posture).toBe('adds Password credential k-new1 "deploy" (3 now)');
-    expect(changes[1].posture).toBe('adds AsymmetricX509Cert credential k-new2 "CN=x" (3 now)');
+    // #3743: the key id and name are the object slot; the posture keeps the verb, type and count.
+    expect(changes[0].posture).toBe("adds Password credential (3 now)");
+    expect(changes[0].object).toBe('k-new1 "deploy" for svc-sync');
+    expect(changes[1].posture).toBe("adds AsymmetricX509Cert credential (3 now)");
+    expect(changes[1].object).toBe('k-new2 "CN=x" for svc-sync');
     expect(changes[0].subject).toMatchObject({ id: SP, name: "svc-sync" });
     expect(changes[0].severity).toBe("High");
     expect(changes[0].mitre).toContain("T1098.001");
@@ -145,7 +148,8 @@ describe("credentials", () => {
     ]);
     const c = one(decodeEntraAppChanges(r));
     expect(c.kind).toBe("credential-removed");
-    expect(c.posture).toContain("removes Password credential k1");
+    expect(c.posture).toBe("removes Password credential (0 now)");
+    expect(c.object).toMatch(/^k1 "s" for /);
     expect(c.severity).toBe("Low");
   });
 });
@@ -634,5 +638,20 @@ describe("owners, unknown operations, UAL shape", () => {
     const b = one(decodeEntraAppChanges(g));
     expect(a.posture).toBe(b.posture);
     expect(a.aggKey).toBe(b.aggKey);
+  });
+});
+
+// #3743: a name cut at 60 characters never keeps a trailing space, which read "…Tenant  to …".
+describe("cut labels", () => {
+  it("a 61-character service principal name with a space at character 60 is stored trimmed", () => {
+    const NAME_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const r = graph("Add owner to service principal", [
+      { type: "User", id: USER, displayName: NAME_61 },
+      { type: "ServicePrincipal", id: SP, displayName: NAME_61 },
+    ]);
+    const c = one(decodeEntraAppChanges(r));
+    expect(c.subject.name).toBe(NAME_61.slice(0, 59));
+    expect(c.object).not.toContain("  ");
+    expect(c.object).toBe(`${NAME_61.slice(0, 59)} to service principal ${NAME_61.slice(0, 59)}`);
   });
 });

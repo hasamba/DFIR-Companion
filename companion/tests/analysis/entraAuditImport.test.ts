@@ -542,3 +542,77 @@ describe("mapEntraAuditRows — long permission names are never clipped (#3742)"
     expect(d).toContain("grants application permission Mail.Read on Microsoft Graph for ");
   });
 });
+
+// #3743 — a credential row keeps the whole key id and the whole key name on every row shape: both sit
+// in the reserved object slot with the application, never in the 90-char posture slot the failure
+// wording shares (a failed certificate row used to cut the key id itself).
+describe("mapEntraAuditRows — credential key ids and names are never clipped (#3743)", () => {
+  // Every value here is synthetic. A 36-char GUID key id and a 40-char key name.
+  const KEY_ID = "8f3c2a1e-5b7d-4c9e-a1f2-3d4e5f6a7b8c";
+  const KEY_NAME = "Terraform pipeline client secret 2024Q2x";
+  const SP_LONG = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+  const SP_60 = SP_LONG.slice(0, 60).trimEnd();
+  const key = (type: string) =>
+    `[KeyIdentifier=${KEY_ID},KeyType=${type},KeyUsage=Verify,DisplayName=${KEY_NAME}]`;
+  const credRow = (type: string, result: string, remove: boolean) => {
+    const listed = JSON.stringify([key(type)]);
+    return roleAssignment({
+      activityDisplayName: remove
+        ? "Remove service principal credentials"
+        : "Add service principal credentials",
+      result,
+      targetResources: [
+        {
+          type: "ServicePrincipal",
+          id: SP_ID,
+          displayName: SP_LONG,
+          modifiedProperties: [
+            {
+              displayName: "KeyDescription",
+              oldValue: remove ? listed : JSON.stringify([]),
+              newValue: remove ? JSON.stringify([]) : listed,
+            },
+          ],
+        },
+      ],
+    });
+  };
+  const describeOf = (rec: Record<string, unknown>): string => {
+    const rows = mapEntraAuditRows(rec, new Map(), 2, noResolve, plain);
+    expect(rows).toHaveLength(1);
+    return rows[0].description;
+  };
+  const outcomes: Array<[string, string]> = [
+    ["success", ""],
+    ["failure", "failed"],
+    ["timeout", "timed out"],
+    ["unknownFutureValue", "result unknown"],
+  ];
+  for (const type of ["Password", "AsymmetricX509Cert"]) {
+    for (const remove of [false, true]) {
+      for (const [result, word] of outcomes) {
+        it(`${type} ${remove ? "remove" : "add"}, ${result}: whole key id, whole name, outcome and app`, () => {
+          const d = describeOf(credRow(type, result, remove));
+          const count = remove ? 0 : 1;
+          const posture = word
+            ? `attempted to ${remove ? "remove" : "add"} ${type} credential (${count} now) — ${word}`
+            : `${remove ? "removes" : "adds"} ${type} credential (${count} now)`;
+          expect(d).toContain(`${posture} ${KEY_ID} "${KEY_NAME}" for ${SP_60}`);
+        });
+      }
+    }
+  }
+  it("an owner row on a 61-char owner name cut at a space has no double space", () => {
+    const d = describeOf(
+      roleAssignment({
+        activityDisplayName: "Add owner to service principal",
+        targetResources: [
+          { type: "User", id: "u-owner", displayName: SP_LONG },
+          { type: "ServicePrincipal", id: SP_ID, displayName: SP_LONG },
+        ],
+      }),
+    );
+    expect(d).toContain(`adds owner ${SP_60} to service principal ${SP_60}`);
+    expect(d).not.toContain("  ");
+  });
+});

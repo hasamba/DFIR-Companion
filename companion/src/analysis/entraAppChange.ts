@@ -137,8 +137,9 @@ const propText = (r: EntraAuditRecord, name: string): string => {
 };
 const targetOf = (r: EntraAuditRecord, ...types: string[]): EntraTarget | undefined =>
   r.targets.find((t) => types.some((x) => x.toLowerCase() === t.type.toLowerCase()));
+// #3743: a name cut at NAME_MAX never keeps a trailing space ("…Tenant  to …" on role and owner rows).
 const label = (t: { name: string; upn: string; id: string } | undefined): string =>
-  (t?.upn || t?.name || short(t?.id ?? "")).slice(0, NAME_MAX);
+  (t?.upn || t?.name || short(t?.id ?? "")).slice(0, NAME_MAX).trimEnd();
 
 // The API behind a resource, from its immutable app id in `TargetId.ServicePrincipalNames` (or a
 // `ServicePrincipalNames`/`AppId` property); a display name is a label and never an identity.
@@ -305,10 +306,14 @@ function credentialChangesOf(r: EntraAuditRecord, removal: boolean, p: EntraProp
   const rows = shown.map((k) =>
     build({
       ...base,
-      verb: `${removal ? "removes" : "adds"} ${k.keyType || "unknown-type"} credential ${k.keyId.slice(0, 36)}`,
-      infinitive: `${removal ? "remove" : "add"} ${k.keyType || "unknown-type"} credential ${k.keyId.slice(0, 36)}`,
-      detail: `"${k.displayName.slice(0, 40)}" (${newList.length} now)`,
-      object: `for ${subject.name || short(subject.id)}`,
+      verb: `${removal ? "removes" : "adds"} ${k.keyType || "unknown-type"} credential`,
+      infinitive: `${removal ? "remove" : "add"} ${k.keyType || "unknown-type"} credential`,
+      // #3743: the key id and the key name are the object slot (150 reserved), never the 90-char
+      // posture slot the failure wording shares, which cut the name on nearly every row and the key
+      // id itself on a failed certificate row. Worst posture: "attempted to remove AsymmetricX509Cert
+      // credential (16 now)" + " — result unknown" = 75. Worst object: 36 + ' "' + 40 + '" for ' + 60 = 144.
+      detail: `(${newList.length} now)`,
+      object: `${k.keyId.slice(0, 36)} "${k.displayName.slice(0, 40).trimEnd()}" for ${subject.name || short(subject.id)}`,
       atomic: `cred:${k.keyId}`,
       severity: "High",
       credential: k,

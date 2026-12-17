@@ -2629,10 +2629,12 @@ tenant takeover. Each of those is an Entra directory-audit record, and each used
 permission itself never shown. Both export shapes (the Graph `directoryAudits` object and the
 Unified Audit Log's AzureActiveDirectory record) now read the same way, one row per change:
 
-- **Credentials** — `adds Password credential 9c1d2e3f… "deploy" (2 now) for Sync`: the
+- **Credentials** — `adds Password credential (2 now) 9c1d2e3f-… "deploy" for Sync`: the
   credential ADDED is the record's new list minus its old list, by key id. Two credentials in one
   record are two rows. No secret value exists in the record and none is stored; a removal reads
-  `removes …` and is Low.
+  `removes …` and is Low. The key id, the key name (up to 40 characters) and the application are
+  always whole, on failed, timed-out and result-unknown rows too: `attempted to add
+  AsymmetricX509Cert credential (2 now) — failed <key id> "<key name>" for <app>`.
 - **Application permissions** — `grants application permission RoleManagement.ReadWrite.Directory
   on Microsoft Graph for Sync — read and write all directory RBAC settings (any directory role,
   Global Administrator included, to any principal)`. The words are Microsoft's own description of
