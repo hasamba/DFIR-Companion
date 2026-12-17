@@ -5,6 +5,9 @@ import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { SiemEvent } from "./siemImport.js";
 import type { FlowRowFields } from "./azureTrafficRows.js";
+import { isAllowedStatus, threatGrade } from "./azureThreatMerge.js";
+
+export { isAllowedStatus };
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -73,9 +76,9 @@ export function gradeFlowGroup(facts: GroupFacts, deniedBefore: boolean): Grade 
   let severity: Severity = "Info";
   const reasons: string[] = [];
   if (facts.threat) {
-    const allowed = /^allowed$/i.test(facts.fields.status);
-    severity = worse(severity, allowed ? "High" : "Low");
-    reasons.push(`${allowed ? "allowed" : "denied"} traffic with an address marked ${facts.threat}`);
+    const threat = threatGrade(isAllowedStatus(facts.fields.status), facts.threat);
+    severity = worse(severity, threat.severity);
+    reasons.push(threat.reason);
   }
   const volume = volumeGrade(facts);
   if (volume) {

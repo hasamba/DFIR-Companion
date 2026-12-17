@@ -21,6 +21,7 @@ import { isBulkPassId } from "./cloudBulkReadSummaryId.js";
 import { isStorageKeyJoinInput } from "./azureStorageKeyToRead.js";
 import { isAws, isObjectRecord, selectsObjects } from "./objectLoggingWindow.js";
 import { isOpenPrecursorCheck, isPrecursorChange } from "./cloudPrecursorMerge.js";
+import { isOpenTrafficFlow, threatIntelOf } from "./azureThreatMerge.js";
 import { isAwsFlowEvent } from "./awsFlowResourceAttribution.js";
 import { readBrowsing } from "./serviceAccountBrowsing.js";
 import { commandOf, configRisks, escapeBehavior } from "./containerEscape.js";
@@ -111,6 +112,7 @@ const INERT_NOTES = new Set([
   "ransomware precursors", // ransomwarePrecursor: never stripped; its rows are LOAD rows anyway
   "ransomware precursor", // cloudPrecursorMerge (#2563): never stripped; marked rows are skipped
   "BEC pairing", // m365BecMerge (#2570): never stripped; its rows are LOAD rows anyway
+  "threat address", // azureThreatMerge (#3724): never stripped; raised rows are skipped; inputs are LOAD rows
   "cloud bulk read", // summaries: re-produced only from read records, which are LOAD rows (#2536)
   "renamed binary",
   "build-time",
@@ -208,6 +210,9 @@ export function mergeLoadAlways(e: ForensicEvent): boolean {
   if (isPrecursorChange(e) || isOpenPrecursorCheck(e)) return true;
   // The M365 BEC pairings across batches and uploads (#2570): every side, partner and target alike.
   if (e.canonical?.m365Bec) return true;
+  // The Azure traffic analytics threat join (#3724): every threat address and every flow no threat has
+  // graded yet, so a stored flow is raised when its threat file arrives. Forensic flow rows are Low+ only.
+  if (threatIntelOf(e) !== null || isOpenTrafficFlow(e)) return true;
   // The JNDI join (#3273): a stored JVM lookup and a shell child a later import adds — before the
   // asset test, since two rows with no host still pair on the empty host key.
   if (isJndiInput(e)) return true;

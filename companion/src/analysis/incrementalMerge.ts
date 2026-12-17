@@ -85,7 +85,9 @@ import {
 // 12: a process row on an IP-named host is signed with the whole address (#3317). Rows indexed under 11
 //    carry the old first-octet signature key, so a reading whose only shared key is its signature would
 //    be inserted beside the row instead of joining it; a rebuild re-signs them (correlate.withSignature).
-export const MERGE_INDEX_VERSION = 12;
+// 13: Azure traffic analytics threat rows and open flow rows are LOAD rows (#3724). Rows indexed under
+//    12 lack that bit, so a stored flow would not be held when its threat file arrives.
+export const MERGE_INDEX_VERSION = 13;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };

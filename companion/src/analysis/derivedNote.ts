@@ -32,6 +32,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "ransomware precursors",
   "ransomware precursor",
   "BEC pairing",
+  "threat address", // azureThreatMerge.ts (#3724): a flow joined to an NTAIpDetails threat from another upload
   "certutil transfer",
   "metadata credential access",
   "cloud bulk read",

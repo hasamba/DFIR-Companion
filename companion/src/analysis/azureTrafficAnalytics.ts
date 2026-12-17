@@ -57,12 +57,19 @@ import {
   type FlowRowFields,
   type IpThreat,
 } from "./azureTrafficRows.js";
-import { describeFlowGroup, gradeFlowGroup, threatSeverity, type GroupFacts } from "./azureTrafficGrade.js";
+import {
+  describeFlowGroup,
+  gradeFlowGroup,
+  isAllowedStatus,
+  threatSeverity,
+  type GroupFacts,
+} from "./azureTrafficGrade.js";
+import { addThreatLabel, AZURE_TRAFFIC_IMPORTER } from "./azureThreatMerge.js";
 
 type Row = Record<string, unknown>;
 
 export const AZURE_TRAFFIC_SOURCE = "Azure traffic analytics";
-export const AZURE_TRAFFIC_FORMAT = "azure-traffic-analytics";
+export const AZURE_TRAFFIC_FORMAT = AZURE_TRAFFIC_IMPORTER;
 /** Distinct flow groups one import holds before further new groups are counted and dropped. */
 export const AZURE_TRAFFIC_GROUPS_MAX = 200_000;
 
@@ -70,6 +77,8 @@ export interface AzureTrafficOptions {
   maxEvents?: number;
   maxIocs?: number;
   recordLedger?: LineRecordLedger;
+  /** Threat addresses the case already holds (ingest/azureThreatSeed.ts, #3724): ip -> label. */
+  knownThreats?: ReadonlyMap<string, string>;
 }
 
 export interface AzureTrafficParseResult {
@@ -169,6 +178,7 @@ function flowEnvelope(item: Extract<GateItem, { kind: "pair" }>, subscription: s
       ...(f.target ? { resource: boundedTextTo(f.target, 512) } : {}),
     },
     time: { observed: f.start, normalized: f.start },
+    azureThreatFlow: { allowed: isAllowedStatus(f.status) },
     evidence: { rawRecords: [{ source: AZURE_TRAFFIC_FORMAT, locator: item.locator }] },
     producer: {
       importer: AZURE_TRAFFIC_FORMAT,
@@ -178,6 +188,10 @@ function flowEnvelope(item: Extract<GateItem, { kind: "pair" }>, subscription: s
     },
   });
 }
+
+/** The label the threat join uses for a threat type (the same text in one upload and across uploads). */
+export const threatLabel = (threatType: string): string =>
+  stripNoteBrackets(`${threatType} (traffic analytics threat intelligence)`);
 
 function threatRow(t: IpThreat, locator: string): MappedEvent {
   const desc = stripNoteBrackets(t.description);
@@ -199,6 +213,7 @@ function threatRow(t: IpThreat, locator: string): MappedEvent {
     canonical: createCanonicalEvent({
       event: { category: "network", type: "indicator" },
       cloud: { provider: "azure" },
+      azureThreatIntel: { ip: t.ip, label: threatLabel(t.threatType) },
       time: { observed: t.intervalStart, normalized: t.intervalStart },
       evidence: { rawRecords: [{ source: AZURE_TRAFFIC_FORMAT, locator }] },
       producer: {
@@ -278,7 +293,7 @@ export class AzureTrafficBuilder {
     if (!t) return;
     this.result.threatRows++;
     if (!t.intervalStart) return void this.result.malformed++;
-    this.threats.set(t.ip, stripNoteBrackets(`${t.threatType} (traffic analytics threat intelligence)`));
+    addThreatLabel(this.threats, t.ip, threatLabel(t.threatType));
     const item: GateItem = { kind: "threat", threat: t, ordinal, locator: `record:${ordinal}` };
     this.gate.push(item, () => this.identify(canonicalJson(rec), t.intervalStart));
     if (this.gate.full) await this.gate.drain();
@@ -319,7 +334,7 @@ export class AzureTrafficBuilder {
     let facts = this.facts.get(key);
     const isNew = !facts;
     if (!facts) {
-      if (this.facts.size >= AZURE_TRAFFIC_GROUPS_MAX && !item.threat)
+      if (this.facts.size >= AZURE_TRAFFIC_GROUPS_MAX && !item.threat && !this.knownThreat(pair))
         return void this.result.groupOverflow++;
       facts = { fields: f, threat: item.threat, leaving: 0, pairKey: this.pairKey(f, pair) };
       this.facts.set(key, facts);
@@ -334,7 +349,17 @@ export class AzureTrafficBuilder {
     }
     // A group's text and identity come from its first row (all rows are Info until finish), so a later row
     // carries only what the aggregator folds — building its envelope would be thrown away.
-    this.agg.add(stampLineRow(pairRow(item, key, isNew), verdict, identity), item.ordinal);
+    // A conflicting record starts its own group (cloudRecordGate.ts suffixes its key), so it carries an
+    // envelope too: the cross-upload threat join reads the flow from it (#3724).
+    this.agg.add(
+      stampLineRow(pairRow(item, key, isNew || verdict === "conflict"), verdict, identity),
+      item.ordinal,
+    );
+  }
+
+  private knownThreat(pair: FlowPair): boolean {
+    const known = this.opts.knownThreats;
+    return !!known && (known.has(pair.src) || known.has(pair.dst));
   }
 
   private noteDenied(f: FlowRowFields, pair: FlowPair): void {
@@ -392,7 +417,9 @@ export class AzureTrafficBuilder {
       ? this.facts.get(conflict ? e.aggKey.slice(0, -CONFLICT_SUFFIX.length) : e.aggKey)
       : undefined;
     if (!facts) return e; // a threat-intelligence row: graded and described at mapping
-    const threat = facts.threat || this.threats.get(e.srcIp ?? "") || this.threats.get(e.dstIp ?? "") || "";
+    const known = this.opts.knownThreats;
+    const inUpload = facts.threat || this.threats.get(e.srcIp ?? "") || this.threats.get(e.dstIp ?? "") || "";
+    const threat = inUpload || known?.get(e.srcIp ?? "") || known?.get(e.dstIp ?? "") || "";
     const deniedAt = this.denied.get(facts.pairKey);
     const lastAt = Date.parse(e.endTimestamp ?? e.timestamp);
     const deniedBefore =
@@ -402,7 +429,18 @@ export class AzureTrafficBuilder {
       lastAt - deniedAt < DAY_MS;
     const grade = gradeFlowGroup({ ...facts, threat }, deniedBefore);
     const description = describeFlowGroup(e, facts, grade.reasons) + (conflict ? RECORD_CONFLICT_NOTE : "");
-    return { ...e, severity: grade.severity, description };
+    const canonical =
+      e.canonical && threat
+        ? {
+            ...e.canonical,
+            azureThreatFlow: {
+              allowed: isAllowedStatus(facts.fields.status),
+              label: threat,
+              scope: inUpload ? ("upload" as const) : ("case" as const),
+            },
+          }
+        : e.canonical;
+    return { ...e, severity: grade.severity, description, ...(canonical ? { canonical } : {}) };
   }
 }
 
