@@ -225,6 +225,8 @@ export const deltaSchema = z.object({
         timestamp: z.string().transform(tagNaiveAsUtc),
         description: z.string().min(1),
         severity: severity.default("Info").catch("Info"),
+        // Importer-only (#3727): the grade the import-time pre-grade raised this row from (#2182).
+        taggerRaisedFrom: severity.optional().catch(undefined),
         mitreTechniques: z.array(z.string()).default([]),
         relatedFindingIds: z.array(z.string()).default([]),
         // Deterministic importers attach the canonical envelope. It remains optional so AI output and
@@ -659,6 +661,7 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
     // `timeBasis` (#2684) likewise: a model claiming "scan time" would mute a gap's tampering grade.
     // `fileIdentity` (#2731) likewise: a model-asserted signer or hash could match a client approval.
     // `transfer` (#3235) likewise: a byte count is the importer's reading, never the model's claim.
+    // `taggerRaisedFrom` (#3727) likewise: a model claiming it would hold a grade against a re-import.
     forensicEvents: (delta.forensicEvents ?? []).map(
       ({
         origin,
@@ -668,6 +671,7 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         timeBasis,
         fileIdentity,
         transfer,
+        taggerRaisedFrom,
         ...rest
       }) => withoutModelCounters(rest),
     ),

@@ -22,14 +22,19 @@ import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 
 // True when at least one event carries a real (above-Info) severity verdict — i.e. the import
 // grades severity and a floor is meaningful. All-Info / empty → false (nothing to discriminate on).
-export function hasGradedSeverity(events: ReadonlyArray<{ severity: Severity }>): boolean {
-  return events.some((e) => SEVERITY_RANK[e.severity] < SEVERITY_RANK.Info);
+// It reads the IMPORTER's grade: a row the import-time tagger pre-grade raised (#3727) counts as the
+// grade it arrived with, so one rule hit cannot turn an all-Info feed into a "graded" one and floor
+// every other row out. The raised row itself is still kept or dropped by its raised grade.
+export function hasGradedSeverity(
+  events: ReadonlyArray<{ severity: Severity; taggerRaisedFrom?: Severity }>,
+): boolean {
+  return events.some((e) => SEVERITY_RANK[e.taggerRaisedFrom ?? e.severity] < SEVERITY_RANK.Info);
 }
 
 // Apply the minimum-severity floor with the gate above. Returns the input unchanged when there is
 // no meaningful floor to apply (no/Info floor, or an ungraded import); otherwise keeps only events
 // at or above `minSeverity`. Pure — never mutates the input array.
-export function applySeverityFloor<T extends { severity: Severity }>(
+export function applySeverityFloor<T extends { severity: Severity; taggerRaisedFrom?: Severity }>(
   events: T[],
   minSeverity?: Severity,
 ): T[] {

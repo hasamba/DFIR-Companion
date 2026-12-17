@@ -4,6 +4,7 @@
 // identified by gateway + transaction id and a WAF record by its content (cloudRecordIdentity.ts),
 // so an identical re-import is dropped as a duplicate.
 
+import { overCapNote } from "./overCapNote.js";
 import { appGatewayNoteDetail, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
 import { readCloudRecords } from "../cloudRecords.js";
 import { cloudRecordIdentity } from "../cloudRecordIdentity.js";
@@ -76,7 +77,7 @@ export async function importAppGateway(
     timelineNote:
       `Azure Application Gateway import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (extra ? `, ${extra}` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +

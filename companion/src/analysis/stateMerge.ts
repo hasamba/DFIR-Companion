@@ -319,6 +319,7 @@ export function upsertForensicEvents(
         timestamp: ts,
         description: incoming.description,
         severity: incoming.severity,
+        ...(incoming.taggerRaisedFrom ? { taggerRaisedFrom: incoming.taggerRaisedFrom } : {}), // #3727
         mitreTechniques: uniq(incoming.mitreTechniques),
         relatedFindingIds: uniq(incoming.relatedFindingIds),
         sourceScreenshots: uniq(ctx.sourceScreenshots),

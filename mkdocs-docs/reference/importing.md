@@ -16,6 +16,24 @@ Before importing, you can set a **minimum severity** filter. Events below the fl
 !!! tip "Remember this choice"
     Check **Remember this choice — don't ask again** on the prompt to skip it on future imports and reuse the saved floor. Manage or clear the saved choice in **Settings → General → Import severity**. Per-browser, no server round-trip.
 
+### The floor, the event limit and the content tagger
+
+When a file is read whole, the floor and the event limit (`DFIR_MAX_EVENTS`, 2,000 grouped rows by
+default) both look at an event's grade **after** the content tagger's severity rules have graded it. A
+row that a tagger rule grades High, for example PowerShell started by Word, is therefore kept even when
+the importer gave it Low, it sits after thousands of other rows, or the floor is Medium. The tagger
+records the grade the importer gave, so a later re-import of the same file cannot lower the row again.
+
+This happens only when automatic tagging is on (`TAGGER_AUTO`) and the tagger scope is not
+super-timeline only. It does not apply to Watson chat pastes, where the tagger's raises wait for your
+approval. Large cloud audit exports that are read in a stream grade their batches the same way; the
+other streamed reads (Plaso, large Velociraptor and Windows log files) and the few importers that apply
+their own limit (THOR, Azure DNS, Google Workspace, firewall and VPN logs) do not yet. A rule hit does not
+make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full.
+
+Rows that the event limit still cuts are not in either timeline. The import note counts them and says
+what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
+
 ## Which host did this file come from?
 
 A Windows log export downloaded from the Velociraptor GUI, a notebook or a triage ZIP names no

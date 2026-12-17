@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import {
   CROWDSTRIKE_SOURCE,
   parseCrowdstrikeExportGated,
@@ -68,7 +69,7 @@ export async function importCrowdstrike(
     timelineNote:
       `CrowdStrike Falcon import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
     summary: "",

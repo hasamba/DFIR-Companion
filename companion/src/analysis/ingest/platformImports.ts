@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { type ExternalImporter } from "../declarativeImporter.js";
 import { parseEmail, type EmailImportOptions } from "../emailImport.js";
 import { parseEvtxXmlProgress } from "../evtxXmlImport.js";
@@ -95,7 +96,7 @@ export async function commitSiemParsed(
     timelineNote:
       `SIEM import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : ""), // #2089
     summary: "",
@@ -286,7 +287,7 @@ export async function importMemory(
       (parsed.injected > 0 ? `, ${parsed.injected} injected-code hit(s)` : "") +
       (parsed.connections > 0 ? `, ${parsed.connections} connection(s)` : "") +
       (parsed.yaraHits ? `, ${parsed.yaraHits} YARA hit(s)` : "") +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.truncated?.length ? ` — ${intactTruncationNote(parsed.truncated)}` : "") +
       // The export's shape — zero rows, an unread layout, diagnostic-looking text — never grades
@@ -491,7 +492,7 @@ export async function importWazuh(
     timelineNote:
       `Wazuh import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
@@ -539,7 +540,7 @@ export async function importYara(
       `YARA import: ${parsed.events.length} match event(s) from ${parsed.total} match(es)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : ""),
+      overCapNote(parsed),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -665,7 +666,7 @@ export async function commitEvtxXmlParsed(
     timelineNote:
       `Windows Event Log (XML) import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : ""), // #2089
     summary: "",

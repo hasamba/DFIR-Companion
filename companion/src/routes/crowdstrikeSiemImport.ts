@@ -13,6 +13,7 @@
 // the IMPORT text; the stored evidence keeps the rows as Falcon returned them. Rows that are still not
 // Falcon events (groupBy totals, an unfinished aggregate) stay in the evidence file only.
 
+import { preGradedPipeline } from "../analysis/importPreGrade.js";
 import { inferredEventName, siemSearchText, type SiemSearchOutcome } from "../analysis/siemSearch.js";
 import { crowdstrikeTime } from "../analysis/crowdstrikeTime.js";
 import { eventName } from "../analysis/crowdstrikeFields.js";
@@ -99,7 +100,7 @@ async function importAndSettle(
   forImport: ReturnType<typeof importRows>,
 ): Promise<ImportCounts> {
   const { options } = ctx;
-  const pipeline = options.pipeline;
+  const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
   const settle = routeSettleDeps(ctx);
   if (!pipeline || !settle || !options.stateStore) throw new Error("the case cannot import rows right now");
   const section = await beginImportSection(

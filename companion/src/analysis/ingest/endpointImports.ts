@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { stampKapeHost, type KapeHost } from "../kapeHost.js";
 import { parseChainsawReportGated, type ChainsawImportOptions } from "../chainsawImport.js";
 import { parseCybertriage, type CybertriageImportOptions } from "../cybertriageImport.js";
@@ -168,7 +169,7 @@ export async function importChainsaw(
       `${parsed.detections > 0 ? "Chainsaw" : "EVTX"} import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.detections > 0 ? `, ${parsed.detections} rule detection(s)` : "") +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
@@ -268,7 +269,7 @@ export async function importVelociraptor(
       `Velociraptor import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.detections > 0 ? `, ${parsed.detections} detection(s)` : "") +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       // Make truncation explicit: a huge MFT/USN artifact (275k+ rows) is capped, and the analyst
       // must know rows were omitted rather than read the kept count as the whole picture. The cap
       // keeps the most-severe events first, so what is dropped is low-signal telemetry — raise
@@ -355,7 +356,7 @@ export async function importKape(
     timelineNote:
       `KAPE/${parsed.artifact} import: ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       clauses,
     summary: "",
   };
@@ -497,7 +498,7 @@ export async function importCybertriage(
       `Cyber Triage import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.notable > 0 ? `, ${parsed.notable} scored item(s)` : "") +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
     summary: "",

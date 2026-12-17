@@ -1,5 +1,7 @@
 import { SEVERITY_RANK } from "../analysis/forensicGate.js";
 import type { Severity } from "../analysis/stateTypes.js";
+import { preGradedPipeline } from "../analysis/importPreGrade.js";
+import type { AppOptions } from "./appOptions.js";
 
 /**
  * The hunt-wide forensic event budget (DFIR_MAX_EVENTS across every artifact of one hunt).
@@ -47,4 +49,15 @@ export function createHuntEventBudget(cap: number): HuntEventBudget {
       return charged >= cap;
     },
   };
+}
+
+/**
+ * The pipeline a hunt collect imports its artifacts through: each artifact is graded with the content
+ * tagger's severity rules before this budget's floor and the importer's cap decide what it keeps, so a
+ * row a rule grades High is never cut as Low (#3727). See analysis/importPreGrade.ts.
+ */
+export function huntImportPipeline(
+  options: Pick<AppOptions, "pipeline" | "taggerStore">,
+): AppOptions["pipeline"] {
+  return preGradedPipeline(options.pipeline, options.taggerStore);
 }

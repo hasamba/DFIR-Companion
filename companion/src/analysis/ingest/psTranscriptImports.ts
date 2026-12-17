@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
@@ -17,7 +18,7 @@ function transcriptNote(parsed: PsTranscriptParseResult, rawCount: number): stri
     `${parsed.transcripts} transcript(s), ${parsed.total} ${parsed.format === "log-analytics" ? "row(s)" : "file"}` +
     describeFloor(rawCount, parsed.events.length) +
     (parsed.skipped ? `, ${parsed.skipped} row(s) skipped (not a transcript line)` : "") +
-    (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+    overCapNote(parsed) +
     (parsed.outputOmitted
       ? `, ${parsed.outputOmitted} distinct output line(s) over the per-transcript limit not kept`
       : "") +

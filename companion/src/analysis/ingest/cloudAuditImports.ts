@@ -2,6 +2,7 @@
 // cloud reader (#2302): AWS CloudTrail, and GCP Cloud Audit Logs + Azure Activity Log. Moved out of
 // cloudImports.ts (at the 800-line cap) unchanged in behaviour; ingest/index.ts re-exports them.
 
+import { overCapNote } from "./overCapNote.js";
 import { parseCloudTrail, readCloudTrailRecords, type AwsImportOptions } from "../awsImport.js";
 import { parseCloudActivity, type CloudActivityImportOptions } from "../cloudActivityImport.js";
 import { readCloudRecords } from "../cloudRecords.js";
@@ -112,7 +113,7 @@ export async function importAws(
     timelineNote:
       `AWS CloudTrail import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
@@ -200,7 +201,7 @@ export async function importCloudActivity(
     timelineNote:
       `Cloud activity import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       // Only an import that carried GCP records was graded by Sigma; Azure Activity never is.
       (parsed.format === "gcp" || parsed.format === "mixed"

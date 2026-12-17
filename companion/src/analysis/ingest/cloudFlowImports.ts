@@ -4,6 +4,7 @@
 // every kept row as a Low `network/flow` event; the per-provider refusal/gap counts are named in
 // the import note so an analyst never reads "zero rows" as "no traffic".
 
+import { overCapNote } from "./overCapNote.js";
 import { parseAwsFlowLogGated, type AwsFlowLogImportOptions } from "../awsFlowLogImport.js";
 import { parseAzureFlowLogGated, type AzureFlowLogImportOptions } from "../azureFlowLogImport.js";
 import { parseGcpFlowLog, type GcpFlowLogImportOptions } from "../gcpFlowLogImport.js";
@@ -85,7 +86,7 @@ export async function importAwsFlowLog(
     timelineNote:
       `AWS VPC Flow Log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.nodata ? `, ${parsed.nodata} NODATA interval(s)` : "") +
       (parsed.skipdata
         ? `, ${parsed.skipdata} SKIPDATA interval(s) — a collection gap, not "no traffic"`
@@ -174,7 +175,7 @@ export async function importAzureFlowLog(
     timelineNote:
       `Azure virtual network flow log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.tuples} tuple(s) in ${parsed.records} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (detail ? `, ${detail}` : "") +
       `, ${parsed.iocs.length} IOC(s). Direction is relative to the logged NIC; rule tokens are printed as logged and may be platform rules; no VM is attributed (the record names a NIC by MAC only)` +
       overlap +
@@ -241,7 +242,7 @@ export async function importGcpFlowLog(
     timelineNote:
       `GCP VPC Flow Log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} log entr(ies)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (detail ? `, ${detail}` : "") +
       `, ${parsed.iocs.length} IOC(s). VPC Flow Logs are sampled — a flow that does not appear is not evidence of no traffic; instance and VPC names are Google's own log-time annotations, not a join made here; bytes are user payload only.`,
     summary: "",

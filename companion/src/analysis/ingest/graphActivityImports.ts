@@ -4,6 +4,7 @@
 // Each request is identified by its RequestId (cloudRecordIdentity.ts), the same in both tables, so
 // importing both exports of one tenant, or the same file twice, does not count a request twice.
 
+import { overCapNote } from "./overCapNote.js";
 import {
   graphActivityNoteDetail,
   parseGraphActivity,
@@ -80,7 +81,7 @@ export async function importGraphActivity(
     timelineNote:
       `Microsoft Graph activity import: ${parsed.events.length} event(s) from ${parsed.total} request record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (extra ? `, ${extra}` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +

@@ -20,6 +20,7 @@
  * nothing logged. The import-meta diff is then computed on the POST-demote state so "+N events"
  * counts what actually entered the forensic timeline, not what was parsed.
  */
+import { preGradedPipeline } from "../analysis/importPreGrade.js";
 import { statusFromStore, withIngestAdmission } from "../analysis/caseIngestAdmission.js";
 import type { DemoteOptions, TagOutcome } from "../analysis/gradeMark.js";
 import { Buffer } from "node:buffer";
@@ -257,7 +258,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
   // Dispatch a detected import kind to the matching pipeline importer. Shared by the unified /import
   // route and the Velociraptor bundle collector (which ingests uploaded JSON reports the same way).
   function dispatchImport(kind: string, caseId: string, text: string, base: ImportBase): Promise<unknown> {
-    const pipeline = options.pipeline;
+    const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
     if (!pipeline) return Promise.reject(new Error("AI pipeline not configured"));
     const startedAt = Date.now();
     getServerLogger().info(
@@ -686,7 +687,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     originalName: string,
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
   ): Promise<StreamedIngestResult> {
-    const pipeline = options.pipeline;
+    const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
     if (!pipeline) throw new Error("AI pipeline not configured");
     const macPipeline = pipeline;
     options.onImport?.(caseId);

@@ -8,9 +8,7 @@ import {
   describeCloudStreamDisclosure,
   type CloudStreamDisclosure,
 } from "../analysis/cloudStreamDisclosure.js";
-import { readTaggerSettings } from "../analysis/taggerRun.js";
-import { hashManifestValue } from "../analysis/analysisRunHash.js";
-import type { CompiledRuleset } from "../analysis/taggerRules.js";
+import { loadPreGradeRules } from "../analysis/importPreGrade.js";
 import type { ImportBase, RouteContext } from "./context.js";
 import { emitImportDebug } from "./importDebugEmit.js";
 import { importPlasoFileLogged } from "./importPlasoStream.js";
@@ -98,26 +96,6 @@ export function consumeCloudStreamRulesHash(caseId: string, storedName: string):
   return hash;
 }
 
-interface PreGrade {
-  ruleset: CompiledRuleset;
-  rulesHash: string;
-}
-
-/**
- * The tagger's ruleset when its severity rules may raise a forensic grade (TAGGER_AUTO on, scope not
- * super-only), with the hash of the same read (#3591) so the run record names the rules that graded.
- */
-async function preGradeRules(ctx: SettleContext): Promise<PreGrade | null> {
-  const settings = readTaggerSettings();
-  if (!settings.auto || settings.scope === "super" || !ctx.options.taggerStore) return null;
-  try {
-    const snap = await ctx.options.taggerStore.snapshot();
-    return { ruleset: snap.ruleset, rulesHash: hashManifestValue(snap.text) };
-  } catch {
-    return null; // an invalid hand-edited ruleset: the settle tagger skips it too
-  }
-}
-
 async function importCloudFileLogged(
   ctx: SettleContext,
   caseId: string,
@@ -134,7 +112,7 @@ async function importCloudFileLogged(
   log.info(formatImportStart({ caseId, label: storedName, kind, bytes }), { caseId });
   const startedAt = Date.now();
   const settle = routeSettleDeps(ctx);
-  const preGrade = await preGradeRules(ctx);
+  const preGrade = await loadPreGradeRules(ctx.options.taggerStore); // shared with whole-file imports (#3727)
   try {
     const { state, disclosure } = await options.pipeline.importCloudFile(caseId, kind, storedPath, {
       label: base.label,

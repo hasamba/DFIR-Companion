@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { ECAR_SOURCE, parseEcarJson, type EcarImportOptions } from "../ecarImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -71,7 +72,7 @@ export async function importEcar(
     timelineNote:
       `ECAR import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length + crossRows.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (retentionNote ? `; ${retentionNote}` : ""),
     summary: "",

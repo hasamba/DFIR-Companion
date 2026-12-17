@@ -7,6 +7,7 @@ import { combineMarkings } from "./tlp.js";
 import { carryNoteMark, neutraliseRowNotes } from "./derivedNote.js";
 import { mergeFileIdentity } from "./fileIdentity.js";
 import { foldTransfer } from "./transferVolume.js";
+import { currentImportPreGrader } from "./importPreGradeScope.js";
 
 /**
  * The aggregation half of the shared import path: collapse mapped rows into counted events, apply
@@ -79,6 +80,9 @@ export interface EventAggregator {
 function applyEventIdentity(target: SiemEvent, m: MappedEvent): void {
   target.description = m.description;
   target.severity = m.severity;
+  // With severity, set-or-clear: the grade the import-time pre-grade raised the shown row from (#3727).
+  if (m.taggerRaisedFrom) target.taggerRaisedFrom = m.taggerRaisedFrom;
+  else delete target.taggerRaisedFrom;
   if (m.canonical) target.canonical = m.canonical;
   else delete target.canonical;
   if (m.sha256) target.sha256 = m.sha256;
@@ -174,19 +178,24 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   let arrivals = 0;
   // The case's own DFIR infrastructure, read once per aggregator (collectorDeployment.ts, #1460).
   const collector = loadCollectorInfrastructure();
+  // The import's pre-grader, when an import entry point opened one (importPreGradeScope.ts, #3727).
+  const preGrader = currentImportPreGrader();
 
   return {
-    add(m: MappedEvent, ordinal: number = arrivals): void {
+    add(row: MappedEvent, ordinal: number = arrivals): void {
       arrivals++;
       // FIRST, before any annotator below appends a note: a name holding note syntax is importer
       // text, never a product note (#2574). A row noted before aggregation was neutralised then.
-      neutraliseRowNotes(m);
+      neutraliseRowNotes(row);
       // Every importer ends here, so this is the one seam where the collector's own deployment
       // (download from the configured server, msiexec install, the MSI's creation-time change) is
       // recognised for every source at once. Before the floor, so a demoted row is floored as Info.
-      annotateCollectorDeployment(m, collector);
-      annotateBenignOsActivity(m); // ordinary Windows behaviour with a grader-visible shape (#1593)
-      annotateBidiMasquerade(m); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
+      annotateCollectorDeployment(row, collector);
+      annotateBenignOsActivity(row); // ordinary Windows behaviour with a grader-visible shape (#1593)
+      annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
+      // The tagger's severity rules, AFTER the annotators (a collector row is held at its grade) and
+      // BEFORE the floor and the cap, so neither cuts a row a rule would raise (#3727, CLAUDE.md §7).
+      const m = preGrader ? preGrader.gradeOne(row) : row;
       if (SEVERITY_RANK[m.severity] > floorRank) return; // below the severity floor
       const key = aggregate ? m.aggKey : `${order.length}`; // no-agg ⇒ unique key per row
       const existing = byKey.get(key);

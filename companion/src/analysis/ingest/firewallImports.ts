@@ -1,3 +1,4 @@
+import { overCapNote } from "./overCapNote.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
@@ -82,7 +83,7 @@ export async function importFirewall(
     timelineNote:
       `${vendor.label} import: ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.groups > parsed.kept ? `, ${parsed.groups - parsed.kept} group(s) over the cap` : "") +
+      overCapNote(parsed) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",

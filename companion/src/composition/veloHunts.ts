@@ -55,7 +55,7 @@ import type { HuntUpload, SkippedArtifact } from "../integrations/velociraptor/v
 import { maxEventsDefault } from "../analysis/siemImport.js";
 import { diffTimeline } from "../analysis/timelineDiff.js";
 import { resolveForensicMinSeverity } from "../analysis/forensicGate.js";
-import { createHuntEventBudget } from "./huntEventBudget.js";
+import { createHuntEventBudget, huntImportPipeline } from "./huntEventBudget.js";
 import { midFailureMessage, notImportedRecords, settleHuntCollect, settleWarning } from "./veloHuntSettle.js";
 import { createHuntEvictions } from "./veloHuntSettle.js"; // what the cap dropped, per collect (#2831)
 import { fillOutcome, HUNT_OUTCOME_MAX_DEFAULT, type HuntDeployInput } from "../analysis/huntOutcomes.js";
@@ -250,7 +250,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
   // ONE pass. Concurrency is owned by startVeloHuntCollect — call that, not this.
   async function collectVeloHuntOnce(caseId: string, huntId: string): Promise<void> {
     const huntStore = options.veloHuntStore;
-    const pipeline = options.pipeline;
+    const pipeline = huntImportPipeline(options); // the tagger grades before the cut (#3727)
     if (!huntStore || !pipeline) return;
     const client = collectVelo(caseId); // the case's own server set, resolved per collect
     if (!client) return rearmCollect(caseId, huntId);
