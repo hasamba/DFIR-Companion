@@ -243,7 +243,7 @@ const clientSubject = (r: EntraAuditRecord): EntraAppChange["subject"] => {
   if (id) {
     return {
       id,
-      name: (propText(r, "ServicePrincipal.DisplayName") || short(id)).slice(0, NAME_MAX),
+      name: (propText(r, "ServicePrincipal.DisplayName") || short(id)).slice(0, NAME_MAX).trimEnd(),
       appId: propText(r, "ServicePrincipal.AppId"),
       type: "ServicePrincipal",
     };
@@ -415,7 +415,7 @@ function appRoleChanges(r: EntraAuditRecord, removal: boolean, resolve?: Resolve
   const subject = clientSubject(r);
   const t = r.targets[0];
   const { appId, api } = apiOf(r, t?.id ?? "", resolve);
-  const resource = { id: t?.id ?? "", name: (t?.name ?? "").slice(0, NAME_MAX), appId, api };
+  const resource = { id: t?.id ?? "", name: (t?.name ?? "").slice(0, NAME_MAX).trimEnd(), appId, api };
   return [
     permissionChange(r, {
       kind: removal ? "app-permission-removed" : "app-permission-granted",
@@ -463,7 +463,7 @@ function delegatedGrantChanges(r: EntraAuditRecord, removal: boolean, resolve?: 
   const { appId, api } = apiOf(r, resourceId, resolve);
   const resource = {
     id: resourceId,
-    name: (t?.name ?? "").slice(0, NAME_MAX),
+    name: (t?.name ?? "").slice(0, NAME_MAX).trimEnd(),
     appId,
     api,
   };
@@ -556,7 +556,7 @@ function roleChanges(r: EntraAuditRecord, removal: boolean): EntraAppChange[] {
   const member = targetOf(r, "User", "ServicePrincipal", "Group", "Application") ?? r.targets[0];
   const known = templateId ? roleTier(templateId) : null;
   const tier: RoleTier = known?.tier ?? "other";
-  const roleName = (name || known?.name || short(objectId)).slice(0, NAME_MAX);
+  const roleName = (name || known?.name || short(objectId)).slice(0, NAME_MAX).trimEnd();
   const op = r.operation.toLowerCase();
   const eligible = /eligible/.test(op);
   const activation = /activation/.test(op);

@@ -654,4 +654,46 @@ describe("cut labels", () => {
     expect(c.object).not.toContain("  ");
     expect(c.object).toBe(`${NAME_61.slice(0, 59)} to service principal ${NAME_61.slice(0, 59)}`);
   });
+
+  it("a 61-character role name with a space at character 60 leaves no double space on the role row", () => {
+    const ROLE_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const c = one(
+      decodeEntraAppChanges(
+        graph("Add member to role", [
+          {
+            type: "User",
+            id: USER,
+            userPrincipalName: "analyst@example.test",
+            modifiedProperties: [P("Role.DisplayName", ROLE_61), P("Role.ObjectID", "role-obj-61")],
+          },
+        ]),
+      ),
+    );
+    expect(c.object).not.toContain("  ");
+    expect(c.object).toContain(`${ROLE_61.slice(0, 59)} to user`);
+  });
+
+  it("a 61-character app-role grantee with a space at character 60 is stored trimmed", () => {
+    const NAME_61 = "Synthetic Backup And Reporting Connector For Finance Tenant 1";
+    const c = one(
+      decodeEntraAppChanges(
+        graph("Add app role assignment to service principal", [
+          {
+            type: "ServicePrincipal",
+            id: GRAPH_SP,
+            displayName: "Microsoft Graph",
+            modifiedProperties: [
+              P("AppRole.Id", "role-id-1"),
+              P("AppRole.Value", "Mail.Read"),
+              P("ServicePrincipal.AppId", "app-1"),
+              P("ServicePrincipal.DisplayName", NAME_61),
+              P("ServicePrincipal.ObjectID", SP),
+              P("TargetId.ServicePrincipalNames", [GRAPH_APP, "https://graph.microsoft.com"]),
+            ],
+          },
+        ]),
+      ),
+    );
+    expect(c.subject.name).toBe(NAME_61.slice(0, 59));
+  });
 });
