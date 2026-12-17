@@ -28,8 +28,8 @@ This happens only when automatic tagging is on (`TAGGER_AUTO`) and the tagger sc
 super-timeline only. It does not apply to Watson chat pastes, where the tagger's raises wait for your
 approval. Large cloud audit exports that are read in a stream grade their batches the same way, and so
 do THOR reports and Azure DNS query logs (also when a large Azure DNS file is read from disk), which
-apply their own limit. A THOR finding on the collector's own tools stays Info. The other streamed reads
-(Plaso, large Velociraptor files, and large Windows log files other than Azure DNS) do not yet. A rule hit does not
+apply their own limit. The other streamed reads (Plaso, large Velociraptor files, and large Windows
+log files other than Azure DNS) do not yet. A rule hit does not
 make an ungraded file (for example KAPE) count as graded, so the floor still imports such a file in full.
 
 Rows that the event limit still cuts are not in either timeline. The import note counts them and says
