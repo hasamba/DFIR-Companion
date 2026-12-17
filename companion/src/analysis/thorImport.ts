@@ -12,6 +12,7 @@ import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { maxEventsDefault } from "./siemImport.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { isDetectionToolLocation } from "./veloDetectionNoise.js";
+import { isCollectorClientExePath, isCollectorToolTreePath } from "./detectionStackPaths.js";
 import { createDecisionTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
 import { contentMismatch, THOR_LIFECYCLE_MODULES as LIFECYCLE_MODULES } from "./thorRowMap.js";
 
@@ -60,6 +61,7 @@ export interface ThorEvent {
   parentName?: string;
   timeBasis?: "scan"; // `timestamp` is the THOR scan time, not the artifact's own time (#2684)
   taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3746)
+  origin?: "collector"; // the collector's own tooling: the settle tagger keeps it at Info (#3754)
 }
 
 export interface ThorIoc {
@@ -181,6 +183,35 @@ function collectIocs(row: Row, sink: Map<string, ThorIoc>): void {
   }
 }
 
+// The fields that can name what THOR scanned. Every path-shaped one must be the collector's own.
+const SUBJECT_LOCATION_KEYS = [
+  "process_name",
+  "image_name",
+  "image_file",
+  "image_path",
+  "file",
+  "filepath",
+  "path",
+];
+
+/**
+ * Is this finding's SUBJECT the collector's own tooling (#3754): its client exe or a file in its
+ * anchored Tools tree? Only then may the row carry `origin: "collector"`, which the settle tagger
+ * honours — so the claim is narrow. A log-entry finding never qualifies (its `file` is the log the
+ * line came from, not the subject); every path-shaped candidate field must agree; and a bare process
+ * name must be the basename of one of them. A `\Velociraptor\` folder elsewhere or a sample-corpus
+ * folder is a name an intruder can pick (#720): those are demoted to Info but stay raisable.
+ */
+function isCollectorOwnedSubject(row: Row): boolean {
+  if (str(row.entry).trim()) return false;
+  const values = SUBJECT_LOCATION_KEYS.map((k) => str(row[k]).trim()).filter(Boolean);
+  const paths = values.filter((v) => /[\\/]/.test(v));
+  if (paths.length === 0) return false;
+  if (!paths.every((p) => isCollectorClientExePath(p) || isCollectorToolTreePath(p))) return false;
+  const names = new Set(paths.map((p) => (p.split(/[\\/]/).pop() ?? "").toLowerCase()));
+  return values.every((v) => /[\\/]/.test(v) || names.has(v.toLowerCase()));
+}
+
 /** One merged finding, graded by the import's tagger rules (#3746) — a new object when raised. */
 function preGradeThor(e: ThorEvent, sig: string, grader: RowPreGrader): ThorEvent {
   const { mitreTechniques, id: _id, count: _count, endTimestamp: _end, timeBasis: _basis, ...fields } = e;
@@ -213,6 +244,8 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
   const order: string[] = [];
   // Signatures with a copy demoted as the collector's own tooling: no tagger rule may lift them (#3746).
   const selfScan = new Set<string>();
+  // Per signature: is EVERY merged copy's subject the collector's own tooling (#3754)?
+  const collectorOwned = new Map<string, boolean>();
   const tally = opts.debug ? createDecisionTally() : undefined;
 
   // A line holding a non-empty JSON array of findings (e.g. a /push body's `events` array, sent as
@@ -311,6 +344,9 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
       tally?.observed.add("detection_tool_location");
     }
 
+    const owned = isCollectorOwnedSubject(row);
+    collectorOwned.set(sig, (collectorOwned.get(sig) ?? true) && owned);
+
     const host = str(row.hostname).trim() || hostname;
     if (tally) {
       const timeKey = timestampKey(row);
@@ -369,6 +405,8 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
   const events = order.map((s) => {
     const e = bySig.get(s)!;
     const held = e.severity === "Info" && selfScan.has(s); // still graded as the collector's own tooling
+    // The collector's own tooling on every copy: the mark the settle tagger honours (#3754).
+    if (e.severity === "Info" && collectorOwned.get(s)) return { ...e, origin: "collector" as const };
     return preGrader && !held ? preGradeThor(e, s, preGrader) : e;
   });
   // Most-severe first, then keep input order; cap for safety.
