@@ -34,10 +34,13 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { agwGateway, agwTime, field, type AgwFields } from "./appGatewayRecord.js";
 import { agwJoinKey, verdictWords, type AgwJoin } from "./appGatewayJoin.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
+import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { buildWebSigmaRecord, webSigmaMayGrade, WEB_VETO_NOTE } from "./sigmaWebRecord.js";
 
 export const AGW_ACCESS_SOURCE = "Azure Application Gateway";
 const DESCRIPTION_MAX = 600;
+// The least of the description a Sigma head may leave room for (a digest is 17 characters).
+const DESCRIPTION_MIN_ROOM = 64;
 const MESSAGE_MAX = 2000;
 // A conventional User-Agent opens with a Product/Version token (combinedLogImport.ts UA_PRODUCT).
 const UA_PRODUCT = /^[A-Za-z][\w.-]*\/[\w.]/;
@@ -131,7 +134,27 @@ function gradeWithSigma(row: MappedEvent, req: SigmaRequest, snapshot: SigmaGrad
     mayGrade: webSigmaMayGrade(SIGMA_SOURCE, req.status),
     note: WEB_VETO_NOTE,
   });
-  return refs.length ? { ...graded, aggKey: boundedAggKey(graded.aggKey) } : graded;
+  if (!refs.length) return graded;
+  return {
+    ...graded,
+    description: keepDigest(row.description, graded),
+    aggKey: boundedAggKey(graded.aggKey),
+  };
+}
+
+/**
+ * The Sigma head is put in front of the description and the whole cut at 600 (#3719 review F1),
+ * which can drop the digest tail that kept two long descriptions apart — and the merge dedups
+ * forensic rows on timestamp + description + host. When the head cut it, the row's own description
+ * is re-bounded to the room left, with the digest of the WHOLE pre-Sigma description at its tail.
+ */
+function keepDigest(before: string, graded: MappedEvent): string {
+  const after = graded.description;
+  if (after.endsWith(before)) return after; // nothing was cut
+  const rest = splitSigmaOverlay(after, graded.message).description;
+  const head = after.slice(0, after.length - rest.length);
+  if (!head) return after; // no head recognised: leave the overlay's text as it is
+  return `${head}${boundedTextTo(before, Math.max(DESCRIPTION_MIN_ROOM, DESCRIPTION_MAX - head.length))}`;
 }
 
 /**

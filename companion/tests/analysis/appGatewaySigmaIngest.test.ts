@@ -150,3 +150,70 @@ describe("re-grade of a persisted streamed App Gateway import (#3719 AC 8, R1, S
     expect(p.rows.length).toBe(3);
   });
 });
+
+// #3719 review F1. protects=two same-time requests whose descriptions differ only past the 600 cap
+// stay two forensic rows once a Sigma head is put in front, and re-grade each on its own;
+// fails_when=the head cuts off the digest that kept the descriptions apart and the merge's
+// timestamp + description + host dedup folds them into one row; no_claim=combined-log rows (the
+// shared Sigma overlay is unchanged).
+describe("row identity under a Sigma head (#3719 review F1)", () => {
+  const query = `a=1' UNION SELECT password FROM users--&c=../../../../etc/passwd&d=${"b".repeat(300)}`;
+  const near = (n: number, client: string) =>
+    agwRequest(n, {
+      HttpMethod: "POST",
+      RequestUri: HAFNIUM_PATH,
+      RequestQuery: query,
+      ClientIp: client,
+      UserAgent: `Mozilla/5.0 ${"c".repeat(200)}`,
+      Host: `${"h".repeat(30)}.${"i".repeat(30)}.${"j".repeat(30)}.example.test`,
+    });
+  // The same second (n and n + 60), two clients: the client is past the cap, in the digest only.
+  const TEXT = () => jsonl([near(1, "203.0.113.10"), near(61, "203.0.113.11")]);
+  const matched = (rows: ForensicEvent[]) => rows.filter((e) => ids(e).includes(HAFNIUM));
+
+  it("keeps both matched requests as two forensic rows through the merge", async () => {
+    const t = await sigmaCase();
+    const state = await t.pipeline.importAppGateway("c1", TEXT(), opts(1));
+    const rows = matched(state.forensicTimeline);
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((e) => e.description)).size).toBe(2);
+    expect(rows.every((e) => e.description.length <= 600)).toBe(true);
+    expect(rows.every((e) => e.description.startsWith("Sigma: Exchange Exploitation Used by HAFNIUM"))).toBe(
+      true,
+    );
+  });
+
+  it("re-grades both rows independently, raising each and leaving an unchanged set unchanged", async () => {
+    const offSet = loadBundledSigmaRuleSet({
+      statuses: ["stable", "test"],
+      disabled: new Map([[HAFNIUM, "test: disabled"]]),
+    }).set;
+    const label = "0002_agw.jsonl";
+    const regrade = async (importGrader: SigmaImportGrader) => {
+      const t = await sigmaCase(importGrader);
+      const importsDir = join(t.root, "imports");
+      await mkdir(importsDir);
+      await writeFile(join(importsDir, label), TEXT());
+      await t.pipeline.importAppGateway("c1", TEXT(), { ...opts(1), label });
+      return loadRegradePlan(
+        {
+          stateStore: t.stateStore,
+          superTimelineStore: t.superTimelineStore,
+          importsDir,
+          snapshot: grader.snapshot()!,
+          gate: "Low",
+          ruleMitre: sigmaRuleMitreIndex(set),
+        },
+        "c1",
+      );
+    };
+    const up = await regrade(createSigmaImportGrader(offSet));
+    expect(up.unmatched).toEqual([]);
+    const raised = up.rows.filter((r) => r.after === "High" && r.before !== "High");
+    expect(raised).toHaveLength(2);
+    expect(new Set(raised.map((r) => (r.forensic ?? r.super)!.after.description)).size).toBe(2);
+    const same = await regrade(grader);
+    expect(same.unmatched).toEqual([]);
+    expect(same.counts).toMatchObject({ changed: 0, tokenOnly: 0 });
+  });
+});

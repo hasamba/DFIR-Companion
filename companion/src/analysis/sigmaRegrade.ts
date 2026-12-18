@@ -122,14 +122,26 @@ export function recordKey(e: Pick<ForensicEvent, "canonical">): string | undefin
   return parts.length ? parts.join("\n") : undefined;
 }
 
-/** Two base texts read the same: equal, or one is the other cut at the 600-character cap. */
+/** A bounded text's digest tail (aggKey.ts boundedTextTo): `#` and 16 hex characters. */
+const DIGEST_TAIL = /#[0-9a-f]{16}$/;
+
+/** One text is the other cut short: a prefix of at least 40 characters. */
+function cutOf(x: string, y: string): boolean {
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  return short.length >= 40 && long.startsWith(short);
+}
+
+/**
+ * Two base texts read the same: equal, or one is the other cut at the 600-character cap — also when
+ * the cut one was re-bounded with a digest tail under a Sigma head (#3719 review F1, App Gateway).
+ */
 function sameBase(a: string, b: string): boolean {
   // A row stored in an importer's older wording (#2486) still reads as its re-parsed record.
   const x = currentCloudWording(a.trim());
   const y = currentCloudWording(b.trim());
-  if (x === y) return true;
-  const [short, long] = x.length < y.length ? [x, y] : [y, x];
-  return short.length >= 40 && long.startsWith(short);
+  if (x === y || cutOf(x, y)) return true;
+  if (!DIGEST_TAIL.test(x) && !DIGEST_TAIL.test(y)) return false;
+  return cutOf(x.replace(DIGEST_TAIL, ""), y.replace(DIGEST_TAIL, ""));
 }
 
 const uniq = <T>(xs: readonly T[]): T[] => [...new Set(xs)];

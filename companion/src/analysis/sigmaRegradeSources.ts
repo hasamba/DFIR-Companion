@@ -10,7 +10,9 @@
 // its records with the stream reader, a whole-file one with readCloudRecords, and the two can
 // enumerate a file differently (an empty `{}` record, a broken array the stream recovers). The
 // re-parse reads the file whole, so a file whose two enumerations differ is not re-graded: its rows
-// are reported unmatched, never paired with a neighbouring record (Codex plan review R1).
+// are reported unmatched, never paired with a neighbouring record (Codex plan review R1). A file the
+// import read WHOLE needs no comparison: its locators come from the reader the re-parse uses
+// (#3719 review F2).
 
 import { parseCloudTrail } from "./awsImport.js";
 import { parseM365Audit } from "./m365Import.js";
@@ -19,7 +21,9 @@ import { parseCloudActivity } from "./cloudActivityImport.js";
 import { parseGoogleWorkspaceReport } from "./googleWorkspaceParse.js";
 import { parseAppGateway } from "./appGatewayImport.js";
 import { readCloudRecords } from "./cloudRecords.js";
-import { openCloudRecordStream } from "./cloudStreamReader.js";
+import { fileIsGzip, openCloudRecordStream } from "./cloudStreamReader.js";
+import { CLOUD_STREAM_MIN_BYTES } from "./cloudStreamLimits.js";
+import { stat } from "node:fs/promises";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
@@ -90,6 +94,25 @@ export function reparseForRegrade(
   // The whole-file parse learns the same in-file WAF join the import did, so the rows read the same.
   if (importer === "azure-app-gateway") return parseAppGateway(text, { ...ALL, sigma: snapshot }).events;
   return [];
+}
+
+/**
+ * True when the rows were imported by the whole-file reader: none carries the artifact hash every
+ * streamed import stamps on its forensic rows (#2337), and the stored file could not have streamed —
+ * plain text below CLOUD_STREAM_MIN_BYTES (routes/importCloudStream.ts streamsCloudImport). A
+ * streamed import whose rows are all Info/Low carries no hash either, so the file test is what
+ * settles it; anything else is treated as possibly streamed.
+ */
+export async function importedWholeFile(
+  path: string,
+  rows: readonly Pick<ForensicEvent, "canonical">[],
+): Promise<boolean> {
+  if (rows.some((e) => e.canonical?.evidence?.sourceArtifactHash)) return false;
+  try {
+    return (await stat(path)).size < CLOUD_STREAM_MIN_BYTES && !(await fileIsGzip(path));
+  } catch {
+    return false;
+  }
 }
 
 /**

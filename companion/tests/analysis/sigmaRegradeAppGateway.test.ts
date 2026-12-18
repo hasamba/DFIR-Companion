@@ -156,6 +156,39 @@ describe("record numbering of a streamed App Gateway import (#3719 R1)", () => {
     expect(p.files[0]).toMatchObject({ status: "skipped", reason: "file-unreadable" });
     expect(p.counts.unmatched).toBe(2);
   });
+
+  // #3719 review F2: a whole-file import numbered its records with the whole-file reader, which the
+  // re-parse uses too, so the stream's different numbering does not matter there.
+  it("re-grades the same file imported whole-file (plain, no artifact hash), raising only the flagged request", async () => {
+    const file = "0006_agw.jsonl";
+    const text = `{}\n${jsonl([benign, flagged])}`;
+    const rows = asStored(parseAppGateway(text, { aggregate: false, sigma: snapOff }).events, file);
+    expect(rows.every((e) => !e.canonical?.evidence.sourceArtifactHash)).toBe(true);
+    expect(rows.map((e) => e.sourceRecordId).sort()).toEqual(["record:0", "record:1"]);
+    const p = await plan(await stored(file, Buffer.from(text)), rows, snapOn);
+    expect(p.counts.unmatched).toBe(0);
+    const raised = p.rows.filter((r) => r.after === "High");
+    expect(raised.map((r) => r.id)).toEqual([rows.find((e) => e.sourceRecordId === "record:1")!.id]);
+  });
+
+  it("keeps the comparison for a plain file whose rows carry the stream's artifact hash", async () => {
+    const file = "0007_agw.jsonl";
+    const text = `{}\n${jsonl([benign, flagged])}`;
+    const dir = await stored(file, Buffer.from(text));
+    const stream = await openCloudRecordStream(join(dir, file));
+    const records: Record<string, unknown>[] = [];
+    for await (const r of stream.records) records.push(r);
+    const hash = stream.stats().textHash;
+    const rows = asStored(
+      parseAppGateway("", { records, aggregate: false, sigma: snapOff }).events,
+      file,
+    ).map((e) => ({
+      ...e,
+      canonical: { ...e.canonical!, evidence: { ...e.canonical!.evidence, sourceArtifactHash: hash } },
+    }));
+    const p = await plan(dir, rows, snapOn);
+    expect(p.files[0]).toMatchObject({ status: "skipped", reason: "file-unreadable" });
+  });
 });
 
 // protects=a description at its 600-character cap still pairs once a Sigma head is put in front of
