@@ -9,6 +9,7 @@ import { isAnalystDecisionGate, sendPipelineError } from "./presidioApproval.js"
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
 import { registerSecondLookLeadRoutes } from "./secondLookLeads.js";
+import { CASE_CLOSED_DURING_RUN, CaseClosedDuringRunError, assertStillOpen } from "./caseCloseJobs.js";
 
 /**
  * The second look (#1554) — analyst-pressed.
@@ -110,7 +111,7 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
       const result = await options.pipeline.secondLook(caseId, {
         resynthesize,
         ...(job?.signal ? { signal: job.signal } : {}),
-        guardWrite: (write) => guardPromotion(ctx, job, write),
+        guardWrite: (write) => guardPromotion(ctx, caseId, job, write),
         onPromotionStarted: (count) => {
           promotionStarted = true;
           promoted = count;
@@ -151,6 +152,11 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
         if (job) await options.jobManager?.hold(job.jobId, heldReason(error, promoted));
         return sendHeld(res, error, promoted);
       }
+      // #3817: closed during the promotion write — the re-synthesis never ran. No activity line.
+      if (error instanceof CaseClosedDuringRunError) {
+        if (job) await options.jobManager?.fail(job.jobId, error, { code: CASE_CLOSED_DURING_RUN });
+        return res.status(409).json({ error: closedMessage(promoted), promoted });
+      }
       if (isAbortError(error) || job?.signal?.aborted) {
         // finish() is a no-op on the cancelled row; it reports the work's end (#1831).
         if (job) await options.jobManager?.finish(job.jobId);
@@ -172,9 +178,13 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
  * in one synchronous turn — no await between them — which makes the pair atomic with
  * JobManager.cancel(): either the cancel already landed (throw, nothing written) or it is refused
  * until the write is done. Re-opened afterwards, so the re-synthesis can be stopped.
+ *
+ * #3817: a Close refused by the closed Cancel has already saved "closed" by then, so the case is
+ * re-checked after the write. A close after the re-open cancels the job normally — no gap between.
  */
 async function guardPromotion<T>(
   ctx: RouteContext,
+  caseId: string,
   job: { jobId: string; signal?: AbortSignal } | undefined,
   write: () => Promise<T>,
 ): Promise<T> {
@@ -182,11 +192,14 @@ async function guardPromotion<T>(
   if (!job || !manager) return write();
   manager.setCancellable(job.jobId, false);
   if (job.signal?.aborted) throw abortError();
+  let result: T;
   try {
-    return await write();
+    result = await write();
   } finally {
     manager.setCancellable(job.jobId, true);
   }
+  await assertStillOpen(ctx.store, caseId, "second look");
+  return result;
 }
 
 /**
@@ -226,5 +239,12 @@ function cancelledMessage(promoted: number): string {
   return (
     `second look cancelled — ${promoted} raw event(s) were already promoted; the re-synthesis did ` +
     "not finish, so the conclusions are marked out of date"
+  );
+}
+
+function closedMessage(promoted: number): string {
+  return (
+    `The case was closed or archived while the second look ran — ${promoted} raw event(s) were ` +
+    "already promoted, the conclusions were NOT re-synthesized and are marked out of date"
   );
 }

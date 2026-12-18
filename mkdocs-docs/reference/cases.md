@@ -110,6 +110,9 @@ refused too, unless they are on the short list below.
   not added until you reopen the case.
 - Closing or archiving stops a synthesis, a deep pass, an enrichment or a second look that is still running, so its
   results do not land in the closed case. A running import still finishes and is recorded.
+  A second look closed while it writes its promoted rows keeps those rows, but does not
+  re-synthesize: the conclusions are marked out of date. A rule-update re-scan finishes the file
+  whose tool is already running and does not start the next file.
 - Closing or archiving also stops a second opinion, a missed-evidence review, a containment check or
   a Watson answer that is still running. Its result is discarded: the button answers "The case was
   closed or archived while the … ran, so its result was discarded", and Watson's chat shows that it

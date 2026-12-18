@@ -10,6 +10,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { loadToolConfig, type ToolId, type ToolConfig } from "../../src/integrations/tools/toolConfig.js";
 import type { ToolRunner } from "../../src/integrations/tools/toolRunner.js";
 import { ToolRunLedger } from "../../src/integrations/tools/toolRunLedger.js";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { POLL_TIMEOUT_MS, pollFor } from "../helpers/poll.js";
 
 // #3175 — after a rules update the analyst can re-scan the case's files with the updated tool; only
@@ -40,6 +41,7 @@ async function harness() {
     hayabusa: [HDR, ROW_A].join("\n"),
     yaraRules: [] as string[],
     hold: null as Promise<void> | null, // a run waits on this when set
+    hayabusaRuns: 0,
   };
   const runner: ToolRunner = async (binary, args) => {
     if (args.includes("--version") || args.includes("-v")) return { stdout: "v1", stderr: "", code: 0 };
@@ -47,6 +49,7 @@ async function harness() {
       const target = args[args.length - 1];
       return { stdout: out.yaraRules.map((r) => `${r} ${target}`).join("\n"), stderr: "", code: 0 };
     }
+    out.hayabusaRuns += 1;
     if (out.hold) await out.hold;
     await writeFile(args[args.indexOf("-o") + 1], out.hayabusa, "utf8");
     return { stdout: "", stderr: "", code: 0 };
@@ -62,6 +65,7 @@ async function harness() {
     stateStore,
     toolRunner: runner,
     loadToolConfigs: configs,
+    activityLogStore: new ActivityLogStore(store),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   return { app, store, stateStore, out };
@@ -160,5 +164,41 @@ describe("rule-update re-scan (#3175)", { timeout: POLL_TIMEOUT_MS * 3 }, () => 
     process.env.DFIR_TOOL_RULE_UPDATE_RESCAN = "off";
     expect((await request(h.app).post("/cases/c1/tools/hayabusa/rescan").send({})).status).toBe(403);
     expect((await request(h.app).get("/cases/c1/tools/hayabusa/rescan")).body.enabled).toBe(false);
+  });
+});
+
+// #3817: the re-scan checked the case only when it started, so a Close while it ran let every later
+// file's tool run and import into the closed case. Each file now re-checks before its tool starts.
+// The file whose tool was already running when Close landed still finishes (#2404 import precedent).
+describe("a Close during a rule-update re-scan (#3817)", { timeout: POLL_TIMEOUT_MS * 3 }, () => {
+  it("stops before the next file's tool runs and the job ends failed with the closed message", async () => {
+    const h = await harness();
+    for (const name of ["Security.evtx", "System.evtx"]) {
+      const up = await request(h.app)
+        .post("/cases/c1/tools/hayabusa/run-upload")
+        .send({ filename: name, dataBase64: Buffer.concat([RAW, Buffer.from(name)]).toString("base64") });
+      expect(up.status).toBe(200);
+    }
+    h.out.hayabusa = [HDR, ROW_A, ROW_B].join("\n");
+    const runsBefore = h.out.hayabusaRuns;
+    let open: () => void = () => {};
+    h.out.hold = new Promise<void>((r) => (open = r));
+    expect((await request(h.app).post("/cases/c1/tools/hayabusa/rescan").send({})).status).toBe(202);
+    await pollFor("the first file's tool to start", async () =>
+      h.out.hayabusaRuns > runsBefore ? true : undefined,
+    );
+    expect((await request(h.app).patch("/cases/c1/status").send({ status: "closed" })).status).toBe(200);
+    h.out.hold = null;
+    open();
+    const job = await pollFor("the re-scan to end", async () => {
+      const r = await request(h.app).get("/cases/c1/tools/hayabusa/rescan");
+      return r.body.job && r.body.job.status !== "running" ? r.body.job : undefined;
+    });
+    expect(job.status).toBe("failed");
+    expect(job.error).toMatch(/closed or archived/);
+    expect(h.out.hayabusaRuns).toBe(runsBefore + 1); // the second file's tool never ran
+    await new Promise((r) => setTimeout(r, 100)); // fire-and-forget activity writes
+    const activity = await new ActivityLogStore(h.store).load("c1");
+    expect(activity.some((e) => e.action === "rule-update-rescan")).toBe(false);
   });
 });
