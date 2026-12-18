@@ -25,6 +25,7 @@ import { isMentionedHash, mentionedHashNote } from "./iocMentionedHash.js";
 import { isMentionedIoc, mentionedNote } from "./iocMentioned.js";
 import { commandSeatCap, type CommandSeat } from "./ai/synthCommandSeats.js";
 import {
+  balanceOperationOutcomes,
   missingOperations,
   operationKeys,
   operationShare,
@@ -272,6 +273,10 @@ export function selectSynthesisEventsAnnotated(
     // #2585: a missing cloud operation takes the seat of a REPEATED cloud anchor (its operation keeps
     // another seat), lowest-ranked first — before the command seats, which read `kept` for shadowing.
     swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy?.reserved);
+    // #3824: an operation seated with one outcome only (its failures are the rarer rows) shows the other.
+    const keptRanked = (): ForensicEvent[] => keptAnchors.filter((e) => kept.get(e.id) === "anchor");
+    const free = (e: ForensicEvent): boolean => !busy?.reserved.has(e.id);
+    balanceOperationOutcomes(events, kept, max, keptRanked, free, seatOptions.shownOutcomes);
     // Seated after the swap, so the swap (anchors only) can never take a reserved Medium seat.
     for (const e of busy?.medium ?? []) if (kept.size < max && !kept.has(e.id)) kept.set(e.id, "burst");
     // #3733: then the out-of-burst sign-ins; a seat a shown pair leaves unused goes back to the anchors.
@@ -350,6 +355,11 @@ export function selectSynthesisEventsAnnotated(
       claim(e.id, "operation");
     }
   }
+  // #3824: then an operation seated with one outcome only gets a row of the other.
+  const ranked = (): ForensicEvent[] =>
+    events.filter((e) => classOf.get(e.id) === "anchor").sort(anchorRank(rarityOf));
+  const canGive = (e: ForensicEvent): boolean => ["anchor", "operation"].includes(classOf.get(e.id) ?? "");
+  balanceOperationOutcomes(events, classOf, max, ranked, canGive, seatOptions.shownOutcomes, true);
 
   // RESERVED (#3733): one row per suspicious cloud sign-in pair outside the busiest period, earliest
   // first, that no seated row shows. Before the fractional fills, like the operation seats.
@@ -469,6 +479,8 @@ export interface CommandSeatOptions {
   anchorShown?: boolean;
   /** Cloud operation keys the caller already shows outside this selection (pinned rows, #2585). */
   shownOperations?: ReadonlySet<string>;
+  /** Cloud operation-outcome keys the caller already shows outside this selection (#3824). */
+  shownOutcomes?: ReadonlySet<string>;
   /** The busiest suspicious period (#3708): a guaranteed seat share when the anchors overflow. */
   busyPeriod?: BusyPeriod | null;
   /** Cloud sign-in account + address pairs the caller already shows (pinned rows, #3733). */
