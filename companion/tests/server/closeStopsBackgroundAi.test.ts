@@ -4,7 +4,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import request from "supertest";
 import { resetLimiters } from "../../src/http/rateLimiter.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -35,7 +35,7 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
       const p = join(d, e.name);
       if (e.isDirectory()) await walk(p);
       else
-        out[p.slice(dir.length)] = createHash("sha256")
+        out[p.slice(dir.length).split(sep).join("/")] = createHash("sha256")
           .update(await readFile(p))
           .digest("hex")
           .slice(0, 12);
