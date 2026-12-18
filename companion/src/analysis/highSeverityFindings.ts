@@ -3,6 +3,7 @@ import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { absorbedHighRowIds } from "./absorbedHighRows.js";
 import { capAtWord } from "./wordSafeCap.js";
 import { dismissedClusters, findDismissedCluster } from "./dismissedClusterFold.js";
+import { followOf } from "./autoFindingFollow.js";
 import type { InvestigationState, Finding, Severity, ForensicEvent } from "./stateTypes.js";
 
 const HIGH_SEVERITY = new Set<Severity>(["Critical", "High"]);
@@ -334,12 +335,15 @@ function partitionUncovered(
 }
 
 // A re-minted auto finding keeps the analyst's earlier dismissal (#2092).
-// A Watson dismissal is not carried here: its verdict is applied again at the save (#2682).
+// A Watson dismissal is not carried here: its verdict is applied again at the save (#2682). Nor is
+// one that only followed an AI finding (#3826): the follow pass decides it again at the save.
 function carryDismissal(built: Finding, prior: ReadonlyMap<string, Finding>): Finding {
   const p = prior.get(built.id);
   const r = p?.watsonReview;
   const review = r && !r.newEventIds && !r.autoHeld ? r : undefined;
-  return (review ? review.fromStatus : p?.status) === "dismissed" ? { ...built, status: "dismissed" } : built;
+  const followed = p ? followOf(p) : undefined;
+  const status = review ? review.fromStatus : followed ? followed.fromStatus : p?.status;
+  return status === "dismissed" ? { ...built, status: "dismissed" } : built;
 }
 
 function groupByTitle(events: ForensicEvent[]): Map<string, ForensicEvent[]> {

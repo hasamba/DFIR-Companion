@@ -5,6 +5,7 @@ import { reconcileSimulationVerdict } from "../analysis/simulationVerdict.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import { applySeverityRestores, severityCapOf } from "../analysis/findingSeverityRestore.js";
 import type { Finding } from "../analysis/stateTypes.js";
+import { followCoveringFindings } from "../analysis/autoFindingFollow.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
@@ -81,7 +82,8 @@ async function applyNow(ctx: RouteContext, caseId: string, writeRecord: () => Pr
     const treatAsReal = (await options.synthMetaStore?.treatAsReal(caseId)) ?? false;
     const state = await stateStore.load(caseId);
     const restored = applySeverityRestores(state, records);
-    const applied = reconcileSimulationVerdict(restored, { treatAsReal, aliasIndex });
+    // An AI finding lifted back above Low takes its auto findings with it (#3826), and back again.
+    const applied = followCoveringFindings(reconcileSimulationVerdict(restored, { treatAsReal, aliasIndex }));
     if (applied !== state) await stateStore.save({ ...applied, updatedAt: new Date().toISOString() });
     return applied;
   });

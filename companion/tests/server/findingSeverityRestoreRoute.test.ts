@@ -22,6 +22,7 @@ import {
   type Severity,
 } from "../../src/analysis/stateTypes.js";
 import type { AnalysisPipeline } from "../../src/analysis/pipeline.js";
+import { followCoveringFindings } from "../../src/analysis/autoFindingFollow.js";
 
 const T = "2026-10-06T09:00:00.000Z";
 
@@ -167,5 +168,35 @@ describe("severity restore under a simulation verdict (#1973 D3)", () => {
     expect(f1?.severity).toBe("Medium");
     expect(f1?.simulation).toMatchObject({ role: "simulated", originalSeverity: "High" });
     expect(severityRestoredOf(f1!)?.by).toBe("Alice");
+  });
+});
+
+describe("severity restore and the auto findings that followed the finding (#3826)", () => {
+  it("reopens an auto finding at High when its covering AI finding is lifted back above Low", async () => {
+    const low = finding("f1", "Low", "Setup account role assignments during tenant build", {
+      severityCap: { from: "High", to: "Low", gates: ["build-baseline"] },
+    });
+    const auto = finding("f-auto-e-f1", "High", "Azure activity: role assignment write", {
+      relatedEventIds: undefined,
+      description: "Azure activity: role assignment write by 198.51.100.7.",
+    });
+    await build([low, auto]);
+    const s = await stateStore.load("c1");
+    const linked = {
+      ...s,
+      forensicTimeline: s.forensicTimeline.map((e) =>
+        e.id === "e-f1" ? { ...e, relatedFindingIds: ["f-auto-e-f1"] } : e,
+      ),
+    };
+    await stateStore.save(followCoveringFindings(linked));
+    expect((await get("f-auto-e-f1"))?.severity).toBe("Low");
+
+    expect((await request(app).post(URL).send({ updatedBy: "Alice" })).status).toBe(200);
+    const reopened = await get("f-auto-e-f1");
+    expect(reopened?.severity).toBe("High");
+    expect(reopened?.description).toBe("Azure activity: role assignment write by 198.51.100.7.");
+
+    expect((await request(app).delete(URL).send({ updatedBy: "Alice" })).status).toBe(200);
+    expect((await get("f-auto-e-f1"))?.severity).toBe("Low");
   });
 });
