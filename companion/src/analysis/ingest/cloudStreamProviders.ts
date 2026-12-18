@@ -29,7 +29,8 @@ import {
 import { createApiResolverLearner, type Resolver } from "../entraAuditImport.js";
 import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
-import { parseCloudActivity } from "../cloudActivityImport.js";
+import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
+import { createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import { agwJoinOverflowRows, agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
@@ -99,6 +100,8 @@ export interface Preliminary {
   storageReads?: StorageReadGroups;
   /** Graph bulk mailbox / drive reads (#3689): a per-import counter each batch feeds its admitted records. */
   graphBulk?: GraphBulkReadCounter;
+  /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
+  azureHistory?: AzureUploadHistory;
 }
 
 export interface StreamProvider {
@@ -264,11 +267,17 @@ const cloudActivity: StreamProvider = {
   source: "Cloud Audit",
   prepare: (raw) => raw,
   identities: (records) => records.map((rec) => cloudRecordIdentity(cloudActivityRecordProvider(rec), rec)),
-  map(records, ctx) {
+  // The extension-write and Key Vault checks read the whole file's history, not one batch's (#3827).
+  preliminary() {
+    const azureHistory = createAzureUploadHistory();
+    return { add: (raw) => addAzureHistory(azureHistory, raw), finish: () => ({ azureHistory }) };
+  },
+  map(records, ctx, pre) {
     const r = parseCloudActivity("", {
       records,
       recordGate: ctx.gate,
       recordIndexBase: ctx.base,
+      azureHistory: pre.azureHistory,
       // GCP records only — the importer grades no Azure Activity record with Sigma (#2346).
       sigma: ctx.sigma,
       debug: ctx.debug,

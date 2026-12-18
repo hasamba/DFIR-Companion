@@ -164,6 +164,43 @@ win_ntds_shadow:
   severity: High
   view: 'Credential store theft'
 
+# Group Policy Preferences passwords (#3827). A GPP file in SYSVOL can carry a `cpassword`, encrypted
+# with a key Microsoft published, so reading one is reading a password. Every domain member's Group
+# Policy client (svchost) and the DC's replication (DFSR / FRS) read these files all day: rows whose
+# process is one of those, and file-listing rows (MFT, USN, a glob), are left alone. What is graded is
+# a read in a PowerShell transcript or a script block, a command line, or any other row naming the file.
+gpp_sysvol_password_file:
+  description: Group Policy Preferences file that can hold a password, read from SYSVOL
+  any:
+    - { field: message, regex: '\\sysvol\\[^\n]*\\policies\\[^\n]*\\(?:groups|services|scheduledtasks|datasources|drives|printers)\.xml\b', flags: 'i' }
+    - { field: description, regex: '\\sysvol\\[^\n]*\\policies\\[^\n]*\\(?:groups|services|scheduledtasks|datasources|drives|printers)\.xml\b', flags: 'i' }
+    - { field: commandLine, regex: '\\sysvol\\[^\n]*\\(?:groups|services|scheduledtasks|datasources|drives|printers)\.xml\b', flags: 'i' }
+  none:
+    - { field: processName, regex: '(?:^|[\\/])(?:svchost|dfsrs|ntfrs|gpupdate|msmpeng|mssense|searchindexer|searchprotocolhost)\.exe$|^system$', flags: 'i' }
+    - { field: artifactName, regex: 'mft|ntfs|usn|filefinder|glob|bodyfile|file ?listing', flags: 'i' }
+    # A DC's object-access audit of a member's policy refresh: the reader is a computer account.
+    - { field: description, regex: '\(EID (?:4656|4663|5140|5145)\) - [^\s@]+\$(?:\s|$)', flags: 'i' }
+    - { field: message, regex: '\bAccount Name:[ \t]+\w[\w.-]*\$(?:\s|$)', flags: 'i' }
+    - { field: message, regex: '\bProcess Name:[ \t]*(?:System)?(?:\r?\n|$)', flags: 'i' }
+  tags: ['gpp-password', 'credential-access']
+  mitre: ['T1552.006']
+  severity: High
+  view: 'Credential store theft'
+
+# The password itself in a row (a non-empty cpassword attribute, as a transcript prints the file), or
+# a search of SYSVOL for one (findstr / Select-String, Get-GPPPassword). An empty cpassword="" is
+# what a cleaned-up GPP file keeps, and it is not graded.
+gpp_cpassword:
+  description: Group Policy Preferences cpassword value shown, or SYSVOL searched for one
+  any:
+    - { field: message, regex: '\bcpassword\s*=\s*"[^"\s]{8,}"|\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
+    - { field: description, regex: '\bcpassword\s*=\s*"[^"\s]{8,}"|\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
+    - { field: commandLine, regex: '\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
+  tags: ['gpp-password', 'credential-access']
+  mitre: ['T1552.006']
+  severity: High
+  view: 'Credential store theft'
+
 # ─────────────────────────── Known offensive tools by image name (#3707) ───────────────────────────
 # A tool RUNNING: the process image (processName) is the tool's exact file name. Never the
 # description or a command line, where the name may only be MENTIONED (a note, a search, a path

@@ -349,7 +349,7 @@ export const COMPAT_ROWS: readonly CompatRow[] = [
     detectedToday: "cloud",
     expected: "cloud",
     status: "works",
-    parsed: { records: 1, shows: "SecretGet from 203.0.113.40" },
+    parsed: { records: 1, shows: "SecretGet by admin@example.com from 203.0.113.40" },
     note: "Routing depends on `resourceId`; a record without it and without `correlationId` is not claimed.",
   },
   // ── AWS CloudTrail ──

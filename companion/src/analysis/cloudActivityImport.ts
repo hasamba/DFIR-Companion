@@ -23,13 +23,14 @@ import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
 import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute.js";
 import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
+import { AZURE_VM_EXTENSION_WRITE_RE, extensionTarget } from "./azureVmExtension.js";
 import {
-  AZURE_VM_EXTENSION_WRITE_RE,
-  callerHistory,
-  extensionTarget,
-  type AzureCallSighting,
-  type CallerHistory,
-} from "./azureVmExtension.js";
+  azureKeyVaultSightings,
+  azureSighting,
+  createAzureUploadHistory,
+  type AzureUploadHistory,
+} from "./azureUploadHistory.js";
+import { keyVaultFacts, keyVaultNoveltyWords, keyVaultReadNovelty } from "./azureKeyVaultRead.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
 import { renderLoggingDescription } from "./loggingChange.js";
@@ -78,6 +79,8 @@ export interface CloudActivityImportOptions extends CloudRecordParseOptions {
   scope?: SummaryScope;
   /** The Sigma snapshot this import is graded with (#2346) — GCP audit records only. */
   sigma?: SigmaGradingSnapshot;
+  /** The whole upload's Azure source history (#3827); a streamed import builds it in its first pass. */
+  azureHistory?: AzureUploadHistory;
 }
 
 export interface CloudActivityParseResult {
@@ -243,20 +246,30 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
 
 // ───────────────────────────── Azure ─────────────────────────────
 
-const AZURE_CALL_ID_KEYS = ["correlationId", "CorrelationId", "operationId", "OperationId"];
+function extensionNoveltyWords(ip: string, seenBefore: boolean): string {
+  if (!ip) return " — no caller IP to compare with this caller's usual source";
+  return seenBefore
+    ? ` — ${ip} is not this caller's usual address in this upload (first extension write from it)`
+    : ` — first time this caller is seen from ${ip} in this upload`;
+}
 
-/** The caller, IP, time and call id of one Azure record — what the extension-write check reads. */
-function azureSighting(rec: Row): AzureCallSighting {
-  return {
-    caller: pickStr(rec, ["caller", "Caller", "identity.claims.name"]),
-    ip: cleanIp(
-      pickStr(rec, ["httpRequest.clientIpAddress", "claims.ipaddr", "CallerIpAddress", "callerIpAddress"]),
-    ),
-    time: normalizeTime(pickStr(rec, ["eventTimestamp", "time", "TimeGenerated", "timeStamp"])),
-    callId: pickStr(rec, AZURE_CALL_ID_KEYS),
-    op: pickStr(rec, ["operationName.value", "operationName", "OperationNameValue", "OperationName"]),
-    resource: pickStr(rec, ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"]),
-  };
+/** A caller, a token's claims, or a Key Vault resource — the only records the history keeps. */
+function mayHoldHistory(rec: Row): boolean {
+  for (const k in rec) {
+    const l = k.toLowerCase();
+    if (l === "caller" || l === "identity" || l === "claims") return true;
+    if ((l === "resourceid" || l === "resourceprovider") && /keyvault/i.test(str(rec[k]))) return true;
+  }
+  return false;
+}
+
+/** Add raw records of a streamed upload to its Azure source history (the preliminary pass, #3827). */
+export function addAzureHistory(history: AzureUploadHistory, raw: Row[]): void {
+  for (const rec of raw) {
+    if (!mayHoldHistory(rec)) continue; // one key scan: most diagnostics rows name no caller or vault
+    const adapted = adaptAzureDiagnosticActivity(rec);
+    if (isAzure(adapted)) history.add(adapted);
+  }
 }
 
 function mapAzure(
@@ -264,7 +277,7 @@ function mapAzure(
   sink: Map<string, SiemIoc>,
   recordIndex: number,
   debug?: ImportDebugRecorder,
-  history?: CallerHistory,
+  history?: AzureUploadHistory,
 ): MappedEvent | null {
   const op = pickStr(
     rec,
@@ -273,7 +286,12 @@ function mapAzure(
   );
   if (!op) return null;
 
-  const caller = pickStr(rec, ["caller", "Caller", "identity.claims.name"], (k) => debug?.field("user", k));
+  const resource = pickStr(rec, ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"]);
+  // A Key Vault data-plane record names its identity in its token claims, not a caller field (#3827).
+  const vault = keyVaultFacts(rec, op, resource);
+  const caller =
+    pickStr(rec, ["caller", "Caller", "identity.claims.name"], (k) => debug?.field("user", k)) ||
+    (vault?.display ?? "");
   // All four are Azure's own activity-log fields (recorded by Azure's own infrastructure at call
   // time), across the three export shapes this codebase already reads from — edge-observed, not
   // client-asserted (#1184 audit).
@@ -295,7 +313,6 @@ function mapAzure(
     "resultSignature",
     "ResultSignature",
   ]);
-  const resource = pickStr(rec, ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"]);
   const failed = /fail/i.test(status);
   const azureFailure = failed ? classifyAzureFailure(subStatus) : null;
 
@@ -304,10 +321,17 @@ function mapAzure(
   const mitre = [...(def?.mitre ?? [])];
   if (failed) severity = worst(severity, "Medium");
   if (ip) addIoc(sink, "ip", ip);
-  // #3707: an extension write from an IP this caller has not used before in the upload is Medium.
+  // #3707/#3827: an extension write from an IP that is not this caller's usual one is Medium.
   const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
-  const newSource = extWrite && !history?.familiar(azureSighting(rec));
-  if (newSource) severity = worst(severity, "Medium");
+  const sighting = extWrite || vault ? azureSighting(rec) : null; // only the two checks read it
+  const newSource = !!sighting && extWrite && !history?.callers.familiar(sighting);
+  // #3827: a workload identity reading secrets from an unusual network or with an unusual client.
+  const kvNovel =
+    vault &&
+    sighting &&
+    keyVaultReadNovelty(vault, op, azureKeyVaultSightings(rec, sighting), history?.keyVault);
+  if (newSource || kvNovel) severity = worst(severity, "Medium");
+  if (kvNovel) mitre.push("T1555.006");
 
   const shortRes = extWrite ? extensionTarget(resource) : resource.split("/").slice(-2).join("/");
   // Remote execution names its TARGET machine, not the last two path segments (which, for the
@@ -347,12 +371,11 @@ function mapAzure(
   if (ip) description += ` from ${ip}`;
   if (exec) description += ` → ${exec.display} — the script body is not in the Activity Log`;
   else if (roleGrant?.titleSuffix) description += roleGrant.titleSuffix;
+  else if (vault) description += ` on vault ${vault.vault}${vault.secret ? `, secret ${vault.secret}` : ""}`;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
-  if (newSource) {
-    description += ip
-      ? ` — first time this caller is seen from ${ip} in this upload`
-      : " — no caller IP to compare with this caller's usual source";
-  }
+  if (newSource && sighting)
+    description += extensionNoveltyWords(ip, history?.callers.seenBefore(sighting) ?? false);
+  if (kvNovel && vault) description += keyVaultNoveltyWords(kvNovel, ip, vault.client);
   if (failed) description += ` [${status}]`;
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
@@ -386,7 +409,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(logging
@@ -590,7 +613,7 @@ function parseActivityRecords(
   const rowRecords: number[] = [];
   // Every Azure record of the upload, duplicates included: a record already imported is still
   // history for the extension-write check (#3707).
-  const history = callerHistory(all.filter(isAzure).map(azureSighting));
+  const history = opts.azureHistory ?? createAzureUploadHistory(all.filter(isAzure));
   const noteRows = (recordIndex: number) => {
     while (rowRecords.length < mapped.length) rowRecords.push(recordIndex);
   };

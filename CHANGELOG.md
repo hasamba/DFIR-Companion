@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Key Vault reads, upload probing, GPP passwords and extension pushes graded** — secret reads by an app or managed identity from an unusual network or client, bursts of rejected script uploads, SYSVOL GPP password reads, and an extension push from an address the caller only just started using are graded above Low (closes #3827)
 - **App Gateway WAF join across uploads** — access and WAF logs imported as separate files are joined in either order, with an "N of M" verdict note (closes #3718)
 - **App Gateway Sigma web grading** — App Gateway access rows are graded by the web-server Sigma rules with the status veto, and can be re-graded (closes #3719)
 - **Defender XDR advanced-hunting CSV import** — the portal's CSV Export is read and graded by the advanced-hunting importer instead of the AI CSV importer (closes #3714)

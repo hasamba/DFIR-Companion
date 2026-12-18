@@ -1,0 +1,244 @@
+import { describe, it, expect } from "vitest";
+import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
+import { streamProvider } from "../../src/analysis/ingest/cloudStreamProviders.js";
+
+// #3827: where an Azure identity usually calls from, per upload. Synthetic ids, names and RFC 5737
+// addresses only.
+
+const APP = "0a0a0a0a-1111-2222-3333-444444444444";
+const VM = "/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm-syn-01";
+const USUAL = "198.51.100.7";
+const OTHER = "203.0.113.50";
+
+function activity(op: string, at: string, ip: string, correlationId: string, over: object = {}): object {
+  return {
+    eventTimestamp: at,
+    operationName: { value: op, localizedValue: op },
+    status: { value: "Succeeded" },
+    caller: APP,
+    resourceId: VM,
+    httpRequest: { clientIpAddress: ip },
+    correlationId,
+    ...over,
+  };
+}
+const EXT = "Microsoft.Compute/virtualMachines/extensions/write";
+const RUN = "Microsoft.Compute/virtualMachines/runCommand/action";
+const extWrite = (at: string, ip: string, id: string) =>
+  activity(EXT, at, ip, id, { resourceId: `${VM}/extensions/CustomScriptExtension` });
+const extRows = (records: object[]) =>
+  parseCloudActivity(JSON.stringify(records), { aggregate: false }).events.filter((e) =>
+    /extensions\/write/i.test(e.description),
+  );
+
+describe("VM extension write: the caller's usual address (#3827)", () => {
+  it("is Medium from an address the caller only used for a few hours of the same session", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-05T08:00:00Z", USUAL, "c-1"),
+      activity(RUN, "2023-07-05T09:00:00Z", OTHER, "c-2"),
+      activity(RUN, "2023-07-05T10:00:00Z", OTHER, "c-3"),
+      extWrite("2023-07-05T13:00:00Z", OTHER, "c-4"),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].severity).toBe("Medium");
+    expect(rows[0].description).toContain(`${OTHER} is not this caller's usual address`);
+  });
+
+  it("stays Low from the address the caller started the upload on", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-05T08:00:00Z", USUAL, "c-1"),
+      extWrite("2023-07-05T13:00:00Z", USUAL, "c-2"),
+    ]);
+    expect(rows[0].severity).toBe("Low");
+  });
+
+  it("stays Low from an address the caller used a day or more earlier", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-03T08:00:00Z", USUAL, "c-1"),
+      activity(RUN, "2023-07-04T09:00:00Z", OTHER, "c-2"),
+      extWrite("2023-07-05T10:00:00Z", OTHER, "c-3"),
+    ]);
+    expect(rows[0].severity).toBe("Low");
+  });
+
+  it("a second push from the address of an earlier push stays Low", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-05T08:00:00Z", USUAL, "c-1"),
+      extWrite("2023-07-05T13:00:00Z", OTHER, "c-2"),
+      extWrite("2023-07-05T13:02:00Z", OTHER, "c-3"),
+    ]);
+    expect(rows.map((r) => r.severity)).toEqual(["Medium", "Low"]);
+  });
+});
+
+// Log Analytics AzureDiagnostics, Category AuditEvent, the flattened identity_claim_* columns.
+const VAULT = "/SUBSCRIPTIONS/SUB-1/RESOURCEGROUPS/RG-VAULT/PROVIDERS/MICROSOFT.KEYVAULT/VAULTS/KV-SYN-APP";
+const MI = "5b5b5b5b-6666-7777-8888-999999999999";
+let seq = 0;
+function kv(op: string, at: string, ip: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  seq += 1;
+  return {
+    TimeGenerated: at,
+    ResourceId: VAULT,
+    Category: "AuditEvent",
+    ResourceProvider: "MICROSOFT.KEYVAULT",
+    Resource: "KV-SYN-APP",
+    OperationName: op,
+    ResultType: "Success",
+    CorrelationId: `kv-${seq}`,
+    CallerIPAddress: ip,
+    id_s: op === "SecretGet" ? "https://kv-syn-app.vault.azure.net/secrets/app-db-password/0123abcd" : "",
+    clientInfo_s: "azsdk-net-Security.KeyVault.Secrets/4.5.0",
+    identity_claim_appid_g: MI,
+    identity_claim_idtyp_s: "app",
+    identity_claim_xms_mirid_s: `${VM}`,
+    Type: "AzureDiagnostics",
+    ...over,
+  };
+}
+const kvRows = (records: object[]) =>
+  parseCloudActivity(JSON.stringify(records), { aggregate: false })
+    .events.filter((e) => /Secret(Get|List)/.test(e.description))
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+describe("Key Vault secret reads by a workload identity (#3827)", () => {
+  it("names the identity, the vault and the secret", () => {
+    const [row] = kvRows([kv("SecretGet", "2023-07-05T10:00:00Z", USUAL)]);
+    expect(row.description).toContain(`${MI} (managed identity of vm-syn-01)`);
+    expect(row.description).toContain("vault KV-SYN-APP, secret app-db-password");
+  });
+
+  it("a read from a network the identity has not used is Medium", () => {
+    const rows = kvRows([
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL),
+      kv("SecretList", "2023-07-05T19:20:00Z", OTHER),
+    ]);
+    expect(rows[1].severity).toBe("Medium");
+    expect(rows[1].mitreTechniques).toContain("T1555.006");
+    expect(rows[1].description).toContain(`${OTHER} is not a usual address for this identity`);
+  });
+
+  it("the same identity from its usual address and client stays Low", () => {
+    const rows = kvRows([
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL),
+      kv("SecretGet", "2023-07-05T12:00:00Z", "198.51.100.9"), // same /24
+    ]);
+    expect(rows[1].severity).toBe("Low");
+  });
+
+  it("a read from the usual address with a client the identity never used is Medium", () => {
+    const rows = kvRows([
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL),
+      kv("SecretGet", "2023-07-05T12:00:00Z", USUAL, { clientInfo_s: "curl/8.5" }),
+    ]);
+    expect(rows[1].severity).toBe("Medium");
+    expect(rows[1].description).toContain("client curl is new for this identity");
+  });
+
+  it("a person's read from a new address is left alone", () => {
+    const user = {
+      identity_claim_idtyp_s: "user",
+      identity_claim_upn_s: "analyst@corp.example",
+      identity_claim_xms_mirid_s: "",
+    };
+    const rows = kvRows([
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL, user),
+      kv("SecretGet", "2023-07-05T12:00:00Z", OTHER, user),
+    ]);
+    expect(rows.map((r) => r.severity)).toEqual(["Low", "Low"]);
+  });
+
+  it("two identities on one address, or two secrets, stay apart", () => {
+    const other = { identity_claim_appid_g: "7c7c7c7c-0000-0000-0000-000000000001" };
+    const secret2 = { id_s: "https://kv-syn-app.vault.azure.net/secrets/storage-key/0456" };
+    const records = [
+      kv("VaultGet", "2023-07-05T07:00:00Z", USUAL), // where each identity starts: usual from here
+      kv("VaultGet", "2023-07-05T07:00:00Z", USUAL, other),
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL),
+      kv("SecretGet", "2023-07-05T08:00:05Z", USUAL),
+      kv("SecretGet", "2023-07-05T08:00:06Z", USUAL, other),
+      kv("SecretGet", "2023-07-05T08:00:07Z", USUAL, secret2),
+    ];
+    const rows = parseCloudActivity(JSON.stringify(records)).events.filter((e) =>
+      /SecretGet/.test(e.description),
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.severity === "Low")).toBe(true);
+  });
+
+  it("a new-client read is not folded into an earlier new-address read of the same secret", () => {
+    const records = [
+      kv("SecretGet", "2023-07-05T08:00:00Z", USUAL, { clientInfo_s: "Mozilla/5.0" }),
+      kv("SecretGet", "2023-07-05T12:00:00Z", USUAL, { clientInfo_s: "curl/8.5" }),
+    ];
+    const rows = parseCloudActivity(JSON.stringify(records)).events.filter((e) =>
+      /SecretGet/.test(e.description),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.severity === "Medium")).toBe(true);
+  });
+
+  it("reads the diagnostic-settings (PT1H.json) shape too", () => {
+    const pt1h = (at: string, ip: string, client: string) => ({
+      time: at,
+      resourceId: VAULT,
+      operationName: "SecretGet",
+      category: "AuditEvent",
+      resultType: "Success",
+      correlationId: `pt-${at}`,
+      callerIpAddress: ip,
+      identity: { claim: { appid: MI, idtyp: "app" } },
+      properties: { id: "https://kv-syn-app.vault.azure.net/secrets/app-db-password/1", clientInfo: client },
+    });
+    const rows = kvRows([
+      pt1h("2023-07-05T08:00:00Z", USUAL, "azsdk-python/1.0"),
+      pt1h("2023-07-05T09:00:00Z", USUAL, "azsdk-python/1.0"),
+      pt1h("2023-07-05T10:00:00Z", OTHER, "azsdk-python/1.0"),
+    ]);
+    expect(rows.map((r) => r.severity)).toEqual(["Medium", "Low", "Medium"]);
+    expect(rows[2].description).toContain("secret app-db-password");
+  });
+});
+
+describe("Key Vault diagnostic-settings shape with URI-named claims (#3827)", () => {
+  it("a person named by the upn URI claim is not graded as a workload", () => {
+    const rec = (at: string, ip: string) => ({
+      time: at,
+      resourceId: VAULT,
+      operationName: "SecretGet",
+      category: "AuditEvent",
+      resultType: "Success",
+      correlationId: `uri-${at}`,
+      callerIpAddress: ip,
+      identity: {
+        claim: {
+          "http://schemas.microsoft.com/identity/claims/objectidentifier":
+            "1d1d1d1d-0000-0000-0000-000000000002",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn": "admin@corp.example",
+          appid: "2e2e2e2e-0000-0000-0000-000000000003",
+        },
+      },
+      properties: {
+        id: "https://kv-syn-app.vault.azure.net/secrets/app-db-password/1",
+        clientInfo: "azure-cli/2.0",
+      },
+    });
+    const rows = kvRows([rec("2023-07-05T08:00:00Z", USUAL), rec("2023-07-05T09:00:00Z", OTHER)]);
+    expect(rows.map((r) => r.severity)).toEqual(["Low", "Low"]);
+    expect(rows[0].description).toContain("by admin@corp.example");
+  });
+});
+
+describe("a streamed upload judges novelty over the whole file (#3827)", () => {
+  it("history from an earlier batch keeps a later read Low", () => {
+    const provider = streamProvider("cloud");
+    const batch1 = [kv("SecretGet", "2023-07-05T08:00:00Z", USUAL)];
+    const batch2 = [kv("SecretGet", "2023-07-05T12:00:00Z", USUAL)];
+    const learner = provider.preliminary!({});
+    learner.add!(batch1);
+    learner.add!(batch2);
+    const pre = learner.finish();
+    const mapped = provider.map(batch2, { base: 1 }, pre).mapped;
+    expect(mapped.map((m) => m.severity)).toEqual(["Low"]);
+  });
+});
