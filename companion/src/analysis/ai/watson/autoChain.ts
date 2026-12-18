@@ -26,9 +26,12 @@ const inRange = (n: unknown): n is number =>
 /** The case's limit: a whole number 0..WATSON_AUTO_CHAIN_LIMIT_MAX (0 = no limit), else the default. */
 export const chainMaxOf = (raw: unknown): number => (inRange(raw) ? raw : WATSON_AUTO_CHAIN_DEFAULT);
 
+/** Plain decimal digits only: no hex, exponent, sign or decimal point (#3854). */
+const DECIMAL_DIGITS = /^\d+$/;
+
 /** A limit an analyst sent: the same range, or null when it is not one. */
 export function parseChainMax(raw: unknown): number | null {
-  const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+  const n = typeof raw === "string" ? (DECIMAL_DIGITS.test(raw.trim()) ? Number(raw.trim()) : null) : raw;
   return inRange(n) ? n : null;
 }
 
