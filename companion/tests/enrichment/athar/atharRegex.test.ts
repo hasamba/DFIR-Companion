@@ -147,3 +147,54 @@ describe("RE2 \\A and \\z stay text anchors under (?m) (#3800)", () => {
     expect(re.test("foox")).toBe(false);
   });
 });
+
+describe("RE2 semantics for `.`, `\\s`, `(?m)` anchors and lookbehind (#3852)", () => {
+  it("`.` matches any character but \\n, unless (?s) is set", () => {
+    expect(compile("^a.b$").test("a\rb")).toBe(true);
+    expect(compile("^a.b$").test("a b")).toBe(true);
+    expect(compile("^a.b$").test("a\nb")).toBe(false);
+    expect(compile("(?s)^a.b$").test("a\nb")).toBe(true);
+  });
+
+  it("`\\s` is RE2's ASCII set [\\t\\n\\f\\r ], outside and inside a class", () => {
+    for (const ws of ["\t", "\n", "\f", "\r", " "]) expect(compile("^\\s$").test(ws)).toBe(true);
+    for (const u of [" ", "﻿", " ", "\v"]) {
+      expect(compile("^\\s$").test(u)).toBe(false);
+      expect(compile("^\\S$").test(u)).toBe(true);
+      expect(compile("^[\\s]$").test(u)).toBe(false);
+      expect(compile("^[^\\s]$").test(u)).toBe(true);
+    }
+    expect(compile("^\\S$").test(" ")).toBe(false);
+    expect(compile("^[a\\s]+$").test("a a\t")).toBe(true);
+    // RE2 reads a `-` after `\\s` as a literal, never as the start of a range from the space.
+    const dash = compile("^[\\s-a]+$");
+    expect(dash.test("- a")).toBe(true);
+    expect(dash.test("A")).toBe(false);
+  });
+
+  it("refuses `\\S` inside a character class", () => {
+    const r = translateRe2("[\\S]");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/not supported/);
+  });
+
+  it("(?m) ^ and $ treat only \\n as a line end", () => {
+    expect(compile("(?m)a$").test("a\rb")).toBe(false);
+    expect(compile("(?m)a$").test("a\nb")).toBe(true);
+    expect(compile("(?m)a$").test("xa")).toBe(true);
+    expect(compile("(?m)^b").test("a\rb")).toBe(false);
+    expect(compile("(?m)^b").test("a\nb")).toBe(true);
+    expect(compile("(?m)^b").test("bx")).toBe(true);
+    expect(compile("a$").test("a\n")).toBe(false);
+  });
+
+  it("refuses lookbehind, as RE2 does, but keeps named groups", () => {
+    for (const p of ["(?<=a)b", "(?<!a)b"]) {
+      const r = translateRe2(p);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toMatch(/not supported/);
+    }
+    expect(compile("(?<n>x)").exec("x")?.groups?.n).toBe("x");
+    expect(compile("(?P<n>x)").exec("x")?.groups?.n).toBe("x");
+  });
+});
