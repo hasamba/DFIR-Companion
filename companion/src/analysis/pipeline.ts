@@ -693,8 +693,8 @@ export class AnalysisPipeline {
     return hunts.suggestPlaybookHunts(this.aiCtx, caseId, tasks, availableArtifacts, opts);
   }
 
-  generateNarrative(caseId: string): Promise<caseReports.GeneratedNarrative> {
-    return caseReports.generateNarrative(this.aiCtx, caseId);
+  generateNarrative(...args: AiArgs<typeof caseReports.generateNarrative>) {
+    return caseReports.generateNarrative(this.aiCtx, ...args);
   }
 
   executiveSummary(caseId: string): Promise<ExecSummary> {

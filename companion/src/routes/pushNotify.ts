@@ -11,6 +11,8 @@ import { requestAuthentication } from "../auth/types.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "./importDebugEmit.js";
 import { siemFallbackWarning } from "./importNotes.js";
+import { pushImportJobHook } from "./pushImportJob.js";
+import { sendPipelineError } from "./presidioApproval.js";
 
 /**
  * Push + notification routes: the generic external push-ingest endpoint (#84) with its per-case
@@ -34,7 +36,8 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
   // An external tool (SIEM webhook, Velociraptor client-event poller, custom script) POSTs an alert
   // payload here with an X-DFIR-Key token. The body is any importDetect-routable shape (artifact-map,
   // SIEM alert, Hayabusa line, { source, events }, raw text…). Runs the SAME import → diff →
-  // re-synthesize pipeline as the file Import button; responds 202 immediately, imports in background.
+  // re-synthesize pipeline as the file Import button; responds 202 once the evidence and its resumable
+  // import job are on disk (#3839), then imports in the background.
   app.post("/cases/:id/push", async (req: Request, res: Response) => {
     if (!options.pipeline) return res.status(501).json({ error: "AI pipeline not configured" });
     const caseId = req.params.id;
@@ -91,19 +94,48 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
     // start in between.
     if (isCaseArchiving(store.casesRoot, caseId))
       return res.status(409).json({ error: importWhileArchivingMessage(caseId) });
-    res.status(202).json({ accepted: true, kind, source, ...siemFallbackWarning(kind, debug) });
-    // Import in the background; the 202 already went out. The failure ring is the one place a
-    // failed import is logged (#1438), so a push that dies after the 202 still leaves a line.
-    ingestStreamed(caseId, kind, text, filename, minSeverity, undefined, undefined, undefined, debug).catch(
-      (err) => {
-        ctx.recordImportFailure(caseId, kind, filename, err, debug);
-        options.onAiStatus?.(caseId, {
-          status: "error",
-          at: new Date().toISOString(),
-          detail: `push import failed: ${(err as Error).message}`,
-        });
-      },
-    );
+    // #3839: the 202 goes out from inside the ingest, once the evidence and its resumable job are on
+    // disk. A failure before that answers the webhook (500, or the admission's 409/423) so it retries.
+    let acknowledged = false;
+    const acknowledge = (): void => {
+      acknowledged = true;
+      res.status(202).json({ accepted: true, kind, source, ...siemFallbackWarning(kind, debug) });
+    };
+    const jobHook = pushImportJobHook({
+      jobManager: options.jobManager,
+      caseId,
+      kind,
+      minSeverity,
+      acknowledge,
+    });
+    // The failure ring is the one place a failed import is logged (#1438), so a push that dies after
+    // the 202 still leaves a line.
+    ingestStreamed(
+      caseId,
+      kind,
+      text,
+      filename,
+      minSeverity,
+      undefined,
+      undefined,
+      undefined,
+      debug,
+      undefined,
+      jobHook,
+    ).catch((err) => {
+      ctx.recordImportFailure(caseId, kind, filename, err, debug);
+      if (!acknowledged) {
+        const status = (err as { httpStatus?: number }).httpStatus;
+        if (status === 409 || status === 423)
+          return res.status(status).json({ error: (err as Error).message });
+        return sendPipelineError(res, err);
+      }
+      options.onAiStatus?.(caseId, {
+        status: "error",
+        at: new Date().toISOString(),
+        detail: `push import failed: ${(err as Error).message}`,
+      });
+    });
   });
 
   // Per-case push token management (#84). GET returns the case token's EXISTENCE (never the secret —

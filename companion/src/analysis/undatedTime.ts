@@ -4,18 +4,23 @@
 // contract for the cloud importers: the row is kept, its time is left empty, and the import note
 // counts it. The raw text stays in the canonical envelope's `observed` field where one is built.
 
-import { normalizeTime } from "./siemImport.js";
+import { normalizeTime } from "./siemTime.js";
 
 // A date written as digits with separators ("18/12/2026", "18.12.2026"): a display-formatted
-// portal export in a day-first locale. Date.parse cannot read it, but it IS a time, and the
-// Advanced Hunting CSV path keeps such a time as written with its own note (#3750).
+// (non-ISO) portal export in a day-first locale. Date.parse cannot read it, but it IS a time, and
+// the Advanced Hunting CSV path keeps such a time as written with its own note (#3750).
 const DATE_SHAPED = /\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/;
+
+// A year-first ISO date. Date.parse reads every real one, so a rejection means it is not a time:
+// month 13, or the SQL zero date "0000-00-00" (#3844). DATE_SHAPED must not keep these.
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
 
 /** normalizeTime, or "" when the text is not a time at all. Pure. */
 export function normalizeTimeOrEmpty(raw: string): string {
   const out = normalizeTime(raw);
-  if (!out || !Number.isNaN(Date.parse(out)) || DATE_SHAPED.test(out)) return out;
-  return "";
+  if (!out || !Number.isNaN(Date.parse(out))) return out;
+  if (ISO_DATE.test(out)) return "";
+  return DATE_SHAPED.test(out) ? out : "";
 }
 
 /** Whether a non-empty raw time was emptied by normalizeTimeOrEmpty. */

@@ -110,6 +110,17 @@ export class AuthAlreadyBootstrappedError extends Error {
   }
 }
 
+/**
+ * Thrown when a new local identity's username is already in use, in any letter case. Typed so the
+ * route answers 409 with a plain message instead of SQLite's constraint text (#3850).
+ */
+export class AuthUsernameTakenError extends Error {
+  constructor() {
+    super("that username is already taken");
+    this.name = "AuthUsernameTakenError";
+  }
+}
+
 export class AuthStore {
   private readonly db: SqliteDatabase;
   /**
@@ -180,6 +191,12 @@ export class AuthStore {
 
   private insertLocalIdentity(input: CreateLocalIdentityInput, passwordHash: string): AuthIdentity {
     const username = normalizeUsername(input.username);
+    const usernameKey = username.toLowerCase();
+    // Callers hold BEGIN IMMEDIATE, so no writer slips in between this check and the INSERT; the
+    // UNIQUE constraint stays as the backstop.
+    if (this.db.prepare("SELECT 1 FROM auth_identities WHERE username_key=?").get(usernameKey)) {
+      throw new AuthUsernameTakenError();
+    }
     const displayName = normalizeDisplayName(input.displayName);
     const globalRole = input.globalRole ?? "member";
     const id = `local:${randomUUID()}`;
@@ -190,7 +207,7 @@ export class AuthStore {
           "(id, kind, username, username_key, display_name, global_role, password_hash, created_at, updated_at) " +
           "VALUES (?, 'local', ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, username, username.toLowerCase(), displayName, globalRole, passwordHash, now, now);
+      .run(id, username, usernameKey, displayName, globalRole, passwordHash, now, now);
     return this.getIdentity(id) as AuthIdentity;
   }
 

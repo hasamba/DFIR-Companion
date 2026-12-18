@@ -26,7 +26,7 @@ import { CaseFileRefusedError, readCaseFile, withPinnedCaseFile } from "../stora
 import { restoreCaseZip, type CaseImportCounts, type RestoreCaseZipOptions } from "./caseRestore.js";
 import { listCaseZipEntries, readCaseZipEntry } from "./caseZipReader.js";
 import { copyNumberedSuffix } from "./archiveNoClobber.js";
-import { caseNamedFilename } from "./caseFilename.js";
+import { BIDI_FILENAME_CHARS, caseNamedFilename } from "./caseFilename.js";
 
 // Whole-case export/import (#54 follow-up): the entire case directory tree is zipped, then
 // AES-256-GCM encrypted (via caseEncryption.ts) into a single `.dfircase` file that another
@@ -63,7 +63,10 @@ export function dfircaseFilename(caseId: string, name: string | null | undefined
  * real name for those that do. `filename*` is appended only when it can say something `filename=`
  * cannot, so an ASCII download keeps the byte-identical header it has always sent.
  */
-export function attachmentContentDisposition(filename: string): string {
+export function attachmentContentDisposition(rawFilename: string): string {
+  // Browsers prefer filename*, so a bidi control must not reach it either (#3851). caseNamedFilename
+  // already strips them; this keeps a future free-text caller from bringing the reversal back.
+  const filename = rawFilename.replace(BIDI_FILENAME_CHARS, "_");
   // Everything outside printable ASCII collapses to "_" — the same placeholder the case name
   // already uses for filesystem-unsafe characters. The quote and backslash go too: both are
   // stripped upstream, but a quote reaching this string would close it early and let a crafted

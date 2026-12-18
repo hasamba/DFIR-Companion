@@ -39,7 +39,8 @@ import {
   stampSourceArtifactHash,
   type CanonicalEventEnvelope,
 } from "./canonicalEvent.js";
-import { toUtcIso } from "./timeUtc.js";
+export { normalizeTime } from "./siemTime.js"; // #3858: moved out to break the undatedTime.ts cycle
+import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tradecraftRules.js";
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
@@ -154,6 +155,7 @@ export interface SiemParseResult {
   format: string; // detected container shape (elastic-data / elastic-hits / ndjson / array / events:<key> / single)
   hostname: string; // best-effort dominant host
   clockDisputed?: ClockDisputeSummary; // Sysmon rows re-dated by the record time (#2089)
+  undatedTimes?: number; // records kept with an unreadable time, left undated (#3858)
 }
 
 type Row = Record<string, unknown>;
@@ -316,36 +318,16 @@ function channelLabel(channel: string): string {
 
 // ───────────────────────────── timestamps ─────────────────────────────
 
-// Normalize a "YYYY-MM-DD HH:MM:SS(.fff)" (Sysmon UtcTime) to ISO "…Z"; pass ISO through
-// toUtcIso (which converts a numeric offset to UTC and leaves "…Z"/naive untouched).
-export function normalizeTime(s: string): string {
-  const t = s.trim();
-  if (!t) return "";
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?Z?$/.exec(t);
-  if (m && !/[+-]\d{2}:?\d{2}$|Z$/.test(t)) return `${m[1]}T${m[2]}${m[3] ?? ""}Z`;
-  const kib = parseKibanaDate(t);
-  if (kib) return kib;
-  return toUtcIso(t);
-}
-
-// Kibana's Discover / CSV-export display format, e.g. "May 7, 2026 @ 16:31:04.000". Carries no
-// timezone, so — consistent with this codebase's naive-time convention — we read it as UTC. (Kibana
-// renders in the browser TZ unless `dateFormat:tz` is UTC; without offset info that's unrecoverable.)
-const KIBANA_DATE = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}) @ (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?$/;
-function parseKibanaDate(t: string): string {
-  const m = KIBANA_DATE.exec(t);
-  if (!m) return "";
-  const mon = MONTHS[m[1]];
-  if (!mon) return "";
-  const ms = (m[7] ?? "").padEnd(3, "0");
-  return `${m[3]}-${mon}-${m[2].padStart(2, "0")}T${m[4]}:${m[5]}:${m[6]}.${ms || "000"}Z`;
-}
+// normalizeTime lives in siemTime.ts so undatedTime.ts can use it without an import cycle (#3858).
 
 // The event's own time (Sysmon's UtcTime first), normalized; the pick lives in siemFieldPick.ts.
 function pickTimestamp(rec: Row, ed: Row | undefined): string {
-  return normalizeTime(timestampSource(rec, ed)?.value ?? "");
+  return normalizeTimeOrEmpty(timestampSource(rec, ed)?.value ?? ""); // #3858: an unreadable time is left empty
 }
 export const pickHost = (rec: Row): string => hostSource(rec)?.value ?? "";
+/** Whether a record's non-blank raw time was unreadable, so its row was kept undated (#3858). */
+export const siemRecordUndated = (rec: Row, m: MappedEvent): boolean =>
+  isUnreadableTime(m.canonical?.time.observed || firstStr(rec, TIME_KEYS), m.timestamp);
 
 // ───────────────────────────── IOC / hash helpers ─────────────────────────────
 
@@ -1397,6 +1379,7 @@ export function buildSiemResult(
   const dnsIocs: HeldDnsIocs = new Map(); // #1642 — a DNS row links its IOCs once its key is final
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
   const clock = createClockDisputeTally();
+  let undatedTimes = 0; // #3858
   for (const [recordIndex, rec] of records.entries()) {
     tally.begin();
     const host = pickHost(rec);
@@ -1406,6 +1389,7 @@ export function buildSiemResult(
     const m = w ?? mapGeneric(rec, host, rowSink);
     tally.row(w !== null, m);
     if (w) clock.note(rec); // #2089
+    if (siemRecordUndated(rec, m)) undatedTimes++;
     mergeRowIocsHoldingDns(iocSink, rowSink, m, dnsIocs);
     mapped.push(m);
   }
@@ -1435,6 +1419,7 @@ export function buildSiemResult(
     format,
     hostname,
     ...(clockDisputed ? { clockDisputed } : {}),
+    ...(undatedTimes ? { undatedTimes } : {}),
   };
 }
 

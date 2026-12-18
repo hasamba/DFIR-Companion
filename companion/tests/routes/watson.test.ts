@@ -17,6 +17,7 @@ import { emptyState } from "../../src/analysis/stateTypes.js";
 import { resolveRequestPolicy } from "../../src/auth/policy.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
 import { createApp } from "../../src/server.js";
+import { CaseWriteRefusedError } from "../../src/storage/caseIncarnation.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 // Watson routes: status codes, the paste path (stored, never synthesized), shared rate budget,
@@ -141,6 +142,18 @@ describe("Watson routes", () => {
     expect(res.body.proposals).toHaveLength(1);
     expect(fake.sent.length).toBeGreaterThan(0);
     expect(broadcasts).toContain(CASE);
+  });
+
+  it("answers 409 without the case path when the case is deleted mid-round (#3853)", async () => {
+    const { app, chatStore } = await harness();
+    const path = `/x/cases/${CASE}/state/watson.json`;
+    vi.spyOn(chatStore, "update").mockRejectedValue(new CaseWriteRefusedError(path, "deleted"));
+    const res = await request(app).post(`/cases/${CASE}/watson/message`).send({ text: "hello Watson" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("DFIR_CASE_WRITE_REFUSED");
+    expect(res.body.error).toMatch(/deleted/);
+    expect(JSON.stringify(res.body)).not.toContain(path);
+    expect(res.body.error).not.toMatch(/refused a late write/);
   });
 
   it("rejects an empty message with 400", async () => {

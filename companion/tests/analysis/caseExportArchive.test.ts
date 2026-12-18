@@ -866,6 +866,16 @@ describe("dfircaseFilename", () => {
     expect(dfircaseFilename("INC-1", "GlobalTech — BEC")).toBe("INC-1 - GlobalTech — BEC.dfircase");
   });
 
+  // A bidi control in an imported case's name reversed the downloaded file name on screen
+  // (`invoice<RLO>txt.exe` shows as `invoiceexe.txt`) (#3851). It becomes "_", like any unsafe char.
+  it("replaces bidi override and isolate controls with an underscore", () => {
+    expect(dfircaseFilename("INC-1", "invoice\u202etxt.exe")).toBe("INC-1 - invoice_txt.exe.dfircase");
+    expect(dfircaseFilename("INC-1", "a\u2067b\u2069c")).toBe("INC-1 - a_b_c.dfircase");
+    for (const ch of ["\u202a", "\u202b", "\u202c", "\u202d", "\u2066", "\u2068"]) {
+      expect(dfircaseFilename("INC-1", `x${ch}y`)).toBe("INC-1 - x_y.dfircase");
+    }
+  });
+
   // The delete-with-encrypted-archive path writes this name to disk (#2759), so it gets the same
   // byte cap as the ZIP name (#2769).
   it("caps a long name by UTF-8 bytes and keeps the id and the extension", () => {
@@ -909,6 +919,18 @@ describe("attachmentContentDisposition", () => {
     expect(attachmentContentDisposition("a'b(c)d*e—.dfircase")).toContain(
       "filename*=UTF-8''a%27b%28c%29d%2Ae%E2%80%94.dfircase",
     );
+  });
+
+  // Browsers prefer filename*, so a raw bidi control percent-encoded there reached the saved file
+  // name even though filename= showed "_" (#3851).
+  it("never carries a bidi control into filename*", () => {
+    expect(attachmentContentDisposition("INC-1 - invoice\u202etxt.exe.dfircase")).toBe(
+      'attachment; filename="INC-1 - invoice_txt.exe.dfircase"',
+    );
+    const mixed = attachmentContentDisposition(dfircaseFilename("INC-1", "GlobalTech \u2014 inv\u202eoice"));
+    expect(mixed).toContain("filename*=UTF-8''");
+    expect(mixed).toContain("%E2%80%94");
+    expect(mixed).not.toContain("%E2%80%AE");
   });
 
   // A quote or backslash surviving into filename= would let a crafted case name inject extra

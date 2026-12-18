@@ -53,6 +53,22 @@ describe("source-trust routes (#66)", () => {
     expect(put.body.overrides).toEqual({ splunk: 0.5 });
   });
 
+  // #3841: a wrong-shaped body used to sanitize to {} and wipe the saved overrides with a 200.
+  it.each([
+    ["a non-object overrides", { overrides: "x" }],
+    ["an array overrides", { overrides: [1] }],
+    ["an array body", [1]],
+  ])("refuses %s with 400 and keeps the saved overrides", async (_label, body) => {
+    const { app } = await makeApp();
+    await request(app)
+      .put("/cases/c1/source-trust")
+      .send({ overrides: { splunk: 0.2 } });
+    const put = await request(app).put("/cases/c1/source-trust").send(body);
+    expect(put.status).toBe(400);
+    const get = (await request(app).get("/cases/c1/source-trust")).body;
+    expect(get.overrides).toEqual({ splunk: 0.2 });
+  });
+
   it("returns 501 when the store is not configured", async () => {
     const { app } = await makeApp(false);
     expect((await request(app).get("/cases/c1/source-trust")).status).toBe(501);

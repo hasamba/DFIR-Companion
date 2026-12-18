@@ -86,7 +86,11 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
   // says "reload, you are out of date", the other "your YAML is wrong".
   app.put("/tagger/rules", async (req: Request, res: Response) => {
     if (!options.taggerStore) return res.status(501).json({ error: "tagger not configured" });
-    const text = typeof req.body?.text === "string" ? req.body.text : "";
+    // #3841: a missing or non-string `text` is a malformed client, not "clear the ruleset" — refuse
+    // it before the store, or it saves "" and wipes every rule. An explicit `{ text: "" }` still saves.
+    if (typeof req.body?.text !== "string")
+      return res.status(400).json({ error: "body must be { text: string, revision?: string }" });
+    const text: string = req.body.text;
     const revision = typeof req.body?.revision === "string" ? req.body.revision : undefined;
     try {
       const compiled = await options.taggerStore.save(text, revision);

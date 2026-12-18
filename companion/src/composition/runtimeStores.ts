@@ -252,6 +252,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   // forbids creating files directly in a drive root. A subdir is always creatable + writable.
   const iocWhitelistStore = new IocWhitelistStore(
     join(dirname(casesRoot), "whitelist", "ioc-whitelist.json"),
+    { onDamaged: (message) => logLine(`[whitelist] ${message}`) },
   );
   // User-authored declarative importers (#: external plugin layer) — its own subdir beside cases/
   // (same drive-root rationale as the whitelist). Each *.json is one importer spec. The folder is
@@ -310,7 +311,9 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   // CISA KEV catalog (issue #99) — global, shared across cases, own subdir beside cases/ (same
   // drive-root rationale as the whitelist/nsrl). No env pre-load: analysts fetch/import it via
   // Settings → KEV. The pipeline lazy-loads it so an import during a session is picked up.
-  const kevStore = new KevStore(join(dirname(casesRoot), "kev", "catalog.json"));
+  const kevStore = new KevStore(join(dirname(casesRoot), "kev", "catalog.json"), {
+    onDamaged: (message) => logLine(`[kev] ${message}`),
+  });
   const updateCheckStore = new UpdateCheckStore(join(dirname(casesRoot), "updates", "update-check.json"));
   // Server sets: named IRIS/Timesketch/Velociraptor bundles; secrets sealed with a key derived from the instance secret.
   const serverSetStore = new ServerSetStore(

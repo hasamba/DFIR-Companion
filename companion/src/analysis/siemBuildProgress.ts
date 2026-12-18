@@ -10,6 +10,7 @@ import {
   maxEventsDefault,
   mergeRowIocs,
   pickHost,
+  siemRecordUndated,
   type MappedEvent,
   type SiemImportOptions,
   type SiemIoc,
@@ -68,6 +69,7 @@ export class WindowsEventBuilder {
   private total = 0;
   private readonly tally: SiemDebugTally; // #1736 — per-attempt mapping decisions
   private readonly clock = createClockDisputeTally(); // #2089 — Sysmon rows re-dated by the record time
+  private undatedTimes = 0; // #3858 — records kept with an unreadable time
 
   /**
    * `osBehaviour: false` leaves out the cross-row OS-behaviour rules (#1621), which buildSiemResult
@@ -99,6 +101,7 @@ export class WindowsEventBuilder {
     const mapped = windows ?? mapGeneric(record, host, rowSink);
     this.tally.row(windows !== null, mapped);
     if (windows) this.clock.note(record);
+    if (siemRecordUndated(record, mapped)) this.undatedTimes++;
     const os = this.rules.osBehaviour !== false;
     if (os) this.os.note(record, [mapped]);
     collectWindowsConnCandidate(this.conns, mapped);
@@ -160,6 +163,7 @@ export class WindowsEventBuilder {
       format: this.format,
       hostname,
       ...(clockDisputed ? { clockDisputed } : {}),
+      ...(this.undatedTimes ? { undatedTimes: this.undatedTimes } : {}),
     };
   }
 }

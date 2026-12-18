@@ -53,6 +53,30 @@ describe("editAnalystAnswer", () => {
     expect(() => editAnalystAnswer([q()], "nope", { answer: "x" }, "a", AT)).toThrow(QuestionNotFoundError);
   });
 
+  it("keeps a waiting AI answer on a new save (#3848)", () => {
+    const ai = { status: "answered" as const, answer: "Phishing", pointer: "f2" };
+    const start = edited({ analystEdit: { editedAt: AT, editedBy: "alice", aiVersion: ai } });
+    const later = "2026-12-01T11:00:00.000Z";
+    const [out] = editAnalystAnswer([start], "q1", { answer: "VPN, confirmed" }, "bob", later);
+    expect(out.answer).toBe("VPN, confirmed");
+    expect(out.analystEdit).toEqual({ editedAt: later, editedBy: "bob", aiVersion: ai });
+  });
+
+  it("clears the waiting AI answer when the saved answer and status are that AI answer", () => {
+    const ai = { status: "answered" as const, answer: "Phishing", pointer: "f2" };
+    const start = edited({ analystEdit: { editedAt: AT, editedBy: "alice", aiVersion: ai } });
+    const [same] = editAnalystAnswer([start], "q1", { answer: " Phishing ", status: "answered" }, "bob", AT);
+    expect(same.analystEdit).toEqual({ editedAt: AT, editedBy: "bob" });
+    const [otherStatus] = editAnalystAnswer(
+      [start],
+      "q1",
+      { answer: "Phishing", status: "partial" },
+      "bob",
+      AT,
+    );
+    expect(otherStatus.analystEdit?.aiVersion).toEqual(ai);
+  });
+
   it("refuses a save made from an answer that has since changed", () => {
     expect(() => editAnalystAnswer([q()], "q1", { answer: "x", baseAnswer: "older" }, "a", AT)).toThrow(
       AnalystEditConflict,

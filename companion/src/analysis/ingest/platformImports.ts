@@ -100,7 +100,8 @@ export async function commitSiemParsed(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
-      (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : ""), // #2089
+      (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
+      undatedTimeNote(parsed.undatedTimes), // #3858
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -673,7 +674,8 @@ export async function commitEvtxXmlParsed(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
-      (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : ""), // #2089
+      (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
+      undatedTimeNote(parsed.undatedTimes), // #3858
     summary: "",
   };
   const delta = deltaSchema.parse(raw);

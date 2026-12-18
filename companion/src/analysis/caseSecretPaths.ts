@@ -1,6 +1,9 @@
 /** The per-case file of offline-collector auto passwords (collectorBuildStore.ts writes it). */
 export const COLLECTOR_SECRETS_FILE = "collector-build-secrets.json";
 
+/** The per-case push token file (pushTokenStore.ts writes it) — the X-DFIR-Key for POST /cases/:id/push. */
+export const PUSH_TOKEN_FILE = "push-token.json";
+
 /**
  * The drop folder's import staging area (`drop/.hunt-zip-staging/`): hunt-zip members too large to
  * read into memory are staged here mid-import (composition/dropHuntExtract.ts). An import that is
@@ -18,11 +21,13 @@ export const HUNT_ZIP_STAGING = ".hunt-zip-staging";
 // auto passwords of the case's offline collectors open collection zips, and an archive handed to a
 // third party must not carry the key to every collection the case built. Backups never include it
 // either (it is in NEVER_SNAPSHOT_STATE_FILES), and support bundles read only logs and import names.
+// The second secret is the per-case push token (#3842): an ingest bearer credential, so anyone holding
+// the archive could push forged events into the original case. An imported copy starts with no token.
 //
 // Matched as an exact case-relative path, never a bare name: an analyst-imported file that happens to
 // be called the same thing is evidence and stays in the archive.
 
-const SECRET_PATHS: readonly string[] = [`state/${COLLECTOR_SECRETS_FILE}`];
+const SECRET_PATHS: readonly string[] = [`state/${COLLECTOR_SECRETS_FILE}`, `state/${PUSH_TOKEN_FILE}`];
 /** Folders left out whole — the folder itself and everything under it. */
 const SECRET_DIRS: readonly string[] = [`drop/${HUNT_ZIP_STAGING}`];
 

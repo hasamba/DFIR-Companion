@@ -12,7 +12,7 @@ import { withNonce } from "../http/securityHeaders.js";
 import { readPublicAsset } from "../serverAssets.js";
 import type { TeamAuth } from "./teamAuth.js";
 import { isValidCaseId, type CaseStore } from "../storage/caseStore.js";
-import { AuthAlreadyBootstrappedError, isValidUsername } from "./authStore.js";
+import { AuthAlreadyBootstrappedError, AuthUsernameTakenError, isValidUsername } from "./authStore.js";
 import {
   isCaseRole,
   isGlobalRole,
@@ -523,6 +523,7 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
       );
       return res.status(201).json(identity);
     } catch (err) {
+      if (err instanceof AuthUsernameTakenError) return res.status(409).json({ error: err.message });
       return res.status(400).json({ error: (err as Error).message });
     }
   });

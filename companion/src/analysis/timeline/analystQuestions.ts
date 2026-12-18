@@ -59,12 +59,17 @@ export function editAnalystAnswer(
       analystEdit: _e,
       ...rest
     } = q;
+    const status = input.status ?? q.status;
+    // A waiting AI answer stays until the analyst picks Use AI version / Keep mine (#3848),
+    // unless the saved answer and status are that AI answer.
+    const ai = q.analystEdit?.aiVersion;
+    const keepAi = ai !== undefined && (ai.status !== status || ai.answer.trim() !== input.answer.trim());
     return {
       ...rest,
       answer: input.answer,
-      status: input.status ?? q.status,
+      status,
       pinned: true,
-      analystEdit: { editedAt, editedBy },
+      analystEdit: keepAi ? { editedAt, editedBy, aiVersion: ai } : { editedAt, editedBy },
     };
   });
 }

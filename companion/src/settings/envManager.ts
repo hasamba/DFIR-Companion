@@ -8,6 +8,9 @@ import { encodeEnvValue, parseEnvText } from "./envCodec.js";
 
 const SECRET_SUFFIXES = ["_KEY", "_SECRET", "_PASSWORD", "_TOKEN"];
 
+// Every .env write is owner-only (#3856): the file holds the provider API keys.
+const ENV_FILE_MODE = { mode: 0o600 } as const;
+
 // Keys that must NEVER be writable via POST /settings/env — changing them at runtime
 // can redirect case data, disable security features, or hijack the AI endpoint.
 const DENIED_ENV_KEYS = new Set([
@@ -529,7 +532,9 @@ export async function updateEnv(
     const raw = await readRaw();
     const inFile = parseLines(raw);
     const removed = new Set([...targets.values()].flat());
-    await atomicWrite(resolveEnvFilePath(), applyEnvUpdates(raw, updates, removed));
+    // Owner-only: .env holds the provider API keys, and atomicWrite replaces the file, so an
+    // operator's own `chmod 600` would otherwise be undone by every save (#3856).
+    await atomicWrite(resolveEnvFilePath(), applyEnvUpdates(raw, updates, removed), ENV_FILE_MODE);
     // Only after the write landed: a failed save removed nothing, so nothing is queued. Only names
     // that had a line are queued, so a shell-only legacy alias survives the reload.
     for (const [key, names] of targets) {
@@ -610,7 +615,7 @@ export async function updateEnvFrom<T>(
       }
     }
     if (Object.keys(updates).length > 0)
-      await atomicWrite(resolveEnvFilePath(), applyEnvUpdates(raw, updates));
+      await atomicWrite(resolveEnvFilePath(), applyEnvUpdates(raw, updates), ENV_FILE_MODE);
     return result;
   });
 }

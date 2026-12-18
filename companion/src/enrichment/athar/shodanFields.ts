@@ -40,6 +40,12 @@ export interface ShodanBanner {
 
 const MAX_CHAIN_CERTS = 10;
 const MAX_HEADERS = 200;
+/**
+ * An HTML title is short. The cap bounds every title pattern, detection and extract, against an
+ * attacker-padded title: the bundled ARTEX brand extract and the Matanbuchus title rule backtrack
+ * quadratically on a long one (#3838). A cut title is flagged incomplete, like the banner and body.
+ */
+export const MAX_TITLE_CHARS = 4096;
 
 const s = (v: unknown): string | undefined => (typeof v === "string" && v.length ? v : undefined);
 const n = (v: unknown): string | undefined =>
@@ -107,7 +113,11 @@ export function shodanServiceFields(b: ShodanBanner): ServiceFields {
   const http = b.http && typeof b.http === "object" ? b.http : undefined;
   if (http) {
     put("http.status_code", n(http.status));
-    put("http.title", s(http.title));
+    const title = s(http.title);
+    if (title) {
+      put("http.title", title.slice(0, MAX_TITLE_CHARS));
+      if (title.length > MAX_TITLE_CHARS) incomplete.add("http.title");
+    }
     // Shodan leaves the body out when it did not keep it, and fetches a favicon only sometimes: a
     // missing value there is "not recorded", not "the service has none", so it stays unknown and a
     // `not filter_icon` cannot match through it.

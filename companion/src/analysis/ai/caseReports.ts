@@ -94,7 +94,11 @@ const findingsPlain = (state: InvestigationState): string =>
 // Write the case's narrative timeline — the prose account that leads the report. The ONE report here
 // that persists: it re-reads state after the AI call so imports/edits that arrived during it aren't
 // clobbered, then saves only its own field.
-export async function generateNarrative(ctx: CaseReportContext, caseId: string): Promise<GeneratedNarrative> {
+export async function generateNarrative(
+  ctx: CaseReportContext,
+  caseId: string,
+  opts: { stillOpen?: () => Promise<void> } = {},
+): Promise<GeneratedNarrative> {
   const provider = ctx.opts.synthesisProvider ?? ctx.requireProvider("narrative generation");
   const loaded = await ctx.opts.stateStore.load(caseId);
   const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
@@ -133,6 +137,7 @@ export async function generateNarrative(ctx: CaseReportContext, caseId: string):
   // beside it (#3215). The caller gets the narrative as stored, never a draft it did not keep.
   let out: GeneratedNarrative = { narrativeTimeline: "", aiVersionPending: false };
   const write = async (): Promise<void> => {
+    await opts.stillOpen?.(); // #3837: a case closed while the model ran keeps its narrative
     const fresh = await ctx.opts.stateStore.load(caseId);
     const { state, aiVersionPending } = withGeneratedNarrative(fresh, result.narrativeTimeline);
     await ctx.opts.stateStore.save(state);

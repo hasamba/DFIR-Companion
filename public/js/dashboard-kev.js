@@ -29,6 +29,9 @@ function loadKev() {
       const rel = j.dateReleased ? ` · released ${j.dateReleased.slice(0, 10)}` : "";
       cnt.textContent = `(${j.count.toLocaleString()} CVEs)`;
       status.textContent = `Catalog loaded${ver}${rel}.`;
+    } else if (j.damaged) {
+      cnt.textContent = "";
+      status.textContent = j.damaged;
     } else {
       cnt.textContent = "";
       status.textContent = "No catalog loaded yet — click \"Load from CISA feed\" or point to a local file.";

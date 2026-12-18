@@ -31,12 +31,31 @@ describe("editAnalystText", () => {
     expect(before.analystEdits).toBeUndefined();
   });
 
-  it("drops a pending AI version on a new save", () => {
+  it("keeps a pending AI version on a new save (#3848)", () => {
     const s = base({ analystEdits: { attackerPath: { editedAt: AT, editedBy: "a", aiVersion: "new AI" } } });
-    expect(editAnalystText(s, "attackerPath", "mine 2", "bob", AT).analystEdits?.attackerPath).toEqual({
+    const later = "2026-12-01T11:00:00.000Z";
+    expect(editAnalystText(s, "attackerPath", "mine 2", "bob", later).analystEdits?.attackerPath).toEqual({
+      editedAt: later,
+      editedBy: "bob",
+      aiVersion: "new AI",
+    });
+  });
+
+  it("clears the AI version when the saved text is that AI text", () => {
+    const s = base({ analystEdits: { attackerPath: { editedAt: AT, editedBy: "a", aiVersion: "new AI" } } });
+    expect(editAnalystText(s, "attackerPath", " new AI ", "bob", AT).analystEdits?.attackerPath).toEqual({
       editedAt: AT,
       editedBy: "bob",
     });
+  });
+
+  it("edit, AI run, edit again: the AI version still waits (#3848)", () => {
+    const first = editAnalystText(base(), "narrativeTimeline", "mine v1", "alice", AT);
+    const merged = { ...first, ...mergeAnalystText(first, { narrativeTimeline: "AI v2" }) };
+    expect(merged.analystEdits?.narrativeTimeline?.aiVersion).toBe("AI v2");
+    const second = editAnalystText(merged, "narrativeTimeline", "mine v2", "alice", AT, "mine v1");
+    expect(second.narrativeTimeline).toBe("mine v2");
+    expect(second.analystEdits?.narrativeTimeline?.aiVersion).toBe("AI v2");
   });
 
   it("refuses a save made from text that has since changed", () => {

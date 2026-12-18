@@ -56,6 +56,23 @@ describe("Watson Auto chain routes", () => {
     expect((await request(app).post("/cases/nope/watson/auto-chain").send({ max: 3 })).status).toBe(404);
   });
 
+  it("refuses a hex, exponent, signed or decimal-point string and keeps the saved limit (#3854)", async () => {
+    const { app } = await harness();
+    await request(app).post(`/cases/${CASE}/watson/auto-chain`).send({ max: 7 });
+    for (const max of ["0x10", "5e0", "0b11", "1e1", "+5", "5.0", "0o7", "Infinity"]) {
+      const res = await request(app).post(`/cases/${CASE}/watson/auto-chain`).send({ max });
+      expect(res.status, max).toBe(400);
+    }
+    expect((await request(app).get(`/cases/${CASE}/watson`)).body.autoChainMax).toBe(7);
+  });
+
+  it("accepts a plain decimal string with surrounding whitespace (#3854)", async () => {
+    const { app } = await harness();
+    const res = await request(app).post(`/cases/${CASE}/watson/auto-chain`).send({ max: " 4 " });
+    expect(res.status).toBe(200);
+    expect(res.body.autoChainMax).toBe(4);
+  });
+
   it("stops the chain until the analyst's next message, audited", async () => {
     const { app, activity, chats } = await harness();
     const res = await request(app).post(`/cases/${CASE}/watson/auto-chain/stop`).send({});

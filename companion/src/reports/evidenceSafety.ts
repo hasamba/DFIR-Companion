@@ -29,6 +29,7 @@ import type { InvestigationState } from "../analysis/stateTypes.js";
 import { escapeHtml } from "./escapeHtml.js";
 import { defangIndicators, domainCore } from "./defang.js";
 import { CSP_NONCE_PLACEHOLDER } from "../http/securityHeaders.js";
+import { literalsPresent } from "./literalScan.js";
 
 export type EvidenceSafetyKind = "live-indicator" | "unescaped-evidence";
 
@@ -51,11 +52,16 @@ const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 // A live-indicator check that does not match INSIDE a longer token. `10.0.0.1` must not fire on
 // `10.0.0.10`, and `evil.example` must not fire on `notevil.example` or `evil.example.net`. A dot
 // after the value is a sentence end unless a word character follows it. The rule, as a pattern:
-// `(?<![\w.@-])VALUE(?![\w-]|\.\w)`. Only the rare value the token scan below cannot represent
-// still builds it.
-function boundedPattern(value: string): RegExp {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![\\w.@-])${escaped}(?![\\w-]|\\.\\w)`);
+// `(?<![\w.@-])VALUE(?![\w-]|\.\w)`, with ASCII `\w`. The rare value the token scan below cannot
+// represent (an IDN core) is checked by `literalsPresent` with this as its occurrence test (#3847).
+const BEFORE_RE = /[\w.@-]/;
+const AFTER_RE = /[\w-]/;
+
+function boundedAt(output: string): (start: number, end: number) => boolean {
+  return (start, end) =>
+    !BEFORE_RE.test(output[start - 1] ?? "") &&
+    !AFTER_RE.test(output[end] ?? "") &&
+    !(output[end] === "." && WORD_CHAR_RE.test(output[end + 1] ?? ""));
 }
 
 // The same rule as ONE pass over the output for every value made of `[\w.-]` (#3787): a regex per
@@ -97,25 +103,45 @@ function boundedValue(type: string, value: string): string | null {
   return null;
 }
 
+// How many leading characters key a URL, email or IDN bucket: URLs share long prefixes
+// (`https://www.`), and a short key would put thousands of them in one bucket.
+const LITERAL_KEY_MAX = 32;
+
+function isEmailIoc(type: string, value: string): boolean {
+  return type === "other" && EMAIL_RE.test(value);
+}
+
 function liveIndicatorFindings(state: InvestigationState, output: string): EvidenceSafetyFinding[] {
   const tokenSafe = new Set<string>();
+  const otherBounded = new Set<string>();
+  const plain = new Set<string>();
   for (const ioc of state.iocs) {
-    const bounded = boundedValue(ioc.type, ioc.value.trim());
-    if (bounded !== null && TOKEN_SAFE_RE.test(bounded)) tokenSafe.add(bounded);
+    const value = ioc.value.trim();
+    if (!value) continue;
+    const bounded = boundedValue(ioc.type, value);
+    if (ioc.type === "url" || (bounded === null && isEmailIoc(ioc.type, value))) plain.add(value);
+    else if (bounded !== null) (TOKEN_SAFE_RE.test(bounded) ? tokenSafe : otherBounded).add(bounded);
   }
+  // One walk per question, never one per IOC (#3787, #3847). A URL or email is live anywhere it
+  // occurs, as `includes` had it; any other domain core keeps the bounded rule.
   const present = boundedTokensPresent(tokenSafe, output);
+  const presentOther = literalsPresent(otherBounded, output, {
+    keyMax: LITERAL_KEY_MAX,
+    accept: boundedAt(output),
+  });
+  const presentPlain = literalsPresent(plain, output, { keyMax: LITERAL_KEY_MAX });
   const out: EvidenceSafetyFinding[] = [];
   for (const ioc of state.iocs) {
     const value = ioc.value.trim();
     if (!value) continue;
     const bounded = boundedValue(ioc.type, value);
     let live = false;
-    if (ioc.type === "url") live = output.includes(value);
+    if (ioc.type === "url") live = presentPlain.has(value);
     // A domain is checked by its live core, the same form the defang pass rewrites (#1909): a
     // wildcard `*.evil.example` IOC is live wherever `evil.example` reaches the output.
     else if (bounded !== null)
-      live = tokenSafe.has(bounded) ? present.has(bounded) : boundedPattern(bounded).test(output);
-    else if (ioc.type === "other" && EMAIL_RE.test(value)) live = output.includes(value);
+      live = tokenSafe.has(bounded) ? present.has(bounded) : presentOther.has(bounded);
+    else if (isEmailIoc(ioc.type, value)) live = presentPlain.has(value);
     if (live) out.push({ kind: "live-indicator", value });
   }
   return out;
@@ -158,38 +184,10 @@ function dangerousFragments(state: InvestigationState): string[] {
 
 // How many leading characters key a fragment's bucket. Every fragment starts with `<`, so the only
 // places it can occur are the output's `<` characters — one walk over those, not one per fragment.
-// A fragment shorter than this is keyed by its whole self, so buckets are grouped by key length:
-// one short fragment must not shrink every key and send each template `<script` to a full bucket.
 const FRAGMENT_KEY_MAX = 12;
 
-function fragmentBuckets(fragments: readonly string[]): Map<number, Map<string, string[]>> {
-  const byKeyLen = new Map<number, Map<string, string[]>>();
-  for (const f of fragments) {
-    const key = f.slice(0, FRAGMENT_KEY_MAX);
-    const buckets = byKeyLen.get(key.length) ?? new Map<string, string[]>();
-    byKeyLen.set(key.length, buckets);
-    // Pushed onto a bucket this function owns: a spread copy per fragment is quadratic when
-    // thousands share one prefix (`<script>aler…`).
-    const bucket = buckets.get(key);
-    if (bucket) bucket.push(f);
-    else buckets.set(key, [f]);
-  }
-  return byKeyLen;
-}
-
 function fragmentsPresent(fragments: readonly string[], output: string): Set<string> {
-  const found = new Set<string>();
-  if (fragments.length === 0) return found;
-  const byKeyLen = fragmentBuckets(fragments);
-  for (let pos = output.indexOf("<"); pos !== -1; pos = output.indexOf("<", pos + 1)) {
-    for (const [keyLen, buckets] of byKeyLen) {
-      const bucket = buckets.get(output.slice(pos, pos + keyLen));
-      if (!bucket) continue;
-      for (const f of bucket) if (!found.has(f) && output.startsWith(f, pos)) found.add(f);
-    }
-    if (found.size === fragments.length) break;
-  }
-  return found;
+  return literalsPresent(fragments, output, { keyMax: FRAGMENT_KEY_MAX });
 }
 
 function unescapedEvidenceFindings(state: InvestigationState, output: string): EvidenceSafetyFinding[] {

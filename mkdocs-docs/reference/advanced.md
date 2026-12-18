@@ -422,6 +422,9 @@ Set `DFIR_DEMO_MODE=true` (or `1`) in `.env`. Demo mode:
   can seed and reseed the demo case — and it takes a case name and a force flag from the caller, so
   a visitor can create and reseed cases with a name they choose.
 - Blocks the server-filesystem browser in **Settings**.
+- Does not show the Claude Code or Codex sign-in status. The status cards in **Settings → AI** and
+  the setup wizard say "AI CLI sign-in status is not shown on the public demo", so the host's
+  account email and plan stay private.
 - Has no cloud features at all. Every cloud-account and cloud-collection request is refused with
   403, reads included, the **Cloud accounts** panel is hidden, and interrupted cloud collection is
   not picked up again at startup.

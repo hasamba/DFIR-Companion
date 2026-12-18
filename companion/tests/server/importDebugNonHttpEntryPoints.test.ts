@@ -329,10 +329,11 @@ describe("/push: one recorder from detection to the terminal seam (#1736)", () =
     for (const value of [MARK_HOST, "marker-9051"]) expect(line).not.toContain(value);
   });
 
-  it("hands the recorder to the diagnostics ring when the import fails after the 202", async () => {
+  it("hands the recorder to the diagnostics ring when the import fails", async () => {
     const { app, store } = await makePushApp();
     await store.saveImport("c1", "0001_thor.json", "x"); // EEXIST on the evidence copy
-    expect((await push(app)).status).toBe(202);
+    // #3839: the evidence is saved before the 202, so a failed save answers the webhook instead.
+    expect((await push(app)).status).toBe(500);
     const entry = await pollFor("a push failure on the ring", async () => {
       const diag = await request(app).get("/diagnostics");
       return diag.body.report.importers.recentFailures[0] as Record<string, unknown> | undefined;

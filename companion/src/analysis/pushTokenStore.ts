@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { PUSH_TOKEN_FILE } from "./caseSecretPaths.js";
 
 // Per-case push token (#84): the shared secret an external tool presents in X-DFIR-Key to POST alerts
 // to POST /cases/:id/push. Generated on demand from Settings (a global DFIR_PUSH_TOKEN also works and
@@ -24,7 +25,7 @@ export class PushTokenStore {
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
-    return join(this.cases.stateDir(caseId), "push-token.json");
+    return join(this.cases.stateDir(caseId), PUSH_TOKEN_FILE);
   }
 
   // The case's token, or null when none has been generated (never throws on a missing file).

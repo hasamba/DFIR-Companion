@@ -14,8 +14,9 @@ import { enableCaseAi } from "../helpers/enableCaseAi.js";
 
 // #2437 Part B: a synthesis still running when the case is closed or archived used to land its
 // conclusions in the frozen case. Closing or archiving now cancels the case's running synthesis,
-// deep-pass and enrichment jobs. Import, MCP and cloud-collect jobs are left alone (#2404), and
-// the non-cancellable kinds (#2425: Sigma re-grade, Jev review, containment check) finish.
+// deep-pass and enrichment jobs, and a CrowdStrike NG-SIEM search still waiting on Falcon (#3840).
+// Import, MCP and cloud-collect jobs are left alone (#2404), and the non-cancellable kinds (#2425:
+// Sigma re-grade, Jev review, containment check, a search already writing its rows) finish.
 
 /** A synthesize that never resolves on its own: it waits until its job's signal aborts. */
 function hangingSynthesize(calls: { started: number }) {
@@ -102,6 +103,18 @@ describe("closing or archiving a case stops the analysis running on it (#2437)",
     const res = await request(app).post("/cases/c1/archive").send({ removeFromList: true });
     expect(res.status).toBe(200);
     expect(res.body.removedFromList).toBe(true);
+  });
+
+  it("cancels a siem-search still waiting on Falcon; one already writing its rows finishes (#3840)", async () => {
+    const { jobManager } = await harness();
+    const waiting = jobManager.register({ caseId: "c1", kind: "siem-search", label: "s", cancellable: true });
+    const writing = jobManager.register({ caseId: "c1", kind: "siem-search", label: "w", cancellable: true });
+    await Promise.all([waiting.ready, writing.ready]);
+    jobManager.setCancellable(writing.jobId, false); // the first evidence write closed its Cancel
+    expect(await stopConclusionJobs({ options: { jobManager } }, "c1")).toBe(1);
+    expect(jobManager.get(waiting.jobId)?.status).toBe("cancelled");
+    expect(waiting.signal?.aborted).toBe(true);
+    expect(jobManager.get(writing.jobId)?.status).toBe("running");
   });
 
   it("leaves non-cancellable and out-of-scope kinds running and never throws", async () => {

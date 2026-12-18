@@ -1,6 +1,6 @@
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { parseKevJson, buildKevCatalog, type KevCatalog, type KevEntry } from "./kev.js";
 
@@ -24,26 +24,49 @@ export class KevFeedShapeError extends Error {
   }
 }
 
+export interface KevStoreOptions {
+  /** Called once when the stored catalog cannot be read (#3846), so the server log records it. */
+  onDamaged?: (message: string) => void;
+}
+
+/** Why the catalog could not be read, without the absolute path (an fs error message carries it)
+ *  or file content (a JSON SyntaxError quotes the bytes it choked on). */
+function damageReason(err: unknown): string {
+  if (err instanceof SyntaxError) return "not valid JSON";
+  const code = (err as NodeJS.ErrnoException).code;
+  return code ? `read error ${code}` : "unreadable";
+}
+
 export class KevStore {
   private cache: KevCatalog | null = null;
+  private damaged: string | undefined;
 
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    private readonly options: KevStoreOptions = {},
+  ) {}
 
-  // Load and cache the catalog. Returns an empty Map when the file doesn't exist yet.
+  // Load and cache the catalog. Returns an empty Map when the file doesn't exist yet. A damaged
+  // file FAILS OPEN (#3846): KEV is optional enrichment, so a truncated catalog must not take down
+  // synthesis, reports or IOC risk — they run as if no catalog were loaded, and meta() says why.
   async loadCatalog(): Promise<KevCatalog> {
     if (this.cache) return this.cache;
     try {
       const raw = JSON.parse(await readFile(this.file, "utf8")) as unknown;
-      const entries = Array.isArray(raw) ? parseKevJson(raw) : parseKevJson(raw);
-      this.cache = buildKevCatalog(entries);
+      this.cache = buildKevCatalog(parseKevJson(raw));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        this.cache = new Map();
-      } else {
-        throw err;
-      }
+      this.cache = new Map();
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") this.markDamaged(err);
     }
     return this.cache;
+  }
+
+  private markDamaged(err: unknown): void {
+    const name = `${basename(dirname(this.file))}/${basename(this.file)}`;
+    this.damaged =
+      `${name} is damaged and could not be read (${damageReason(err)}). KEV cross-referencing is off ` +
+      `until you reload the catalog: Settings → KEV → "Load from CISA feed" or import a file.`;
+    this.options.onDamaged?.(this.damaged);
   }
 
   async count(): Promise<number> {
@@ -55,6 +78,7 @@ export class KevStore {
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
     await atomicWrite(this.file, JSON.stringify(entries, null, 2));
     this.cache = buildKevCatalog(entries);
+    this.damaged = undefined;
   }
 
   // Ingest a KEV feed JSON (the CISA full feed object or a bare array). Replaces the stored
@@ -72,8 +96,9 @@ export class KevStore {
 
   // Metadata for the /kev/status route — reads the raw JSON to pull CISA's catalogVersion
   // and dateReleased without requiring a separate metadata file.
-  async meta(): Promise<{ count: number; catalogVersion?: string; dateReleased?: string }> {
+  async meta(): Promise<{ count: number; catalogVersion?: string; dateReleased?: string; damaged?: string }> {
     const count = await this.count();
+    if (this.damaged) return { count, damaged: this.damaged };
     try {
       const raw = JSON.parse(await readFile(this.file, "utf8")) as Record<string, unknown>;
       return {
@@ -102,6 +127,7 @@ export class KevStore {
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
     await atomicWrite(this.file, JSON.stringify(raw, null, 2));
     this.cache = buildKevCatalog(entries);
+    this.damaged = undefined;
     return { total: entries.length };
   }
 }

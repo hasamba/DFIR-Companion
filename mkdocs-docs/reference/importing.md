@@ -185,15 +185,17 @@ Ivanti logs are not read yet. They still go to the AI-assisted triage.
 ### A record time that is not a time
 
 When a record's own time is free text rather than a time (`yesterday-ish`, `N/A`, `Not a time`),
-the record is still imported, but its event is left **undated** instead of taking the text as its
+or a date-shaped value that is not a real date (the SQL zero date `0000-00-00 00:00:00`, or a
+month 13), the record is still imported, but its event is left **undated** instead of taking the text as its
 time. The text it carried stays in the event's evidence. The import note counts these records:
 `N record(s) with an unreadable time, kept undated`. This applies to Microsoft 365 audit records
 and Entra sign-ins (not yet to the Exchange mailbox and Entra directory changes, which still keep
 the text), Defender XDR advanced-hunting exports (every table), Azure Activity, AWS
 CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage logs, Security
-Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV) and Chainsaw, including a large or gzipped export
-read in batches. In Security Onion and TheHive exports, a time written as digits only (epoch
-seconds or milliseconds) is read as a time, not as text.
+Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV), Chainsaw, SIEM / EDR JSON exports and Windows
+Event Log XML, including a large or gzipped export read in batches. In Security Onion and TheHive
+exports, a time written as digits only (epoch seconds or milliseconds) is read as a time, not as
+text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated.
 
 ### Overlapping exports of the same log
 

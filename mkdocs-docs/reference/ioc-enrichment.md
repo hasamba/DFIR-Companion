@@ -58,6 +58,8 @@ Detection Rule License 1.1.
 - **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes or the full
   certificate DN, so a rule that needs them cannot match from Shodan data, and a filter on them never
   lets a rule match by accident. Rules that need an active request (custom probes) are left out.
+  A page title longer than 4,096 characters is checked on its first 4,096 only; a title rule that
+  cannot be proven on that part reports nothing for it. Real titles are far shorter.
 - **Events linked to a suspicious IP are raised.** When the row is `suspicious`, the events linked to
   the IP — through the importer's link from the IP to its events, an event whose source or destination
   address is the IP, or a decoded command that names it; never a mention in a description — are

@@ -111,6 +111,16 @@ describe("Watson report text and the report-meta version check", () => {
     expect(put.body.watsonFields?.conclusions).toBeUndefined();
   });
 
+  // #3841: a non-object body used to normalize to an empty record and wipe Case Details with a 200.
+  it("a PUT with a non-object body is refused with 400 and the saved details stay", async () => {
+    expect((await request(app).put(`/cases/${CASE}/report-meta`).send({ organization: "a" })).status).toBe(
+      200,
+    );
+    const put = await request(app).put(`/cases/${CASE}/report-meta`).send([1, 2]);
+    expect(put.status).toBe(400);
+    expect((await request(app).get(`/cases/${CASE}/report-meta`)).body.organization).toBe("a");
+  });
+
   it("a PUT body cannot forge a Watson mark or a version", async () => {
     const put = await request(app)
       .put(`/cases/${CASE}/report-meta`)

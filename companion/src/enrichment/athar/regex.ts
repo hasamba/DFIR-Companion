@@ -3,8 +3,10 @@
 // Athar rules are written in RE2 (spec §6): case-sensitive as written, `(?i)` at the start for a
 // case-insensitive pattern, `(?P<name>…)` named groups and scoped `(?i:…)` groups. Node 22's RegExp
 // has none of the three, so they are rewritten (and `\A` / `\z` become text anchors that ignore
-// `(?m)`, as in RE2); anything else RE2-specific is refused rather than
-// guessed. Every translated pattern also passes the repo's ReDoS check (regexSafety.ts): the rule
+// `(?m)`, as in RE2). JS and RE2 also disagree on line ends and whitespace, so `.` becomes `[^\n]`
+// (unless `(?s)`), `\s` / `\S` become RE2's ASCII set `[\t\n\f\r ]`, and under `(?m)` `^` / `$`
+// see only `\n` as a line end (#3852). Lookbehind, which RE2 lacks, and anything else RE2-specific
+// is refused rather than guessed. Every translated pattern also passes the repo's ReDoS check (regexSafety.ts): the rule
 // text is trusted, the input (a Shodan banner) is attacker-controlled.
 
 import { checkRegexSafety } from "../../analysis/regexSafety.js";
@@ -34,6 +36,12 @@ const POSIX_CLASSES: Readonly<Record<string, string>> = {
   word: "0-9A-Za-z_",
   xdigit: "0-9A-Fa-f",
 };
+// RE2's `\s` (ASCII only; JS's is the Unicode White_Space set), as JS class members.
+const RE2_SPACE = "\\t\\n\\f\\r ";
+// Start / end of a line under (?m), where RE2 sees only `\n` as a line end (JS also takes `\r`,
+// U+2028 and U+2029).
+const LINE_START = "(?:(?<![\\s\\S])|(?<=\\n))";
+const LINE_END = "(?:(?![\\s\\S])|(?=\\n))";
 // Characters JS's `u` mode accepts after a backslash outside a class (the syntax characters).
 const SYNTAX = new Set([..."^$\\.*+?()[]{}|/"]);
 
@@ -55,8 +63,17 @@ interface Scan {
   error?: string;
 }
 
+/** Outside a class: RE2's meaning of `.`, `^` and `$` under the leading flags, or undefined. */
+function rewriteMeta(c: string, flags: string): string | undefined {
+  if (c === "." && !flags.includes("s")) return "[^\\n]";
+  if (!flags.includes("m")) return undefined;
+  if (c === "^") return LINE_START;
+  if (c === "$") return LINE_END;
+  return undefined;
+}
+
 // Rewrite the body (after any leading flag group). `ciStack` tracks scoped (?i:…) groups.
-function rewrite(src: string): Scan {
+function rewrite(src: string, flags: string): Scan {
   let out = "";
   const ciStack: boolean[] = [];
   const ci = (): boolean => ciStack.includes(true);
@@ -71,6 +88,8 @@ function rewrite(src: string): Scan {
       // anchors under (?m), so emit flag-independent lookarounds instead (#3800).
       if (n === "A") out += "(?<![\\s\\S])";
       else if (n === "z") out += "(?![\\s\\S])";
+      else if (n === "s") out += `[${RE2_SPACE}]`;
+      else if (n === "S") out += `[^${RE2_SPACE}]`;
       else if (n === "p" || n === "P") {
         // RE2's one-letter Unicode class `\pL` needs braces in JS.
         if (src[i + 1] === "{") out += `\\${n}`;
@@ -102,6 +121,8 @@ function rewrite(src: string): Scan {
         ciStack.push(true);
         continue;
       }
+      if (src.startsWith("(?<=", i) || src.startsWith("(?<!", i))
+        return { out, error: `lookbehind at offset ${i} is not supported` };
       if (src.startsWith("(?:", i) || src.startsWith("(?<", i) || src[i + 1] !== "?") {
         ciStack.push(false);
         out += c;
@@ -114,7 +135,9 @@ function rewrite(src: string): Scan {
       out += c;
       continue;
     }
-    out += ci() && cased(c) ? `[${bothCases(c)}]` : c;
+    const meta = rewriteMeta(c, flags);
+    if (meta !== undefined) out += meta;
+    else out += ci() && cased(c) ? `[${bothCases(c)}]` : c;
   }
   return { out };
 }
@@ -191,6 +214,18 @@ function readClass(src: string, start: number, ci: boolean): { text: string; nex
       const n = src[i + 1];
       if (n === undefined) break;
       const esc = escapeToken(src, i);
+      // A negated set cannot nest inside a JS class, so `\S` there is refused.
+      if (n === "S") return { text, next: i, error: "\\S inside a character class is not supported" };
+      if (n === "s") {
+        text += RE2_SPACE;
+        i++;
+        // Expanded, the trailing space would start a JS range; RE2 reads this `-` as a literal.
+        if (src[i + 1] === "-" && src[i + 2] !== "]") {
+          text += "\\-";
+          i++;
+        }
+        continue;
+      }
       if (/[A-Za-z0-9]/.test(n)) text += `\\${n}`;
       else text += classChar(n);
       // The rest of a multi-character escape (`\x61`, `\012`, `\p{Greek}`) is copied as before.
@@ -236,7 +271,7 @@ export function translateRe2(pattern: string): TranslateResult {
     flags = [...new Set(lead[1])].join("");
     body = body.slice(lead[0].length);
   }
-  const scanned = rewrite(body);
+  const scanned = rewrite(body, flags);
   if (scanned.error) return { ok: false, reason: scanned.error };
   const safety = checkRegexSafety(scanned.out, `${flags}u`, MAX_TRANSLATED_LENGTH);
   if (!safety.ok) return { ok: false, reason: safety.reason ?? "unsafe regular expression" };
