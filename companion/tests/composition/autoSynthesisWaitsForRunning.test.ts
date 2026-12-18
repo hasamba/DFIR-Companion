@@ -15,6 +15,7 @@ import { createCaptureAnalysis } from "../../src/composition/captureAnalysis.js"
 import type { AppOptions } from "../../src/composition/appOptions.js";
 import type { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import type { AiControl } from "../../src/analysis/aiControl.js";
+import { SYNTHESIS_OWED_REASON } from "../../src/analysis/aiState.js";
 import { pollFor } from "../helpers/poll.js";
 
 const CASE_ID = "case-1608";
@@ -42,6 +43,8 @@ async function harness() {
       }),
   } as unknown as AnalysisPipeline;
   const marks: string[] = [];
+  // #3818: every automatic kick also marks its run as owed; these tests are about the other markers.
+  const otherMarks = () => marks.filter((reason) => reason !== SYNTHESIS_OWED_REASON);
   const control = { enabled: true };
   const statuses: { status: string; detail?: string }[] = [];
   const options = {
@@ -67,7 +70,7 @@ async function harness() {
       runs.length === n ? true : undefined,
     );
   const settle = () => new Promise((r) => setTimeout(r, 60)); // several retry periods
-  return { analysis, jobManager, runs, marks, statuses, control, runningCount, settle };
+  return { analysis, jobManager, runs, otherMarks, statuses, control, runningCount, settle };
 }
 
 describe("an automatic synthesis kick while a synthesis is running (#1608)", () => {
@@ -131,7 +134,7 @@ describe("an automatic synthesis kick while a synthesis is running (#1608)", () 
   });
 
   it("does not undo an analyst Cancel: the waiting kick marks the conclusions out of date instead", async () => {
-    const { analysis, jobManager, runs, marks, statuses, runningCount, settle } = await harness();
+    const { analysis, jobManager, runs, otherMarks, statuses, runningCount, settle } = await harness();
     analysis.resynthesizeInBackground(CASE_ID);
     await runningCount(1);
     analysis.resynthesizeInBackground(CASE_ID); // new evidence arrives, the kick waits
@@ -141,11 +144,13 @@ describe("an automatic synthesis kick while a synthesis is running (#1608)", () 
 
     const running = jobManager.list(CASE_ID).find((j) => j.kind === "synthesis" && j.status === "running");
     await jobManager.cancel(running!.id);
-    await pollFor("the waiting kick to mark out of date", async () => (marks.length > 0 ? true : undefined));
+    await pollFor("the waiting kick to mark out of date", async () =>
+      otherMarks().length > 0 ? true : undefined,
+    );
     await settle();
 
     expect(runs, "no fresh run after the analyst's Cancel").toHaveLength(1);
-    expect(marks).toEqual(["synthesis cancelled with newer evidence waiting"]);
+    expect(otherMarks()).toEqual(["synthesis cancelled with newer evidence waiting"]);
     expect(statuses.at(-1)?.status).toBe("idle");
   });
 
@@ -167,7 +172,7 @@ describe("an automatic synthesis kick while a synthesis is running (#1608)", () 
   });
 
   it("a waiting live kick does not start a run after the analyst pauses AI", async () => {
-    const { analysis, runs, marks, control, runningCount, settle } = await harness();
+    const { analysis, runs, otherMarks, control, runningCount, settle } = await harness();
     analysis.resynthesizeInBackground(CASE_ID);
     await runningCount(1);
     analysis.scheduleSynthesis(CASE_ID);
@@ -175,10 +180,12 @@ describe("an automatic synthesis kick while a synthesis is running (#1608)", () 
 
     control.enabled = false; // the analyst pauses AI while the kick waits
     runs[0].release();
-    await pollFor("the waiting kick to mark out of date", async () => (marks.length > 0 ? true : undefined));
+    await pollFor("the waiting kick to mark out of date", async () =>
+      otherMarks().length > 0 ? true : undefined,
+    );
     await settle();
 
     expect(runs).toHaveLength(1);
-    expect(marks).toEqual(["new evidence while AI was off"]);
+    expect(otherMarks()).toEqual(["new evidence while AI was off"]);
   });
 });

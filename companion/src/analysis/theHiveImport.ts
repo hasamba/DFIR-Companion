@@ -24,13 +24,13 @@ import {
   aggregateEvents,
   getCI,
   isObject,
-  normalizeTime,
   str,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 
 type Row = Record<string, unknown>;
 
@@ -53,6 +53,8 @@ export interface TheHiveParseResult {
   observables: number; // observable records found
   iocCount: number; // IOCs extracted
   format: string; // "single" | "array" | "container" | "observables" | "empty"
+  /** Cases/alerts kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 // ───────────────────────────── severity mapping ─────────────────────────────
@@ -131,9 +133,15 @@ function recordTime(rec: Row): string {
       if (!Number.isNaN(d.getTime())) return d.toISOString();
     }
     const s = str(raw).trim();
-    if (s) return normalizeTime(s);
+    if (s) return normalizeTimeOrEmpty(s); // text that is not a time leaves the row undated (#3806)
   }
   return "";
+}
+
+/** The record's time as written: the first of startDate / _createdAt it carries. */
+function rawRecordTime(rec: Row): string {
+  const raw = getCI(rec, "startDate") ?? getCI(rec, "_createdAt");
+  return raw == null ? "" : str(raw);
 }
 
 // ───────────────────────────── case / alert → event ─────────────────────────────
@@ -300,11 +308,14 @@ export function parseTheHive(text: string, opts: TheHiveImportOptions = {}): The
   const mapped: MappedEvent[] = [];
   let observableCount = 0;
   let unknown = 0;
+  let undatedTimes = 0;
 
   for (const rec of records) {
     const kind = classifyRecord(rec);
     if (kind === "case_or_alert") {
-      mapped.push(mapRecord(rec));
+      const row = mapRecord(rec);
+      if (recordLeftUndated(rawRecordTime(rec), [row])) undatedTimes++; // #3806
+      mapped.push(row);
     } else if (kind === "observable") {
       observableCount++;
       mapObservable(rec, sink, opts.allObservables ?? false);
@@ -339,5 +350,6 @@ export function parseTheHive(text: string, opts: TheHiveImportOptions = {}): The
     observables: observableCount,
     iocCount: iocs.length,
     format: finalFormat,
+    undatedTimes,
   };
 }

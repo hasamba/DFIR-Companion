@@ -35,6 +35,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/hunt-catalog.js": "application/javascript; charset=utf-8",
   "/js/hunt-results.js": "application/javascript; charset=utf-8",
   "/js/hunt-history.js": "application/javascript; charset=utf-8",
+  "/js/hunt-completion.js": "application/javascript; charset=utf-8", // #3810 imported by hunt-workbench.js
   "/js/diagnostics-panel.js": "application/javascript; charset=utf-8",
   // Pure helpers lifted out of dashboard.html's inline script (#415). CLASSIC scripts, not modules
   // — the dashboard calls them by bare name, so they have to declare real globals; see

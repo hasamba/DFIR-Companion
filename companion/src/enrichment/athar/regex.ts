@@ -2,7 +2,8 @@
 //
 // Athar rules are written in RE2 (spec §6): case-sensitive as written, `(?i)` at the start for a
 // case-insensitive pattern, `(?P<name>…)` named groups and scoped `(?i:…)` groups. Node 22's RegExp
-// has none of the three, so they are rewritten; anything else RE2-specific is refused rather than
+// has none of the three, so they are rewritten (and `\A` / `\z` become text anchors that ignore
+// `(?m)`, as in RE2); anything else RE2-specific is refused rather than
 // guessed. Every translated pattern also passes the repo's ReDoS check (regexSafety.ts): the rule
 // text is trusted, the input (a Shodan banner) is attacker-controlled.
 
@@ -66,8 +67,10 @@ function rewrite(src: string): Scan {
       if (n === undefined) return { out, error: "trailing backslash" };
       i++;
       if (n === "Q" || n === "C") return { out, error: `\\${n} is not supported` };
-      if (n === "A") out += "^";
-      else if (n === "z") out += "$";
+      // RE2's \A / \z anchor the whole text whatever the flags; JS ^ / $ turn into line
+      // anchors under (?m), so emit flag-independent lookarounds instead (#3800).
+      if (n === "A") out += "(?<![\\s\\S])";
+      else if (n === "z") out += "(?![\\s\\S])";
       else if (n === "p" || n === "P") {
         // RE2's one-letter Unicode class `\pL` needs braces in JS.
         if (src[i + 1] === "{") out += `\\${n}`;

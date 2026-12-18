@@ -21,7 +21,12 @@ export { extractAccounts, learnableAccounts, FILE_EXT_USER } from "./accountExtr
 //
 // v1: hosts and accounts. Services are a future asset type (no extractor yet).
 
-export type AssetType = "host" | "account" | "service" | "other";
+export const ASSET_TYPES = ["host", "account", "service", "other"] as const;
+export type AssetType = (typeof ASSET_TYPES)[number];
+
+export function isAssetType(value: unknown): value is AssetType {
+  return typeof value === "string" && (ASSET_TYPES as readonly string[]).includes(value);
+}
 
 export interface GraphAsset {
   id: string; // stable id, e.g. "host:alclient07"

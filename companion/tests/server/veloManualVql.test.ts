@@ -16,15 +16,25 @@ describe("Copy as VQL — hunt", () => {
     const id = await saveBundle(app, "auto");
     const res = await request(app)
       .post(url(id))
-      .send({ kind: "hunt", expirySeconds: 86_400, includeLabels: "triage, x'y" });
+      .send({ kind: "hunt", expirySeconds: 86_400, includeLabels: "triage, x-y" });
     expect(res.status).toBe(200);
     expect(res.body.vql).toContain("hunt(description='DFIR Companion: Win triage', artifacts=known.name");
     expect(res.body.vql).toContain("expires=now() + 86400");
-    expect(res.body.vql).toContain("include_labels=['triage', 'xy']"); // sanitized, never raw
+    expect(res.body.vql).toContain("include_labels=['triage', 'x-y']");
     expect(res.body.steps.join(" ")).toMatch(/Notebooks/);
     expect(res.body.notes.join(" ")).toMatch(/Hunt filters are not applied/);
     expect(res.body.notes.join(" ")).toMatch(/targets the labels and names no OS/);
     expect(JSON.stringify(await activityLogStore.load("c1"))).toContain("copy-bundle-vql");
+  });
+
+  // #3791: a label the hunt cannot carry is refused, not rewritten to another label or dropped.
+  it("refuses a label the safe charset would change, recording nothing", async () => {
+    const { app, activityLogStore } = await noVelo();
+    const id = await saveBundle(app, "auto");
+    const res = await request(app).post(url(id)).send({ kind: "hunt", includeLabels: "triage, x'y" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/include label "x'y" cannot be used in a hunt/);
+    expect(JSON.stringify(await activityLogStore.load("c1"))).not.toContain("copy-bundle-vql");
   });
 
   it("warns that a super-timeline-only bundle's hunt export goes to the forensic timeline", async () => {

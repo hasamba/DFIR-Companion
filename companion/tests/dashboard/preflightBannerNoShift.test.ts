@@ -131,12 +131,17 @@ describe("pre-flight banner does not shift the page (#1827)", () => {
 
   it("the page's bottom padding follows the banner height", () => {
     const css = dashboardStylesheet().replace(/\s+/g, "");
-    expect(css).toMatch(/body\{padding-bottom:var\(--preflight-banner-h,0px\);?\}/);
+    // The disk-space banner (#3812) stacks on top of this one, so its height adds to the padding.
+    expect(css).toMatch(
+      /body\{padding-bottom:calc\(var\(--preflight-banner-h,0px\)\+var\(--disk-warn-banner-h,0px\)\);?\}/,
+    );
   });
 
   it("a toast rises above the banner instead of sitting under it", () => {
     const css = dashboardStylesheet().replace(/\s+/g, "");
-    expect(css).toMatch(/\.toast\{[^}]*bottom:calc\(24px\+var\(--preflight-banner-h,0px\)\)/);
+    expect(css).toMatch(
+      /\.toast\{[^}]*bottom:calc\(24px\+var\(--preflight-banner-h,0px\)\+var\(--disk-warn-banner-h,0px\)\)/,
+    );
   });
 
   it("a critical failure shows the banner and reserves its height at the page end", async () => {

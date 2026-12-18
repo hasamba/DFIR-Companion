@@ -1,6 +1,6 @@
 import { abortError } from "../abortable.js";
 import { filterFalsePositiveEvents } from "../falsePositive.js";
-import { rethrowIfAiPreview } from "./aiPreviewScope.js";
+import { activeAiPreview, rethrowIfAiPreview } from "./aiPreviewScope.js";
 import type { HostAliasIndex } from "../hostAlias.js";
 import { loadDistinctBareHosts } from "../hostDuplicateDismissals.js";
 import { loadHostAliasIndex, type CaseStateReader } from "../hostScopeLoad.js";
@@ -566,7 +566,8 @@ export async function secondLookRun(
   // first would hand the re-synthesis a card to overwrite, and reportWriter.ts reads these leads
   // straight out of that file — a lost merge drops them from the REPORT, not just from a card.
   const recorded = meta();
-  await ctx.opts.synthMetaStore?.recordSecondLook(caseId, recorded);
+  // A preview records nothing (#2491): with nothing to promote no model call stopped it (#3789).
+  if (!activeAiPreview()) await ctx.opts.synthMetaStore?.recordSecondLook(caseId, recorded);
 
   return {
     promoted: recorded.promoted,

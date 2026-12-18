@@ -1,10 +1,12 @@
-import { mkdtemp } from "node:fs/promises";
+import { access, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
+import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
+import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { CustomEntitiesStore } from "../../src/analysis/anonEntities.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
@@ -33,24 +35,26 @@ class Recording implements AIProvider {
   }
 }
 
-async function harness(withProvider = true) {
+async function harness(withProvider = true, opts: { emptyTimeline?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-route-"));
   const store = new CaseStore(root);
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const stateStore = new StateStore(store);
   const state = emptyState("c1");
-  state.forensicTimeline = [
-    {
-      id: "e1",
-      timestamp: "2026-01-01T00:00:00Z",
-      description: `whoami on ${HOST}`,
-      severity: "High",
-      mitreTechniques: [],
-      relatedFindingIds: [],
-      sourceScreenshots: [],
-      asset: HOST,
-    },
-  ];
+  state.forensicTimeline = opts.emptyTimeline
+    ? []
+    : [
+        {
+          id: "e1",
+          timestamp: "2026-01-01T00:00:00Z",
+          description: `whoami on ${HOST}`,
+          severity: "High",
+          mitreTechniques: [],
+          relatedFindingIds: [],
+          sourceScreenshots: [],
+          asset: HOST,
+        },
+      ];
   await stateStore.save(state);
   const customEntitiesStore = new CustomEntitiesStore(store);
   await customEntitiesStore.save("c1", [{ value: HOST, category: "HOST" }]);
@@ -64,6 +68,8 @@ async function harness(withProvider = true) {
     anonStore: new AnonControlStore(store),
     customEntitiesStore,
     retries: 0,
+    synthMetaStore: new SynthMetaStore(store),
+    superTimelineStore: new SuperTimelineStore(store),
     imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
   });
   const activityLogStore = new ActivityLogStore(store);
@@ -76,7 +82,7 @@ async function harness(withProvider = true) {
     watsonChatStore: new WatsonChatStore(store),
     watsonProvider: () => (withProvider ? provider : undefined),
   });
-  return { app, provider, activityLogStore };
+  return { app, provider, activityLogStore, root };
 }
 
 describe("POST /cases/:id/ai-preview", () => {
@@ -101,6 +107,18 @@ describe("POST /cases/:id/ai-preview", () => {
     const res = await request(app).post("/cases/c1/ai-preview").send({ action: "deep-pass" });
     expect(res.status).toBe(200);
     expect(res.body.multiRequest).toMatch(/first batch/);
+  });
+
+  // #3789: a second look with nothing to promote never asks the model, so the preview says so — it
+  // must not trip over the sweep record (state/synth-meta.json) and report a storage upgrade.
+  it("second look with nothing to promote reports no-ai-call and records nothing", async () => {
+    const { app, provider, root } = await harness(true, { emptyTimeline: true });
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "second-look" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ action: "second-look", outcome: "no-ai-call" });
+    expect(res.body.message).toMatch(/would not call the AI/);
+    expect(provider.sent).toHaveLength(0);
+    await expect(access(join(root, "c1", "state", "synth-meta.json"))).rejects.toThrow();
   });
 
   it("400 for an unknown action or a missing parameter; 404 for an unknown case", async () => {

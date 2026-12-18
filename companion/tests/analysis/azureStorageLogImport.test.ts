@@ -201,3 +201,27 @@ describe("parseAzureStorageLog — end to end", () => {
     expect(r.events.length).toBeGreaterThan(0);
   });
 });
+
+describe("parseAzureStorageLog — a record time that is not a time (#3783)", () => {
+  it("keeps the row undated, keeps the raw text in the envelope and counts it", () => {
+    const bad = rec({
+      time: "yesterday-ish",
+      category: "StorageWrite",
+      operationName: "PutBlob",
+      statusCode: 201,
+      uri: "https://acct1.blob.core.windows.net/cont1/drop.zip",
+    });
+    const out = parseAzureStorageLog(ndjson(bad, rec()));
+    const write = out.events.find((e) => /PutBlob/.test(e.description));
+    const read = out.events.find((e) => /GetBlob/.test(e.description));
+    expect(write?.timestamp).toBe("");
+    expect(write?.canonical?.time?.observed).toBe("yesterday-ish");
+    expect(read?.timestamp).toBe("2024-05-14T12:00:49.745Z");
+    expect(out.undatedTimes).toBe(1);
+  });
+
+  it("does not count an empty time as unreadable", () => {
+    const out = parseAzureStorageLog(ndjson(rec({ time: "" }), rec()));
+    expect(out.undatedTimes).toBe(0);
+  });
+});

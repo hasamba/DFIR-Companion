@@ -45,6 +45,7 @@ export interface SourceRecordPage {
 }
 
 const LEDGER_KIND = "cloudRecord";
+const BATCH_KIND = "cloudRecordBatch"; // one ownership row per committed batch (caseSqliteWorkerCloud.ts)
 // entityRows/appendEntities each build one JSON array per call — chunked like authObservationStore.
 const CHUNK_SIZE = 5_000;
 
@@ -142,6 +143,24 @@ export class CloudRecordStore {
       batches,
       inactive: !active,
     });
+  }
+
+  /**
+   * Which of these ledger batches (import id prefixes) committed any ledger row, forgotten or not
+   * (#3778). Read from the batch rows the first ledger chunk writes in its own transaction. Read-only.
+   */
+  async committedBatches(caseId: string, batches: readonly string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    for (const ids of chunks([...new Set(batches)])) {
+      const rows = await caseSqliteWorker.request<Array<{ entity: { id: string } }>>({
+        op: "entityRows",
+        dbPath: this.databasePath(caseId),
+        kind: BATCH_KIND,
+        ids,
+      });
+      for (const { entity } of rows) found.add(entity.id);
+    }
+    return found;
   }
 
   private databasePath(caseId: string): string {

@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
+import { lenientRows, preserveIfDamaged, readSideRows } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Analyst assignment + workflow status for findings (#87). A finding carries an AI-set tri-state
@@ -59,12 +58,12 @@ export class FindingWorkflowStore {
   }
 
   async load(caseId: string): Promise<FindingWorkflow[]> {
-    try {
-      return findingWorkflowsSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    const where = {
+      caseId,
+      file: "finding-workflow.json",
+      consequence: "Restore it from a backup to see its finding workflow records.",
+    };
+    return readSideRows(this.path(caseId), where, findingWorkflowsSchema);
   }
 
   private async save(caseId: string, records: FindingWorkflow[]): Promise<void> {

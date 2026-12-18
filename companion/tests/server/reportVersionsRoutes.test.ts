@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mkdtemp } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -13,6 +14,7 @@ import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
 import { ReportMetaStore } from "../../src/reports/reportMeta.js";
 import { ReportVersionStore } from "../../src/reports/reportVersionStore.js";
 import { ReportWriter } from "../../src/reports/reportWriter.js";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 
 async function harness(withReleaseIntegrity = false) {
   const root = await mkdtemp(join(tmpdir(), "dfir-rv-"));
@@ -36,6 +38,7 @@ async function harness(withReleaseIntegrity = false) {
     reportVersionStore,
     analysisRunStore,
     custodyStore,
+    activityLogStore: new ActivityLogStore(store),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   return { app, store };
@@ -171,6 +174,19 @@ describe("report-versions routes", () => {
     const { app } = await harness();
     expect((await request(app).get("/cases/c1/report-versions/diff?from=ghost&to=ghost2")).status).toBe(404);
     expect((await request(app).post("/cases/c1/report-versions/ghost/restore")).status).toBe(404);
+  });
+
+  it("404s a self-approve against an unknown version id and records nothing (#3780)", async () => {
+    const { app, store } = await harness();
+    const res = await request(app)
+      .post("/cases/c1/report-versions/ghostver1/workflow/self-approve")
+      .send({ note: "n" });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("report version not found");
+    expect(existsSync(join(store.stateDir("c1"), "report-workflows", "ghostver1.json"))).toBe(false);
+    const log = await request(app).get("/cases/c1/activity-log");
+    expect(log.status).toBe(200);
+    expect(JSON.stringify(log.body)).not.toContain("report-self-reviewed");
   });
 
   it("rejects a path-traversal version id instead of reading an arbitrary file (404, not 200/500)", async () => {

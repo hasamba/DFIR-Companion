@@ -14,6 +14,7 @@ import { emptyState, type Finding, type ForensicEvent } from "../../src/analysis
 import type { PresidioClient } from "../../src/analysis/presidio.js";
 import type { AIProvider, AnalyzeResult } from "../../src/providers/provider.js";
 import type { JobManager } from "../../src/analysis/jobManager.js";
+import type { AppOptions } from "../../src/composition/appOptions.js";
 import { enableCaseAi } from "./enableCaseAi.js";
 
 export const JEV_JOB_ENV = [
@@ -107,6 +108,8 @@ export interface JevJobCaseOptions {
   allAnalyzed?: boolean;
   /** Presidio flags a name in the payload, so the call holds for approval. */
   presidioFlags?: boolean;
+  /** More app options, built from the case store (the cost and activity stores, #3776). */
+  appOptions?: (cases: CaseStore) => Partial<AppOptions>;
 }
 
 /** A case with one finding, one forensic event and one archive row, on an app with a JobManager. */
@@ -139,6 +142,12 @@ export async function jevJobCase(opts: JevJobCaseOptions) {
     imageLoader: async () => ({ base64: "AA", mimeType: "image/webp" }),
     presidio: { client, url: "http://localhost:5002", minScore: 0.6 },
   });
-  const app = createApp(cases, { pipeline, stateStore, superTimelineStore, jobManager: opts.jobManager });
-  return { app, stateStore };
+  const app = createApp(cases, {
+    pipeline,
+    stateStore,
+    superTimelineStore,
+    jobManager: opts.jobManager,
+    ...opts.appOptions?.(cases),
+  });
+  return { app, stateStore, cases };
 }

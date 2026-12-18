@@ -12,6 +12,7 @@ import type { ReportMeta } from "./reportMeta.js";
 import { emptyReportMeta } from "./reportMeta.js";
 import { CSP_NONCE_PLACEHOLDER } from "../http/securityHeaders.js";
 import { escapeHtml } from "./escapeHtml.js";
+import { escapeBidiControls } from "../analysis/bidiControl.js";
 import { detectionRulesHtml } from "./detectionRules.js";
 import { caseDomains, defangIndicators } from "./defang.js";
 import { buildMatrixEmbed, MATRIX_SECTION_HTML, MATRIX_STYLES } from "./interactiveHtmlMatrix.js";
@@ -108,15 +109,22 @@ export interface InteractiveCaseData {
 // attacker chooses where the element actually ends.
 //
 // Escaping every `<` to its \\u003c form collapses all three cases into one rule: no literal `<`
-// survives, so no tokenizer transition can fire. That is a plain JSON string escape, so the parsed
-// value is byte-identical to the input and nothing downstream un-escapes it. This mirrors what
-// routes/aiSynthesis.ts already does for its embedded deck JSON.
+// survives, so no tokenizer transition can fire. That is a plain JSON string escape, so nothing
+// downstream un-escapes it. This mirrors what routes/aiSynthesis.ts already does for its embedded
+// deck JSON.
+//
+// The one deliberate change to the parsed value: every bidi control (U+202A-E, U+2066-9, or their
+// mojibake form) becomes a visible marker such as `<RLO>`, as in every other export (#2027, #3782).
+// A raw RLO would reverse `x\u202Egnp.exe` into `xexe.png` for whoever opens the saved copy. It runs
+// before the `<` escape, so the marker's own `<` is escaped too; bidi controls are never JSON
+// syntax and the marker has no `"` or `\`, so the JSON stays valid. One choke point covers every
+// field of both embeds, host and source filter values included, so they stay consistent.
 //
 // DFIR field text (filenames, IOC values, phishing-body excerpts, AI/analyst prose) is untrusted,
 // so this guard must run regardless of content. It matters most in the saved/emailed copy of the
 // report, which carries no CSP at all.
 function safeJsonForScript(data: unknown): string {
-  return JSON.stringify(data).replace(/</g, "\\u003c");
+  return escapeBidiControls(JSON.stringify(data)).replace(/</g, "\\u003c");
 }
 
 // Indicators are rendered inert in the PROSE fields only (#892). This file is the deliverable —

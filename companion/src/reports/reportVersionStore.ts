@@ -78,7 +78,8 @@ function maxVersions(): number {
 // query/path params, so anything outside this shape (a path separator, `..`, a null byte) must be
 // rejected before it reaches join()/readFile — otherwise `from=../../../../etc/hostname` would escape
 // the report-versions directory and read an arbitrary .json off disk (path traversal).
-const VALID_VERSION_ID = /^[A-Za-z0-9_-]+$/;
+// Capped at 128 (generated ids are ~33 chars) so an over-long id is "not found", not ENAMETOOLONG (#3794).
+const VALID_VERSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 function isValidVersionId(id: string): boolean {
   return VALID_VERSION_ID.test(id);
@@ -235,20 +236,35 @@ export class ReportVersionStore {
     );
   }
 
-  requestReportChanges(
+  // Review decisions refuse a version that does not exist — never created, or pruned while its
+  // workflow file stayed behind — so no approval or audit entry is recorded for it (#3780).
+  async requestReportChanges(
     caseId: string,
     versionId: string,
     actor: ReportActor,
     reason: string,
   ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.requestChanges(caseId, versionId, actor, reason);
   }
 
-  approve(caseId: string, versionId: string, actor: ReportActor, note: string): Promise<ReportWorkflow> {
+  async approve(
+    caseId: string,
+    versionId: string,
+    actor: ReportActor,
+    note: string,
+  ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.approve(caseId, versionId, actor, note);
   }
 
-  selfApprove(caseId: string, versionId: string, actor: ReportActor, note: string): Promise<ReportWorkflow> {
+  async selfApprove(
+    caseId: string,
+    versionId: string,
+    actor: ReportActor,
+    note: string,
+  ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.selfApprove(caseId, versionId, actor, note);
   }
 
@@ -401,6 +417,7 @@ export class ReportVersionStore {
       const pruned = updated.filter((item) => !kept.includes(item));
       await this.saveIndex(caseId, kept);
       await Promise.all(pruned.map((p) => unlink(this.recordPath(caseId, p.id)).catch(() => {})));
+      await Promise.all(pruned.map((p) => this.workflows.remove(caseId, p.id).catch(() => {})));
       return summary;
     });
   }

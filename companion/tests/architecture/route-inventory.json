@@ -745,6 +745,7 @@
     "ROUTE GET /js/hunt-catalog.js",
     "ROUTE GET /js/hunt-results.js",
     "ROUTE GET /js/hunt-history.js",
+    "ROUTE GET /js/hunt-completion.js",
     "ROUTE GET /js/diagnostics-panel.js",
     "ROUTE GET /js/dashboard-state.js",
     "ROUTE GET /js/dashboard-watson-marks.js",
@@ -1003,6 +1004,7 @@
     "ROUTE GET /css/dashboard-sections.css",
     "ROUTE GET /css/dashboard-watson.css",
     "ROUTE GET /css/mitre-matrix.css",
+    "USE /^\\/?(?=\\/|$)/i notFoundHandler/2",
     "USE /^\\/?(?=\\/|$)/i terminalErrorHandler/4"
   ]
 }

@@ -148,6 +148,11 @@ describe("advanced-hunting CSV records (#3714)", () => {
     expect(mdeHuntingCsvTimeNote(read)).toMatch(/1 CSV row/);
     expect(mdeHuntingCsvTimeNote(readMdeHuntingRecords(csv([PROCESS])))).toBe("");
   });
+  it("does not call a time that is not a time 'kept as written' (#3783)", () => {
+    const read = readMdeHuntingRecords(csv([PROCESS, { ...PROCESS, Timestamp: "yesterday-ish" }]));
+    expect(mdeHuntingCsvTimeNote(read)).toBe("");
+    expect(parseMdeHunting(csv([PROCESS, { ...PROCESS, Timestamp: "yesterday-ish" }])).undatedTimes).toBe(1);
+  });
 });
 
 async function harness() {

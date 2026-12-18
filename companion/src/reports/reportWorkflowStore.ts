@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { StateLock } from "../analysis/stateLock.js";
@@ -56,7 +56,7 @@ const workflowSchema = z.object({
 });
 
 function validVersionId(value: string): boolean {
-  return /^[A-Za-z0-9_-]+$/.test(value);
+  return /^[A-Za-z0-9_-]{1,128}$/.test(value); // same cap as reportVersionStore (#3794)
 }
 
 function defaultWorkflow(versionId: string, actor: ReportActor): ReportWorkflow {
@@ -150,6 +150,18 @@ export class ReportWorkflowStore {
       }
       throw err;
     }
+  }
+
+  // Delete a version's workflow file when the version itself is pruned (#3805). Under this store's
+  // lock so it cannot race a mutate() on the same case. A version never reviewed has no file.
+  remove(caseId: string, versionId: string): Promise<void> {
+    return this.lock.runExclusive(caseId, async () => {
+      try {
+        await unlink(this.path(caseId, versionId));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+    });
   }
 
   private async save(caseId: string, workflow: ReportWorkflow): Promise<ReportWorkflow> {

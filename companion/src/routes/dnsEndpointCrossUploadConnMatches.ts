@@ -4,6 +4,7 @@ import { resolveEndpointCrossUploadDnsConnLeads } from "../analysis/dnsEndpointC
 import type { IpExclusionReason } from "../analysis/hostBinding.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Windows endpoint DNS query -> connection, cross-upload (#996, the last query-to-connection pair)
@@ -53,7 +54,7 @@ export function registerDnsEndpointCrossUploadConnRoutes(app: Express, ctx: Rout
       return res.status(501).json({ error: "state store not configured" });
     }
     const parsed = querySchema.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ error: zodErrorText(parsed.error) });
     try {
       const caseId = req.params.id;
       const [state, aliasIndex] = await Promise.all([

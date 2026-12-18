@@ -1,5 +1,6 @@
 import type { WatsonChatStore } from "../analysis/ai/watson/chatStore.js";
 import type { WatsonReactor } from "../analysis/ai/watson/reactor.js";
+import { markLostAnswer } from "../analysis/ai/watson/strandedTurns.js";
 import { markStrandedLaunches } from "../analysis/ai/watson/velo/launchResolve.js";
 import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -12,6 +13,8 @@ import type { WatsonFlowWatcher } from "./watsonVeloResults.js";
 // Then (Task 5) each case's result watches resume: ended ones notify once, expired ones time out
 // once, the rest are polled again. Last (#2774), a reaction whose case events were saved before
 // the restart is re-armed with a fresh quiet window; the reactor's own gates still apply when it ends.
+// First (#3790), an open case whose chat ends in an unanswered analyst message (the round was killed)
+// gets one error note saying the answer was lost. A closed or archived case is not written to.
 /** What resumes per case after the launch sweep (the app's `locals` carry both). */
 export interface WatsonStartupResumers {
   watsonFlowWatcher?: Pick<WatsonFlowWatcher, "resume">;
@@ -36,6 +39,15 @@ export async function recoverWatsonLaunches(
   for (const listed of cases) {
     const caseId = listed.caseId;
     try {
+      if (listed.status !== "closed" && listed.status !== "archived") {
+        const lost = await runInCaseScope(
+          store.casesRoot,
+          caseId,
+          () => markLostAnswer(chatStore, caseId),
+          generationOf(listed),
+        );
+        if (lost) log(`[watson] unanswered message in ${caseId} marked lost after restart`);
+      }
       const sweep = () => markStrandedLaunches(chatStore, caseId);
       const n = await runInCaseScope(store.casesRoot, caseId, sweep, generationOf(listed));
       if (n) log(`[watson] ${n} interrupted Velociraptor launch(es) in ${caseId} marked uncertain`);

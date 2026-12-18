@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { Marked } from "marked";
 import { buildHandoffBrief, HANDOFF_LIST_MAX, HANDOFF_NOTES_MAX } from "../../src/analysis/handoffBrief.js";
 import { renderHandoffMarkdown } from "../../src/reports/handoffMarkdown.js";
 import { emptyState, type Finding, type InvestigationState } from "../../src/analysis/stateTypes.js";
@@ -177,6 +178,72 @@ describe("buildHandoffBrief", () => {
     expect(md).toContain("### Open");
     expect(md).toContain("### Check next");
     expect(md).toContain("Q \\| pipe");
+  });
+
+  // #3786: the pasteable copy (neutralizeHtml) must break link and image syntax the way the report
+  // section does — an image is a beacon the moment the shift log renders, a javascript: link a trap.
+  describe.each([true, false])("link and image syntax stays inert (neutralizeHtml=%s)", (neutralizeHtml) => {
+    const HOSTILE = [
+      "[click](javascript:alert(1))",
+      "![x](https://evil.example.com/beacon.gif)",
+      "see\n\n[x]: javascript:alert(1)\n\n[x]",
+    ];
+    const toHtml = (md: string): string => new Marked({ gfm: true }).parse(md, { async: false });
+    it.each(HOSTILE)("renders no image and no javascript: link from %j", (h) => {
+      const b = buildHandoffBrief(state({ findings: [finding({ title: h })] }), {
+        notebook: [
+          { id: "n1", timestamp: "2026-09-19T09:30:00Z", text: `note\n${h}`, type: "handoff", author: "al" },
+        ],
+        containment: {
+          tracked: { hosts: 1, accounts: 0 },
+          hosts: { isolated: 1 },
+          accounts: {},
+          rows: [
+            {
+              kind: "host",
+              name: h,
+              state: "network-isolated",
+              by: h,
+              since: "2026-09-19T10:00:00Z",
+              proof: h,
+            },
+          ],
+        },
+        falsePositives: [
+          {
+            kind: "finding",
+            ref: "r",
+            label: h,
+            reason: "authorized-test",
+            note: h,
+            markedAt: "2026-09-01T00:00:00Z",
+            markedBy: h,
+          },
+        ],
+      });
+      const html = toHtml(renderHandoffMarkdown(b, { neutralizeHtml }));
+      expect(html).not.toContain("<img");
+      expect(html).not.toMatch(/href="javascript/i);
+    });
+    it.runIf(neutralizeHtml)("shows a dismissal label as the literal text, with no stray backslash", () => {
+      const b = buildHandoffBrief(state(), {
+        falsePositives: [
+          {
+            kind: "finding",
+            ref: "r",
+            label: "![x](beacon.gif)",
+            reason: "authorized-test",
+            note: "",
+            markedAt: "2026-09-01T00:00:00Z",
+            markedBy: "ana",
+          },
+        ],
+      });
+      const text = toHtml(renderHandoffMarkdown(b, { neutralizeHtml })).replace(/<[^>]+>/g, "");
+      const item = text.split("\n").find((l) => l.startsWith("finding:")) ?? "";
+      expect(item).toContain("![x](beacon.gif)");
+      expect(item).not.toContain("\\");
+    });
   });
 
   describe("recent dismissals (#3233)", () => {

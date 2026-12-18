@@ -30,6 +30,7 @@ import { createOutputBudget, defaultBudgets } from "../cloudOutputBudget.js";
 import { createPreGrader } from "../cloudStreamPreGrade.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
+import { undatedTimeNote } from "../undatedTime.js";
 import { DEFAULT_SUPER_MAX } from "../superTimelineStore.js";
 import {
   buildCloudStreamDisclosure,
@@ -318,7 +319,8 @@ async function finish(
   });
   const coverage = acc.coverage.map((d) => ({ ...d, uploadId: stats.textHash || d.uploadId }));
   const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses];
-  const undated = undatedRowsNote(provider.undated?.(pre));
+  // Day/month-order rows (M365) and rows with an unreadable time (#3806) are separate counts.
+  const undated = undatedRowsNote(provider.undated?.(pre)) + undatedTimeNote(acc.undatedTimes);
   // An upload whose only output is principal names (#2490) still saves them.
   // A CloudTrail recovery check now a precursor — this import's own super rows included (#2563).
   const promoted = await promoteCrossUploadPrecursors(

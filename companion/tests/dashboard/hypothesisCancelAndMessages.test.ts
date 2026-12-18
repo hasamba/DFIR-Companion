@@ -344,9 +344,8 @@ describe("a late failure from a case the analyst has left writes nothing (#2848)
     expect(p.genMsg.textContent).toBe("failed: no AI provider");
     p.pressReview(BUSY);
     await settle();
-    expect(p.genMsg.textContent).toBe(
-      "failed: server busy — retry shortly — restart the companion server if this 404s",
-    );
+    // #3813: a refusal with the server's own sentence carries no restart advice.
+    expect(p.genMsg.textContent).toBe("failed: server busy — retry shortly");
     p.pressPromote(BUSY);
     await settle();
     expect(p.nbMsg.textContent).toBe("promote failed: server busy — retry shortly");

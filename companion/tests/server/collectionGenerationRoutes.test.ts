@@ -114,6 +114,23 @@ describe("/cases/:id/collection-generations", () => {
     expect(res.status).toBe(400);
   });
 
+  // #3796: the 400 names the field in one readable line, never the raw ZodError issue dump.
+  it("400s an empty body with a readable field message, not a Zod issue dump", async () => {
+    const res = await request(app).post("/cases/c1/collection-generations").send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error).not.toContain("invalid_type");
+    expect(res.body.error).not.toContain("\n");
+    expect(res.body.error).toMatch(/^\w[\w.]*: /);
+    expect(res.body.error).toContain("rawHost");
+  });
+
+  it("400s a bad compare query with a readable field message (#3796)", async () => {
+    const res = await request(app).get("/cases/c1/collection-generations/compare?host=%20");
+    expect(res.status).toBe(400);
+    expect(res.body.error).not.toContain("\n");
+    expect(res.body.error).toMatch(/^host: /);
+  });
+
   it("400s a record() rejection (e.g. an importSeq that does not exist) — never a 500", async () => {
     const res = await request(app)
       .post("/cases/c1/collection-generations")

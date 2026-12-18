@@ -1,8 +1,9 @@
 import { STATIC_FIELDS, renderCatalog } from "./hunt-catalog.js";
 import { csvFromRows, exportScope, notebookTextForRun, snapshotRun } from "./hunt-results.js";
 import { escapeHtml, renderHuntHistory } from "./hunt-history.js";
+import { completionEdit, currentWord } from "./hunt-completion.js";
 
-export { csvFromRows, renderHuntHistory };
+export { completionEdit, csvFromRows, renderHuntHistory };
 
 const OPERATORS = [
   "=",
@@ -50,12 +51,6 @@ export function buildPivotQuery(kind, value) {
   };
   const field = fields[kind];
   return field ? `${field}=${quoteQueryValue(value)}` : "";
-}
-
-function currentWord(text, cursor) {
-  const before = text.slice(0, cursor);
-  const match = /([A-Za-z0-9_.-]*)$/.exec(before);
-  return match ? match[1] : "";
 }
 
 export function autocompleteFor(text, cursor, fields = STATIC_FIELDS) {
@@ -578,14 +573,12 @@ function initialize() {
   suggestions.addEventListener("click", (event) => {
     const button = event.target.closest("[data-hq-complete]");
     if (!button) return;
-    const word = currentWord(query.value, query.selectionStart);
-    const start = query.selectionStart - word.length;
-    query.setRangeText(
-      button.dataset.hqComplete,
-      start,
+    const edit = completionEdit(
+      query.value,
       query.selectionStart,
-      "end",
+      button.dataset.hqComplete,
     );
+    query.setRangeText(edit.insert, edit.start, edit.end, "end");
     statusSeq += 1; // a completion is a query edit too: an in-flight validate is now stale
     query.focus();
     renderSuggestions();

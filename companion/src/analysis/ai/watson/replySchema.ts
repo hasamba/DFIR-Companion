@@ -119,6 +119,36 @@ export const watsonReplySchema = z.object({
   writes: writesSchema,
 });
 
+const filled = (s: string | undefined): boolean => !!s?.trim();
+
+type ParsedReply = z.infer<typeof watsonReplySchema>;
+
+/** #3788: the reply shows or proposes something; memory alone shows nothing. */
+function hasUsableContent(r: ParsedReply): boolean {
+  const w = r.writes;
+  return (
+    [r.message, r.workingOn, r.learned, r.waitingFor].some(filled) ||
+    [r.request, r.search, r.lookup, r.answer].some((v) => v != null) ||
+    [r.questionUpdates, r.newQuestions, w.findings, w.nextSteps, w.report].some((l) => l.length > 0) ||
+    [w.stepUpdates, w.findingReviews].some((l) => (l?.length ?? 0) > 0)
+  );
+}
+
+/**
+ * The parse for a whole model reply (#3788). A reply with no usable content fails here, so the round
+ * shows the unreadable-reply error turn rather than a blank Watson bubble. Fragments keep the lenient
+ * watsonReplySchema, where {} parses to defaults.
+ */
+export const watsonModelReplySchema = watsonReplySchema.superRefine((r, ctx) => {
+  if (!hasUsableContent(r)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["message"],
+      message: "the reply has no usable content",
+    });
+  }
+});
+
 export interface WatsonReply {
   message: string;
   workingOn: string;

@@ -367,6 +367,22 @@ describe("hunt workbench — a late validate reply (#1777)", () => {
     expect(h.el("hqStatus").textContent).toBe("Filter: explanation");
   });
 
+  it("a pick with the caret still at 0 does not glue the field onto the default query (#3810)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = await mount();
+    const query = h.el("hqQuery");
+    query.value = 'severity>=High AND timestamp during "last 24h"';
+    query.selectionStart = 0;
+    await h.el("hqSuggestions").fire("click", { closest: () => ({ dataset: { hqComplete: "user.name" } }) });
+    vi.advanceTimersByTime(400);
+    await h.settle();
+
+    const validates = h.calls.filter((c) => c.url.endsWith("/validate"));
+    expect(validates.map((c) => c.body?.query)).toEqual([
+      'user.name severity>=High AND timestamp during "last 24h"',
+    ]);
+  });
+
   it("a successful Save clears an earlier error colour", async () => {
     const h = await mount();
     h.el("hqStatus").className = "hq-status hq-error";

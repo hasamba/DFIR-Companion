@@ -207,7 +207,8 @@ export function registerCaptureRoutes(app: Express, ctx: RouteContext): void {
   // imports/ dir is allowed (no path separators, no "..").
   app.get("/cases/:id/evidence/:file", async (req: Request, res: Response) => {
     const file = req.params.file;
-    if (!/^[A-Za-z0-9._-]+$/.test(file) || file.includes("..")) {
+    // 255 = NAME_MAX: a longer name can name no file, and must not reach the fs as ENAMETOOLONG (#3794).
+    if (!/^[A-Za-z0-9._-]{1,255}$/.test(file) || file.includes("..")) {
       return res.status(400).json({ error: "invalid evidence filename" });
     }
     // Resolve the case folder ONCE (#2145): candidates and scope looked it up separately, so an

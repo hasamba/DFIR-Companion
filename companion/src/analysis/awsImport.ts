@@ -46,12 +46,12 @@ import {
   getPath,
   firstStr,
   oneLine,
-  normalizeTime,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { gateRecords, gateRows, isDuplicateRecord, type CloudRecordParseOptions } from "./cloudRecordGate.js";
 import { readCloudRecords, cloudTrailConsoleRow } from "./cloudRecords.js";
@@ -92,6 +92,8 @@ export interface AwsParseResult {
   mapped?: MappedEvent[];
   /** For each `mapped` row, the index (in this batch) of the record it came from. */
   rowRecords?: number[];
+  /** Records kept with an unreadable `eventTime`, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 export interface ActionDef {
@@ -393,7 +395,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, recordIndex = 0): Repli
   };
   const description = render().slice(0, 600);
   const observedTimestamp = str(getCI(rec, "eventTime"));
-  const normalizedTimestamp = normalizeTime(observedTimestamp);
+  const normalizedTimestamp = normalizeTimeOrEmpty(observedTimestamp);
   const request = getCI(rec, "requestParameters");
   // An object read names BOTH a bucket and a key, and firstStr returns whichever it meets first —
   // so `cloud.resource` was the bucket alone and the object was thrown away. That is not a cosmetic
@@ -685,12 +687,14 @@ function parseTrailRecords(records: Row[], text: string, opts: AwsImportOptions)
   const iocSink = new Map<string, SiemIoc>();
   const candidates: Array<ReplicaCandidate & { sigma: SigmaRuleRef[]; recordIndex: number }> = [];
   const onIncomplete = (n: number) => opts.debug?.observed("sigma_incomplete", n);
+  let undatedTimes = 0;
   for (const [recordIndex, rec] of records.entries()) {
     if (isDuplicateRecord(gate, recordIndex)) continue; // already in the case (#2301)
     const m = mapRecord(rec, iocSink, (opts.recordIndexBase ?? 0) + recordIndex);
     // Sigma reads the RAW record (#2202): the rules are written against CloudTrail's own fields.
     if (m) {
       const [event] = gateRows(gate, recordIndex, [m.event]);
+      if (recordLeftUndated(str(getCI(rec, "eventTime")), [event])) undatedTimes++; // #3806
       candidates.push({
         ...m,
         event,
@@ -740,7 +744,7 @@ function parseTrailRecords(records: Row[], text: string, opts: AwsImportOptions)
       weaknesses,
     };
     const rowRecords = merged.map((g) => g.recordIndex);
-    return { ...base, format: "cloudtrail", sigmaRowsMatched: sigmaRows, mapped, rowRecords };
+    return { ...base, format: "cloudtrail", sigmaRowsMatched: sigmaRows, mapped, rowRecords, undatedTimes };
   }
   if (mapped.length === 0) {
     return {
@@ -785,5 +789,6 @@ function parseTrailRecords(records: Row[], text: string, opts: AwsImportOptions)
     coverage,
     weaknesses,
     sigmaRowsMatched: sigmaRows,
+    undatedTimes,
   };
 }

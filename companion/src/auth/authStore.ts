@@ -99,6 +99,17 @@ function normalizeDisplayName(value: string): string {
   return displayName;
 }
 
+/**
+ * Thrown when a bootstrap finds an identity already present. Typed so the route can answer 409
+ * for a caller that lost a concurrent bootstrap race, while input errors stay 400 (#3797).
+ */
+export class AuthAlreadyBootstrappedError extends Error {
+  constructor() {
+    super("authentication has already been bootstrapped");
+    this.name = "AuthAlreadyBootstrappedError";
+  }
+}
+
 export class AuthStore {
   private readonly db: SqliteDatabase;
   /**
@@ -187,7 +198,7 @@ export class AuthStore {
     const passwordHash = await hashLocalPassword(input.password);
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (this.countIdentities() !== 0) throw new Error("authentication has already been bootstrapped");
+      if (this.countIdentities() !== 0) throw new AuthAlreadyBootstrappedError();
       const identity = this.insertLocalIdentity({ ...input, globalRole: "administrator" }, passwordHash);
       this.addAudit(
         identity,

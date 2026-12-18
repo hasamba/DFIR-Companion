@@ -25,12 +25,13 @@ import { listenProxySafe } from "./http/keepAlive.js";
 import { listenHttps } from "./http/httpsListener.js";
 import { prepareHttps, startHttpsSideTasks } from "./http/httpsStartup.js";
 import { registerTlsRoutes } from "./routes/tlsRoutes.js";
+import { registerIconRoutes } from "./routes/iconRoutes.js";
 import {
   describeUnauthenticatedExposure,
   isLoopbackBinding,
   resolveTeamAuthConfig,
 } from "./auth/authConfig.js";
-import { readPublicAsset, isSeaRuntime } from "./serverAssets.js";
+import { isSeaRuntime } from "./serverAssets.js";
 import type { PreflightReport } from "./analysis/preflight.js";
 import { logLine, warnLine, getServerLogger } from "./logging/serverLogger.js";
 import { buildStartupBanner } from "./logging/startupBanner.js";
@@ -314,6 +315,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     setControl,
     backfill: analysis.backfill,
     skipHeldScreenshots: analysis.skipHeldScreenshots,
+    synthesisBusy: analysis.synthesisBusy,
     flush: analysis.flush,
     indexCaptureText,
     ingestStreamed: imports.ingestStreamed,
@@ -354,13 +356,13 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     atharAfterEnrich: enrichment.atharAfterEnrich,
     enrichPending: () => enrichment.pending,
     nsrlDb: () => nsrlDb,
-    setNsrlDb: (db) => {
-      nsrlDb = db;
-    },
+    setNsrlDb: (db) => void (nsrlDb = db),
     // Velociraptor machinery (routes/velociraptor.ts), from composition/veloMonitors.ts + veloHunts.ts.
     refreshVeloClients: monitors.refreshVeloClients,
     resumeVeloMonitors: monitors.resumeVeloMonitors,
     resumeVeloHuntStatusPolls: hunts.resumeVeloHuntStatusPolls,
+    resumeVeloHuntStatusPollsForCase: hunts.resumeVeloHuntStatusPollsForCase,
+    resumeSocratesJobsForCase: tools.resumeSocratesJobsForCase,
     scheduleVeloMonitor: monitors.scheduleVeloMonitor,
     pollVeloMonitor: monitors.pollVeloMonitor,
     stopVeloMonitorTimer: monitors.stopVeloMonitorTimer,
@@ -411,7 +413,9 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
   // (startServer), so createApp-only unit tests never start a filesystem poller.
   if (drops.watchEnabled && options.dropStatusStore) drops.startDropWatcher();
 
-  // The static-asset whitelist and the terminal error handler, which must be last of all.
+  // startServer's own routes (icons, TLS), then the static-asset whitelist, the JSON 404 fallback
+  // and the terminal error handler, which must be last of all (#3781).
+  options.registerServerRoutes?.(app);
   mountTerminalHandlers(app);
 
   return app;
@@ -567,30 +571,12 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
       scheduledSocratesRecovery = run;
     },
     onPlaybookSyncReady: bindAfterSynthesis, // #3494: the playbook rebuild after synthesis
+    // #3781: logo/favicons + TLS routes go in before the JSON 404 fallback, never after createApp.
+    registerServerRoutes: (a) => {
+      registerIconRoutes(a);
+      registerTlsRoutes(a, httpsSetup);
+    },
   });
-
-  // Serve the logo + favicons from public/ (the dashboard <head> links these). Whitelisted
-  // filenames only; browsers that auto-request /favicon.ico get the crisp 32px PNG.
-  const iconFiles: Record<string, string> = {
-    "/dfir-companion-logo.jpg": "image/jpeg",
-    "/favicon-16.png": "image/png",
-    "/favicon-32.png": "image/png",
-    "/apple-touch-icon.png": "image/png",
-    "/favicon.ico": "image/png", // alias → favicon-32.png
-  };
-  for (const [route, type] of Object.entries(iconFiles)) {
-    app.get(route, async (_req, res) => {
-      const file = route === "/favicon.ico" ? "/favicon-32.png" : route;
-      try {
-        const buf = await readPublicAsset(file);
-        res.type(type).set("Cache-Control", "public, max-age=86400").send(buf);
-      } catch {
-        res.status(404).end();
-      }
-    });
-  }
-
-  registerTlsRoutes(app, httpsSetup);
 
   // Bind host. Defaults to 127.0.0.1 (localhost-only — the OPSEC invariant for native runs).
   // Inside a container set DFIR_HOST=0.0.0.0 so the published port is reachable; the compose
@@ -677,10 +663,10 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     auditExporter: rt.auditExporter,
     // #2311: a collection running when the server stopped is marked interrupted; Resume is the analyst's.
     cloudCollectRecoverers: cloudCollectStartupRecoverers(store, logLine),
-    // #2408: an SO-CRATES analysis still running when the server stopped is resumed.
-    socratesRecovery: scheduledSocratesRecovery,
+    socratesRecovery: scheduledSocratesRecovery, // #2408: an SO-CRATES run the stop interrupted is resumed
     regradeUngraded: app.locals.regradeUngraded, // #2891: rows a crash or a failed tagger left waiting
     custodyStore, // #3022: the demo-mode reseed records the demo's custody
+    appOptions, // #3784: an interrupted case delete clears the state that outlived the case
   });
 
   // Friendly message instead of an unhandled-error stack trace when the port is taken.

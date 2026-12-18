@@ -3,6 +3,22 @@ import type { SocratesStatus, SocratesVerdicts } from "./socratesApi.js";
 
 // Waits for one SO-CRATES analysis to finish, then hands its verdicts to the importer. Every
 // collaborator is injected so the whole loop is unit-testable without a server or real time.
+//
+// A job of a closed (or archived) case is HELD (#3816): the loop stops before its next status check,
+// the row stays "processing" with HELD_PHASE, and nothing is fetched or imported. This is the only
+// case in which the poller returns a non-terminal job; every other return is imported or error.
+// Reopening the case resumes the job — SO-CRATES keys the analysis by MD5, so nothing is re-uploaded.
+
+/** The phase a held job shows on the dashboard while its case is closed (#3816). */
+export const HELD_PHASE = "held: case closed";
+
+/** Thrown by `ingest` when the case was closed while the import waited its turn (#3816). */
+export class SocratesHeldError extends Error {
+  constructor(caseId: string) {
+    super(`case ${caseId} is closed: SO-CRATES import held until it is reopened`);
+    this.name = "SocratesHeldError";
+  }
+}
 
 export interface PollerDeps {
   store: SocratesJobStore;
@@ -14,6 +30,8 @@ export interface PollerDeps {
   now?(): number;
   /** Where a bookkeeping failure the loop survives is reported. Defaults to silence. */
   warn?(line: string): void;
+  /** True while the case is closed or archived: the job is held, not polled (#3816). */
+  held?(caseId: string): Promise<boolean>;
 }
 
 export interface PollOptions {
@@ -82,6 +100,8 @@ export async function pollUntilImported(
   let lastStatusError: string | null = null;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (now() > deadline) break;
+    if (await deps.held?.(caseId)) return await hold(caseId, current, deps, warn);
+    if (current.phase === HELD_PHASE) current = await unhold(caseId, current, deps, warn);
     let status: SocratesStatus;
     try {
       status = await deps.checkStatus(current.md5);
@@ -155,6 +175,7 @@ async function importReady(
       `${importing.zipEntry ?? importing.sourceName}.socrates.json`,
     );
   } catch (err) {
+    if (err instanceof SocratesHeldError) return await hold(caseId, ready, deps, warn);
     return await fail(
       `SO-CRATES result import failed: ${(err as Error).message}. Part of the result may already be ` +
         `in the case — check the timeline before re-running.`,
@@ -169,6 +190,41 @@ async function importReady(
     finishedAt: new Date().toISOString(),
   };
   return await saveImported(caseId, done, deps, warn);
+}
+
+/**
+ * Hold a job while its case is closed (#3816): the row goes (back) to "processing" with HELD_PHASE so
+ * a reopen re-checks and re-fetches it. Written only when it changes; a failed write is reported and
+ * the hold still applies, since nothing was imported.
+ */
+async function hold(
+  caseId: string,
+  job: SocratesJob,
+  deps: PollerDeps,
+  warn: (line: string) => void,
+): Promise<SocratesJob> {
+  const held: SocratesJob = { ...job, status: "processing", phase: HELD_PHASE };
+  if (job.status === "processing" && job.phase === HELD_PHASE) return held;
+  try {
+    return await deps.store.upsert(caseId, held);
+  } catch (err) {
+    warn(`[socrates] job ${job.jobId}: could not record the hold: ${(err as Error).message}`);
+    return held;
+  }
+}
+
+// The case was reopened: drop the held label so the dashboard no longer says "held".
+async function unhold(
+  caseId: string,
+  job: SocratesJob,
+  deps: PollerDeps,
+  warn: (line: string) => void,
+): Promise<SocratesJob> {
+  const { phase: _held, ...rest } = job;
+  await deps.store
+    .upsert(caseId, rest)
+    .catch((err) => warn(`[socrates] job ${job.jobId}: could not clear the hold: ${(err as Error).message}`));
+  return rest;
 }
 
 async function saveImported(

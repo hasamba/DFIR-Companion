@@ -31,6 +31,7 @@ import { loadPendingHostDuplicates } from "../analysis/hostScopeLoad.js";
 import { createHostDuplicateNotifier, hostDuplicateHoldEvent } from "./hostDuplicateNotify.js";
 import type { JobKind } from "../analysis/jobRegistry.js";
 import { SynthMetaStore } from "../analysis/synthMeta.js";
+import { SYNTHESIS_OWED_REASON } from "../analysis/aiState.js";
 // The class, for its MESSAGE — announceSynthesis words the pre-emptive "blocked" with it so the
 // header pill and the gate's own 409 can never drift into saying different things.
 import { HostMergeDecisionRequired } from "../analysis/hostDuplicateGate.js";
@@ -134,6 +135,9 @@ export function createCaptureAnalysis(deps: CaptureAnalysisDeps): CaptureAnalysi
     (timer) => clearTimeout(timer),
   );
   const synthInFlight = new CaseKeyedSet(() => store.casesRoot);
+  // #3818: the owed-synthesis mark each scheduled kick writes. The run awaits it before it reads its
+  // start revision, or a mark landing late would outlive the run that paid it.
+  const owedMarks = new CaseKeyedMap<Promise<void>>(() => store.casesRoot);
   // #1608: an automatic kick waits for a running synthesis rather than superseding it — see
   // synthesisDeferral.ts. Checked synchronously right before each register(), so no run can start
   // between the check and the registration that would otherwise abort it.
@@ -286,10 +290,24 @@ export function createCaptureAnalysis(deps: CaptureAnalysisDeps): CaptureAnalysi
         startScheduledSynthesis(caseId);
       }, synthDebounceMs),
     );
+    owedMarks.set(caseId, markSynthesisOwed(caseId));
+  }
+
+  /**
+   * #3818: the run above lives only in memory until it starts. Persist the debt as the #1599 marker,
+   * so a restart before the run still reads "out of date"; the run's record clears it. Never into a
+   * closed or archived case — a background write there is refused (#3776).
+   */
+  async function markSynthesisOwed(caseId: string): Promise<void> {
+    if (await frozenStatus(caseId)) return;
+    await markOutOfDate(caseId, SYNTHESIS_OWED_REASON);
   }
 
   function startScheduledSynthesis(caseId: string): void {
     void (async () => {
+      const owed = owedMarks.get(caseId);
+      await owed;
+      if (owedMarks.get(caseId) === owed) owedMarks.delete(caseId);
       // #1608: a kick that waited may wake after the analyst paused AI for the case. Pausing means
       // no model call, so say the conclusions are behind instead of starting one.
       if (!(await getControl(caseId)).enabled) {
@@ -578,6 +596,9 @@ export function createCaptureAnalysis(deps: CaptureAnalysisDeps): CaptureAnalysi
       autoEnrichIfEnabled(caseId);
       return;
     }
+    // #3818: an automatic kick can wait in the queue or behind a running synthesis, in memory only.
+    // Marked before the wait, so the run that follows reads a start revision that covers the mark.
+    if (!analyst) await markOutOfDate(caseId, SYNTHESIS_OWED_REASON);
     // #1608: an automatic kick waits for a running synthesis instead of superseding it — the
     // superseded run's model call is still billed. The re-check of the AI toggle above runs again
     // when the wait ends. Synchronous from here to register(), so nothing can start in between.

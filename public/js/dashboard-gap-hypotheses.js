@@ -56,7 +56,9 @@
         }
         if (!ok || j.error) {
           if (msg) msg.textContent = "";
-          el.innerHTML = `<div class="gh-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "could not generate hypotheses")} — restart the companion server if this 404s</div>`;
+          // #3813: the restart advice is for a stale server's bare 404 — never after the server's own sentence.
+          const said = j.error ? esc(j.error) : "could not generate hypotheses — restart the companion server if this 404s";
+          el.innerHTML = `<div class="gh-empty" data-safe-style="color:var(--sev-high)">error: ${said}</div>`;
           return;
         }
         renderGapHypotheses(j);

@@ -10,6 +10,7 @@ import { matchAdversaryGroupId } from "../analysis/attributionGroupMatch.js";
 import { loadAdversaryGroupsDataset } from "../analysis/adversaryGroupsData.js";
 import { humanIdentityFor } from "./evidenceAttestation.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Decision-linked attribution assertions (#933 item 20) — an analyst's own claim that a
@@ -108,7 +109,7 @@ export function registerAttributionAssertionRoutes(app: Express, ctx: RouteConte
     }
     const parsed = createRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const assertion = await options.attributionAssertionStore!.create(req.params.id, {

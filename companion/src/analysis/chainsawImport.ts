@@ -47,6 +47,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { isUnreadableTime } from "./undatedTime.js";
 import {
   HostRenameLedger,
   demoteSampleHost,
@@ -106,6 +107,8 @@ export interface ChainsawParseResult {
   // What this file taught the case (#1495): every rename edge it found and every collector it saw.
   hostRenames: HostRenameRecord[];
   collectorHostnames: string[];
+  /** Rows kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 // Sigma severity vocabulary → our Severity. Chainsaw passes the rule's level straight
@@ -407,6 +410,7 @@ interface ChainsawRun {
   hostTally: Map<string, number>;
   mapped: MappedEvent[];
   origins: ChainsawOrigin[]; // index for index with `mapped`
+  undated: boolean[]; // index for index: the row's own time is unreadable, so it is kept undated (#3806)
   renames: HostRenameLedger;
   aliases: HostRenameMap;
   detections: number;
@@ -452,6 +456,7 @@ function collectChainsaw(text: string, opts: ChainsawImportOptions): ChainsawRun
   const hostTally = new Map<string, number>();
   const mapped: MappedEvent[] = [];
   const origins: ChainsawOrigin[] = [];
+  const undated: boolean[] = [];
   const renames = new HostRenameLedger();
   let detections = 0;
   let sawEvtx = false;
@@ -492,6 +497,7 @@ function collectChainsaw(text: string, opts: ChainsawImportOptions): ChainsawRun
     renames.note(host, ev.timestamp);
     mapped.push(ev);
     origins.push(origin);
+    undated.push(isUnreadableTime(origin.timestamp, ev.timestamp));
   };
 
   for (const rec of records) {
@@ -552,13 +558,13 @@ function collectChainsaw(text: string, opts: ChainsawImportOptions): ChainsawRun
   }
   ledger.resolve();
   tally?.flush(opts.debug);
-  return { opts, total, iocSink, hostTally, mapped, origins, renames, aliases, detections, sawEvtx };
+  return { opts, total, iocSink, hostTally, mapped, origins, undated, renames, aliases, detections, sawEvtx };
 }
 
 function aggregateChainsaw(
   run: ChainsawRun,
   rows: MappedEvent[],
-  gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
+  gate: { duplicates: number; provenance?: AggregateProvenance; undatedTimes?: number } = { duplicates: 0 },
 ): ChainsawParseResult {
   const { opts, total, renames, hostTally, detections, sawEvtx, aliases } = run;
   const { events, groups } = aggregateEvents([...rows, ...renames.events()], {
@@ -586,6 +592,7 @@ function aggregateChainsaw(
     hostname,
     hostRenames: mergeHostRenameRecords(aliases.records(), renames.records()),
     collectorHostnames: renames.collectorHostnames(),
+    undatedTimes: gate.undatedTimes ?? run.undated.filter(Boolean).length,
   };
 }
 
@@ -610,6 +617,7 @@ export async function parseChainsawReportGated(
   const run = collectChainsaw(text, opts);
   if (!run) return emptyChainsaw();
   const identify = createLineIdentifier("chainsaw");
+  let undatedTimes = 0; // a duplicate row is not this import's to count (#3806)
   const gated = await gateMappedRecords(
     ledger,
     run.mapped.keys(),
@@ -617,7 +625,14 @@ export async function parseChainsawReportGated(
       const o = run.origins[i];
       return evtxDetectionIdentity("chainsaw", o, o.payload, chainsawTime(o.timestamp), identify);
     },
-    (i) => run.mapped[i],
+    (i) => {
+      if (run.undated[i]) undatedTimes++;
+      return run.mapped[i];
+    },
   );
-  return aggregateChainsaw(run, gated.rows, { duplicates: gated.duplicates, provenance: ledger.provenance });
+  return aggregateChainsaw(run, gated.rows, {
+    duplicates: gated.duplicates,
+    provenance: ledger.provenance,
+    undatedTimes,
+  });
 }

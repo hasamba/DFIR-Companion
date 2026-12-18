@@ -14,6 +14,17 @@ import type { Severity } from "./stateTypes.js";
 
 export type VeloMonitorStatus = "active" | "stopped" | "error";
 
+/** A poll window that was still over the row limit after splitting (#3819). Epoch seconds. */
+export interface VeloMonitorTruncation {
+  windowStart: number;
+  windowEnd: number;
+  limit: number; // rows kept = the row limit the read was cut at; for "bytes", the byte limit
+  at: string; // ISO of the poll that cut it
+  // Which limit the one-second window was over (#3821). Missing = "rows" (stored before #3821). A
+  // "bytes" window imported nothing: the read was stopped at the output cap, so the second is skipped.
+  reason?: "rows" | "bytes";
+}
+
 export interface VeloMonitor {
   id: string; // stable id = clientId__artifact, so re-adding the same pair refreshes it
   clientId: string; // Velociraptor client id (C....), or "*" for the all-clients sentinel
@@ -30,6 +41,9 @@ export interface VeloMonitor {
   addedEvents?: number; // cumulative forensic events ingested by this monitor
   polls?: number; // cumulative poll count
   lastError?: string; // last poll error (cleared on the next success)
+  // #3819: a one-second window still held more rows than the row limit, so only the first `limit`
+  // rows of it were imported. Cleared by the next poll that is not cut.
+  truncatedWarning?: VeloMonitorTruncation;
   // Whether starting this monitor put its artifact in Velociraptor's Client Monitoring table ("added")
   // or found it there ("present") (#1409). Deleting the last monitor for an "added" artifact removes it.
   veloTableEntry?: "added" | "present";

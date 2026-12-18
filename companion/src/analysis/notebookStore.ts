@@ -1,10 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
+import { lenientRows, preserveIfDamaged, readSideRows } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 
 // Per-case analyst notebook: free-form notes and open questions the investigator writes as they
@@ -58,12 +57,12 @@ export class NotebookStore {
   }
 
   async load(caseId: string): Promise<NotebookEntry[]> {
-    try {
-      return notebookSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    const where = {
+      caseId,
+      file: "notebook.json",
+      consequence: "Restore it from a backup to see its notebook entries.",
+    };
+    return readSideRows(this.path(caseId), where, notebookSchema);
   }
 
   private async save(caseId: string, entries: NotebookEntry[]): Promise<void> {

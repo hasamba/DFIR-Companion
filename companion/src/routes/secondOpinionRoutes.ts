@@ -10,9 +10,16 @@ import type { Finding } from "../analysis/stateTypes.js";
 import { freshDeltas, markUnappliedDecisions } from "../analysis/secondOpinionTargets.js";
 import { markReopenedDecisions } from "../analysis/secondOpinionReopen.js";
 import type { SynthesisSkipReason } from "../analysis/ai/synthesisSkip.js";
+import {
+  CASE_CLOSED_DURING_RUN,
+  CaseClosedDuringRunError,
+  abortOnClose,
+  assertStillOpen,
+} from "./caseCloseJobs.js";
 
 const EMPTY_TIMELINE: SynthesisSkipReason = "empty-timeline";
 const NOTHING_TO_REVIEW = "nothing to review — import evidence and synthesize the case first";
+const SECOND_OPINION = "second opinion";
 
 /**
  * The Second LLM Opinion routes (#116): the two-model run, the saved record, the analyst's
@@ -61,14 +68,20 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
 
   // #1753 — the run is a job for its whole length (model A refresh, model B, referee). Every "is this
   // case busy?" answer — the jobs chip, GET /ai-state, the out-of-date marker — is derived from jobs;
-  // without one the pill read "idle" mid-run. Not cancellable: the pipeline takes no abort signal,
-  // and a Cancel that let the models keep running would be a new lie. No model is pinned: A, B and
-  // the referee may all differ, so no single model describes the job.
+  // without one the pill read "idle" mid-run. Not cancellable by the analyst: only Close and archive
+  // abort its signal (#3776), and a Cancel that let the referee keep running would be a lie. No
+  // model is pinned: A, B and the referee may all differ, so no single model describes the job.
   async function runSecondOpinion(req: Request, res: Response, caseId: string) {
     const deepReasoning = (req.body as { deepReasoning?: unknown })?.deepReasoning === true;
     const label = deepReasoning ? "second opinion (deep reasoning)" : "second opinion";
     await options.jobManager?.ready();
     const job = options.jobManager?.register({ caseId, kind: "second-opinion", label, priority: "high" });
+    // #3776: close and archive abort this signal; the run re-checks the case before it saves.
+    const closeStop = abortOnClose(caseId);
+    const stillOpen = async () => {
+      if (closeStop.signal.aborted) throw new CaseClosedDuringRunError(SECOND_OPINION);
+      await assertStillOpen(ctx.store, caseId, SECOND_OPINION);
+    };
     try {
       // Queued behind an import or synthesis on this case? The jobs chip shows the queued row; the
       // pill keeps the status of the job that holds the slot until this one really starts.
@@ -88,7 +101,11 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
         at: new Date().toISOString(),
         detail: `running ${label}`,
       });
-      const record = await options.pipeline!.secondOpinion(caseId, { deepReasoning });
+      const record = await options.pipeline!.secondOpinion(caseId, {
+        deepReasoning,
+        signal: closeStop.signal,
+        stillOpen,
+      });
       // Finished BEFORE the idle push: the dashboard re-derives the pill from jobs on that push.
       if (job) await options.jobManager?.finish(job.jobId);
       options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
@@ -100,6 +117,8 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
       });
       return res.status(200).json(await marked(caseId, record));
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError || closeStop.signal.aborted)
+        return closedDuringRun(res, caseId, job?.jobId);
       // secondOpinion() calls synthesize() twice (secondOpinionRun.ts), so it inherits the merge
       // gate — and a gate is a question, not a failed second opinion. The job still has to END:
       // hold() ends it with the same encoding the synthesis routes use (#1801) — cancel() would
@@ -116,7 +135,19 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
         detail: (err as Error).message,
       });
       return sendPipelineError(res, err);
+    } finally {
+      closeStop.end();
     }
+  }
+
+  // #3776: the case was closed while the run worked. Nothing was saved; the job ends, the pill goes
+  // idle, no activity is logged, and the analyst is told the result was discarded.
+  async function closedDuringRun(res: Response, caseId: string, jobId: string | undefined) {
+    const closed = new CaseClosedDuringRunError(SECOND_OPINION);
+    if (jobId)
+      await options.jobManager?.fail(jobId, closed, { code: CASE_CLOSED_DURING_RUN, retryable: false });
+    options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
+    return res.status(409).json({ error: closed.message });
   }
 
   // Fetch the last second-opinion record for a case (or null). Read-only; no AI.
@@ -227,7 +258,9 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
       return res.status(501).json({ error: "second opinion not configured" });
     const caseId = req.params.id;
     try {
-      const { record, failed } = await options.pipeline.rerunSecondOpinionReferee(caseId);
+      const { record, failed } = await options.pipeline.rerunSecondOpinionReferee(caseId, {
+        stillOpen: () => assertStillOpen(ctx.store, caseId, "second-opinion referee"),
+      });
       options.onSecondOpinion?.(caseId);
       void logActivity(options.activityLogStore, options.onActivity, caseId, {
         category: "ai",
@@ -243,6 +276,7 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
         });
       return res.status(200).json(await marked(caseId, record));
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       if (isAnalystDecisionGate(err))
         return sendPipelineError(res, err, { caseId, onAiStatus: options.onAiStatus });
       const msg = (err as Error).message;
