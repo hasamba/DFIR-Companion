@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, stat, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -751,4 +751,24 @@ describe("NotificationConfigStore", () => {
     expect(loaded.telegram?.chatId).toBe("-1001234567890");
     expect(loaded.type).toBe("telegram");
   });
+
+  // The file holds webhook URLs, SMTP passwords and bot tokens in plaintext (#3849).
+  it.skipIf(process.platform === "win32")("writes the channel config owner-only (#3849)", async () => {
+    const path = join(await mkdtemp(join(tmpdir(), "dfir-notify-mode-")), "config.json");
+    const owned = new NotificationConfigStore(path);
+    await owned.add(parseChannelInput({ type: "slack", webhookUrl: "https://hooks/secret" }).draft!, NOW);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "tightens a world-readable config on the next save (#3849)",
+    async () => {
+      const path = join(await mkdtemp(join(tmpdir(), "dfir-notify-mode-")), "config.json");
+      await writeFile(path, "[]", "utf8");
+      await chmod(path, 0o644);
+      const owned = new NotificationConfigStore(path);
+      await owned.add(parseChannelInput({ type: "slack", webhookUrl: "https://hooks/secret" }).draft!, NOW);
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    },
+  );
 });

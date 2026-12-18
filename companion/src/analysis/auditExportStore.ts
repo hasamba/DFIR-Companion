@@ -87,7 +87,8 @@ export class AuditExportStore {
   private async persist(destinations: AuditDestination[]): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(destinations, null, 2));
+    // Owner-only: the file holds HEC tokens, Elasticsearch passwords and API keys in plaintext (#3849, as #3358).
+    await atomicWrite(this.file, JSON.stringify(destinations, null, 2), { mode: 0o600 });
   }
 
   async get(id: string): Promise<AuditDestination | null> {

@@ -105,7 +105,8 @@ export class NotificationConfigStore {
   private async persist(channels: NotificationChannel[]): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(channels, null, 2));
+    // Owner-only: the file holds webhook URLs, SMTP passwords and bot tokens in plaintext (#3849, as #3358).
+    await atomicWrite(this.file, JSON.stringify(channels, null, 2), { mode: 0o600 });
   }
 
   async get(id: string): Promise<NotificationChannel | null> {

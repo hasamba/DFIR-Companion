@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, appendFile, readFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, appendFile, readFile, stat, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuditExportStore } from "../../src/analysis/auditExportStore.js";
@@ -29,6 +29,25 @@ const draft = (over: Record<string, unknown> = {}) => {
 };
 
 describe("AuditExportStore", () => {
+  // The file holds Splunk HEC tokens and Elasticsearch passwords/API keys in plaintext (#3849).
+  it.skipIf(process.platform === "win32")("writes the destination config owner-only (#3849)", async () => {
+    const path = join(root, "audit-export", "config.json");
+    await new AuditExportStore(path).add(draft());
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "tightens a world-readable config on the next save (#3849)",
+    async () => {
+      const path = join(root, "audit-export", "config.json");
+      await mkdir(join(root, "audit-export"), { recursive: true });
+      await writeFile(path, "[]", "utf8");
+      await chmod(path, 0o644);
+      await new AuditExportStore(path).add(draft());
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    },
+  );
+
   it("starts empty — nothing leaves the box until an analyst adds a destination", async () => {
     const store = new AuditExportStore(join(root, "audit-export", "config.json"));
     expect(await store.load()).toEqual([]);
