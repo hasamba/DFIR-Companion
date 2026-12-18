@@ -3995,6 +3995,15 @@ to the case's own log, under one prefix you can grep for: `[import]`.
 
 If the server dies mid-import, the last `[import]` line names the file and how far it got.
 
+**An import that remembers its records (Hayabusa, Chainsaw, SIEM, firewall, flow and cloud logs) and a
+restart cut off** after its rows reached the case but before the case had saved its record fingerprints:
+at the next start the server removes that import's rows, logs a `WARN` line and adds an import entry to
+the case activity log: `Import <file> was interrupted by a restart before it finished; its N row(s)
+were removed.` Import the file again; a file still in the drop folder is imported again on its own.
+Without this, the second import would add every row a second time. If the fingerprints cannot be saved
+for another reason (a disk or database error), the import keeps its rows and the case log warns that
+importing the same file again will add its rows twice.
+
 A CSV or log import from the **Import** button that a restart interrupted continues, on **Resume**,
 from the last row or log pattern it finished; at most one batch is read twice and none is skipped.
 If the file's rows or patterns no longer match what was saved (for example after an upgrade changed

@@ -12,6 +12,7 @@
 
 import { currentMergeSession } from "../mergeSession.js";
 import { createHash } from "node:crypto";
+import { getServerLogger } from "../../logging/serverLogger.js";
 import type { ImportContext } from "./importContext.js";
 import type { CloudRecordIdentity } from "../cloudRecordIdentity.js";
 import type { RecordVerdicts, SourceRecordMember } from "../cloudRecordStore.js";
@@ -78,8 +79,9 @@ export function recordCloudRecordDebug(plan: CloudRecordPlan, debug?: ImportDebu
 
 /**
  * After the merge saved: records the kept identities in the ledger and the group → record relation
- * of every event that survived the cap. A failure here cannot undo the saved import, so it is
- * reported on the import's debug record instead of failing an import whose events are already in.
+ * of every event that survived the cap. A failure here cannot undo the saved import, so it is retried
+ * once, then reported (a case-log WARN and the import's debug record) instead of failing an import
+ * whose events are already in.
  */
 export async function settleCloudRecords(
   ctx: ImportContext,
@@ -103,14 +105,24 @@ export async function settleCloudRecords(
     const id = plan.identities[i];
     return id && keptVariants.has(variant(id.key, id.payloadHash)) ? v : ("duplicate" as const);
   });
+  const writeOnce = async (): Promise<void> => {
+    // The batch's ownership is written with its ledger rows (cloudRecordStore.commit), so Undo can
+    // claim every committed row even if the membership write below fails.
+    await store.commit(caseId, plan.identities, verdicts, importOpts.idPrefix, importOpts.label);
+    await store.recordMembers(caseId, members);
+  };
+  // Both writes skip what is already stored, so one retry is safe. A write that still fails leaves the
+  // rows in the case with no ledger entries: the same file imported again adds them twice (#3778).
   const write = async (): Promise<void> => {
     try {
-      // The batch's ownership is written with its ledger rows (cloudRecordStore.commit), so Undo can
-      // claim every committed row even if the membership write below fails.
-      await store.commit(caseId, plan.identities, verdicts, importOpts.idPrefix, importOpts.label);
-      await store.recordMembers(caseId, members);
-    } catch {
+      await writeOnce().catch(writeOnce);
+    } catch (err) {
       debug?.observed("record_ledger_write_failed");
+      getServerLogger().warn(
+        `[import] ${caseId}: duplicate tracking could not be saved for ${importOpts.label} ` +
+          `(${(err as Error)?.message ?? String(err)}); importing the same file again will add its rows twice`,
+        { caseId },
+      );
     }
   };
   // A drop batch's merge hold (#3676): the merge is held, not saved, so the ledger write waits for the

@@ -38,6 +38,7 @@ import { recoveryDepsFromSettle, type RowRecoveryDeps } from "../routes/importRo
 import { finishRegrade, regradeMarked } from "../routes/importRegrade.js";
 import { carryAndStampPaged } from "../routes/importSettlePaged.js";
 import { rowPages, runUnlocked } from "../routes/importSettleRows.js";
+import { rollBackInterruptedCase } from "./interruptedLedgerRecovery.js";
 
 export interface Regrade {
   /** Rows the tagger was offered again (marked rows plus the unstamped rows of their files). */
@@ -170,6 +171,16 @@ export function ungradedRowRecovery(ctx: RouteContext): () => Promise<void> {
       getServerLogger().warn(`[import] start-up re-grade could not list the cases: ${errorText(err)}`);
       return;
     }
+    // #3778: first, every case's imports a restart cut off before their record ledger committed, so a
+    // drop-folder re-import (its first sweep is two polls away) never meets their rows.
+    const rollback = { ...deps, cloudRecordStore: ctx.options.cloudRecordStore };
+    for (const listed of cases)
+      await runInCaseScope(
+        ctx.store.casesRoot,
+        listed.caseId,
+        () => rollBackInterruptedCase(ctx, rollback, listed.caseId),
+        generationOf(listed),
+      ).catch(() => undefined); // it reports its own failures
     for (const listed of cases) {
       const caseId = listed.caseId;
       const run = () => regradeThenOffer(ctx, deps, offer, caseId);
