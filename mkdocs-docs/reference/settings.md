@@ -971,6 +971,11 @@ A new case (or any case with no saved per-case dashboard-view choice) opens with
 of the raw "Custom" section order. Explicitly picking **Custom** from the dashboard-view menu still
 sticks across reloads. A permanent note below all panels points back here for further customization.
 
+Picking a view from the menu also sets the forensic timeline's starting sort. **Analyst** and
+**Deep-Dive** sort it oldest first; the other views sort it most severe first. The sort arrows in
+the timeline header still change it afterwards, and a reload keeps the order you last chose: only an
+explicit pick from the menu applies the view's sort.
+
 Each preset is fully customisable — reorder panels, set a severity floor, cap the timeline row count, link a report template. Saved per case.
 
 ---

@@ -15,6 +15,21 @@
 (function () {
   "use strict";
 
+  // Set and persist the forensic timeline's sort (#104). Shared by the sort arrows and by picking a
+  // dashboard view that declares a starting sort (#3811). The caller re-renders.
+  function setTimelineSort(key, dir) {
+    timelineSort = {
+      key: key === "severity" ? "severity" : "date",
+      dir: dir === "desc" ? "desc" : "asc",
+    };
+    try {
+      localStorage.setItem(
+        "dfir_timeline_sort",
+        timelineSort.key + ":" + timelineSort.dir,
+      );
+    } catch {}
+  }
+
   function initTimelineControls() {
     // Source/tool filter dropdown (#131 follow-up). The button + menu are persistent in the DOM;
     // the menu's checkbox list is rebuilt by renderSourceFilter, so all handlers are delegated.
@@ -218,16 +233,10 @@
       .addEventListener("click", function (e) {
         const arrow = e.target.closest && e.target.closest(".tl-arrow");
         if (!arrow) return;
-        timelineSort = {
-          key: arrow.getAttribute("data-sortkey"),
-          dir: arrow.getAttribute("data-sortdir"),
-        };
-        try {
-          localStorage.setItem(
-            "dfir_timeline_sort",
-            timelineSort.key + ":" + timelineSort.dir,
-          );
-        } catch {}
+        setTimelineSort(
+          arrow.getAttribute("data-sortkey"),
+          arrow.getAttribute("data-sortdir"),
+        );
         renderTimelineEvents(DfirState.lastFt());
       });
 
@@ -348,4 +357,5 @@
   }
 
   window.initTimelineControls = initTimelineControls;
+  window.setTimelineSort = setTimelineSort;
 })();
