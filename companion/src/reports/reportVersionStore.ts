@@ -417,6 +417,7 @@ export class ReportVersionStore {
       const pruned = updated.filter((item) => !kept.includes(item));
       await this.saveIndex(caseId, kept);
       await Promise.all(pruned.map((p) => unlink(this.recordPath(caseId, p.id)).catch(() => {})));
+      await Promise.all(pruned.map((p) => this.workflows.remove(caseId, p.id).catch(() => {})));
       return summary;
     });
   }
