@@ -19,7 +19,13 @@ import {
   type SelectionClass,
 } from "../synthSelect.js";
 import { promptDescription } from "./promptDescription.js";
-import { operationKeys } from "../synthSelectOperation.js";
+import {
+  mixedOutcomeCounts,
+  operationKeys,
+  operationOutcomeKeys,
+  outcomeCountTag,
+  type OutcomeCounts,
+} from "../synthSelectOperation.js";
 import { byEventTime } from "../forensicSort.js";
 import { pinCap, promotedTag, rankPins } from "./promotedEvidence.js";
 import { foldExportCopies } from "../synthExportCopies.js";
@@ -155,6 +161,7 @@ export function createTimelineSelection(
         anchorShown: pins.some((e) => e.severity === "Critical" || e.severity === "High"),
         // A cloud operation a pinned row already shows takes no operation seat (#2585).
         shownOperations: operationKeys(pins),
+        shownOutcomes: operationOutcomeKeys(pins), // #3824: a pinned row already shows its outcome
         busyPeriod, // #3708: measured once per run, not per re-selection
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
@@ -168,6 +175,9 @@ export function createTimelineSelection(
       events: [...chosen.events, ...pins].sort(byEventTime),
     };
   };
+  // #3824: an operation with both outcomes in scope says so on each of its rows, so a seated failure
+  // row never reads as the whole story.
+  const outcomes = mixedOutcomeCounts(scopedEvents);
   let current = choose(maxEvents);
   let selection = current.chosen;
   let promptEvents = current.events;
@@ -187,7 +197,15 @@ export function createTimelineSelection(
       return promptEvents;
     },
     renderEvent: (event) =>
-      renderPromptEvent(event, { grouping, prevalenceIndex, isContext, isNew, aliasIndex, trusted }),
+      renderPromptEvent(event, {
+        grouping,
+        prevalenceIndex,
+        isContext,
+        isNew,
+        aliasIndex,
+        trusted,
+        outcomes,
+      }),
     fitTo(count) {
       if (count >= promptEvents.length) return;
       current = choose(count);
@@ -389,6 +407,7 @@ interface RenderContext {
   isNew: (id: string) => boolean;
   aliasIndex?: HostAliasIndex;
   trusted: TrustedRows;
+  outcomes: ReadonlyMap<string, OutcomeCounts>;
 }
 
 /**
@@ -409,8 +428,9 @@ function renderPromptEvent(e: ForensicEvent, ctx: RenderContext): string {
   // "~" prefix (investigation-guidance #4): this row is supporting CONTEXT (pulled in to explain an
   // anchor), not itself a primary verdict-bearing event — so the model weights it as background.
   const prefix = ctx.isContext(e.id) ? "~" : "";
+  const outcomeTag = outcomeCountTag(e, ctx.outcomes);
   const description = promptDescription(e.description);
-  return `${prefix}[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${description}${renderStructuredTags(e, ctx.aliasIndex)}${groupTag}${prevTag ? ` ⟨${prevTag}⟩` : ""}${promotedTag(e, ctx.isNew(e.id))}${trustedPromptTag(trustOf(e.id, ctx))}`;
+  return `${prefix}[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${description}${renderStructuredTags(e, ctx.aliasIndex)}${groupTag}${prevTag ? ` ⟨${prevTag}⟩` : ""}${outcomeTag ? ` ⟨${outcomeTag}⟩` : ""}${promotedTag(e, ctx.isNew(e.id))}${trustedPromptTag(trustOf(e.id, ctx))}`;
 }
 
 /** A row's trusted mark; a collapsed burst carries it only when EVERY member is trusted (#2561). */

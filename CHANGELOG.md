@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Busiest period stops at the attack on cloud cases** — one setup account's build rows count at most 10 an hour, hours must keep half the peak, and the run warning says why the window was chosen (closes #3828)
+- **Both outcomes of a cloud operation reach the AI** — an operation that mostly succeeded is no longer shown to synthesis as its failed rows only, and its rows carry the success/failure counts (closes #3824)
 - **Auto findings follow the AI finding that explains them** — an open High auto finding whose rows are all cited by one AI finding the AI dismissed (or rated Low) is dismissed or lowered with a note naming it, and goes back when that finding is reopened (closes #3826)
 - **Duplicate-host hold alert after import** — the "Analysis on hold" push is sent once per set of pairs, after the import finishes, and the panel no longer stays hidden during a busy import (closes #3822)
 - **App Gateway WAF rows keep their own row** — a WAF row no longer merges into an unrelated access row from another file with the same record number (closes #3774)
