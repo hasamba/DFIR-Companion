@@ -70,9 +70,14 @@ const INDICATOR_RE = new RegExp(
   [
     // Not `\\b`: the GFM autolinker accepts a URL right after `_` (emphasis), and `_` is a word
     // character, so `\\b` let `_http://…_` through live. Any non-alphanumeric may come before.
-    "(?<![A-Za-z0-9])https?:\\/\\/[^\\s<>\"'`|\\]),]+",
+    // An optional `\` before `:` (and after `www`): escapeHtmlMd writes `http\://` and `www\.` for
+    // a URL with a backslash after it in the same word (mdInline.breakAbsorbingAutolinksMd), and the
+    // report seams defang that escaped Markdown. The escape renders as the plain character, so the
+    // indicator is live (#3807).
+    "(?<![A-Za-z0-9])https?\\\\?:\\/\\/[^\\s<>\"'`|\\]),]+",
     `\\b[A-Za-z0-9._%+-]{1,256}@${DOTTED_NAME}`,
     "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b",
+    `\\bwww\\\\\\.${LABEL}(?:\\.${LABEL}){0,126}\\b`,
     `\\b${DOTTED_NAME}\\b`,
   ].join("|"),
   "gi",
@@ -114,8 +119,12 @@ function defangTail(tail: string, known: ReadonlySet<string>): string {
   );
 }
 
+// The scheme and its separator, which keeps the `\` escape it may carry (#3807): `hxxp\://`
+// renders as `hxxp://`, and `hxxp` is no autolink trigger, so the escape is harmless there.
+const URL_SCHEME_RE = /^(https?)(\\?:\/\/)/i;
+
 function defangUrl(url: string, known: ReadonlySet<string>): string {
-  const scheme = /^(https?)(:\/\/)/i.exec(url);
+  const scheme = URL_SCHEME_RE.exec(url);
   if (!scheme) return url;
   // http -> hxxp, https -> hxxps, preserving the case the report already used.
   const neutered = scheme[1].replace(/t/gi, (c) => (c === "T" ? "X" : "x"));
@@ -145,7 +154,7 @@ export function defangIndicators(text: string, knownDomains: Iterable<string> = 
     const cut = trailingPunctuationStart(match);
     const trailing = match.slice(cut);
     const indicator = match.slice(0, cut);
-    if (/^https?:\/\//i.test(indicator)) return defangUrl(indicator, known) + trailing;
+    if (URL_SCHEME_RE.test(indicator)) return defangUrl(indicator, known) + trailing;
     if (indicator.includes("@")) return defangEmail(indicator) + trailing;
     if (IPV4_RE.test(indicator)) return defangHost(indicator) + trailing;
     // A bare dotted token is only a domain when we can say so without guessing. Two cases qualify:
@@ -158,7 +167,12 @@ export function defangIndicators(text: string, knownDomains: Iterable<string> = 
     // the token; the name is also tried without edge underscores.
     const lower = indicator.toLowerCase();
     const unwrapped = trimEdges(lower, (c) => c === "_");
-    if (unwrapped.startsWith("www.") || known.has(lower) || known.has(unwrapped))
+    if (
+      unwrapped.startsWith("www.") ||
+      unwrapped.startsWith("www\\.") ||
+      known.has(lower) ||
+      known.has(unwrapped)
+    )
       return defangHost(indicator) + trailing;
     return match;
   });
