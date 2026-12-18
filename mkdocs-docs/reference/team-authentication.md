@@ -176,7 +176,8 @@ identity and does not replace a team-mode role.
 Open the profile icon, then **Account & team**, to:
 
 - see your active sessions and sign out the others;
-- create, disable, or promote local users (global administrators);
+- create, disable, or promote local users (global administrators) — a username that is already
+  in use, in any letter case, is refused with "that username is already taken";
 - grant or remove case roles;
 - inspect the authentication audit (global administrators).
 
