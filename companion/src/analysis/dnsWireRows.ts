@@ -30,11 +30,13 @@ import {
   foldOverflow,
   foldShape,
   newShapeSink,
+  raiseShapeRank,
   rankedRows,
   type ShapeRow,
   type ShapeSink,
 } from "./shapeSink.js";
 import type { MappedEvent, SiemIoc } from "./siemImport.js";
+import { SEVERITY_RANK } from "./stateTypes.js";
 
 /** Distinct row shapes one import keeps; every later new shape folds into an overflow row. */
 export const DNS_SHAPES_MAX = 8192;
@@ -49,6 +51,12 @@ export interface DnsTallyRow {
   ttl?: { min: number; max: number };
   /** The pre-grade's raise of the shape as first seen (#3769); absent outside a scope or unraised. */
   raise?: Raise;
+  /**
+   * A late record's probe raise the row's own words no longer earn (review of #3770): the record was
+   * kept past the read bound because a rule raised it on its own, and the join text added since
+   * breaks the match. The row carries it, as the overflow row carries the raises it holds.
+   */
+  carry?: Raise;
 }
 
 /** The retained shapes, and per source the worst raise of the raised shapes its overflow row holds. */
@@ -154,6 +162,19 @@ function ttlRange(d: DnsObservation): { min: number; max: number } | undefined {
   return range;
 }
 
+const outranks = (a: Raise, b: Raise | null | undefined): boolean =>
+  !b || SEVERITY_RANK[a.severity] < SEVERITY_RANK[b.severity];
+
+// A late record whose joined shape is already retained (review of #3770): the retained row now holds
+// a record a rule raised on its own, so it carries that raise and takes the raised tier.
+function carryProbe(sink: DnsTally, row: ShapeRow<DnsTallyRow>, probe: Raise, plainRank: number): void {
+  const first = row.first!;
+  if (!outranks(probe, first.raise)) return;
+  const raise = worseRaise(first.raise, probe);
+  row.first = { ...first, raise, carry: raise };
+  raiseShapeRank(sink, row.key, DNS_RAISED_RANK + Math.max(plainRank, row.rank % DNS_RAISED_RANK));
+}
+
 /**
  * Fold every joined chain into row shapes, then mint each retained row's query indicator against
  * its key so the domain IOC's provenance names the row. Minting per RETAINED row (not per chain)
@@ -172,6 +193,7 @@ export function tallyDnsChains(
     overflowRaise: new Map(),
   };
   const raiseOf = grader ? shapeRaiser(grader) : undefined;
+  const lateRaises = obs.late?.keptRaises((o) => o.locator);
   for (const chain of chains) {
     const key = dnsKey(chain);
     const ttl = ttlRange(chain.dns);
@@ -190,13 +212,17 @@ export function tallyDnsChains(
         };
     }
     const source = chain.dns.source;
+    const probe = lateRaises?.get(chain.dns.locator);
+    if (existing?.first && probe) carryProbe(sink, existing, probe, rankOf(chain));
     const first: DnsTallyRow = { chain, ...(ttl ? { ttl } : {}) };
-    const raise = existing || !raiseOf ? null : raiseOf(key, source, first);
+    const graded = existing || !raiseOf ? null : raiseOf(key, source, first);
+    const carry = probe && !existing && outranks(probe, graded) ? probe : undefined;
+    const raise = carry ? worseRaise(graded ?? undefined, carry) : graded;
     const folded = foldShape(sink, {
       key,
       source,
       ts: chain.dns.timestamp,
-      first: raise ? { ...first, raise } : first,
+      first: raise ? { ...first, raise, ...(carry ? { carry: raise } : {}) } : first,
       rank: (raise ? DNS_RAISED_RANK : 0) + rankOf(chain),
     });
     // A raised shape that folded (itself, or evicted by a higher raised tier) must not fold silently.
@@ -385,6 +411,7 @@ function mapRow(t: ShapeRow<DnsTallyRow>, overflowRaise?: Raise, envelope = true
     description: `${head}${packTags(dnsTags(chain, ttl), Math.max(0, room))}${sensor}${tail}${mark}`,
     severity: "Info",
     mitre: [],
+    ...(t.first.carry ? { ...t.first.carry, mitre: [...t.first.carry.mitre] } : {}),
     ...(envelope ? { canonical: envelopeOf(t) } : {}),
     aggKey: t.key,
     sources: sourcesOf(d.source),

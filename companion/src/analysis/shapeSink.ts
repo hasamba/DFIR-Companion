@@ -79,6 +79,15 @@ export function foldShape<T>(
   return folded;
 }
 
+/** Move a retained shape up to `rank` (never down); an overflow row or a missing key is left alone. */
+export function raiseShapeRank<T>(sink: ShapeSink<T>, key: string, rank: number): void {
+  const row = sink.rows.get(key);
+  if (!row || row.overflow || row.rank >= rank) return;
+  sink.byRank[row.rank].delete(key);
+  sink.byRank[rank].add(key);
+  row.rank = rank;
+}
+
 /** Highest rank first, then the most seen, then the earliest — up to `budget`. */
 export function rankedRows<T>(sink: ShapeSink<T>, budget: number): ShapeRow<T>[] {
   return [...sink.rows.values()]

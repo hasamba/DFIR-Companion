@@ -36,6 +36,11 @@ export interface LateRecordRaiser<T> {
   readonly overflowRaise: Map<string, Raise>;
   /** Records of new shapes past the grading cap, never checked against the rules. */
   readonly ungraded: number;
+  /**
+   * Each kept record's raise, by `idOf`: it was graded on a probe, not on the row the joins later
+   * build, so the family carries it onto that row (review of #3770).
+   */
+  keptRaises(idOf: (item: T) => string): Map<string, Raise>;
 }
 
 export interface LateRecordSpec<T> {
@@ -86,6 +91,11 @@ export function createLateRecordRaiser<T>(
         .map((e) => e.item);
     },
     overflowRaise,
+    keptRaises(idOf) {
+      return new Map(
+        [...bySeverity.values()].flatMap((m) => [...m.values()].map((e) => [idOf(e.item), e.raise])),
+      );
+    },
     offer(item) {
       const { key, probe } = spec.shape(item);
       if (keptKeys.has(key)) return false;
