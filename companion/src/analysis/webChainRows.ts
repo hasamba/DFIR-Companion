@@ -42,7 +42,7 @@ import {
 import { isIP } from "node:net";
 import { readTarget } from "./webRecordFields.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
-import { createShapeRaiser, worseRaise, type Raise, type ShapeRaiser } from "./rowRaiser.js";
+import { createShapeRaiser, outranks, worseRaise, type Raise, type ShapeRaiser } from "./rowRaiser.js";
 
 /** Distinct row shapes one import keeps per kind; every later new shape folds into an overflow row. */
 export const WEB_SHAPES_MAX = 8192;
@@ -69,6 +69,11 @@ export interface WebTally {
   overflow?: boolean;
   /** The pre-grade's raise (#3770): of the shape, or the worst of the raised shapes an overflow row holds. */
   raise?: Raise;
+  /**
+   * A late record's probe raise the row's own words no longer earn (review of #3770): the probe was
+   * a solo join ("not among the records read"), and the partner it joined since breaks the match.
+   */
+  carry?: Raise;
 }
 
 // ───────────────────────────── identity ─────────────────────────────
@@ -225,6 +230,8 @@ interface Shape {
   namesFile: boolean;
   graded: boolean;
   inspection?: Inspection;
+  /** The raise a late record's probe earned (lateRecordRaise.ts); absent for a record read in bound. */
+  probe?: Raise;
 }
 
 const priority = (t: { namesFile: boolean; graded: boolean }): number => (t.namesFile ? 2 : t.graded ? 1 : 0);
@@ -272,14 +279,17 @@ function foldOverflow(sink: WebSink, kind: Kind, source: Source, ts: string, n: 
 // on the row it would map to; a raised shape takes the raised tier, and a raised shape that still
 // folds carries its raise onto the overflow row.
 function fold(sink: WebSink, shape: Shape, raiser?: ShapeRaiser): void {
-  const { key, kind, source, ts, first, namesFile, graded, inspection } = shape;
+  const { key, kind, source, ts, first, namesFile, graded, inspection, probe } = shape;
   const existing = sink.rows.get(key);
   if (existing) {
     existing.count += 1;
     if (ts && (!existing.firstTs || ts < existing.firstTs)) existing.firstTs = ts;
+    if (probe) carryProbe(sink, existing, probe);
     return;
   }
-  const raise = raiser?.raise(key, () => mapRow(probeTally(shape), false)) ?? undefined;
+  const own = raiser?.raise(key, () => mapRow(probeTally(shape), false)) ?? undefined;
+  const carry = probe && outranks(probe, own) ? worseRaise(own, probe) : undefined;
+  const raise = carry ?? own;
   const rank = priority(shape) + (raise ? RAISED_RANK : 0);
   const retained = sink.byPriority.reduce((n, set) => n + set.size, 0);
   if (retained >= WEB_SHAPES_MAX) {
@@ -305,8 +315,19 @@ function fold(sink: WebSink, shape: Shape, raiser?: ShapeRaiser): void {
     namesFile,
     graded,
     ...(raise ? { raise } : {}),
+    ...(carry ? { carry } : {}),
   });
   sink.byPriority[rank].add(key);
+}
+
+// A late record whose joined shape is already retained (review of #3770): the row now holds a record
+// a rule raised on its own, so it carries that raise and moves up into the raised tier.
+function carryProbe(sink: WebSink, row: WebTally, probe: Raise): void {
+  if (!outranks(probe, row.raise)) return;
+  const from = priority(row) + (row.raise ? RAISED_RANK : 0);
+  row.raise = row.carry = worseRaise(row.raise, probe);
+  sink.byPriority[from].delete(row.key);
+  sink.byPriority[priority(row) + RAISED_RANK].add(row.key);
 }
 
 /**
@@ -325,15 +346,18 @@ export function tallyWebChains(
   const raiser = grader ? createShapeRaiser(grader) : undefined;
   const requests = newWebSink();
   const transfers = newWebSink();
+  // Each kept late record's probe raise, carried through the join (review of #3770).
+  const lateRequests = obs.lateRequests?.keptRaises((o) => o.locator);
+  const lateTransfers = obs.lateTransfers?.keptRaises((o) => o.locator);
   for (const c of joined.requests) {
-    const shape = requestShape(c);
+    const shape = withProbe(requestShape(c), lateRequests?.get(c.req.locator));
     const rowIocs = new Map<string, SiemIoc>();
     requestIocs(c, rowIocs);
     mergeRowIocs(iocSink, rowIocs, shape.key);
     fold(requests, shape, raiser);
   }
   for (const c of joined.transfers) {
-    const shape = transferShape(c);
+    const shape = withProbe(transferShape(c), lateTransfers?.get(c.xfer.locator));
     const rowIocs = new Map<string, SiemIoc>();
     transferIocs(c, rowIocs);
     mergeRowIocs(iocSink, rowIocs, shape.key);
@@ -346,6 +370,8 @@ export function tallyWebChains(
     foldOverflow(transfers, "transfer", source, "", n, obs.lateTransfers?.overflowRaise.get(source));
   return { requests, transfers };
 }
+
+const withProbe = (shape: Shape, probe: Raise | undefined): Shape => (probe ? { ...shape, probe } : shape);
 
 const hasDigest = (x: { sha256?: string; md5?: string; sha1?: string }): boolean =>
   !!(x.sha256 || x.md5 || x.sha1);
@@ -581,6 +607,10 @@ function describeRequest(head: string, groups: RequestTagGroups, tail: string, m
   return `${head}${beforeText}${bodiesText}${remainder(groups.bodiesTotal - shown.length)}${afterText}${tail}${mark}`;
 }
 
+// A late record's probe raise its row's words no longer earn: the row carries it, as an overflow row does.
+const carried = (t: WebTally): Partial<MappedEvent> =>
+  t.carry ? { ...t.carry, mitre: [...t.carry.mitre] } : {};
+
 // `envelope: false` is a pre-grade probe (#3770): no aggregator annotator reads a web envelope.
 function mapRow(t: WebTally, envelope = true): MappedEvent {
   const mark = identityMark(t.key);
@@ -617,6 +647,7 @@ function mapRow(t: WebTally, envelope = true): MappedEvent {
       description: describeRequest(requestHead(c), { ...groups, before }, ` — ${n} record${plural}`, mark),
       severity: graded,
       mitre,
+      ...carried(t),
       ...(envelope ? { canonical: envelopeOf(t) } : {}),
       aggKey: t.key,
       sources: [c.req.source === "zeek-http" ? "Zeek" : "Suricata"],
@@ -633,6 +664,7 @@ function mapRow(t: WebTally, envelope = true): MappedEvent {
     description: describe(transferHead(c), transferTags(c), ` — ${n} record${plural}`, mark),
     severity: "Info",
     mitre: [],
+    ...carried(t),
     ...(envelope ? { canonical: envelopeOf(t) } : {}),
     aggKey: t.key,
     sources: [x.source === "zeek-files" ? "Zeek" : "Suricata"],

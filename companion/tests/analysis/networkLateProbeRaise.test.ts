@@ -102,3 +102,184 @@ describe("a late DNS record keeps its probe's raise after the join (review of #3
     expect(bad(events)).toHaveLength(0);
   });
 });
+
+// The same gap for web and SMB (review of #3770): a late record's probe is a solo join, so every
+// partner it names is "not among the records read" (web) or absent (SMB, no CREATE). Once admitted it
+// joins its retained partner and those words change; a rule that needs them raised the probe only.
+const WEB_SMB_PROBE_ONLY = compileRuleset({
+  web_body: {
+    any: [{ field: "description", regex: "late3770\\.php.*body: not among the records read" }],
+    severity: "High",
+    mitre: ["T1071.001"],
+    tags: ["bad"],
+  },
+  web_request: {
+    any: [{ field: "description", regex: "late3770\\.exe.*request: not among the records read" }],
+    severity: "High",
+    mitre: ["T1105"],
+    tags: ["bad"],
+  },
+  smb_create: {
+    any: [
+      {
+        field: "description",
+        regex: "late3770\\.dll.*\\[create: no matching file record in this upload\\]",
+      },
+    ],
+    severity: "High",
+    mitre: ["T1021.002"],
+    tags: ["bad"],
+  },
+});
+const NOTHING = compileRuleset({
+  none: { any: [{ field: "description", contains: "no-such-text-3770" }], severity: "High" },
+});
+const scoped = <T>(rules: ReturnType<typeof compileRuleset>, fn: () => T): Promise<T> =>
+  runInImportPreGrade(createPreGrader(rules), async () => fn());
+
+const http = (i: number, uri = `/p/${i % 100}.html`, extra: object = {}): object => ({
+  ts: T0 + i,
+  _path: "http",
+  uid: `H${i}`,
+  "id.orig_h": "10.0.0.5",
+  "id.orig_p": 40000 + (i % 1000),
+  "id.resp_h": "198.51.100.7",
+  "id.resp_p": 80,
+  method: "GET",
+  host: "www.example.test",
+  uri,
+  status_code: 200,
+  user_agent: "Mozilla/5.0",
+  ...extra,
+});
+const file = (i: number, fuid: string, filename = `f${i % 100}.bin`, extra: object = {}): object => ({
+  ts: T0 + i,
+  _path: "files",
+  fuid,
+  source: "HTTP",
+  mime_type: "application/octet-stream",
+  filename,
+  seen_bytes: 4096,
+  total_bytes: 4096,
+  ...extra,
+});
+const smb = (i: number, filename = `docs\\f${i % 100}.docx`, extra: object = {}): object => ({
+  timestamp: new Date((T0 + i) * 1000).toISOString(),
+  event_type: "smb",
+  flow_id: 1000 + (i % 100),
+  src_ip: "10.0.0.5",
+  dest_ip: "10.0.1.5",
+  dest_port: 445,
+  smb: {
+    id: i,
+    command: "SMB2_COMMAND_READ",
+    status: "STATUS_SUCCESS",
+    filename,
+    fuid: `F${i % 100}`,
+    ...extra,
+  },
+});
+const SLOW = 120_000;
+const named = (events: SiemEvent[], needle: string): SiemEvent[] =>
+  events.filter((e) => e.description.includes(needle));
+
+// A late request whose response body is a retained files record.
+const WEB_REQUEST = lines([
+  file(1, "FBODY3770", "payload.bin"),
+  ...Array.from({ length: READ_BOUND }, (_, i) => http(i)),
+  http(READ_BOUND + 10, "/late3770.php", { resp_fuids: ["FBODY3770"] }),
+]);
+// The same request inside the bound and past it: one shape, the retained row no rule raised.
+const WEB_REPEAT = lines([
+  file(1, "FBODY3770", "payload.bin"),
+  http(0, "/late3770.php", { resp_fuids: ["FBODY3770"] }),
+  ...Array.from({ length: READ_BOUND - 1 }, (_, i) => http(i + 1)),
+  http(READ_BOUND + 10, "/late3770.php", { resp_fuids: ["FBODY3770"] }),
+]);
+// A late files record whose carrier request is retained.
+const WEB_TRANSFER = lines([
+  http(1, "/dl/tool.html", { uid: "HCARRY", resp_fuids: ["FLATE3770"] }),
+  ...Array.from({ length: READ_BOUND }, (_, i) => file(i, `F${i}`)),
+  file(READ_BOUND + 10, "FLATE3770", "late3770.exe", { conn_uids: ["HCARRY"] }),
+]);
+// A late READ of a file whose CREATE is retained.
+const SMB_READ = lines(
+  [
+    smb(1, "tools\\late3770.dll", {
+      command: "SMB2_COMMAND_CREATE",
+      disposition: "FILE_OPEN",
+      fuid: "FLATE3770",
+    }),
+    ...Array.from({ length: READ_BOUND }, (_, i) => smb(i + 2)),
+    smb(READ_BOUND + 10, "tools\\late3770.dll", { fuid: "FLATE3770" }),
+  ].map((r, i) => (i === 0 || i === READ_BOUND + 1 ? { ...r, flow_id: 9999 } : r)),
+);
+
+describe("a late web or SMB record keeps its probe's raise after the join (review of #3770)", () => {
+  it(
+    "a late request joined to its retained body: the joined words miss the rule, the raise stays",
+    async () => {
+      const { events } = await scoped(WEB_SMB_PROBE_ONLY, () => parse(WEB_REQUEST, { maxEvents: 40 }));
+      const [row] = named(events, "late3770.php");
+      expect(row?.description).toContain("body: ");
+      expect(row?.description).not.toContain("body: not among the records read");
+      expect(row?.severity).toBe("High");
+      expect(row?.mitreTechniques).toContain("T1071.001");
+    },
+    SLOW,
+  );
+
+  it(
+    "a late request repeating a retained shape moves that row up with the raise",
+    async () => {
+      const { events } = await scoped(WEB_SMB_PROBE_ONLY, () => parse(WEB_REPEAT, { maxEvents: 40 }));
+      const [row] = named(events, "late3770.php");
+      expect(row?.description).toContain("2 records");
+      expect(row?.severity).toBe("High");
+    },
+    SLOW,
+  );
+
+  it(
+    "a late transfer joined to its retained request: the raise stays",
+    async () => {
+      const { events } = await scoped(WEB_SMB_PROBE_ONLY, () => parse(WEB_TRANSFER, { maxEvents: 40 }));
+      const [row] = named(events, "late3770.exe").filter((e) => e.description.startsWith("Transfer"));
+      expect(row?.description).toContain("request: GET");
+      expect(row?.severity).toBe("High");
+      expect(row?.mitreTechniques).toContain("T1105");
+    },
+    SLOW,
+  );
+
+  it(
+    "a late SMB read joined to its retained CREATE: the raise stays",
+    async () => {
+      const { events } = await scoped(WEB_SMB_PROBE_ONLY, () =>
+        parse(SMB_READ, { filename: "eve.json", maxEvents: 40 }),
+      );
+      const [row] = named(events, "SMB SMB2_COMMAND_READ tools\\late3770.dll");
+      expect(row?.description).not.toContain("[create: no matching file record");
+      expect(row?.severity).toBe("High");
+      expect(row?.mitreTechniques).toContain("T1021.002");
+    },
+    SLOW,
+  );
+
+  it(
+    "with a match-nothing grader every upload maps exactly as unscoped",
+    async () => {
+      for (const [text, filename] of [
+        [WEB_REQUEST, "mixed.json"],
+        [WEB_REPEAT, "mixed.json"],
+        [WEB_TRANSFER, "mixed.json"],
+        [SMB_READ, "eve.json"],
+      ] as const) {
+        const bare = parse(text, { filename, maxEvents: 40 });
+        const none = await scoped(NOTHING, () => parse(text, { filename, maxEvents: 40 }));
+        expect(none.events).toEqual(bare.events);
+      }
+    },
+    4 * SLOW,
+  );
+});

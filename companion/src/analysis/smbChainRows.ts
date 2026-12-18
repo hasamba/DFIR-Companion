@@ -25,7 +25,7 @@ import type { SmbObservation } from "./smbChainRead.js";
 import type { TransferObservation } from "./webChainRead.js";
 import type { SmbBlock, SmbFileinfoJoin, SmbOutcome } from "./canonicalWeb.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
-import { createRowRaiser, worstRaisedFirst, type Raise } from "./rowRaiser.js";
+import { createRowRaiser, outranks, worseRaise, worstRaisedFirst, type Raise } from "./rowRaiser.js";
 import { hasBidiControl } from "./bidiControl.js";
 
 const DESCRIPTION_MAX = 600;
@@ -365,6 +365,10 @@ export function mapSmbRows(
   return rows;
 }
 
+// The operations a chain's rows map, in row order (chainRows).
+const chainOps = (chain: SmbChain): SmbObservation[] =>
+  chain.create ? [chain.create, ...chain.operations] : chain.operations;
+
 function chainRows(chain: SmbChain, index: FileinfoIndex, envelope = true): MappedEvent[] {
   const rows: MappedEvent[] = [];
   if (chain.create)
@@ -386,7 +390,10 @@ export interface SmbRows {
  * The SMB family under the import's event budget. Inside a pre-grade scope (#3727) every chain's
  * rows are graded before the arrival-order cut (#3770): a late PSEXESVC.exe write on ADMIN$ that
  * `win_smb_admin_share` grades Medium leaves apart for the aggregator to grade and cut by severity.
- * No scope, or no raise: exactly the rows of the first `budget` chains.
+ * No scope, or no raise: exactly the rows of the first `budget` chains. `lateRaises` holds, by
+ * locator, the probe raise of each record kept past the read bound: the probe was a solo join, so a
+ * row whose joined words (its CREATE, its fileinfo transfer) no longer earn it carries it (review of
+ * #3770), as the read-bound row carries the raises it counts.
  */
 export function selectSmbRows(
   chains: readonly SmbChain[],
@@ -394,6 +401,7 @@ export function selectSmbRows(
   overflow: number,
   budget: number,
   overflowRaise?: Raise,
+  lateRaises?: ReadonlyMap<string, Raise>,
   grader: RowPreGrader | undefined = currentImportPreGrader(),
 ): SmbRows {
   if (!grader)
@@ -401,12 +409,16 @@ export function selectSmbRows(
   // No memo: a row's words name its file, so repeats are rare and the keys cost more than they save.
   const raiseOf = createRowRaiser(grader, { memo: false });
   const index = indexFileinfo(fileinfoTransfers);
-  const raised: { chain: number; row: number; raise: Raise }[] = [];
+  const raised: { chain: number; row: number; raise: Raise; carry?: Raise }[] = [];
   const unraised: { chain: number; row: number }[] = [];
   chains.forEach((chain, i) => {
+    const ops = lateRaises?.size ? chainOps(chain) : undefined;
     chainRows(chain, index, false).forEach((probe, k) => {
-      const raise = raiseOf(probe);
-      if (raise) raised.push({ chain: i, row: k, raise });
+      const own = raiseOf(probe) ?? undefined;
+      const late = ops && lateRaises?.get(ops[k].locator);
+      const carry = late && outranks(late, own) ? worseRaise(own, late) : undefined;
+      const raise = carry ?? own;
+      if (raise) raised.push({ chain: i, row: k, raise, ...(carry ? { carry } : {}) });
       else if (i < budget) unraised.push({ chain: i, row: k });
     });
   });
@@ -415,7 +427,9 @@ export function selectSmbRows(
   const rowOf = (x: { chain: number; row: number }): MappedEvent =>
     (full.get(x.chain) ?? full.set(x.chain, chainRows(chains[x.chain], index)).get(x.chain)!)[x.row];
   const ranked = unraised.map(rowOf);
-  const kept = worstRaisedFirst(raised, budget).map(rowOf);
+  const kept = worstRaisedFirst(raised, budget).map((x) =>
+    x.carry ? { ...rowOf(x), ...x.carry, mitre: [...x.carry.mitre] } : rowOf(x),
+  );
   if (overflow > 0) (overflowRaise ? kept : ranked).push(overflowRow(overflow, overflowRaise));
   return { raised: kept, ranked };
 }

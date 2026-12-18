@@ -59,6 +59,10 @@ export function worseRaise(a: Raise | undefined, b: Raise): Raise {
   };
 }
 
+/** True when `a` is a worse severity than `b`, or `b` is no raise at all. */
+export const outranks = (a: Raise, b: Raise | null | undefined): boolean =>
+  !b || SEVERITY_RANK[a.severity] < SEVERITY_RANK[b.severity];
+
 /** Grades a row shape once per key; `ungraded` counts calls past the grading cap. */
 export interface ShapeRaiser {
   /**

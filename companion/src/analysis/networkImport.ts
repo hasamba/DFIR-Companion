@@ -648,6 +648,7 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     smbOps.overflow,
     flowBudget,
     smbOps.late?.overflowRaise.get("smb"),
+    smbOps.late?.keptRaises((o) => o.locator),
   );
   mapped.push(
     ...selectTelemetry(

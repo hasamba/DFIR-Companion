@@ -25,7 +25,7 @@ import type { DnsObservation, DnsSource } from "./dnsWireRead.js";
 import { dnsHead, dnsTags, outcomeState, sensorWords } from "./dnsWireWords.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { identityMark, keyDigest, packTags } from "./recordIdentity.js";
-import { ROW_RAISE_MEMO_CHARS, createRowRaiser, worseRaise, type Raise } from "./rowRaiser.js";
+import { ROW_RAISE_MEMO_CHARS, createRowRaiser, outranks, worseRaise, type Raise } from "./rowRaiser.js";
 import {
   foldOverflow,
   foldShape,
@@ -36,7 +36,6 @@ import {
   type ShapeSink,
 } from "./shapeSink.js";
 import type { MappedEvent, SiemIoc } from "./siemImport.js";
-import { SEVERITY_RANK } from "./stateTypes.js";
 
 /** Distinct row shapes one import keeps; every later new shape folds into an overflow row. */
 export const DNS_SHAPES_MAX = 8192;
@@ -161,9 +160,6 @@ function ttlRange(d: DnsObservation): { min: number; max: number } | undefined {
         : { min: v.ttl, max: v.ttl };
   return range;
 }
-
-const outranks = (a: Raise, b: Raise | null | undefined): boolean =>
-  !b || SEVERITY_RANK[a.severity] < SEVERITY_RANK[b.severity];
 
 // A late record whose joined shape is already retained (review of #3770): the retained row now holds
 // a record a rule raised on its own, so it carries that raise and takes the raised tier.
