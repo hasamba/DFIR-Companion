@@ -6,6 +6,8 @@ import { listHeld } from "../analysis/dropHeldFiles.js";
 import { DROP_ENCRYPTED } from "../analysis/dropScan.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 
+const MAX_NAME_SEGMENT = 255; // the common filesystem limit for one path segment
+
 /**
  * Encrypted Velociraptor offline collections parked in drop/_encrypted/ (#3336): no password from
  * the case's collector builds opened them, so the analyst types it here. The folder is the state.
@@ -67,7 +69,10 @@ export function registerDropEncryptedRoutes(app: Express, ctx: RouteContext): vo
       return res.status(403).json({ error: "you need write access to this case to import evidence" });
     const parsed = unlockSchema.safeParse(req.body);
     const rel = parsed.success ? parsed.data.rel.replace(/\\/g, "/") : "";
-    if (!parsed.success || !rel.startsWith(`${DROP_ENCRYPTED}/`) || !isSafeDropRelpath(rel))
+    // A path segment over 255 characters names nothing on any filesystem. Refuse it here so the answer
+    // is the same 400 on every OS: Windows reports such a name as ENOENT, not ENAMETOOLONG (#3794).
+    const tooLong = rel.split("/").some((seg) => seg.length > MAX_NAME_SEGMENT);
+    if (!parsed.success || tooLong || !rel.startsWith(`${DROP_ENCRYPTED}/`) || !isSafeDropRelpath(rel))
       return res.status(400).json({ error: `send { rel: "${DROP_ENCRYPTED}/…", password: "…" }` });
     if (ctx.dropScanning().has(caseId))
       return res.status(409).json({ error: "a drop sweep is in progress for this case, try again shortly" });
