@@ -11,14 +11,17 @@ import { readField } from "./mdeHuntingFields.js";
 // detections in #3707 never reached the timeline for exactly that reason).
 //
 // The #3707 grades key on the process IMAGE (exact basename), the object path or a registry key —
-// never on a tool name that only appears in free text. A ProcessCreated row's own command line is
+// never on a tool name that only appears in free text. A created process's own command line is
 // graded separately by the shared command tables (#3744), exactly as a Sysmon row is, so there a
-// command line naming "rubeus" grades the way tradecraftRules.ts says.
+// command line naming "rubeus" grades the way tradecraftRules.ts says. "Created" covers
+// ProcessCreated and the DeviceEvents ProcessCreatedUsingWmiQuery row (#3745): Microsoft's schema
+// gives that row the created process's FileName / FolderPath / ProcessCommandLine, with the
+// Initiating* columns describing the WMI host (WmiPrvSE) — so it reads exactly like ProcessCreated.
 
 type Row = Record<string, unknown>;
 
 export interface MdeProcessView {
-  /** The acting process image: the created process for ProcessCreated, else the initiating one. */
+  /** The acting process image: the created process for a process creation, else the initiating one. */
   processName: string;
   parentName: string;
   commandLine: string;
@@ -37,7 +40,8 @@ export interface Grade {
   mitre: string[];
 }
 
-const PROCESS_CREATED_RE = /^processcreated$/i;
+// ProcessCreated, and ProcessCreatedUsingWmiQuery (a process started through WMI, #3745).
+const PROCESS_CREATED_RE = /^processcreated(?:usingwmiquery)?$/i;
 const ANTIVIRUS_DETECTION_RE = /^antivirusdetection/i;
 // Defender family prefixes. The potentially-unwanted families grade Medium, everything else High.
 const THREAT_RE =
@@ -140,8 +144,9 @@ const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong:
 
 // The created process's command line through the shared tables Sysmon and CrowdStrike rows go
 // through (#3744): shadow-copy / backup deletion, encoded PowerShell, a user-writable image path.
-// ProcessCreated only — on every other action type the command line is the INITIATING process's,
-// and grading there would raise every file, registry and network row that process produced.
+// Process creations only (PROCESS_CREATED_RE) — on every other action type the command line is the
+// INITIATING process's, and grading there would raise every file, registry and network row that
+// process produced.
 // MITRE comes from tradecraftSignal alone: isSuspiciousCmd carries no technique, and siemImport's
 // T1003 default would call a `wbadmin delete backup` credential dumping.
 function commandLineGrade(action: string, view: MdeProcessView): Grade | null {

@@ -72,3 +72,57 @@ function observationKeys(e: ForensicEvent): string[] {
     ...(e.chainSignature ? [`chain:${e.chainSignature}`] : []),
   ];
 }
+
+// #3768: the grade and origin a merged group carries. A same-record group (above), and an all-Info group
+// whose every unmarked member is another reading of a marked member's observation — exactly the group
+// splitCollectorHold keeps whole as held — keeps the mark whichever member wins the shown row: a trusted
+// EDR reading of the collector's own launch used to win it and drop the mark. The #3760 pair keeps
+// precedence: every marked row an exact duplicate of an unmarked one, the unmarked copy shown → not held.
+export function collectorHoldGrade(
+  primary: ForensicEvent,
+  events: readonly ForensicEvent[],
+  duplicateKey: (e: ForensicEvent) => string,
+): { severity: Severity; origin: "collector" } | null {
+  const record = collectorRecordGrade(primary, events);
+  if (record) return record;
+  const marked = events.filter((e) => e.origin === "collector");
+  const unmarked = events.filter((e) => e.origin !== "collector");
+  if (!marked.length || !unmarked.length || events.some((e) => e.severity !== "Info")) return null;
+  const observations = new Set(marked.flatMap(observationKeys));
+  if (!unmarked.every((e) => observationKeys(e).some((k) => observations.has(k)))) return null;
+  const unmarkedKeys = new Set(unmarked.map(duplicateKey));
+  const readTwice = marked.every((e) => unmarkedKeys.has(duplicateKey(e)));
+  return readTwice && primary.origin !== "collector" ? null : { severity: "Info", origin: "collector" };
+}
+
+/**
+ * The members an UNMARKED merged row may take free text from (#3768): message, command line, process and
+ * parent name, deobfuscated text and chain signature describe the row that wrote them, and the settle
+ * tagger reads them as the shown row's own — so a collector member's never back-fill an unmarked row.
+ * A held or marked merged row reads every member. Hash, path, IPs and port are shared facts: not filtered.
+ */
+export function textDonors(
+  primary: ForensicEvent,
+  events: readonly ForensicEvent[],
+  held: boolean,
+): readonly ForensicEvent[] {
+  return held || primary.origin === "collector" ? events : events.filter((e) => e.origin !== "collector");
+}
+
+/** What mergeGroup reads from the collector rules: the record hold (#1477), the group hold, text donors. */
+export function collectorMergeView(
+  primary: ForensicEvent,
+  events: readonly ForensicEvent[],
+  duplicateKey: (e: ForensicEvent) => string,
+): {
+  record: boolean;
+  hold: { severity: Severity; origin: "collector" } | null;
+  donors: readonly ForensicEvent[];
+} {
+  const hold = collectorHoldGrade(primary, events, duplicateKey);
+  return {
+    record: !!collectorRecordGrade(primary, events),
+    hold,
+    donors: textDonors(primary, events, !!hold),
+  };
+}

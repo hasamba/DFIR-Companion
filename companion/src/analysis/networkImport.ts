@@ -21,7 +21,14 @@
 
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
-import { interleave, noteNetworkStream } from "./networkImportDecisions.js";
+import {
+  selectTelemetry,
+  noteNetworkStream,
+  selectFlows,
+  ungradedCounts,
+  type UngradedCounts,
+} from "./networkImportDecisions.js";
+import { admitLateRecords, attachLateRaisers } from "./lateRecordRaise.js";
 import { readSuricataCertificates, readSuricataTls, readZeekSsl, readZeekX509 } from "./tlsSession.js";
 import { addTls, emptyTlsObservations } from "./tlsGraphJoin.js";
 import { tlsFamilies } from "./tlsGraphRows.js";
@@ -37,7 +44,7 @@ import { addRequest, addTransfer, emptyWebObservations, joinWebChain } from "./w
 import { mapWebRows, tallyWebChains } from "./webChainRows.js";
 import { readSuricataSmb } from "./smbChainRead.js";
 import { addSmb, emptySmbOperations, joinSmbChains } from "./smbChainJoin.js";
-import { mapSmbRows, tallySmbChains } from "./smbChainRows.js";
+import { selectSmbRows } from "./smbChainRows.js";
 import { addConn, addDns, addSuricataQuery, emptyDnsObservations, joinDnsLeads } from "./dnsConnJoin.js";
 import {
   isSuricataDnsAnswer,
@@ -52,7 +59,7 @@ import {
 import { mapDnsRows, tallyDnsChains } from "./dnsWireRows.js";
 import { asciiName, isIndicatorName } from "./dnsRecord.js";
 import { looksLikeZeekTsv, parseZeekTsv } from "./zeekTsv.js";
-import { mapFlow, tallyFlow, type ConnVerdict, type FlowAgg } from "./zeekConnFlows.js";
+import { tallyFlow, type ConnVerdict, type FlowAgg } from "./zeekConnFlows.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 export { countLines } from "./zeekTsv.js";
 import {
@@ -180,7 +187,8 @@ export function inferZeekStream(row: Row): string {
   return "";
 }
 
-export interface NetworkParseResult {
+// UngradedCounts: the rows the import's pre-grade never checked against the tagger rules (#3770).
+export interface NetworkParseResult extends UngradedCounts {
   events: SiemEvent[];
   iocs: SiemIoc[];
   total: number; // records found
@@ -513,6 +521,8 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   const webObs = emptyWebObservations();
   const dnsObs = emptyDnsObservations();
   const smbOps = emptySmbOperations();
+  const late = { dns: dnsObs, web: webObs, smb: smbOps };
+  attachLateRaisers(late); // records past the DNS / web / SMB read bounds, graded as read (#3770)
   let flowHost = "";
   let alerts = 0;
   let sawSuricata = false,
@@ -607,43 +617,44 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     }
   }
 
-  // Select the flows biggest-first and truncate HERE, before handing them to the shared aggregator.
-  // That aggregator caps by "most-severe, then noisiest, then earliest" — and every flow is Info, so
-  // flows sort last and its cut would fall on them in an order that has nothing to do with volume.
-  // On the benchmark that silently discarded the 1.5 GB bulk-clone flow while keeping a 292 KB one
-  // to the same server. Pre-selecting means whatever survives is the high-volume traffic, which is
-  // the entire reason to carry flow rows at all.
+  // Every telemetry family is pre-selected in its own order (flows by bytes — networkImportDecisions.ts
+  // says why —, TLS most-seen, TLS graph leads first, web file-identity first, DNS in-window leads
+  // first, SMB in arrival order) and the families share ONE budget round-robin — the event budget
+  // less the detection rows already mapped, which outrank telemetry at the shared aggregator's cut —
+  // so the largest family (a day of dns.log) cannot evict the biggest flow at that cut, which orders
+  // Info rows by time alone. Inside an import's pre-grade scope, the rows a tagger rule raises
+  // (#3769 DNS, #3770 flow / TLS / web / SMB) are taken out before each family's cut and join the
+  // detection rows, outside the round-robin, for the aggregator to grade and cut by severity — and
+  // with them the rows an importer graded above Info, so the raised rows take no budget from those.
   const flowBudget = opts.maxEvents ?? maxEventsDefault();
-  const flows = [...flowSink.values()]
-    .sort((a, b) => (b.origBytes ?? 0) + (b.respBytes ?? 0) - ((a.origBytes ?? 0) + (a.respBytes ?? 0)))
-    .slice(0, flowBudget);
-  if (flowSink.size > flows.length) opts.debug?.omitted("over_flow_budget", flowSink.size - flows.length);
-  // Every telemetry family is pre-selected in its own order (flows by bytes, TLS most-seen, TLS
-  // graph leads first, web file-identity first, DNS in-window leads first) and the families share ONE budget round-robin
-  // — the event budget less the detection rows already mapped, which outrank telemetry at the
-  // shared aggregator's cut — so the largest family (a day of dns.log) cannot evict the biggest
-  // flow at that cut, which orders Info rows by time alone.
-  const telemetryBudget = Math.max(0, flowBudget - mapped.length);
+  const flows = selectFlows(flowSink, flowHost, flowBudget);
+  if (flows.omitted > 0) opts.debug?.omitted("over_flow_budget", flows.omitted);
   // TLS session rows (the retained sessions joined to their x509 records first) and the
   // relationship rows one upload establishes (#997) are two families.
-  const [tlsRows, tlsGraphRows] = tlsFamilies(tlsObs, flowBudget);
+  const [tlsRows, tlsGraphRows, tlsRaised, tlsNodesUngraded] = tlsFamilies(tlsObs, flowBudget);
+  admitLateRecords(late);
   pairSuricataQueries(dnsObs.dns, dnsObs.suricataQueries); // #996 — before the join reads dnsObs.dns
+  // Request and transfer rows: joined through the identifiers both records carry, each chain's
+  // indicators minted against its row key so the hash IOC's provenance names the transfer row.
+  // Tallied before DNS: both mint into iocSink, and its order is the IOC list's order.
+  const webRows = mapWebRows(tallyWebChains(webObs, joinWebChain(webObs), iocSink), flowBudget);
+  // DNS exchange rows with the leads the upload's connection records establish (#996).
+  const dnsRows = mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget);
+  // SMB operation rows, joined by file identity (not share context) and to a matching fileinfo
+  // transfer where one exists (#1085, importer half of #933 item 4).
+  const smbRows = selectSmbRows(
+    joinSmbChains(smbOps),
+    webObs.transfers,
+    smbOps.overflow,
+    flowBudget,
+    smbOps.late?.overflowRaise.get("smb"),
+    smbOps.late?.keptRaises((o) => o.locator),
+  );
   mapped.push(
-    ...interleave(
-      [
-        flows.map((f) => mapFlow(f, flowHost)),
-        tlsRows,
-        tlsGraphRows,
-        // Request and transfer rows: joined through the identifiers both records carry, each chain's
-        // indicators minted against its row key so the hash IOC's provenance names the transfer row.
-        mapWebRows(tallyWebChains(webObs, joinWebChain(webObs), iocSink), flowBudget),
-        // DNS exchange rows with the leads the upload's connection records establish (#996).
-        mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget),
-        // SMB operation rows, joined by file identity (not share context) and to a matching
-        // fileinfo transfer where one exists (#1085, importer half of #933 item 4).
-        mapSmbRows(tallySmbChains(joinSmbChains(smbOps), flowBudget), webObs.transfers, smbOps.overflow),
-      ],
-      telemetryBudget,
+    ...selectTelemetry(
+      [...flows.raised, ...tlsRaised, ...webRows.raised, ...dnsRows.raised, ...smbRows.raised],
+      [flows.ranked, tlsRows, tlsGraphRows, webRows.ranked, dnsRows.ranked, smbRows.ranked],
+      Math.max(0, flowBudget - mapped.length),
     ),
   );
 
@@ -669,5 +680,13 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     alerts,
     format,
     hostname,
+    ...ungradedCounts({
+      flowsUngraded: flows.ungraded,
+      tlsRecordsUngraded: tlsObs.raiser?.ungraded,
+      tlsNodesUngraded,
+      dnsRecordsUngraded: dnsObs.late?.ungraded,
+      webRecordsUngraded: (webObs.lateRequests?.ungraded ?? 0) + (webObs.lateTransfers?.ungraded ?? 0),
+      smbRecordsUngraded: smbOps.late?.ungraded,
+    }),
   };
 }

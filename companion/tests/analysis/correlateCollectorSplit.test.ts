@@ -258,6 +258,83 @@ describe("collector merges that must not change (#1477, #3760)", () => {
   });
 });
 
+// #3768: the held shape no longer depends on which member wins the shown row, and an unmarked merged row
+// takes no free text (message, command line, process / parent name, chain signature) from a marked one.
+const collectorMessage = "Process Create: yara64.exe launched by the Velociraptor service";
+const sysmonRich = row("s1", {
+  ...sysmonLaunch,
+  id: "s1",
+  message: collectorMessage,
+  processName: "yara64.exe",
+  parentName: "velociraptor.exe",
+});
+// An authoritative EDR reading of the same launch (same pid): it wins the shown row on trust or length.
+const edrReading = (source: string, description = "EDR: process yara64.exe"): ForensicEvent =>
+  row("e1", { ...edrLaunch, id: "e1", description, sources: [source] });
+const edrReadings = [
+  edrReading("CrowdStrike"),
+  edrReading("Defender"),
+  edrReading("Velociraptor", "EDR: process yara64.exe started under the collector service, full reading"),
+];
+
+describe("a held group keeps the mark whichever member is shown (#3768)", () => {
+  it("another tool's reading of the collector's launch that wins the shown row stays held", () => {
+    for (const edr of edrReadings)
+      for (const events of both(sysmonRich, edr)) {
+        const out = correlateEvents(events);
+        expect(out).toHaveLength(1);
+        expect(out[0].origin).toBe("collector");
+        expect(out[0].severity).toBe("Info");
+        expect(correlateEvents(out)).toEqual(out); // second pass is a no-op
+      }
+  });
+
+  it("an exact duplicate pair sharing a pid stays one unmarked row with no collector text (#3760)", () => {
+    const a = row("e1", {
+      origin: "collector",
+      pid: 4242,
+      message: collectorMessage,
+      processName: "yara64.exe",
+      sources: ["Velociraptor"],
+    });
+    const b = row("e2", { pid: 4242, sources: ["Velociraptor"] });
+    for (const events of both(a, b)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(1);
+      expect(out[0].origin).toBeUndefined();
+      expect(out[0].message).toBeUndefined();
+      expect(out[0].processName).toBeUndefined();
+      expect(correlateEvents(out)).toEqual(out);
+    }
+  });
+
+  it("an above-Info unmarked row takes no command line or message from the self-scan", () => {
+    const medium = row("d1", {
+      severity: "Medium",
+      description: "Defender: suspicious tool on disk",
+      sources: ["Defender"],
+    });
+    const scan = selfScan("y1", {
+      commandLine: `"${TOOL}" -r rules.yar C:\\`,
+      message: collectorMessage,
+      processName: "yara64.exe",
+      parentName: "velociraptor.exe",
+      chainSignature: "velociraptor.exe>yara64.exe",
+    });
+    for (const events of both(scan, medium)) {
+      const out = correlateEvents(events);
+      expect(out).toHaveLength(1);
+      expect(out[0].id).toBe("d1");
+      expect(out[0].severity).toBe("Medium");
+      expect(out[0].origin).toBeUndefined();
+      for (const k of ["commandLine", "message", "processName", "parentName", "chainSignature"] as const)
+        expect(out[0][k]).toBeUndefined();
+      expect(out[0].sha256).toBe(HASH); // facts about the shared object still carry
+      expect(correlateEvents(out)).toEqual(out);
+    }
+  });
+});
+
 // ── settle: the real state merge, then the route-seam tagger on the persisted rows ──
 
 const RULES = `listing_rule:
@@ -268,6 +345,11 @@ const RULES = `listing_rule:
 edr_rule:
   any:
     - { field: description, contains: ['EDR: process'] }
+  tags: ['probe']
+  severity: High
+self_scan_cmd_rule:
+  any:
+    - { field: commandLine, contains: ['-r rules.yar'] }
   tags: ['probe']
   severity: High
 `;
@@ -346,6 +428,44 @@ describe("the settle tagger raises the real row and holds the collector row (#37
       const raised = timeline.find((e) => e.id === "m1");
       expect(raised?.severity).toBe("High");
       expect(raised?.origin).toBeUndefined();
+    }
+  });
+});
+
+describe("the settle tagger holds the collector's launch whichever reading is shown (#3768)", () => {
+  it("an EDR reading that wins the shown row is not raised on its own or the collector's text", async () => {
+    for (const edr of edrReadings)
+      for (const events of both(sysmonRich, edr)) {
+        const caseId = `c-${edr.sources?.[0]}-${events[0].id}`;
+        const cases = new CaseStore(dir);
+        await cases.createCase({ caseId, name: "n", investigator: "i", aiProvider: "mock" });
+        await stateStore.save(mergeDelta(emptyState(caseId), delta([...events]), ctx));
+        const added = (await stateStore.load(caseId)).forensicTimeline;
+        await autoTagNewEvents({ taggerStore, tagsStore, stateStore }, caseId, added);
+        const timeline = (await stateStore.load(caseId)).forensicTimeline;
+        expect(timeline).toHaveLength(1);
+        expect(timeline[0].severity).toBe("Info");
+        expect(timeline[0].origin).toBe("collector");
+      }
+  });
+
+  it("a Medium row that absorbed a self-scan is not raised on the self-scan's command line", async () => {
+    const medium = row("d1", {
+      severity: "Medium",
+      description: "Defender: suspicious tool on disk",
+      sources: ["Defender"],
+    });
+    const scan = selfScan("y1", { commandLine: `"${TOOL}" -r rules.yar C:\\` });
+    for (const [caseId, events] of [
+      ["c1", [scan, medium]],
+      ["c2", [medium, scan]],
+    ] as const) {
+      await stateStore.save(mergeDelta(emptyState(caseId), delta([...events]), ctx));
+      const added = (await stateStore.load(caseId)).forensicTimeline;
+      await autoTagNewEvents({ taggerStore, tagsStore, stateStore }, caseId, added);
+      const timeline = (await stateStore.load(caseId)).forensicTimeline;
+      expect(timeline).toHaveLength(1);
+      expect(timeline[0].severity).toBe("Medium");
     }
   });
 });

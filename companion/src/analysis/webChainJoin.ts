@@ -21,8 +21,10 @@
 //
 // Every identifier bucket is bounded during index construction (BUCKET_MAX): a repeated flow id
 // or fuid across thousands of records is attacker-shaped input and must not make the join
-// quadratic. Records past WEB_OBSERVATIONS_MAX are counted per source and never read, and an
-// absence is then worded "not among the records read", never "not in this upload".
+// quadratic. Records past WEB_OBSERVATIONS_MAX are counted per source and never joined, and an
+// absence is then worded "not among the records read", never "not in this upload". Inside an
+// import's pre-grade scope each is graded first, and one a tagger rule raises is kept beside the
+// retained ones (lateRecordRaise.ts, #3770).
 
 import type { CoverageKind } from "./canonicalWeb.js";
 import type {
@@ -31,6 +33,7 @@ import type {
   TransferObservation,
   TransferSource,
 } from "./webChainRead.js";
+import type { LateRecordRaiser } from "./lateRecordRaise.js";
 
 /** Bodies named on a request row; the rest are counted. */
 export const WEB_BODIES_MAX = 8;
@@ -107,6 +110,9 @@ export interface WebObservations {
   /** Records past WEB_OBSERVATIONS_MAX, per source — never read, never joined. */
   requestsOverflow: Map<RequestSource, number>;
   transfersOverflow: Map<TransferSource, number>;
+  /** Records past the bound a tagger rule raises (#3770); absent outside a pre-grade scope. */
+  lateRequests?: LateRecordRaiser<RequestObservation>;
+  lateTransfers?: LateRecordRaiser<TransferObservation>;
 }
 
 export function emptyWebObservations(): WebObservations {
@@ -118,13 +124,13 @@ const bump = <K>(m: Map<K, number>, k: K): void => {
 };
 
 export function addRequest(sink: WebObservations, o: RequestObservation): void {
-  if (sink.requests.length >= WEB_OBSERVATIONS_MAX) bump(sink.requestsOverflow, o.source);
-  else sink.requests.push(o);
+  if (sink.requests.length < WEB_OBSERVATIONS_MAX) sink.requests.push(o);
+  else if (!sink.lateRequests?.offer(o)) bump(sink.requestsOverflow, o.source);
 }
 
 export function addTransfer(sink: WebObservations, o: TransferObservation): void {
-  if (sink.transfers.length >= WEB_OBSERVATIONS_MAX) bump(sink.transfersOverflow, o.source);
-  else sink.transfers.push(o);
+  if (sink.transfers.length < WEB_OBSERVATIONS_MAX) sink.transfers.push(o);
+  else if (!sink.lateTransfers?.offer(o)) bump(sink.transfersOverflow, o.source);
 }
 
 const total = (m: Map<unknown, number>): number => [...m.values()].reduce((a, b) => a + b, 0);

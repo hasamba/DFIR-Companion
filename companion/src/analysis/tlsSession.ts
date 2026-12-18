@@ -24,6 +24,8 @@ import { isValidQueryName } from "./dnsRecord.js";
 import { identityMark, keyDigest } from "./recordIdentity.js";
 import { cleanIp, getCI, getPath, isObject, normalizeTime, str, type MappedEvent } from "./siemImport.js";
 import { certificateTag, clipTag, sessionTags } from "./tlsSessionWords.js";
+import type { Raise } from "./rowRaiser.js";
+import type { TlsShapeRaiser } from "./tlsShapeRaise.js";
 
 type Row = Record<string, unknown>;
 
@@ -517,6 +519,8 @@ export interface TlsTally {
   firstTs: string;
   /** The overflow row: shapes beyond TLS_SHAPES_MAX folded here; `first` carries no facts. */
   overflow?: boolean;
+  /** The pre-grade's raise (#3770): of the shape, or the worst of the raised shapes an overflow row holds. */
+  raise?: Raise;
 }
 
 // Every keyed fact, absent as `-`, an empty string as `e:` (its own value), free text as a digest of
@@ -575,7 +579,7 @@ export const TLS_SHAPES_MAX = 8192;
 const OVERFLOW_KEY = (o: Pick<TlsObservation, "kind" | "source">) =>
   `${o.kind === "session" ? "tls" : "cert"}|${o.source}|overflow`;
 
-export function tallyTls(o: TlsObservation, sink: Map<string, TlsTally>): void {
+export function tallyTls(o: TlsObservation, sink: Map<string, TlsTally>, raiser?: TlsShapeRaiser): void {
   // A certificate record with no identity yields no certificate row: its facts are on the session.
   if (o.kind === "certificate" && !o.cert) return;
   const key = tlsKey(o);
@@ -587,12 +591,16 @@ export function tallyTls(o: TlsObservation, sink: Map<string, TlsTally>): void {
   }
   // The shapes are attacker-controlled (a server can present a new subject per session), so the
   // map is bounded DURING ingestion, not after: past the cap a new shape joins one overflow row
-  // that shows no shape as representative.
-  if (sink.size >= TLS_SHAPES_MAX) {
-    tallyTlsOverflow(o, sink, 1, o.timestamp);
+  // that shows no shape as representative. Inside a pre-grade scope a raised shape evicts an
+  // unraised one, and one that still folds carries its raise onto the overflow row (#3770).
+  const raise = raiser?.raiseOf(o, key, sink);
+  if (sink.size >= TLS_SHAPES_MAX && !(raise && raiser!.evict(sink))) {
+    const over = tallyTlsOverflow(o, sink, 1, o.timestamp); // not inside `raiser?.`: it must always run
+    raiser?.carry(over, raise);
     return;
   }
-  sink.set(key, { first: o, count: 1, firstTs: o.timestamp });
+  sink.set(key, { first: o, count: 1, firstTs: o.timestamp, ...(raise ? { raise } : {}) });
+  raiser?.track(sink, key, raise);
 }
 
 /** `count` records of a kind and source into that kind's overflow row. */
@@ -601,19 +609,22 @@ export function tallyTlsOverflow(
   sink: Map<string, TlsTally>,
   count: number,
   ts: string,
-): void {
+): TlsTally {
   const ok = OVERFLOW_KEY(o);
   const over = sink.get(ok);
   if (over) {
     over.count += count;
     if (ts && (!over.firstTs || ts < over.firstTs)) over.firstTs = ts;
-  } else
-    sink.set(ok, {
-      first: { source: o.source, kind: o.kind, timestamp: ts },
-      count,
-      firstTs: ts,
-      overflow: true,
-    });
+    return over;
+  }
+  const created = {
+    first: { source: o.source, kind: o.kind, timestamp: ts },
+    count,
+    firstTs: ts,
+    overflow: true,
+  };
+  sink.set(ok, created);
+  return created;
 }
 
 // ───────────────────────────── rows ─────────────────────────────
@@ -710,7 +721,8 @@ function envelopeOf(o: TlsObservation, count: number): CanonicalEventEnvelope {
   });
 }
 
-function mapTlsRow(t: TlsTally): MappedEvent {
+/** `envelope: false` is a pre-grade probe (#3770): no aggregator annotator reads a TLS envelope. */
+export function mapTlsRow(t: TlsTally, envelope = true): MappedEvent {
   const o = t.first;
   const key = t.overflow ? OVERFLOW_KEY(o) : tlsKey(o);
   const mark = identityMark(key);
@@ -754,7 +766,9 @@ function mapTlsRow(t: TlsTally): MappedEvent {
     description: lossy ? `${description}${mark}` : description,
     severity: "Info",
     mitre: [],
-    canonical: envelopeOf(o, t.count),
+    // The raise of the raised shapes it holds (#3770): its words show none, so no rule re-finds it.
+    ...(t.overflow && t.raise ? { ...t.raise, mitre: [...t.raise.mitre] } : {}),
+    ...(envelope ? { canonical: envelopeOf(o, t.count) } : {}),
     aggKey: key,
     sources: [o.source.startsWith("zeek") ? "Zeek" : "Suricata"],
     ...(o.src ? { srcIp: o.src } : {}),
@@ -768,5 +782,5 @@ export function mapTlsRows(sink: Map<string, TlsTally>, budget: number): MappedE
   return [...sink.values()]
     .sort((a, b) => b.count - a.count || a.firstTs.localeCompare(b.firstTs))
     .slice(0, budget)
-    .map(mapTlsRow);
+    .map((t) => mapTlsRow(t));
 }

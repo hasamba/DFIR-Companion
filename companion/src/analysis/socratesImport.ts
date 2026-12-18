@@ -28,6 +28,7 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import { parseNetworkLogs } from "./networkImport.js";
+import { ungradedCounts, type UngradedCounts } from "./networkImportDecisions.js";
 
 type Row = Record<string, unknown>;
 
@@ -39,7 +40,8 @@ export interface SocratesImportOptions {
   debug?: ImportDebugRecorder; // #1736 — this attempt's import debug recorder
 }
 
-export interface SocratesParseResult {
+/** UngradedCounts: the eve rows the network importer's pre-grade never checked (#3770). */
+export interface SocratesParseResult extends UngradedCounts {
   events: SiemEvent[];
   iocs: SiemIoc[];
   total: number; // records found
@@ -294,6 +296,7 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
   let netEvents: SiemEvent[] = [];
   let netGroups = 0;
   let alerts = 0;
+  let ungraded: UngradedCounts = {};
   if (eve.length) {
     const net = parseNetworkLogs(JSON.stringify(eve), {
       aggregate: opts.aggregate,
@@ -302,6 +305,7 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
       maxIocs,
     });
     alerts = net.alerts;
+    ungraded = ungradedCounts(net);
     netGroups = net.groups;
     netEvents = net.events.map((e) => ({ ...e, sources: ["SO-CRATES", ...(e.sources ?? [])] }));
     for (const c of net.iocs) addIoc(iocSink, c.type, c.value);
@@ -350,5 +354,6 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
     yara: yaraRows.length,
     sigma: sigmaRows.length,
     format,
+    ...ungraded,
   };
 }

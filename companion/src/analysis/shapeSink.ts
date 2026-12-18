@@ -44,32 +44,48 @@ export function foldOverflow<T>(sink: ShapeSink<T>, source: string, ts: string, 
   } else sink.rows.set(ok, { key: ok, source, count: n, firstTs: ts, rank: 0, overflow: true });
 }
 
+/**
+ * Fold one observation. Returns the shape that folded into an overflow row because of it — the new
+ * shape itself, or the retained shape it evicted — so a caller can carry what that shape showed
+ * onto the overflow row (#3769); undefined when nothing folded.
+ */
 export function foldShape<T>(
   sink: ShapeSink<T>,
   shape: { key: string; source: string; ts: string; first: T; rank: number },
-): void {
+): ShapeRow<T> | undefined {
   const { key, source, ts, first, rank } = shape;
   const existing = sink.rows.get(key);
   if (existing) {
     existing.count += 1;
     if (ts && (!existing.firstTs || ts < existing.firstTs)) existing.firstTs = ts;
-    return;
+    return undefined;
   }
+  let folded: ShapeRow<T> | undefined;
   const retained = sink.byRank.reduce((n, set) => n + set.size, 0);
   if (retained >= sink.max) {
     const lower = sink.byRank.findIndex((set, i) => i < rank && set.size > 0);
     if (lower < 0) {
       foldOverflow(sink, source, ts, 1);
-      return;
+      return { key, source, first, count: 1, firstTs: ts, rank };
     }
     const victimKey = sink.byRank[lower].values().next().value as string;
-    const victim = sink.rows.get(victimKey)!;
+    folded = sink.rows.get(victimKey)!;
     sink.byRank[lower].delete(victimKey);
     sink.rows.delete(victimKey);
-    foldOverflow(sink, victim.source, victim.firstTs, victim.count);
+    foldOverflow(sink, folded.source, folded.firstTs, folded.count);
   }
   sink.rows.set(key, { key, source, first, count: 1, firstTs: ts, rank });
   sink.byRank[rank].add(key);
+  return folded;
+}
+
+/** Move a retained shape up to `rank` (never down); an overflow row or a missing key is left alone. */
+export function raiseShapeRank<T>(sink: ShapeSink<T>, key: string, rank: number): void {
+  const row = sink.rows.get(key);
+  if (!row || row.overflow || row.rank >= rank) return;
+  sink.byRank[row.rank].delete(key);
+  sink.byRank[rank].add(key);
+  row.rank = rank;
 }
 
 /** Highest rank first, then the most seen, then the earliest — up to `budget`. */

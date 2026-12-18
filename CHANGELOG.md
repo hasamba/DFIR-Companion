@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Defender processes started through WMI** — `ProcessCreatedUsingWmiQuery` rows are graded and shown like `ProcessCreated`, with WmiPrvSE as the parent (closes #3745)
+- **Collector-held merged rows** — a merged group of collector and matching EDR readings stays held at Info, and an unmarked merged row takes no text from collector members (closes #3768)
+- **Zeek/Suricata DNS pre-grade** — a lookup a tagger rule raises survives the DNS shape bound and the DNS event budget (closes #3769)
+- **Zeek/Suricata flow, TLS, web and SMB pre-grade** — raised rows survive each family's budget, shape bound and 65,536-record read bound; rows left ungraded past a cap are counted in the import note (closes #3770)
 - **Collector rows no longer hide real rows** — a collector self-scan or footprint row and a different Info row on the same file stay two rows, so a matching rule can raise the real one (closes #3764)
 - **Large disk reads, Azure DNS and Google Workspace summaries grade with tagger rules before their own cuts** — SIEM, EVTX XML, Hayabusa and Azure traffic files read from disk, Azure DNS lookups past its group bound, and the OAuth, Takeout and Drive-exposure summaries no longer cut a row a tagger rule grades High (closes #3752)
 - **SIEM DNS answers past the variant bound grade with tagger rules before they fold** — a fast-flux lookup whose one known-bad returned address a rule grades High stays its own row instead of folding into an overflow row that shows none of the answers (closes #3765)
