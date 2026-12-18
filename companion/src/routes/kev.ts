@@ -117,8 +117,9 @@ export function registerKevRoutes(app: Express, ctx: RouteContext): void {
       // The operator named this file, so its own error text is theirs to see. A file that is not a
       // KEV feed is a 400 they can act on, not a 500 (issue #760 — the same shape check that stops
       // import-url overwriting the catalog with a fetched body).
-      if (err instanceof KevFeedShapeError) return res.status(400).json({ error: err.message });
-      return res.status(500).json({ error: (err as Error).message });
+      // A path that names no readable file, or a file that is not JSON, is the operator's to fix too (#3794).
+      const bad = err instanceof KevFeedShapeError || err instanceof SyntaxError || isBadPathError(err);
+      return res.status(bad ? 400 : 500).json({ error: (err as Error).message });
     }
   });
 
@@ -134,4 +135,18 @@ export function registerKevRoutes(app: Express, ctx: RouteContext): void {
       return res.status(500).json({ error: (err as Error).message });
     }
   });
+}
+
+// errno codes that mean the operator-supplied path itself is wrong, not that the server failed.
+const BAD_PATH_CODES = new Set([
+  "ENOENT",
+  "EISDIR",
+  "ENOTDIR",
+  "ENAMETOOLONG",
+  "EACCES",
+  "ERR_INVALID_ARG_VALUE",
+]);
+
+function isBadPathError(err: unknown): boolean {
+  return BAD_PATH_CODES.has(String((err as NodeJS.ErrnoException | undefined)?.code ?? ""));
 }

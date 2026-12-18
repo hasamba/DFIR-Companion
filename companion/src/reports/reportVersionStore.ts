@@ -78,7 +78,8 @@ function maxVersions(): number {
 // query/path params, so anything outside this shape (a path separator, `..`, a null byte) must be
 // rejected before it reaches join()/readFile — otherwise `from=../../../../etc/hostname` would escape
 // the report-versions directory and read an arbitrary .json off disk (path traversal).
-const VALID_VERSION_ID = /^[A-Za-z0-9_-]+$/;
+// Capped at 128 (generated ids are ~33 chars) so an over-long id is "not found", not ENAMETOOLONG (#3794).
+const VALID_VERSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 function isValidVersionId(id: string): boolean {
   return VALID_VERSION_ID.test(id);

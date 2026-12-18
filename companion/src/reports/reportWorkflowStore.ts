@@ -56,7 +56,7 @@ const workflowSchema = z.object({
 });
 
 function validVersionId(value: string): boolean {
-  return /^[A-Za-z0-9_-]+$/.test(value);
+  return /^[A-Za-z0-9_-]{1,128}$/.test(value); // same cap as reportVersionStore (#3794)
 }
 
 function defaultWorkflow(versionId: string, actor: ReportActor): ReportWorkflow {

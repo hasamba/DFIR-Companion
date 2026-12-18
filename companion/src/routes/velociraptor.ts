@@ -23,6 +23,7 @@ import {
   type TimeScope,
 } from "../analysis/veloTimeScope.js";
 import type { ArtifactBundle } from "../analysis/artifactBundleStore.js";
+import { UnsafeStoreIdError } from "../storage/safeStoreId.js"; // a malformed bundle id is a 400 (#3794)
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { requireBodyCaseUnlocked } from "./bodyCaseLock.js";
@@ -326,7 +327,9 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
     try {
       bundle = await options.artifactBundleStore.get(req.params.id);
     } catch (err) {
-      return res.status(502).json({ error: (err as Error).message });
+      return res
+        .status(err instanceof UnsafeStoreIdError ? 400 : 502)
+        .json({ error: (err as Error).message });
     }
     if (!bundle) return res.status(404).json({ error: `bundle "${req.params.id}" not found` });
 
@@ -382,7 +385,9 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       });
       return res.status(200).json(saved);
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res
+        .status(err instanceof UnsafeStoreIdError ? 400 : 500)
+        .json({ error: (err as Error).message });
     }
   });
 
@@ -553,7 +558,9 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
       });
     } catch (err) {
       logLine(`[velociraptor] run bundle ERROR: ${(err as Error).message}`);
-      return res.status(err instanceof HuntSpecError ? 400 : 502).json({ error: (err as Error).message });
+      return res
+        .status(err instanceof HuntSpecError || err instanceof UnsafeStoreIdError ? 400 : 502)
+        .json({ error: (err as Error).message });
     }
   });
 

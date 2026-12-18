@@ -90,6 +90,11 @@ export function registerDropEncryptedRoutes(app: Express, ctx: RouteContext): vo
         ...(o.counts ? { counts: o.counts } : {}),
       });
     } catch (err) {
+      // The parked file's open is the first fs step, so these codes mean the rel names nothing (#3794).
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return res.status(404).json({ error: "parked collection not found" });
+      if (code === "ENAMETOOLONG" || code === "ENOTDIR")
+        return res.status(400).json({ error: `send { rel: "${DROP_ENCRYPTED}/…", password: "…" }` });
       return res
         .status(500)
         .json({ error: `the collection could not be imported: ${(err as Error).message}` });
