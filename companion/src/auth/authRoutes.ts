@@ -12,7 +12,7 @@ import { withNonce } from "../http/securityHeaders.js";
 import { readPublicAsset } from "../serverAssets.js";
 import type { TeamAuth } from "./teamAuth.js";
 import { isValidCaseId, type CaseStore } from "../storage/caseStore.js";
-import { isValidUsername } from "./authStore.js";
+import { AuthAlreadyBootstrappedError, isValidUsername } from "./authStore.js";
 import {
   isCaseRole,
   isGlobalRole,
@@ -380,6 +380,8 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
         }),
       );
     } catch (err) {
+      // A caller that passed the pre-check but lost the race inside the store (#3797).
+      if (err instanceof AuthAlreadyBootstrappedError) return res.status(409).json({ error: err.message });
       return res.status(400).json({ error: (err as Error).message });
     }
   });
