@@ -420,7 +420,8 @@ rcs.3aka3.doc (T1036.002)]`.
 Two forms are recognised: the real characters (U+202A–U+202E, U+2066–U+2069) and the form that
 appears when a log was decoded with the wrong character set, such as `â€®` in place of U+202E.
 Descriptions never contain the raw character. Each one is shown as a visible marker such as `<RLO>`,
-on every imported row. Later activity of the disguised program, such as its DLL loads or
+on every imported row. Every report format shows the same markers, the interactive HTML report
+included, in host names, sources and finding titles as well as descriptions. Later activity of the disguised program, such as its DLL loads or
 connections, gets the marker but keeps its grade. A name where the character was already replaced
 by `?` before the log was written cannot be recognised.
 
