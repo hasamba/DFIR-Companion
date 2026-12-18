@@ -43,11 +43,18 @@ const result = (over: Partial<NgsiemRunResult> = {}): NgsiemRunResult => ({
 });
 const row = { "@id": "a", "@timestamp": 1731399999000, ComputerName: "WS-01" };
 
-function fakeCtx(opts: { snapshotFails?: boolean } = {}) {
+function fakeCtx(opts: { snapshotFails?: boolean; status?: string } = {}) {
   const saveImport = vi.fn(async () => "/p");
+  const appendImport = vi.fn(async () => ({}));
   const importCrowdstrike = vi.fn(async () => ({}));
+  const resynthesizeInBackground = vi.fn();
   const ctx = {
-    store: { nextImportSeq: async () => 1, saveImport, appendImport: async () => ({}) },
+    store: {
+      nextImportSeq: async () => 1,
+      saveImport,
+      appendImport,
+      getCaseMeta: async () => ({ caseId: "c1", status: opts.status ?? "active" }),
+    },
     importLock: new ImportLock(),
     options: {
       pipeline: { importCrowdstrike },
@@ -65,10 +72,10 @@ function fakeCtx(opts: { snapshotFails?: boolean } = {}) {
     },
     runStateExclusive: <T>(_c: string, fn: () => Promise<T>) => fn(),
     demoteForensic: async () => [],
-    resynthesizeInBackground: () => undefined,
+    resynthesizeInBackground,
     pushImportCheckpoint: async () => undefined,
   } as unknown as RouteContext;
-  return { ctx, saveImport, importCrowdstrike };
+  return { ctx, saveImport, appendImport, importCrowdstrike, resynthesizeInBackground };
 }
 
 describe("landSearchResult failure paths (#2666)", () => {
@@ -88,6 +95,22 @@ describe("landSearchResult failure paths (#2666)", () => {
     expect(saveImport).not.toHaveBeenCalled();
     expect(importCrowdstrike).not.toHaveBeenCalled();
   });
+
+  it.each(["closed", "archived"])(
+    "a case %s after Falcon answered discards the rows: nothing is stored, imported or re-synthesized (#3840)",
+    async (status) => {
+      const { ctx, saveImport, appendImport, importCrowdstrike, resynthesizeInBackground } = fakeCtx({
+        status,
+      });
+      const o = await landSearchResult(ctx, spec, result({ rows: [row] }));
+      expect(o.failed).toContain("closed or archived");
+      expect(o.storedName).toBeUndefined();
+      expect(saveImport).not.toHaveBeenCalled();
+      expect(appendImport).not.toHaveBeenCalled();
+      expect(importCrowdstrike).not.toHaveBeenCalled();
+      expect(resynthesizeInBackground).not.toHaveBeenCalled();
+    },
+  );
 
   it("a failed case snapshot imports nothing into the timeline (the evidence file is kept)", async () => {
     const { ctx, saveImport, importCrowdstrike } = fakeCtx({ snapshotFails: true });

@@ -10,6 +10,10 @@
  * running import finishes and is recorded (#2404), and a running cloud collection already refuses
  * the close.
  *
+ * #3840: a CrowdStrike NG-SIEM search still waiting on Falcon is cancelled too. Once it starts
+ * writing its rows it is no longer cancellable and finishes, like an import (#2404); a search whose
+ * answer arrives after the close re-checks the case and discards its rows (crowdstrikeSiemImport.ts).
+ *
  * #3776: a closed case stays as it was when the analyst closed it. A second opinion, missed-evidence
  * review, containment check or Watson round that was in flight saves nothing once its model comes
  * back: close aborts the second opinion's and Watson's signals (stopInFlightAiRuns), and each run
@@ -28,6 +32,7 @@ const CONCLUSION_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
   "deep-pass",
   "enrichment",
   "second-look",
+  "siem-search", // #3840: only while waiting on Falcon; non-cancellable once it writes
 ]);
 
 /** Cancels the case's queued or running conclusion jobs; returns how many were cancelled. */

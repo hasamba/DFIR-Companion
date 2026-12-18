@@ -26,6 +26,7 @@ import { gradeArmOf } from "./importSettle.js";
 import { settleImportOrRecoverThenThrow } from "./importRowRecovery.js";
 import { routeSettleDeps } from "./routeSettleDeps.js";
 import { countsFromSettled, type ImportCounts } from "../analysis/importNotification.js";
+import { closedDuringRun } from "./caseCloseJobs.js";
 
 export const NGSIEM_SOURCE_LABEL = "CrowdStrike NG-SIEM";
 const EVIDENCE_SOURCE = "CrowdStrike Next-Gen SIEM";
@@ -196,6 +197,9 @@ export async function landSearchResult(
   // The first write: from here the search cannot be cancelled, and a cancel that already landed
   // stops it with nothing written (the same order as routes/importCommitJob.ts closeCancel).
   if (closeCancel()) throw new DOMException("The search was cancelled", "AbortError");
+  // #3840: the case may have been closed or archived while Falcon searched. Nothing is written then.
+  const closed = await closedDuringRun(ctx.store, spec.caseId, "CrowdStrike NG-SIEM search");
+  if (closed) return { ...base, failed: closed };
   const saved = await saveEvidence(ctx, spec, result.rows);
   const forImport = importRows(result.rows, spec.query, result);
   if (!forImport.events) return { ...base, storedName: saved.storedName };

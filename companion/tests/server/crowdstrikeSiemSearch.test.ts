@@ -293,6 +293,48 @@ describe("CrowdStrike NG-SIEM search route (#2666)", () => {
     expect(JSON.stringify(job)).not.toContain(SECRET);
   });
 
+  it("closing the case while Falcon is still searching cancels the search and imports nothing (#3840)", async () => {
+    configure();
+    let polled = false;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const inner = fakeFalcon(ROWS).fetchFn;
+    // The poll waits on the gate (the slow Falcon search) and honours the abort like real fetch.
+    const fetchFn = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/queryjobs/job1") && (init?.method ?? "GET") === "GET") {
+        polled = true;
+        await new Promise<void>((resolve, reject) => {
+          const signal = init?.signal;
+          const abort = () => reject(new DOMException("aborted", "AbortError"));
+          if (signal?.aborted) return abort();
+          signal?.addEventListener("abort", abort, { once: true });
+          void gate.then(resolve);
+        });
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+    const { app, store, superTimelineStore, jobManager } = await makeApp(fetchFn);
+    const res = await request(app)
+      .post("/cases/c1/crowdstrike/siem/search")
+      .send({ query: QUERY, title: "Encoded PowerShell on WS-07", ...recent() });
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    await pollFor("Falcon to be polled", async () => (polled ? true : undefined));
+
+    expect((await request(app).patch("/cases/c1/status").send({ status: "closed" })).status).toBe(200);
+    release();
+    const job = await pollFor("the siem-search job to end", async () => {
+      const j = jobManager.get(res.body.jobId);
+      return j && j.status !== "queued" && j.status !== "running" ? j : undefined;
+    });
+    expect(job.status).toBe("cancelled");
+    const files = await readdir(store.importsDir("c1")).catch(() => []);
+    expect(files.some((n) => n.includes("crowdstrike-ngsiem"))).toBe(false);
+    const log = await readFile(store.importsLogPath("c1"), "utf8").catch(() => "");
+    expect(log).not.toContain("crowdstrike-ngsiem");
+    expect((await superTimelineStore.query("c1", { limit: 10 })).total).toBe(0);
+  });
+
   it("a finished Run in Falcon records the hunt in the hunt-outcome ledger (#3222)", async () => {
     configure();
     const { app, store } = await makeApp(fakeFalcon(ROWS).fetchFn);
