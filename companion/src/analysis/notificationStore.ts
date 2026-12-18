@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { restrictToOwner } from "../storage/restrictToOwner.js";
 import { StateLock } from "./stateLock.js";
 import {
   NOTIFICATION_CHANNEL_TYPES,
@@ -83,7 +84,10 @@ export class NotificationConfigStore {
   // by the file path rather than a case id.
   private readonly lock = new StateLock();
 
-  constructor(private readonly file: string) {}
+  constructor(private readonly file: string) {
+    // Once, not per load(): a config.json written before #3849 stays 0644 until saved again (#3856).
+    restrictToOwner(file);
+  }
 
   async load(): Promise<NotificationChannel[]> {
     try {

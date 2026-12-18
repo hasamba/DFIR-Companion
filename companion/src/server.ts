@@ -9,6 +9,7 @@ import { isAbsolute, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CaseStore } from "./storage/caseStore.js";
 import { expandHome } from "./storage/expandHome.js";
+import { restrictToOwner } from "./storage/restrictToOwner.js";
 import type { RouteContext } from "./routes/context.js";
 import { loadOrCreateInstanceSecret } from "./analysis/instanceSecret.js";
 import { ImportLock } from "./analysis/importLock.js";
@@ -737,6 +738,8 @@ if (seaRuntime || entryPath.endsWith("server.ts") || entryPath.endsWith("server.
   // the SAME file we load here (DFIR_ENV_FILE → per-user %LOCALAPPDATA% seed → EXE-adjacent → cwd).
   const envFile = resolveEnvFilePath();
   loadDotenv({ path: envFile, quiet: true });
+  // Tighten an existing .env written before saves were owner-only, even if Settings is never saved (#3856).
+  restrictToOwner(envFile);
   logLine(`[DFIR] env file: ${envFile}`);
   // Expand a leading "~" to the user's home directory. dotenv does NOT do this
   // expansion, so DFIR_CASES_ROOT=~/Documents/cases would otherwise create a

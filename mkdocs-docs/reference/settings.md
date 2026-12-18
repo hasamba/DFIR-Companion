@@ -45,6 +45,14 @@ still shown as text, because the dashboard must not change them.
 An empty setting left in `.env` by an older version or a hand edit (a bare `KEY=` line) is removed
 the next time you save Settings, so its default applies again. Read-only settings are left as they are.
 
+### File permissions
+
+On Linux and macOS, `.env` holds your API keys, so the Companion keeps it readable by its owner only
+(mode 0600). Every Settings save writes it that way, and each start tightens an older, looser file.
+The notification channel and audit export configs (`notifications/config.json`,
+`audit-export/config.json`) get the same treatment. If the Companion cannot change a file's mode (a
+read-only mount, or a file owned by another user), it logs a warning and starts anyway.
+
 Jira and ServiceNow have the same flag and stay out of Essential — their whole block is read-only in
 the dashboard by design, a security boundary edited in `.env` and applied by a restart.
 

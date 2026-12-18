@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { restrictToOwner } from "../storage/restrictToOwner.js";
 import { StateLock } from "./stateLock.js";
 import {
   AUDIT_DESTINATION_TYPES,
@@ -65,7 +66,10 @@ export class AuditExportStore {
   // global, so the lock is keyed by the file path.
   private readonly lock = new StateLock();
 
-  constructor(private readonly file: string) {}
+  constructor(private readonly file: string) {
+    // Once, not per load(): a config.json written before #3849 stays 0644 until saved again (#3856).
+    restrictToOwner(file);
+  }
 
   async load(): Promise<AuditDestination[]> {
     try {
