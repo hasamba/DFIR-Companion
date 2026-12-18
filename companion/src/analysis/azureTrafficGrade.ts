@@ -4,7 +4,7 @@
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { SiemEvent } from "./siemImport.js";
-import type { FlowRowFields } from "./azureTrafficRows.js";
+import type { FlowPair, FlowRowFields } from "./azureTrafficRows.js";
 import { isAllowedStatus, threatGrade } from "./azureThreatMerge.js";
 import type { RowPreGrader } from "./importPreGradeScope.js";
 
@@ -29,6 +29,19 @@ export interface GroupFacts {
   leaving: number;
   /** Capture point + flow tuple + direction + day: the denied-then-allowed key. */
   pairKey: string;
+  /** The group's address pair (every pair of a group has the same two addresses): the fleet key (#3829). */
+  pair?: FlowPair;
+}
+
+/** What the volume rule needs to know about the group's host and destination when they form a fleet. */
+export interface FleetContext {
+  senders: number;
+  egressHosts: number;
+  /** This host's bytes to the address that day, over all its groups. */
+  hostBytes: number;
+  /** The median of the other senders' bytes. */
+  othersMedian: number;
+  standout: boolean;
 }
 
 export interface Grade {
@@ -54,7 +67,32 @@ export function formatBytes(n: number): string {
 
 const worse = (a: Severity, b: Severity): Severity => (SEVERITY_RANK[b] < SEVERITY_RANK[a] ? b : a);
 
-function volumeGrade(facts: GroupFacts): { severity: Severity; reason: string } | null {
+/**
+ * The volume rule for a group whose host is one of a fleet's senders (#3829, azureTrafficFleet.ts): Low,
+ * unless the host stands out — then the ordinary grade with the reason why it stood out (never raised).
+ */
+function fleetGrade(
+  ordinary: { severity: Severity; reason: string },
+  fleet: FleetContext,
+): { severity: Severity; reason: string } {
+  if (fleet.standout) {
+    const factor = fleet.othersMedian > 0 ? (fleet.hostBytes / fleet.othersMedian).toFixed(1) : "many";
+    return {
+      severity: ordinary.severity,
+      reason:
+        `${ordinary.reason}; this host sent ${formatBytes(fleet.hostBytes)} to it, ${factor}x the median ` +
+        `of the ${fleet.senders - 1} other hosts sending to the same address`,
+    };
+  }
+  return {
+    severity: "Low",
+    reason:
+      `${ordinary.reason}, but ${fleet.senders} of ${fleet.egressHosts} hosts sent 100 MiB or more to this ` +
+      `address that day: a fleet pattern (log shipping, backup, evidence collection), see the fleet summary row`,
+  };
+}
+
+function volumeGrade(facts: GroupFacts, fleet?: FleetContext): { severity: Severity; reason: string } | null {
   const azure = /^azurepublic$/i.test(facts.fields.flowType);
   const amount = formatBytes(facts.leaving);
   if (azure) {
@@ -65,15 +103,18 @@ function volumeGrade(facts: GroupFacts): { severity: Severity; reason: string } 
         }
       : null;
   }
-  if (facts.leaving >= EXTERNAL_HIGH_BYTES)
-    return { severity: "High", reason: `${amount} left the workload to an external address in one day` };
-  if (facts.leaving >= EXTERNAL_MEDIUM_BYTES)
-    return { severity: "Medium", reason: `${amount} left the workload to an external address in one day` };
-  return null;
+  const reason = `${amount} left the workload to an external address in one day`;
+  const ordinary =
+    facts.leaving >= EXTERNAL_HIGH_BYTES
+      ? { severity: "High" as const, reason }
+      : facts.leaving >= EXTERNAL_MEDIUM_BYTES
+        ? { severity: "Medium" as const, reason }
+        : null;
+  return ordinary && fleet ? fleetGrade(ordinary, fleet) : ordinary;
 }
 
 /** The group's grade: the highest applicable rule wins; every applicable reason is kept. */
-export function gradeFlowGroup(facts: GroupFacts, deniedBefore: boolean): Grade {
+export function gradeFlowGroup(facts: GroupFacts, deniedBefore: boolean, fleet?: FleetContext): Grade {
   let severity: Severity = "Info";
   const reasons: string[] = [];
   if (facts.threat) {
@@ -81,7 +122,7 @@ export function gradeFlowGroup(facts: GroupFacts, deniedBefore: boolean): Grade 
     severity = worse(severity, threat.severity);
     reasons.push(threat.reason);
   }
-  const volume = volumeGrade(facts);
+  const volume = volumeGrade(facts, fleet);
   if (volume) {
     severity = worse(severity, volume.severity);
     reasons.push(volume.reason);
