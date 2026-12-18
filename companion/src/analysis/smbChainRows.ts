@@ -83,22 +83,31 @@ function endpointsAgree(op: SmbObservation, t: TransferObservation): boolean {
 }
 
 // The upload's SMB fileinfo transfers by flow and transaction: a lookup per operation, not a scan
-// of every transfer (#3770 maps every chain inside a pre-grade scope, not only the budget's).
-type FileinfoIndex = Map<string, TransferObservation[]>;
+// of every transfer (#3770 maps every chain inside a pre-grade scope, not only the budget's). One
+// bucket can be large (a reused flow + transaction pair), so a match is decided once per set of facts
+// that decide it — the bucket, the operation's sensor and its endpoints — and a scan stops at the
+// second eligible candidate: only none / one / more than one matters (review of #3770).
+type FileinfoMatch = { join: SmbFileinfoJoin; transfer?: TransferObservation };
+interface FileinfoIndex {
+  buckets: Map<string, TransferObservation[]>;
+  matches: Map<string, FileinfoMatch>;
+}
 const flowTx = (flowId: string, txId: string): string => `${flowId}\u0000${txId}`;
 
 function indexFileinfo(fileinfoTransfers: readonly TransferObservation[]): FileinfoIndex {
-  const index: FileinfoIndex = new Map();
+  const buckets = new Map<string, TransferObservation[]>();
   for (const t of fileinfoTransfers) {
     if ((t.over ?? "").toUpperCase() !== "SMB" || t.source !== "suricata-fileinfo") continue;
     if (!t.flowId || !t.txId) continue;
     const key = flowTx(t.flowId, t.txId);
-    const list = index.get(key);
+    const list = buckets.get(key);
     if (list) list.push(t);
-    else index.set(key, [t]);
+    else buckets.set(key, [t]);
   }
-  return index;
+  return { buckets, matches: new Map() };
 }
+
+const emptyIndex = (): FileinfoIndex => ({ buckets: new Map(), matches: new Map() });
 
 /**
  * The fileinfo record over SMB (`app_proto: "smb"`) matching this operation's `flowId + txId` —
@@ -109,18 +118,28 @@ function indexFileinfo(fileinfoTransfers: readonly TransferObservation[]): Filei
  * More than one remaining candidate is a stated conflict, never a first-wins pick (webChainJoin.ts's
  * own rule for a shared identifier).
  */
-function matchFileinfo(
-  op: SmbObservation,
-  index: FileinfoIndex,
-): { join: SmbFileinfoJoin; transfer?: TransferObservation } {
+function matchFileinfo(op: SmbObservation, index: FileinfoIndex): FileinfoMatch {
   if (!op.flowId || !op.txId) return { join: "not applicable" };
-  const candidates = (index.get(flowTx(op.flowId, op.txId)) ?? []).filter((t) => {
-    if (op.observer?.name && t.observer?.name && op.observer.name !== t.observer.name) return false;
-    return endpointsAgree(op, t);
-  });
-  if (candidates.length === 0) return { join: "no match" };
-  if (candidates.length > 1) return { join: "conflict" };
-  return { join: "matched", transfer: candidates[0] };
+  const bucketKey = flowTx(op.flowId, op.txId);
+  const bucket = index.buckets.get(bucketKey);
+  if (!bucket) return { join: "no match" };
+  const factsKey = JSON.stringify([bucketKey, op.observer?.name ?? null, op.src ?? null, op.dst ?? null]);
+  const known = index.matches.get(factsKey);
+  if (known) return known;
+  const match = scanBucket(op, bucket);
+  index.matches.set(factsKey, match);
+  return match;
+}
+
+function scanBucket(op: SmbObservation, bucket: readonly TransferObservation[]): FileinfoMatch {
+  let found: TransferObservation | undefined;
+  for (const t of bucket) {
+    if (op.observer?.name && t.observer?.name && op.observer.name !== t.observer.name) continue;
+    if (!endpointsAgree(op, t)) continue;
+    if (found) return { join: "conflict" };
+    found = t;
+  }
+  return found ? { join: "matched", transfer: found } : { join: "no match" };
 }
 
 // SmbJoinState's "joined" case carries no fact onto the row (it is the ordinary, expected case);
@@ -274,7 +293,7 @@ function canonicalOf(
 
 function mapOperation(
   op: SmbObservation,
-  fileinfo: { join: SmbFileinfoJoin; transfer?: TransferObservation },
+  fileinfo: FileinfoMatch,
   joinState: SmbJoinState,
   operationsOmitted: number,
   envelope = true,
@@ -412,5 +431,5 @@ export function smbProbeKey(o: SmbObservation): string {
 
 export function smbProbeRow(o: SmbObservation): MappedEvent {
   const chain = joinSmbChains({ observations: [o], overflow: 0 })[0];
-  return chainRows(chain, new Map(), false)[0];
+  return chainRows(chain, emptyIndex(), false)[0];
 }
