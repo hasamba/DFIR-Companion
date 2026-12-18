@@ -112,6 +112,24 @@ function harness() {
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 describe("Duplicate hosts panel — blocking pairs first (#3531)", () => {
+  // During an import every "on hold" status and every "pairs changed" push asked for a load, and each
+  // new load discarded the one in flight: on a busy server nothing ever painted. Requests that land
+  // while a load runs now fold into one more load after it, and the first answer paints.
+  it("folds repeated loads during a slow answer into one follow-up load, and paints", async () => {
+    const h = harness();
+    const first = h.api.loadHostDuplicates("case-1");
+    for (let i = 0; i < 5; i++) void h.api.loadHostDuplicates("case-1");
+    await settle();
+    expect(h.order).toEqual(["/blocking", "/dismissed", "/"]);
+    h.answer("/blocking", { ok: true, body: { pending: [BLOCK_A] } });
+    h.answer("/dismissed", { ok: true, body: { dismissed: [] } });
+    h.answer("/", { ok: true, body: { pending: [BLOCK_A] } });
+    await first;
+    expect(h.badge.style.display).toBe("");
+    expect(h.body.innerHTML).toContain("win11");
+    expect(h.order).toHaveLength(6); // the one follow-up load, not five
+  });
+
   it("asks for the cheap lists before the full one", async () => {
     const h = harness();
     void h.api.loadHostDuplicates("case-1");

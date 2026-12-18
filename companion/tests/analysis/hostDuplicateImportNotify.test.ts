@@ -43,7 +43,12 @@ async function seed(assets: string[]): Promise<void> {
 // The check is coalesced per case (#2584, hostDuplicateNotify.ts); these tests run it with no
 // quiet period so they observe one kick's outcome. Coalescing has its own suite.
 function analysis(
-  extra: { superTimelineStore?: unknown; quietMs?: number; onHostDuplicates?: (caseId: string) => void } = {},
+  extra: {
+    superTimelineStore?: unknown;
+    quietMs?: number;
+    onHostDuplicates?: (caseId: string) => void;
+    jobManager?: unknown;
+  } = {},
 ) {
   return createCaptureAnalysis({
     store: cases,
@@ -53,8 +58,9 @@ function analysis(
       assetOverridesStore: new AssetOverridesStore(cases),
       hostDuplicateDismissalStore: new HostDuplicateDismissalStore(cases),
       ...(extra.superTimelineStore ? { superTimelineStore: extra.superTimelineStore as never } : {}),
+      ...(extra.jobManager ? { jobManager: extra.jobManager as never } : {}),
     },
-    hostDuplicateNotify: { quietMs: extra.quietMs ?? 0 },
+    hostDuplicateNotify: { quietMs: extra.quietMs ?? 0, importPollMs: 20, importSettleMs: 40 },
     hasAiProvider: () => false,
     getControl: async () => ({ enabled: false }) as never,
     setControl: async () => ({ enabled: false }) as never,
@@ -109,7 +115,9 @@ describe("import-time near-duplicate notification", () => {
     const told: string[] = [];
     analysis({ onHostDuplicates: (caseId) => told.push(caseId) }).resynthesizeInBackground("c1");
     await waitForDispatch();
-    expect(told).toEqual(["c1"]);
+    // Refreshed by every check (one before the push is due, then the one that pushes).
+    expect(told.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(told)).toEqual(new Set(["c1"]));
   });
 
   it("does not tell the dashboard when nothing is pending", async () => {
@@ -156,6 +164,28 @@ describe("import-time near-duplicate notification", () => {
     await waitForDispatch();
     await waitPastSilenceBudget();
     expect(scans).toBe(1);
+    expect(dispatchNotify).toHaveBeenCalledTimes(1);
+    a.dispose();
+  });
+
+  // The analyst is told once the import is over, not between its files, and only once per set.
+  it("holds the push while an import job runs, then sends it once", async () => {
+    await seed(["HOST-A", "host-a.corp.example.com"]);
+    let importing = true;
+    const jobManager = { hasActive: (_c: string, kind: string) => importing && kind === "import" };
+    const told: string[] = [];
+    const a = analysis({ jobManager, onHostDuplicates: (caseId) => told.push(caseId) });
+    a.resynthesizeInBackground("c1");
+    a.resynthesizeInBackground("c1");
+    await waitPastSilenceBudget();
+    expect(dispatchNotify).not.toHaveBeenCalled();
+    importing = false;
+    await waitForDispatch();
+    a.resynthesizeInBackground("c1"); // another settle with the same pairs
+    await pollFor(
+      () => `a second dashboard refresh, saw ${told.length}`,
+      async () => (told.length >= 2 ? true : undefined),
+    );
     expect(dispatchNotify).toHaveBeenCalledTimes(1);
     a.dispose();
   });
