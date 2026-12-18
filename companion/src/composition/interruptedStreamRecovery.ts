@@ -15,6 +15,9 @@
  *   - no timeline entry: its ledger batches (`<idPrefix>.<n>` under the label) are forgotten, the
  *     analyst is told (one WARN, one import activity line), and the entry is cleared.
  * The super-timeline rows the dead attempt wrote stay (analyst-only search, never the forensic record).
+ *   - its ledger cannot be read or changed: the entry stays, and the pass is tried once more. When that
+ *     fails too, the analyst is told to import the file again after a restart (review of #3803: a pass
+ *     that cleared it let the hold release and a retry drop the cut-off rows as duplicates).
  * Runs inside the start-up import hold (composition/ungradedRecovery.ts), before any import of the case.
  * Reads the timeline and the record ledger only; never the super-timeline. Never rejects: an entry it
  * could not settle stays for the next start.
@@ -41,59 +44,112 @@ async function landedLabels(deps: InterruptedStreamDeps, caseId: string): Promis
   return new Set(state.timeline.flatMap((t) => t.sourceScreenshots ?? []));
 }
 
+/** What one pass settled: imports it forgot, and entries it could not check (left for the next start). */
+export interface InterruptedStreamsResult {
+  forgotten: StreamInFlightEntry[];
+  unsettled: StreamInFlightEntry[];
+}
+
+/** One entry: forget its ledger batches when its rows never landed. True when it forgot them. */
+async function settle(
+  deps: InterruptedStreamDeps,
+  caseId: string,
+  entry: StreamInFlightEntry,
+  landed: Set<string>,
+): Promise<boolean> {
+  if (landed.has(entry.label)) return false;
+  const ledger = deps.cloudRecordStore;
+  const batches = ledger
+    ? (await ledger.claimBatches(caseId, entry.label)).filter((b) => b.startsWith(`${entry.idPrefix}.`))
+    : [];
+  if (ledger && batches.length) await ledger.setBatchesActive(caseId, batches, false);
+  return true;
+}
+
 /**
- * One case: forget the ledger of every streamed import that never merged, clear every entry it
- * settled, and return the imports it forgot. Rejects when the marker or the ledger cannot be read.
+ * One case: forget the ledger of every streamed import that never merged and clear every entry it
+ * settled. An entry whose ledger could not be read or changed keeps its marker entry (review of
+ * #3803: clearing it let a retry drop the cut-off rows as duplicates). Rejects when the marker or the
+ * timeline cannot be read.
  */
 export async function forgetInterruptedStreams(
   deps: InterruptedStreamDeps,
   caseId: string,
-): Promise<StreamInFlightEntry[]> {
+): Promise<InterruptedStreamsResult> {
   const marker = createStreamInFlight(deps.cases);
   const entries = await marker.list(caseId);
-  if (!entries.length) return [];
+  if (!entries.length) return { forgotten: [], unsettled: [] };
   const landed = await landedLabels(deps, caseId);
   const forgotten: StreamInFlightEntry[] = [];
+  const unsettled: StreamInFlightEntry[] = [];
   for (const entry of entries) {
-    if (!landed.has(entry.label)) {
-      const ledger = deps.cloudRecordStore;
-      const batches = ledger
-        ? (await ledger.claimBatches(caseId, entry.label)).filter((b) => b.startsWith(`${entry.idPrefix}.`))
-        : [];
-      if (ledger && batches.length) await ledger.setBatchesActive(caseId, batches, false);
-      forgotten.push(entry);
+    try {
+      if (await settle(deps, caseId, entry, landed)) forgotten.push(entry);
+    } catch {
+      unsettled.push(entry);
+      continue;
     }
     await marker.end(caseId, entry);
   }
-  return forgotten;
+  return { forgotten, unsettled };
 }
 
 const noticeOf = (e: StreamInFlightEntry): string =>
   `Import ${e.label} was interrupted by a restart before its rows were saved; ` +
   `import the file again (a file still in the drop folder is imported again on its own).`;
 
-/** The start-up pass for one case: the forget step, one WARN and one activity line per import. */
+const AFTER_RESTART =
+  "import the file again after a restart of the companion (the next start checks it again), " +
+  "or its records may be skipped as duplicates.";
+
+const uncheckedOf = (label: string): string =>
+  `Import ${label} was cut off by a restart and could not be checked; ${AFTER_RESTART}`;
+
+const UNCHECKED_CASE = `A streamed import a restart cut off could not be checked; if one was running, ${AFTER_RESTART}`;
+
+type Attempt = InterruptedStreamsResult | { error: unknown };
+
+async function attempt(deps: InterruptedStreamDeps, caseId: string): Promise<Attempt> {
+  try {
+    return await forgetInterruptedStreams(deps, caseId);
+  } catch (error) {
+    return { error };
+  }
+}
+
+async function tell(ctx: RouteContext, caseId: string, detail: string): Promise<void> {
+  getServerLogger().warn(`[import] ${caseId}: ${detail}`, { caseId });
+  await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
+    category: "import",
+    action: "import-interrupted",
+    detail,
+    outcome: "error",
+  });
+}
+
+/**
+ * The start-up pass for one case: the forget step, retried once when it could not settle an entry,
+ * then one WARN and one activity line per forgotten import, and per import it still could not check.
+ */
 export async function forgetInterruptedStreamsOf(ctx: RouteContext, caseId: string): Promise<void> {
-  const log = getServerLogger();
   const stateStore = ctx.options.stateStore;
   if (!stateStore) return;
-  try {
-    const deps = { cases: ctx.store, stateStore, cloudRecordStore: ctx.options.cloudRecordStore };
-    const forgotten = await forgetInterruptedStreams(deps, caseId);
-    for (const e of forgotten) {
-      log.warn(`[import] ${caseId}: ${noticeOf(e)}`, { caseId });
-      await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
-        category: "import",
-        action: "import-interrupted",
-        detail: noticeOf(e),
-        outcome: "error",
-      });
-    }
-  } catch (err) {
-    log.warn(
-      `[import] ${caseId}: could not check for streamed imports a restart interrupted: ` +
-        `${(err as Error)?.message ?? String(err)}`,
-      { caseId },
-    );
+  const deps = { cases: ctx.store, stateStore, cloudRecordStore: ctx.options.cloudRecordStore };
+  const first = await attempt(deps, caseId);
+  const needsRetry = "error" in first || first.unsettled.length > 0;
+  const second = needsRetry ? await attempt(deps, caseId) : undefined;
+  const forgotten = [
+    ...("error" in first ? [] : first.forgotten),
+    ...(second && !("error" in second) ? second.forgotten : []),
+  ];
+  for (const e of forgotten) await tell(ctx, caseId, noticeOf(e));
+  const last = second ?? first;
+  if ("error" in last) {
+    const reason = (last.error as Error)?.message ?? String(last.error);
+    const what = `could not check for streamed imports a restart interrupted: ${reason}`;
+    getServerLogger().warn(`[import] ${caseId}: ${what}`, { caseId });
+    await tell(ctx, caseId, UNCHECKED_CASE);
+    return;
   }
+  for (const e of last.unsettled) await tell(ctx, caseId, uncheckedOf(e.label));
 }

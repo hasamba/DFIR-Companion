@@ -4023,7 +4023,10 @@ had already marked as seen, logs a `WARN` line and adds an import entry to the c
 `Import <file> was interrupted by a restart before its rows were saved; import the file again.` Without
 this, importing the file again would skip every record as a duplicate, and its High and Critical events
 would never appear. Rows that the cut-off import had already written to the super-timeline stay there,
-so a search can show some of them twice. The forensic timeline is not affected.
+so a search can show some of them twice. The forensic timeline is not affected. If the server cannot
+read those records at the start, it tries once more. If that also fails, the activity log says
+`Import <file> was cut off by a restart and could not be checked`. Restart the companion and then
+import the file again. The next start checks that import again.
 
 If the fingerprints cannot be saved
 for another reason (a disk or database error), the import keeps its rows and the case log warns that

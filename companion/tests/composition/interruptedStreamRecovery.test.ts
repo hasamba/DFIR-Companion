@@ -19,7 +19,11 @@ import { ImportLock } from "../../src/analysis/importLock.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
 import { createStreamInFlight } from "../../src/routes/cloudStreamInFlight.js";
-import { forgetInterruptedStreams } from "../../src/composition/interruptedStreamRecovery.js";
+import {
+  forgetInterruptedStreams,
+  forgetInterruptedStreamsOf,
+} from "../../src/composition/interruptedStreamRecovery.js";
+import type { RouteContext } from "../../src/routes/context.js";
 import { pollFor } from "../helpers/poll.js";
 
 const FILE = "123456789012_CloudTrail_us-east-1_20261001T1000Z_EXAMPLE.json.gz";
@@ -151,13 +155,81 @@ describe("forgetInterruptedStreams (#3803)", () => {
     await marker.begin("c1", { label: "0007_ct.json.gz", idPrefix: "7" });
     await marker.begin("c1", { label: "0009_ct.json.gz", idPrefix: "9" });
 
-    const forgotten = await forgetInterruptedStreams({ cases, stateStore, cloudRecordStore: records }, "c1");
-    expect(forgotten).toEqual([{ label: "0009_ct.json.gz", idPrefix: "9" }]);
+    const result = await forgetInterruptedStreams({ cases, stateStore, cloudRecordStore: records }, "c1");
+    expect(result).toEqual({ forgotten: [{ label: "0009_ct.json.gz", idPrefix: "9" }], unsettled: [] });
     const verdict = async (key: string) =>
       (await records.classify("c1", [{ key, payloadHash: `h-${key}`, hashIdentified: false }])).verdicts[0];
     expect(await verdict("lost")).toBe("new");
     expect(await verdict("landed")).toBe("duplicate");
     expect(await verdict("other")).toBe("duplicate");
     expect(await marker.list("c1")).toEqual([]);
+  });
+});
+
+// Review of #3803: a ledger that cannot be read at start-up must not clear the entry. Before, the pass
+// logged and resolved, the start-up hold released, and a retry dropped the cut-off rows as duplicates.
+describe("an interrupted import whose ledger cannot be read at start-up (review of #3803)", () => {
+  const LOST = { label: "0009_ct.json.gz", idPrefix: "9" };
+
+  async function setUp() {
+    const cases = new CaseStore(join(root, "cases"));
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const stateStore = new StateStore(cases);
+    const records = new CloudRecordStore(cases);
+    const activity = new ActivityLogStore(cases);
+    await records.commit(
+      "c1",
+      [{ key: "lost", payloadHash: "h-lost", hashIdentified: false }],
+      ["new"],
+      "9.ef015678",
+      LOST.label,
+    );
+    const marker = createStreamInFlight(cases);
+    await marker.begin("c1", LOST);
+    const verdict = async () =>
+      (await records.classify("c1", [{ key: "lost", payloadHash: "h-lost", hashIdentified: false }]))
+        .verdicts[0];
+    const ctx = {
+      store: cases,
+      options: { stateStore, cloudRecordStore: records, activityLogStore: activity },
+    } as unknown as RouteContext;
+    const deps = { cases, stateStore, cloudRecordStore: records };
+    return { deps, records, activity, marker, verdict, ctx };
+  }
+
+  it("keeps the entry when the ledger fails, and the next start forgets its batches", async () => {
+    const s = await setUp();
+    const fail = vi.spyOn(s.records, "claimBatches").mockRejectedValueOnce(new Error("EBUSY ledger"));
+    const first = await forgetInterruptedStreams(s.deps, "c1");
+    expect(first).toEqual({ forgotten: [], unsettled: [LOST] });
+    expect(await s.marker.list("c1")).toEqual([LOST]); // still there for the next start
+    expect(await s.verdict()).toBe("duplicate");
+    fail.mockRestore();
+
+    const next = await forgetInterruptedStreams(s.deps, "c1"); // the next start-up
+    expect(next).toEqual({ forgotten: [LOST], unsettled: [] });
+    expect(await s.marker.list("c1")).toEqual([]);
+    expect(await s.verdict()).toBe("new"); // a retry imports the rows
+  });
+
+  it("retries once inside the start-up pass, so a transient failure still forgets the batches", async () => {
+    const s = await setUp();
+    vi.spyOn(s.records, "claimBatches").mockRejectedValueOnce(new Error("EBUSY ledger"));
+    await forgetInterruptedStreamsOf(s.ctx, "c1");
+    expect(await s.verdict()).toBe("new");
+    expect(await s.marker.list("c1")).toEqual([]);
+    const lines = await s.activity.load("c1", { category: "import" });
+    expect(lines.some((l) => /before its rows were saved/.test(l.detail))).toBe(true);
+  });
+
+  it("tells the analyst to re-import after a restart when the retry fails too, and keeps the entry", async () => {
+    const s = await setUp();
+    vi.spyOn(s.records, "claimBatches").mockRejectedValue(new Error("EBUSY ledger"));
+    await forgetInterruptedStreamsOf(s.ctx, "c1");
+    expect(await s.marker.list("c1")).toEqual([LOST]);
+    const could = (m: string) => /could not be checked/.test(m) && m.includes(LOST.label);
+    expect(warn.mock.calls.some(([m]: unknown[]) => could(String(m)))).toBe(true);
+    const lines = await s.activity.load("c1", { category: "import" });
+    expect(lines.some((l) => could(l.detail) && /after a restart/.test(l.detail))).toBe(true);
   });
 });
