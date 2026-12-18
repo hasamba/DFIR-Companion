@@ -368,6 +368,7 @@
     "rowDecisionDebug.ts": "analysis/ingest",
     "runEntityDelta.ts": "analysis/case",
     "siemFieldPick.ts": "analysis/ingest",
+    "siemTime.ts": "analysis/ingest",
     "siemImportDebug.ts": "analysis/ingest",
     "veloCsvRows.ts": "analysis/ingest",
     "importDebugTypes.ts": "shared",

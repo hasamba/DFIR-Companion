@@ -4,7 +4,7 @@
 // contract for the cloud importers: the row is kept, its time is left empty, and the import note
 // counts it. The raw text stays in the canonical envelope's `observed` field where one is built.
 
-import { normalizeTime } from "./siemImport.js";
+import { normalizeTime } from "./siemTime.js";
 
 // A date written as digits with separators ("18/12/2026", "18.12.2026"): a display-formatted
 // (non-ISO) portal export in a day-first locale. Date.parse cannot read it, but it IS a time, and

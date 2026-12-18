@@ -192,9 +192,10 @@ time. The text it carried stays in the event's evidence. The import note counts 
 and Entra sign-ins (not yet to the Exchange mailbox and Entra directory changes, which still keep
 the text), Defender XDR advanced-hunting exports (every table), Azure Activity, AWS
 CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage logs, Security
-Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV) and Chainsaw, including a large or gzipped export
-read in batches. In Security Onion and TheHive exports, a time written as digits only (epoch
-seconds or milliseconds) is read as a time, not as text.
+Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV), Chainsaw, SIEM / EDR JSON exports and Windows
+Event Log XML, including a large or gzipped export read in batches. In Security Onion and TheHive
+exports, a time written as digits only (epoch seconds or milliseconds) is read as a time, not as
+text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated.
 
 ### Overlapping exports of the same log
 
