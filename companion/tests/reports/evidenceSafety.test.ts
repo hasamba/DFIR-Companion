@@ -238,3 +238,115 @@ describe("the warning", () => {
     expect(entry.detail).toMatch(/^docx export produced with a warning — 4 live indicator/);
   });
 });
+
+// #3787: on a large case the check froze the server — one RegExp per IOC and one `includes` per
+// tag fragment, each over the whole multi-MB output. It is now one pass per question; these pin
+// the speed and that the verdicts did not move.
+describe("checkEvidenceSafety at scale (#3787)", () => {
+  // The rule the scanner replaced, kept as the oracle it must agree with.
+  function oracle(value: string, output: string): boolean {
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\w.@-])${escaped}(?![\\w-]|\\.\\w)`).test(output);
+  }
+
+  function liveValues(state: InvestigationState, output: string): string[] {
+    return checkEvidenceSafety(state, output, { unescaped: false }).map((f) => f.value);
+  }
+
+  it("finishes 5000 domain + 5000 IPv4 IOCs and 20000 tag-carrying events over 5 MB quickly", () => {
+    const state = emptyState("c1");
+    for (let i = 0; i < 5000; i++) {
+      state.iocs.push({ id: `d${i}`, type: "domain", value: `host${i}.example.com`, firstSeen: "" });
+      state.iocs.push({
+        id: `p${i}`,
+        type: "ip",
+        value: `198.51.${i % 256}.${(i * 7) % 256}`,
+        firstSeen: "",
+      });
+    }
+    for (let i = 0; i < 20_000; i++) {
+      state.forensicTimeline.push(ev(`e${i}`, `<script>alert(${i})</script> <img src=x onerror=a${i}>`));
+    }
+    const output = "lorem &lt;script&gt;alert(1) host-x.example.org 198[.]51[.]1[.]1 <p>para</p> ".repeat(
+      70_000,
+    );
+    const t0 = Date.now();
+    expect(checkEvidenceSafety(state, output)).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  it("agrees with the bounded-regex rule on every boundary context", () => {
+    const values = [
+      "192.0.2.1",
+      "evil.example",
+      "*.evil.example",
+      "c2_node.evil.example",
+      "xn--e1afmkfd.example",
+      "пример.example",
+    ];
+    const contexts = [
+      "192.0.2.10",
+      "192.0.2.1",
+      "at 192.0.2.1.",
+      "x192.0.2.1",
+      "notevil.example",
+      "evil.example.net",
+      "sub.evil.example",
+      "evil.example.",
+      "evil.example,",
+      "(evil.example)",
+      "user@evil.example",
+      "evil.example@x",
+      "evil.example-x",
+      "evil.example..",
+      "evil.example.-",
+      "https://evil.example/path",
+      "EVIL.example",
+      "*.evil.example",
+      "c2_node.evil.example",
+      "xn--e1afmkfd.example",
+      "пример.example",
+      "xпример.example",
+      "evil.example_1",
+      "-evil.example",
+      ".evil.example",
+      "evil.example\n",
+      "",
+    ];
+    for (const value of values) {
+      for (const context of contexts) {
+        const state = emptyState("c1");
+        state.iocs.push({ id: "i", type: "domain", value, firstSeen: "" });
+        const core = value.replace(/^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$/g, "");
+        const live = liveValues(state, context).length === 1;
+        expect({ value, context, live }).toEqual({ value, context, live: oracle(core, context) });
+      }
+    }
+  });
+
+  it("reports live indicators in the case's IOC order, once each", () => {
+    const state = emptyState("c1");
+    state.iocs.push(
+      { id: "a", type: "ip", value: "192.0.2.7", firstSeen: "" },
+      { id: "b", type: "domain", value: "beta.example", firstSeen: "" },
+      { id: "c", type: "domain", value: "alpha.example", firstSeen: "" },
+      { id: "d", type: "ip", value: "192.0.2.7", firstSeen: "" },
+    );
+    expect(liveValues(state, "alpha.example then beta.example then 192.0.2.7")).toEqual([
+      "192.0.2.7",
+      "beta.example",
+      "alpha.example",
+    ]);
+  });
+
+  it("names a raw fragment repeated across many events exactly once", () => {
+    const state = emptyState("c1");
+    for (let i = 0; i < 1000; i++) state.forensicTimeline.push(ev(`e${i}`, "dropped <img src=x onerror=a>"));
+    state.forensicTimeline.push(ev("s", "<SCRIPT>alert(1)"), ev("t", "<onx=1>"));
+    const out = checkEvidenceSafety(state, "<html><script>alert(1) <img src=x onerror=a> <onx=1></html>");
+    expect(out).toEqual([
+      { kind: "unescaped-evidence", value: "<img src=x onerror=a>" },
+      { kind: "unescaped-evidence", value: "<onx=1>" },
+    ]);
+  });
+});
