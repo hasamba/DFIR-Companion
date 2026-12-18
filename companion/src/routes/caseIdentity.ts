@@ -92,7 +92,7 @@ export async function newCaseIdRefusal(ctx: RouteContext, caseId: string): Promi
  * be retired.
  */
 export async function clearStateOutlivingCase(
-  ctx: RouteContext,
+  ctx: Pick<RouteContext, "store" | "options" | "serverLogger">,
   id: string,
   actor?: AuthIdentity,
 ): Promise<void> {

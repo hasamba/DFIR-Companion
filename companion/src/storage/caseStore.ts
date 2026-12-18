@@ -6,7 +6,6 @@ import {
   stat,
   readdir,
   rename,
-  rm,
   rmdir,
   unlink,
 } from "node:fs/promises";
@@ -35,6 +34,7 @@ import { forgetCaseKeyedState } from "./caseKeyedState.js";
 import { SequenceAllocator, type SequenceKind } from "./sequenceAllocator.js";
 import { AppendOnlyLogTail } from "./appendOnlyLogTail.js";
 import { FolderMoveCounter } from "./caseFolderMoves.js";
+import { removeCaseFolder } from "./caseDeleteRecovery.js";
 import { readLogTail, readMaxSequence, type LogScope } from "./auditLogFolds.js";
 import {
   CaseAlreadyExistsError,
@@ -324,7 +324,6 @@ export class CaseStore {
   // the most dangerous method in this class (genuinely irreversible, unlike the archive/restore
   // moves), so it shouldn't silently wipe an unrelated directory that happens to share the name.
   //
-  //
   // Runs under the metadata lock (#1808), so no case.json write lands during the rm. With
   // `closedOnly`, refuses a case that is not closed or archived AT THAT MOMENT: an archive-first
   // export can run long enough for the case to be reopened after the route's own status check.
@@ -349,7 +348,8 @@ export class CaseStore {
             409,
           );
         }
-        await this.whileClosed(caseId, "deleted", () => rm(dir, { recursive: true }), ["active", "archived"]);
+        const remove = () => removeCaseFolder(this.root, caseId, dir); // #3784: crash-safe, via a tombstone
+        await this.whileClosed(caseId, "deleted", remove, ["active", "archived"]);
         this.forgetInMemory(caseId);
         await opts.afterDelete?.();
       });

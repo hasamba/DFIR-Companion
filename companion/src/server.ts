@@ -676,10 +676,10 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     auditExporter: rt.auditExporter,
     // #2311: a collection running when the server stopped is marked interrupted; Resume is the analyst's.
     cloudCollectRecoverers: cloudCollectStartupRecoverers(store, logLine),
-    // #2408: an SO-CRATES analysis still running when the server stopped is resumed.
-    socratesRecovery: scheduledSocratesRecovery,
+    socratesRecovery: scheduledSocratesRecovery, // #2408: an SO-CRATES run the stop interrupted is resumed
     regradeUngraded: app.locals.regradeUngraded, // #2891: rows a crash or a failed tagger left waiting
     custodyStore, // #3022: the demo-mode reseed records the demo's custody
+    appOptions, // #3784: an interrupted case delete clears the state that outlived the case
   });
 
   // Friendly message instead of an unhandled-error stack trace when the port is taken.
