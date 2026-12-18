@@ -290,3 +290,23 @@ describe("applyAssetOverrides keeps the #1461 reference marking", () => {
     expect(added.find((e) => e.ioc === "i-plain")?.referenced).toBeUndefined();
   });
 });
+
+describe("AssetOverridesStore.addAsset type guard (#3795)", () => {
+  it("rejects an unknown type and leaves existing overrides intact", async () => {
+    const { mkdtemp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { CaseStore } = await import("../../src/storage/caseStore.js");
+    const { AssetOverridesStore } = await import("../../src/analysis/assetOverrides.js");
+    const cases = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-asset-ov-type-")));
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const store = new AssetOverridesStore(cases);
+    await store.rename("c1", "host:a", "Renamed");
+    await expect(store.addAsset("c1", { name: "x", type: "bogus" as unknown as "host" })).rejects.toThrow(
+      /type must be one of/,
+    );
+    const ov = await store.load("c1");
+    expect(ov.renames).toEqual({ "host:a": "Renamed" });
+    expect(ov.added).toEqual([]);
+  });
+});
