@@ -931,6 +931,10 @@ when the Companion is air-gapped.
 - `DFIR_KEV_ALLOW_INTERNAL_URL=true` — allow `http` and internal addresses, for an organisation that
   mirrors the KEV feed inside its own network. Off by default.
 
+**A damaged catalog file.** If the saved `kev/catalog.json` is damaged (for example cut short by a
+full disk), the KEV tab says so and names the file. Synthesis, reports and IOC risk keep working,
+but without KEV badges, until you load the catalog again. The server log records the same message.
+
 ---
 
 ## Report Templates
