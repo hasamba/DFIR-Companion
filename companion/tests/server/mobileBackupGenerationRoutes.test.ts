@@ -106,6 +106,9 @@ describe("/cases/:id/mobile-backup-generations", () => {
   it("400s a malformed body instead of 500ing", async () => {
     const res = await request(app).post("/cases/c1/mobile-backup-generations").send({});
     expect(res.status).toBe(400);
+    // #3796: one readable line naming the field, never the raw ZodError issue dump.
+    expect(res.body.error).not.toContain("\n");
+    expect(res.body.error).toMatch(/^\w[\w.]*: /);
   });
 
   it("400s attestedSameBackup: false rather than silently recording", async () => {
