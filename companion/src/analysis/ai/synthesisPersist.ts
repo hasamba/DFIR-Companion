@@ -15,6 +15,7 @@ import { keepWatsonAnswers } from "../timeline/watsonQuestions.js";
 import { keepConcurrentAnalystText } from "../analystEdits.js";
 import { reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
 import { keepWatsonItems } from "../timeline/watsonItems.js";
+import { followCoveringFindings } from "../autoFindingFollow.js";
 import {
   applyWatsonVerdicts,
   orphanedVerdictNotice,
@@ -81,18 +82,22 @@ export async function persistSynthesis(
     // over this run's copy of that question (the fold protected the rest).
     // The same for Watson findings, next steps and Watson-marked events: the store's copy wins.
     // Watson's verdicts on synthesis findings as stored now (#2682), applied to this run's findings.
-    const merged = applyWatsonVerdicts(
-      withVerdicts(
-        {
-          // An analyst edit, accept or keep-mine on the Attack Path or narrative during the call (#3215).
-          ...keepConcurrentAnalystText(keepWatsonItems(reconciled, latest), latest, input.loaded),
-          keyQuestions: keepWatsonAnswers(
-            reconciled.keyQuestions,
-            latest.keyQuestions,
-            input.loaded.keyQuestions,
-          ),
-        },
-        latest.watsonFindingVerdicts,
+    // Then auto findings follow the AI finding that explains all their rows (#3826) — last, so they
+    // follow the final call, Watson's verdicts included.
+    const merged = followCoveringFindings(
+      applyWatsonVerdicts(
+        withVerdicts(
+          {
+            // An analyst edit, accept or keep-mine on the Attack Path or narrative during the call (#3215).
+            ...keepConcurrentAnalystText(keepWatsonItems(reconciled, latest), latest, input.loaded),
+            keyQuestions: keepWatsonAnswers(
+              reconciled.keyQuestions,
+              latest.keyQuestions,
+              input.loaded.keyQuestions,
+            ),
+          },
+          latest.watsonFindingVerdicts,
+        ),
       ),
     );
     // Record THIS synthesis run as a durable, cross-session Investigation-Log line (#165) — imports
