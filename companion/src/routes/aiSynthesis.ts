@@ -21,6 +21,7 @@ import {
 } from "../analysis/hypothesis.js";
 import type { InvestigationQuestion, QuestionStatus } from "../analysis/stateTypes.js";
 import { sendPipelineError } from "./presidioApproval.js";
+import { CaseClosedDuringRunError, assertStillOpen } from "./caseCloseJobs.js";
 import { sendSynthesisRouteFailure } from "./analystGate.js";
 import {
   loadEventTagLabelMap,
@@ -455,7 +456,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         section: "timeline",
       });
     try {
-      const result = await options.pipeline.generateNarrative(req.params.id);
+      const result = await options.pipeline.generateNarrative(req.params.id, {
+        stillOpen: () => assertStillOpen(ctx.store, req.params.id, "narrative generation"),
+      });
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "narrative",
@@ -463,6 +466,8 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      // #3837: closed while the model ran — nothing saved, no activity line.
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }
   });

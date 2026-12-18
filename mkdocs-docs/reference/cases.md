@@ -112,9 +112,12 @@ refused too, unless they are on the short list below.
   results do not land in the closed case. A running import still finishes and is recorded.
   A second look closed while it writes its promoted rows keeps those rows, but does not
   re-synthesize: the conclusions are marked out of date. A rule-update re-scan finishes the file
-  whose tool is already running and does not start the next file.
-- Closing or archiving also stops a second opinion, a missed-evidence review, a containment check or
-  a Watson answer that is still running. Its result is discarded: the button answers "The case was
+  whose tool is already running and does not start the next file. A deep pass that Close stopped
+  answers "The case was closed or archived while the deep pass ran, so its result was discarded"
+  and leaves no "deep pass … CANCELLED" line in the activity log; a deep pass you cancel yourself
+  still logs that line.
+- Closing or archiving also stops a second opinion, a missed-evidence review, a containment check,
+  a narrative generation or a Watson answer that is still running. Its result is discarded: the button answers "The case was
   closed or archived while the … ran, so its result was discarded", and Watson's chat shows that it
   stopped because the case was closed. Reopen the case and run it again. A model that already
   answered may still show its cost on the AI cost line.

@@ -263,6 +263,8 @@ export interface DeepPassOptions {
   onCheckpoint?: (checkpoint: DeepPassCheckpoint) => Promise<void>;
   resumeFrom?: DeepPassCheckpoint;
   analysisParentRunId?: string;
+  /** #3837: throws when the case was closed while the run was stopped, so it records nothing. */
+  stillOpen?: () => Promise<void>;
 }
 
 export async function deepPass(
@@ -307,6 +309,7 @@ export async function deepPass(
     },
   });
   if (aborted) {
+    await opts.stillOpen?.(); // #3837: Close stopped it; a closed case keeps no failed run row
     // Recorded as FAILED with the pre-run state as its output: recording a success would leave an
     // analysis-run row claiming conclusions that were never synthesized.
     await recordDeepPassRun(ctx.opts.analysisRunStore, caseId, {

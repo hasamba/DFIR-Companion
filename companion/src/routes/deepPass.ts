@@ -8,6 +8,7 @@ import { getServerLogger } from "../logging/serverLogger.js";
 import type { Severity } from "../analysis/stateTypes.js";
 import { isAnalystDecisionGate, sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
+import { CASE_CLOSED_DURING_RUN, CaseClosedDuringRunError, assertStillOpen } from "./caseCloseJobs.js";
 
 /**
  * #2076: name the reads the fallback model answered after the configured model's safety filter
@@ -111,6 +112,8 @@ export function registerDeepPassRoutes(app: Express, ctx: RouteContext): void {
       minSeverity,
       ...(signal ? { signal } : {}),
       ...(resumeFrom ? { resumeFrom } : {}),
+      // #3837: a run Close stopped records no failed run row in the closed case.
+      stillOpen: () => assertStillOpen(store, caseId, "deep pass"),
       onProgress: (done, total, detail) => {
         options.jobManager?.progress(job.id, done, total, detail);
         aiStatus(caseId, "analyzing", `deep pass (${minSeverity}+) — ${detail}`);
@@ -140,7 +143,8 @@ export function registerDeepPassRoutes(app: Express, ctx: RouteContext): void {
       // #2495: without this the pill stayed at "resuming deep pass" after a failed resume.
       // Rethrown so the job manager still marks the job failed.
       const message = String((error as Error).message ?? "");
-      aiStatus(job.caseId, isAnalystDecisionGate(error) ? "blocked" : "error", message);
+      if (error instanceof CaseClosedDuringRunError) aiStatus(job.caseId, "idle", message);
+      else aiStatus(job.caseId, isAnalystDecisionGate(error) ? "blocked" : "error", message);
       throw error;
     }
     aiStatus(job.caseId, "idle", result.aborted ? "deep pass cancelled — nothing was written" : undefined);
@@ -201,6 +205,13 @@ export function registerDeepPassRoutes(app: Express, ctx: RouteContext): void {
       return res.status(200).json(result);
     } catch (error) {
       const message = String((error as Error).message ?? "");
+      // #3837: Close stopped the run — nothing recorded, no activity line.
+      if (error instanceof CaseClosedDuringRunError) {
+        if (registered)
+          await options.jobManager?.fail(registered.jobId, error, { code: CASE_CLOSED_DURING_RUN });
+        aiStatus(caseId, "idle", message);
+        return res.status(409).json({ error: message });
+      }
       // FIRST, above the fail() below. Marking a held run `deep_pass_failed` with `retryable: true`
       // would invite a retry that cannot succeed: the gate is on the case, so every retry stops at
       // the same unresolved pair until the analyst merges. Hold the job and report the hold instead.
