@@ -18,9 +18,14 @@
  *   - came from that one import alone: exactly one stored file in its sources. A row the crashed
  *     import folded into (an earlier import's row, or a Chainsaw row a Hayabusa row met, #688) also
  *     names the earlier file and is never removed, even though the fold gave it the new group, and
- *   - carries a record-ledger group whose batch has no ledger row (by its id, or any batch under its
- *     stored file name: a streamed cloud import's batch is "<id>.<random>"), and no member rows.
- * Fails closed: no record store, or a ledger that cannot be read, keeps every row.
+ *   - carries a record-ledger group with no member rows (#3803). The members are written after the
+ *     LAST ledger chunk, and a ledger above 5,000 identities commits chunk by chunk, each in its own
+ *     transaction: a batch row alone proves only the first chunk. A streamed cloud import's batches
+ *     ("<id>.<random>", under its stored file name) all commit before its one merge, so its rows are
+ *     kept whenever such a batch exists.
+ * The ledger rows a removed import did commit are forgotten (the Undo switch) BEFORE its rows go, so
+ * the re-import sees those records as new; forgetting first means a stop in between only repeats it.
+ * Fails closed: no record store, or a ledger that cannot be read or forgotten, keeps every row.
  *
  * Reads the forensic timeline and the record ledger only; never the super-timeline.
  */
@@ -49,13 +54,16 @@ export interface InterruptedImport {
 
 export interface InterruptedLedgerDeps {
   stateStore: ForensicRowStore;
-  cloudRecordStore?: Pick<CloudRecordStore, "committedBatches" | "claimBatches" | "pageMembers">;
+  cloudRecordStore?: Pick<
+    CloudRecordStore,
+    "committedBatches" | "claimBatches" | "pageMembers" | "setBatchesActive"
+  >;
   runStateExclusive?: RunExclusive;
 }
 
 interface Candidate {
   label: string;
-  group: string;
+  groups: string[];
   rowIds: number[];
 }
 
@@ -71,10 +79,22 @@ async function candidatesOf(
       const batch = ledgerBatchOfGroup(group);
       if (!batch || !group || e.importBatchId || e.gradePending !== true || e.sourceScreenshots.length !== 1)
         continue;
-      const entry = byBatch.get(batch) ?? { label: e.sourceScreenshots[0] ?? batch, group, rowIds: [] };
-      byBatch.set(batch, { ...entry, rowIds: [...entry.rowIds, rowId] });
+      const entry = byBatch.get(batch) ?? { label: e.sourceScreenshots[0] ?? batch, groups: [], rowIds: [] };
+      const groups = entry.groups.includes(group) ? entry.groups : [...entry.groups, group];
+      byBatch.set(batch, { ...entry, groups, rowIds: [...entry.rowIds, rowId] });
     }
   return byBatch;
+}
+
+/** Members are written after the last ledger chunk: any member of any group means the ledger committed. */
+async function anyMember(
+  ledger: Pick<CloudRecordStore, "pageMembers">,
+  caseId: string,
+  groups: readonly string[],
+): Promise<boolean> {
+  for (const group of groups)
+    if ((await ledger.pageMembers(caseId, group, { limit: 1 })).total > 0) return true;
+  return false;
 }
 
 /** One case: remove the rows of every import whose ledger never committed. Caller holds the section. */
@@ -91,12 +111,13 @@ export async function rollBackInterruptedImports(
   const committed = await ledger.committedBatches(caseId, [...candidates.keys()]);
   const lost: Array<[string, Candidate]> = [];
   for (const [batch, c] of candidates) {
-    if (committed.has(batch) || (await ledger.claimBatches(caseId, c.label)).length) continue;
-    // Members are written after the ledger rows: any member means the ledger did commit.
-    if ((await ledger.pageMembers(caseId, c.group, { limit: 1 })).total > 0) continue;
+    if ((await ledger.claimBatches(caseId, c.label)).some((b) => b.startsWith(`${batch}.`))) continue;
+    if (await anyMember(ledger, caseId, c.groups)) continue;
     lost.push([batch, c]);
   }
   if (!lost.length) return [];
+  const forget = lost.map(([batch]) => batch).filter((batch) => committed.has(batch));
+  if (forget.length) await ledger.setBatchesActive(caseId, forget, false);
   const lock = deps.runStateExclusive ?? runUnlocked;
   await lock(caseId, () =>
     deps.stateStore.deleteForensicRows(
@@ -123,7 +144,8 @@ export async function rollBackInterruptedCase(
   const log = getServerLogger();
   try {
     if (!deps.cloudRecordStore || !(await gradeProbe(deps.stateStore, caseId)).marked) return;
-    const lost = await ctx.importLock.runExclusive(caseId, () => rollBackInterruptedImports(deps, caseId));
+    // Past the start-up hold (#3803): that hold is waiting on this very rollback (ungradedRecovery.ts).
+    const lost = await ctx.importLock.runPastHolds(caseId, () => rollBackInterruptedImports(deps, caseId));
     for (const i of lost) {
       log.warn(`[import] ${caseId}: ${noticeOf(i)}`, { caseId });
       await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {

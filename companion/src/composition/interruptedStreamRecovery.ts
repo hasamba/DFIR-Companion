@@ -1,0 +1,99 @@
+/**
+ * Start-up recovery of a streamed cloud import a restart cut off before its forensic merge (#3803).
+ *
+ * WHY. A streamed import commits its record ledger per batch and merges its forensic rows once, at the
+ * end (analysis/ingest/cloudStreamImport.ts). A kill in between (the out-of-memory stop a multi-GB
+ * export causes) leaves the ledger holding every record it read as "seen", and no forensic row. The
+ * same file imported again (the drop folder does it on its own: the file is still in drop/) then drops
+ * every record as a duplicate, so its High/Critical rows and aggregates never appear, and nobody is
+ * told. Cloud collect forgets a dead attempt's batches itself (integrations/cloudCollect/
+ * collectImport.ts `ledgerForget`); this is the same step for the button, job and drop-folder imports.
+ *
+ * WHAT IT DOES, per entry of the case's in-flight marker (routes/cloudStreamInFlight.ts):
+ *   - its import's label has a timeline entry: the merge landed (commitDelta writes the entry with the
+ *     rows), so the rows are in the case and the start-up re-grade handles them. The entry is cleared.
+ *   - no timeline entry: its ledger batches (`<idPrefix>.<n>` under the label) are forgotten, the
+ *     analyst is told (one WARN, one import activity line), and the entry is cleared.
+ * The super-timeline rows the dead attempt wrote stay (analyst-only search, never the forensic record).
+ * Runs inside the start-up import hold (composition/ungradedRecovery.ts), before any import of the case.
+ * Reads the timeline and the record ledger only; never the super-timeline. Never rejects: an entry it
+ * could not settle stays for the next start.
+ */
+import type { CloudRecordStore } from "../analysis/cloudRecordStore.js";
+import type { ForensicRowStore } from "../analysis/forensicRows.js";
+import { logActivity } from "../analysis/activityLog.js";
+import { getServerLogger } from "../logging/serverLogger.js";
+import type { RouteContext } from "../routes/context.js";
+import { createStreamInFlight, type StreamInFlightEntry } from "../routes/cloudStreamInFlight.js";
+import type { CaseStore } from "../storage/caseStore.js";
+
+export interface InterruptedStreamDeps {
+  cases: Pick<CaseStore, "stateDir" | "withCaseWrite">;
+  stateStore: Pick<ForensicRowStore, "loadOverview" | "loadOverviewWithoutIocs">;
+  cloudRecordStore?: Pick<CloudRecordStore, "claimBatches" | "setBatchesActive">;
+}
+
+async function landedLabels(deps: InterruptedStreamDeps, caseId: string): Promise<Set<string>> {
+  const store = deps.stateStore;
+  const state = store.loadOverviewWithoutIocs
+    ? await store.loadOverviewWithoutIocs(caseId)
+    : await store.loadOverview(caseId);
+  return new Set(state.timeline.flatMap((t) => t.sourceScreenshots ?? []));
+}
+
+/**
+ * One case: forget the ledger of every streamed import that never merged, clear every entry it
+ * settled, and return the imports it forgot. Rejects when the marker or the ledger cannot be read.
+ */
+export async function forgetInterruptedStreams(
+  deps: InterruptedStreamDeps,
+  caseId: string,
+): Promise<StreamInFlightEntry[]> {
+  const marker = createStreamInFlight(deps.cases);
+  const entries = await marker.list(caseId);
+  if (!entries.length) return [];
+  const landed = await landedLabels(deps, caseId);
+  const forgotten: StreamInFlightEntry[] = [];
+  for (const entry of entries) {
+    if (!landed.has(entry.label)) {
+      const ledger = deps.cloudRecordStore;
+      const batches = ledger
+        ? (await ledger.claimBatches(caseId, entry.label)).filter((b) => b.startsWith(`${entry.idPrefix}.`))
+        : [];
+      if (ledger && batches.length) await ledger.setBatchesActive(caseId, batches, false);
+      forgotten.push(entry);
+    }
+    await marker.end(caseId, entry);
+  }
+  return forgotten;
+}
+
+const noticeOf = (e: StreamInFlightEntry): string =>
+  `Import ${e.label} was interrupted by a restart before its rows were saved; ` +
+  `import the file again (a file still in the drop folder is imported again on its own).`;
+
+/** The start-up pass for one case: the forget step, one WARN and one activity line per import. */
+export async function forgetInterruptedStreamsOf(ctx: RouteContext, caseId: string): Promise<void> {
+  const log = getServerLogger();
+  const stateStore = ctx.options.stateStore;
+  if (!stateStore) return;
+  try {
+    const deps = { cases: ctx.store, stateStore, cloudRecordStore: ctx.options.cloudRecordStore };
+    const forgotten = await forgetInterruptedStreams(deps, caseId);
+    for (const e of forgotten) {
+      log.warn(`[import] ${caseId}: ${noticeOf(e)}`, { caseId });
+      await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
+        category: "import",
+        action: "import-interrupted",
+        detail: noticeOf(e),
+        outcome: "error",
+      });
+    }
+  } catch (err) {
+    log.warn(
+      `[import] ${caseId}: could not check for streamed imports a restart interrupted: ` +
+        `${(err as Error)?.message ?? String(err)}`,
+      { caseId },
+    );
+  }
+}

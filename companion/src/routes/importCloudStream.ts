@@ -16,6 +16,7 @@ import { importPlasoFileLogged } from "./importPlasoStream.js";
 import { importVeloFileLogged } from "./importVeloStream.js";
 import { importWindowsLogFileLogged, isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { routeSettleDeps, type SettleContext } from "./routeSettleDeps.js";
+import { createStreamInFlight } from "./cloudStreamInFlight.js";
 
 /**
  * The streamed cloud import seen from the routes (#2303). `/import-file`, `/import` and the job
@@ -88,6 +89,11 @@ async function importCloudFileLogged(
   const startedAt = Date.now();
   const settle = routeSettleDeps(ctx);
   const preGrade = await loadPreGradeRules(ctx.options.taggerStore); // shared with whole-file imports (#3727)
+  // #3803: a kill before the merge leaves its ledger batches "seen"; start-up forgets them. A live
+  // collection's page is left out: the collection forgets a dead attempt itself (collectImport.ts).
+  const inFlight = base.coverageGroup ? undefined : createStreamInFlight(ctx.store);
+  const entry = { label: base.label, idPrefix: base.idPrefix };
+  await inFlight?.begin(caseId, entry);
   try {
     const { state, disclosure } = await options.pipeline.importCloudFile(caseId, kind, storedPath, {
       label: base.label,
@@ -119,6 +125,8 @@ async function importCloudFileLogged(
       emitImportDebug(caseId, base.debug, "cancelled");
     }
     throw err;
+  } finally {
+    await inFlight?.end(caseId, entry);
   }
 }
 

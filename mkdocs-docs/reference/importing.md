@@ -4000,7 +4000,19 @@ restart cut off** after its rows reached the case but before the case had saved 
 at the next start the server removes that import's rows, logs a `WARN` line and adds an import entry to
 the case activity log: `Import <file> was interrupted by a restart before it finished; its N row(s)
 were removed.` Import the file again; a file still in the drop folder is imported again on its own.
-Without this, the second import would add every row a second time. If the fingerprints cannot be saved
+Without this, the second import would add every row a second time. This also covers a large import whose
+fingerprints were only partly saved. Imports into every case wait until this check has run, so a
+drop-folder re-import cannot get there first.
+
+**A large cloud export read in batches (CloudTrail, M365 / Entra, GCP / Azure Activity) that a restart
+cut off** before its events were saved: at the next start the server forgets the records that import
+had already marked as seen, logs a `WARN` line and adds an import entry to the case activity log:
+`Import <file> was interrupted by a restart before its rows were saved; import the file again.` Without
+this, importing the file again would skip every record as a duplicate, and its High and Critical events
+would never appear. Rows that the cut-off import had already written to the super-timeline stay there,
+so a search can show some of them twice. The forensic timeline is not affected.
+
+If the fingerprints cannot be saved
 for another reason (a disk or database error), the import keeps its rows and the case log warns that
 importing the same file again will add its rows twice.
 

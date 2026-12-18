@@ -16,7 +16,6 @@ import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { ImportUndoStore } from "../../src/analysis/importUndo.js";
 import { ImportLock } from "../../src/analysis/importLock.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
-import { forensicGradePendingIds } from "../../src/analysis/gradeMark.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
 import {
   ledgerBatchOfGroup,
@@ -116,17 +115,41 @@ describe("start-up rollback of an import whose record ledger never committed (#3
     expect(await hayabusaCount(restarted)).toBe(RECORDS);
   });
 
-  it("keeps the rows of an import whose ledger did commit, and re-grades them as before", async () => {
+  it("removes the rows of an import whose ledger committed but whose record relation never did (#3803)", async () => {
+    // A ledger above 5,000 identities commits chunk by chunk, each in its own transaction, and the
+    // record relation is written after the last one: no member row means the ledger may be partial.
     await crashedImport("recordMembers");
 
     const restarted = await boot();
     await restarted.regrade();
-    expect(await hayabusaCount(restarted)).toBe(RECORDS);
-    expect(await forensicGradePendingIds(restarted.stateStore, "c1")).toEqual([]);
-    expect(warn.mock.calls.some(([m]: unknown[]) => /interrupted by a restart/.test(String(m)))).toBe(false);
+    expect(await hayabusaCount(restarted)).toBe(0);
+    expect(warn.mock.calls.some(([m]: unknown[]) => /interrupted by a restart/.test(String(m)))).toBe(true);
 
+    // The crashed import's ledger rows were forgotten with its rows: the re-import adds them once.
     await importLog(restarted, hayabusaExport(0, RECORDS), `again-${FILE}`);
-    expect(await hayabusaCount(restarted)).toBe(RECORDS);
+    expect(await hayabusaCount(restarted)).toBe(RECORDS); // not 0, not 2 × RECORDS
+  });
+
+  it("holds an import that arrives while the start-up rollback has not reached its case (#3803)", async () => {
+    await crashedImport("commit");
+
+    const restarted = await boot();
+    let listed!: () => void;
+    const gate = new Promise<void>((resolve) => (listed = resolve));
+    const list = CaseStore.prototype.listCases;
+    vi.spyOn(CaseStore.prototype, "listCases").mockImplementation(async function (this: CaseStore) {
+      await gate;
+      return list.call(this);
+    });
+    const regrade = restarted.regrade();
+    // The re-import (a drop-folder sweep, a button) arrives before the rollback reached the case. Its
+    // leftover sweep would stamp the crashed rows, so the rollback would keep them: every row twice.
+    const reimport = importLog(restarted, hayabusaExport(0, RECORDS), `re-${FILE}`);
+    await new Promise((r) => setTimeout(r, 100));
+    listed();
+    await regrade;
+    await reimport;
+    expect(await hayabusaCount(restarted)).toBe(RECORDS); // not 2 × RECORDS
   });
 
   it("keeps the rows when the ledger cannot be read (fails closed)", async () => {
@@ -184,6 +207,15 @@ describe("rollBackInterruptedImports: only the rows of an import whose ledger ne
       "6",
       "0006_x.jsonl",
     );
+    await records.recordMembers("c1", [{ group: `log-6:${hex}`, ref: "k6", payloadHash: "h6" }]);
+    // #3803: a ledger that committed its first chunk and never wrote its record relation.
+    await records.commit(
+      "c1",
+      [{ key: "k8", payloadHash: "h8", hashIdentified: false }],
+      ["new"],
+      "8",
+      "0008_y.jsonl",
+    );
     // A streamed cloud import commits under "<idPrefix>.<random>" (cloudStreamImport.ts).
     await records.commit(
       "c1",
@@ -203,6 +235,10 @@ describe("rollBackInterruptedImports: only the rows of an import whose ledger ne
           sourceScreenshots: ["0002_chainsaw.json", "0005_hayabusa.jsonl"],
         }),
         row("committed", { sourceRecords: { group: `log-6:${hex}`, count: 1, refs: [] } }),
+        row("partial", {
+          sourceRecords: { group: `log-8:${hex}`, count: 1, refs: [] },
+          sourceScreenshots: ["0008_y.jsonl"],
+        }),
         row("ungrouped", {}),
         row("held", { sourceRecords: lostGroup, gradePending: "held" }),
         row("stamped", { sourceRecords: lostGroup, importBatchId: "b-settled" }),
@@ -218,7 +254,15 @@ describe("rollBackInterruptedImports: only the rows of an import whose ledger ne
     });
 
     const lost = await rollBackInterruptedImports({ stateStore, cloudRecordStore: records }, "c1");
-    expect(lost).toEqual([{ batch: "5", label: "0005_hayabusa.jsonl", rows: 1 }]);
+    expect(lost).toEqual([
+      { batch: "5", label: "0005_hayabusa.jsonl", rows: 1 },
+      { batch: "8", label: "0008_y.jsonl", rows: 1 },
+    ]);
+    // The partial ledger is forgotten, so importing the file again sees its record as new (#3803).
+    const again = await records.classify("c1", [{ key: "k8", payloadHash: "h8", hashIdentified: false }]);
+    expect(again.verdicts).toEqual(["new"]);
+    const kept = await records.classify("c1", [{ key: "k6", payloadHash: "h6", hashIdentified: false }]);
+    expect(kept.verdicts).toEqual(["duplicate"]);
     expect((await stateStore.load("c1")).forensicTimeline.map((e) => e.id).sort()).toEqual([
       "committed",
       "folded",
