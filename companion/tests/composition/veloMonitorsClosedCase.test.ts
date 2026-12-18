@@ -120,7 +120,7 @@ describe("live monitor tick on a closed case (#3804)", () => {
     expect(calls.ingests[0]).toContain("powershell.exe -nop -w hidden");
     const after = await monStore.get("c1", MON.id);
     expect(after!.cursor).toBeGreaterThan(CURSOR);
-    expect(after?.polls).toBe(MON.polls + 1);
+    expect(after?.polls).toBe((MON.polls ?? 0) + 1);
   });
 
   it("a close that lands while the read is in flight imports nothing and keeps the cursor", async () => {
@@ -140,7 +140,7 @@ describe("live monitor tick on a closed case (#3804)", () => {
     expect(calls.ingests).toHaveLength(1);
     const after = await monStore.get("c1", MON.id);
     expect(after!.cursor).toBeGreaterThan(CURSOR);
-    expect(after?.polls).toBe(MON.polls + 1);
-    expect(after?.addedEvents).toBe(MON.addedEvents + 1);
+    expect(after?.polls).toBe((MON.polls ?? 0) + 1);
+    expect(after?.addedEvents).toBe((MON.addedEvents ?? 0) + 1);
   });
 });

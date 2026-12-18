@@ -56,7 +56,12 @@ function recordingPipeline(meta: SynthMetaStore, provider = true) {
     hasSynthesisProvider: () => provider,
     synthesize: async (caseId: string) => {
       const startRevision = await meta.revision(caseId);
-      await meta.record(caseId, emptyDiff(), new Date().toISOString(), { startRevision });
+      await meta.record(caseId, emptyDiff(), new Date().toISOString(), {
+        durationMs: 0,
+        eventCount: 0,
+        iocCount: 0,
+        startRevision,
+      });
       runs.push(caseId);
       return {};
     },

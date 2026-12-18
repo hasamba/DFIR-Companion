@@ -93,7 +93,7 @@ describe("unmatched routes answer JSON, never Express's HTML page (#3781)", () =
       stateStore: new StateStore(store),
       registerServerRoutes: (a) => {
         registerIconRoutes(a);
-        registerTlsRoutes(a, { status: () => ({ mode: "test" }) as never, caCertPem: () => null });
+        registerTlsRoutes(a, { status: () => ({ mode: "test" }) as never, caCertPem: () => undefined });
       },
     });
     const icon = await request(app).get("/favicon.ico");

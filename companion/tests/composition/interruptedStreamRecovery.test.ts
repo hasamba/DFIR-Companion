@@ -140,7 +140,6 @@ describe("forgetInterruptedStreams (#3803)", () => {
       ...state,
       timeline: [
         {
-          id: "t1",
           timestamp: "2026-10-01T10:00:00Z",
           description: "AWS CloudTrail import: 1 event(s)",
           windowSequence: -1,
