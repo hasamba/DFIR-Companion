@@ -268,6 +268,21 @@
   // Velociraptor VQL hunt (one AI call). Results render in the Suggested Fleet Hunts panel below,
   // reusing its review + deploy flow. The technique name is looked up from the loaded data (not
   // passed through the inline handler) to avoid attribute-escaping pitfalls.
+  // #3813: the hunt panel sits far below the adversary hints, so every outcome of "⌖ hunt this"
+  // (a hunt, a refusal such as AI being off, a hold, a network error) scrolls there and is also
+  // written on the panel's message line — never only into a panel the analyst cannot see.
+  function revealHuntPanel() {
+    const sec = document.getElementById("sec-velohunts");
+    if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function showHuntError(msg, panel, text) {
+    if (msg) msg.textContent = `error: ${text}`;
+    if (panel)
+      panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--sev-high)">error: ${esc(text)}</div>`;
+    revealHuntPanel();
+  }
+
   function huntForTechnique(techId, btn) {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId || !techId) return;
@@ -292,15 +307,15 @@
       .then(({ ok, status, j }) => {
         // A Presidio hold waits for the analyst — it is not a failure (#1782).
         if (!ok && typeof presidioHold === "function" && presidioHold(status, j)) {
-          if (msg) msg.textContent = "";
+          const held = presidioHoldText("Technique hunt");
+          if (msg) msg.textContent = held;
           if (panel)
-            panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--text-muted)">${esc(presidioHoldText("Technique hunt"))}</div>`;
+            panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--text-muted)">${esc(held)}</div>`;
+          revealHuntPanel();
           return;
         }
         if (!ok || j.error) {
-          if (msg) msg.textContent = "";
-          if (panel)
-            panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "could not generate a hunt")}</div>`;
+          showHuntError(msg, panel, j.error || "could not generate a hunt");
           return;
         }
         renderVeloHuntSuggest(j.suggestions || []);
@@ -308,14 +323,9 @@
           msg.textContent = (j.suggestions || []).length
             ? `${j.suggestions.length} hunt(s) for ${techId} — review below ↓`
             : `no hunt generated for ${techId}`;
-        const sec = document.getElementById("sec-velohunts");
-        if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        revealHuntPanel();
       })
-      .catch((e) => {
-        if (msg) msg.textContent = "";
-        if (panel)
-          panel.innerHTML = `<div class="vhs-empty" data-safe-style="color:var(--sev-high)">error: ${esc(e.message)}</div>`;
-      })
+      .catch((e) => showHuntError(msg, panel, e.message))
       .finally(() => {
         if (btn) {
           btn.disabled = false;

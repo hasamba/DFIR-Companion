@@ -942,6 +942,7 @@ Compares the case's ATT&CK techniques against the MITRE ATT&CK Groups database t
 - Group name, aliases, and description
 - How many techniques overlap (and which ones)
 - **Likely next techniques** — techniques that matched groups use that haven't appeared in this case yet, ranked by how distinctive they are to those groups
+- **hunt this** on a technique asks the AI for a hunt and jumps to the fleet-hunt panel, whatever the outcome: the hunt, or the reason there is none (for example "AI is off for this case") on the panel's message line
 - **Gap leads from your attribution assertions** — for each attribution assertion you recorded
   (`POST /cases/:id/attribution-assertions`) whose label *is* a known ATT&CK group name or alias
   (exact match, never a substring), the techniques that group is documented to use that this case's
