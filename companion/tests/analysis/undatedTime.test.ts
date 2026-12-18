@@ -20,6 +20,12 @@ describe("normalizeTimeOrEmpty (#3783)", () => {
     expect(normalizeTimeOrEmpty("18.12.2026 13:40:43")).toBe("18.12.2026 13:40:43");
   });
 
+  it("empties an ISO-shaped date that is not a real date, including the SQL zero date (#3844)", () => {
+    expect(normalizeTimeOrEmpty("2026-13-45T10:00:00Z")).toBe("");
+    expect(normalizeTimeOrEmpty("0000-00-00T00:00:00Z")).toBe("");
+    expect(normalizeTimeOrEmpty("0000-00-00 00:00:00")).toBe("");
+  });
+
   it("leaves an empty time empty", () => {
     expect(normalizeTimeOrEmpty("")).toBe("");
     expect(normalizeTimeOrEmpty("   ")).toBe("");

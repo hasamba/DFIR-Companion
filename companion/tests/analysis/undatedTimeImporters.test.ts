@@ -40,6 +40,18 @@ describe("Microsoft 365 (#3806)", () => {
     expect(r.undatedTimes).toBe(1);
   });
 
+  it("a UAL record with the SQL zero date is undated, keeps observed and is counted (#3844)", () => {
+    const zero = "0000-00-00T00:00:00Z";
+    const r = parseM365Audit(
+      JSON.stringify([ual(zero, "New-InboxRule"), ual("2026-05-01T10:00:00Z", "Set-Mailbox")]),
+      { aggregate: false },
+    );
+    const bad = r.events.find((e) => /New-InboxRule/.test(e.description))!;
+    expect(bad.timestamp).toBe("");
+    expect(bad.canonical?.time?.observed).toBe(zero);
+    expect(r.undatedTimes).toBe(1);
+  });
+
   it("an Entra sign-in keeps its row undated and is counted", () => {
     const signIn = (time: string, upn: string): Row => ({
       createdDateTime: time,
