@@ -316,3 +316,35 @@ describe("effectiveOutOfDate — no conclusions, nothing out of date", () => {
     expect(effectiveOutOfDate(undefined, "")).toBeNull();
   });
 });
+
+// #3785: evidence in the forensic timeline and no synthesis ever finished (a restart inside the
+// auto-synthesis debounce, or a case whose AI was off at import). The #1674 rule drops the marker on
+// a never-synthesized case, so without this the pill read "up to date" over zero conclusions.
+describe("deriveAiState — evidence never synthesized (#3785)", () => {
+  it("says the evidence is not yet synthesized and paints the stale pill", () => {
+    const s = deriveAiState({ ...base, unsynthesizedEvidence: true });
+    expect(s.state).toBe("idle");
+    expect(s.outOfDate).toBe(true);
+    expect(s.detail).toContain("not yet synthesized");
+  });
+
+  it("says synthesis scheduled, not stale, while an automatic run is pending", () => {
+    const s = deriveAiState({ ...base, unsynthesizedEvidence: true, synthesisScheduled: true });
+    expect(s.state).toBe("idle");
+    expect(s.outOfDate).toBe(false);
+    expect(s.detail).toBe("synthesis scheduled");
+  });
+
+  it("lets running work and a hold win over the never-synthesized note", () => {
+    expect(deriveAiState({ ...base, unsynthesizedEvidence: true, jobs: [job()] }).state).toBe("analyzing");
+    expect(deriveAiState({ ...base, unsynthesizedEvidence: true, presidioPending: [FINDING] }).state).toBe(
+      "blocked",
+    );
+  });
+
+  it("keeps saying up to date on an empty, never-synthesized case (#1674)", () => {
+    const s = deriveAiState({ ...base, unsynthesizedEvidence: false });
+    expect(s.outOfDate).toBe(false);
+    expect(s.detail).toBe("up to date");
+  });
+});

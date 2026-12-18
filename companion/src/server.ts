@@ -315,6 +315,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     setControl,
     backfill: analysis.backfill,
     skipHeldScreenshots: analysis.skipHeldScreenshots,
+    synthesisBusy: analysis.synthesisBusy,
     flush: analysis.flush,
     indexCaptureText,
     ingestStreamed: imports.ingestStreamed,

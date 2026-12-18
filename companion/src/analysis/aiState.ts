@@ -133,6 +133,14 @@ export interface AiStateInput {
    * analysis/aiControl.ts, a layer this module may not import), absent when nothing is held.
    */
   screenshotHold?: { detail: string; gaveUp: boolean } | null;
+  /**
+   * #3785: the forensic timeline holds evidence and no synthesis has ever finished. Derived by the
+   * caller, not a marker: a restart inside the auto-synthesis debounce leaves no marker at all, and
+   * the #1674 rule (effectiveOutOfDate) hides the "AI was off" one on a never-synthesized case.
+   */
+  unsynthesizedEvidence?: boolean;
+  /** #3785: an automatic synthesis is debounced, queued or waiting — the run is coming. */
+  synthesisScheduled?: boolean;
 }
 
 const BROKEN: readonly Job["status"][] = ["failed", "interrupted"];
@@ -238,6 +246,14 @@ export function deriveAiState(input: AiStateInput): AiState {
         ? "ready — press Re-synthesize"
         : "conclusions out of date — press Re-synthesize";
     return { state: "idle", detail, ...common };
+  }
+
+  // #3785: evidence with no conclusions behind it is not "up to date". A pending automatic run says
+  // so instead, or every capture window would flash "press Re-synthesize" through the debounce.
+  if (input.synthesisScheduled) return { state: "idle", detail: "synthesis scheduled", ...common };
+  if (input.unsynthesizedEvidence) {
+    const detail = "evidence not yet synthesized — press Re-synthesize";
+    return { state: "idle", detail, ...common, outOfDate: true };
   }
 
   return {

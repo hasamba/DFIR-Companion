@@ -87,6 +87,8 @@ The top of the dashboard shows:
 
 If a synthesis you start with **Re-synthesize**, **Generate hypotheses** or a replay from the Analysis runs panel fails, the AI status shows *conclusions out of date* until a synthesis succeeds. A cancelled run, or a run held for a duplicate-host decision, does not change it.
 
+A case that has events in its forensic timeline but has never finished a synthesis shows *evidence not yet synthesized — press Re-synthesize*, not *up to date*. This happens when the AI was off at import, or when the server stopped before the automatic synthesis began. While an automatic synthesis waits to start, the AI status shows *synthesis scheduled*.
+
 ---
 
 ## Executive Summary

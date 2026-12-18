@@ -229,6 +229,9 @@ export interface RouteContext {
   // #2498: the analyst accepts the gap — the held screenshots stop being owed. Queued behind the
   // case's flush and recovery in composition/captureWindows.ts; refused when `token` is stale.
   skipHeldScreenshots(caseId: string, token: string): Promise<SkipHeldResult>;
+  // #3785: an automatic synthesis is debounced, queued or waiting, so GET ai-state can say
+  // "synthesis scheduled" rather than "not yet synthesized" over a run that is coming.
+  synthesisBusy(caseId: string): boolean;
   // Run a raw text/log blob through the full import → diff → re-synthesize pipeline (the same chain
   // as the Import button). A hoisted async function in createApp shared by the /import, /tools and
   // Velociraptor ingest paths (still there); graduated for routes/pushNotify.ts's POST /cases/:id/push.
