@@ -301,10 +301,39 @@
     paint();
   }
 
-  async function loadHostDuplicates(caseId) {
+  // One load per case on the wire at a time. During an import every "on hold" status and every
+  // "pairs changed" push asked for a load, and each new load threw away the answer of the one still
+  // running. On a busy server no answer ever came back before the next request, so nothing painted
+  // and the panel stayed hidden while the analyst was being notified about it. A request that
+  // arrives while a load for the same case is still current now earns ONE more load after it.
+  // A load made stale (an action answer, a case switch or cancel) is not waited for.
+  let hdFlight = null;
+  function loadHostDuplicates(caseId) {
+    const f = hdFlight;
+    if (f && f.caseId === caseId && f.seq === hdSeq) {
+      f.again = true;
+      return f.done;
+    }
+    const flight = { caseId, seq: 0, again: false, done: null };
+    hdFlight = flight;
+    flight.done = (async () => {
+      try {
+        await loadHostDuplicatesOnce(caseId, (seq) => {
+          flight.seq = seq;
+        });
+      } finally {
+        if (hdFlight === flight) hdFlight = null;
+      }
+      if (flight.again) await loadHostDuplicates(caseId);
+    })();
+    return flight.done;
+  }
+
+  async function loadHostDuplicatesOnce(caseId, started) {
     if (!caseId || !hdOnScreen(caseId)) return; // #2900: never a late caller for a case left
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onHdReset);
     const seq = ++hdSeq;
+    started(seq);
     const current = () => seq === hdSeq && hdCase === caseId && hdOnScreen(caseId);
     try {
       // #3531: the two cheap reads go on the wire first, so a busy connection pool never queues
