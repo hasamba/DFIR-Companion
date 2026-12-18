@@ -208,6 +208,29 @@ describe("IOC actions and sort arrows meet the 24px target by spacing (#2492)", 
     expect(rules(".tl-sortarrows").join(";")).toMatch(/flex-direction:\s*row/);
     expect(rules(".tl-sortarrows .tl-arrow").join(";")).toMatch(/min-width:\s*24px/);
   });
+
+  it("each sort arrow is 24px tall, not a 6px strip (#3814)", () => {
+    const arrow = rules(".tl-arrow").join(";");
+    expect(arrow).toMatch(/min-height:\s*24px/);
+    expect(arrow).not.toMatch(/line-height:\s*0\.8/);
+  });
+
+  it("an inactive sort arrow uses a text colour, not a border colour (#3814)", () => {
+    const arrow = rules(".tl-arrow").join(";");
+    expect(arrow).not.toMatch(/var\(--border-strong\)/);
+    expect(arrow).toMatch(/color:\s*var\(--text-muted\)/);
+  });
+});
+
+describe("toolbar label-in-name (#3814)", () => {
+  it("#aiAgentBtn's accessible name starts with its visible text", () => {
+    const m = html.match(/<button id="aiAgentBtn"([^>]*)>([^<]*)<\/button>/);
+    expect(m, "#aiAgentBtn not found").toBeTruthy();
+    const label = m![1].match(/\baria-label="([^"]*)"/)?.[1];
+    const visible = m![2].trim();
+    expect(visible).toBe("AI agents");
+    if (label !== undefined) expect(label.toLowerCase().startsWith(visible.toLowerCase())).toBe(true);
+  });
 });
 
 describe("Codex review follow-ups (#2492)", () => {

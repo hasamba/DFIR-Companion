@@ -344,6 +344,27 @@ describe("Velociraptor triage bundles — routes", () => {
     expect(hunt).not.toContain("os='linux'");
   });
 
+  // #3791: a label that sanitizes to nothing used to leave no label, so the hunt fell back to os= and
+  // reached every host of that OS. It is now a 400 before anything launches or is recorded.
+  it.each([["includeLabels"], ["excludeLabels"]])(
+    "run-bundle refuses %s the hunt could not carry, launching nothing",
+    async (key) => {
+      const seen: string[] = [];
+      const spy: VqlRunner = async (statements, opts) => {
+        seen.push(statements[0]);
+        return runner(statements, opts);
+      };
+      const made = await makeApp(spy);
+      const run = await request(made.app)
+        .post("/cases/c1/velociraptor/run-bundle")
+        .send({ bundleId: "best-practice", waitMinutes: 30, [key]: ["财务"] });
+      expect(run.status).toBe(400);
+      expect(run.body.error).toMatch(/label "财务" cannot be used in a hunt/);
+      expect(seen).toEqual([]); // no preflight, no upstream import, no hunt()
+      expect((await request(made.app).get("/cases/c1/velociraptor/hunt-jobs")).body).toEqual([]);
+    },
+  );
+
   it("run-bundle sends the bundle's CPU limit percent with the hunt", async () => {
     const seen: string[] = [];
     const spy: VqlRunner = async (statements, opts) => {

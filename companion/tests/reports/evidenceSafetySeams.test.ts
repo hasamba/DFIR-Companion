@@ -122,6 +122,25 @@ describe("an IOC inside a lookup URL's path (#3118)", () => {
   });
 });
 
+describe("a URL IOC followed by a backslash (#3807)", () => {
+  it("Markdown, HTML and DOCX defang it and raise no finding", async () => {
+    const value = "http://evil.example.com\\";
+    const state = hostileState();
+    state.iocs.push({ id: "i4", type: "url", value, firstSeen: "2026-05-01T00:00:00Z" });
+    state.forensicTimeline[0].description = `fetched ${value} and http://evil.example.com/a\\b`;
+    await stateStore.save(state);
+    const paths = await writer.writeAll("c1");
+    expect(paths.evidenceSafety).toEqual([]);
+    for (const file of [paths.markdown, paths.html]) {
+      const text = await readFile(file, "utf8");
+      expect(text).not.toMatch(/https?\\?:\/\/evil/i);
+      expect(text).toContain("evil[.]example[.]com");
+    }
+    const { evidenceSafety: docx } = await renderDocxReportChecked(state);
+    expect(docx).toEqual([]);
+  });
+});
+
 describe("when the check reports", () => {
   it("the HTML and Markdown report carry the banner, the response carries the lines, the activity log has one entry", async () => {
     check.mockReturnValue(PLANTED);

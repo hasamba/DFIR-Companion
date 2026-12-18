@@ -204,6 +204,17 @@ export class VeloQueryTimeoutError extends Error {
   }
 }
 
+/** The runner's stdout byte cap was hit and the child killed, TAGGED so a live monitor can narrow its
+ * time window instead of failing (#3821). The message is unchanged for every other caller. */
+export class VeloOutputLimitError extends Error {
+  constructor(readonly limitBytes: number) {
+    super(
+      `Velociraptor query output exceeded ${limitBytes} bytes — raise DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT (collection) / DFIR_VELOCIRAPTOR_MAX_OUTPUT, or narrow the query`,
+    );
+    this.name = "VeloOutputLimitError";
+  }
+}
+
 // One spawn attempt. A LAUNCH failure (spawn threw synchronously — which Windows does for EPERM, so the
 // 'error' event never fires — OR the async 'error' event) rejects with `spawnCode` set so the caller can
 // retry a transient one. A timeout / output-cap / non-zero exit rejects WITHOUT spawnCode (the binary
@@ -246,11 +257,7 @@ function spawnVqlOnce(
         killed = true;
         child.kill();
         clearTimeout(timer);
-        reject(
-          new Error(
-            `Velociraptor query output exceeded ${opts.maxOutputBytes} bytes — raise DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT (collection) / DFIR_VELOCIRAPTOR_MAX_OUTPUT, or narrow the query`,
-          ),
-        );
+        reject(new VeloOutputLimitError(opts.maxOutputBytes));
       }
     });
     child.stderr.on("data", (d: Buffer) => output.pushStderr(d)); // bounded tail, never fatal
@@ -969,7 +976,9 @@ export class VelociraptorClient {
   // iterates `clients()` itself, so no client id is interpolated). Like collectionResults/huntResults,
   // all interpolated values are validated/bounded so they're safe inside the VQL literals: the artifact
   // name matches its charset regex and the times are coerced to non-negative integers. Uses the larger
-  // collect cap (monitoring bursts — especially fleet-wide — can be large) and the row cap.
+  // collect BYTE cap (monitoring bursts — especially fleet-wide — can be large), but the ordinary row
+  // limit (config.maxRows, DFIR_VELOCIRAPTOR_MAX_ROWS), not the collect row cap. A window over it comes
+  // back `truncated`, and the poller splits it (#3819).
   async monitorResults(
     clientId: string,
     artifact: string,

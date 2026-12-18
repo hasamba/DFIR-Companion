@@ -18,13 +18,16 @@ import { join } from "node:path";
 import { stat } from "node:fs/promises";
 import type { CaseStore } from "../storage/caseStore.js";
 import { reconcileArchiveLabels } from "../storage/caseArchiveReconcile.js";
+import { finishInterruptedDeletes, findLegacyOrphanFolders } from "../storage/caseDeleteRecovery.js";
 import { BackupManager, resolveBackupConfig } from "../storage/backupManager.js";
 import { EvidenceIntegrityMonitor, resolveIntegrityConfig } from "../analysis/custodyIntegrity.js";
 import type { CustodyStore } from "../analysis/custody.js";
 import { milestoneEvent } from "../analysis/notifications.js";
 import type { Notifier } from "../integrations/notify/notifyDispatch.js";
 import type { AuditExporter } from "../integrations/audit/auditExporter.js";
-import { logLine, warnLine } from "../logging/serverLogger.js";
+import { getServerLogger, logLine, warnLine } from "../logging/serverLogger.js";
+import { clearStateOutlivingCase } from "../routes/caseIdentity.js";
+import type { AppOptions } from "./appOptions.js";
 import { DEMO_CASE_ID_DEFAULT, seedDemoCase } from "../analysis/seedDemoCase.js";
 import { seedDemoWithCustody } from "../analysis/seedDemoEvidence.js";
 import { resolveUpdateMode, UPDATE_CHECK_THROTTLE_MS } from "../analysis/updateCheck.js";
@@ -281,6 +284,30 @@ export interface PostListenDeps {
   regradeUngraded?: () => Promise<void>;
   /** Records the demo case's chain of custody after each demo-mode reseed (#3022). */
   custodyStore?: CustodyStore;
+  /** #3784: the route options, to clear the state that outlived a case whose delete a crash
+   * interrupted. Absent → the tombstone is still removed, with no state to clear. */
+  appOptions?: AppOptions;
+}
+
+/**
+ * #3784: a delete killed mid-rm leaves its tombstone under .deleting/ — finished here, once. A case
+ * folder with no case.json and no tombstone (a crash before the fix) is only named, never removed.
+ */
+function finishCaseDeletes(store: CaseStore, clear: (caseId: string) => Promise<void>): void {
+  void finishInterruptedDeletes(store, clear, (id, e) =>
+    warnLine(`[delete] could not finish the interrupted delete of case=${id}: ${e.message}`),
+  )
+    .then((n) => {
+      if (n > 0) logLine(`[delete] finished ${n} interrupted case delete(s)`);
+      return findLegacyOrphanFolders(store.casesRoot);
+    })
+    .then((orphans) => {
+      for (const path of orphans)
+        warnLine(
+          `[delete] ${path} has files but no case.json — it looks like an interrupted delete; it is not listed as a case and was left on disk`,
+        );
+    })
+    .catch((e: unknown) => warnLine(`[delete] interrupted-delete check failed: ${(e as Error).message}`));
 }
 
 /**
@@ -301,8 +328,13 @@ export function startPostListenTasks({
   socratesRecovery,
   regradeUngraded,
   custodyStore,
+  appOptions,
 }: PostListenDeps): void {
   void startCloudCollectRecovery({ demoMode, recoverers: cloudCollectRecoverers, log: logLine });
+  finishCaseDeletes(store, async (id) => {
+    if (appOptions)
+      await clearStateOutlivingCase({ store, options: appOptions, serverLogger: getServerLogger() }, id);
+  });
   // #2858: cases created before ids were recorded at create get recorded now, so removing one of their
   // folders by hand cannot free its number for the New Case wizard.
   void store

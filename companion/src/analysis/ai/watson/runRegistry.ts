@@ -109,15 +109,15 @@ export class WatsonRunRegistry {
   }
 
   /**
-   * Aborts every active run and every admitted message of the case with a WatsonCancelled reason;
-   * returns how many it newly aborted.
+   * Aborts every active run and every admitted message of the case with a WatsonCancelled reason
+   * (`reason` builds it; the analyst's Stop by default); returns how many it newly aborted.
    */
-  cancel(caseId: string): number {
+  cancel(caseId: string, reason?: () => WatsonCancelled): number {
     const live = [
       ...(this.runs.get(caseId) ?? []).map((r) => r.controller),
       ...(this.admissions.get(caseId) ?? []),
     ].filter((c) => !c.signal.aborted);
-    for (const c of live) c.abort(new WatsonCancelled());
+    for (const c of live) c.abort(reason?.() ?? new WatsonCancelled());
     return live.length;
   }
 

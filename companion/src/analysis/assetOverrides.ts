@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
+import { ASSET_TYPES, isAssetType } from "./assetGraph.js";
 import type { AssetType, AssetGraph, GraphAsset, GraphIoc, AssetGraphEdge } from "./assetGraph.js";
 import { SEVERITY_RANK, worstSeverity } from "./stateTypes.js";
 
@@ -16,7 +17,7 @@ import { SEVERITY_RANK, worstSeverity } from "./stateTypes.js";
 const manualAssetSchema = z.object({
   id: z.string(),
   name: z.string(),
-  type: z.enum(["host", "account", "service", "other"]),
+  type: z.enum(ASSET_TYPES),
 });
 export type ManualAsset = z.infer<typeof manualAssetSchema>;
 
@@ -236,6 +237,9 @@ export class AssetOverridesStore {
   ): Promise<{ overrides: AssetOverrides; asset: ManualAsset }> {
     const name = input.name.trim();
     if (!name) throw new Error("name is required");
+    // An unknown type would fail manualAssetSchema on the next load(), and the document-level
+    // .catch would then replace every analyst edit in the case with empty overrides (#3795).
+    if (!isAssetType(input.type)) throw new Error(`type must be one of ${ASSET_TYPES.join(", ")}`);
     return this.mutate(caseId, async () => {
       const ov = await this.load(caseId);
       const asset: ManualAsset = { id: `manual:${randomUUID()}`, name, type: input.type };

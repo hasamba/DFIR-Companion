@@ -128,6 +128,11 @@ Statistics name their output columns predictably: `count`, `min_destination.port
 The autocomplete menu is generated from the same catalogue the server validates. Aliases are
 accepted, but explanations and saved plans use the canonical name.
 
+Clicking a suggestion replaces the whole word the caret is in, and adds a space on either side
+where the pick would otherwise run into the text next to it. Before you click into the query box
+the caret is at the start, so a picked field goes in front of the existing query, followed by a
+space; finish the clause (for example with `AND`) yourself.
+
 | Field(s) | Type | Indexed | Meaning / aliases |
 |---|---|---:|---|
 | `id` | keyword | yes | Stable event ID; alias `event.id` |

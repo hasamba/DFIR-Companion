@@ -63,6 +63,16 @@ describe("/cases/:id/hunt-requirements", () => {
     expect(res.status).toBe(400);
   });
 
+  // #3796: the 400 names the field in one readable line, never the raw ZodError issue dump.
+  it("rejects an empty body with a readable field message, not a Zod issue dump", async () => {
+    const res = await request(app).post("/cases/c1/hunt-requirements").send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error).not.toContain("invalid_type");
+    expect(res.body.error).not.toContain("\n");
+    expect(res.body.error).toMatch(/^\w[\w.]*: /);
+    expect(res.body.error).toContain("decision");
+  });
+
   it("rejects a requirement with no subjectScope", async () => {
     const res = await request(app)
       .post("/cases/c1/hunt-requirements")

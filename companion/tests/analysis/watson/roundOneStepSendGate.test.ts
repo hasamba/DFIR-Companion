@@ -64,7 +64,8 @@ describe("a stop during one-step send preparation prevents the send (Codex P2 #4
     const h = await stopDuringPrep("off", p, () => true, 3);
     await h.run();
     expect(p.analyzed).toHaveLength(0);
-    expect(h.checks.n).toBe(2); // the guard's pre-check, then beforeSend
+    // The guard's pre-check, then beforeSend, then the commit point's frozen read (#3776).
+    expect(h.checks.n).toBe(3);
   });
 
   it("a reaction round: AI off during preparation → no send", async () => {

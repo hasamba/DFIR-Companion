@@ -11,7 +11,7 @@ import {
   isTerminalSocratesStatus,
   type SocratesJob,
 } from "../integrations/socrates/socratesJobStore.js";
-import { pollUntilImported } from "../integrations/socrates/socratesPoller.js";
+import { SocratesHeldError, pollUntilImported } from "../integrations/socrates/socratesPoller.js";
 import { recoverSocratesJobs } from "../integrations/socrates/socratesRecovery.js";
 import {
   SocratesSettledStore,
@@ -19,6 +19,7 @@ import {
   type SocratesSettledMarks,
   type SocratesSettledOutcome,
 } from "../integrations/socrates/socratesSettledStore.js";
+import { statusFromStore } from "../analysis/caseIngestAdmission.js";
 import { formatDropLogLines, appendDropLog, type DropLogEntry } from "../analysis/dropLog.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { logLine, warnLine } from "../logging/serverLogger.js";
@@ -63,11 +64,16 @@ export interface SocratesJobRunner {
   sealSubmission(caseId: string, submissionId: string, note?: ImportFailedItem): void;
   /** Poll one job in the background until it is imported or failed. At most one poller per job. */
   launch(caseId: string, job: SocratesJob, cfg: ToolConfig & { baseUrl: string }): void;
-  /** Startup recovery for every non-archived case: resume or mark interrupted (#2408). */
+  /** Startup recovery for every open case: resume or mark interrupted (#2408). */
   resumeAll(): Promise<void>;
+  /** The case was reopened: resume its jobs held while it was closed (#3816). Never rejects. */
+  resumeForCase(caseId: string): Promise<void>;
 }
 
 const POLL_INTERVAL_MS = 5_000;
+
+// A closed or archived case takes no background import: its SO-CRATES jobs are held (#3816).
+const isFrozen = (status: string | undefined): boolean => status === "closed" || status === "archived";
 
 const RECOVERY_FAILED_MESSAGE =
   "Interrupted by a server restart, and the analysis could not be recovered. Check the timeline, " +
@@ -83,6 +89,8 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
   const running = new Set<string>();
   const owned = (jobId: string): boolean => reserved.has(jobId) || running.has(jobId);
   const submissions = createSocratesSubmissionTracker(deps.dispatchNotify);
+  const statusOf = statusFromStore(store);
+  const held = async (caseId: string): Promise<boolean> => isFrozen(await statusOf(caseId));
 
   // SO-CRATES pollers finish independently, but every ingest mutates the SAME case state behind the
   // per-case state lock. Firing them concurrently — a 25-entry archive, or several files dropped at
@@ -136,6 +144,7 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
     if (running.has(job.jobId)) return;
     running.add(job.jobId);
     let counts: ImportCounts | undefined; // this job's settled counts; unknown is never zero (#3008)
+    let heldResult = false;
     void pollUntilImported(
       caseId,
       job,
@@ -145,8 +154,11 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
         fetchVerdicts: (m) => fetchVerdicts(baseUrl, m),
         ingest: async (cid, text, name) => {
           // Each verdict set is its own import attempt with its own recorder (#1736).
-          const r = await queueIngest(cid, () =>
-            deps.ingestStreamed(
+          // A close that lands while this import waits in the chain holds it (#3816); one already
+          // inside ingestStreamed finishes.
+          const r = await queueIngest(cid, async () => {
+            if (await held(cid)) throw new SocratesHeldError(cid);
+            return deps.ingestStreamed(
               cid,
               "socrates",
               text,
@@ -156,12 +168,13 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
               undefined,
               undefined,
               createImportDebugRecorder(),
-            ),
-          );
+            );
+          });
           counts = r.counts;
           return r;
         },
         warn: warnLine,
+        held,
       },
       // The operator's DFIR_TOOL_SOCRATES_TIMEOUT_MS is a duration: it is the wall-clock deadline,
       // and the attempt ceiling derived from it is the second bound (#927).
@@ -173,6 +186,14 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
     )
       .then(
         async (final) => {
+          // Held while the case is closed (#3816): not settled, so it reports once it imports.
+          if (!isTerminalSocratesStatus(final.status)) {
+            heldResult = true;
+            logLine(
+              `[socrates] job ${final.jobId} on case ${caseId} held: case is closed — imports after reopen`,
+            );
+            return;
+          }
           // The poller hands back its final state even when the row could not be saved (#3042).
           if (await finalOnDisk(caseId, final)) {
             submissions.settle(caseId, final, counts);
@@ -194,7 +215,17 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
           if (persisted) submissions.settle(caseId, persisted);
         },
       )
-      .finally(() => running.delete(job.jobId));
+      .finally(() => {
+        running.delete(job.jobId);
+        if (heldResult) resumeAfterHold(caseId);
+      });
+  }
+
+  // A reopen that landed while this poller still owned its held job skipped it; now that ownership
+  // is released, resume again. resumeForCase re-reads the status and does nothing while the case is
+  // closed. Run AFTER any reopen already in flight, which may have passed this job over.
+  function resumeAfterHold(caseId: string): void {
+    void (reopening.get(caseId) ?? Promise.resolve()).then(() => resumeForCase(caseId));
   }
 
   async function resumeAll(): Promise<void> {
@@ -208,38 +239,69 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
     let resumed = 0;
     let interrupted = 0;
     for (const meta of cases) {
-      // An archived case is read-only; its jobs are picked up on the first start after a restore.
-      if (meta.status === "archived") continue;
-      const { caseId } = meta;
-      try {
-        // #1866: as work of the incarnation just listed — the resumed poller inherits the scope.
-        const counts = await runInCaseScope(
-          store.casesRoot,
-          caseId,
-          async () => {
-            // Adopt the submissions a restart left unfinished, so each still sends one message. A job
-            // an earlier start already settled as failed counts as finished (#3038). When its marks
-            // cannot be read, nothing is adopted: no message can be sent twice, and the next start
-            // tries again.
-            const marks = await settled.list(caseId);
-            const { view, blocked } = await applyMarks(caseId, await jobs.list(caseId), marks);
-            submissions.adopt(caseId, view);
-            try {
-              return await recoverCase(caseId, blocked);
-            } finally {
-              await settleUnrecovered(caseId, view);
-            }
-          },
-          generationOf(meta),
-        );
-        resumed += counts.resumed;
-        interrupted += counts.interrupted;
-      } catch (err) {
-        warnLine(`[socrates] ${caseId}: could not recover analyses: ${(err as Error).message}`);
-      }
+      // An archived case is read-only and a closed one takes no import (#3816): their jobs wait for
+      // a restore or a reopen.
+      if (isFrozen(meta.status)) continue;
+      const counts = await resumeCase(meta.caseId, generationOf(meta));
+      resumed += counts.resumed;
+      interrupted += counts.interrupted;
     }
     if (resumed || interrupted)
       logLine(`[socrates] after restart: ${resumed} analysis/es resumed, ${interrupted} marked interrupted`);
+  }
+
+  // One reopen recovery per case at a time, so a double reopen never settles a job twice.
+  const reopening = new Map<string, Promise<void>>();
+  function resumeForCase(caseId: string): Promise<void> {
+    const inFlight = reopening.get(caseId);
+    if (inFlight) return inFlight;
+    const run = resumeReopened(caseId).finally(() => reopening.delete(caseId));
+    reopening.set(caseId, run);
+    return run;
+  }
+
+  async function resumeReopened(caseId: string): Promise<void> {
+    try {
+      const meta = await store.getCaseMeta(caseId);
+      if (!meta || meta.status !== "open") return;
+      const counts = await resumeCase(caseId, generationOf(meta));
+      if (counts.resumed || counts.interrupted)
+        logLine(
+          `[socrates] case ${caseId} reopened: ${counts.resumed} analysis/es resumed, ` +
+            `${counts.interrupted} marked interrupted`,
+        );
+    } catch (err) {
+      warnLine(`[socrates] ${caseId}: could not resume analyses after reopen: ${(err as Error).message}`);
+    }
+  }
+
+  // Recover one case's unfinished jobs: resume them, or mark them interrupted (#2408).
+  async function resumeCase(caseId: string, generation: ReturnType<typeof generationOf>) {
+    try {
+      // #1866: as work of the incarnation just read — the resumed poller inherits the scope.
+      return await runInCaseScope(
+        store.casesRoot,
+        caseId,
+        async () => {
+          // Adopt the submissions a restart left unfinished, so each still sends one message. A job
+          // an earlier start already settled as failed counts as finished (#3038). When its marks
+          // cannot be read, nothing is adopted: no message can be sent twice, and the next start
+          // tries again.
+          const marks = await settled.list(caseId);
+          const { view, blocked } = await applyMarks(caseId, await jobs.list(caseId), marks);
+          submissions.adopt(caseId, view);
+          try {
+            return await recoverCase(caseId, blocked);
+          } finally {
+            await settleUnrecovered(caseId, view);
+          }
+        },
+        generation,
+      );
+    } catch (err) {
+      warnLine(`[socrates] ${caseId}: could not recover analyses: ${(err as Error).message}`);
+      return { resumed: 0, interrupted: 0 };
+    }
   }
 
   function recoverCase(caseId: string, blocked: ReadonlySet<string>): ReturnType<typeof recoverSocratesJobs> {
@@ -361,6 +423,7 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
       start(caseId, job, cfg, false);
     },
     resumeAll,
+    resumeForCase,
   };
 }
 

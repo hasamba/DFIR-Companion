@@ -73,7 +73,7 @@ import { persistSynthesis } from "./synthesisPersist.js";
 import { callSynthesisModel, throwIfSuperseded, type SynthesisCall } from "./synthesisCall.js";
 import { logNoteFor, synthFallbackFacts } from "./synthesisSafetyNote.js";
 import { citationRunWarnings } from "./findingCitations.js";
-import { skipEmptyTimeline, type SynthesisSkipReason } from "./synthesisSkip.js";
+import { skipEmptyTimeline, skipUnchanged, type SynthesisSkipReason } from "./synthesisSkip.js";
 import { reconcileSimulationVerdict } from "../simulationVerdict.js";
 import { stampCollectDirectives } from "../collectSatisfaction.js";
 import type { PromotionIntent } from "../ingest/timelineImports.js";
@@ -548,8 +548,7 @@ async function correlateForSynthesis(
   return { windowSeconds, sourceTrust, state: repairBuildTimeRows(correlated).state };
 }
 
-// The pre-synthesis merge gate. Runs before the prompt is built so a blocked run spends no tokens
-// and writes no state.
+// The pre-synthesis merge gate. Runs before the prompt is built: a blocked run spends no tokens, writes no state.
 //
 // RETURNS the index it had to build anyway, because every downstream render site needs the same one
 // and rebuilding it per site would re-read both stores a dozen times per run. The GATE is enabled
@@ -636,7 +635,8 @@ async function synthesizeInScope(
   const run = await prepareSynthesisRun(ctx, caseId, loaded, observationsBlock, aliasIndex);
   await yieldToEventLoop();
   const { state, sourceTrust, markers, scope, scopedEvents, synthHash } = run;
-  if (!opts.force && !opts.dryRun && ctx.lastSynthHash.get(caseId) === synthHash) return loaded;
+  if (!opts.force && !opts.dryRun && ctx.lastSynthHash.get(caseId) === synthHash)
+    return skipUnchanged(ctx.opts.synthMetaStore, caseId, loaded, startRevision, opts);
   const cloudOnly = isCloudOnlyCase({ events: scopedEvents, hosts: run.inventory.hosts }); // #2555
 
   // The prompt, and the coverage audit that describes exactly what it showed the model. Kept whole

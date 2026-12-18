@@ -288,8 +288,12 @@
         loadCaseList(); // add the new case to the combo box
         connect(); // attach the dashboard to the case we just created
       } else if (res.status === 409) {
+        // #3820: the server says why (#3779) and may deliberately not confirm the case exists.
+        const body = await res.json().catch(() => ({}));
         msg.textContent =
-          "a case with that id already exists — pick a different id, or Cancel and Connect to it";
+          typeof body.error === "string" && body.error
+            ? body.error
+            : "that case id is not available — pick a different id";
       } else {
         const body = await res.json().catch(() => ({}));
         msg.textContent =

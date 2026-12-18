@@ -5,7 +5,7 @@ import {
   pushFindingsToJira,
   type JiraExportStoreLike,
 } from "../../src/integrations/jira/jiraPush.js";
-import type { JiraClientLike } from "../../src/integrations/jira/jiraClient.js";
+import { JiraApiError, type JiraClientLike } from "../../src/integrations/jira/jiraClient.js";
 
 function makeFinding(partial: Partial<Finding> = {}): Finding {
   return {
@@ -367,5 +367,91 @@ describe("#3196 -- Jira re-push to a different project files a new issue there",
     const result = await push(client, store, "FIRST");
     expect(log).toEqual(["create:FIRST"]);
     expect(result.warnings[0]).toContain("FIRST-1");
+  });
+});
+
+// #3792: a remembered issue that was deleted (or is no longer visible) answers 404 on update.
+// That must file a new issue instead of failing the finding forever.
+describe("pushFindingToJira — stale remembered issue (#3792)", () => {
+  function staleClient(updateError: Error): {
+    client: JiraClientLike;
+    log: string[];
+  } {
+    const log: string[] = [];
+    let next = 50;
+    const client: JiraClientLike = {
+      me: async () => ({ id: "user-1", displayName: "Analyst" }),
+      createIssue: async (body) => {
+        next += 1;
+        log.push(`create:${body.projectKey}`);
+        return { id: `id-${next}`, key: `IR-${next}`, url: `https://jira.example.com/browse/IR-${next}` };
+      },
+      updateIssue: async (idOrKey) => {
+        log.push(`update:${idOrKey}`);
+        if (idOrKey === "IR-7") throw updateError;
+        return { id: "", key: idOrKey, url: undefined };
+      },
+    };
+    return { client, log };
+  }
+
+  const staleStore = () =>
+    inMemoryStore({
+      issueRefs: { "finding-1": { id: "7", key: "IR-7", projectKey: "IR" } },
+      lastExportedAt: "",
+    });
+
+  const push = (client: JiraClientLike, store: JiraExportStoreLike) =>
+    pushFindingToJira(client, store, { caseId: "case-a", projectKey: "IR", finding: makeFinding() });
+
+  it("files a new issue and replaces the stale ref when the update answers 404", async () => {
+    const { client, log } = staleClient(new JiraApiError("Jira resource not found", 404, "notfound"));
+    const store = staleStore();
+    const result = await push(client, store);
+    expect(result.created).toBe(true);
+    expect(result.updated).toBe(false);
+    expect(result.issue.key).toBe("IR-51");
+    expect(log).toEqual(["update:IR-7", "create:IR"]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("IR-7");
+    expect(result.warnings[0]).toContain("IR-51");
+    expect(result.warnings[0]).toContain("no longer exists");
+    const saved = await store.load("case-a");
+    expect(saved.issueRefs["finding-1"]?.key).toBe("IR-51");
+  });
+
+  it("updates the new issue on the next push, so the failure does not repeat", async () => {
+    const { client, log } = staleClient(new JiraApiError("Jira resource not found", 404, "notfound"));
+    const store = staleStore();
+    await push(client, store);
+    const second = await push(client, store);
+    expect(second.updated).toBe(true);
+    expect(second.created).toBe(false);
+    expect(second.warnings).toEqual([]);
+    expect(log).toEqual(["update:IR-7", "create:IR", "update:IR-51"]);
+  });
+
+  it.each([
+    ["auth", 401],
+    ["permission", 403],
+    ["http", 500],
+  ] as const)("still fails on a %s error and files nothing", async (kind, status) => {
+    const { client, log } = staleClient(new JiraApiError(`Jira ${kind}`, status, kind));
+    const store = staleStore();
+    await expect(push(client, store)).rejects.toThrow(`Jira ${kind}`);
+    expect(log).toEqual(["update:IR-7"]);
+    const saved = await store.load("case-a");
+    expect(saved.issueRefs["finding-1"]?.key).toBe("IR-7");
+  });
+
+  it("counts a 404 finding as created in a bulk push, not skipped", async () => {
+    const { client } = staleClient(new JiraApiError("Jira resource not found", 404, "notfound"));
+    const result = await pushFindingsToJira(client, staleStore(), {
+      caseId: "case-a",
+      projectKey: "IR",
+      findings: [makeFinding()],
+    });
+    expect(result).toMatchObject({ created: 1, updated: 0, skipped: 0 });
+    expect(result.warnings[0]).toContain("IR-7");
   });
 });

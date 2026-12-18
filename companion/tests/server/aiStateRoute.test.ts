@@ -15,6 +15,7 @@ import { AssetOverridesStore } from "../../src/analysis/assetOverrides.js";
 import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDismissals.js";
 import { PresidioPendingStore } from "../../src/analysis/presidioPending.js";
 import { AiControlStore } from "../../src/analysis/aiControl.js";
+import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { createApp } from "../../src/server.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -112,5 +113,31 @@ describe("GET /cases/:id/ai-state", () => {
     const res = await request(app).get("/cases/c1/ai-state");
     expect(res.body.state).toBe("off");
     expect(res.body.holds).toHaveLength(1);
+  });
+});
+
+// #3785: the server died inside the auto-synthesis debounce (or AI was off at import), so the case
+// holds evidence and no synthesis ever finished. The pill must not read "up to date".
+describe("GET /cases/:id/ai-state — evidence never synthesized (#3785)", () => {
+  it("reports out of date when the timeline has events and synth-meta is absent", async () => {
+    await build(["WIN11", "DC01"]);
+    const res = await request(app).get("/cases/c1/ai-state");
+    expect(res.body).toMatchObject({ state: "idle", outOfDate: true });
+    expect(res.body.detail).toContain("not yet synthesized");
+  });
+
+  it("reports the same over the 'AI was off' marker the #1674 rule hides", async () => {
+    await build(["WIN11", "DC01"]);
+    await new SynthMetaStore(cases).markOutOfDate("c1", "new evidence while AI was off");
+    const res = await request(app).get("/cases/c1/ai-state");
+    expect(res.body).toMatchObject({ state: "idle", outOfDate: true });
+    expect(res.body.detail).toContain("not yet synthesized");
+  });
+
+  it("still reports up to date for an empty case that was never synthesized", async () => {
+    await build([]);
+    const res = await request(app).get("/cases/c1/ai-state");
+    expect(res.body).toMatchObject({ state: "idle", outOfDate: false });
+    expect(res.body.detail).toContain("up to date");
   });
 });

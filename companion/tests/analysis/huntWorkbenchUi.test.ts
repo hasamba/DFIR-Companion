@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   autocompleteFor,
   buildPivotQuery,
+  completionEdit,
   csvFromRows,
   pivotButtonHost,
 } from "../../../public/js/hunt-workbench.js";
@@ -21,6 +22,44 @@ describe("hunt workbench UI helpers", () => {
     expect(fields.some((item) => item.value === "event.category")).toBe(true);
     const pipelines = autocompleteFor("severity=High | gr", 18);
     expect(pipelines.some((item) => item.value === "group by")).toBe(true);
+  });
+
+  // #3810: a suggestion chip picked with the caret at 0 (the default query, nothing clicked yet)
+  // glued the field onto the query, giving "user.nameseverity>=High" and "Unknown field".
+  it.each([
+    {
+      name: "caret at 0 on the default query",
+      text: 'severity>=High AND timestamp during "last 24h"',
+      cursor: 0,
+      value: "user.name",
+      expected: 'user.name severity>=High AND timestamp during "last 24h"',
+    },
+    {
+      name: "caret mid-word replaces the whole word",
+      text: "severity>=High",
+      cursor: 3,
+      value: "severity",
+      expected: "severity>=High",
+    },
+    {
+      name: "caret right after a closing quote",
+      text: 'timestamp during "last 24h"',
+      cursor: 27,
+      value: "user.name",
+      expected: 'timestamp during "last 24h" user.name',
+    },
+    { name: "completing a typed prefix", text: "user", cursor: 4, value: "user.name", expected: "user.name" },
+    { name: "inside an opening bracket", text: "(", cursor: 1, value: "host.name", expected: "(host.name" },
+    {
+      name: "after a space",
+      text: "severity>=High AND ",
+      cursor: 19,
+      value: "user.name",
+      expected: "severity>=High AND user.name",
+    },
+  ])("a completion never glues onto its neighbours: $name", ({ text, cursor, value, expected }) => {
+    const edit = completionEdit(text, cursor, value);
+    expect(text.slice(0, edit.start) + edit.insert + text.slice(edit.end)).toBe(expected);
   });
 
   it("escapes formulas and quotes in CSV exports", () => {

@@ -1,7 +1,9 @@
 // Small pure helpers for the durable job manager (jobManager.ts), split out to keep it under the
 // file-size ratchet (#384). No state lives here.
 
-import type { Job, JobPriority, JobTable } from "./jobRegistry.js";
+import type { Job, JobFailure, JobPriority, JobTable } from "./jobRegistry.js";
+import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
+import { asCaseDatabaseDamage } from "./stateLoadCorrupt.js";
 
 export type Deferred = {
   promise: Promise<void>;
@@ -102,4 +104,22 @@ export function callQuietly(fn: () => void): void {
   } catch {
     // The caller's operation must not fail because a listener did.
   }
+}
+
+/**
+ * The failure a job records for `error`. #3798: a damaged case database (or side file) is recorded as
+ * the named state_file_corrupt failure, not retryable, never the bare sqlite text; every other error
+ * keeps its message and the caller's code.
+ */
+export function jobFailureOf(
+  error: unknown,
+  caseId: string | null | undefined,
+  options: { code?: string; retryable?: boolean },
+  at: string,
+): JobFailure {
+  const named = caseId ? asCaseDatabaseDamage(error, caseId) : error;
+  if (named instanceof StateFileCorruptError)
+    return { code: named.code, message: named.message, retryable: false, at };
+  const message = error instanceof Error ? error.message : String(error);
+  return { code: options.code ?? "job_failed", message, retryable: options.retryable ?? false, at };
 }

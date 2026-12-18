@@ -87,6 +87,8 @@ The top of the dashboard shows:
 
 If a synthesis you start with **Re-synthesize**, **Generate hypotheses** or a replay from the Analysis runs panel fails, the AI status shows *conclusions out of date* until a synthesis succeeds. A cancelled run, or a run held for a duplicate-host decision, does not change it.
 
+A case that has events in its forensic timeline but has never finished a synthesis shows *evidence not yet synthesized — press Re-synthesize*, not *up to date*. This happens when the AI was off at import, or when the server stopped before the automatic synthesis began. While an automatic synthesis waits to start, the AI status shows *synthesis scheduled*. If the server stops before that synthesis runs, on a case that was synthesized before, the AI status shows *conclusions out of date — press Re-synthesize* after the restart. It does not show *up to date*. The same happens if you cancel an automatic synthesis that new evidence started.
+
 ---
 
 ## Executive Summary
@@ -940,6 +942,7 @@ Compares the case's ATT&CK techniques against the MITRE ATT&CK Groups database t
 - Group name, aliases, and description
 - How many techniques overlap (and which ones)
 - **Likely next techniques** — techniques that matched groups use that haven't appeared in this case yet, ranked by how distinctive they are to those groups
+- **hunt this** on a technique asks the AI for a hunt and jumps to the fleet-hunt panel, whatever the outcome: the hunt, or the reason there is none (for example "AI is off for this case") on the panel's message line
 - **Gap leads from your attribution assertions** — for each attribution assertion you recorded
   (`POST /cases/:id/attribution-assertions`) whose label *is* a known ATT&CK group name or alias
   (exact match, never a substring), the techniques that group is documented to use that this case's
@@ -1190,7 +1193,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   cannot combine labels with an OS in one hunt, so a run with any label targets the labels and does
   not name the bundle's OS: a labelled host on another OS gets the hunt too, and artifacts with their
   own OS check skip it. The launch note and the job card say so, and warn when Velociraptor stored a
-  different target than the one you chose. The job card above the list shows the running hunt, with **Collect now**
+  different target than the one you chose. A label with any character other than letters A-Z,
+  digits, space, `.`, `_` and `-` is refused and the hunt is not started, so a label is never
+  rewritten or dropped into a wider hunt; **Copy as VQL** refuses it the same way. The job card above the list shows the running hunt, with **Collect now**
   to pull early and **Cancel** to stop it. Cancel asks what to do in Velociraptor: nothing (stop
   tracking it here only; the hunt keeps running there), stop the hunt (its results stay on the
   server), or delete the hunt and its results from the server (needs the server-admin permission).
@@ -1584,7 +1589,10 @@ checked, and the last import. Nothing is stored beyond the note, until you publi
   it is a Handoff entry in the Analyst Notebook (per-case, survives re-synthesis; part of the AI's
   context only if you opted the notebook in). The newest note is shown in full, earlier ones as a
   line each.
-- **Copy brief as Markdown** puts the whole brief on the clipboard for a shift log or chat.
+- **Copy brief as Markdown** puts the whole brief on the clipboard for a shift log or chat. Text
+  from the case is escaped for the place you paste it: an image written in a finding, note or
+  containment record shows as plain text and never loads, and a link to anything other than a web
+  or mail address (a `javascript:` link, for example) is never clickable.
 - The same brief is an optional report section — off everywhere by default, on in the Technical
   Detail template (see [Reports](reports.md#whats-in-the-report)).
 - **Recent dismissals** lists your false-positive marks, newest first, with the reason and note given,

@@ -82,10 +82,20 @@ const recordLock = new StateLock();
 // One referee re-run per case at a time; a second press answers 409 instead of racing the first.
 const refereeRerunsInFlight = new Set<string>();
 
+/**
+ * #3776: how a run is stopped when its case is closed or archived. `signal` aborts both syntheses
+ * (pass 0 never persists after it); `stillOpen` throws to stop the run, and is called before model B
+ * is paid for and again inside the record lock, right before the save.
+ */
+export interface SecondOpinionStop {
+  signal?: AbortSignal;
+  stillOpen?: () => Promise<void>;
+}
+
 export async function secondOpinion(
   ctx: SecondOpinionContext,
   caseId: string,
-  opts: SynthThinkingInput = {},
+  opts: SynthThinkingInput & SecondOpinionStop = {},
 ): Promise<SecondOpinion> {
   const provider = ctx.opts.secondOpinionProvider;
   if (!provider) throw new Error("second-opinion model not configured (set DFIR_AI_SECOND_OPINION_MODEL)");
@@ -104,7 +114,9 @@ export async function secondOpinion(
   const a = await synthesize(ctx, caseId, {
     deepReasoning: opts.deepReasoning,
     thinkingTokens: opts.thinkingTokens,
+    signal: opts.signal,
   });
+  await opts.stillOpen?.(); // #3776: no model B or referee is paid for on a closed case
   // #2076: model A is the model that WROTE the synthesis being compared — the fallback when the
   // primary's safety filter stopped pass 0. Synth-meta records who answered (also when pass 0 was a
   // no-op); it is read before pass 1 so model B's run can never stand in for it.
@@ -118,6 +130,7 @@ export async function secondOpinion(
     provider,
     deepReasoning: opts.deepReasoning,
     thinkingTokens: opts.thinkingTokens,
+    signal: opts.signal,
   });
 
   const modelB = ctx.opts.secondOpinionModelLabel ?? provider.name;
@@ -135,6 +148,7 @@ export async function secondOpinion(
   // #1590 — the new run ADDS to what the analyst already accepted; it no longer replaces it.
   const store = ctx.opts.secondOpinionStore;
   const saved = await recordLock.runExclusive(caseId, async () => {
+    await opts.stillOpen?.(); // #3776: a case closed while the models ran keeps no record
     const merged = carryAcceptedDecisions(await store.load(caseId), record);
     await store.save(caseId, merged);
     return merged;
@@ -325,13 +339,14 @@ function withRefereeFailure(
 export async function rerunSecondOpinionReferee(
   ctx: SecondOpinionContext,
   caseId: string,
+  stop: Pick<SecondOpinionStop, "stillOpen"> = {},
 ): Promise<{ record: SecondOpinion; failed: boolean }> {
   const store = ctx.opts.secondOpinionStore;
   if (!store) throw new Error("second-opinion store not configured");
   if (refereeRerunsInFlight.has(caseId)) throw new Error("a referee re-run is already running for this case");
   refereeRerunsInFlight.add(caseId);
   try {
-    return await rerunReferee(ctx, caseId, store);
+    return await rerunReferee(ctx, caseId, store, stop);
   } finally {
     refereeRerunsInFlight.delete(caseId);
   }
@@ -341,6 +356,7 @@ async function rerunReferee(
   ctx: SecondOpinionContext,
   caseId: string,
   store: NonNullable<SecondOpinionContext["opts"]["secondOpinionStore"]>,
+  stop: Pick<SecondOpinionStop, "stillOpen">,
 ): Promise<{ record: SecondOpinion; failed: boolean }> {
   const before = await store.load(caseId);
   if (!before) throw new Error("no second opinion to act on — run a second opinion first");
@@ -366,6 +382,7 @@ async function rerunReferee(
     failure = err;
   }
   const record = await recordLock.runExclusive(caseId, async () => {
+    await stop.stillOpen?.(); // #3776: a case closed while the referee ran keeps no verdicts
     const latest = await store.load(caseId);
     if (!latest || latest.generatedAt !== before.generatedAt)
       throw new Error(

@@ -15,6 +15,7 @@ import {
   flatLineMd,
   SYSTEM_CHECK_LABEL,
 } from "./mdText.js";
+import { breakLinkSyntaxMd } from "./mdInline.js";
 
 const when = (iso: string): string => (iso ? iso.slice(0, 16).replace("T", " ") + " UTC" : "unknown");
 const more = (n: number, what: string): string[] => (n > 0 ? [`- _… and ${n} more ${what}_`] : []);
@@ -29,8 +30,12 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
   const ent = (s: string): string => (html ? s.replace(/</g, "&lt;").replace(/>/g, "&gt;") : s);
   // One escape per line, never two: the entity form for the pasteable copy, cellMd's backslash
   // escape (which also covers `<`, `>` and `&`) for the report section.
-  const line = (s: string): string => (html ? ent(cellCodeMd(flatLineMd(s))) : cellMd(flatLineMd(s)));
-  const block = (s: string): string => (html ? ent(blockStructureMd(s)) : blockMd(s));
+  const escaped = (s: string): string => (html ? ent(cellCodeMd(flatLineMd(s))) : cellMd(flatLineMd(s)));
+  // Link and image syntax never goes live (#3786): cellMd already breaks it on the report path, the
+  // pasteable copy breaks it here. `lit` keeps every bracket literal on the lines that always did.
+  const line = (s: string): string => (html ? ent(breakLinkSyntaxMd(cellCodeMd(flatLineMd(s)))) : escaped(s));
+  const lit = (s: string): string => literal(escaped(s));
+  const block = (s: string): string => (html ? ent(breakLinkSyntaxMd(blockStructureMd(s))) : blockMd(s));
   const out: string[] = [];
   out.push(`## Handoff Brief — ${line(b.caseId)} (${when(b.generatedAt)})`, "");
   out.push(
@@ -92,9 +97,9 @@ export function renderHandoffMarkdown(b: HandoffBrief, opts: { neutralizeHtml?: 
       `- [${line(n.priority)}] ${n.stale ? `${STALE_STEP} ` : ""}${line(n.action)}${n.pointer ? ` — ${line(n.pointer)}` : ""}`,
     );
   out.push(...more(b.nextStepsNotShown, "steps"), "");
-  if (b.dismissals) out.push(...dismissalLines(b, line));
+  if (b.dismissals) out.push(...dismissalLines(b, line, lit));
   if (b.containment) out.push(...containmentLines(b.containment, line));
-  out.push(...openWorkLines(b, line)); // #3239
+  out.push(...openWorkLines(b, lit)); // #3239
   return out.join("\n");
 }
 
@@ -103,12 +108,12 @@ const STALE_STEP = "_(stale — its support was marked false positive)_";
 const literal = (s: string): string => s.replace(/[[\]()!]/g, (c) => `\\${c}`);
 
 // #3233: the analyst's false-positive marks and the reason given for each, newest first.
-function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] {
+function dismissalLines(b: HandoffBrief, line: (s: string) => string, lit: (s: string) => string): string[] {
   const out = ["### Recent dismissals (marked false positive)", ""];
   if (!b.dismissals?.length) out.push("- _none_");
   for (const d of b.dismissals ?? [])
     out.push(
-      `- ${line(d.kind)}: ${literal(line(d.what))} — ${line(d.reason)}${d.note ? `: ${literal(line(d.note))}` : ""} _(${literal(line(d.by))}, ${when(d.at)})_`,
+      `- ${line(d.kind)}: ${lit(d.what)} — ${line(d.reason)}${d.note ? `: ${lit(d.note)}` : ""} _(${lit(d.by)}, ${when(d.at)})_`,
     );
   out.push(...more(b.dismissalsNotShown ?? 0, "dismissals"));
   if (b.automaticDismissals)
@@ -118,13 +123,13 @@ function dismissalLines(b: HandoffBrief, line: (s: string) => string): string[] 
 }
 
 // #3239: open unknowns that live in other panels — each section only when the brief carries it.
-function openWorkLines(b: HandoffBrief, line: (s: string) => string): string[] {
+function openWorkLines(b: HandoffBrief, lit: (s: string) => string): string[] {
   const out: string[] = [];
   if (b.openCollections) {
     out.push("### Collection requests not yet satisfied", "");
     if (!b.openCollections.length) out.push("- _none_");
     for (const c of b.openCollections)
-      out.push(`- ${literal(line(c.summary))}${c.question ? ` _(for: ${literal(line(c.question))})_` : ""}`);
+      out.push(`- ${lit(c.summary)}${c.question ? ` _(for: ${lit(c.question)})_` : ""}`);
     out.push(...more(b.openCollectionsNotShown ?? 0, "requests"), "");
   }
   if (b.huntsNotDeployed) {
@@ -132,7 +137,7 @@ function openWorkLines(b: HandoffBrief, line: (s: string) => string): string[] {
     if (!b.huntsNotDeployed.length) out.push("- _none_");
     for (const h of b.huntsNotDeployed)
       out.push(
-        `- [${h.severity}] ${literal(line(h.title))}${h.targetHost ? ` — on ${literal(line(h.targetHost))}` : " — fleet-wide"}`,
+        `- [${h.severity}] ${lit(h.title)}${h.targetHost ? ` — on ${lit(h.targetHost)}` : " — fleet-wide"}`,
       );
     out.push(...more(b.huntsNotDeployedNotShown ?? 0, "hunts"), "");
   }

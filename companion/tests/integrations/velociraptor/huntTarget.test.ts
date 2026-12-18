@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   huntConditionProblem,
   huntTargetClauses,
+  huntTargetFromBody,
 } from "../../../src/integrations/velociraptor/huntTarget.js";
+import { HuntSpecError } from "../../../src/integrations/velociraptor/huntSpec.js";
 
 // #3387: Velociraptor's hunt() keeps one targeting condition. These are the conditions a 0.77 server
 // stored for each combination (paused probe hunts), which is what the plan has to respect.
@@ -30,8 +32,49 @@ describe("huntTargetClauses", () => {
     ]);
   });
 
-  it("strips characters that could end the quoted label", () => {
-    expect(huntTargetClauses({ includeLabels: ["a'; DROP"] }).clauses).toEqual(["include_labels=['a DROP']"]);
+  // #3791: a label the safe charset would change is refused, never rewritten or dropped. Dropping an
+  // include label left no label, so the hunt fell back to the OS clause and reached the whole fleet.
+  it("refuses a label with a character that could end the quoted label", () => {
+    expect(() => huntTargetClauses({ includeLabels: ["a'; DROP"] })).toThrow(HuntSpecError);
+  });
+
+  it.each([["财务"], ["!!!"], ["Dept (HR)"]])(
+    "refuses include label %s rather than widen or rewrite",
+    (l) => {
+      expect(() => huntTargetClauses({ includeLabels: [l], os: "windows" })).toThrow(HuntSpecError);
+      expect(() => huntTargetClauses({ includeLabels: [l], os: "windows" })).toThrow(
+        /include label .* cannot be used in a hunt.*The hunt was not started/,
+      );
+    },
+  );
+
+  it("refuses an exclude label the charset would change, naming it", () => {
+    expect(() => huntTargetClauses({ excludeLabels: ["财务"], os: "linux" })).toThrow(/exclude label "财务"/);
+  });
+
+  it("keeps valid labels as they are and still ignores blank entries", () => {
+    expect(
+      huntTargetClauses({ includeLabels: ["Finance", " srv-01 ", "", "  "], excludeLabels: ["dept.hr"] }),
+    ).toEqual({
+      clauses: ["include_labels=['Finance', 'srv-01']", "exclude_labels=['dept.hr']"],
+      include: ["Finance", "srv-01"],
+      exclude: ["dept.hr"],
+    });
+  });
+});
+
+describe("huntTargetFromBody", () => {
+  it("reads comma lists and arrays, and keeps the OS", () => {
+    expect(huntTargetFromBody({ includeLabels: "a, b", excludeLabels: ["c"] }, "windows")).toEqual({
+      includeLabels: ["a", "b"],
+      excludeLabels: ["c"],
+      os: "windows",
+    });
+    expect(huntTargetFromBody(undefined, undefined)).toEqual({ includeLabels: [], excludeLabels: [] });
+  });
+
+  it("refuses a label the hunt could not carry before anything launches", () => {
+    expect(() => huntTargetFromBody({ includeLabels: ["财务"] }, "windows")).toThrow(HuntSpecError);
   });
 });
 

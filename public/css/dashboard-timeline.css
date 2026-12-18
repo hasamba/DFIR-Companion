@@ -393,7 +393,9 @@
 /* Theme tokens, not a fixed blue (#1749). The chip is visible at rest since #1732, and #6aa9ff text
    measured 2.16:1 on the light theme. Accent text fails 4.5:1 in about half the themes, so the text
    takes the text role and the accent only tints the pill. tests/dashboard/jobsBadgeContrast.test.ts. */
+/* min-width + tabular figures: "0 jobs" -> "3 jobs" must not reflow its neighbours (#3812). */
 #jobsBadge { font-size: 12px; padding: 2px 8px; border-radius: 10px; color: var(--text-primary);
+  min-width: 64px; text-align: center; font-variant-numeric: tabular-nums;
   background: color-mix(in oklab, var(--accent) 13%, transparent);
   border: 1px solid color-mix(in oklab, var(--accent) 34%, transparent); }
 .jobs-menu { position: fixed; right: 12px; top: 52px; z-index: 1000; width: 340px; max-height: 70vh; overflow-y: auto; overflow-x: hidden;

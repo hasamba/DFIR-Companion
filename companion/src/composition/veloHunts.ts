@@ -44,7 +44,7 @@ import { truncatedRecord } from "../analysis/veloKeptSpan.js";
 import { ScopeStore } from "../analysis/scope.js";
 import { readInIncidentWindow, readScope } from "../integrations/velociraptor/veloWindowReread.js";
 import type { NewestOrder } from "../integrations/velociraptor/veloNewestRead.js";
-import { createVeloHuntStatusTimers } from "./veloHuntStatusTimers.js";
+import { createVeloHuntStatusTimers, type VeloHuntStatusTimers } from "./veloHuntStatusTimers.js";
 import { recordDeployKeepingReports } from "../analysis/huntReportedRunStore.js";
 import * as rec from "./veloHuntRecovery.js";
 import { loadHuntHolds } from "../analysis/veloSourceHolds.js";
@@ -111,7 +111,8 @@ export interface VeloHuntsDeps {
   recordImportFailure?: RouteContext["recordImportFailure"]; // takes the attempt's recorder (#1736)
 }
 
-export interface VeloHunts {
+// #3777: resumeVeloHuntStatusPollsForCase — the reopen route re-arms the case's hunt polls.
+export interface VeloHunts extends Pick<VeloHuntStatusTimers, "resumeVeloHuntStatusPollsForCase"> {
   /** Fixed-delay auto-collect timers, keyed by hunt id. The launch route arms them. */
   readonly veloHuntTimers: CaseKeyedMap<NodeJS.Timeout>; // (caseId, timer, huntId) — #1866
   /** Start a collect in the background; says synchronously whether it started or was queued. */
@@ -209,13 +210,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
   // The status poller's timers — composition/veloHuntStatusTimers.ts. Split out when this file hit
   // the 800-line ceiling; `startVeloHuntCollect` is injected because the collect stops the poll when
   // it starts, so the dependency runs both ways and only one direction can be a module import.
-  const {
-    scheduleVeloHuntStatusPoll,
-    pollVeloHuntStatus,
-    stopVeloHuntStatusPoll,
-    stopVeloHuntStatusPollsForCase,
-    resumeVeloHuntStatusPolls,
-  } = createVeloHuntStatusTimers({
+  const statusTimers = createVeloHuntStatusTimers({
     store,
     options,
     startVeloHuntCollect: (c, h) => startVeloHuntCollect(c, h),
@@ -224,6 +219,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
       rec.settleInterruptedHuntRows(deps, c, h, { uploadFiles, batchId }),
     importLock, // #2851 review: imports into a case wait for its start-up recovery
   });
+  const { scheduleVeloHuntStatusPoll, stopVeloHuntStatusPoll, stopVeloHuntStatusPollsForCase } = statusTimers;
   const servers = () => options.serverClients ?? unavailableServerClients;
   const collectVelo = createTickVelo(servers, logLine, "velo-hunt");
   // The case's set did not resolve (collectVelo logged why, once). A hunt still waiting to be collected
@@ -789,10 +785,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
     },
     startVeloHuntCollect,
     listVeloHuntJobViews,
-    scheduleVeloHuntStatusPoll,
-    pollVeloHuntStatus,
-    stopVeloHuntStatusPoll,
-    resumeVeloHuntStatusPolls,
+    ...statusTimers, // schedule/poll/stop/resume, + resumeVeloHuntStatusPollsForCase (#3777)
     recordHuntDeploy,
     veloTempArtifactSweep: startVeloTempArtifactSweep(options), // created + started here, beside the hunt timers
   };

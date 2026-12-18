@@ -4,7 +4,7 @@
 // structural interface so this is unit-testable with no network (the IRIS/Notion pattern).
 
 import type { PlaybookTask } from "../../analysis/playbook.js";
-import type { ClickUpTaskBody, ClickUpTaskRef } from "./clickupClient.js";
+import { ClickUpApiError, type ClickUpTaskBody, type ClickUpTaskRef } from "./clickupClient.js";
 import type { ClickUpExportStore } from "./clickupExportStore.js";
 import { mapPlaybookTaskToClickUp, resolveClickUpStatus } from "./clickupMap.js";
 
@@ -29,6 +29,22 @@ export interface ClickUpPushResult {
   skipped: number;
   taskUrl?: string; // a sample task url for an "Open in ClickUp" link
   warnings: string[];
+}
+
+// Updates a remembered ClickUp task, or returns null when ClickUp says it no longer exists (404) —
+// the caller then files a fresh task instead of failing every re-push (#3815, the #3792 pattern).
+// Every other error (auth, permission, rate limit, network) is rethrown and counts as a skip.
+async function updateUnlessGone(
+  client: ClickUpClientLike,
+  taskId: string,
+  body: ClickUpTaskBody,
+): Promise<ClickUpTaskRef | null> {
+  try {
+    return await client.updateTask(taskId, body);
+  } catch (err) {
+    if (err instanceof ClickUpApiError && err.kind === "notfound") return null;
+    throw err;
+  }
 }
 
 export async function pushPlaybookToClickUp(
@@ -62,15 +78,20 @@ export async function pushPlaybookToClickUp(
     const body = mapPlaybookTaskToClickUp(task, resolveClickUpStatus(listStatuses, task.status));
     const existingId = taskIds[task.id];
     try {
-      if (existingId) {
-        const ref = await client.updateTask(existingId, body);
+      const ref = existingId ? await updateUnlessGone(client, existingId, body) : null;
+      if (ref) {
         taskUrl ??= ref.url;
         updated += 1;
       } else {
-        const ref = await client.createTask(input.listId, body);
-        if (ref.id) taskIds[task.id] = ref.id;
-        taskUrl ??= ref.url;
+        const fresh = await client.createTask(input.listId, body);
+        if (fresh.id) taskIds[task.id] = fresh.id;
+        taskUrl ??= fresh.url;
         created += 1;
+        if (existingId) {
+          warnings.push(
+            `task "${task.title}": ClickUp task ${existingId} no longer exists (deleted); created ${fresh.id} instead`,
+          );
+        }
       }
     } catch (err) {
       skipped += 1;

@@ -12,6 +12,7 @@
  * EVERY import here is `import type`. This file is imported by server.ts at type level only, and a
  * value import would put ~70 modules back on server.ts's runtime graph for no reason.
  */
+import type { Express } from "express";
 import type { AnalysisPipeline } from "../analysis/pipeline.js";
 import type { TeamAuth } from "../auth/teamAuth.js";
 import type { StateLock } from "../analysis/stateLock.js";
@@ -739,6 +740,8 @@ export interface AppOptions {
   onSocratesRecoveryReady?: (run: () => Promise<void>) => void;
   /** #3494: createApp hands over the after-synthesis playbook rebuild; startServer wires it to onSynth. */
   onPlaybookSyncReady?: (sync: (caseId: string) => void) => void;
+  /** #3781: routes startServer adds (icons, TLS); createApp registers them before the JSON 404 fallback. */
+  registerServerRoutes?: (app: Express) => void;
   // Additional browser origins beyond the always-trusted extension and loopback origins.
   allowedOrigins?: string[];
   // Named hosts/suffixes explicitly trusted by the DNS-rebinding guard.

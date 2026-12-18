@@ -77,6 +77,7 @@ export function holdImportsDuring(
   key: string | typeof ALL_CASES,
   work: Promise<unknown>,
   timeoutMs = RECOVERY_HOLD_TIMEOUT_MS,
+  logPrefix = "velo-hunt", // the WARN's tag: the import rollback (#3803) holds with "import"
 ): void {
   if (!lock) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,7 +85,7 @@ export function holdImportsDuring(
     timer = setTimeout(() => {
       const scope = key === ALL_CASES ? "every case" : key;
       getServerLogger().warn(
-        `[velo-hunt] start-up recovery still running after ${Math.round(timeoutMs / 1000)} s — ` +
+        `[${logPrefix}] start-up recovery still running after ${Math.round(timeoutMs / 1000)} s — ` +
           `imports into ${scope} no longer wait for it`,
         key === ALL_CASES ? undefined : { caseId: key },
       );

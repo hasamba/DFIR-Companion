@@ -11,6 +11,10 @@ import type { CaseStore } from "../storage/caseStore.js";
  * IS archived (an archive with removeFromList), the pass is skipped and NOT re-armed: nothing may land
  * in the archived folder after its zip. After a restore, "Collect now" collects the hunt.
  *
+ * #3777: a CLOSED case is held the same way — nothing is fetched or written, and nothing is re-armed
+ * here. Reopening the case re-arms the hunt's status poll (`resumeVeloHuntStatusPollsForCase`), and
+ * that poll collects a hunt that finished while the case was closed.
+ *
  * Split out of veloHunts.ts, which sits at the 800-line ceiling.
  */
 export function createHuntCollectAdmission(
@@ -21,7 +25,12 @@ export function createHuntCollectAdmission(
   const statusOf = statusFromStore(store);
   return async (caseId: string, huntId: string, collect: () => Promise<void>): Promise<void> => {
     const guarded = async () => {
-      if ((await statusOf(caseId)) === "archived") throw new CaseArchivedError(caseId);
+      const status = await statusOf(caseId);
+      if (status === "archived") throw new CaseArchivedError(caseId);
+      if (status === "closed")
+        return logLine(
+          `[velociraptor] collect of hunt ${huntId} held: case ${caseId} is closed — collects after reopen`,
+        );
       return collect();
     };
     try {

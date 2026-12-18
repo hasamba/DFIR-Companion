@@ -119,6 +119,8 @@ export interface ExternalTools {
   ): Promise<{ jobIds: string[]; skippedNested: string[]; truncated: boolean }>;
   /** Startup recovery of SO-CRATES jobs a restart left unfinished (#2408). */
   resumeSocratesJobs(): Promise<void>;
+  /** The case was reopened: resume its SO-CRATES jobs held while it was closed (#3816). */
+  resumeSocratesJobsForCase(caseId: string): Promise<void>;
 }
 
 export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
@@ -478,6 +480,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
   return {
     socratesJobStore: socratesJobs,
     resumeSocratesJobs: socrates.resumeAll,
+    resumeSocratesJobsForCase: socrates.resumeForCase,
     liveToolConfigs,
     customTools: () => customTools,
     reloadCustomTools,

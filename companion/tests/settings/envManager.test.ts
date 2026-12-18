@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolve, join, dirname } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 
 // isSeaRuntime is evaluated at module load in serverAssets; mock it so we can drive the SEA branch
 // without an actual single-executable build.
@@ -14,7 +16,13 @@ vi.mock("node:fs", () => ({
   existsSync: () => fsState.exists,
 }));
 
-import { resolveEnvFilePath, perUserEnvFile, validateEnvUpdates } from "../../src/settings/envManager.js";
+import {
+  getEnvForSettings,
+  isSecretKey,
+  perUserEnvFile,
+  resolveEnvFilePath,
+  validateEnvUpdates,
+} from "../../src/settings/envManager.js";
 
 describe("resolveEnvFilePath", () => {
   const originalEnv = { ...process.env };
@@ -194,5 +202,48 @@ describe("validateEnvUpdates", () => {
       DFIR_ENV_FILE: "/evil.env", // denied
     });
     expect(rejected).toEqual(["DFIR_CASES_ROOT", "DFIR_ENV_FILE"]);
+  });
+});
+
+describe("isSecretKey — numeric settings with a secret word in the name (#3808)", () => {
+  it("does not treat the Watson token budget or the storage-key window as secrets", () => {
+    expect(isSecretKey("DFIR_AI_WATSON_TOKEN_LIMIT")).toBe(false);
+    expect(isSecretKey("DFIR_STORAGE_KEY_USE_WINDOW_HOURS")).toBe(false);
+  });
+
+  it("still masks real secrets, including the per-provider infix keys", () => {
+    for (const key of [
+      "DFIR_AI_KEY_OPENAI",
+      "DFIR_AI_KEY_ANTHROPIC",
+      "DFIR_TELEGRAM_SECRET_TOKEN",
+      "DFIR_CLOUD_PROXY_URL",
+      "DFIR_VT_API_KEY",
+    ]) {
+      expect(isSecretKey(key)).toBe(true);
+    }
+  });
+});
+
+describe("getEnvForSettings — #3808", () => {
+  const originalEnvFile = process.env.DFIR_ENV_FILE;
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "envmgr-3808-"));
+  });
+
+  afterEach(async () => {
+    if (originalEnvFile === undefined) delete process.env.DFIR_ENV_FILE;
+    else process.env.DFIR_ENV_FILE = originalEnvFile;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("returns the Watson token budget in clear and still masks a provider key", async () => {
+    const file = join(dir, ".env");
+    await writeFile(file, "DFIR_AI_WATSON_TOKEN_LIMIT=5000\nDFIR_AI_KEY_OPENAI=sk-test\n", "utf8");
+    process.env.DFIR_ENV_FILE = file;
+    const env = await getEnvForSettings();
+    expect(env.DFIR_AI_WATSON_TOKEN_LIMIT).toBe("5000");
+    expect(env.DFIR_AI_KEY_OPENAI).toBe("••••••••");
   });
 });

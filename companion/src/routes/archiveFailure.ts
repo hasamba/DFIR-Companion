@@ -7,6 +7,7 @@
 import type { Response } from "express";
 import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
 import { CaseFileVanishedError } from "../analysis/caseArchiveSettle.js";
+import { asCaseDatabaseDamage } from "../analysis/stateLoadCorrupt.js";
 
 interface ArchiveFailureResponse {
   status: number;
@@ -27,4 +28,15 @@ export function answerArchiveFailure(res: Response, err: unknown): Response {
   const known = archiveFailureResponse(err);
   if (known) return res.status(known.status).json(known.body);
   return res.status(500).json({ error: (err as Error).message });
+}
+
+/**
+ * #3798: answer a case route's failure. A damaged state file (a side store's StateFileCorruptError, or
+ * sqlite saying the case database is damaged) is the same named 409 GET /cases/:id/state answers;
+ * anything else is `status` (500 unless the caller knows better) with its message.
+ */
+export function answerCaseFailure(res: Response, err: unknown, caseId: string, status = 500): Response {
+  const named = asCaseDatabaseDamage(err, caseId);
+  if (named instanceof StateFileCorruptError) return answerArchiveFailure(res, named);
+  return res.status(status).json({ error: (err as Error).message });
 }

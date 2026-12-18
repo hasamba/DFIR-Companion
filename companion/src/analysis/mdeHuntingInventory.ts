@@ -1,7 +1,8 @@
-import { normalizeTime, type MappedEvent } from "./siemImport.js";
+import type { MappedEvent } from "./siemImport.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { field, jsonArray, MDE_HUNTING_SOURCE, plainText, readField, shown } from "./mdeHuntingFields.js";
 import type { AhInventoryTable } from "./mdeHuntingTables.js";
+import { normalizeTimeOrEmpty } from "./undatedTime.js";
 
 // Defender XDR advanced-hunting inventory tables (#3688): DeviceInfo, DeviceNetworkInfo,
 // DeviceFileCertificateInfo, DeviceTvm*, IdentityInfo, IdentityAccountInfo. They are reference
@@ -159,7 +160,7 @@ export function mapInventoryRow(table: AhInventoryTable, row: Row): MappedEvent 
   const description = `${spec.label}: ${subject}${shownDetails.length ? ` — ${shownDetails.join(", ")}` : ""}`;
   const host = spec.device ? field(row, "DeviceName") : "";
   return {
-    timestamp: normalizeTime(field(row, "Timestamp") || field(row, "TimeGenerated")),
+    timestamp: normalizeTimeOrEmpty(field(row, "Timestamp") || field(row, "TimeGenerated")),
     description: boundedTextTo(description, DESCRIPTION_MAX),
     severity: "Info",
     mitre: [],

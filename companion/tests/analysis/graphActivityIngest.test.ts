@@ -66,6 +66,20 @@ describe("Graph activity whole-file import (#3689)", () => {
   });
 });
 
+describe("Graph activity import note (#3783)", () => {
+  it("names the requests kept undated because their time is not a time", async () => {
+    const t = await tempCase();
+    const rows = [mgal({ n: 1, time: "yesterday-ish" }), mgal({ n: 2, uri: `${G}/users?$top=999` })];
+    const state = await t.pipeline.importGraphActivity("c1", jsonl(rows), base(1));
+    expect(
+      state.timeline.some((n) => /1 record\(s\) with an unreadable time, kept undated/.test(n.description)),
+    ).toBe(true);
+    expect(
+      allGraphRows(state).every((e) => (e as { timestamp?: string }).timestamp !== "yesterday-ish"),
+    ).toBe(true);
+  });
+});
+
 describe("Graph activity streaming import (#3689)", () => {
   it("is a stream kind, so a large or gzipped export reads in parts", () => {
     expect(isStreamKind("graph")).toBe(true);

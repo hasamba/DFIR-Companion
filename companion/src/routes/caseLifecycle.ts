@@ -16,7 +16,12 @@ import { createCaseListServerSets } from "./caseListServerSets.js";
 import { sanitizeCaseMeta } from "../analysis/casePassword.js";
 import { milestoneEvent } from "../analysis/notifications.js";
 import { registerSeedDemoRoutes } from "./seedDemo.js";
-import { registerCaseIdentityRoutes, clearStateOutlivingCase, newCaseIdRefusal } from "./caseIdentity.js";
+import {
+  registerCaseIdentityRoutes,
+  clearStateOutlivingCase,
+  newCaseIdRefusal,
+  takenCaseIdMessage,
+} from "./caseIdentity.js";
 import {
   closeCredentialChoice,
   releaseBeforeCaseEnd,
@@ -24,7 +29,7 @@ import {
   runningCollectionRefusal,
   type ReleaseReport,
 } from "./cloudCredentialRelease.js"; // #2347
-import { stopConclusionJobs } from "./caseCloseJobs.js"; // #2437
+import { stopConclusionJobs, stopInFlightAiRuns } from "./caseCloseJobs.js"; // #2437
 import { archiveCase } from "../analysis/caseArchive.js";
 import {
   exportEncryptedCase,
@@ -47,7 +52,7 @@ import { parseImporterSpec } from "../analysis/importerSpec.js";
 import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/custodyManifest.js";
 import { getImporterPrompt } from "../analysis/pipeline.js";
 import { registerVelociraptorSettingsRoutes } from "./velociraptorSettings.js";
-import { answerArchiveFailure } from "./archiveFailure.js";
+import { answerArchiveFailure, answerCaseFailure } from "./archiveFailure.js";
 import { logExportSkip } from "./exportSkipLog.js"; // #3180
 import {
   getEnvForSettings,
@@ -142,9 +147,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         (id) => !!options.serverSetStore?.has(id),
       );
       if (invalid) return res.status(400).json({ error: invalid });
-      if (await store.caseExists(caseId))
-        return res.status(409).json({ error: `case ${caseId} already exists` });
-      const refused = await newCaseIdRefusal(ctx, caseId); // #2858 used before, #1831 still stopping
+      const refused = await newCaseIdRefusal(ctx, req, caseId); // taken, #2858 used, #1831 stopping, #3779
       if (refused) return res.status(409).json({ error: refused });
       const meta = await store.createCase({
         caseId,
@@ -178,7 +181,8 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         ...(seedError ? { seedError } : {}),
       });
     } catch (err) {
-      if (err instanceof CaseAlreadyExistsError) return res.status(409).json({ error: err.message });
+      if (err instanceof CaseAlreadyExistsError)
+        return res.status(409).json({ error: await takenCaseIdMessage(ctx, req, err.caseId, err.message) });
       return res.status(500).json({ error: (err as Error).message });
     }
   });
@@ -208,7 +212,8 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       const updated = await store.setCaseStatus(id, status); // 409 for an archived case (#1809)
       logLine(`[lifecycle] case=${id} status=${status}`);
       options.onCaseLifecycle?.(id); // #2443: before the slow credential release
-      if (status === "closed") logStopped(id, await stopConclusionJobs(ctx, id));
+      if (status === "closed") logStopped(id, (await stopConclusionJobs(ctx, id)) + stopInFlightAiRuns(id));
+      else void Promise.all([ctx.resumeVeloHuntStatusPollsForCase(id), ctx.resumeSocratesJobsForCase(id)]); // #3777, #3816
       const released =
         status === "closed" && credentials === "delete"
           ? await releaseOnCaseEnd(ctx, req, id, "case closed")
@@ -256,7 +261,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     if (!release.ok) return { removed: false, error: release.error, credentials: true };
     try {
       await store.archiveCaseFolder(id, "archived", true); // move + status, re-checked closed, one locked step
-      logStopped(id, await stopConclusionJobs(ctx, id));
+      logStopped(id, (await stopConclusionJobs(ctx, id)) + stopInFlightAiRuns(id)); // #3776
       logLine(`${logPrefix} case=${id} removed from active list (moved to _archived/)`);
       options.onCaseLifecycle?.(id); // #2443
       return { removed: true, released: release.report };
@@ -607,7 +612,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     } catch (err) {
       if (err instanceof ZodError)
         return res.status(400).json({ error: err.issues.map((i) => i.message).join("; ") });
-      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, caseId, lockedWriteStatus(err));
     }
   });
   // User-authored declarative importers (external plugin layer). GLOBAL, shared across cases — these

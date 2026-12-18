@@ -14,6 +14,9 @@ import {
   type RescanFileDeps,
 } from "./ruleUpdateRescanFile.js";
 import { forensicIds, ruleUpdateTag, stampNewRows } from "./ruleUpdateRescanStamp.js";
+import { CaseClosedDuringRunError, assertStillOpen } from "../routes/caseCloseJobs.js";
+
+const RESCAN = "rule-update re-scan";
 
 /**
  * The rule-update re-scan job (#3175). After the analyst updates a tool's rules and accepts the offer,
@@ -70,6 +73,14 @@ function skippedNames(job: RescanJob): string {
   ];
   const shown = parts.slice(0, 10).join("; ");
   return parts.length > 10 ? `${shown}; +${parts.length - 10} more` : shown;
+}
+
+/** The job's error when the case was closed mid-run (#3817): finished files stay imported. */
+function closedStop(j: RescanJob): string {
+  return (
+    `The case was closed or archived while the ${RESCAN} ran, so it stopped: ${j.filesDone} of ` +
+    `${j.filesTotal} file(s) were re-scanned before the close and the rest were not. Reopen the case to re-scan them.`
+  );
 }
 
 /** What one file contributed to the job. */
@@ -140,6 +151,7 @@ export function createRuleUpdateRescan(deps: RescanDeps) {
   async function run(job: RescanJob, cfg: ToolConfig, entries: ToolRunEntry[]): Promise<void> {
     const k = key(job.caseId, job.toolId);
     const runner = deps.options.toolRunner;
+    let closed = false;
     try {
       if (!runner) throw new Error("external tools not configured");
       const fileDeps: RescanFileDeps = {
@@ -150,16 +162,21 @@ export function createRuleUpdateRescan(deps: RescanDeps) {
         cache: createToolRunCache(),
       };
       for (const entry of entries) {
-        const outcome = await rescanOne(job, fileDeps, entry).catch((err: unknown): FileOutcome => ({
-          failed: (err as Error).message,
-        }));
+        // #3817: a case closed mid-run ends the whole job, not just this file.
+        const outcome = await rescanOne(job, fileDeps, entry).catch((err: unknown): FileOutcome => {
+          if (err instanceof CaseClosedDuringRunError) throw err;
+          return { failed: (err as Error).message };
+        });
         put(k, (j) => folded(j, entry.originalName, outcome));
       }
       put(k, () => ({ status: "done" }));
     } catch (err) {
-      put(k, () => ({ status: "failed", error: (err as Error).message }));
+      closed = err instanceof CaseClosedDuringRunError;
+      put(k, (j) => ({ status: "failed", error: closed ? closedStop(j) : (err as Error).message }));
     } finally {
-      await logOutcome(put(k, () => ({ finishedAt: new Date().toISOString() })));
+      const ended = put(k, () => ({ finishedAt: new Date().toISOString() }));
+      // A closed case gets no activity line (#3817); the polled job status tells the analyst.
+      if (!closed) await logOutcome(ended);
     }
   }
 
@@ -169,6 +186,9 @@ export function createRuleUpdateRescan(deps: RescanDeps) {
     entry: ToolRunEntry,
   ): Promise<FileOutcome> {
     const { store, cfg } = fileDeps;
+    // #3817: no tool starts for a case closed while the job ran. A file whose tool is already
+    // running finishes its import, as a running import does (#2404).
+    await assertStillOpen(store, job.caseId, RESCAN);
     const target = await locateScannedFile(store, job.caseId, entry);
     if (!target) return { skipped: "missing" };
     const baseline = await readBaseline(store, job.caseId, entry, target, cfg.maxOutputBytes);

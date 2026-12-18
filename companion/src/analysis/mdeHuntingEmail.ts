@@ -1,7 +1,8 @@
 import type { Severity } from "./stateTypes.js";
-import { addIoc, normalizeTime, type MappedEvent, type SiemIoc } from "./siemImport.js";
+import { addIoc, type MappedEvent, type SiemIoc } from "./siemImport.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { field, MDE_HUNTING_SOURCE, shown } from "./mdeHuntingFields.js";
+import { normalizeTimeOrEmpty } from "./undatedTime.js";
 
 // Defender XDR advanced-hunting email tables (#3688): EmailEvents (one row per message per
 // recipient), EmailUrlInfo (the URLs in a message) and EmailAttachmentInfo (its attachments, per
@@ -32,7 +33,7 @@ const DELIVERED_RE = /^(delivered|junked|delivered to junk)/i;
 const NOT_INBOUND_RE = /^(outbound|intra-?org)/i;
 
 function timeOf(row: Row): string {
-  return normalizeTime(field(row, "Timestamp") || field(row, "TimeGenerated"));
+  return normalizeTimeOrEmpty(field(row, "Timestamp") || field(row, "TimeGenerated"));
 }
 
 function list(values: readonly string[]): string {
@@ -140,7 +141,7 @@ function mapAttachment(row: Row): MappedEvent {
 
 function mapUrlGroup(nmid: string, rows: readonly Row[]): MappedEvent {
   const urls = [...new Set(rows.map((r) => shown(field(r, "Url"), URL_MAX)).filter(Boolean))];
-  const first = rows.map(timeOf).sort()[0] ?? "";
+  const first = rows.map(timeOf).filter(Boolean).sort()[0] ?? ""; // an undated row never undates the group (#3806)
   return {
     timestamp: first,
     description: boundedTextTo(`Email URLs in message ${shown(nmid, 80)}: ${list(urls)}`, DESCRIPTION_MAX),

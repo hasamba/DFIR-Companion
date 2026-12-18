@@ -122,7 +122,7 @@ import.
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
 | **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails); **Azure DNS query logs** — Sentinel `ASimDnsActivityLogs` and `DNSQueryLogs` (Azure DNS Private Resolver / DNS security policy) — see [Azure DNS query logs](#azure-dns-query-logs) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
-| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON, NDJSON or the portal's CSV Export — a CSV needs its `Timestamp` in ISO UTC form, as the export writes it; a display-formatted time such as `Jan 5, 2026 10:00 AM` is kept as written and named in the import note; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. A process creation (`ProcessCreated`, or `ProcessCreatedUsingWmiQuery` for a process started through WMI — shown with the WMI host as its parent) has its command line graded by the same command rules as Sysmon and CrowdStrike process rows: shadow-copy or backup deletion and other recovery inhibition grade High (T1490), encoded or hidden PowerShell grades Medium. A process started from a temp or other user-writable folder, or from an uncommon LOLBin such as `mshta.exe`, now grades Medium instead of Low, as it already does for Sysmon. File, registry and network rows are not graded by the command line of the process that made them. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once. User sign-ins also feed password-spray detection (within the upload and across uploads) and MFA-fatigue detection, together with Entra sign-in exports of the same tenant; a sign-in that is in both an Entra export and an advanced-hunting export counts once. An advanced-hunting sign-in row does not say whether an MFA prompt was denied or timed out, so an advanced-hunting export alone never produces an MFA-fatigue finding: its successful sign-ins can complete a sequence whose denied prompts came from an Entra sign-in export; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
+| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON, NDJSON or the portal's CSV Export — a CSV needs its `Timestamp` in ISO UTC form, as the export writes it; a display-formatted time such as `Jan 5, 2026 10:00 AM` is kept as written and named in the import note; a time that is not a time at all (free text such as `yesterday-ish`, in any format) leaves the row **undated** and is counted in the import note; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. A process creation (`ProcessCreated`, or `ProcessCreatedUsingWmiQuery` for a process started through WMI — shown with the WMI host as its parent) has its command line graded by the same command rules as Sysmon and CrowdStrike process rows: shadow-copy or backup deletion and other recovery inhibition grade High (T1490), encoded or hidden PowerShell grades Medium. A process started from a temp or other user-writable folder, or from an uncommon LOLBin such as `mshta.exe`, now grades Medium instead of Low, as it already does for Sysmon. File, registry and network rows are not graded by the command line of the process that made them. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once. User sign-ins also feed password-spray detection (within the upload and across uploads) and MFA-fatigue detection, together with Entra sign-in exports of the same tenant; a sign-in that is in both an Entra export and an advanced-hunting export counts once. An advanced-hunting sign-in row does not say whether an MFA prompt was denied or timed out, so an advanced-hunting export alone never produces an MFA-fatigue finding: its successful sign-ins can complete a sequence whose denied prompts came from an Entra sign-in export; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
 | **macOS** | Unified log (`log show --style json`), LSQuarantine download provenance — quarantine rows carry both the data URL and the referring origin URL; **persistence artifacts** — LaunchAgent/LaunchDaemon plists, cron and shell profiles (see [Collecting macOS persistence artifacts](#collecting-macos-persistence-artifacts)) |
 | **Mobile** | iLEAPP / ALEAPP TSV exports (iOS and Android extractions), one artifact per import. Generic by design: LEAPP artifacts share no schema, so the parser finds each row's time column and renders the rest. A table with no time column (installed apps, permissions, accounts) is imported **undated** — see below |
@@ -181,6 +181,19 @@ What you see:
 A PAN-OS record with the wrong layout is kept as a plain Info row, and no address is read from the wrong
 column. An example is a record whose address or port columns do not hold addresses or ports. Check Point and
 Ivanti logs are not read yet. They still go to the AI-assisted triage.
+
+### A record time that is not a time
+
+When a record's own time is free text rather than a time (`yesterday-ish`, `N/A`, `Not a time`),
+the record is still imported, but its event is left **undated** instead of taking the text as its
+time. The text it carried stays in the event's evidence. The import note counts these records:
+`N record(s) with an unreadable time, kept undated`. This applies to Microsoft 365 audit records
+and Entra sign-ins (not yet to the Exchange mailbox and Entra directory changes, which still keep
+the text), Defender XDR advanced-hunting exports (every table), Azure Activity, AWS
+CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage logs, Security
+Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV) and Chainsaw, including a large or gzipped export
+read in batches. In Security Onion and TheHive exports, a time written as digits only (epoch
+seconds or milliseconds) is read as a time, not as text.
 
 ### Overlapping exports of the same log
 
@@ -420,7 +433,8 @@ rcs.3aka3.doc (T1036.002)]`.
 Two forms are recognised: the real characters (U+202A–U+202E, U+2066–U+2069) and the form that
 appears when a log was decoded with the wrong character set, such as `â€®` in place of U+202E.
 Descriptions never contain the raw character. Each one is shown as a visible marker such as `<RLO>`,
-on every imported row. Later activity of the disguised program, such as its DLL loads or
+on every imported row. Every report format shows the same markers, the interactive HTML report
+included, in host names, sources and finding titles as well as descriptions. Later activity of the disguised program, such as its DLL loads or
 connections, gets the marker but keeps its grade. A name where the character was already replaced
 by `?` before the log was written cannot be recognised.
 
@@ -2173,7 +2187,9 @@ in batches, like a large CloudTrail export.
 Each request becomes **one event** with the account, container and blob, the operation (`GetBlob`,
 `PutBlob`, `ListBlobs`, …), the credential type (SAS, account key, OAuth, anonymous), the caller
 address, the status and the response size. A SAS signature (`sig=`) is never kept: the query
-string is removed from every stored address. Caller addresses go to the IOC list.
+string is removed from every stored address. Caller addresses go to the IOC list. A request whose
+`time` is not a time (free text) is kept **undated**, with the text it carried in its evidence,
+and the import note counts it: `N record(s) with an unreadable time, kept undated`.
 
 Successful reads by SAS, account key or anonymous access are also summed into **one read summary
 per caller address and container**: how many downloads and list calls, how many distinct blobs (up
@@ -2441,7 +2457,9 @@ added to application or service principal by <user or service principal> via app
 status, the table, the scopes and roles, the user agent, and the token, sign-in, session and
 request ids, so a request can be tied to the sign-in that issued its token. The **query string is
 not kept**: the detail lists only the parameter names (`$filter`, `$search`). Its values are in the
-stored evidence file. This is so a search text cannot change the grade.
+stored evidence file. This is so a search text cannot change the grade. A request whose time is
+not a time (free text) is kept **undated** and the import note counts it: `N record(s) with an
+unreadable time, kept undated`.
 
 | Request | Event severity |
 |---|---|
@@ -3989,6 +4007,30 @@ to the case's own log, under one prefix you can grep for: `[import]`.
   `cancelled … stored evidence retained` instead.
 
 If the server dies mid-import, the last `[import]` line names the file and how far it got.
+
+**An import that remembers its records (Hayabusa, Chainsaw, SIEM, firewall, flow and cloud logs) and a
+restart cut off** after its rows reached the case but before the case had saved its record fingerprints:
+at the next start the server removes that import's rows, logs a `WARN` line and adds an import entry to
+the case activity log: `Import <file> was interrupted by a restart before it finished; its N row(s)
+were removed.` Import the file again; a file still in the drop folder is imported again on its own.
+Without this, the second import would add every row a second time. This also covers a large import whose
+fingerprints were only partly saved. Imports into every case wait until this check has run, so a
+drop-folder re-import cannot get there first.
+
+**A large cloud export read in batches (CloudTrail, M365 / Entra, GCP / Azure Activity) that a restart
+cut off** before its events were saved: at the next start the server forgets the records that import
+had already marked as seen, logs a `WARN` line and adds an import entry to the case activity log:
+`Import <file> was interrupted by a restart before its rows were saved; import the file again.` Without
+this, importing the file again would skip every record as a duplicate, and its High and Critical events
+would never appear. Rows that the cut-off import had already written to the super-timeline stay there,
+so a search can show some of them twice. The forensic timeline is not affected. If the server cannot
+read those records at the start, it tries once more. If that also fails, the activity log says
+`Import <file> was cut off by a restart and could not be checked`. Restart the companion and then
+import the file again. The next start checks that import again.
+
+If the fingerprints cannot be saved
+for another reason (a disk or database error), the import keeps its rows and the case log warns that
+importing the same file again will add its rows twice.
 
 A CSV or log import from the **Import** button that a restart interrupted continues, on **Resume**,
 from the last row or log pattern it finished; at most one batch is read twice and none is skipped.

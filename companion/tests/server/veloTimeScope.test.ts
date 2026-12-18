@@ -347,3 +347,42 @@ describe("bundle time scope — inline correction", () => {
     expect(res.status).toBe(404);
   });
 });
+
+// #3794: a malformed bundle id is the caller's fault (UnsafeStoreIdError) — 400, never a 500/502 that
+// reads like a server fault. A well-formed but unknown id still answers 404.
+describe("bundle routes — malformed bundle id (#3794)", () => {
+  let app: Awaited<ReturnType<typeof makeApp>>;
+  beforeEach(async () => {
+    launched.length = 0;
+    app = await makeApp();
+  });
+
+  const BAD_IDS = ["bad%20id", "a".repeat(300), ".hidden"];
+
+  it.each(BAD_IDS)("PUT time-scope-param-names answers 400 for %s", async (id) => {
+    const res = await request(app)
+      .put(`/velociraptor/bundles/${id}/time-scope-param-names`)
+      .send({ timeScopeParamNames: {} });
+    expect(res.status).toBe(400);
+  });
+
+  it.each(BAD_IDS)("POST time-scope-preview answers 400 for %s", async (id) => {
+    const res = await request(app)
+      .post(`/velociraptor/bundles/${id}/time-scope-preview`)
+      .send({ preset: "7d" });
+    expect(res.status).toBe(400);
+  });
+
+  it("POST run-bundle answers 400 for a malformed bundleId", async () => {
+    const res = await request(app).post("/cases/c1/velociraptor/run-bundle").send({ bundleId: "bad id/.." });
+    expect(res.status).toBe(400);
+    expect(launched).toEqual([]);
+  });
+
+  it("a well-formed unknown id is still 404", async () => {
+    const res = await request(app)
+      .post("/velociraptor/bundles/nope/time-scope-preview")
+      .send({ preset: "7d" });
+    expect(res.status).toBe(404);
+  });
+});

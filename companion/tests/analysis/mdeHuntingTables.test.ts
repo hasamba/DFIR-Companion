@@ -494,3 +494,61 @@ describe("mixed files keep the event tables unchanged (#3688)", () => {
     expect(r.format).toBe("mde-advanced-hunting");
   });
 });
+
+describe("a sign-in, inventory or email time that is not a time (#3806)", () => {
+  const deviceInfo = (t: string, name: string) => ({
+    Timestamp: t,
+    Type: "DeviceInfo",
+    DeviceId: `dev-${name}`,
+    DeviceName: `${name}.example.test`,
+    OSPlatform: "Windows11",
+    DeviceType: "Workstation",
+  });
+
+  it("a user sign-in keeps the row undated and counted; an ISO sign-in keeps its time", () => {
+    const r = parseMdeHunting(
+      ndjson([
+        userSignIn({ Timestamp: "yesterday-ish", TimeGenerated: "yesterday-ish" }),
+        userSignIn({ ReportId: "r-2", AccountUpn: "carol@example.test" }),
+      ]),
+    );
+    const bad = r.events.find((e) => /alice@example\.test/.test(e.description))!;
+    const good = r.events.find((e) => /carol@example\.test/.test(e.description))!;
+    expect(bad.timestamp).toBe("");
+    expect(bad.canonical?.time?.observed).toBe("yesterday-ish");
+    expect(good.timestamp).not.toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("a service-principal sign-in is kept undated and counted", () => {
+    const r = parseMdeHunting(ndjson([{ ...spnSignIn, Timestamp: "yesterday-ish" }]));
+    expect(r.events[0].timestamp).toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("a DeviceInfo row is kept undated and counted; an ISO row keeps its time", () => {
+    const r = parseMdeHunting(ndjson([deviceInfo("yesterday-ish", "ws01"), deviceInfo(T, "ws02")]));
+    expect(r.events.find((e) => /ws01/.test(e.description))?.timestamp).toBe("");
+    expect(r.events.find((e) => /ws02/.test(e.description))?.timestamp).not.toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("an undated EmailUrlInfo row never undates its message's URL group", () => {
+    const r = parseMdeHunting(
+      ndjson([
+        { ...urlRow("msg-7", "https://a.example.test/x"), Timestamp: "yesterday-ish" },
+        urlRow("msg-7", "https://b.example.test/y"),
+      ]),
+    );
+    const urls = r.events.find((e) => e.description.startsWith("Email URLs in message msg-7"))!;
+    expect(urls.timestamp).not.toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("an EmailEvents row with an unreadable time is kept undated and counted", () => {
+    const r = parseMdeHunting(ndjson([emailEvent({ Timestamp: "yesterday-ish" })]));
+    expect(r.events.length).toBeGreaterThan(0);
+    expect(r.events.every((e) => e.timestamp === "")).toBe(true);
+    expect(r.undatedTimes).toBe(1);
+  });
+});

@@ -10,7 +10,7 @@ import { DecryptionError } from "../analysis/caseEncryption.js";
 import { sanitizeCaseMeta } from "../analysis/casePassword.js";
 import { hashFile, RECEIVED_PATH_PREFIX } from "../analysis/custody.js";
 import type { RouteContext } from "./context.js";
-import { importedCaseIdClaim } from "./caseIdentity.js";
+import { importedCaseIdClaim, takenCaseIdMessage } from "./caseIdentity.js";
 import { linkNewCase } from "./serverSets.js";
 import { receiptName, receivedOf } from "./importReceipt.js";
 
@@ -115,7 +115,9 @@ export function registerEncryptedImportRoutes(app: Express, ctx: RouteContext): 
       // burning CPU. Deliberately not counted as a failure; the per-request budget above is what
       // stops a loop of them from being free.
       if (err instanceof CaseImportConflictError) {
-        return res.status(409).json({ error: err.message, caseId: err.caseId });
+        // #3779: neutral for a caller with no role on the id; caseId is their own requested target.
+        const error = await takenCaseIdMessage(ctx, req, err.caseId, err.message);
+        return res.status(409).json({ error, caseId: err.caseId });
       }
       // Every remaining failure got here by paying for the derivation, and they cost the same:
       // a wrong password (DecryptionError) and a correctly-encrypted archive whose ZIP is
@@ -182,7 +184,9 @@ function registerZipImportRoute(app: Express, ctx: RouteContext): void {
       return res.status(201).json({ ...sanitizeCaseMeta(meta), counts, verified, sourceCaseId });
     } catch (err) {
       if (err instanceof CaseImportConflictError) {
-        return res.status(409).json({ error: err.message, caseId: err.caseId });
+        // #3779: neutral for a caller with no role on the id; caseId is their own requested target.
+        const error = await takenCaseIdMessage(ctx, req, err.caseId, err.message);
+        return res.status(409).json({ error, caseId: err.caseId });
       }
       const msg = (err as Error).message;
       return res.status(INVALID_ARCHIVE_MESSAGE.test(msg) ? 400 : 500).json({ error: msg });
