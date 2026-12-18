@@ -1,5 +1,6 @@
 import { SEVERITY_RANK, type ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
+import type { SelectionClass } from "./ai/synthSelectClass.js";
 
 /**
  * One synthesis seat per distinct CLOUD AUDIT operation (#2585).
@@ -129,4 +130,147 @@ export function unsentOperationCount(pool: readonly ForensicEvent[], shown: Read
     if (shown.has(e.id)) sent.add(key);
   }
   return all.size - sent.size;
+}
+
+/** The two outcomes #3824 balances; every other outcome word ("partial", "unknown") is neither. */
+export type CloudOutcome = "success" | "failure";
+
+/** A cloud audit row's outcome, or null when it has no operation key or names neither outcome. */
+export function cloudOutcome(e: ForensicEvent): CloudOutcome | null {
+  if (cloudOperationKey(e) === null) return null;
+  const o = (e.canonical?.event?.outcome ?? "").trim().toLowerCase();
+  if (o === "success" || o === "succeeded") return "success";
+  if (o === "failure" || o === "failed" || o === "denied" || o === "error") return "failure";
+  return null;
+}
+
+/** `<family>|<operation>|<outcome>` for a cloud audit row with a known outcome, else null. */
+export function operationOutcomeKey(e: ForensicEvent): string | null {
+  const outcome = cloudOutcome(e);
+  return outcome === null ? null : `${cloudOperationKey(e)}|${outcome}`;
+}
+
+/** The operation-outcome keys of `events` (rows with no key are skipped). */
+export function operationOutcomeKeys(events: Iterable<ForensicEvent>): Set<string> {
+  const keys = new Set<string>();
+  for (const e of events) {
+    const key = operationOutcomeKey(e);
+    if (key !== null) keys.add(key);
+  }
+  return keys;
+}
+
+export interface OutcomeSwap {
+  /** The best row of the outcome no seated row shows. */
+  add: ForensicEvent;
+  /** A seated row of the same operation that may give its seat, or null when none can. */
+  give: ForensicEvent | null;
+}
+
+const OUTCOMES: readonly CloudOutcome[] = ["success", "failure"];
+
+/**
+ * #3824: an operation with BOTH outcomes in `events` whose seated rows (plus `shown`, the keys a
+ * pinned row already shows) show only one of them. A Run Command flood that mostly succeeded reached
+ * the model as its failed rows only — the failure pattern is the rarer one, and the overflow ranking
+ * (severity, then rarity) seats rare rows first — so the model concluded the path failed. For each
+ * such operation: the best row of the missing outcome, and the weakest seated row of the operation
+ * that `canGive` allows, when the operation keeps another seat. An operation with no seated row is
+ * the operation reserve's job, not this one. Deterministic, in seat priority order.
+ */
+export function outcomeSwaps(
+  events: readonly ForensicEvent[],
+  seated: ReadonlySet<string>,
+  canGive: (e: ForensicEvent) => boolean,
+  shown: ReadonlySet<string> = new Set(),
+): OutcomeSwap[] {
+  const best = new Map<string, ForensicEvent>();
+  const seatedRows = new Map<string, ForensicEvent[]>();
+  const shownKeys = new Set(shown);
+  for (const e of events) {
+    const key = operationOutcomeKey(e);
+    if (key === null) continue;
+    const prev = best.get(key);
+    if (!prev || byRepresentative(e, prev) < 0) best.set(key, e);
+    if (!seated.has(e.id)) continue;
+    shownKeys.add(key);
+    const op = cloudOperationKey(e) as string;
+    seatedRows.set(op, [...(seatedRows.get(op) ?? []), e]);
+  }
+  const swaps: OutcomeSwap[] = [];
+  for (const op of new Set([...best.keys()].map((k) => k.slice(0, k.lastIndexOf("|"))))) {
+    const keys = OUTCOMES.map((o) => `${op}|${o}`);
+    const missing = keys.filter((k) => best.has(k) && !shownKeys.has(k));
+    // Both outcomes must exist (in the pool or on a pinned row) and exactly one be unshown.
+    if (missing.length !== 1 || keys.some((k) => !best.has(k) && !shown.has(k))) continue;
+    const rows = seatedRows.get(op) ?? [];
+    const givers = rows.length >= 2 ? rows.filter(canGive).sort(byRepresentative) : [];
+    swaps.push({ add: best.get(missing[0]) as ForensicEvent, give: givers.at(-1) ?? null });
+  }
+  return swaps.sort((a, b) => byRepresentative(a.add, b.add));
+}
+
+/**
+ * Apply `outcomeSwaps` to `kept` (#3824). The missing outcome's row takes, in order: the seat of a
+ * same-operation row `canGive` allows; else a repeated cloud anchor's (lowest-ranked first in
+ * `rankAnchors()`, built only when needed; never the only seated row of its operation's outcome);
+ * else a free seat under `max`. When none is there the operation stays one-sided. Mutates `kept`.
+ */
+export function balanceOperationOutcomes(
+  events: readonly ForensicEvent[],
+  kept: Map<string, SelectionClass>,
+  max: number,
+  rankAnchors: () => readonly ForensicEvent[],
+  canGive: (e: ForensicEvent) => boolean,
+  shown?: ReadonlySet<string>,
+  freeFirst = false, // the normal path: a free seat before any seated row gives one up
+): void {
+  const found = outcomeSwaps(events, new Set(kept.keys()), canGive, shown);
+  if (!found.length) return;
+  const free = freeFirst ? Math.max(0, max - kept.size) : 0;
+  const swaps = found.map((s, i) => (i < free ? { ...s, give: null } : s));
+  const rankedAnchors = swaps.slice(free).every((s) => s.give) ? [] : rankAnchors();
+  const perOutcome = new Map<string, number>();
+  for (const e of rankedAnchors) {
+    const key = operationOutcomeKey(e);
+    if (key !== null) perOutcome.set(key, (perOutcome.get(key) ?? 0) + 1);
+  }
+  const given = new Set(swaps.flatMap((s) => (s.give ? [s.give.id] : [])));
+  const spare = repeatedCloudAnchors(
+    rankedAnchors,
+    swaps.slice(free).filter((s) => !s.give).length,
+    (e) => given.has(e.id) || !canGive(e) || perOutcome.get(operationOutcomeKey(e) ?? "") === 1,
+  );
+  let next = 0;
+  for (const [i, s] of swaps.entries()) {
+    const give = i < free ? null : (s.give ?? spare[next++] ?? null);
+    if (give) kept.delete(give.id);
+    else if (kept.size >= max) continue;
+    kept.set(s.add.id, "operation");
+  }
+}
+
+/** Rows per outcome of one cloud operation (an aggregated row counts its `count`). */
+export interface OutcomeCounts {
+  success: number;
+  failure: number;
+}
+
+/** #3824: per operation key, the outcome counts of every operation with BOTH outcomes in `events`. */
+export function mixedOutcomeCounts(events: readonly ForensicEvent[]): Map<string, OutcomeCounts> {
+  const all = new Map<string, OutcomeCounts>();
+  for (const e of events) {
+    const outcome = cloudOutcome(e);
+    if (outcome === null) continue;
+    const op = cloudOperationKey(e) as string;
+    const prev = all.get(op) ?? { success: 0, failure: 0 };
+    all.set(op, { ...prev, [outcome]: prev[outcome] + Math.max(1, e.count ?? 1) });
+  }
+  return new Map([...all].filter(([, c]) => c.success > 0 && c.failure > 0));
+}
+
+/** The prompt tag for a row whose operation has both outcomes in scope, else "". */
+export function outcomeCountTag(e: ForensicEvent, counts: ReadonlyMap<string, OutcomeCounts>): string {
+  const c = counts.get(cloudOperationKey(e) ?? "");
+  return c ? `this operation in scope: ${c.success} success, ${c.failure} failure` : "";
 }
