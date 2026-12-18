@@ -235,20 +235,35 @@ export class ReportVersionStore {
     );
   }
 
-  requestReportChanges(
+  // Review decisions refuse a version that does not exist — never created, or pruned while its
+  // workflow file stayed behind — so no approval or audit entry is recorded for it (#3780).
+  async requestReportChanges(
     caseId: string,
     versionId: string,
     actor: ReportActor,
     reason: string,
   ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.requestChanges(caseId, versionId, actor, reason);
   }
 
-  approve(caseId: string, versionId: string, actor: ReportActor, note: string): Promise<ReportWorkflow> {
+  async approve(
+    caseId: string,
+    versionId: string,
+    actor: ReportActor,
+    note: string,
+  ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.approve(caseId, versionId, actor, note);
   }
 
-  selfApprove(caseId: string, versionId: string, actor: ReportActor, note: string): Promise<ReportWorkflow> {
+  async selfApprove(
+    caseId: string,
+    versionId: string,
+    actor: ReportActor,
+    note: string,
+  ): Promise<ReportWorkflow> {
+    if (!(await this.get(caseId, versionId))) throw new Error("report version not found");
     return this.workflows.selfApprove(caseId, versionId, actor, note);
   }
 
