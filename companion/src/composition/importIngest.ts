@@ -88,8 +88,9 @@ export interface ImportIngestDeps {
 
 // Declared in routes/context.ts (#1736) so RouteContext.ingestStreamed can name it without an upward
 // import; re-exported here for the callers that have always taken it from this module.
-import type { ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
+import type { ModelCallHooks, OnEvidenceStored, StreamedIngestResult } from "../routes/context.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
+import { withEvidenceJob } from "./evidenceJob.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 export type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 
@@ -142,6 +143,7 @@ export interface ImportIngest {
      */
     debug?: ImportDebugRecorder,
     undoLabel?: string, // set: an undo checkpoint is pushed inside the section when rows were added (#3339)
+    onEvidenceStored?: OnEvidenceStored, // #3839: e.g. /push's resumable job, before its 202
   ): Promise<StreamedIngestResult>;
   /** A cloud export or Plaso file streamed from an open handle: the drop folder's large/gzip path (#2336). */
   ingestDiskFile: IngestDiskFile;
@@ -583,6 +585,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     modelCall?: ModelCallHooks,
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
     undoLabel?: string,
+    onEvidenceStored?: OnEvidenceStored, // #3839: called once the evidence is saved, before processing
   ): Promise<StreamedIngestResult> {
     const pipeline = options.pipeline;
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -591,78 +594,78 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     // output's custody record then carries the parser's version, argv, rule-set hash and stderr
     // instead of a bare "companion".
     const { storedName, importedAt, seq } = await persistEvidence(caseId, originalName, text, provenance);
-
-    // CSV/log are themselves an LLM call → respect the per-case AI toggle exactly like /import: with
-    // AI OFF the evidence is saved but not sent to the model. Deterministic importers proceed.
-    const aiDependent = kind === "csv" || kind === "log";
-    if (aiDependent && !(await getControl(caseId)).enabled) {
-      options.onAiStatus?.(caseId, {
-        status: "idle",
-        at: new Date().toISOString(),
-        detail: `AI is off — ${kind.toUpperCase()} saved as evidence but not analyzed (turn AI on, then re-import)`,
-      });
-      return { storedName, addedEvents: 0, addedIocs: 0, analyzed: false };
-    }
-    // Past the one AI-off gate: a model runs now, so the caller's job may name it (#1629).
-    const signal = aiDependent ? modelCall?.signal : undefined;
-    if (aiDependent) modelCall?.beforeModelRun?.(kind);
-
-    const onProgress = (done: number, total: number): void =>
+    return withEvidenceJob(await onEvidenceStored?.({ storedName, importedAt, seq }), async () => {
+      // CSV/log are themselves an LLM call → respect the per-case AI toggle exactly like /import: with
+      // AI OFF the evidence is saved but not sent to the model. Deterministic importers proceed.
+      const aiDependent = kind === "csv" || kind === "log";
+      if (aiDependent && !(await getControl(caseId)).enabled) {
+        options.onAiStatus?.(caseId, {
+          status: "idle",
+          at: new Date().toISOString(),
+          detail: `AI is off — ${kind.toUpperCase()} saved as evidence but not analyzed (turn AI on, then re-import)`,
+        });
+        return { storedName, addedEvents: 0, addedIocs: 0, analyzed: false };
+      }
+      // Past the one AI-off gate: a model runs now, so the caller's job may name it (#1629).
+      const signal = aiDependent ? modelCall?.signal : undefined;
+      if (aiDependent) modelCall?.beforeModelRun?.(kind);
+      const onProgress = (done: number, total: number): void =>
+        options.onAiStatus?.(caseId, {
+          status: "analyzing",
+          phase: "extracting",
+          at: new Date().toISOString(),
+          detail: `${kind} import — ${done}/${total}`,
+        });
       options.onAiStatus?.(caseId, {
         status: "analyzing",
         phase: "extracting",
-        at: new Date().toISOString(),
-        detail: `${kind} import — ${done}/${total}`,
+        at: importedAt,
+        detail: importingDetail(
+          `importing (${kind})${minSeverity ? ` — min severity ${minSeverity}` : ""}`,
+          kind,
+          debug,
+        ),
       });
-    options.onAiStatus?.(caseId, {
-      status: "analyzing",
-      phase: "extracting",
-      at: importedAt,
-      detail: importingDetail(
-        `importing (${kind})${minSeverity ? ` — min severity ${minSeverity}` : ""}`,
-        kind,
-        debug,
-      ),
-    });
 
-    // One import writer per case, held from the snapshot through the diff below: /push, the MCP
-    // ingest and the Velociraptor monitors all land here, none of them passes through the job queue,
-    // and any of them writing inside another import's section would be counted as that import's own
-    // work (and swept into its undo checkpoint). See analysis/importLock.ts.
-    const sized = windowsLogWholeReadHint(kind, text.length); // a whole SIEM / EVTX XML text: charged by size (#2823)
-    const counts = await importLock.runSized(caseId, sized, async () => {
-      const baseline = await baselineOf(caseId);
-      try {
-        const s = await dispatchAndSettle(baseline);
-        // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
-        const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
-        if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0 || (await ledgered(undoLabel))))
-          await deps.pushImportCheckpoint(caseId, baseline, undoLabel);
-        return s;
-      } finally {
-        await releaseBaseline(baseline);
-      }
-    });
-    async function dispatchAndSettle(baseline: ImportBaseline | null): Promise<StreamedSettled> {
-      const superEvictions = createSuperEvictionTally(); // this attempt's own (#2816, #2831)
-      await dispatchImport(kind, caseId, text, {
-        label: storedName,
-        idPrefix: `${seq}`,
-        importedAt,
-        onProgress,
-        minSeverity,
-        superEvictions,
-        debug, // dispatchImport writes its succeeded / cancelled line
-        ...importHostFields(assetHost),
-        ...(signal ? { signal } : {}),
+      // One import writer per case, held from the snapshot through the diff below: /push, the MCP
+      // ingest and the Velociraptor monitors all land here, none of them passes through the job queue,
+      // and any of them writing inside another import's section would be counted as that import's own
+      // work (and swept into its undo checkpoint). See analysis/importLock.ts.
+      const sized = windowsLogWholeReadHint(kind, text.length); // a whole SIEM / EVTX XML text: charged by size (#2823)
+      const counts = await importLock.runSized(caseId, sized, async () => {
+        const baseline = await baselineOf(caseId);
+        try {
+          const s = await dispatchAndSettle(baseline);
+          // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
+          const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
+          if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0 || (await ledgered(undoLabel))))
+            await deps.pushImportCheckpoint(caseId, baseline, undoLabel);
+          return s;
+        } finally {
+          await releaseBaseline(baseline);
+        }
       });
-      await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
-      options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
-      // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
-      return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions });
-    }
-    await autoMarkAndResynthesize(caseId);
-    return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
+      async function dispatchAndSettle(baseline: ImportBaseline | null): Promise<StreamedSettled> {
+        const superEvictions = createSuperEvictionTally(); // this attempt's own (#2816, #2831)
+        await dispatchImport(kind, caseId, text, {
+          label: storedName,
+          idPrefix: `${seq}`,
+          importedAt,
+          onProgress,
+          minSeverity,
+          superEvictions,
+          debug, // dispatchImport writes its succeeded / cancelled line
+          ...importHostFields(assetHost),
+          ...(signal ? { signal } : {}),
+        });
+        await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
+        options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
+        // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
+        return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions });
+      }
+      await autoMarkAndResynthesize(caseId);
+      return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
+    });
   }
 
   /**

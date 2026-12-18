@@ -143,6 +143,22 @@ export interface StreamedIngestResult {
   counts?: ImportCounts;
 }
 
+/**
+ * #3839: a caller's hook into ingestStreamed, run once the evidence is on disk and before anything
+ * processes it. /push registers its resumable import job here and answers its 202 only after that.
+ * A returned handle gates processing on the job's slot and settles the job either way.
+ */
+export interface StoredEvidenceJob {
+  ready(): Promise<void>;
+  finish(): Promise<void>;
+  fail(err: unknown): Promise<void>;
+}
+export type OnEvidenceStored = (stored: {
+  storedName: string;
+  importedAt: string;
+  seq: number;
+}) => Promise<StoredEvidenceJob | void>;
+
 /** A drop-folder tool run: `submitted` when handed off to an HTTP tool (not finished), else its counts. */
 export interface DropToolRun {
   submitted: boolean;
@@ -246,6 +262,7 @@ export interface RouteContext {
     modelCall?: ModelCallHooks,
     debug?: ImportDebugRecorder, // this attempt's recorder (#1736)
     undoLabel?: string, // names the undo checkpoint pushed inside the import section (#3339)
+    onEvidenceStored?: OnEvidenceStored, // #3839: called after the evidence is saved, before processing
   ): Promise<StreamedIngestResult>;
   // External-tool runner machinery shared between the drop-folder auto-run path + the drop batch route
   // (both still in createApp) and routes/tools.ts. Stable (hoisted function declarations bound at

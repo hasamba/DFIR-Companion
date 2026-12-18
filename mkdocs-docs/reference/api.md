@@ -292,7 +292,10 @@ curl -s -X POST http://127.0.0.1:4773/cases/IR-2026-001/push \
 - `source` names the stored evidence file (`push_<source>.json`). Add `filename` to help format
   detection.
 - `Authorization: Bearer <push token>` also works in place of `X-DFIR-Key`.
-- Returns `202 {"accepted": true, "kind": ..., "source": ...}`. The import runs in the background.
+- Returns `202 {"accepted": true, "kind": ..., "source": ...}` after the evidence file and its import
+  job are saved. The import then runs in the background, as an `import` job in the jobs list. If the
+  server restarts before it finishes, the job shows as `interrupted` and you can resume it.
+- If the evidence cannot be saved, the push gets `500` and nothing is accepted. Send it again.
 - If the payload is JSON that no importer recognises, the `202` adds the same `"warning"` sentence
   as `/import`, and the case log gets a WARN line.
 - No token configured → `403`. Missing or wrong key → `401`.
@@ -303,7 +306,7 @@ curl -s -X POST http://127.0.0.1:4773/cases/IR-2026-001/push \
 
 ## Wait for background work
 
-Imports and push ingest answer `202` at once and run in the background. Poll the jobs list:
+Imports and push ingest answer `202` once the evidence is saved, and run in the background. Poll the jobs list:
 
 ```bash
 curl -s 'http://127.0.0.1:4773/api/jobs?caseId=IR-2026-001' \
