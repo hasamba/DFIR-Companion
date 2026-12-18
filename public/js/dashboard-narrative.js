@@ -286,6 +286,8 @@
         // #3733: reserved seats for suspicious cloud sign-ins outside that period.
         if (cv.signInSeatsOutsideBusyPeriod > 0)
           txt += ` (${cv.signInSeatsOutsideBusyPeriod.toLocaleString()} kept for suspicious sign-ins)`;
+        // #3828: why those hours were chosen (absent on runs recorded before it).
+        if (cv.busyPeriodReason) txt += `; chosen as ${esc(cv.busyPeriodReason)}`;
       }
       if (cv.foldedCopies > 0)
         txt += ` · ${cv.foldedCopies.toLocaleString()} duplicate export cop${cv.foldedCopies === 1 ? "y" : "ies"} folded`;

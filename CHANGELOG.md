@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Busiest period stops at the attack on cloud cases** — one setup account's build rows count at most 10 an hour, hours must keep half the peak, and the run warning says why the window was chosen (closes #3828)
 - **Azure traffic analytics fleet egress** — bulk traffic from most hosts to one external address in a day grades each host Low with one Medium summary row; a standout host stays High (closes #3829)
 - **Closed case gets no background AI writes** — Close/Archive stops a running second opinion, missed-evidence review, containment check, Watson round or second look; a late result is discarded with a clear 409 (closes #3776)
 - **Hunt collects wait for reopen** — a Velociraptor hunt collect is held while its case is closed and collected after reopen (closes #3777)

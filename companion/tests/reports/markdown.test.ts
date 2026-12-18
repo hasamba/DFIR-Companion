@@ -1058,6 +1058,7 @@ describe("renderMarkdownReport", () => {
       foldedCopies: 0,
       busyPeriodStart: "",
       busyPeriodEnd: "",
+      busyPeriodReason: "",
       sentInBusyPeriod: 0,
       sentOutsideBusyPeriod: 0,
       signInSeatsOutsideBusyPeriod: 0,
