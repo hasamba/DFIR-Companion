@@ -14,7 +14,13 @@
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { AgwJoin } from "./appGatewayJoin.js";
 import { agwKeySet, type AgwAccessBlock, type AgwKeySet, type AgwWafBlock } from "./canonicalAgwJoin.js";
-import { applyAgwJoin, countAgw, type AgwFactsLookup, type AgwTxnFacts } from "./agwJoinMerge.js";
+import {
+  agwFactsFor,
+  applyAgwJoin,
+  countAgw,
+  type AgwFactsLookup,
+  type AgwTxnFacts,
+} from "./agwJoinMerge.js";
 
 /** Output groups whose members are collected; a group past it carries no block when it folded rows. */
 export const AGW_FOLD_GROUPS_MAX = 50_000;
@@ -43,7 +49,7 @@ function rowIds(row: MappedEvent): { pairs: Array<[string, string]>; total: numb
       pairs: Object.entries(a.keys).flatMap(([gw, ids]) => ids.map((t): [string, string] => [gw, t])),
       total: a.total,
     };
-  const w = row.canonical?.agwWaf;
+  const w = row.canonical?.agwWaf; // a mapped row: one gateway (others come only from correlation)
   return w ? { pairs: w.txns.map((t): [string, string] => [w.gateway, t.t]), total: w.total } : null;
 }
 
@@ -100,9 +106,13 @@ export function createAgwFold(): AgwFold {
           return { ...e, canonical: rest };
         }
         if (c.agwWaf) return m ? { ...e, canonical: { ...c, agwWaf: wafBlock(c.agwWaf, m, lookup) } } : e;
-        const block = m ? accessBlock(c.agwAccess!, m) : c.agwAccess!;
-        const row = m ? { ...e, canonical: { ...c, agwAccess: block } } : e;
-        if (block.scope !== "case") return row;
+        const listed = m ? accessBlock(c.agwAccess!, m) : c.agwAccess!;
+        if (listed.scope !== "case") return m ? { ...e, canonical: { ...c, agwAccess: listed } } : e;
+        // The verdicts it is graded with, from the raw records and the seed: kept on the row, so a
+        // block whose WAF row the floor or the cap cuts still counts in a later recount (review F1).
+        const facts = agwFactsFor(listed.keys, lookup);
+        const block = facts ? { ...listed, facts } : listed;
+        const row = { ...e, canonical: { ...c, agwAccess: block } };
         const counts = countAgw(block.keys, lookup, block.success);
         return counts.matched ? applyAgwJoin(row, block, counts) : row;
       });

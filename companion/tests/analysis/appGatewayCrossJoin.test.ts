@@ -20,7 +20,7 @@ import { applyUndo, emptyUndoStack, pushCheckpoint } from "../../src/analysis/im
 import type { AppOptions } from "../../src/composition/appOptions.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { jsonl } from "../helpers/appGatewayFixtures.js";
-import { GW2, req, waf } from "../helpers/agwCrossJoinFixtures.js";
+import { GW1, GW2, req, waf } from "../helpers/agwCrossJoinFixtures.js";
 
 type Row = Record<string, unknown>;
 
@@ -277,5 +277,65 @@ describe("undo of the WAF upload (#3718 AC 12)", () => {
     // (another gateway instance logged it), so the ledger does not drop it as a duplicate.
     await importFile([waf(5, { InstanceId: "appgw_1" })]);
     expect(noteOf(await only())).toBe(ONE);
+  });
+});
+
+const blockedScore = () =>
+  waf(5, { RuleId: "949110", Action: "Blocked", Message: "Inbound Anomaly Score Exceeded" });
+
+// protects=review F1: a Blocked verdict the access import was graded with survives the floor cutting
+// its WAF row, through the merge chain and a later unrelated WAF import; fails_when=the row is raised
+// to High "matched, not blocked"; no_claim=the event cap (same keep-or-drop seam as the floor).
+describe("a block seen at import survives its row being cut (#3718 review F1)", () => {
+  it("WAF Matched alone, then a combined export with the Blocked score row, floor Medium", async () => {
+    await importFile([waf(5)]);
+    await importFile([req(5), blockedScore()], { minSeverity: "Medium" });
+    const e = await only();
+    expect(e.severity).toBe("Medium");
+    expect(noteOf(e)).toContain("blocked: SQLi — 1 of 1 request");
+    await importFile([waf(9)]);
+    const again = await only();
+    expect(again.severity).toBe("Medium");
+    expect(noteOf(again)).toBe(noteOf(e));
+  });
+});
+
+const wafRows = async () =>
+  (await forensic()).filter((e) => e.canonical?.producer?.importer === "azure-app-gateway-waf");
+
+// protects=review F2: two otherwise identical WAF rows of two gateways (same second, rule, URI, client,
+// action, each the first record of its own upload) that correlation merges into one row still join
+// each gateway's request, in both orders; fails_when=only the winning gateway's request is raised;
+// no_claim=more than 16 gateways on one row. The requests are logged 20 s before their WAF rows: a
+// WAF row and an access row that share a record number and a second are merged by the
+// same-record step of correlation (a separate, pre-existing behaviour this test does not cover).
+describe("WAF rows of two gateways merged into one (#3718 review F2)", () => {
+  const at = { TimeGenerated: "2026-12-01T09:59:45Z" };
+  const wafOn = (gw: string) => [waf(5, { _ResourceId: gw })];
+  const requestsOfBoth = () => [req(5, at), req(5, { ...at, _ResourceId: GW2, Host: "app2.example.test" })];
+  const mergedWaf = async () => {
+    const rows = await wafRows();
+    expect(rows).toHaveLength(1);
+    const w = rows[0].canonical!.agwWaf!;
+    expect([w.gateway, ...(w.others ?? []).map((o) => o.gateway)]).toHaveLength(2);
+  };
+
+  it("access first", async () => {
+    await importFile(requestsOfBoth());
+    expect(await requests()).toHaveLength(2);
+    await importFile(wafOn(GW1));
+    await importFile(wafOn(GW2));
+    await mergedWaf();
+    for (const e of await requests()) expect([e.severity, noteOf(e)]).toEqual(["High", ONE]);
+  });
+
+  it("WAF first", async () => {
+    await importFile(wafOn(GW1));
+    await importFile(wafOn(GW2));
+    await mergedWaf();
+    await importFile(requestsOfBoth(), { minSeverity: "Medium" });
+    const rows = await requests();
+    expect(rows).toHaveLength(2);
+    for (const e of rows) expect([e.severity, noteOf(e)]).toEqual(["High", ONE]);
   });
 });

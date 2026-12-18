@@ -24,7 +24,13 @@
 import { appendDerivedNote } from "./derivedNote.js";
 import { worstSeverity, type Severity } from "./stateTypes.js";
 import type { CanonicalEventEnvelope } from "./canonicalEvent.js";
-import { agwKeyCount, type AgwAccessBlock, type AgwKeys } from "./canonicalAgwJoin.js";
+import {
+  agwKeyCount,
+  agwWafParts,
+  type AgwAccessBlock,
+  type AgwFactsByGateway,
+  type AgwKeys,
+} from "./canonicalAgwJoin.js";
 
 /** The registered note name (derivedNote.ts). */
 export const AGW_VERDICT_MARKER = "[waf verdict:";
@@ -153,6 +159,7 @@ export function applyAgwJoin<T extends Gradable>(e: T, block: AgwAccessBlock, co
     letThrough: counts.letThrough,
     families: counts.families,
     scope: "case",
+    ...(block.facts ? { facts: block.facts } : {}),
   };
   const severity = worstSeverity(e.severity, grade);
   const body = agwNoteBody(block, counts);
@@ -187,37 +194,76 @@ export function isAgwJoinable(e: { canonical?: CanonicalEventEnvelope }): boolea
 export function agwCaseFacts(
   events: readonly { canonical?: CanonicalEventEnvelope }[],
 ): Map<string, Map<string, AgwTxnFacts>> {
-  const out = new Map<string, Map<string, { f: Set<string>; b: boolean; a: boolean }>>();
+  const out = new Map<string, Map<string, AgwTxnFacts>>();
   let size = 0;
   for (const e of events) {
     const w = e.canonical?.agwWaf;
-    if (!w?.txns.length) continue;
-    let gw = out.get(w.gateway);
-    if (!gw) out.set(w.gateway, (gw = new Map()));
-    for (const t of w.txns) {
-      let v = gw.get(t.t);
-      if (!v) {
-        if (size >= FACTS_MAX) continue;
-        v = { f: new Set(), b: false, a: false };
-        gw.set(t.t, v);
-        size++;
+    if (!w) continue;
+    for (const part of w.others ? agwWafParts(w) : [w]) {
+      let gw = out.get(part.gateway);
+      for (const t of part.txns) {
+        if (!gw) out.set(part.gateway, (gw = new Map()));
+        const v = gw.get(t.t);
+        if (v) gw.set(t.t, orFacts(v, t));
+        else if (size < FACTS_MAX) {
+          gw.set(t.t, { f: t.f, b: t.b, a: t.a });
+          size++;
+        }
       }
-      for (const f of t.f) v.f.add(f);
-      v.b ||= t.b;
-      v.a ||= t.a;
     }
   }
-  const facts = new Map<string, Map<string, AgwTxnFacts>>();
-  for (const [gw, m] of out)
-    facts.set(gw, new Map([...m].map(([t, v]) => [t, { f: [...v.f].sort(), b: v.b, a: v.a }] as const)));
-  return facts;
+  return out;
+}
+
+/** One transaction's verdicts as one: families unioned, blocked or allowed by either. */
+function orFacts(x: AgwTxnFacts, y: AgwTxnFacts): AgwTxnFacts {
+  const f = y.f.every((v) => x.f.includes(v)) ? x.f : [...new Set([...x.f, ...y.f])].sort();
+  return { f, b: x.b || y.b, a: x.a || y.a };
+}
+
+/** The verdicts a lookup holds for the ids `keys` lists, as an access row stores them (F1). */
+export function agwFactsFor(keys: AgwKeys, lookup: AgwFactsLookup): AgwFactsByGateway | undefined {
+  const out: AgwFactsByGateway = {};
+  for (const [gw, ids] of Object.entries(keys)) {
+    const facts = lookup(gw);
+    if (!facts) continue;
+    const kept = ids.flatMap((t) => {
+      const v = facts.get(t);
+      return v && (v.f.length || v.b || v.a)
+        ? [{ t, f: [...v.f].slice(0, FAMILIES_MAX), b: v.b, a: v.a }]
+        : [];
+    });
+    if (kept.length) out[gw] = kept;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The case's verdicts with the row's own stored ones OR-ed in (a block cut from the case stays). */
+function withRowFacts(lookup: AgwFactsLookup, own: AgwFactsByGateway): AgwFactsLookup {
+  return (gw) => {
+    const base = lookup(gw);
+    const mine = own[gw];
+    if (!mine?.length) return base;
+    const byTxn = new Map(mine.map((v) => [v.t, v] as const));
+    return {
+      get(t: string) {
+        const x = base?.get(t);
+        const y = byTxn.get(t);
+        return x && y ? orFacts(x, y) : (x ?? y);
+      },
+    };
+  };
 }
 
 /** The row raised by the case's verdicts, or the row itself. */
 export function raiseAgwRow<T extends Gradable>(e: T, lookup: AgwFactsLookup): T {
   if (!isAgwJoinable(e)) return e;
   const block = e.canonical!.agwAccess!;
-  const counts = countAgw(block.keys, lookup, block.success);
+  const counts = countAgw(
+    block.keys,
+    block.facts ? withRowFacts(lookup, block.facts) : lookup,
+    block.success,
+  );
   // No match: the row stays as it is — open, or as an earlier verdict raised it (only raises).
   if (!counts.matched) return e;
   return applyAgwJoin(e, block, counts);
