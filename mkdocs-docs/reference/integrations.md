@@ -214,7 +214,7 @@ File a **finding** as a Jira issue. Works with Jira Cloud (email + API token) an
 
 - Severity maps to the issue priority (critical → Highest, high → High, medium → Medium, low → Low, info → Lowest). A dismissed finding counts as info, and its issue says it was dismissed and what it was first graded. Push it again to lower an issue that is already open
 - Every issue is labelled `dfir-companion` and the case ID, and links to the **browse page**, not the REST API
-- **Re-push:** updates the issue it created (by saved issue key) instead of filing a duplicate, when you push to the same project on the same Jira site. Pushing to a different project (or after the Jira address changed) files a new issue there, leaves the old one as it was, and tells you so
+- **Re-push:** updates the issue it created (by saved issue key) instead of filing a duplicate, when you push to the same project on the same Jira site. Pushing to a different project (or after the Jira address changed) files a new issue there, leaves the old one as it was, and tells you so. If the saved issue was deleted in Jira (or your account can no longer see it), the push files a new issue, remembers that one instead, and tells you which old key it replaced
 
 Findings panel → the **Jira** chip on a finding row. Select several findings and use **🎫 Push to Jira** in the bulk bar to file them in one call; a finding Jira refuses is reported and the rest still go.
 
@@ -228,7 +228,7 @@ Open a **finding** as a ServiceNow incident.
 
 - Severity maps to urgency and impact (critical/high → 1, medium → 2, low and info → 3). A dismissed finding counts as info, and its incident says it was dismissed and what it was first graded. Push it again to lower an incident that is already open
 - Caller, category and subcategory fall back to the configured defaults
-- **Re-push:** updates the incident it opened (by saved sys_id) instead of opening a duplicate
+- **Re-push:** updates the incident it opened (by saved sys_id) instead of opening a duplicate. If that incident was deleted in ServiceNow, the push opens a new one, remembers it instead, and tells you which old number it replaced
 
 Findings panel → the **SNow** chip on a finding row, or **🎫 Push to ServiceNow** in the bulk bar for the whole selection.
 

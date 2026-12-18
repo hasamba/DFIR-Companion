@@ -2,7 +2,7 @@
 // created issue key per (caseId, findingId) in a per-case store.
 
 import { getEffectiveSeverity, type Finding } from "../../analysis/stateTypes.js";
-import type { JiraClientLike, JiraIssueRef } from "./jiraClient.js";
+import { JiraApiError, type JiraClientLike, type JiraIssueRef } from "./jiraClient.js";
 import { ticketSeverityLines } from "../ticketSeverity.js";
 
 export interface JiraPushInput {
@@ -77,6 +77,22 @@ function canUpdateRef(ref: JiraIssueRef, projectKey: string, siteUrl: string | u
   return ref.url.startsWith(`${siteUrl.replace(/\/+$/, "")}/`);
 }
 
+// Update the remembered issue, or answer null when Jira says it is gone (#3792): a deleted issue
+// (or one the token can no longer browse) answers 404 on every retry, so the finding could never
+// be pushed again. Every other failure still throws.
+async function updateUnlessGone(
+  client: JiraClientLike,
+  target: string,
+  body: Parameters<JiraClientLike["updateIssue"]>[1],
+): Promise<JiraIssueRef | null> {
+  try {
+    return await client.updateIssue(target, body);
+  } catch (err) {
+    if (err instanceof JiraApiError && err.kind === "notfound") return null;
+    throw err;
+  }
+}
+
 export async function pushFindingToJira(
   client: JiraClientLike,
   store: JiraExportStoreLike,
@@ -101,25 +117,30 @@ export async function pushFindingToJira(
   // Re-push UPDATES the issue we created for this finding (by remembered key) instead of
   // duplicating it — the same contract as the ClickUp playbook push.
   const target = previous ? previous.key || previous.id : "";
-  if (previous && target && canUpdateRef(previous, input.projectKey, client.siteUrl)) {
-    const ref = await client.updateIssue(target, body);
-    // The edit endpoint answers 204, so keep whatever the create response told us.
-    const issue: JiraIssueRef = {
-      id: ref.id || previous.id,
-      key: ref.key || previous.key,
-      url: ref.url ?? previous.url,
-      projectKey: refProject(previous),
-    };
-    await store.save(input.caseId, { ...existing.issueRefs, [input.finding.id]: issue });
-    return { created: false, updated: true, issue, warnings };
+  const sameProject = Boolean(previous && target && canUpdateRef(previous, input.projectKey, client.siteUrl));
+  if (previous && sameProject) {
+    const ref = await updateUnlessGone(client, target, body);
+    if (ref) {
+      // The edit endpoint answers 204, so keep whatever the create response told us.
+      const issue: JiraIssueRef = {
+        id: ref.id || previous.id,
+        key: ref.key || previous.key,
+        url: ref.url ?? previous.url,
+        projectKey: refProject(previous),
+      };
+      await store.save(input.caseId, { ...existing.issueRefs, [input.finding.id]: issue });
+      return { created: false, updated: true, issue, warnings };
+    }
   }
 
   const created = await client.createIssue(body);
   const issue: JiraIssueRef = { ...created, projectKey: input.projectKey };
   if (previous && target) {
     warnings.push(
-      `finding was already filed as ${target} in ${refProject(previous) || "another project"}; ` +
-        `filed ${issue.key} in ${input.projectKey}; ${target} was not changed`,
+      sameProject
+        ? `${target} no longer exists in Jira (deleted or not visible); filed ${issue.key} instead`
+        : `finding was already filed as ${target} in ${refProject(previous) || "another project"}; ` +
+            `filed ${issue.key} in ${input.projectKey}; ${target} was not changed`,
     );
   }
   await store.save(input.caseId, { ...existing.issueRefs, [input.finding.id]: issue });

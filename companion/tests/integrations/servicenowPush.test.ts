@@ -5,7 +5,10 @@ import {
   pushFindingsToServiceNow,
   type ServiceNowExportStoreLike,
 } from "../../src/integrations/servicenow/servicenowPush.js";
-import type { ServiceNowClientLike } from "../../src/integrations/servicenow/servicenowClient.js";
+import {
+  ServiceNowApiError,
+  type ServiceNowClientLike,
+} from "../../src/integrations/servicenow/servicenowClient.js";
 
 function makeFinding(partial: Partial<Finding> = {}): Finding {
   return {
@@ -252,5 +255,93 @@ describe("#3199 -- ServiceNow push files a dismissed finding at its effective se
       finding: makeFinding({ severity: "High", status: "open" }),
     });
     expect(calls[1]).toMatchObject({ urgency: 1, impact: 1 });
+  });
+});
+
+// #3792: a remembered incident that was deleted answers 404 on update. That must open a new
+// incident instead of failing the finding forever.
+describe("pushFindingToServiceNow — stale remembered incident (#3792)", () => {
+  function staleClient(updateError: Error): { client: ServiceNowClientLike; log: string[] } {
+    const log: string[] = [];
+    let next = 50;
+    const client: ServiceNowClientLike = {
+      me: async () => ({ userId: "admin", userName: "admin" }),
+      createIncident: async () => {
+        next += 1;
+        log.push("create");
+        return {
+          id: `sys-${next}`,
+          number: `INC00000${next}`,
+          url: `https://snow.example.com/incident.do?sys_id=sys-${next}`,
+        };
+      },
+      updateIncident: async (sysId) => {
+        log.push(`update:${sysId}`);
+        if (sysId === "sys-9") throw updateError;
+        return { id: sysId, number: "", url: undefined };
+      },
+    };
+    return { client, log };
+  }
+
+  const staleStore = () =>
+    inMemoryStore({
+      incidentRefs: { "finding-1": { id: "sys-9", number: "INC0000009" } },
+      lastExportedAt: "",
+    });
+
+  const push = (client: ServiceNowClientLike, store: ServiceNowExportStoreLike) =>
+    pushFindingToServiceNow(client, store, { caseId: "case-b", finding: makeFinding() });
+
+  const notFound = () => new ServiceNowApiError("ServiceNow resource not found", 404, "notfound");
+
+  it("opens a new incident and replaces the stale ref when the update answers 404", async () => {
+    const { client, log } = staleClient(notFound());
+    const store = staleStore();
+    const result = await push(client, store);
+    expect(result.created).toBe(true);
+    expect(result.updated).toBe(false);
+    expect(result.incident.id).toBe("sys-51");
+    expect(log).toEqual(["update:sys-9", "create"]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("INC0000009");
+    expect(result.warnings[0]).toContain("INC0000051");
+    expect(result.warnings[0]).toContain("no longer exists");
+    const saved = await store.load("case-b");
+    expect(saved.incidentRefs["finding-1"]?.id).toBe("sys-51");
+  });
+
+  it("updates the new incident on the next push, so the failure does not repeat", async () => {
+    const { client, log } = staleClient(notFound());
+    const store = staleStore();
+    await push(client, store);
+    const second = await push(client, store);
+    expect(second.updated).toBe(true);
+    expect(second.created).toBe(false);
+    expect(second.warnings).toEqual([]);
+    expect(log).toEqual(["update:sys-9", "create", "update:sys-51"]);
+  });
+
+  it.each([
+    ["auth", 401],
+    ["permission", 403],
+    ["http", 500],
+  ] as const)("still fails on a %s error and opens nothing", async (kind, status) => {
+    const { client, log } = staleClient(new ServiceNowApiError(`ServiceNow ${kind}`, status, kind));
+    const store = staleStore();
+    await expect(push(client, store)).rejects.toThrow(`ServiceNow ${kind}`);
+    expect(log).toEqual(["update:sys-9"]);
+    const saved = await store.load("case-b");
+    expect(saved.incidentRefs["finding-1"]?.id).toBe("sys-9");
+  });
+
+  it("counts a 404 finding as created in a bulk push, not skipped", async () => {
+    const { client } = staleClient(notFound());
+    const result = await pushFindingsToServiceNow(client, staleStore(), {
+      caseId: "case-b",
+      findings: [makeFinding()],
+    });
+    expect(result).toMatchObject({ created: 1, updated: 0, skipped: 0 });
+    expect(result.warnings[0]).toContain("INC0000009");
   });
 });
