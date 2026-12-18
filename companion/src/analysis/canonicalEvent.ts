@@ -55,6 +55,7 @@ import { macLoginItemBlockSchema } from "./canonicalMacLoginItemTarget.js";
 import { powerShellBlockSchema } from "./canonicalPowerShell.js";
 import { awsPrecursorBlockSchema } from "./canonicalAwsPrecursor.js";
 import { azureThreatFlowBlockSchema, azureThreatIntelBlockSchema } from "./canonicalAzureThreat.js";
+import { agwAccessBlockSchema, agwWafBlockSchema } from "./canonicalAgwJoin.js";
 // exact-match barrier; bump policy: #1315. 1.1.0 (#1874): compact field provenance; 1.0.0 is migrated on read.
 export const CANONICAL_EVENT_SCHEMA_VERSION = COMPACT_PROVENANCE_SCHEMA_VERSION;
 /** The producer stamped on an envelope DERIVED from legacy flat fields at the read boundary. */
@@ -186,6 +187,8 @@ const envelopeObjectSchema = z.object({
   m365Bec: m365BecBlockSchema.optional(), // m365BecPairing.ts, #2570: one side of an M365 BEC pairing; block in canonicalMailbox.ts
   azureThreatIntel: azureThreatIntelBlockSchema.optional(), // azureTrafficAnalytics.ts, #3724: an NTAIpDetails threat address
   azureThreatFlow: azureThreatFlowBlockSchema.optional(), // azureTrafficAnalytics.ts, #3724: a flow group's side of the threat join
+  agwAccess: agwAccessBlockSchema.optional(), // appGatewayAccess.ts, #3718: an access row's side of the WAF join across uploads
+  agwWaf: agwWafBlockSchema.optional(), // appGatewayImport.ts, #3718: a WAF row's resolved verdicts, per transaction
   awsCompute: awsComputeBlockSchema.optional(), // compute-lifecycle summary rows (#931 item 8; Azure/GCP are the second half, #1066)
   azureCompute: azureComputeBlockSchema.optional(),
   azureVmssCompute: azureVmssComputeBlockSchema.optional(),

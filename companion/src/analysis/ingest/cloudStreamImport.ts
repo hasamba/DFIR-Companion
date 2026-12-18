@@ -163,10 +163,11 @@ async function preliminaryPass(
   path: string,
   provider: StreamProvider,
   size: number,
+  seed: Preliminary,
   signal?: AbortSignal,
 ): Promise<Preliminary> {
-  if (!provider.preliminary) return {};
-  const learner = provider.preliminary();
+  if (!provider.preliminary) return seed;
+  const learner = provider.preliminary(seed);
   if (!learner.add) return learner.finish(); // per-import state only: nothing to learn in a first pass
   for await (const { raw } of batches(path, provider, size, () => {})) {
     abortIfCancelled(signal);
@@ -197,7 +198,9 @@ export async function importCloudFile(
   const acc = newAccumulator(windowMax, opts.iocsMax);
   const ledgerBatch = `${opts.idPrefix}.${randomUUID().slice(0, 8)}`;
   try {
-    const pre = await preliminaryPass(path, provider, size, opts.signal);
+    // What the provider reads of the case first (App Gateway's WAF join seed, #3718): forensic only.
+    const seed = provider.seed ? await provider.seed(ctx.opts.stateStore, caseId) : {};
+    const pre = await preliminaryPass(path, provider, size, seed, opts.signal);
     const budget = createOutputBudget({
       budgets: defaultBudgets(await superRoom(ctx, caseId)),
       provenance: ctx.opts.cloudRecordStore ? memberProvenance(opts.idPrefix, acc) : undefined,
@@ -264,7 +267,13 @@ async function finish(
   stats: CloudStreamStats,
   opts: CloudStreamImportOptions,
 ): Promise<CloudStreamImportResult> {
-  const { individual, aggregates, disclosure: output } = deps.budget.finish();
+  const budgeted = deps.budget.finish();
+  const output = budgeted.disclosure;
+  // The provider's last word on its own groups (App Gateway's join blocks, #3718).
+  const finished = (await provider.finishEvents?.([...budgeted.individual, ...budgeted.aggregates], pre)) ?? {
+    events: [...budgeted.individual, ...budgeted.aggregates],
+    clauses: [],
+  };
   const summaries = acc.window.length ? provider.summaries(acc.window, pre) : [];
   const spray =
     provider.kind === "m365" && acc.observations.appended && !opts.skipSummaries
@@ -279,8 +288,7 @@ async function finish(
         })
       : { events: [], truncated: false };
   const events = [
-    ...individual,
-    ...aggregates,
+    ...finished.events,
     ...applySeverityFloor([...summaries, ...spray.events, ...fatigue.events], opts.minSeverity),
   ];
   const disclosure = buildCloudStreamDisclosure({
@@ -309,7 +317,7 @@ async function finish(
     sprayHistoryTruncated: spray.truncated,
   });
   const coverage = acc.coverage.map((d) => ({ ...d, uploadId: stats.textHash || d.uploadId }));
-  const clauses = describeCloudStreamDisclosure(disclosure);
+  const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses];
   const undated = undatedRowsNote(provider.undated?.(pre));
   // An upload whose only output is principal names (#2490) still saves them.
   // A CloudTrail recovery check now a precursor — this import's own super rows included (#2563).

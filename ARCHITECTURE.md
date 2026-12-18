@@ -479,6 +479,7 @@ and the floor, as in one upload. A flow already in the forensic timeline is rais
 `azureThreatMerge.ts` pass, and the incremental merge holds threat rows and open flows as LOAD rows.
 Threat rows imported before #3724 carry no `azureThreatIntel` block and are not joined.
 `forensicBoundary.test.ts` enforces the bounds.
+The App Gateway access ↔ WAF join across uploads (#3718) uses the same two orders (`agwJoinSeed.ts`, `agwJoinMerge.ts`) and **no** super-timeline read: a WAF match on an Info request is only counted in the import note.
 
 ### One more automatic read: the Athar-matched IP promotion (#3169)
 

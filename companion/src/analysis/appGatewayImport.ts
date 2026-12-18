@@ -16,9 +16,12 @@
 // With a Sigma snapshot, access rows are graded by the web-server Sigma pack (#3719,
 // appGatewayAccess.ts); WAF rows never are — they are the WAF's own verdict on attacker payload.
 //
-// Access and WAF rows of the same upload are joined per transaction (appGatewayJoin.ts). Records of
-// any other kind in the upload (AGWPerformanceLogs, another resource's diagnostics) are counted and
-// not read.
+// Access and WAF rows of the same upload are joined per transaction (appGatewayJoin.ts), and so are
+// two separate uploads, in either order (#3718): every row carries its transaction keys in an
+// envelope block (canonicalAgwJoin.ts, collected over folded rows by appGatewayFold.ts); an access file
+// is seeded with the verdicts of the WAF rows the case holds, and a WAF file's verdicts raise the
+// stored requests in the merge chain (agwJoinMerge.ts). Records of any other kind in the upload
+// (AGWPerformanceLogs, another resource's diagnostics) are counted and not read.
 
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
@@ -48,7 +51,10 @@ import {
   type AgwFields,
   type WafClass,
 } from "./appGatewayRecord.js";
-import { agwJoinKey, createAgwJoinLearner, type AgwJoin } from "./appGatewayJoin.js";
+import { agwJoinKey, createAgwJoinLearner, TXN_MAX, type AgwFacts, type AgwJoin } from "./appGatewayJoin.js";
+import { createCanonicalEvent } from "./canonicalEvent.js";
+import { createAgwFold } from "./appGatewayFold.js";
+import { agwBlockIds } from "./appGatewayAccess.js";
 import { AGW_ACCESS_SOURCE, mapAgwAccess } from "./appGatewayAccess.js";
 import { AGW_WAF_SOURCE } from "./vendorGrade.js";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
@@ -82,6 +88,8 @@ export interface AppGatewayImportOptions extends CloudRecordParseOptions {
   debug?: ImportDebugRecorder;
   /** The upload's join, learned by the streaming import's preliminary pass; else learned here. */
   join?: AgwJoin;
+  /** Verdicts of WAF rows the case already holds (#3718, ingest/agwJoinSeed.ts): seeds the join. */
+  seed?: ReadonlyMap<string, AgwFacts>;
   /** This import's Sigma snapshot (#3719); absent → no Sigma grading, the pre-#3719 output. */
   sigma?: SigmaGradingSnapshot;
 }
@@ -98,8 +106,16 @@ export interface AppGatewayParseResult {
   repairs?: JsonRepairs;
   accessRecords: number;
   wafRecords: number;
-  /** Access rows that carry their transaction's WAF verdict. */
+  /** Access rows that carry their transaction's WAF verdict from this upload. */
   joined: number;
+  /** Access rows a WAF verdict of a separate upload (the seed) graded (#3718). */
+  joinedSeeded: number;
+  /** Requests with no transaction or gateway id, or one too long, not joinable across uploads (#3718). */
+  unjoinable: number;
+  /** Requests in folded groups whose members could not be listed, so never checked (#3718). */
+  unchecked: number;
+  /** Distinct WAF attack transactions this upload's fresh records name (#3718), bounded. */
+  wafAttackKeys: string[];
   /** Transactions the bounded join map could not hold. */
   joinOverflow: number;
   /** Records that are not App Gateway access or WAF records, never mapped. */
@@ -129,8 +145,43 @@ function wafDetail(f: AgwFields): string {
   return clean(parts.filter(Boolean).join("; "), 4000);
 }
 
+/** The WAF row's envelope: its record and, per its transaction, the verdict the upload resolved (#3718). */
+function wafCanonical(f: AgwFields, index: number, join: AgwJoin | undefined) {
+  const ids = agwBlockIds(f);
+  const v = ids ? join?.verdicts.get(`${ids.gateway}|${ids.txn}`) : undefined;
+  const observed = field(f, "timegenerated") || field(f, "time") || field(f, "timestamp");
+  return {
+    // No network block: the client address stays a flat field, as on every WAF row before #3718.
+    ...createCanonicalEvent({
+      event: { category: "other", type: "waf-verdict" },
+      time: { observed, normalized: agwTime(f) },
+      evidence: { rawRecords: [{ source: "azure-app-gateway-waf", locator: `record:${index}` }] },
+      // Not "azure-app-gateway": the Sigma re-grade selects that importer, and WAF rows are never graded.
+      producer: {
+        importer: AGW_WAF_IMPORTER,
+        parserVersion: "1",
+        mappingVersion: "azure-app-gateway-waf-v1",
+      },
+    }),
+    agwWaf: {
+      gateway: ids?.gateway ?? "",
+      txns: ids && v ? [{ t: ids.txn, f: v.families, b: v.blocked, a: v.allowed }] : [],
+      total: ids ? 1 : 0,
+      overflow: false,
+    },
+  };
+}
+
+/** The WAF rows' producer name (#3718). */
+export const AGW_WAF_IMPORTER = "azure-app-gateway-waf";
+
 /** One WAF record → one detection row. */
-export function mapAgwWaf(f: AgwFields, sink: Map<string, SiemIoc>, index: number): MappedEvent {
+export function mapAgwWaf(
+  f: AgwFields,
+  sink: Map<string, SiemIoc>,
+  index: number,
+  join?: AgwJoin,
+): MappedEvent {
   const client = cleanIp(field(f, "clientip"));
   if (client) addIoc(sink, "ip", client);
   const ruleId = clean(field(f, "ruleid"), 40);
@@ -157,6 +208,7 @@ export function mapAgwWaf(f: AgwFields, sink: Map<string, SiemIoc>, index: numbe
     ...(client ? { srcIp: client } : {}),
     message: wafDetail(f),
     sourceRecordId: `record:${index}`,
+    canonical: wafCanonical(f, index, join),
   };
 }
 
@@ -170,10 +222,37 @@ export function agwRowFacts(rec: Row): { rule: string; actor: string; ip: string
 }
 
 /** The upload's join over every record (the whole-file path; the stream learns it in its own pass). */
-export function learnAgwJoin(records: readonly Row[]): AgwJoin {
-  const learner = createAgwJoinLearner();
+export function learnAgwJoin(records: readonly Row[], seed?: ReadonlyMap<string, AgwFacts>): AgwJoin {
+  const learner = createAgwJoinLearner(TXN_MAX, seed);
   learner.add(records);
   return learner.finish();
+}
+
+type RecordCounts = Pick<
+  AppGatewayParseResult,
+  "wafRecords" | "accessRecords" | "joined" | "joinedSeeded" | "unjoinable"
+>;
+
+/** One record's share of the note's counts; a fresh WAF attack transaction joins `attackKeys`. */
+function countRecord(
+  kind: "access" | "waf",
+  f: AgwFields,
+  row: MappedEvent,
+  join: AgwJoin,
+  counts: RecordCounts,
+  attackKeys: Set<string>,
+): void {
+  const v = join.verdicts.get(agwJoinKey(f));
+  if (kind === "waf") {
+    counts.wafRecords++;
+    const ids = agwBlockIds(f);
+    if (ids && v?.families.length && attackKeys.size < TXN_MAX) attackKeys.add(`${ids.gateway}|${ids.txn}`);
+    return;
+  }
+  counts.accessRecords++;
+  if (v?.seeded) counts.joinedSeeded++;
+  else if (v) counts.joined++;
+  if (row.canonical?.agwAccess && !row.canonical.agwAccess.total) counts.unjoinable++;
 }
 
 /** Parse an App Gateway export (or the records the ingest layer pre-read). */
@@ -181,13 +260,22 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   const { records, repairs } = opts.records
     ? { records: opts.records, repairs: opts.repairs }
     : readCloudRecords(text);
-  const join = opts.join ?? learnAgwJoin(records);
+  const join = opts.join ?? learnAgwJoin(records, opts.seed);
+  const fold = createAgwFold();
+  const attackKeys = new Set<string>();
   const base = opts.recordIndexBase ?? 0;
   const gate = opts.recordGate;
   const sink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
-  const counts = { accessRecords: 0, wafRecords: 0, joined: 0, unrecognized: 0 };
+  const counts = {
+    accessRecords: 0,
+    wafRecords: 0,
+    joined: 0,
+    joinedSeeded: 0,
+    unjoinable: 0,
+    unrecognized: 0,
+  };
   let sigmaRows = 0;
   records.forEach((rec, i) => {
     if (isDuplicateRecord(gate, i)) return;
@@ -199,15 +287,12 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
       return;
     }
     const row =
-      kind === "waf" ? mapAgwWaf(f, sink, base + i) : mapAgwAccess(f, sink, base + i, join, opts.sigma);
-    if (kind === "waf") counts.wafRecords++;
-    else {
-      counts.accessRecords++;
-      if (join.verdicts.has(agwJoinKey(f))) counts.joined++;
-    }
+      kind === "waf" ? mapAgwWaf(f, sink, base + i, join) : mapAgwAccess(f, sink, base + i, join, opts.sigma);
+    countRecord(kind, f, row, join, counts, attackKeys);
     for (const r of gateRows(gate, i, [row])) {
       mapped.push(r);
       rowRecords.push(i);
+      fold.add(r, r.aggKey);
       if (sigmaMatchRecordOf(r)?.length) sigmaRows++;
     }
   });
@@ -219,6 +304,8 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     coverage: [],
     repairs,
     ...counts,
+    unchecked: 0,
+    wafAttackKeys: [...attackKeys],
     joinOverflow: join.overflow,
     ...(opts.sigma ? { sigmaRowsMatched: sigmaRows } : {}),
   };
@@ -232,10 +319,12 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
     provenance: opts.provenance,
   });
+  const stamped = fold.stamp(aggregated.events, join);
   const represented = aggregated.events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
     ...common,
-    events: aggregated.events,
+    unchecked: stamped.unchecked,
+    events: stamped.events,
     kept: aggregated.events.length,
     dropped: Math.max(0, total - represented),
     groups: aggregated.groups,
@@ -268,14 +357,32 @@ export function agwJoinOverflowRows(join: AgwJoin | undefined, window: readonly 
 
 /** The import note's extra clauses. */
 export function appGatewayNoteDetail(
-  r: Pick<AppGatewayParseResult, "accessRecords" | "wafRecords" | "joined" | "joinOverflow" | "unrecognized">,
+  r: Pick<
+    AppGatewayParseResult,
+    | "accessRecords"
+    | "wafRecords"
+    | "joined"
+    | "joinedSeeded"
+    | "unjoinable"
+    | "unchecked"
+    | "joinOverflow"
+    | "unrecognized"
+  >,
 ): string {
   return [
     `${r.accessRecords} access and ${r.wafRecords} WAF record(s)`,
     r.accessRecords && r.wafRecords ? `${r.joined} request(s) joined to their WAF verdict` : "",
-    r.accessRecords && !r.wafRecords
-      ? "no WAF records in this upload: requests carry no WAF verdict (a separate WAF upload is not joined)"
+    r.joinedSeeded
+      ? `${r.joinedSeeded} request(s) joined to a WAF verdict from a separate upload already in the case`
       : "",
+    r.accessRecords && !r.wafRecords && !r.joinedSeeded
+      ? "no WAF records in this upload: requests carry no WAF verdict until a WAF file is imported " +
+        "(a later WAF upload joins the requests in the forensic timeline)"
+      : "",
+    r.unjoinable
+      ? `${r.unjoinable} request(s) with no transaction or gateway id, or one too long, not joinable across uploads`
+      : "",
+    r.unchecked ? `${r.unchecked} request(s) in mixed budget groups not checked for a WAF verdict` : "",
     r.joinOverflow ? `${r.joinOverflow} WAF transaction(s) past the join bound, not joined` : "",
     r.unrecognized
       ? `${r.unrecognized} record(s) that are not App Gateway access or WAF records, not read`

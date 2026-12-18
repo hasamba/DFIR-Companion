@@ -68,6 +68,9 @@ export interface RowFacts {
 
 export type RouteDecision = "forensic" | "super" | "aggregate" | "super+aggregate" | "below-floor";
 
+/** The detailed group a Low or Info row folds into while there is room: one per importer aggKey. */
+export const lowInfoGroupKey = (sev: Severity, aggKey: string): string => `budget|${sev}|${aggKey}`;
+
 /** Every count the import discloses about what it kept, aggregated, capped or skipped. */
 export interface OutputDisclosure {
   rowsRouted: number;
@@ -260,7 +263,7 @@ export function createOutputBudget(opts: {
     } else d.superBudgetExceeded++;
     if (sev === "Info" && hasRoom) return "super";
     const reason = sev === "Low" ? "Low rows are aggregated" : "super-timeline room for this import used";
-    aggregate(row, f, sev, `budget|${sev}|${row.aggKey}`, reason);
+    aggregate(row, f, sev, lowInfoGroupKey(sev, row.aggKey), reason);
     return hasRoom ? "super+aggregate" : "aggregate";
   }
 

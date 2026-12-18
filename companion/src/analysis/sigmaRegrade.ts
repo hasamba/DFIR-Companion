@@ -17,12 +17,13 @@ import { isManualId } from "./manualId.js";
 import { mergedSeverity } from "./eventRevision.js";
 import { splitDerivedNotes } from "./derivedNote.js";
 import { PROMOTED_MARKER } from "./labIntel.js";
-import type { ForensicEvent, Severity } from "./stateTypes.js";
+import { worstSeverity, type ForensicEvent, type Severity } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { currentCloudWording } from "./cloudRowWording.js";
 import { sameSigmaMatchRecord, sigmaMatchRecordOf } from "./sigmaMatchRecord.js";
 import { eventCveIdsForCorroboration, sigmaCveHits } from "./kevEventCves.js";
+import { agwGrade } from "./agwJoinMerge.js";
 
 // Moved to sigmaOverlay.ts (#2350) so the tagger can read it; re-exported for existing callers.
 export { splitSigmaOverlay };
@@ -146,6 +147,17 @@ function sameBase(a: string, b: string): boolean {
 
 const uniq = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
+/**
+ * What a WAF verdict from another upload owns on an App Gateway row (#3718 addendum): its grade and
+ * T1190. The re-parse reads one stored file and sees no other upload's WAF rows, so without this a
+ * re-grade would lower the row, or drop the technique when a Sigma rule had named it too.
+ */
+function joinOwned(e: ForensicEvent): { severity?: Severity; mitre: string[] } {
+  const b = e.canonical?.agwAccess;
+  if (b?.scope !== "case" || !b.matched) return { mitre: [] };
+  return { severity: agwGrade({ matched: b.matched, letThrough: b.letThrough ?? 0 }), mitre: ["T1190"] };
+}
+
 /** Analyst-placed: promoted from the super-timeline, or typed in. The forensic gate keeps these. */
 export function analystPlaced(e: ForensicEvent): boolean {
   return !!e.promotedAt || (e.provenance ?? []).includes(PROMOTED_MARKER) || isManualId(e.id);
@@ -186,9 +198,11 @@ export function regradeCopy(
     if (t) for (const x of t) oldTechniques.add(x);
     else unresolved.push(id);
   }
+  const owned = joinOwned(stored);
   const mitreTechniques = uniq([
     ...stored.mitreTechniques.filter((t) => !oldTechniques.has(t) || fresh.mitreTechniques.includes(t)),
     ...fresh.mitreTechniques,
+    ...owned.mitre,
   ]);
   const message = [old.message, ...now.lines].filter(Boolean).join("\n");
   // A row imported with Sigma off has a producer but no ruleVersions: it gets its first token here.
@@ -210,7 +224,7 @@ export function regradeCopy(
   const event: ForensicEvent = {
     ...stored,
     description,
-    severity,
+    severity: owned.severity ? worstSeverity(severity, owned.severity) : severity,
     mitreTechniques,
     ...(message ? { message } : {}),
     ...(canonical ? { canonical } : {}),

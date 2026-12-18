@@ -4,6 +4,11 @@
 // identified by gateway + transaction id and a WAF record by its content (cloudRecordIdentity.ts),
 // so an identical re-import is dropped as a duplicate. Access rows are graded by the web-server
 // Sigma pack when Sigma grading is on (#3719).
+//
+// The join across uploads (#3718): the parse is seeded with the WAF verdicts the case's forensic
+// timeline holds (agwJoinSeed.ts), so an access file imported after its WAF file is graded as one
+// upload; a WAF file imported second raises the stored requests in the merge chain (agwJoinMerge.ts),
+// and its note counts the attack transactions no forensic request row lists.
 
 import { overCapNote } from "./overCapNote.js";
 import { appGatewayNoteDetail, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
@@ -19,6 +24,7 @@ import { noteEmptyImport, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { agwSeedNote, seedAgwJoin, unlistedAgwClause } from "./agwJoinSeed.js";
 import {
   cloudRecordNote,
   planCloudRecords,
@@ -47,7 +53,9 @@ export async function importAppGateway(
   const dedupNote = cloudRecordNote(plan);
   // One Sigma snapshot for this whole import, taken before parsing (#2204, #3719).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
+  const seed = await seedAgwJoin(ctx.opts.stateStore, caseId);
   const parsedRaw = parseAppGateway(text, {
+    seed: seed.verdicts,
     debug: opts.debug,
     records,
     repairs,
@@ -58,7 +66,13 @@ export async function importAppGateway(
   const sigmaNote = sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched);
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
-  const extra = appGatewayNoteDetail(parsedRaw);
+  const unlisted = await unlistedAgwClause(
+    ctx.opts.stateStore,
+    caseId,
+    parsedRaw.wafAttackKeys,
+    parsed.events,
+  );
+  const extra = [appGatewayNoteDetail(parsedRaw), agwSeedNote(seed), unlisted].filter(Boolean).join(", ");
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return noteEmptyImport(
       ctx,

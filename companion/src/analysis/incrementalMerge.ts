@@ -87,7 +87,9 @@ import {
 //    be inserted beside the row instead of joining it; a rebuild re-signs them (correlate.withSignature).
 // 13: Azure traffic analytics threat rows and open flow rows are LOAD rows (#3724). Rows indexed under
 //    12 lack that bit, so a stored flow would not be held when its threat file arrives.
-export const MERGE_INDEX_VERSION = 13;
+// 14: App Gateway WAF rows and joinable access rows are LOAD rows (#3718). Rows indexed under 13 lack
+//    that bit, so a stored request would not be held when its WAF file arrives.
+export const MERGE_INDEX_VERSION = 14;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };
