@@ -354,13 +354,12 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     atharAfterEnrich: enrichment.atharAfterEnrich,
     enrichPending: () => enrichment.pending,
     nsrlDb: () => nsrlDb,
-    setNsrlDb: (db) => {
-      nsrlDb = db;
-    },
+    setNsrlDb: (db) => void (nsrlDb = db),
     // Velociraptor machinery (routes/velociraptor.ts), from composition/veloMonitors.ts + veloHunts.ts.
     refreshVeloClients: monitors.refreshVeloClients,
     resumeVeloMonitors: monitors.resumeVeloMonitors,
     resumeVeloHuntStatusPolls: hunts.resumeVeloHuntStatusPolls,
+    resumeVeloHuntStatusPollsForCase: hunts.resumeVeloHuntStatusPollsForCase,
     scheduleVeloMonitor: monitors.scheduleVeloMonitor,
     pollVeloMonitor: monitors.pollVeloMonitor,
     stopVeloMonitorTimer: monitors.stopVeloMonitorTimer,
