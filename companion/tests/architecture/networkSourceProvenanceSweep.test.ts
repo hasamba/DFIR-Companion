@@ -220,7 +220,7 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
   },
   "synthBusyPeriod.ts": {
     kind: "agnostic",
-    why: "half of the account + source address pair the busiest-period density counts once an hour (#3828): it only groups one account's rows and never names a host",
+    why: "the fallback grouping key, for a cloud row naming no account, in the busiest-period density (#3828): it only caps how many of one address's rows count an hour and never names a host",
   },
   "synthSignInSeats.ts": {
     kind: "agnostic",

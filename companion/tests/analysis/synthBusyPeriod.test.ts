@@ -94,7 +94,8 @@ describe("busy-period helpers (#3708)", () => {
 
 // #3828: on a cloud case one setup account's thousands of build operations made the build afternoon the
 // "busiest" hours, and the 10%-of-peak edge then grew the period over the whole 11-hour afternoon.
-// One account + source address pair now counts at most 10 rows an hour. Synthetic accounts, RFC 5737 only.
+// One account (or, for a row naming none, one source address) now counts at most 10 rows an hour.
+// Synthetic accounts, RFC 5737 only.
 
 function cloudRow(
   id: string,
@@ -171,9 +172,24 @@ describe("findBusyPeriod on a cloud case (#3828)", () => {
     expect(p!.end).toBe(at(23 * HOUR));
   });
 
+  it("counts the setup account once an hour even when it writes from several addresses", () => {
+    const rotating = setupHours(0, 5, 120).map((e, i) => {
+      const c = e.canonical as unknown as { network: { source: { address: string } } };
+      return {
+        ...e,
+        canonical: {
+          ...c,
+          network: { source: { address: `192.0.2.${10 + (i % 3)}`, provenance: "edge-observed" } },
+        } as unknown as ForensicEvent["canonical"],
+      };
+    });
+    const p = findBusyPeriod([...rotating, ...attackHours(6, 5)]);
+    expect([p?.start, p?.end]).toEqual([at(6 * HOUR), at(11 * HOUR)]);
+  });
+
   it("says why the window was chosen", () => {
     const p = findBusyPeriod([...setupHours(0, 5, 120), ...attackHours(6, 5)])!;
-    expect(p.reason).toMatch(/one account and source address counting at most 10 rows an hour/);
+    expect(p.reason).toMatch(/one account counting at most 10 rows an hour/);
     expect(findBusyPeriod(buildThenBurst())!.reason).toMatch(/suspicious rows/);
   });
 

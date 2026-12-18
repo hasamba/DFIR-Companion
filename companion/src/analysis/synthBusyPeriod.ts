@@ -21,11 +21,13 @@ import { hasCloudProvenance } from "./cloudOnlyCase.js";
  *
  * CLOUD CASES (#3828). One setup account's thousands of High build operations made the lab build the
  * peak, and the 10% edge then grew the period over the whole build afternoon into the attack. When any
- * suspicious row is a cloud row naming an account or source address, each account + source address
- * pair counts at most BUSY_IDENTITY_HOUR_CAP rows an hour (a row without one still weighs 1), and a
- * neighbouring hour must keep BUSY_IDENTITY_EDGE_FRACTION of the peak. A setup account's flood weighs
- * as much as one busy attacker, and an attack from several accounts or addresses outweighs it. A case with no such row (an endpoint case) is
- * measured exactly as before. BUSY_MIN_ROWS and the half-span test always count rows and hours.
+ * suspicious row is a cloud row naming an account or source address, each account (or, for a row
+ * naming none, each source address) counts at most BUSY_IDENTITY_HOUR_CAP rows an hour (a row naming
+ * neither still weighs 1), and a neighbouring hour must keep BUSY_IDENTITY_EDGE_FRACTION of the peak.
+ * A setup account's flood weighs as much as one busy attacker, and an attack touching several accounts
+ * outweighs it. Known limit: a one-account attack and a one-account build weigh the same. A case with
+ * no such row (an endpoint case) is measured exactly as before. BUSY_MIN_ROWS and the half-span test
+ * always count rows and hours.
  *
  * Reads only the rows it is given — the scoped forensic timeline the prompt is built from, never the
  * super-timeline (CLAUDE.md §7). Pure.
@@ -45,7 +47,8 @@ export interface BusyPeriod {
 const HOUR_MS = 3_600_000;
 /** A neighbouring hour belongs to the period when it holds at least this share of the peak hour. */
 export const BUSY_EDGE_FRACTION = 0.1;
-/** On a cloud case, one account + source address pair counts at most this many rows an hour. */
+/** On a cloud case, one account (or one address, on a row naming no account) counts at most this
+ * many rows an hour. */
 export const BUSY_IDENTITY_HOUR_CAP = 10;
 /** On a cloud case, a neighbouring hour belongs when it keeps this share of the peak hour's weight. */
 export const BUSY_IDENTITY_EDGE_FRACTION = 0.5;
@@ -64,13 +67,17 @@ function eventMs(e: ForensicEvent): number {
 
 const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
 
-/** `<account>|<source address>` for a cloud row that names either, else null (#3828). */
+/**
+ * The account a cloud row names, or its source address when it names none, else null (#3828). The
+ * account wins so a setup account writing from several addresses still counts as one.
+ */
 function cloudIdentity(e: ForensicEvent): string | null {
   if (!hasCloudProvenance(e) && !e.canonical?.cloud) return null;
   const c = e.canonical;
   const account = lower(c?.actor?.name || c?.account?.name || c?.cloud?.principalId || c?.actor?.id);
   const address = lower(c?.network?.source?.address);
-  return account || address ? `${account}|${address}` : null;
+  if (account) return `account:${account}`;
+  return address ? `address:${address}` : null;
 }
 
 interface Hour {
@@ -80,7 +87,7 @@ interface Hour {
 }
 
 const REASON_BY_ROWS = "the densest hours of suspicious rows; hours under a tenth of the peak are left out";
-const REASON_BY_IDENTITY = `the densest hours of suspicious rows, one account and source address counting at most ${BUSY_IDENTITY_HOUR_CAP} rows an hour; hours under half the peak are left out`;
+const REASON_BY_IDENTITY = `the densest hours of suspicious rows, one account counting at most ${BUSY_IDENTITY_HOUR_CAP} rows an hour; hours under half the peak are left out`;
 
 /** Hourly buckets of the dated Critical/High/Medium rows, and whether any is a cloud identity row. */
 function hourBuckets(events: readonly ForensicEvent[]): { buckets: Map<number, Hour>; byIdentity: boolean } {
