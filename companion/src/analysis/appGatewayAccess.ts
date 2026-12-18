@@ -19,6 +19,13 @@
 // the gateway passed an attack-shaped request to the application and it answered successfully. It
 // does not prove the attack worked; the row says what was observed.
 //
+// Across uploads (#3718): every web-request row carries its transaction key in an `agwAccess` block
+// (canonicalAgwJoin.ts). A verdict the seed brought (WAF rows of a separate upload) grades the row
+// and keys it exactly as an in-upload verdict, plus a mark so it never folds with an in-upload one,
+// but its words stay out of the description: the description holds only what this file says, so the
+// Sigma re-grade's re-parse of this one file still pairs with it. The note that states the seeded
+// verdict is written once the row's members are known (appGatewayFold.ts).
+//
 // Every client-written value (target, User-Agent, Host header) is shown through showToken and bounded
 // before it reaches a row. The client address is the gateway's immediate TCP peer — edge-observed,
 // the same trust as the combined log's first field.
@@ -33,6 +40,7 @@ import { secretSpillSignal } from "./secretSpillRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { agwGateway, agwTime, field, type AgwFields } from "./appGatewayRecord.js";
 import { agwJoinKey, verdictWords, type AgwJoin } from "./appGatewayJoin.js";
+import { AGW_GATEWAY_LEN, AGW_TXN_LEN, type AgwAccessBlock } from "./canonicalAgwJoin.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { buildWebSigmaRecord, webSigmaMayGrade, WEB_VETO_NOTE } from "./sigmaWebRecord.js";
@@ -58,6 +66,14 @@ function clientTarget(f: AgwFields): string {
 }
 
 const isSuccess = (status: number): boolean => status >= 200 && status < 300;
+
+/** The record's gateway and transaction id for the envelope blocks, or null when they cannot join. */
+export function agwBlockIds(f: AgwFields): { gateway: string; txn: string } | null {
+  const gateway = agwGateway(f);
+  const txn = field(f, "transactionid").toLowerCase();
+  if (!gateway || !txn || gateway.length > AGW_GATEWAY_LEN || txn.length > AGW_TXN_LEN) return null;
+  return { gateway, txn };
+}
 
 function baseSeverity(status: number): Severity {
   return status === 401 || status === 403 || status === 407 ? "Low" : "Info";
@@ -196,7 +212,11 @@ export function mapAgwAccess(
   const host = readTarget("GET", `http://${field(f, "host").slice(0, 200)}/`).host;
   const spill = secretSpillSignal(`${target} ${decodedTarget}`);
   const verdict = join?.verdicts.get(agwJoinKey(f));
+  // What this file's own records say: the description's words (#3718). The grade and key use all.
+  const own = verdict?.seeded ? verdict.own : verdict;
   const words = verdictWords(verdict);
+  const ownWords = verdictWords(own);
+  const ownLetThrough = !!own && own.families.length > 0 && !own.blocked && !own.allowed && isSuccess(status);
   // An explicit custom-rule Allow is the operator's own decision, not the WAF letting an attack slip.
   const letThrough =
     !!verdict && verdict.families.length > 0 && !verdict.blocked && !verdict.allowed && isSuccess(status);
@@ -212,7 +232,7 @@ export function mapAgwAccess(
   const sent = field(f, "sentbytes");
   const bytes = /^\d{1,19}$/.test(sent) ? sent : "";
   const tags = [
-    words && `waf: ${words}${letThrough ? " — answered 2xx" : ""}`,
+    ownWords && `waf: ${ownWords}${ownLetThrough ? " — answered 2xx" : ""}`,
     attack && `web-attack: ${attack.labels.join(",").slice(0, 120)}`,
     statusWords(status),
     method ? readSize(method, status, bytes) : "",
@@ -231,10 +251,19 @@ export function mapAgwAccess(
   // Bounded discriminators first, the attacker-controlled path last and framed (aggKey.ts rule).
   const path = target.split("?")[0];
   const key =
-    `agw|${method}|${status}|${client}|${host}|waf:${words}|attack:${attack?.families.join(",") ?? ""}` +
+    `agw|${method}|${status}|${client}|${host}|waf:${words}${verdict?.seeded ? "|x" : ""}` +
+    `|attack:${attack?.families.join(",") ?? ""}` +
     `|spill:${spill?.families.join(",") ?? ""}`;
   const aggKey = boundedAggKey(`${key.toLowerCase()}|p${path.length}:${path}`);
   const time = agwTime(f);
+  const ids = agwBlockIds(f);
+  const block: AgwAccessBlock = {
+    keys: ids ? { [ids.gateway]: [ids.txn] } : {},
+    total: ids ? 1 : 0,
+    overflow: false,
+    success: isSuccess(status),
+    ...(verdict ? { scope: verdict.seeded ? ("case" as const) : ("upload" as const) } : {}),
+  };
 
   const row: MappedEvent = {
     timestamp: time,
@@ -244,32 +273,39 @@ export function mapAgwAccess(
     aggKey,
     sources: [AGW_ACCESS_SOURCE],
     ...(client ? { srcIp: client } : {}),
-    message: detail(f, target, words),
+    message: detail(f, target, ownWords),
     sourceRecordId: `record:${index}`,
-    canonical: createCanonicalEvent({
-      event: { category: "network", type: "web-request" },
-      ...(client ? { network: { source: { address: client, provenance: "edge-observed" } } } : {}),
-      web: {
-        method: method || "-",
-        ...(host ? { host } : {}),
-        target: target.slice(0, 2048),
-        targetForm: reading.form,
-        ...(field(f, "httpversion") ? { version: field(f, "httpversion").slice(0, 16) } : {}),
-        ...(status ? { statusCode: status } : {}),
-        responseState: "recorded",
-        ...(ua ? { userAgent: ua.slice(0, 2048) } : {}),
-        ...(bytes ? { responseBodyLen: Number(bytes) } : {}),
-        bodies: [],
-        bodiesTotal: 0,
-        records: 1,
-      },
-      time: {
-        observed: field(f, "timegenerated") || field(f, "time") || field(f, "timestamp"),
-        normalized: time,
-      },
-      evidence: { rawRecords: [{ source: "azure-app-gateway-access", locator: `record:${index}` }] },
-      producer: { importer: "azure-app-gateway", parserVersion: "1", mappingVersion: "azure-app-gateway-v1" },
-    }),
+    canonical: {
+      ...createCanonicalEvent({
+        event: { category: "network", type: "web-request" },
+        ...(client ? { network: { source: { address: client, provenance: "edge-observed" } } } : {}),
+        web: {
+          method: method || "-",
+          ...(host ? { host } : {}),
+          target: target.slice(0, 2048),
+          targetForm: reading.form,
+          ...(field(f, "httpversion") ? { version: field(f, "httpversion").slice(0, 16) } : {}),
+          ...(status ? { statusCode: status } : {}),
+          responseState: "recorded",
+          ...(ua ? { userAgent: ua.slice(0, 2048) } : {}),
+          ...(bytes ? { responseBodyLen: Number(bytes) } : {}),
+          bodies: [],
+          bodiesTotal: 0,
+          records: 1,
+        },
+        time: {
+          observed: field(f, "timegenerated") || field(f, "time") || field(f, "timestamp"),
+          normalized: time,
+        },
+        evidence: { rawRecords: [{ source: "azure-app-gateway-access", locator: `record:${index}` }] },
+        producer: {
+          importer: "azure-app-gateway",
+          parserVersion: "1",
+          mappingVersion: "azure-app-gateway-v1",
+        },
+      }),
+      agwAccess: block,
+    },
   };
   if (!sigma) return row;
   // The inspector's bounded fields, as the combined log hands them: a clipped field is incomplete.

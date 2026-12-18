@@ -18,7 +18,7 @@ import type { RecordGate } from "../cloudRecordGate.js";
 import type { SigmaGradingSnapshot } from "../sigmaImportGrade.js";
 import type { PrincipalNameRecord } from "../principalNames.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
-import type { RowFacts } from "../cloudOutputBudget.js";
+import { lowInfoGroupKey, type RouteDecision, type RowFacts } from "../cloudOutputBudget.js";
 import type { StoredAuthObservation } from "../authObservationStore.js";
 import { m365RecordIdentities, normalizeRecord, parseM365Audit } from "../m365Import.js";
 import {
@@ -34,6 +34,15 @@ import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDut
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import { agwJoinOverflowRows, agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
 import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
+import { createAgwFold, type AgwFold } from "../appGatewayFold.js";
+import {
+  agwSeedNote,
+  seedAgwJoin,
+  unlistedAgwClause,
+  type AgwSeed,
+  type AgwSeedDeps,
+} from "./agwJoinSeed.js";
+import { TXN_MAX } from "../appGatewayJoin.js";
 import { graphFacts, parseGraphActivity, GRAPH_ACTIVITY_SOURCE } from "../graphActivityImport.js";
 import { createGraphBulkReadCounter, type GraphBulkReadCounter } from "../graphBulkRead.js";
 import { isDuplicateRecord } from "../cloudRecordGate.js";
@@ -77,6 +86,14 @@ export interface Preliminary {
   resolver?: Resolver;
   /** App Gateway (#3692): every WAF verdict of the upload, by gateway + transaction. */
   appGateway?: AgwJoin;
+  /** App Gateway (#3718): the WAF verdicts the case already holds, read before the preliminary pass. */
+  agwSeed?: AgwSeed;
+  /** App Gateway (#3718): the transaction ids of the rows each forensic group folds. */
+  agwFold?: AgwFold;
+  /** App Gateway (#3718): the WAF attack transactions this import's fresh records name, bounded. */
+  agwAttackKeys?: Set<string>;
+  /** App Gateway (#3718): where the import's note reads the case's request listing from. */
+  agwCase?: { store: AgwSeedDeps; caseId: string };
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
   /** Azure Storage (#3709): the import's caller + container read summaries, fed batch by batch. */
   storageReads?: StorageReadGroups;
@@ -90,8 +107,14 @@ export interface StreamProvider {
   source: string;
   /** CSV row adapter for the reader (the CloudTrail console CSV). */
   csvAdapt?: (row: Row) => Row;
-  /** A preliminary pass, when the importer has whole-file lookups. */
-  preliminary?: () => { add?(raw: Row[]): void; finish(): Preliminary }; // no `add`: per-import state, no pass
+  /** What the import reads of the case before the preliminary pass (App Gateway's join seed, #3718). */
+  seed?(store: AgwSeedDeps, caseId: string): Promise<Preliminary>;
+  /** A preliminary pass, when the importer has whole-file lookups; `seed` is what `seed()` read. */
+  preliminary?: (seed: Preliminary) => { add?(raw: Row[]): void; finish(): Preliminary }; // no `add`: per-import state, no pass
+  /** Every row's routing decision, as the output budget made it (App Gateway's fold, #3718). */
+  routed?(row: MappedEvent, decision: RouteDecision, pre: Preliminary): void;
+  /** The forensic-bound events once the budget finished, and the note's extra clauses. */
+  finishEvents?(events: SiemEvent[], pre: Preliminary): Promise<{ events: SiemEvent[]; clauses: string[] }>;
   prepare(raw: Row[], pre: Preliminary): Row[];
   identities(records: Row[]): CloudRecordIdentity[];
   map(records: Row[], ctx: BatchContext, pre: Preliminary): BatchMapping;
@@ -299,16 +322,63 @@ const guardDuty: StreamProvider = {
   summaries: () => [],
 };
 
+/** A fresh WAF row's attack transactions (#3718): the note counts those no request row lists. */
+function noteAttackKeys(row: MappedEvent, into: Set<string> | undefined): void {
+  const w = row.canonical?.agwWaf;
+  if (!w || !into) return;
+  for (const t of w.txns) if (t.f.length && into.size < TXN_MAX) into.add(`${w.gateway}|${t.t}`);
+}
+
 // Azure Application Gateway access + WAF logs (#3692): a large export streams. The preliminary pass
 // learns the upload's WAF verdicts so an access row joins its transaction in any batch, whatever
 // the record order. Its one summary row discloses a join past its bound. Access rows are graded by
-// the web-server Sigma pack with the import's snapshot (#3719).
+// the web-server Sigma pack with the import's snapshot (#3719). Across uploads (#3718): the learner is
+// seeded with the WAF verdicts the case holds, and every row routed into a forensic group has its
+// transaction ids collected under that group's key, so each finished group lists its own requests.
 const appGateway: StreamProvider = {
   kind: "azureappgateway",
   source: AGW_ACCESS_SOURCE,
-  preliminary() {
-    const learner = createAgwJoinLearner();
-    return { add: (raw) => learner.add(raw), finish: () => ({ appGateway: learner.finish() }) };
+  seed: async (store, caseId) => ({ agwSeed: await seedAgwJoin(store, caseId), agwCase: { store, caseId } }),
+  preliminary(seed) {
+    const learner = createAgwJoinLearner(undefined, seed.agwSeed?.verdicts);
+    return {
+      add: (raw) => learner.add(raw),
+      finish: () => ({
+        ...seed,
+        appGateway: learner.finish(),
+        agwFold: createAgwFold(),
+        agwAttackKeys: new Set<string>(),
+      }),
+    };
+  },
+  routed(row, decision, pre) {
+    // The group the row lands in: Critical/High stay one row each (their own block is right); Medium
+    // in detail merges by the importer's key; Low/Info fold by it while the budget has room. A Medium
+    // row past its budget, or a coarse group, mixes requests and is not collected.
+    const sev = row.severity;
+    noteAttackKeys(row, pre.agwAttackKeys);
+    if (decision === "forensic" && sev === "Medium") pre.agwFold?.add(row, row.aggKey);
+    else if (
+      (decision === "aggregate" || decision === "super+aggregate") &&
+      (sev === "Low" || sev === "Info")
+    )
+      pre.agwFold?.add(row, lowInfoGroupKey(sev, row.aggKey));
+  },
+  async finishEvents(events, pre) {
+    const stamped = pre.agwFold ? pre.agwFold.stamp(events, pre.appGateway) : { events, unchecked: 0 };
+    const keys = [...(pre.agwAttackKeys ?? [])];
+    const unlisted =
+      keys.length && pre.agwCase
+        ? await unlistedAgwClause(pre.agwCase.store, pre.agwCase.caseId, keys, stamped.events)
+        : "";
+    const clauses = [
+      pre.agwSeed ? agwSeedNote(pre.agwSeed) : "",
+      stamped.unchecked
+        ? `${stamped.unchecked} App Gateway request(s) in mixed budget groups not checked for a WAF verdict`
+        : "",
+      unlisted,
+    ].filter(Boolean);
+    return { events: stamped.events, clauses };
   },
   prepare: (raw) => raw,
   identities: (records) => records.map((rec) => cloudRecordIdentity("azure-app-gateway", rec)),

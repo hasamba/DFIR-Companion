@@ -10,6 +10,7 @@ import {
   type FieldProvenance,
 } from "./canonicalProvenanceCompact.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import { unionAgwAccess, unionAgwWaf } from "./canonicalAgwJoin.js";
 
 // Merging two canonical envelopes that describe one row (#965). Two paths bring a second envelope
 // to a row: correlate.mergeGroup folds several tools' readings of one artifact into one row, and
@@ -74,6 +75,23 @@ function unionProvenance(
 }
 
 /**
+ * The App Gateway join blocks (#3718) are unions, never a gap fill: a folded row's transaction keys
+ * from two uploads are both its keys, and a verdict that no longer matches them is dropped for the
+ * merge chain to recompute (canonicalAgwJoin.ts). Both re-import and correlation pass through here.
+ */
+function unionJoinBlocks(
+  out: CanonicalEventEnvelope,
+  winner: CanonicalEventEnvelope,
+  filler: CanonicalEventEnvelope,
+): CanonicalEventEnvelope {
+  const access =
+    winner.agwAccess && filler.agwAccess ? unionAgwAccess(winner.agwAccess, filler.agwAccess) : undefined;
+  const waf = winner.agwWaf && filler.agwWaf ? unionAgwWaf(winner.agwWaf, filler.agwWaf) : undefined;
+  if (!access && !waf) return out;
+  return { ...out, ...(access ? { agwAccess: access } : {}), ...(waf ? { agwWaf: waf } : {}) };
+}
+
+/**
  * The winner's envelope with the filler's values in its gaps, evidence and provenance unioned.
  * Both must be the current schema version; the caller gates that.
  */
@@ -100,7 +118,7 @@ export function fillCanonicalGaps(
     else if (pointers[at].recordId === undefined && pointer.recordId !== undefined)
       pointers[at] = { ...pointers[at], recordId: pointer.recordId };
   }
-  return compactFieldProvenance({
+  const filled = compactFieldProvenance({
     schemaVersion,
     ...(fillLeaves(normalized, fillerNormalized) as typeof normalized),
     evidence: {
@@ -115,6 +133,7 @@ export function fillCanonicalGaps(
       expandFieldProvenance({ fieldProvenance: fillerProvenance, fieldProvenanceDefaults: fillerDefaults }),
     ),
   });
+  return unionJoinBlocks(filled, winner, filler);
 }
 
 function isCurrent(envelope: CanonicalEventEnvelope | undefined): envelope is CanonicalEventEnvelope {

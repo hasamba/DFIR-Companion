@@ -2263,7 +2263,7 @@ failure) is an Info event that says so.
 | ordinary request | **Info** (super-timeline) |
 | 401 / 403 / 407 | **Low** |
 | attack shape in the decoded request, or a secret in the URL | **Medium**, T1190 |
-| the WAF matched an attack rule on this request (same upload) | **Medium**, T1190 |
+| the WAF matched an attack rule on this request (same upload, or a separate WAF upload) | **Medium**, T1190 |
 | ... did not block it, no custom rule allowed it, and the gateway answered 2xx | **High**, T1190 |
 
 **Sigma rules on access records.** When Sigma grading is on, each request is also checked against
@@ -2304,8 +2304,38 @@ an export of both tables in one file — each request shows its WAF verdict
 in any record order. A transaction id is joined only within the gateway that logged it; a record that
 names no gateway is not joined. Up to 250,000 transactions are joined; any past that are counted in the
 import note (a large, streamed import shows them as one Low event).
-**Two separate uploads are not joined**: the access file's requests carry no WAF verdict (the
-import note says so), and the WAF file's matches stand on their own.
+
+**Separate access and WAF uploads are joined too.** A Log Analytics export usually comes as two files,
+`AGWAccessLogs` and `AGWFirewallLogs`. Import them in either order. A request that reached the
+forensic timeline (Low or above on its own) gets the same grade as in one upload. An ordinary request
+is Info and stays in the super-timeline when its access file comes first; it is not joined then (see
+below):
+
+- **WAF file first, access file second.** The access import looks up the WAF verdicts already in the
+  forensic timeline, so the request is graded before the severity floor and the event cap. The
+  verdict is shown in a note:
+  `[waf verdict: matched, not blocked: SQLi — answered 2xx — 1 of 1 request; from a separate upload]`.
+  The request text itself shows only what its own file says, so **Re-grade this case** still pairs
+  the row, and it never lowers a grade a WAF verdict from another upload gave.
+- **Access file first, WAF file second.** The requests already in the forensic timeline are raised
+  when the WAF file arrives, with the same note. Repeated requests fold into one event, so the note
+  says how many of them the WAF matched: `— 3 of 40 requests`. A later WAF file that matches more
+  requests updates the count. A grade is only ever raised.
+- **Requests in the super-timeline are not joined.** An ordinary request is Info and lives in the
+  super-timeline, which the join never reads. The WAF import note counts them: "N WAF-matched
+  transaction(s) have no request row in the forensic timeline (not imported yet, or graded Info —
+  search the super-timeline for the transaction id)".
+- **Up to 256 requests per event are checked.** An event that folds more requests lists the first
+  256 transaction ids. A WAF match on a later one does not join, and the note then reads
+  "1 of the 256 requests checked (300 in this row)".
+- **The lookup reads at most 20,000 WAF events** of the case; past that the import note says so.
+- **Events imported before this version carry no transaction list and are not joined.** To get the
+  join on an existing case, undo both imports and import the two files again.
+
+An export that holds both tables, imported after an access-only export of the same period, joins the
+access records it shares with the earlier export as well: those are skipped as duplicates, and its
+WAF records raise the requests already in the case. Undoing the WAF import puts the requests back as
+they were before it.
 
 ### AWS GuardDuty findings
 

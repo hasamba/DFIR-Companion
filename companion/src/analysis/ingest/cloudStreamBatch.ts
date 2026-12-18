@@ -202,6 +202,7 @@ function routeRows(
   rows.forEach((row, i) => {
     const at = rowRecords[i] ?? 0;
     const decision = deps.budget.route(row, deps.provider.facts(records[at] ?? {}));
+    deps.provider.routed?.(row, decision, deps.pre);
     if (decision === "below-floor") return;
     kept.add(at);
     if (decision === "forensic" && row.aggKey) forensicKeys.add(row.aggKey);
