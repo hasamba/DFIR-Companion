@@ -47,7 +47,7 @@ import type { CloudCoverageDraft } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
 import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
-import { undatedTimeClause } from "../undatedTime.js";
+import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
 import { fatigueEventId } from "../mfaFatigue.js";
 
@@ -149,6 +149,7 @@ export async function importM365(
           retentionNote,
           describeJsonRepairs(parsed.repairs),
           undatedRowsNote(parsed.undatedRows).slice(2),
+          undatedTimeClause(parsed.undatedTimes ?? 0),
         ]
           .filter(Boolean)
           .join("; ") || undefined,
@@ -177,7 +178,8 @@ export async function importM365(
       (dedupNote ? `, ${dedupNote}` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +
       jsonRepairNote(parsed.repairs) +
-      undatedRowsNote(parsed.undatedRows),
+      undatedRowsNote(parsed.undatedRows) +
+      undatedTimeNote(parsed.undatedTimes),
     summary: "",
     ...(parsed.principalNames.length ? { principalNames: parsed.principalNames } : {}),
   };
@@ -477,7 +479,8 @@ export async function importGoogleWorkspace(
       overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
-      clauses,
+      clauses +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   const state = await saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);

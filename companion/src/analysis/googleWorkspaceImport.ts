@@ -12,12 +12,12 @@ import {
   isObject,
   getCI,
   getPath,
-  normalizeTime,
   cleanIp,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { gwsSourceFor } from "./sigmaLogSources.js";
@@ -69,6 +69,8 @@ export interface GoogleWorkspaceParseResult {
   coverage: CloudCoverageDraft[];
   /** Rows a Sigma rule matched (#2522); 0 without a snapshot. */
   sigmaRowsMatched: number;
+  /** Records kept with an unreadable `id.time`, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 interface EventDef {
@@ -416,7 +418,7 @@ function tokenEnvelope(
       ...(principalType ? { principalType } : {}),
       ...(activity && method ? { resource: method } : {}),
     },
-    time: { observed, normalized: normalizeTime(observed) },
+    time: { observed, normalized: normalizeTimeOrEmpty(observed) },
     evidence: { rawRecords: [{ source: "google-workspace", locator, ...(recordId ? { recordId } : {}) }] },
     producer: {
       importer: "google-workspace",
@@ -478,7 +480,7 @@ function gwsEnvelope(
       ...(who.kind ? { principalType: who.kind } : {}),
       ...(resource ? { resource } : {}),
     },
-    time: { observed, normalized: normalizeTime(observed) },
+    time: { observed, normalized: normalizeTimeOrEmpty(observed) },
     evidence: { rawRecords: [{ source: "google-workspace", locator, ...(recordId ? { recordId } : {}) }] },
     producer: {
       importer: "google-workspace",
@@ -573,7 +575,7 @@ export function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locat
   // one title are two; two customers' identical rows are two; two robots are two.
   const actorKey = who.stable ? who.identity : `${who.identity}|${locator}`;
   const baseKey = `gws|${app}|${name}|${actorKey}|${ip}|${tenant}|${targetIdentity(event)}`;
-  const timestamp = normalizeTime(text(getPath(rec, "id.time")));
+  const timestamp = normalizeTimeOrEmpty(text(getPath(rec, "id.time")));
 
   const token = app.toLowerCase() === TOKEN_APP ? decodeGwsToken(name, readGwsParams(event)) : null;
   if (token) {

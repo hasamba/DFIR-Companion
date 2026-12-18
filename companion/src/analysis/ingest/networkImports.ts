@@ -26,6 +26,7 @@ import {
 } from "./logRecordIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
+import { undatedTimeNote } from "../undatedTime.js";
 
 /**
  * Network sensors and captures.
@@ -250,7 +251,8 @@ export async function importSecurityOnion(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
-      clauses,
+      clauses +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);

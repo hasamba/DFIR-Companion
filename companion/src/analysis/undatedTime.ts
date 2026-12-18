@@ -27,3 +27,16 @@ export function isUnreadableTime(raw: string, normalized: string): boolean {
 export function undatedTimeClause(count: number): string {
   return count > 0 ? `${count} record(s) with an unreadable time, kept undated` : "";
 }
+
+/** The clause as an import-note suffix ("; …"), or "" when there are none (#3806). */
+export function undatedTimeNote(count: number | undefined): string {
+  return count ? `; ${undatedTimeClause(count)}` : "";
+}
+
+/**
+ * Whether a record was kept undated because its raw time is unreadable (#3806): the raw text is
+ * not a time, and a row it mapped to carries no time. A record that mapped to no row counts nothing.
+ */
+export function recordLeftUndated(raw: string, rows: readonly { timestamp: string }[]): boolean {
+  return rows.some((r) => r.timestamp === "") && isUnreadableTime(raw, normalizeTimeOrEmpty(raw));
+}

@@ -31,6 +31,7 @@ import {
   promoteCrossUploadPrecursors,
   withPrecursorRows,
 } from "./cloudPrecursorPromote.js";
+import { undatedTimeNote } from "../undatedTime.js";
 
 // Import AWS CloudTrail logs. Deterministic (no AI call): each API-call record is mapped,
 // severity derived from the action (IAM persistence, logging/detection tampering, S3
@@ -118,6 +119,7 @@ export async function importAws(
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
       jsonRepairNote(parsed.repairs) +
+      undatedTimeNote(parsedRaw.undatedTimes) +
       precursorPromotionNote(promoted),
     summary: "",
   };
@@ -208,7 +210,8 @@ export async function importCloudActivity(
         ? sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched)
         : "") +
       (dedupNote ? `, ${dedupNote}` : "") +
-      jsonRepairNote(parsed.repairs),
+      jsonRepairNote(parsed.repairs) +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);

@@ -46,6 +46,7 @@ import { recordParserGroupPrefix } from "../logRecordIdentity.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 import { settleCloudRecords } from "./cloudRecordIngest.js";
 import { recordFloorCounts } from "../rowDecisionDebug.js";
+import { undatedTimeNote } from "../undatedTime.js";
 
 /**
  * Endpoint and host-triage collections: agent output, triage bundles and EDR exports.
@@ -174,7 +175,8 @@ export async function importChainsaw(
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
-      clauses,
+      clauses +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);

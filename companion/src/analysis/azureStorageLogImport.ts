@@ -371,7 +371,7 @@ export function storageRecordIdentifier(): (
 export function mapAzureStorageBatch(
   records: Row[],
   ctx: { gate?: RecordGate; base: number; debug?: ImportDebugRecorder; readGroups?: StorageReadGroups },
-): { mapped: MappedEvent[]; rowRecords: number[]; iocs: SiemIoc[] } {
+): { mapped: MappedEvent[]; rowRecords: number[]; iocs: SiemIoc[]; undatedTimes: number } {
   const sink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
@@ -384,5 +384,8 @@ export function mapAzureStorageBatch(
       rowRecords.push(i);
     }
   });
-  return { mapped, rowRecords, iocs: [...sink.values()] };
+  const undatedTimes = mapped.filter((m) =>
+    isUnreadableTime(m.canonical?.time?.observed ?? "", m.timestamp),
+  ).length;
+  return { mapped, rowRecords, iocs: [...sink.values()], undatedTimes };
 }

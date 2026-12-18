@@ -69,6 +69,8 @@ export interface BatchMapping {
   weaknesses?: WeaknessFile;
   format: string;
   sigmaRows: number;
+  /** Records kept with an unreadable time, left undated (#3806); counted into the import note. */
+  undatedTimes?: number;
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
   /** Id → name pairs the batch's records state (#2490); M365 only. */
   principalNames?: PrincipalNameRecord[];
@@ -151,6 +153,7 @@ const asMapping = (r: {
   weaknesses?: WeaknessFile;
   format: string;
   sigmaRowsMatched?: number;
+  undatedTimes?: number;
 }): Omit<BatchMapping, "signInObservations"> => ({
   mapped: r.mapped ?? [],
   rowRecords: r.rowRecords ?? [],
@@ -159,6 +162,7 @@ const asMapping = (r: {
   ...(r.weaknesses ? { weaknesses: r.weaknesses } : {}),
   format: r.format,
   sigmaRows: r.sigmaRowsMatched ?? 0,
+  undatedTimes: r.undatedTimes ?? 0,
 });
 
 const m365: StreamProvider = {

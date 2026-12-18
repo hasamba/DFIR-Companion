@@ -19,7 +19,7 @@ import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.
 import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
 import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
-import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
+import { isUnreadableTime, normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
@@ -458,7 +458,9 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       const rows = [mapAhSignIn(raw, table === "spnsignin", iocSink, index, opts.debug)];
       const slot = opts.signInPositions?.get(index);
       // A duplicate sign-in (its twin table, or an earlier import) maps to no row; the ingest layer counts it.
-      mapped.push(...(slot === undefined ? rows : gateRows(opts.recordGate, slot, rows)));
+      const kept = slot === undefined ? rows : gateRows(opts.recordGate, slot, rows);
+      if (recordLeftUndated(rowTime(raw), kept)) undatedTimes++; // #3806
+      mapped.push(...kept);
       // Users only, as for Graph; a duplicate records no second observation (#3713).
       const duplicate = slot !== undefined && isDuplicateRecord(opts.recordGate, slot);
       if (table === "signin" && !duplicate) {
@@ -467,8 +469,15 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
         if (evidence.observation) signInObservations.push(evidence.observation);
         if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
       }
-    } else if (isInventoryTable(table)) mapped.push(mapInventoryRow(table, raw));
-    else email[table].push({ row: raw, index });
+    } else if (isInventoryTable(table)) {
+      const row = mapInventoryRow(table, raw);
+      if (recordLeftUndated(rowTime(raw), [row])) undatedTimes++; // #3806
+      mapped.push(row);
+    } else {
+      // An email row is folded into its message's rows; its own unreadable time is counted here (#3806).
+      if (isUnreadableTime(rowTime(raw), normalizeTimeOrEmpty(rowTime(raw)))) undatedTimes++;
+      email[table].push({ row: raw, index });
+    }
   });
   mapped.push(...mapEmailTables(email.email, email.emailurl, email.emailattachment, iocSink));
 

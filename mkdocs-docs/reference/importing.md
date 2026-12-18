@@ -182,6 +182,19 @@ A PAN-OS record with the wrong layout is kept as a plain Info row, and no addres
 column. An example is a record whose address or port columns do not hold addresses or ports. Check Point and
 Ivanti logs are not read yet. They still go to the AI-assisted triage.
 
+### A record time that is not a time
+
+When a record's own time is free text rather than a time (`yesterday-ish`, `N/A`, `Not a time`),
+the record is still imported, but its event is left **undated** instead of taking the text as its
+time. The text it carried stays in the event's evidence. The import note counts these records:
+`N record(s) with an unreadable time, kept undated`. This applies to Microsoft 365 audit records
+and Entra sign-ins (not yet to the Exchange mailbox and Entra directory changes, which still keep
+the text), Defender XDR advanced-hunting exports (every table), Azure Activity, AWS
+CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage logs, Security
+Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV) and Chainsaw, including a large or gzipped export
+read in batches. In Security Onion and TheHive exports, a time written as digits only (epoch
+seconds or milliseconds) is read as a time, not as text.
+
 ### Overlapping exports of the same log
 
 You often import two exports of one log that share a time window: two firewall exports that share an
