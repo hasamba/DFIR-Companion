@@ -40,8 +40,8 @@ export interface BusyPeriod {
   endMs: number;
   start: string;
   end: string;
-  /** Why these hours, in the analyst's words, for the run warning (#3828). */
-  reason: string;
+  /** Why these hours, in the analyst's words, for the run warning (#3828); findBusyPeriod always sets it. */
+  reason?: string;
 }
 
 const HOUR_MS = 3_600_000;
