@@ -88,6 +88,8 @@ Each time you send a message, Watson answers with three parts:
 
 Watson asks for one request at a time so that you always know the next step.
 
+If the AI sends a reply that the companion cannot read, or a reply that has nothing for you to see or act on (no text, no request, no question and no proposal), the chat shows "The companion cannot read Watson's reply. Send your message again." The chat does not show an empty Watson reply. The cost of that reply stays counted.
+
 While Watson works on an answer, every analyst who has the case open sees "Watson is working on a message from NAME" in the panel, and the stop icon. The line also shows how many more messages wait. To stop the answer, select the stop icon in the Watson header. The lookups that Watson made stay in the chat, and their cost stays counted. Watson does not propose changes after you stop it. Rows that Watson promoted before the stop stay promoted. If the stop comes after Watson saved its answer, the chat shows "Watson finished this answer before the stop." Then the answer and its proposals stay. If you send the same message again because the network failed, Watson does not answer it two times.
 
 ## Asking Watson a question

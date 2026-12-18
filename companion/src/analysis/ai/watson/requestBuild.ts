@@ -11,7 +11,7 @@ import { pasteHead, searchPaste } from "./pasteSearch.js";
 import { buildWatsonUserPrompt, watsonCachePrefix, type WatsonPromptInput } from "./promptBuilder.js";
 import { watsonTimelineBudget } from "./watsonBudget.js";
 import { watsonTimelineBlock } from "./watsonTimeline.js";
-import { watsonReplySchema, type WatsonReply } from "./replySchema.js";
+import { watsonModelReplySchema, type WatsonReply } from "./replySchema.js";
 import {
   buildWatsonCaseHead,
   coverageOf,
@@ -212,7 +212,7 @@ export function callWatson(
     WATSON_LABEL,
     getWatsonPrompt,
     prompt,
-    (r) => watsonReplySchema.parse(r),
+    (r) => watsonModelReplySchema.parse(r),
     {
       promptEntities: promptEntities(prompt, [...veloHostNames(input), ...roster.hosts], roster.users),
       cachePrefix: watsonCachePrefix(input), // #2658: the timeline block, cached between calls
