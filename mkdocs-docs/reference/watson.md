@@ -92,6 +92,8 @@ If the AI sends a reply that the companion cannot read, or a reply that has noth
 
 While Watson works on an answer, every analyst who has the case open sees "Watson is working on a message from NAME" in the panel, and the stop icon. The line also shows how many more messages wait. To stop the answer, select the stop icon in the Watson header. The lookups that Watson made stay in the chat, and their cost stays counted. Watson does not propose changes after you stop it. Rows that Watson promoted before the stop stay promoted. If the stop comes after Watson saved its answer, the chat shows "Watson finished this answer before the stop." Then the answer and its proposals stay. If you send the same message again because the network failed, Watson does not answer it two times.
 
+If the companion stops while Watson works on an answer (for example, it crashes), the answer is lost. At the next start-up, the chat shows a note under your message: "Watson's answer to this message was lost: the server stopped before it finished. Ask again to get an answer." Watson does not send the message again on its own. A closed or archived case does not get this note.
+
 ## Asking Watson a question
 
 Watson replaced the **Ask the LLM** panel. Type any question about the case in the chat, for example "Was data exfiltrated?" or "When did the attacker first reach the domain controller?". Watson answers it as part of the round, with:
