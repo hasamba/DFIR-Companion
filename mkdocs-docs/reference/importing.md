@@ -2225,6 +2225,14 @@ large one is read from disk one line at a time, so a 200 MB export never has to 
     - **bytes leaving a workload** to a public address in one day: **High** at 1 GiB or more to an
       external address, **Medium** at 100 MiB; **Medium** at 1 GiB or more to an Azure-owned address
       (for example a storage account);
+    - **fleet traffic is not exfiltration**: when at least 4 hosts, and at least half of the hosts that
+      reached the internet that day, each sent 100 MiB or more to the **same** external address, the
+      volume rule grades each host's flow **Low** and adds one **Medium** summary row ("N hosts sent X in
+      total to …") — the shape of log shipping to an external SIEM, backup or evidence collection. A host
+      that sent 10 times the other hosts' median (and at least 1 GiB) still grades **High**, and so does an
+      address only a few hosts used. An address with a threat verdict is never treated as a fleet. Only
+      flows in one upload count (a fleet exported one file per VM is not joined), and a later upload that
+      covers the same address and day replaces the summary row rather than adding a second;
     - a flow **allowed after the same flow was denied** earlier the same day at the same NIC: **Medium**.
 
     Every graded row says why. Status rows, link-local chatter (LLMNR, mDNS) and malformed rows are
