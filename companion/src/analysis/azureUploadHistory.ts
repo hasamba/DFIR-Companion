@@ -1,0 +1,76 @@
+// One upload's Azure source history (#3707, #3827): where each caller and each Key Vault identity
+// called from, read over every Azure record of the upload — duplicates included, since a record
+// already imported is still history. The whole-file importer builds it from its records; a streamed
+// import builds it in the preliminary pass over the whole file, so no batch edge loses history.
+
+import { getCI, getPath, str } from "./siemFieldPick.js";
+import { cleanIp, normalizeTime } from "./siemImport.js";
+import { callerHistory, type AzureCallSighting, type CallerHistory } from "./azureVmExtension.js";
+import { createSourceHistory, type SourceHistory, type SourceSighting } from "./azureSourceHistory.js";
+import { keyVaultFacts, keyVaultSightings } from "./azureKeyVaultRead.js";
+
+type Row = Record<string, unknown>;
+
+export const AZURE_OP_KEYS = ["operationName.value", "operationName", "OperationNameValue", "OperationName"];
+export const AZURE_IP_KEYS = [
+  "httpRequest.clientIpAddress",
+  "claims.ipaddr",
+  "CallerIpAddress",
+  "callerIpAddress",
+];
+export const AZURE_TIME_KEYS = ["eventTimestamp", "time", "TimeGenerated", "timeStamp"];
+export const AZURE_RESOURCE_KEYS = ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"];
+const CALLER_KEYS = ["caller", "Caller", "identity.claims.name"];
+const KEY_VAULT_RE = /\/microsoft\.keyvault\/vaults\//i;
+const AZURE_CALL_ID_KEYS = ["correlationId", "CorrelationId", "operationId", "OperationId"];
+
+function pick(rec: Row, keys: string[]): string {
+  for (const k of keys) {
+    const v = k.includes(".") ? getPath(rec, k) : getCI(rec, k);
+    const s = str(v).trim();
+    if (s) return s;
+  }
+  return "";
+}
+
+/** The caller, IP, time and call id of one Azure record — what the extension-write check reads. */
+export function azureSighting(rec: Row): AzureCallSighting {
+  return {
+    caller: pick(rec, CALLER_KEYS),
+    ip: cleanIp(pick(rec, AZURE_IP_KEYS)),
+    time: normalizeTime(pick(rec, AZURE_TIME_KEYS)),
+    callId: pick(rec, AZURE_CALL_ID_KEYS),
+    op: pick(rec, AZURE_OP_KEYS),
+    resource: pick(rec, AZURE_RESOURCE_KEYS),
+  };
+}
+
+/** The Key Vault sightings of one record (none for any other record). */
+export function azureKeyVaultSightings(
+  rec: Row,
+  s: AzureCallSighting = azureSighting(rec),
+): SourceSighting[] {
+  const f = keyVaultFacts(rec, s.op, s.resource);
+  return f ? keyVaultSightings(f, s.ip, s.time, s.callId) : [];
+}
+
+export interface AzureUploadHistory {
+  callers: CallerHistory;
+  keyVault: SourceHistory;
+  /** Add one Azure record (already through the diagnostic-settings adapter). */
+  add(rec: Row): void;
+}
+
+export function createAzureUploadHistory(records: Iterable<Row> = []): AzureUploadHistory {
+  const callers = callerHistory();
+  const keyVault = createSourceHistory();
+  const add = (rec: Row): void => {
+    // A cheap first look: a record with no caller and no vault (most diagnostics rows) adds nothing.
+    if (!pick(rec, CALLER_KEYS) && !KEY_VAULT_RE.test(pick(rec, AZURE_RESOURCE_KEYS))) return;
+    const s = azureSighting(rec);
+    callers.add(s);
+    for (const k of azureKeyVaultSightings(rec, s)) keyVault.add(k);
+  };
+  for (const rec of records) add(rec);
+  return { callers, keyVault, add };
+}

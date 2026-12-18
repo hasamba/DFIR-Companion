@@ -76,6 +76,7 @@ import { interpreterTechniques } from "./processInterpreter.js";
 import { regWriteIdentity, regWritePath, regWriteKeys } from "./securityRegistryWrite.js";
 import { isPsPolicyTestFile } from "./psPolicyTestFile.js";
 import { powerShellCanonicalParts } from "./psSession.js";
+import { markUploadProbes } from "./uploadProbeBurst.js";
 // Re-exported for the sibling importers, which already source their shared helpers
 // (aggregateEvents / addIoc / cleanIp) from this module. `hasPlausibleTld` now lives in
 // textDomains.ts; bashHistoryImport keeps importing it from here.
@@ -1409,6 +1410,7 @@ export function buildSiemResult(
     mapped.push(m);
   }
 
+  markUploadProbes(records, mapped).forEach((m, i) => (mapped[i] = m)); // #3827: upload-filter probing
   if (opts.aggregate !== false) boundDnsVariants(mapped, iocSink, createDnsVariantKeeper()); // #933 item 2, #3765
   runWindowsDnsConnJoin(mapped, iocSink, dnsIocs); // #996 — always after boundDnsVariants
   const { events, groups } = aggregateEvents(mapped, {

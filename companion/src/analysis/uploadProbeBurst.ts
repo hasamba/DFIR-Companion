@@ -1,0 +1,139 @@
+// Upload-filter probing (#3827): a web application's own upload log rejecting script and executable
+// files — `.aspx`, `.asp`, a double extension like `.aspx.jpg` — several times from one client within
+// a minute. That is someone working out what the filter lets through before planting a web shell.
+// One rejected upload is a user picking the wrong file; a burst of executable names is not.
+//
+// The log is an application's own table (a Log Analytics custom log, a JSON export), so it reaches the
+// generic SIEM mapping with no importer of its own. The check reads the record's fields by shape, not
+// by table name: a rejection decision, an uploaded file name, the client, and the word "upload"
+// somewhere in the record. The client is the first X-Forwarded-For address when the record has one —
+// behind a gateway the client IP column names the gateway — with any port dropped.
+
+import type { MappedEvent } from "./siemImport.js";
+import { boundedAggKey } from "./aggKey.js";
+
+type Row = Record<string, unknown>;
+
+/** Rejected uploads from one client that make a burst, and the window they must fall in. */
+export const UPLOAD_PROBE_MIN = 3;
+export const UPLOAD_PROBE_WINDOW_MS = 60_000;
+
+const REJECT_WORD_RE = /\b(?:rejected|reject|blocked|block|denied|deny|refused|disallowed|quarantined)\b/i;
+const REJECTED_RE = /^(?:rejected|reject|blocked|block|denied|deny|refused|disallowed|quarantined)$/i;
+const DECISION_KEY_RE = /^(?:decision|result|outcome|verdict|status|action|upload_?status)$/i;
+const FILE_KEY_RE =
+  /^(?:file_?name|uploaded_?file(?:_?name)?|original_?(?:file_?)?name|upload_?(?:file_?)?name|file)$/i;
+const XFF_KEY_RE = /^(?:xff|x_?forwarded_?for|forwarded_?for)$/i;
+const CLIENT_KEY_RE = /^(?:client_?ip|c_?ip|src_?ip|source_?ip|remote_?(?:addr|ip)|ip)$/i;
+const RAW_PAIR_RE = /\b(decision|result|status|verdict|file|xff|ip)=(?:"([^"]*)"|(\S+))/gi;
+
+// Server-side script, configuration and executable types: what a web shell or a loader is named.
+const EXECUTABLE_EXT = new Set(
+  (
+    "asp aspx ashx asmx asax ascx axd asa cer cdx config soap svc rem php php3 php4 php5 php7 phtml " +
+    "phar pht phps jsp jspx jspf jsw cfm cfc pl cgi py rb sh shtml stm exe dll scr bat cmd com ps1 " +
+    "psm1 vbs vbe jse wsf wsh hta war jar htaccess"
+  ).split(" "),
+);
+
+const unquote = (v: string): string =>
+  v
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+
+/** The record's top-level string fields, plus key=value pairs from a raw log line in it. */
+function fields(rec: Row): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const [k, v] of Object.entries(rec)) {
+    if (typeof v !== "string") continue;
+    out.push([k, v]);
+    if (v.includes("="))
+      for (const m of v.matchAll(RAW_PAIR_RE)) out.push([`raw:${m[1]}`, m[2] ?? m[3] ?? ""]);
+  }
+  return out;
+}
+
+const firstOf = (f: Array<[string, string]>, re: RegExp): string =>
+  f.find(([k, v]) => re.test(k.replace(/^raw:/, "")) && unquote(v) && unquote(v) !== "-")?.[1] ?? "";
+
+/** The first address of a forwarded-for list or a client column, without a port. */
+function clientOf(raw: string): string {
+  const first = unquote(raw).split(",")[0].trim();
+  const v4 = /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(first);
+  if (v4) return v4[1];
+  return first.replace(/^\[([^\]]+)\](?::\d+)?$/, "$1").toLowerCase();
+}
+
+/** True when any extension after the base name is a script or executable type. */
+export function isExecutableUpload(fileName: string): boolean {
+  const base = unquote(fileName).split(/[\\/]/).pop() ?? "";
+  const parts = base.toLowerCase().split(".").slice(1);
+  return parts.some((p) => EXECUTABLE_EXT.has(p));
+}
+
+interface Probe {
+  index: number;
+  time: number;
+  client: string;
+  file: string;
+}
+
+/** The record's rejected executable upload, or null. */
+function probeOf(rec: Row, index: number, timestamp: string): Probe | null {
+  // A cheap first look: most records of a large export carry no rejection word at all.
+  if (!Object.values(rec).some((v) => typeof v === "string" && REJECT_WORD_RE.test(v))) return null;
+  const f = fields(rec);
+  if (!REJECTED_RE.test(unquote(firstOf(f, DECISION_KEY_RE)))) return null;
+  const file = unquote(firstOf(f, FILE_KEY_RE));
+  if (!file || !isExecutableUpload(file)) return null;
+  if (!f.some(([k, v]) => /upload/i.test(k) || /upload/i.test(v))) return null;
+  const client = clientOf(firstOf(f, XFF_KEY_RE) || firstOf(f, CLIENT_KEY_RE));
+  const time = Date.parse(timestamp);
+  return client && Number.isFinite(time) ? { index, time, client, file } : null;
+}
+
+/** Every probe that sits in a window of UPLOAD_PROBE_MIN or more from its client. */
+function burstMembers(probes: Probe[]): Map<number, number> {
+  const byClient = new Map<string, Probe[]>();
+  for (const p of probes) byClient.set(p.client, [...(byClient.get(p.client) ?? []), p]);
+  const members = new Map<number, number>();
+  for (const list of byClient.values()) {
+    const sorted = [...list].sort((a, b) => a.time - b.time);
+    let start = 0;
+    for (let end = 0; end < sorted.length; end += 1) {
+      while (sorted[end].time - sorted[start].time > UPLOAD_PROBE_WINDOW_MS) start += 1;
+      const size = end - start + 1;
+      if (size < UPLOAD_PROBE_MIN) continue;
+      for (let i = start; i <= end; i += 1)
+        members.set(sorted[i].index, Math.max(members.get(sorted[i].index) ?? 0, size));
+    }
+  }
+  return members;
+}
+
+/**
+ * The rows of an upload-probing burst graded Medium and worded; every other row unchanged. `records`
+ * and `rows` are aligned: rows[i] was mapped from records[i].
+ */
+export function markUploadProbes(records: readonly Row[], rows: readonly MappedEvent[]): MappedEvent[] {
+  const probes = records
+    .map((rec, i) => (rows[i] ? probeOf(rec, i, rows[i].timestamp) : null))
+    .filter((p): p is Probe => p !== null);
+  if (probes.length < UPLOAD_PROBE_MIN) return [...rows];
+  const members = burstMembers(probes);
+  const byIndex = new Map(probes.map((p) => [p.index, p]));
+  return rows.map((row, i) => {
+    const n = members.get(i);
+    const p = byIndex.get(i);
+    if (!n || !p) return row;
+    const note = ` — upload filter probing: ${p.file} rejected, ${n} rejected script/executable uploads from ${p.client} within a minute`;
+    return {
+      ...row,
+      severity: row.severity === "High" || row.severity === "Critical" ? row.severity : "Medium",
+      mitre: [...new Set([...row.mitre, "T1505.003"])],
+      description: `${row.description}${note}`.slice(0, 600),
+      aggKey: boundedAggKey(`${row.aggKey}|upload-probe|${p.client}`),
+    };
+  });
+}

@@ -4,13 +4,13 @@
 // WHERE the call came from: the pipeline calls from the same address every time; the attacker from
 // an address that identity has never used.
 //
-// So a write is Medium unless the same caller already used the same IP on an EARLIER record of this
-// upload — any operation, any target — and Low when it did. "Earlier record of this upload" is the
-// history available at import time: a case-wide history is not kept by this importer, and a streamed
-// import sees one batch at a time. Less history only ever makes a write look new (Medium), never
-// familiar. A call's own lifecycle records (same correlation id) never count as its history.
+// So a write is Medium unless the caller's IP is usual for it in this upload, by the baseline rule
+// in azureSourceHistory.ts: used on an EARLIER, different call, and either the caller's first address
+// in the upload, a day or more before, or the address of an earlier extension write. "Earlier record
+// of this upload" is the history available at import time: a case-wide history is not kept (user
+// decision, 2026-12-17). A call's own lifecycle records (same correlation id) never count as history.
 
-type Sighting = { time: number; call: string };
+import { createSourceHistory, type SourceSighting } from "./azureSourceHistory.js";
 
 /** The operation, on a VM or a scale set. Matched against the lowercased operation name. */
 export const AZURE_VM_EXTENSION_WRITE_RE = /virtualmachine(?:scaleset)?s\/extensions\/write$/i;
@@ -27,38 +27,40 @@ export interface AzureCallSighting {
   resource: string;
 }
 
-function pairKey(caller: string, ip: string): string {
-  return `${caller.trim().toLowerCase()}|${ip.trim().toLowerCase()}`;
-}
+const EXT_MARK = "extension-write";
 
 /** One call's identity: its correlation id, or (without one) the operation on its target. */
 function callOf(s: AzureCallSighting): string {
   return s.callId ? `id:${s.callId.toLowerCase()}` : `op:${s.op.toLowerCase()}|${s.resource.toLowerCase()}`;
 }
 
-export interface CallerHistory {
-  /** True when the caller used this IP on an earlier record that belongs to a different call. */
-  familiar(s: AzureCallSighting): boolean;
+function toSighting(s: AzureCallSighting): SourceSighting {
+  return {
+    identity: s.caller,
+    source: s.ip,
+    time: s.time,
+    call: callOf(s),
+    ...(AZURE_VM_EXTENSION_WRITE_RE.test(s.op) ? { mark: EXT_MARK } : {}),
+  };
 }
 
-export function callerHistory(sightings: Iterable<AzureCallSighting>): CallerHistory {
-  const seen = new Map<string, Sighting[]>();
-  for (const s of sightings) {
-    const time = Date.parse(s.time);
-    if (!s.caller || !s.ip || !Number.isFinite(time)) continue;
-    const key = pairKey(s.caller, s.ip);
-    const list = seen.get(key) ?? [];
-    list.push({ time, call: callOf(s) });
-    seen.set(key, list);
-  }
-  return {
-    familiar(s) {
-      const time = Date.parse(s.time);
-      if (!s.caller || !s.ip || !Number.isFinite(time)) return false;
-      const call = callOf(s);
-      return (seen.get(pairKey(s.caller, s.ip)) ?? []).some((h) => h.time < time && h.call !== call);
-    },
+export interface CallerHistory {
+  add(s: AzureCallSighting): void;
+  /** True when the caller's IP is usual for it at this record (the baseline rule above). */
+  familiar(s: AzureCallSighting): boolean;
+  /** True when the caller used this IP on any earlier, different call. */
+  seenBefore(s: AzureCallSighting): boolean;
+}
+
+export function callerHistory(sightings: Iterable<AzureCallSighting> = []): CallerHistory {
+  const history = createSourceHistory();
+  const out: CallerHistory = {
+    add: (s) => history.add(toSighting(s)),
+    familiar: (s) => history.familiar(toSighting(s)),
+    seenBefore: (s) => history.seenBefore(toSighting(s)),
   };
+  for (const s of sightings) out.add(s);
+  return out;
 }
 
 /** `<vm>/<extension>` from an extension resource id; the last two segments otherwise. */
