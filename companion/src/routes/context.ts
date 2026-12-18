@@ -378,6 +378,7 @@ export interface RouteContext {
   resumeVeloMonitors(): Promise<void>;
   resumeVeloHuntStatusPolls(): Promise<void>;
   resumeVeloHuntStatusPollsForCase(caseId: string): Promise<void>; // #3777: the case was reopened
+  resumeSocratesJobsForCase(caseId: string): Promise<void>; // #3816: the case was reopened
   scheduleVeloMonitor(caseId: string, monitor: VeloMonitor): void;
   pollVeloMonitor(caseId: string, id: string): Promise<void>;
   stopVeloMonitorTimer(caseId: string, id: string): void;

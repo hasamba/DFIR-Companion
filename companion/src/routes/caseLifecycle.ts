@@ -213,7 +213,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       logLine(`[lifecycle] case=${id} status=${status}`);
       options.onCaseLifecycle?.(id); // #2443: before the slow credential release
       if (status === "closed") logStopped(id, (await stopConclusionJobs(ctx, id)) + stopInFlightAiRuns(id));
-      else void ctx.resumeVeloHuntStatusPollsForCase(id); // #3777: collects a hunt held while closed
+      else void Promise.all([ctx.resumeVeloHuntStatusPollsForCase(id), ctx.resumeSocratesJobsForCase(id)]); // #3777, #3816
       const released =
         status === "closed" && credentials === "delete"
           ? await releaseOnCaseEnd(ctx, req, id, "case closed")

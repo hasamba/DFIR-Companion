@@ -143,6 +143,11 @@ refused too, unless they are on the short list below.
     - A live monitor is paused while the case is closed or archived: nothing is read from
       Velociraptor or imported. When you reopen the case it picks up from where it stopped and
       collects the events that arrived while the case was closed.
+    - A SO-CRATES analysis that was submitted before the close is held while the case is closed:
+      its results stay on the SO-CRATES server and nothing is imported. The import status line shows
+      "SO-CRATES: analyzing (held: case closed)". When you reopen the case, the companion checks the analysis
+      again and imports its results. An import that had already started when you closed the case
+      still finishes.
 - If the companion stops in the middle of an archive or a restore, the case folder and its status
   can disagree. At the next start, the companion puts such a case back in the archived state, so
   **Restore** works on it again.

@@ -362,6 +362,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     resumeVeloMonitors: monitors.resumeVeloMonitors,
     resumeVeloHuntStatusPolls: hunts.resumeVeloHuntStatusPolls,
     resumeVeloHuntStatusPollsForCase: hunts.resumeVeloHuntStatusPollsForCase,
+    resumeSocratesJobsForCase: tools.resumeSocratesJobsForCase,
     scheduleVeloMonitor: monitors.scheduleVeloMonitor,
     pollVeloMonitor: monitors.pollVeloMonitor,
     stopVeloMonitorTimer: monitors.stopVeloMonitorTimer,
