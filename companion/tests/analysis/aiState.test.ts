@@ -3,6 +3,7 @@ import {
   deriveAiState,
   effectiveOutOfDate,
   PRESIDIO_CLEARED_REASON,
+  SYNTHESIS_OWED_REASON,
   type AiStateInput,
 } from "../../src/analysis/aiState.js";
 import type { Job } from "../../src/analysis/jobRegistry.js";
@@ -346,5 +347,24 @@ describe("deriveAiState — evidence never synthesized (#3785)", () => {
     const s = deriveAiState({ ...base, unsynthesizedEvidence: false });
     expect(s.outOfDate).toBe(false);
     expect(s.detail).toBe("up to date");
+  });
+});
+
+// #3818: a pending automatic run now leaves a persisted owed marker while it waits, so the pill must
+// keep saying "synthesis scheduled" (not stale) through the debounce, and the marker shows only once
+// the run is gone — after a restart that lost it.
+describe("deriveAiState — owed synthesis marker (#3818)", () => {
+  const owed = { reason: SYNTHESIS_OWED_REASON };
+
+  it("says synthesis scheduled, not stale, while the run it marks is pending", () => {
+    const s = deriveAiState({ ...base, outOfDate: owed, synthesisScheduled: true });
+    expect(s.detail).toBe("synthesis scheduled");
+    expect(s.outOfDate).toBe(false);
+  });
+
+  it("says out of date once no run is pending (the restart case)", () => {
+    const s = deriveAiState({ ...base, outOfDate: owed, synthesisScheduled: false });
+    expect(s.outOfDate).toBe(true);
+    expect(s.detail).toContain("out of date");
   });
 });

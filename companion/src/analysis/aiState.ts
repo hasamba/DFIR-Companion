@@ -76,6 +76,12 @@ export interface AiStateOutOfDate {
 export const PRESIDIO_CLEARED_REASON = "presidio-cleared";
 
 /**
+ * #3818: an automatic synthesis is scheduled or queued but has not run yet. Persisted so a restart
+ * that loses the in-memory run still reads "out of date"; the run that follows clears it.
+ */
+export const SYNTHESIS_OWED_REASON = "new evidence waiting for synthesis";
+
+/**
  * AI-call labels whose hold means the case's conclusions never got their run: a synthesis, the deep
  * pass (which ends in one), the per-finding task pass inside a synthesis, and the evidence-arrival
  * extraction (screenshot windows, CSV/log imports and their up-front pre-scan) that leads into one.
@@ -238,6 +244,12 @@ export function deriveAiState(input: AiStateInput): AiState {
     };
   }
 
+  // #3785: a pending automatic run says so instead of "press Re-synthesize", or every capture window
+  // would flash stale through the debounce. #3818: above the marker, because that run now leaves an
+  // owed marker while it waits, and the run either clears or re-marks any older one.
+  if (input.synthesisScheduled) {
+    return { state: "idle", detail: "synthesis scheduled", ...common, outOfDate: false };
+  }
   if (input.outOfDate) {
     // A cleared gate is not a change to the evidence: the run it held simply never happened, so the
     // case is ready rather than stale. Both leave the run to the analyst.
@@ -248,9 +260,7 @@ export function deriveAiState(input: AiStateInput): AiState {
     return { state: "idle", detail, ...common };
   }
 
-  // #3785: evidence with no conclusions behind it is not "up to date". A pending automatic run says
-  // so instead, or every capture window would flash "press Re-synthesize" through the debounce.
-  if (input.synthesisScheduled) return { state: "idle", detail: "synthesis scheduled", ...common };
+  // #3785: evidence with no conclusions behind it is not "up to date".
   if (input.unsynthesizedEvidence) {
     const detail = "evidence not yet synthesized — press Re-synthesize";
     return { state: "idle", detail, ...common, outOfDate: true };

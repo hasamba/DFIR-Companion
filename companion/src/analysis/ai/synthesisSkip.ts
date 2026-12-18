@@ -1,5 +1,6 @@
 import type { SynthMetaStore } from "../synthMeta.js";
 import type { InvestigationState } from "../stateTypes.js";
+import { SYNTHESIS_OWED_REASON } from "../aiState.js";
 
 /** Why a synthesis stopped before any model call (#1676). */
 export type SynthesisSkipReason = "empty-timeline";
@@ -19,5 +20,21 @@ export async function skipEmptyTimeline(
 ): Promise<InvestigationState> {
   if (!opts.dryRun && loaded.findings.length === 0) await meta?.clearOutOfDate(caseId, startRevision);
   opts.onSkip?.("empty-timeline");
+  return loaded;
+}
+
+/**
+ * #3818: the inputs match the last run, so no model call. An automatic kick marked a synthesis as owed
+ * before this run read its start revision; that debt is paid, so clear the owed marker (only that
+ * reason — a failure or AI-off marker says something this skip did not fix). A dry run writes nothing.
+ */
+export async function skipUnchanged(
+  meta: SynthMetaStore | undefined,
+  caseId: string,
+  loaded: InvestigationState,
+  startRevision: number,
+  opts: { dryRun?: boolean },
+): Promise<InvestigationState> {
+  if (!opts.dryRun) await meta?.clearOutOfDate(caseId, startRevision, SYNTHESIS_OWED_REASON);
   return loaded;
 }
