@@ -54,7 +54,12 @@ export function editAnalystText<T extends TextState>(
 ): T {
   if (baseText !== undefined && baseText !== state[field])
     throw new AnalystEditConflict(`The ${label(field)} changed after you opened the editor. Reload it.`);
-  return withMarks({ ...state, [field]: text }, withMark(state.analystEdits, field, { editedAt, editedBy }));
+  // A waiting AI version stays until the analyst picks Use AI version / Keep mine (#3848); saving
+  // that same AI text settles it, as a synthesis writing the analyst's text does (mergeField).
+  const ai = state.analystEdits?.[field]?.aiVersion;
+  const keepAi = ai !== undefined && ai.trim() !== text.trim();
+  const mark: AnalystEditMark = keepAi ? { editedAt, editedBy, aiVersion: ai } : { editedAt, editedBy };
+  return withMarks({ ...state, [field]: text }, withMark(state.analystEdits, field, mark));
 }
 
 function pendingMark(state: TextState, field: AnalystTextField, expected: string): AnalystEditMark {
