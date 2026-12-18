@@ -47,6 +47,7 @@ import type { CloudCoverageDraft } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
 import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
+import { undatedTimeClause } from "../undatedTime.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
 import { fatigueEventId } from "../mfaFatigue.js";
 
@@ -344,7 +345,8 @@ export async function importMdeHunting(
       `, ${parsed.iocs.length} IOC(s)` +
       (dedupNote ? `, ${dedupNote}` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +
-      (timeNote ? `; ${timeNote}` : ""),
+      (timeNote ? `; ${timeNote}` : "") +
+      (parsedRaw.undatedTimes ? `; ${undatedTimeClause(parsedRaw.undatedTimes)}` : ""),
     summary: "",
   });
 
@@ -407,7 +409,8 @@ export async function importAzureStorageLog(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
-      clauses,
+      clauses +
+      (parsedRaw.undatedTimes ? `; ${undatedTimeClause(parsedRaw.undatedTimes)}` : ""),
     summary: "",
   };
   return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);

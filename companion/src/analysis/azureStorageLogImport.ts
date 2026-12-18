@@ -40,13 +40,13 @@ import {
   getCI,
   str,
   oneLine,
-  normalizeTime,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { azureStorageRecordId, createProviderIdentifier } from "./providerRecordIdentity.js";
@@ -86,6 +86,8 @@ export interface AzureStorageLogParseResult {
   dropped: number;
   groups: number;
   format: string;
+  /** Records kept undated because their time is not a time (#3783). */
+  undatedTimes: number;
 }
 
 export const AZURE_STORAGE_LOG_SOURCE = "Azure Storage Logs";
@@ -153,7 +155,8 @@ export function mapAzureStorageLogRecord(
   }
 
   const observed = str(getCI(rec, "time")).trim();
-  const timestamp = normalizeTime(observed);
+  const timestamp = normalizeTimeOrEmpty(observed);
+  if (isUnreadableTime(observed, timestamp)) debug?.observed("empty_timestamp");
 
   const statusCode = Number(getCI(rec, "statusCode"));
   const success = Number.isFinite(statusCode) && statusCode >= 200 && statusCode < 300;
@@ -311,6 +314,9 @@ function finishAzureStorageLog(
     dropped: Math.max(0, total - duplicates - represented),
     groups,
     format: "azure-storage-log",
+    // Counted before aggregation; the envelope keeps the raw text the row was read with.
+    undatedTimes: mapped.filter((m) => isUnreadableTime(m.canonical?.time?.observed ?? "", m.timestamp))
+      .length,
   };
 }
 

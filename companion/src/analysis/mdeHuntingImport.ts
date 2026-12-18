@@ -19,6 +19,7 @@ import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.
 import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
 import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
+import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
@@ -77,6 +78,8 @@ export interface MdeHuntingParseResult {
   sprayCandidates: SprayCandidate[];
   /** The user sign-ins' observations for the sign-in observation store (#3713). */
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
+  /** Action rows kept undated because their time is not a time (#3783). */
+  undatedTimes: number;
 }
 
 const DEFAULT_SEVERITY: Severity = "Low";
@@ -357,6 +360,10 @@ function collectIocs(row: Row, sink: Map<string, SiemIoc>): string {
   return firstIp;
 }
 
+function rowTime(row: Row): string {
+  return text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
+}
+
 function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
   const af = parseAdditionalFields(readField(row, "AdditionalFields"));
   const view: RowView = {
@@ -371,9 +378,12 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
   if (actor) debug?.field("user", "actor");
   const ip = collectIocs(row, sink);
   const { severity, mitre } = grade(view, proc);
-  const time = text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
+  const time = rowTime(row);
   const sha256 = str(row, "SHA256").toLowerCase() || undefined;
-  const timestamp = normalizeTime(time);
+  // The key keeps the time as read, so emptying a time that is not one (#3783) merges no new rows.
+  const keyTime = normalizeTime(time);
+  const timestamp = normalizeTimeOrEmpty(time);
+  if (isUnreadableTime(time, timestamp)) debug?.observed("empty_timestamp");
   return {
     timestamp,
     description: describe(row, view, proc, actor, ip),
@@ -390,7 +400,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     // apart are two DCSync attempts, not one event with a count. The process, object and threat are
     // too (#3707): two same-second rows about different files are two pieces of evidence.
     aggKey:
-      `mde|${timestamp}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}`
+      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}`
         .toLowerCase()
         .slice(0, 400),
     sources: [MDE_HUNTING_SOURCE],
@@ -409,6 +419,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     format: "empty",
     sprayCandidates: [],
     signInObservations: [],
+    undatedTimes: 0,
   };
   const trimmed = input.trim();
   if (!trimmed) return empty;
@@ -425,13 +436,16 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     emailurl: [],
     emailattachment: [],
   };
+  let undatedTimes = 0;
   records.forEach((raw, index) => {
     if (!isObject(raw)) {
       opts.debug?.skipped("not_an_object");
       return;
     }
     if (isActionRow(raw)) {
-      mapped.push(mapRow(raw, iocSink, opts.debug));
+      const row = mapRow(raw, iocSink, opts.debug);
+      if (isUnreadableTime(rowTime(raw), row.timestamp)) undatedTimes++;
+      mapped.push(row);
       return;
     }
     const table = ahTableOf(raw);
@@ -487,5 +501,6 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     format: mapped.length ? "mde-advanced-hunting" : "empty",
     sprayCandidates,
     signInObservations,
+    undatedTimes,
   };
 }
