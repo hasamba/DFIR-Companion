@@ -19,8 +19,10 @@ import {
   pollMonitorOnce,
   mergePolledMonitor,
   monitorArtifactMap,
+  isBehindNow,
   type PollDeps,
 } from "../integrations/velociraptor/monitorPoller.js";
+import { logMonitorTruncation } from "./veloMonitorTruncation.js";
 import {
   ensureClientMonitoring,
   isClientMonitoringEnabled,
@@ -39,6 +41,10 @@ import { statusFromStore } from "../analysis/caseIngestAdmission.js";
 // #3804: a monitor of a closed or archived case is held — no read, no import, no monitor write, and
 // the cursor stays put — so the first tick after a reopen collects what arrived while it was closed.
 const isFrozenStatus = (status: string | undefined) => status === "closed" || status === "archived";
+
+// #3819: the delay before the next poll when the last one read only part of its window (the backlog
+// after a reopen, or a burst over the row limit) — the 5 s floor of the normal interval clamp.
+const CATCH_UP_SECONDS = 5;
 
 export interface VeloMonitorsDeps {
   store: CaseStore;
@@ -213,9 +219,13 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     // let the tick after a reopen read it again. An import already running when the close lands
     // still finishes ("a running import still finishes").
     let held = false;
+    const nowEpoch = Math.floor(Date.now() / 1000);
     const deps: PollDeps = {
-      read: async (clientId, artifact, start, end) =>
-        (await client.monitorResults(clientId, artifact, start, end)).rows,
+      // #3819: keep the row-limit flag, so an over-limit window is split instead of skipped.
+      read: async (clientId, artifact, start, end) => {
+        const r = await client.monitorResults(clientId, artifact, start, end);
+        return { rows: r.rows, truncated: r.truncated === true };
+      },
       ingest: async (m, rows) => {
         if (isFrozenStatus(await statusOf(caseId))) {
           held = true;
@@ -223,7 +233,7 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
         }
         return ingestMonitorRows(caseId, m, rows);
       },
-      now: () => Math.floor(Date.now() / 1000),
+      now: () => nowEpoch,
       defaultLookbackSeconds: monitor.pollSeconds,
       log: logLine,
     };
@@ -241,17 +251,21 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     } catch {
       /* best-effort */
     }
+    if (polled.truncatedWarning && polled.truncatedWarning !== before.truncatedWarning)
+      logMonitorTruncation(options, caseId, polled, polled.truncatedWarning);
     options.onVeloMonitor?.(caseId);
-    // Reschedule only if it's still meant to run (a concurrent stop/delete clears the timer below).
-    if (stored && stored.status !== "stopped" && timers.has(caseId, id)) scheduleVeloMonitor(caseId, stored);
+    // Reschedule only if it's still meant to run (a concurrent stop/delete clears the timer below). A
+    // poll that read only part of its window (#3819) catches up at the shortest interval.
+    if (stored && stored.status !== "stopped" && timers.has(caseId, id))
+      scheduleVeloMonitor(caseId, stored, isBehindNow(polled, nowEpoch) ? CATCH_UP_SECONDS : undefined);
   }
 
   // Arm (or re-arm) a monitor's timer for one poll interval out. Clears any existing timer first so
   // start is idempotent. Clamped 5s..1h so a bad value can't busy-loop or stall forever.
-  function scheduleVeloMonitor(caseId: string, monitor: VeloMonitor): void {
+  function scheduleVeloMonitor(caseId: string, monitor: VeloMonitor, delaySeconds?: number): void {
     const existing = timers.get(caseId, monitor.id);
     if (existing) clearTimeout(existing);
-    const seconds = Math.min(3600, Math.max(5, Math.floor(monitor.pollSeconds) || 30));
+    const seconds = Math.min(3600, Math.max(5, Math.floor(delaySeconds ?? monitor.pollSeconds) || 30));
     // #1855: the chain of polls runs as work of the case incarnation that armed it.
     const poll = () => void pollVeloMonitor(caseId, monitor.id);
     const timer = runInCaseScope(store.casesRoot, caseId, () => setTimeout(poll, seconds * 1000));

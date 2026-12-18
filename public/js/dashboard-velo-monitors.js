@@ -105,6 +105,13 @@
     // The monitors are per case, so the badge lands on the Fleet Collection panel, not in Settings.
     badge.onclick = () => revealSection("sec-fleet-collection");
   }
+  function veloMonCutText(t) {
+    const at = (s) => {
+      const d = new Date(Number(s) * 1000);
+      return Number.isFinite(d.getTime()) ? d.toISOString().replace(".000Z", "Z") : "?";
+    };
+    return `Over the row limit: ${at(t.windowStart)} to ${at(t.windowEnd)} held more than ${t.limit} rows, so only the first ${t.limit} were imported. Raise DFIR_VELOCIRAPTOR_MAX_ROWS to keep them all.`;
+  }
   function renderVeloMonitors(monitors) {
     renderVeloMonitorBadge(monitors);
     const el = document.getElementById("veloMonitorList");
@@ -128,6 +135,10 @@
           m.status === "error" && m.lastError
             ? `<div data-safe-style="font-size:12px;color:var(--sev-high);margin-top:3px">error: ${esc(m.lastError)}</div>`
             : "";
+        // #3819: a one-second window over the row limit was imported cut. Shown whatever the status.
+        const cut = m.truncatedWarning
+          ? `<div data-safe-style="font-size:12px;color:#ff9f43;margin-top:3px">⚠ ${esc(veloMonCutText(m.truncatedWarning))}</div>`
+          : "";
         // The companion put this artifact in Velociraptor's Client Monitoring table (#1409) — say so,
         // because deleting the last monitor for it takes it out again.
         const owned =
@@ -151,7 +162,7 @@
             <button class="vmon-del" data-id="${escAttr(m.id)}" title="${escAttr(delTitle)}">✕</button>
           </div>
         </div>
-        <div data-safe-style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(stats)}${owned}</div>${err}
+        <div data-safe-style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(stats)}${owned}</div>${err}${cut}
       </div>`;
       })
       .join("");

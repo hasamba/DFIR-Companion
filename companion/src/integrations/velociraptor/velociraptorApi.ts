@@ -969,7 +969,9 @@ export class VelociraptorClient {
   // iterates `clients()` itself, so no client id is interpolated). Like collectionResults/huntResults,
   // all interpolated values are validated/bounded so they're safe inside the VQL literals: the artifact
   // name matches its charset regex and the times are coerced to non-negative integers. Uses the larger
-  // collect cap (monitoring bursts — especially fleet-wide — can be large) and the row cap.
+  // collect BYTE cap (monitoring bursts — especially fleet-wide — can be large), but the ordinary row
+  // limit (config.maxRows, DFIR_VELOCIRAPTOR_MAX_ROWS), not the collect row cap. A window over it comes
+  // back `truncated`, and the poller splits it (#3819).
   async monitorResults(
     clientId: string,
     artifact: string,
