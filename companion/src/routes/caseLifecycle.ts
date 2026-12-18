@@ -24,7 +24,7 @@ import {
   runningCollectionRefusal,
   type ReleaseReport,
 } from "./cloudCredentialRelease.js"; // #2347
-import { stopConclusionJobs } from "./caseCloseJobs.js"; // #2437
+import { stopConclusionJobs, stopInFlightAiRuns } from "./caseCloseJobs.js"; // #2437
 import { archiveCase } from "../analysis/caseArchive.js";
 import {
   exportEncryptedCase,
@@ -208,7 +208,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       const updated = await store.setCaseStatus(id, status); // 409 for an archived case (#1809)
       logLine(`[lifecycle] case=${id} status=${status}`);
       options.onCaseLifecycle?.(id); // #2443: before the slow credential release
-      if (status === "closed") logStopped(id, await stopConclusionJobs(ctx, id));
+      if (status === "closed") logStopped(id, (await stopConclusionJobs(ctx, id)) + stopInFlightAiRuns(id));
       else void ctx.resumeVeloHuntStatusPollsForCase(id); // #3777: collects a hunt held while closed
       const released =
         status === "closed" && credentials === "delete"
@@ -257,7 +257,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     if (!release.ok) return { removed: false, error: release.error, credentials: true };
     try {
       await store.archiveCaseFolder(id, "archived", true); // move + status, re-checked closed, one locked step
-      logStopped(id, await stopConclusionJobs(ctx, id));
+      logStopped(id, (await stopConclusionJobs(ctx, id)) + stopInFlightAiRuns(id)); // #3776
       logLine(`${logPrefix} case=${id} removed from active list (moved to _archived/)`);
       options.onCaseLifecycle?.(id); // #2443
       return { removed: true, released: release.report };

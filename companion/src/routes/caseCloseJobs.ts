@@ -1,20 +1,34 @@
 /**
- * Closing or archiving a case stops the analysis still running on it (#2437).
+ * Closing or archiving a case stops the analysis still running on it (#2437, #3776).
  *
  * A synthesis, deep pass or enrichment that was running when the analyst pressed Close used to
  * finish and write its conclusions into the frozen case. Cancelling the job aborts its signal, and
  * the run stops at its next superseded check, before it persists. The route then reports the run
  * as cancelled (499), not as an AI error.
  *
- * Only these three kinds are stopped. Import, MCP and cloud-collect jobs are left alone: a running
- * import finishes and is recorded (#2404), and a running cloud collection already refuses the
- * close. The kinds #2425 made into jobs (Sigma re-grade, Jev review, containment check) are not
- * cancellable and finish on their own; second look and second opinion are not stopped either.
+ * Only these job kinds are cancelled (a second look too, #3776). Import, MCP and cloud-collect jobs are left alone: a
+ * running import finishes and is recorded (#2404), and a running cloud collection already refuses
+ * the close.
+ *
+ * #3776: a closed case stays as it was when the analyst closed it. A second opinion, missed-evidence
+ * review, containment check or Watson round that was in flight saves nothing once its model comes
+ * back: close aborts the second opinion's and Watson's signals (stopInFlightAiRuns), and each run
+ * re-checks the case at its commit point (closedDuringRun / assertStillOpen). The analyst gets a 409
+ * that says the result was discarded, never a silent loss.
  */
 import type { JobManager } from "../analysis/jobManager.js";
 import type { JobKind } from "../analysis/jobRegistry.js";
+import { watsonRuns } from "../analysis/ai/watson/runRegistry.js";
+import { WatsonCancelled } from "../analysis/ai/watson/roundContext.js";
+import type { CaseStore } from "../storage/caseStore.js";
 
-const CONCLUSION_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>(["synthesis", "deep-pass", "enrichment"]);
+// #3776: a second look too. Its re-synthesis stops on the job's signal like any synthesis.
+const CONCLUSION_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
+  "synthesis",
+  "deep-pass",
+  "enrichment",
+  "second-look",
+]);
 
 /** Cancels the case's queued or running conclusion jobs; returns how many were cancelled. */
 export async function stopConclusionJobs(
@@ -37,4 +51,74 @@ export async function stopConclusionJobs(
     if (result.ok) stopped += 1;
   }
   return stopped;
+}
+
+/** The job failure code of a run whose case was closed or archived while it ran (#3776). */
+export const CASE_CLOSED_DURING_RUN = "case_closed";
+
+/** What the analyst reads when a run's result was discarded because the case was closed. */
+export function closedDuringRunMessage(what: string): string {
+  return `The case was closed or archived while the ${what} ran, so its result was discarded. Reopen the case and run it again.`;
+}
+
+/** A run reached its commit point on a case that was closed or archived while it ran (#3776). */
+export class CaseClosedDuringRunError extends Error {
+  constructor(what: string) {
+    super(closedDuringRunMessage(what));
+    this.name = "CaseClosedDuringRunError";
+  }
+}
+
+/**
+ * True when the case is closed or archived now, or its folder is gone (archived out of the active
+ * list, or deleted): a save would write a frozen case or recreate a folder nobody owns. Unreadable
+ * metadata is not refused, as in isFrozenCase.
+ */
+async function frozenOrGone(store: CaseStore, caseId: string): Promise<boolean> {
+  const meta = await store.getCaseMeta(caseId).catch(() => undefined);
+  if (meta === undefined) return false;
+  return meta === null || meta.status === "closed" || meta.status === "archived";
+}
+
+/** The refusal text when the case is now closed, archived or gone, else null. */
+export async function closedDuringRun(
+  store: CaseStore,
+  caseId: string,
+  what: string,
+): Promise<string | null> {
+  return (await frozenOrGone(store, caseId)) ? closedDuringRunMessage(what) : null;
+}
+
+/** Throws CaseClosedDuringRunError when the case is now closed, archived or gone. */
+export async function assertStillOpen(store: CaseStore, caseId: string, what: string): Promise<void> {
+  if (await frozenOrGone(store, caseId)) throw new CaseClosedDuringRunError(what);
+}
+
+/** The note a Watson round leaves when close stopped it: not the analyst's Stop. */
+export const WATSON_CASE_CLOSED_TEXT =
+  "Watson stopped this answer because the case was closed or archived. Its reply was discarded.";
+
+// The second-opinion runs in flight on each case, memory only. Close and archive abort them, so a
+// pass-0 re-synthesis stops before it persists and no further model is paid for (#3776).
+const closeAbortable = new Map<string, ReadonlySet<AbortController>>();
+
+/** Registers a run that close and archive abort. `end()` removes it; call it when the run ends. */
+export function abortOnClose(caseId: string): { readonly signal: AbortSignal; end(): void } {
+  const controller = new AbortController();
+  closeAbortable.set(caseId, new Set([...(closeAbortable.get(caseId) ?? []), controller]));
+  return {
+    signal: controller.signal,
+    end: () => {
+      const rest = [...(closeAbortable.get(caseId) ?? [])].filter((c) => c !== controller);
+      if (rest.length) closeAbortable.set(caseId, new Set(rest));
+      else closeAbortable.delete(caseId);
+    },
+  };
+}
+
+/** Aborts the case's Watson rounds and second-opinion runs; returns how many it newly aborted. */
+export function stopInFlightAiRuns(caseId: string): number {
+  const live = [...(closeAbortable.get(caseId) ?? [])].filter((c) => !c.signal.aborted);
+  for (const c of live) c.abort();
+  return live.length + watsonRuns.cancel(caseId, () => new WatsonCancelled(WATSON_CASE_CLOSED_TEXT));
 }

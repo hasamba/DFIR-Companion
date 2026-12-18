@@ -108,8 +108,13 @@ refused too, unless they are on the short list below.
 
 - Opening it changes nothing. The playbook and the coach card show the saved tasks; new tasks are
   not added until you reopen the case.
-- Closing or archiving stops a synthesis, a deep pass or an enrichment that is still running, so its
+- Closing or archiving stops a synthesis, a deep pass, an enrichment or a second look that is still running, so its
   results do not land in the closed case. A running import still finishes and is recorded.
+- Closing or archiving also stops a second opinion, a missed-evidence review, a containment check or
+  a Watson answer that is still running. Its result is discarded: the button answers "The case was
+  closed or archived while the … ran, so its result was discarded", and Watson's chat shows that it
+  stopped because the case was closed. Reopen the case and run it again. A model that already
+  answered may still show its cost on the AI cost line.
 - Refused: new evidence and imports, re-running the content tagger, a Sigma re-grade or a hunt
   re-grade, applying the IOC whitelist or NSRL, applying a second opinion, promoting from the
   super-timeline, merging hosts,
