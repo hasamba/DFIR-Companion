@@ -356,6 +356,11 @@ export function mountTerminalHandlers(app: Express): void {
   // server.ts may not grow (#385). Registered here so the routes exist in tests too.
   registerStaticAssets(app);
 
+  // Every request no route claimed gets a JSON 404 (#3781), as the API manual promises — not
+  // Express's HTML "Cannot GET" page. Routes registered after this line are unreachable, which is why
+  // startServer hands its own routes (icons, TLS) in through AppOptions.registerServerRoutes.
+  mountNotFoundHandler(app);
+
   // Terminal error handler (4-arg, last-registered so it runs after every route). express-async-errors
   // forwards any error thrown or rejected inside an async route here; explicit next(err) calls land here
   // too. Without it, Express 4 would fall through to its default handler and leak an HTML stack-trace page
@@ -384,6 +389,16 @@ export function mountTerminalHandlers(app: Express): void {
     const message = err instanceof Error ? err.message : String(err);
     getServerLogger().error(`unhandled error on ${req.method} ${req.path}: ${message}`);
     return res.status(500).json({ error: "internal server error" });
+  });
+}
+
+/**
+ * Answer an unmatched request (unknown path, wrong method, rejected :param pattern) with a JSON 404.
+ * The message is FIXED and never echoes req.path, which is attacker-chosen text.
+ */
+export function mountNotFoundHandler(app: Express): void {
+  app.use(function notFoundHandler(_req: Request, res: Response) {
+    res.status(404).json({ error: clientErrorMessage(404) });
   });
 }
 

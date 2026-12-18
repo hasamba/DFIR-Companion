@@ -224,10 +224,12 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
 /* Per-column sort arrows in the Forensic Timeline header (#104): ▲ asc / ▼ desc, on the
    Timestamp column (by date) and the Message column (by severity). The active direction lights up. */
 /* Side by side, each in a 24px-wide slot (#2492): stacked 6px arrows had no room for a 24px target. */
-.tl-sortarrows { display: inline-flex; flex-direction: row; vertical-align: middle; margin-left: 2px; line-height: 0.8; }
+/* 24x24 and a text colour, not the border token (1.67:1 in the light theme) (#3814). */
+.tl-sortarrows { display: inline-flex; flex-direction: row; vertical-align: middle; margin-left: 2px; line-height: 1; }
 .tl-sortarrows .tl-arrow { min-width: 24px; text-align: center; }
-.tl-arrow { background: transparent; border: 0; padding: 0; margin: 0; cursor: pointer; font-size: 8px; line-height: 0.8; color: var(--border-strong); }
-.tl-arrow:hover { color: var(--text-muted); }
+.tl-arrow { background: transparent; border: 0; padding: 0; margin: 0; cursor: pointer; font-size: 10px; line-height: 1;
+  min-height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.tl-arrow:hover { color: var(--text-primary); }
 .tl-arrow.active { color: var(--accent); }
 .tl-sevsort-label { font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.3px; margin-left: 8px; }
 #timelineCount, #findingsCount { font-size: 12px; font-weight: normal; color: var(--text-muted); margin: 0 6px; letter-spacing: 0; text-transform: none; }

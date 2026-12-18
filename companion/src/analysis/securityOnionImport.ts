@@ -32,6 +32,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
@@ -57,6 +58,8 @@ export interface SecurityOnionParseResult {
   dropped: number; // records not turned into events (below floor / capped)
   groups: number; // distinct event groups before the cap
   hostname: string;
+  /** Records kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -110,14 +113,26 @@ export function securityOnionSeverity(row: Row): Severity {
 }
 
 // SO `@timestamp` is ISO ("…Z"); a raw export may carry epoch seconds/millis.
-function soTime(v: unknown): string {
-  if (typeof v === "number") {
-    if (!Number.isFinite(v) || v <= 0) return "";
-    const d = new Date(v > 1e12 ? v : v * 1000);
-    return Number.isNaN(d.getTime()) ? "" : d.toISOString();
-  }
-  return normalizeTime(str(v));
+function epochTime(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "";
+  const d = new Date(v > 1e12 ? v : v * 1000);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
 }
+
+// The time the ledger identity reads (no `_id` only): kept as it was, so a re-import matches.
+function soIdentityTime(v: unknown): string {
+  return typeof v === "number" ? epochTime(v) : normalizeTime(str(v));
+}
+
+// The row's time (#3806): an epoch written as a string ("1734529243000") is an epoch too, and text
+// that is not a time leaves the row undated instead of becoming its time.
+function soTime(v: unknown): string {
+  if (typeof v === "number") return epochTime(v);
+  const s = str(v).trim();
+  return /^\d{9,13}$/.test(s) ? epochTime(Number(s)) : normalizeTimeOrEmpty(s);
+}
+
+const rawTimeOf = (row: Row): unknown => field(row, "@timestamp") ?? getCI(row, "timestamp");
 
 function pushTxxxx(set: Set<string>, v: unknown): void {
   if (Array.isArray(v)) {
@@ -240,19 +255,24 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
 interface SoRun {
   iocSink: Map<string, SiemIoc>;
   map: (row: Row) => MappedEvent;
+  /** Rows mapped so far whose time is unreadable, kept undated (#3806). */
+  undatedTimes: () => number;
 }
 
 // The per-row mapping, merging each row's IOCs into the shared sink under its aggregate key.
 function soRun(opts: SecurityOnionImportOptions): SoRun {
   const iocSink = new Map<string, SiemIoc>();
+  let undated = 0;
   return {
     iocSink,
     map: (row) => {
       const rowSink = new Map<string, SiemIoc>();
       const m = mapSecurityOnionRow(row, rowSink, opts.debug);
       mergeRowIocs(iocSink, rowSink, m.aggKey);
+      if (isUnreadableTime(str(rawTimeOf(row) ?? ""), m.timestamp)) undated++;
       return m;
     },
+    undatedTimes: () => undated,
   };
 }
 
@@ -299,6 +319,7 @@ function finishSecurityOnion(
     dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     hostname,
+    undatedTimes: run.undatedTimes(),
   };
 }
 
@@ -323,7 +344,7 @@ export function parseSecurityOnion(
   return finishSecurityOnion(records.length, hostname, rows.map(run.map), run, opts);
 }
 
-const docTime = (row: Row): string => soTime(field(row, "@timestamp") ?? getCI(row, "timestamp"));
+const docTime = (row: Row): string => soIdentityTime(rawTimeOf(row));
 
 /**
  * The import path (#3361): every document is classified against the case's record ledger before it is

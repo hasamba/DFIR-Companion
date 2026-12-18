@@ -58,6 +58,18 @@ export function asStateLoadCorruption(err: unknown, caseId: string, phase: State
   return new StateFileCorruptError(caseId, file, CONSEQUENCE, reason);
 }
 
+/**
+ * #3798: the StateFileCorruptError for `err` only when sqlite says the case database is damaged;
+ * anything else unchanged. Unlike asStateLoadCorruption it never maps a SyntaxError: in a route or a
+ * job that is usually the analyst's uploaded artifact or a legacy side file, and calling it a damaged
+ * investigation.sqlite would tell the analyst to restore a healthy database.
+ */
+export function asCaseDatabaseDamage(err: unknown, caseId: string): unknown {
+  return isSqliteDamage(err) && !(err instanceof StateFileCorruptError)
+    ? asStateLoadCorruption(err, caseId, "read")
+    : err;
+}
+
 /** `read`, with a damaged store's failure mapped to StateFileCorruptError. */
 export async function readingStateStore<T>(caseId: string, read: Promise<T>): Promise<T> {
   try {

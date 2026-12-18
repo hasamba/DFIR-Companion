@@ -45,6 +45,15 @@ export function extractCveIds(text: string): string[] {
   return [...found];
 }
 
+// Read one text field of a feed entry. Strings pass through, finite numbers and booleans are
+// stringified, and anything else (objects, arrays) yields the fallback. Never calls String() on an
+// object: a hostile `{ "toString": 1 }` would throw and reject the whole feed (#3801).
+function textField(v: unknown, fallback = ""): string {
+  if (typeof v === "string") return v;
+  if ((typeof v === "number" && Number.isFinite(v)) || typeof v === "boolean") return String(v);
+  return fallback;
+}
+
 // Parse the CISA KEV JSON feed (or a local copy) into a list of entries. Tolerant:
 // missing/extra fields are silently ignored; malformed/non-CVE entries are skipped.
 // Accepts either the full feed object ({ vulnerabilities: [...] }) or a bare array.
@@ -60,21 +69,20 @@ export function parseKevJson(json: unknown): KevEntry[] {
   for (const v of vulns) {
     if (typeof v !== "object" || v === null) continue;
     const r = v as Record<string, unknown>;
-    const cveID = String(r.cveID ?? "")
-      .trim()
-      .toUpperCase();
+    const cveID = typeof r.cveID === "string" ? r.cveID.trim().toUpperCase() : "";
     if (!/^CVE-(1999|20\d{2})-\d{4,}$/.test(cveID)) continue;
+    const notes = textField(r.notes) || undefined;
     out.push({
       cveID,
-      vendorProject: String(r.vendorProject ?? ""),
-      product: String(r.product ?? ""),
-      vulnerabilityName: String(r.vulnerabilityName ?? ""),
-      dateAdded: String(r.dateAdded ?? ""),
-      shortDescription: String(r.shortDescription ?? ""),
-      requiredAction: String(r.requiredAction ?? ""),
-      dueDate: String(r.dueDate ?? ""),
-      knownRansomwareCampaignUse: String(r.knownRansomwareCampaignUse ?? "Unknown"),
-      notes: r.notes !== undefined ? String(r.notes) : undefined,
+      vendorProject: textField(r.vendorProject),
+      product: textField(r.product),
+      vulnerabilityName: textField(r.vulnerabilityName),
+      dateAdded: textField(r.dateAdded),
+      shortDescription: textField(r.shortDescription),
+      requiredAction: textField(r.requiredAction),
+      dueDate: textField(r.dueDate),
+      knownRansomwareCampaignUse: textField(r.knownRansomwareCampaignUse, "Unknown"),
+      notes,
     });
   }
   return out;

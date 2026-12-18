@@ -108,8 +108,16 @@ refused too, unless they are on the short list below.
 
 - Opening it changes nothing. The playbook and the coach card show the saved tasks; new tasks are
   not added until you reopen the case.
-- Closing or archiving stops a synthesis, a deep pass or an enrichment that is still running, so its
+- Closing or archiving stops a synthesis, a deep pass, an enrichment or a second look that is still running, so its
   results do not land in the closed case. A running import still finishes and is recorded.
+  A second look closed while it writes its promoted rows keeps those rows, but does not
+  re-synthesize: the conclusions are marked out of date. A rule-update re-scan finishes the file
+  whose tool is already running and does not start the next file.
+- Closing or archiving also stops a second opinion, a missed-evidence review, a containment check or
+  a Watson answer that is still running. Its result is discarded: the button answers "The case was
+  closed or archived while the … ran, so its result was discarded", and Watson's chat shows that it
+  stopped because the case was closed. Reopen the case and run it again. A model that already
+  answered may still show its cost on the AI cost line.
 - Refused: new evidence and imports, re-running the content tagger, a Sigma re-grade or a hunt
   re-grade, applying the IOC whitelist or NSRL, applying a second opinion, promoting from the
   super-timeline, merging hosts,
@@ -129,11 +137,24 @@ refused too, unless they are on the short list below.
       discarding an MCP preview, and checking on or cancelling a Velociraptor hunt that was
       launched before the close. A closed or archived case can stop such a hunt, or stop tracking
       it, but it cannot delete the hunt and its results from Velociraptor.
+    - A hunt that was launched before the close is not collected while the case is closed: its
+      results stay on the Velociraptor server and nothing is imported. When you reopen the case,
+      the companion checks the hunt again and collects it once it has finished.
+    - A live monitor is paused while the case is closed or archived: nothing is read from
+      Velociraptor or imported. When you reopen the case it picks up from where it stopped and
+      collects the events that arrived while the case was closed.
+    - A SO-CRATES analysis that was submitted before the close is held while the case is closed:
+      its results stay on the SO-CRATES server and nothing is imported. The import status line shows
+      "SO-CRATES: analyzing (held: case closed)". When you reopen the case, the companion checks the analysis
+      again and imports its results. An import that had already started when you closed the case
+      still finishes.
 - If the companion stops in the middle of an archive or a restore, the case folder and its status
   can disagree. At the next start, the companion puts such a case back in the archived state, so
   **Restore** works on it again.
 
-The toolbar also shows a disk-space warning if the cases folder is running low.
+If the cases folder is running low on disk space, a warning strip appears along the bottom edge
+of the dashboard. It covers the page instead of pushing it down, so nothing moves under your
+pointer while a case loads. Click **✕** to hide it for this session.
 
 ## Case Password Protection
 
@@ -168,6 +189,12 @@ currently unlocked and has a password set.
     unreadable"** instead of a password prompt. The server log names the damaged file. Restore
     `case.json` from a backup or a ZIP case archive; the case's evidence folders are not touched.
 
+    A damaged file inside the case's `state/` folder works the same way. If the case database
+    (`investigation.sqlite`) or a side file such as `comments.json`, `notebook.json` or
+    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event
+    and an import job all say **"Case "…": state/<file> is damaged and could not be read"**, naming
+    the file to restore, instead of a raw parser error.
+
 ## Permanently Deleting a Case
 
 **☰ Case lifecycle → 🗑️ Delete…** removes a case's directory for good — this cannot be undone. The
@@ -183,6 +210,15 @@ If the server cannot save that copy, nothing is deleted. Guardrails: it refuses 
 delete an already-archived case's live folder out from under its archive. While an archive or an
 encrypted export of the case is still being built, Delete and Restore are refused with "an import or
 an archive in progress — try again" until it finishes.
+
+If the server stops in the middle of a delete (a crash or a forced kill while a large case is being
+removed), the case is already gone from the case list, and its remaining files sit in the hidden
+`.deleting` folder inside the cases folder. The next server start removes them and finishes the
+delete, including the cleanup of what belonged to the case outside its folder (team roles,
+background jobs, the server-set link, chat bindings). A server that stops after the files are gone
+but before that cleanup ran also finishes it at the next start. A case folder that has files but no `case.json` (left by an interrupted delete on a version
+before this behaviour) is not removed: the server log names its path at startup, so you can check
+it and delete it by hand.
 
 ## ZIP Case Archive (Restore)
 

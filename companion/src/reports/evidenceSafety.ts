@@ -50,24 +50,71 @@ const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
 // A live-indicator check that does not match INSIDE a longer token. `10.0.0.1` must not fire on
 // `10.0.0.10`, and `evil.example` must not fire on `notevil.example` or `evil.example.net`. A dot
-// after the value is a sentence end unless a word character follows it.
+// after the value is a sentence end unless a word character follows it. The rule, as a pattern:
+// `(?<![\w.@-])VALUE(?![\w-]|\.\w)`. Only the rare value the token scan below cannot represent
+// still builds it.
 function boundedPattern(value: string): RegExp {
   const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\w.@-])${escaped}(?![\\w-]|\\.\\w)`);
 }
 
+// The same rule as ONE pass over the output for every value made of `[\w.-]` (#3787): a regex per
+// IOC over a multi-MB report froze the server for seconds. The look-behind means a match can only
+// start where a maximal `[\w.@-]` run starts, and the look-ahead allows it to end only at the run's
+// end, at an `@`, or at a `.` not followed by a word character. Each such prefix is looked up.
+const TOKEN_SAFE_RE = /^[\w.-]+$/;
+const RUN_RE = /[\w.@-]+/g;
+const WORD_CHAR_RE = /\w/;
+
+function boundedTokensPresent(values: ReadonlySet<string>, output: string): Set<string> {
+  const found = new Set<string>();
+  if (values.size === 0) return found;
+  let maxLen = 0;
+  for (const v of values) maxLen = Math.max(maxLen, v.length);
+  for (const m of output.matchAll(RUN_RE)) {
+    const run = m[0];
+    // A value holds no `@`, so no prefix past the first one can equal it; none past maxLen either.
+    const at = run.indexOf("@");
+    const limit = Math.min(at === -1 ? run.length : at, maxLen);
+    for (let end = 1; end <= limit; end++) {
+      const isEnd =
+        end === run.length ||
+        run[end] === "@" ||
+        (run[end] === "." && !WORD_CHAR_RE.test(run[end + 1] ?? ""));
+      if (!isEnd) continue;
+      const prefix = run.slice(0, end);
+      if (values.has(prefix)) found.add(prefix);
+    }
+    if (found.size === values.size) break;
+  }
+  return found;
+}
+
+/** The value the bounded rule asks about for one IOC, or null when its type is not asked about. */
+function boundedValue(type: string, value: string): string | null {
+  if (type === "domain") return domainCore(value) || null;
+  if (type === "ip" && IPV4_RE.test(value)) return value;
+  return null;
+}
+
 function liveIndicatorFindings(state: InvestigationState, output: string): EvidenceSafetyFinding[] {
+  const tokenSafe = new Set<string>();
+  for (const ioc of state.iocs) {
+    const bounded = boundedValue(ioc.type, ioc.value.trim());
+    if (bounded !== null && TOKEN_SAFE_RE.test(bounded)) tokenSafe.add(bounded);
+  }
+  const present = boundedTokensPresent(tokenSafe, output);
   const out: EvidenceSafetyFinding[] = [];
   for (const ioc of state.iocs) {
     const value = ioc.value.trim();
     if (!value) continue;
+    const bounded = boundedValue(ioc.type, value);
     let live = false;
     if (ioc.type === "url") live = output.includes(value);
     // A domain is checked by its live core, the same form the defang pass rewrites (#1909): a
     // wildcard `*.evil.example` IOC is live wherever `evil.example` reaches the output.
-    else if (ioc.type === "domain")
-      live = !!domainCore(value) && boundedPattern(domainCore(value)).test(output);
-    else if (ioc.type === "ip" && IPV4_RE.test(value)) live = boundedPattern(value).test(output);
+    else if (bounded !== null)
+      live = tokenSafe.has(bounded) ? present.has(bounded) : boundedPattern(bounded).test(output);
     else if (ioc.type === "other" && EMAIL_RE.test(value)) live = output.includes(value);
     if (live) out.push({ kind: "live-indicator", value });
   }
@@ -95,18 +142,62 @@ function evidenceStrings(state: InvestigationState): string[] {
   return out;
 }
 
-function unescapedEvidenceFindings(state: InvestigationState, output: string): EvidenceSafetyFinding[] {
-  const out: EvidenceSafetyFinding[] = [];
+// Every dangerous fragment the case text carries, once each, in first-seen order. 20000 events of
+// one payload shape collapse here.
+function dangerousFragments(state: InvestigationState): string[] {
+  const fragments = new Set<string>();
   for (const text of evidenceStrings(state)) {
     if (!text || !text.includes("<")) continue;
     for (const fragment of text.match(TAG_RE) ?? []) {
       const tag = fragment.slice(0, fragment.indexOf(">") + 1 || undefined);
-      if (DANGEROUS_TAG_RE.test(tag) && output.includes(fragment.trimEnd())) {
-        out.push({ kind: "unescaped-evidence", value: fragment.trimEnd() });
-      }
+      if (DANGEROUS_TAG_RE.test(tag)) fragments.add(fragment.trimEnd());
     }
   }
-  return out;
+  return [...fragments];
+}
+
+// How many leading characters key a fragment's bucket. Every fragment starts with `<`, so the only
+// places it can occur are the output's `<` characters — one walk over those, not one per fragment.
+// A fragment shorter than this is keyed by its whole self, so buckets are grouped by key length:
+// one short fragment must not shrink every key and send each template `<script` to a full bucket.
+const FRAGMENT_KEY_MAX = 12;
+
+function fragmentBuckets(fragments: readonly string[]): Map<number, Map<string, string[]>> {
+  const byKeyLen = new Map<number, Map<string, string[]>>();
+  for (const f of fragments) {
+    const key = f.slice(0, FRAGMENT_KEY_MAX);
+    const buckets = byKeyLen.get(key.length) ?? new Map<string, string[]>();
+    byKeyLen.set(key.length, buckets);
+    // Pushed onto a bucket this function owns: a spread copy per fragment is quadratic when
+    // thousands share one prefix (`<script>aler…`).
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(f);
+    else buckets.set(key, [f]);
+  }
+  return byKeyLen;
+}
+
+function fragmentsPresent(fragments: readonly string[], output: string): Set<string> {
+  const found = new Set<string>();
+  if (fragments.length === 0) return found;
+  const byKeyLen = fragmentBuckets(fragments);
+  for (let pos = output.indexOf("<"); pos !== -1; pos = output.indexOf("<", pos + 1)) {
+    for (const [keyLen, buckets] of byKeyLen) {
+      const bucket = buckets.get(output.slice(pos, pos + keyLen));
+      if (!bucket) continue;
+      for (const f of bucket) if (!found.has(f) && output.startsWith(f, pos)) found.add(f);
+    }
+    if (found.size === fragments.length) break;
+  }
+  return found;
+}
+
+function unescapedEvidenceFindings(state: InvestigationState, output: string): EvidenceSafetyFinding[] {
+  const fragments = dangerousFragments(state);
+  const present = fragmentsPresent(fragments, output);
+  return fragments
+    .filter((f) => present.has(f))
+    .map((value) => ({ kind: "unescaped-evidence" as const, value }));
 }
 
 /** One entry per (kind, value) — also what joins the findings of two renderings of one report. */

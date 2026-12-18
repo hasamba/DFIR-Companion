@@ -3,7 +3,12 @@ import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SocratesJobStore, type SocratesJob } from "../../src/integrations/socrates/socratesJobStore.js";
-import { pollUntilImported, type PollerDeps } from "../../src/integrations/socrates/socratesPoller.js";
+import {
+  HELD_PHASE,
+  SocratesHeldError,
+  pollUntilImported,
+  type PollerDeps,
+} from "../../src/integrations/socrates/socratesPoller.js";
 import type { SocratesStatus } from "../../src/integrations/socrates/socratesApi.js";
 
 // Minimal CaseStore stand-in: the store only ever calls stateDir().
@@ -351,5 +356,78 @@ describe("pollUntilImported — a job settled elsewhere is not imported twice (#
     });
     expect(ingested).toBe(0);
     expect(res).toMatchObject({ status: "imported", addedEvents: 7 });
+  });
+});
+
+// #3816 — a job of a closed case is held: the poller stops without checking or importing, and the
+// row stays "processing" with a held phase, so a reopen can resume it.
+describe("pollUntilImported — held while the case is closed (#3816)", () => {
+  function recordingStore() {
+    const writes: SocratesJob[] = [];
+    const store = {
+      upsert: async (_c: string, j: SocratesJob) => {
+        writes.push(j);
+        return j;
+      },
+    } as unknown as SocratesJobStore;
+    return { store, writes };
+  }
+  const base = {
+    fetchVerdicts: async () => ({ text: "[]", alerts: 1, yara: 0, sigma: 0 }),
+    ingest: async () => ({ addedEvents: 3, addedIocs: 2 }),
+    sleep: async () => {},
+  };
+
+  it("returns a non-terminal held job without checking the status", async () => {
+    const { store, writes } = recordingStore();
+    let checks = 0;
+    const res = await pollUntilImported("case-1", job(), {
+      ...base,
+      store,
+      checkStatus: async () => {
+        checks++;
+        return { status: "ready" };
+      },
+      held: async () => true,
+    });
+    expect(checks).toBe(0);
+    expect(res).toMatchObject({ status: "processing", phase: HELD_PHASE });
+    expect(writes).toHaveLength(1);
+  });
+
+  it("writes the held phase only once when the job is already marked held", async () => {
+    const { store, writes } = recordingStore();
+    await pollUntilImported("case-1", job({ phase: HELD_PHASE }), {
+      ...base,
+      store,
+      checkStatus: async () => ({ status: "ready" }),
+      held: async () => true,
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  it("puts a job whose ingest was refused as held back to processing, not failed", async () => {
+    const { store, writes } = recordingStore();
+    const res = await pollUntilImported("case-1", job(), {
+      ...base,
+      store,
+      checkStatus: async () => ({ status: "ready" }),
+      ingest: async () => {
+        throw new SocratesHeldError("case-1");
+      },
+    });
+    expect(res).toMatchObject({ status: "processing", phase: HELD_PHASE });
+    expect(writes.at(-1)).toMatchObject({ status: "processing", phase: HELD_PHASE });
+  });
+
+  it("imports as before when no hold applies", async () => {
+    const { store } = recordingStore();
+    const res = await pollUntilImported("case-1", job(), {
+      ...base,
+      store,
+      checkStatus: async () => ({ status: "ready" }),
+      held: async () => false,
+    });
+    expect(res.status).toBe("imported");
   });
 });

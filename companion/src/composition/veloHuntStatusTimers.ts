@@ -14,7 +14,7 @@
  */
 import type { CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
-import type { VeloHuntJob } from "../analysis/veloHuntStore.js";
+import type { VeloHuntJob, VeloHuntStore } from "../analysis/veloHuntStore.js";
 import { pollHuntStatusOnce, type HuntPollDeps } from "../integrations/velociraptor/huntStatusPoller.js";
 import { aiAgentRunReadyToCollect } from "../integrations/velociraptor/aiAgentCollectReady.js";
 import { getServerLogger, logLine } from "../logging/serverLogger.js";
@@ -67,7 +67,12 @@ export interface VeloHuntStatusTimers {
    * collect running then is real.
    */
   resumeVeloHuntStatusPolls(opts?: { startup?: boolean }): Promise<void>;
+  /** #3777: re-arm one case's running/unreachable hunts (the case was reopened). */
+  resumeVeloHuntStatusPollsForCase(caseId: string): Promise<void>;
 }
+
+/** #3777: a closed or archived case is not polled, so a hunt that finishes then is not collected into it. */
+const isFrozenStatus = (status: string | undefined): boolean => status === "closed" || status === "archived";
 
 export const INTERRUPTED_COLLECT_MESSAGE =
   "Interrupted by a server restart while collecting — the results are still on the Velociraptor " +
@@ -119,6 +124,12 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
       logLine(`[velo-hunt-status] failed to load hunt ${huntId} for status poll: ${(err as Error).message}`);
     }
     if (!job) {
+      veloStatusTimers.delete(caseId, huntId);
+      return;
+    }
+    // #3777: no Velociraptor call, no job write, no collect while the case is closed or archived.
+    // Reopening re-arms the poll (resumeVeloHuntStatusPollsForCase).
+    if (isFrozenStatus((await store.getCaseMeta(caseId).catch(() => null))?.status)) {
       veloStatusTimers.delete(caseId, huntId);
       return;
     }
@@ -213,29 +224,46 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
       return;
     }
     let resumed = 0;
-    for (const c of cases) {
-      try {
-        for (const job of await huntStore.list(c.caseId)) {
-          if (job.status === "running" || job.status === "unreachable") {
-            // #1866: armed as work of the incarnation just listed.
-            runInCaseScope(
-              store.casesRoot,
-              c.caseId,
-              () => scheduleVeloHuntStatusPoll(c.caseId, job.huntId),
-              generationOf(c),
-            );
-            resumed++;
-          }
-        }
-      } catch {
-        /* skip this case */
-      }
-    }
+    for (const c of cases) if (!isFrozenStatus(c.status)) resumed += await armCaseHuntPolls(huntStore, c);
     if (resumed > 0)
       logLine(
         `[velo-hunt-status] resumed status polling for ${resumed} hunt(s) across ${cases.length} case(s)`,
       );
     await Promise.all(settling); // each catches its own failure; polls were armed without waiting
+  }
+
+  // Arm a status poll for each running/unreachable hunt of one listed case; returns how many.
+  // Best-effort: a case whose hunts cannot be read arms nothing.
+  async function armCaseHuntPolls(huntStore: VeloHuntStore, c: { caseId: string }): Promise<number> {
+    let armed = 0;
+    try {
+      for (const job of await huntStore.list(c.caseId)) {
+        if (job.status !== "running" && job.status !== "unreachable") continue;
+        // #1866: armed as work of the incarnation just listed.
+        runInCaseScope(
+          store.casesRoot,
+          c.caseId,
+          () => scheduleVeloHuntStatusPoll(c.caseId, job.huntId),
+          generationOf(c),
+        );
+        armed++;
+      }
+    } catch {
+      /* skip this case */
+    }
+    return armed;
+  }
+
+  // #3777: the case was reopened — re-arm its hunts' polls, so one that finished while the case was
+  // closed is collected on the next tick. Does nothing for a case that is (still) closed or archived.
+  async function resumeVeloHuntStatusPollsForCase(caseId: string): Promise<void> {
+    const huntStore = options.veloHuntStore;
+    if (!huntStore) return;
+    const meta = await store.getCaseMeta(caseId).catch(() => null);
+    if (!meta || isFrozenStatus(meta.status)) return;
+    const resumed = await armCaseHuntPolls(huntStore, meta);
+    if (resumed > 0)
+      logLine(`[velo-hunt-status] case ${caseId} reopened — resumed polling ${resumed} hunt(s)`);
   }
 
   /**
@@ -322,5 +350,6 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
     stopVeloHuntStatusPoll,
     stopVeloHuntStatusPollsForCase,
     resumeVeloHuntStatusPolls,
+    resumeVeloHuntStatusPollsForCase,
   };
 }

@@ -29,6 +29,7 @@ import { finishLedgerPlan, ledgerClauses, ledgerOpt, planLogRecords } from "./lo
 import { commitAndSettle } from "./siemLedgerIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { ForensicEvent } from "../stateTypes.js";
+import { undatedTimeNote } from "../undatedTime.js";
 
 /**
  * Security platforms, case trackers and analysis tooling that already produced findings.
@@ -394,7 +395,8 @@ export async function importTheHive(
       `TheHive import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.observables > 0 ? `, ${parsed.observables} observable(s)` : "") +
-      `, ${parsed.iocCount} IOC(s)`,
+      `, ${parsed.iocCount} IOC(s)` +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -440,7 +442,8 @@ export async function importIris(
     timelineNote:
       `DFIR-IRIS import (${parsed.caseName ?? `case #${parsed.irisCaseId ?? "?"}`}): ` +
       `${parsed.kept} event(s) from ${parsed.timelineCount} timeline + ${parsed.assetCount} asset(s)` +
-      `, ${parsed.iocCount} IOC(s)`,
+      `, ${parsed.iocCount} IOC(s)` +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);

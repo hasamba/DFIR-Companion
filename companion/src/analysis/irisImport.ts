@@ -25,13 +25,13 @@ import {
   cleanIp,
   getCI,
   isObject,
-  normalizeTime,
   oneLine,
   str,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 
 type Row = Record<string, unknown>;
 
@@ -66,6 +66,8 @@ export interface IrisImportResult {
   iocCount: number; // IOCs extracted
   caseName?: string;
   irisCaseId?: number;
+  /** Timeline events kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 // ───────────────────────────── severity ─────────────────────────────
@@ -121,10 +123,11 @@ function irisEventTime(dateRaw: unknown, tzRaw: unknown): string {
   let d = str(dateRaw).trim();
   if (!d) return "";
   d = d.replace(/(\.\d{3})\d+/, "$1"); // microseconds → milliseconds (JS Date is millisecond-precision)
-  if (/[+-]\d{2}:?\d{2}$|Z$/.test(d)) return normalizeTime(d);
+  // Text that is not a time leaves the event undated instead of becoming its time (#3806).
+  if (/[+-]\d{2}:?\d{2}$|Z$/.test(d)) return normalizeTimeOrEmpty(d);
   const tz = str(tzRaw).trim();
-  if (tz && tz !== "+00:00" && tz !== "Z") return normalizeTime(d + tz);
-  return normalizeTime(d);
+  if (tz && tz !== "+00:00" && tz !== "Z") return normalizeTimeOrEmpty(d + tz);
+  return normalizeTimeOrEmpty(d);
 }
 
 // ───────────────────────────── timeline event → forensic event ─────────────────────────────
@@ -256,7 +259,13 @@ export function parseIrisCase(data: IrisCaseData, opts: IrisImportOptions = {}):
   const sink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
 
-  for (const row of data.timeline) if (isObject(row)) mapped.push(mapIrisEvent(row, sink));
+  let undatedTimes = 0;
+  for (const row of data.timeline) {
+    if (!isObject(row)) continue;
+    const ev = mapIrisEvent(row, sink);
+    if (recordLeftUndated(str(getCI(row, "event_date") ?? ""), [ev])) undatedTimes++; // #3806
+    mapped.push(ev);
+  }
   if (includeAssets) {
     for (const row of data.assets) {
       if (!isObject(row)) continue;
@@ -290,5 +299,6 @@ export function parseIrisCase(data: IrisCaseData, opts: IrisImportOptions = {}):
     iocCount: iocs.length,
     caseName: data.caseName,
     irisCaseId: data.irisCaseId,
+    undatedTimes,
   };
 }

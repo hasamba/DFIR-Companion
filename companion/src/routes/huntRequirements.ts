@@ -7,6 +7,7 @@ import { buildHuntChecklist } from "../analysis/huntRequirementChecklist.js";
 import { InvalidSupersedesIdError } from "../analysis/huntRequirementStore.js";
 import { humanIdentityFor } from "./evidenceAttestation.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Decision-linked hunting and collection requirements (#933 item 17) — an internal storage/API
@@ -81,7 +82,7 @@ export function registerHuntRequirementRoutes(app: Express, ctx: RouteContext): 
     }
     const parsed = createRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const requirement = await options.huntRequirementStore!.create(req.params.id, {

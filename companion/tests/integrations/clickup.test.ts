@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
-import { ClickUpClient } from "../../src/integrations/clickup/clickupClient.js";
+import { ClickUpApiError, ClickUpClient } from "../../src/integrations/clickup/clickupClient.js";
 import { ClickUpExportStore } from "../../src/integrations/clickup/clickupExportStore.js";
 import { pushPlaybookToClickUp, type ClickUpClientLike } from "../../src/integrations/clickup/clickupPush.js";
 import {
@@ -91,6 +91,7 @@ class MockClickUp implements ClickUpClientLike {
   created: { listId: string; body: unknown }[] = [];
   updated: { taskId: string; body: unknown }[] = [];
   failTitles = new Set<string>();
+  updateErrors = new Map<string, Error>(); // task id → error its update throws
   private seq = 1;
   async me() {
     return { id: "u1", username: "tester" };
@@ -104,6 +105,8 @@ class MockClickUp implements ClickUpClientLike {
     return { id: `ct${this.seq++}`, url: `https://app.clickup.com/t/ct${this.seq}` };
   }
   async updateTask(taskId: string, body: unknown) {
+    const err = this.updateErrors.get(taskId);
+    if (err) throw err;
     this.updated.push({ taskId, body });
     return { id: taskId };
   }
@@ -163,5 +166,38 @@ describe("pushPlaybookToClickUp", () => {
     expect(res.skipped).toBe(1);
     expect(res.created).toBe(0);
     expect(res.warnings[0]).toContain("Isolate DC01");
+  });
+
+  it("re-push after the task was deleted in ClickUp creates a new task, replaces the stored id and warns (#3815)", async () => {
+    await store.record("c1", { listId: "L1", taskIds: { "next_step:s1": "old-1" } });
+    const m = new MockClickUp();
+    m.updateErrors.set(
+      "old-1",
+      new ClickUpApiError("ClickUp not found — check the list id", 404, "notfound"),
+    );
+    const res = await pushPlaybookToClickUp(m, { caseId: "c1", listId: "L1", tasks: [task()] }, store, NOW);
+    expect(res.created).toBe(1);
+    expect(res.updated).toBe(0);
+    expect(res.skipped).toBe(0);
+    expect(res.warnings.some((w) => w.includes("old-1") && w.includes("ct1"))).toBe(true);
+    const saved = await store.load("c1");
+    expect(saved.taskIds["next_step:s1"]).toBe("ct1");
+
+    const res2 = await pushPlaybookToClickUp(m, { caseId: "c1", listId: "L1", tasks: [task()] }, store, NOW);
+    expect(res2.updated).toBe(1);
+    expect(res2.created).toBe(0);
+    expect(m.updated.at(-1)?.taskId).toBe("ct1");
+  });
+
+  it("a non-404 update failure still skips and keeps the stored id (#3815)", async () => {
+    await store.record("c1", { listId: "L1", taskIds: { "next_step:s1": "old-1" } });
+    const m = new MockClickUp();
+    m.updateErrors.set("old-1", new ClickUpApiError("ClickUp auth failed", 401, "auth"));
+    const res = await pushPlaybookToClickUp(m, { caseId: "c1", listId: "L1", tasks: [task()] }, store, NOW);
+    expect(res.skipped).toBe(1);
+    expect(res.created).toBe(0);
+    expect(m.created).toHaveLength(0);
+    const saved = await store.load("c1");
+    expect(saved.taskIds["next_step:s1"]).toBe("old-1");
   });
 });

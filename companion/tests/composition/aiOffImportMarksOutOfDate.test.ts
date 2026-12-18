@@ -19,7 +19,16 @@ async function harness(enabled: boolean) {
   const synthesized: string[] = [];
   const pipeline = {
     hasSynthesisProvider: () => true,
+    // Like the real run (#3818): read the start revision first, then record, which clears any mark
+    // written before that read.
     synthesize: async (caseId: string) => {
+      const startRevision = await synthMetaStore.revision(caseId);
+      await synthMetaStore.record(caseId, { added: [], removed: [], severityChanged: [] }, undefined, {
+        durationMs: 0,
+        eventCount: 0,
+        iocCount: 0,
+        startRevision,
+      });
       synthesized.push(caseId);
       return {};
     },

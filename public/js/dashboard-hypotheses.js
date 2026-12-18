@@ -710,7 +710,7 @@
                   throw Object.assign(new Error(hostMergeHoldText("Hypothesis generation", body)), {
                     hostMergeHold: true,
                   });
-                throw new Error((body && body.error) || "HTTP 409");
+                throw hypRefusal(r.status, body); // #3813: the server's sentence, no restart advice
               });
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.json();
@@ -758,7 +758,7 @@
               // A Presidio hold waits for the analyst — it is not a failure (#1782).
               if (typeof presidioHold === "function" && presidioHold(r.status, p))
                 throw Object.assign(new Error("presidio hold"), { presidioHold: true });
-              throw new Error(p.error || "HTTP " + r.status);
+              throw hypRefusal(r.status, p); // #3813
             }
             return r.json();
           })

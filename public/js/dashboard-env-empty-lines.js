@@ -18,7 +18,20 @@
 (function () {
   let emptyLines = new Set();
 
+  // composition/env.ts isEnvFlag: on for 1 / true / yes / on, trimmed, any case; anything else off.
+  // The TLS hint tells the analyst to set `=1`, which must load as "true", not as no selection (#3809).
+  const envFlagSwitch = (v) => (!v ? "" : ["1", "true", "yes", "on"].includes(v) ? "true" : "false");
+
   const SWITCH_LOAD_VALUE = {
+    // "Skip TLS verify" switches, all read with isEnvFlag via tlsFetchFor / cloudTransportEnv.
+    // Not DFIR_TLS_ALLOW_INSECURE_EXTERNAL: its parser is a strict === "true".
+    DFIR_MISP_INSECURE: envFlagSwitch,
+    DFIR_YETI_INSECURE: envFlagSwitch,
+    DFIR_OPENCTI_INSECURE: envFlagSwitch,
+    DFIR_NOTION_INSECURE: envFlagSwitch,
+    DFIR_CLICKUP_INSECURE: envFlagSwitch,
+    DFIR_NOTIFY_INSECURE: envFlagSwitch,
+    DFIR_CLOUD_INSECURE: envFlagSwitch,
     // analysis/sigmaSettings.ts: on unless off / 0 / false / no, trimmed, any case.
     DFIR_SIGMA_SUZAKU_RULES: (v) => (!v ? "" : ["off", "0", "false", "no"].includes(v) ? "off" : "on"),
     // routes/toolRescan.ts ruleUpdateRescanEnabled: the same parser shape (#3175).

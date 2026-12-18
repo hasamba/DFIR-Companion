@@ -2,7 +2,11 @@
 // remembering the created incident number per (caseId, findingId).
 
 import { getEffectiveSeverity, type Finding } from "../../analysis/stateTypes.js";
-import type { ServiceNowClientLike, ServiceNowIncidentRef } from "./servicenowClient.js";
+import {
+  ServiceNowApiError,
+  type ServiceNowClientLike,
+  type ServiceNowIncidentRef,
+} from "./servicenowClient.js";
 import { ticketSeverityLines } from "../ticketSeverity.js";
 
 export interface ServiceNowPushInput {
@@ -78,6 +82,22 @@ function description(finding: Finding, _caseId: string): string {
   return lines.join("\n");
 }
 
+// Update the remembered incident, or answer null when ServiceNow says it is gone (#3792): a deleted
+// incident answers 404 on every retry, so the finding could never be pushed again. Every other
+// failure still throws.
+async function updateUnlessGone(
+  client: ServiceNowClientLike,
+  sysId: string,
+  body: Parameters<ServiceNowClientLike["updateIncident"]>[1],
+): Promise<ServiceNowIncidentRef | null> {
+  try {
+    return await client.updateIncident(sysId, body);
+  } catch (err) {
+    if (err instanceof ServiceNowApiError && err.kind === "notfound") return null;
+    throw err;
+  }
+}
+
 export async function pushFindingToServiceNow(
   client: ServiceNowClientLike,
   store: ServiceNowExportStoreLike,
@@ -102,17 +122,25 @@ export async function pushFindingToServiceNow(
   // Re-push UPDATES the incident we opened for this finding (by remembered sys_id) instead of
   // opening a duplicate — the same contract as the ClickUp playbook push.
   if (previous?.id) {
-    const ref = await client.updateIncident(previous.id, body);
-    const incident: ServiceNowIncidentRef = {
-      id: ref.id || previous.id,
-      number: ref.number || previous.number,
-      url: ref.url ?? previous.url,
-    };
-    await store.save(input.caseId, { ...existing.incidentRefs, [input.finding.id]: incident });
-    return { created: false, updated: true, incident, warnings };
+    const ref = await updateUnlessGone(client, previous.id, body);
+    if (ref) {
+      const incident: ServiceNowIncidentRef = {
+        id: ref.id || previous.id,
+        number: ref.number || previous.number,
+        url: ref.url ?? previous.url,
+      };
+      await store.save(input.caseId, { ...existing.incidentRefs, [input.finding.id]: incident });
+      return { created: false, updated: true, incident, warnings };
+    }
   }
 
   const incident = await client.createIncident(body);
+  if (previous?.id) {
+    const old = previous.number || previous.id;
+    warnings.push(
+      `${old} no longer exists in ServiceNow (deleted or not visible); opened ${incident.number || incident.id} instead`,
+    );
+  }
   await store.save(input.caseId, { ...existing.incidentRefs, [input.finding.id]: incident });
   return { created: true, updated: false, incident, warnings };
 }

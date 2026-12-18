@@ -9,10 +9,10 @@
  * — and a file must be seen UNCHANGED (size + mtime) by two consecutive sweeps before it is read,
  * so a half-copied 4 GB image is never parsed as truncated evidence.
  *
- * THE MOVE IS THE DEDUP. On success a file goes to drop/_processed/, on failure to drop/_failed/,
- * and the scanner skips both subtrees — so there is no "already imported" ledger to keep in sync
- * with the filesystem. A file awaiting a tool is the one exception: it stays put (so the dashboard's
- * "Run <tool>" can still act on it) and is tracked in memory instead.
+ * THE MOVE IS THE FILE DEDUP (records: the record ledger; a crash before it: #3778). On success a
+ * file goes to drop/_processed/, on failure to drop/_failed/, and the scanner skips both subtrees.
+ * A file awaiting a tool is the one exception: it stays put (so the dashboard's "Run <tool>" can
+ * still act on it) and is tracked in memory instead.
  *
  * SYMLINKS AND HARDLINKS ARE REFUSED, when listing and again as part of every read. The second
  * check is not a re-check of the path — that left a TOCTOU window, since the path could be swapped

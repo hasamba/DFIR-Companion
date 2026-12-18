@@ -17,6 +17,12 @@ export function autocompleteFor(
 /** Where a row's pivot button goes: an IOC row's actions cell, else the row itself. */
 export function pivotButtonHost(row: Element): Element;
 
+export function completionEdit(
+  text: string,
+  cursor: number,
+  value: string,
+): { start: number; end: number; insert: string };
+
 export function csvFromRows(
   columns: readonly string[],
   rows: ReadonlyArray<

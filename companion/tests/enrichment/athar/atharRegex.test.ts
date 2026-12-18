@@ -121,3 +121,29 @@ describe("RE2 → JavaScript regex translation (#3168)", () => {
     expect(translateRe2("(").ok).toBe(false);
   });
 });
+
+describe("RE2 \\A and \\z stay text anchors under (?m) (#3800)", () => {
+  it("\\A matches only at the start of the text", () => {
+    const re = compile("(?m)\\Afoo");
+    expect(re.test("bar\nfoo")).toBe(false);
+    expect(re.test("foo\nbar")).toBe(true);
+  });
+
+  it("\\z matches only at the end of the text", () => {
+    const re = compile("(?m)foo\\z");
+    expect(re.test("foo\nbar")).toBe(false);
+    expect(re.test("bar\nfoo")).toBe(true);
+  });
+
+  it("(?m) still makes ^ and $ line anchors", () => {
+    expect(compile("(?m)^foo").test("bar\nfoo")).toBe(true);
+    expect(compile("(?m)foo$").test("foo\nbar")).toBe(true);
+  });
+
+  it("\\A and \\z without flags are unchanged", () => {
+    const re = compile("\\Afoo\\z");
+    expect(re.test("foo")).toBe(true);
+    expect(re.test("xfoo")).toBe(false);
+    expect(re.test("foox")).toBe(false);
+  });
+});

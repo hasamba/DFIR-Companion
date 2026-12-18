@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { defangIndicators } from "../../src/reports/defang.js";
+import { escapeHtmlMd } from "../../src/reports/mdInline.js";
 import { refangIocValue } from "../../src/analysis/iocValue.js";
 
 describe("defangIndicators", () => {
@@ -198,5 +199,41 @@ describe("defangIndicators defangs known domains with underscores or wrapper cha
   it("still leaves underscore filenames the case never called domains alone", () => {
     const text = "dropped my_file.txt and run_me.ps1";
     expect(defangIndicators(text)).toBe(text);
+  });
+});
+
+describe("defangIndicators defangs a URL the autolink-break escape rewrote (#3807)", () => {
+  // escapeHtmlMd escapes every autolink trigger before a word's last backslash (`http\://`, `www\.`),
+  // and the report seams defang that escaped Markdown. The escape renders as the plain `://`, so a
+  // pass that missed it shipped the indicator live.
+  const values = [
+    "http://evil.example.com\\",
+    "http://evil.example.com/a\\b",
+    "https://x.test\\<img>",
+    "www.evil.example\\x",
+    "HTTPS://Evil.Example.com\\",
+  ];
+
+  it.each(values)("leaves no live scheme or www. host in %j", (value) => {
+    const out = defangIndicators(escapeHtmlMd(value), []);
+    expect(out).not.toMatch(/https?\\?:\/\//i);
+    expect(out).not.toMatch(/www\\?\.[A-Za-z]/i);
+    expect(out).not.toMatch(/evil\.example|x\.test/i);
+  });
+
+  it.each(values)("is idempotent on %j", (value) => {
+    const once = defangIndicators(escapeHtmlMd(value), []);
+    expect(defangIndicators(once, [])).toBe(once);
+  });
+
+  it("keeps the escape, so the defanged scheme renders as plain hxxp://", () => {
+    expect(defangIndicators(escapeHtmlMd("http://evil.example.com\\"), [])).toBe(
+      "hxxp\\://evil[.]example[.]com\\",
+    );
+    expect(defangIndicators(escapeHtmlMd("www.evil.example\\x"), [])).toBe("www\\[.]evil[.]example\\x");
+  });
+
+  it("leaves an unescaped URL as before", () => {
+    expect(defangIndicators("http://evil.example.com/x", [])).toBe("hxxp://evil[.]example[.]com/x");
   });
 });

@@ -77,7 +77,8 @@ async function make(timeline: ForensicEvent[]) {
     requireProvider: () => provider,
     getKevCatalog: async () => undefined,
     withRetry: (_c, _l, fn) => fn(),
-    analyzeRestored: async (_caseId, _state, p, req) => p.analyze(req),
+    // The real seam returns the reply's parsed JSON, not the provider result (#3788).
+    analyzeRestored: async (_caseId, _state, p, req) => JSON.parse((await p.analyze(req)).rawText),
     chatStore: new WatsonChatStore(cases),
     stateStore,
     stateLock: new StateLock(),

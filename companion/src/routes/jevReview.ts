@@ -15,6 +15,7 @@ import { jevMasking } from "./jevMasking.js";
 import { reviewCaseContext, selectReviewRows } from "./jevReviewPrepare.js";
 import { jevReviewPresidioGate, sendJevPresidioStop } from "./jevPresidioGate.js";
 import { runAsRouteJob, type RecordRouteJobFailure } from "./routeJob.js";
+import { CASE_CLOSED_DURING_RUN, closedDuringRun } from "./caseCloseJobs.js";
 
 /**
  * The Jev second-grader review (#1540) — READ ONLY, analyst-pressed.
@@ -119,6 +120,16 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
     settings: JevSettings,
     recordFailure: RecordRouteJobFailure,
   ): Promise<Response> {
+    // #3776: a closed case keeps nothing a review sends back — checked once the job holds the slot
+    // (a review queued behind an import may start after Close) and again when Jev has answered.
+    const refuseIfClosed = async (): Promise<Response | null> => {
+      const closed = await closedDuringRun(store, caseId, "missed-evidence review");
+      if (!closed) return null;
+      recordFailure(new Error(closed), CASE_CLOSED_DURING_RUN);
+      return res.status(409).json({ error: closed });
+    };
+    const closedAtStart = await refuseIfClosed();
+    if (closedAtStart) return closedAtStart;
     // The rows a review reads, and what it sets aside — shared with the AI preview (#2515).
     const { state, candidates, coverage } = await selectReviewRows(options, caseId, settings, req.body ?? {});
     const total = coverage.matched;
@@ -201,6 +212,8 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
         },
       );
 
+      const closedAfter = await refuseIfClosed();
+      if (closedAfter) return closedAfter;
       await recordJevSpend(options, caseId, result, settings.model);
 
       // AFTER the cost, so money already spent is on the books whatever happens next. BEFORE the

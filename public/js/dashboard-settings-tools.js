@@ -142,8 +142,7 @@
         if (!ok) {
           if (msg)
             msg.textContent =
-              (j && j.error ? j.error : "add failed") +
-              " — restart the companion server if this 404s";
+              j && j.error ? j.error : "add failed — restart the companion server if this 404s";
           return;
         }
         if (msg) msg.textContent = `added "${j.tool.name}"`;

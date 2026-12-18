@@ -405,7 +405,12 @@ export function resolveEnvFilePath(): string {
 // Secrets whose name has no secret suffix: a proxy URL can carry user:password (#2310).
 const SECRET_KEYS = new Set(["DFIR_CLOUD_PROXY_URL"]);
 
+// Numeric settings whose name only contains a secret word (#3808). An exact list, so it can never
+// unmask a real secret; the `_KEY_`/`_TOKEN_` infix rule still covers DFIR_AI_KEY_<PROVIDER>.
+const NON_SECRET_KEYS = new Set(["DFIR_AI_WATSON_TOKEN_LIMIT", "DFIR_STORAGE_KEY_USE_WINDOW_HOURS"]);
+
 export function isSecretKey(key: string): boolean {
+  if (NON_SECRET_KEYS.has(key.toUpperCase())) return false;
   if (SECRET_KEYS.has(key.toUpperCase())) return true;
   return SECRET_SUFFIXES.some((s) => key.toUpperCase().endsWith(s) || key.toUpperCase().includes(s + "_"));
 }

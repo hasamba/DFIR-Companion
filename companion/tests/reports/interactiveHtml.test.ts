@@ -497,3 +497,40 @@ describe("renderInteractiveHtmlReport — session-command bounds (#1594 review)"
     ]);
   });
 });
+
+describe("renderInteractiveHtmlReport — bidi controls shown as markers (#3782)", () => {
+  const RLO = "‮";
+  // U+202E read back from Windows-1252 bytes: the mojibake form the other exports also catch.
+  const RLO_MOJIBAKE = "â€®";
+  const BIDI = /[‪-‮⁦-⁩]|â€[ª-®]|â\u0081[¦-©]/;
+
+  function render() {
+    const state = emptyState("c1");
+    state.forensicTimeline.push({
+      ...ev("e1", "High", `HOST${RLO}A`, [`src${RLO_MOJIBAKE}x`]),
+      description: `opened x${RLO}gnp.exe`,
+    });
+    state.findings.push(finding("f1", "High", 80, `Masqueraded ${RLO}fdp.exe`));
+    return renderInteractiveHtmlReport(state, caseMeta, emptyReportMeta());
+  }
+
+  it("leaves no raw bidi control anywhere in the file", () => {
+    expect(render()).not.toMatch(BIDI);
+  });
+
+  it("embeds a visible <RLO> marker in every field, filters included", () => {
+    const blob = parseBlob(render());
+
+    expect(blob.timeline[0].description).toBe("opened x<RLO>gnp.exe");
+    expect(blob.timeline[0].asset).toBe("HOST<RLO>A");
+    expect(blob.timeline[0].sources).toEqual(["src<RLO>x"]);
+    expect(blob.findings[0].title).toBe("Masqueraded <RLO>fdp.exe");
+  });
+
+  it("keeps the marker's < escaped inside the script", () => {
+    const src = blobSource(render());
+
+    expect(src).not.toContain("<RLO>");
+    expect(src).toContain("\\u003cRLO>");
+  });
+});

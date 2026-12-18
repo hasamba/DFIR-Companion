@@ -71,12 +71,12 @@ import {
   isObject,
   getCI,
   getPath,
-  normalizeTime,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { cloudRecordIdentity, m365RecordProvider, type CloudRecordIdentity } from "./cloudRecordIdentity.js";
 import { gateRecords, gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
@@ -141,6 +141,8 @@ export interface M365ParseResult {
   repairs?: JsonRepairs;
   /** Mailbox audit rows left without a time: the file's date order is unknown (#2302). */
   undatedRows?: UndatedRows;
+  /** Records kept with an unreadable time, left undated (#3806); Export-Csv local times excluded. */
+  undatedTimes?: number;
   /** The mapped rows, unaggregated — only with `rowsOnly` (#2303). */
   mapped?: MappedEvent[];
   /** For each `mapped` row, the index (in this batch) of the record it came from. */
@@ -333,7 +335,7 @@ function mapUal(
   );
   // A CreationDate still in Export-Csv local shape is one the file's day/month order could not
   // date (#2552): undated, and counted in the import note, never a raw string read in local time.
-  const timestamp = isExportCsvLocalTime(observed) ? "" : normalizeTime(observed);
+  const timestamp = isExportCsvLocalTime(observed) ? "" : normalizeTimeOrEmpty(observed);
 
   return {
     timestamp,
@@ -445,7 +447,7 @@ export function mapSignIn(
   const recordId = str(getCI(rec, "id")).trim(); // the Graph id, as the SP sign-in mapper cites it
 
   return {
-    timestamp: normalizeTime(pickStr(rec, ["createdDateTime"])),
+    timestamp: normalizeTimeOrEmpty(pickStr(rec, ["createdDateTime"])),
     description,
     severity,
     mitre,
@@ -477,7 +479,7 @@ export function mapSignIn(
             ...(ip ? { network: { source: { address: ip, provenance: "edge-observed" } } } : {}),
             time: {
               observed: pickStr(rec, ["createdDateTime"]),
-              normalized: normalizeTime(pickStr(rec, ["createdDateTime"])),
+              normalized: normalizeTimeOrEmpty(pickStr(rec, ["createdDateTime"])),
             },
             evidence: {
               rawRecords: [
@@ -517,6 +519,9 @@ export function extractM365Records(text: string): M365Records {
 }
 
 /** Each record's cloud identity (#2301), by the kind classify() reads it as. */
+// The raw time each record kind carries: UAL (CreationTime / CreationDate / TimeGenerated), sign-in.
+const RECORD_TIME_KEYS = ["CreationTime", "CreationDate", "TimeGenerated", "createdDateTime"];
+
 export function m365RecordIdentities(records: readonly Row[]): CloudRecordIdentity[] {
   return records.map((rec) => cloudRecordIdentity(m365RecordProvider(classify(rec), rec), rec));
 }
@@ -579,12 +584,17 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
     snapshot && rows.length ? applySigmaToRecordRows(rows, sigmaFor(AZURE_M365.id, rec), snapshot) : rows;
   const indexBase = opts.recordIndexBase ?? 0;
   const rowRecords: number[] = [];
+  let undatedTimes = 0;
   normalized.forEach((rec, index) => {
     // A record the case already holds maps to nothing (#2301); its locator index is kept.
     if (isDuplicateRecord(gate, index)) return;
     const before = mapped.length;
     mapRecordInto(rec, index, indexBase + index);
-    mapped.splice(before, mapped.length - before, ...gateRows(gate, index, mapped.slice(before)));
+    const kept = gateRows(gate, index, mapped.slice(before));
+    mapped.splice(before, mapped.length - before, ...kept);
+    // An Export-Csv local time is the day/month clause's to count (#2552), never this one (#3806).
+    const time = pickStr(rec, RECORD_TIME_KEYS);
+    if (!isExportCsvLocalTime(time) && recordLeftUndated(time, kept)) undatedTimes++;
     while (rowRecords.length < mapped.length) rowRecords.push(index);
   });
   // `index` reads the batch's record gate; `at` is the record's place in the whole upload.
@@ -650,6 +660,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       rowRecords,
       principalNames,
       ...(undated.rows ? { undatedRows: undated } : {}),
+      undatedTimes,
     };
   const capped = aggregateEvents(paired, {
     aggregate: opts.aggregate,
@@ -708,6 +719,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
     repairs,
     principalNames,
     ...(undated.rows ? { undatedRows: undated } : {}),
+    undatedTimes,
   };
 }
 

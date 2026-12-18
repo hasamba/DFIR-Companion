@@ -19,13 +19,13 @@ import {
   getPath,
   isObject,
   maxEventsDefault,
-  normalizeTime,
   oneLine,
   str,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated, undatedTimeClause } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { isWellFormedIocValue } from "./iocValue.js";
 import { gateRows, isDuplicateRecord, type CloudRecordParseOptions } from "./cloudRecordGate.js";
@@ -71,6 +71,8 @@ export interface GuardDutyParseResult {
   missingSeverity: number;
   /** Records that were not GuardDuty findings, never mapped. */
   unrecognized: number;
+  /** Findings kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
   mapped?: MappedEvent[];
   rowRecords?: number[];
 }
@@ -148,6 +150,9 @@ function detail(rec: Row): string {
   return clean(parts.filter(Boolean).join("; "), MESSAGE_MAX);
 }
 
+/** The finding's time as written: when its activity was first seen, else when it was created. */
+const findingTime = (rec: Row): string => at(rec, "Service.EventFirstSeen") || at(rec, "CreatedAt");
+
 /** One finding → one row, or null when it has no type (counted by the caller). */
 export function mapGuardDutyFinding(rec: Row, sink: Map<string, SiemIoc>): MappedEvent | null {
   const type = clean(getCI(rec, "Type"), 200);
@@ -158,7 +163,7 @@ export function mapGuardDutyFinding(rec: Row, sink: Map<string, SiemIoc>): Mappe
   const domain = clean(getPath(rec, "Service.Action.DnsRequestAction.Domain"), 253);
   if (ip) addIoc(sink, "ip", ip);
   if (domain && isWellFormedIocValue("domain", domain)) addIoc(sink, "domain", domain);
-  const time = normalizeTime(at(rec, "Service.EventFirstSeen") || at(rec, "CreatedAt"));
+  const time = normalizeTimeOrEmpty(findingTime(rec));
   const key = ["guardduty", at(rec, "AccountId"), at(rec, "Region"), at(rec, "Id"), guardDutyVersion(rec)];
   const resource = guardDutyResource(rec);
   return {
@@ -187,6 +192,7 @@ export function parseGuardDuty(text: string, opts: GuardDutyImportOptions = {}):
   const rowRecords: number[] = [];
   let missingSeverity = 0;
   let unrecognized = 0;
+  let undatedTimes = 0;
   records.forEach((rec, i) => {
     if (isDuplicateRecord(gate, i)) return;
     if (!isGuardDutyFinding(rec)) {
@@ -200,13 +206,15 @@ export function parseGuardDuty(text: string, opts: GuardDutyImportOptions = {}):
       missingSeverity++;
       opts.debug?.observed("missing_severity");
     }
-    for (const r of gateRows(gate, i, [row])) {
+    const kept = gateRows(gate, i, [row]);
+    if (recordLeftUndated(findingTime(rec), kept)) undatedTimes++; // #3806
+    for (const r of kept) {
       mapped.push(r);
       rowRecords.push(i);
     }
   });
   const iocs = [...sink.values()].slice(0, opts.maxIocs ?? 5000);
-  const base = { iocs, total, coverage: [], repairs, missingSeverity, unrecognized };
+  const base = { iocs, total, coverage: [], repairs, missingSeverity, unrecognized, undatedTimes };
   const format = mapped.length ? "guardduty" : "empty";
   if (opts.rowsOnly)
     return { ...base, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords };
@@ -230,11 +238,12 @@ export function parseGuardDuty(text: string, opts: GuardDutyImportOptions = {}):
 
 /** The import note's extra clauses: unrecognised records and findings without a severity. */
 export function guardDutyNoteDetail(
-  r: Pick<GuardDutyParseResult, "missingSeverity" | "unrecognized">,
+  r: Pick<GuardDutyParseResult, "missingSeverity" | "unrecognized" | "undatedTimes">,
 ): string {
   return [
     r.missingSeverity ? `${r.missingSeverity} finding(s) with no numeric severity, graded Low` : "",
     r.unrecognized ? `${r.unrecognized} record(s) that are not GuardDuty findings, not read` : "",
+    undatedTimeClause(r.undatedTimes ?? 0),
   ]
     .filter(Boolean)
     .join(", ");

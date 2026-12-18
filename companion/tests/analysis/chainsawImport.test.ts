@@ -666,3 +666,41 @@ describe("parseChainsawReport — an unreadable timestamp is left empty (#2074)"
     expect(times).toEqual(["2023-01-02T10:00:00.000Z", "2023-01-02T10:00:00Z"]);
   });
 });
+
+// #3806: the time half was #2074; the count half makes the import note name the undated rows.
+describe("parseChainsawReport — unreadable times are counted (#3806)", () => {
+  it("counts a verdict-only detection left undated; a readable one is not counted", () => {
+    const verdict = (ts: string, name: string) => ({
+      group: "Sigma",
+      kind: "individual",
+      rule: { name, level: "high" },
+      timestamp: ts,
+    });
+    const r = parseChainsawReport(
+      JSON.stringify([verdict("yesterday-ish", "Odd Rule"), verdict("2023-01-02T10:00:00Z", "Good Rule")]),
+    );
+    expect(r.events.find((e) => /Odd Rule/.test(e.description))?.timestamp).toBe("");
+    expect(r.events.find((e) => /Good Rule/.test(e.description))?.timestamp).not.toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("counts a flat hunt row whose EventTime is not a time", () => {
+    const row = {
+      EventTime: "yesterday-ish",
+      Detection: "Odd Flat Rule",
+      Severity: "medium",
+      "Rule Group": "Sigma",
+      Computer: "WIN-CASEHOST7",
+      Channel: "Microsoft-Windows-Sysmon/Operational",
+      EventID: 1,
+      EventData: { Image: "C:\\Windows\\System32\\cmd.exe", CommandLine: "cmd.exe /c whoami" },
+    };
+    const r = parseChainsawReport(JSON.stringify([row]));
+    expect(r.events[0].timestamp).toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("counts nothing when every time is readable", () => {
+    expect(parseChainsawReport(JSON.stringify([sigmaPowershell()])).undatedTimes).toBe(0);
+  });
+});

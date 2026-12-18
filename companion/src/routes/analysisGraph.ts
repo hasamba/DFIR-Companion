@@ -1,11 +1,11 @@
 import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
-import type { AssetType } from "../analysis/assetGraph.js";
 import { DEFAULT_MAX_EDGES } from "../analysis/loginGraph.js";
 import { loadLoginEdgeEvents, loadLoginGraph } from "../analysis/loginGraphLoad.js";
 import { mergeIocs } from "../analysis/iocMerge.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
+import { firstIdTooLong, readAssetName, readAssetType } from "./assetOverrideInput.js";
 
 /**
  * analysisGraph domain: the read-mostly ANALYSIS / VISUALIZATION projections derived from a case's
@@ -357,9 +357,12 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.put("/cases/:id/asset-overrides/assets/:assetId", async (req: Request, res: Response) => {
     if (!options.assetOverridesStore)
       return res.status(501).json({ error: "asset overrides not configured" });
-    const name = typeof req.body?.name === "string" ? req.body.name : "";
+    const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
+    const name = readAssetName(req.body?.name);
+    if (!name.ok) return res.status(400).json({ error: name.error });
     try {
-      const ov = await options.assetOverridesStore.rename(req.params.id, req.params.assetId, name);
+      const ov = await options.assetOverridesStore.rename(req.params.id, req.params.assetId, name.value);
       options.onAssetOverrides?.(req.params.id);
       return res.status(200).json(ov);
     } catch (err) {
@@ -371,13 +374,15 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.post("/cases/:id/asset-overrides/assets", async (req: Request, res: Response) => {
     if (!options.assetOverridesStore)
       return res.status(501).json({ error: "asset overrides not configured" });
-    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-    const type = typeof req.body?.type === "string" ? req.body.type.trim() : "host";
-    if (!name) return res.status(400).json({ error: "name is required" });
+    const name = readAssetName(req.body?.name);
+    if (!name.ok) return res.status(400).json({ error: name.error });
+    if (!name.value) return res.status(400).json({ error: "name is required" });
+    const type = readAssetType(req.body?.type);
+    if (!type.ok) return res.status(400).json({ error: type.error });
     try {
       const result = await options.assetOverridesStore.addAsset(req.params.id, {
-        name,
-        type: type as AssetType,
+        name: name.value,
+        type: type.value,
       });
       options.onAssetOverrides?.(req.params.id);
       return res.status(201).json(result);
@@ -390,6 +395,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.delete("/cases/:id/asset-overrides/assets/:assetId", async (req: Request, res: Response) => {
     if (!options.assetOverridesStore)
       return res.status(501).json({ error: "asset overrides not configured" });
+    const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.removeAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
@@ -403,6 +410,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.post("/cases/:id/asset-overrides/assets/:assetId/restore", async (req: Request, res: Response) => {
     if (!options.assetOverridesStore)
       return res.status(501).json({ error: "asset overrides not configured" });
+    const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.restoreAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
@@ -419,6 +428,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
       return res.status(501).json({ error: "asset overrides not configured" });
     const into = typeof req.body?.into === "string" ? req.body.into.trim() : "";
     if (!into) return res.status(400).json({ error: "into is required" });
+    const tooLong = firstIdTooLong([req.params.assetId, "assetId"], [into, "into"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.mergeAsset(req.params.id, req.params.assetId, into);
       options.onAssetOverrides?.(req.params.id);
@@ -432,6 +443,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
   app.post("/cases/:id/asset-overrides/assets/:assetId/unmerge", async (req: Request, res: Response) => {
     if (!options.assetOverridesStore)
       return res.status(501).json({ error: "asset overrides not configured" });
+    const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.unmergeAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
@@ -448,6 +461,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const asset = typeof req.body?.asset === "string" ? req.body.asset.trim() : "";
     const ioc = typeof req.body?.ioc === "string" ? req.body.ioc.trim() : "";
     if (!asset || !ioc) return res.status(400).json({ error: "asset and ioc are required" });
+    const tooLong = firstIdTooLong([asset, "asset"], [ioc, "ioc"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.addLink(req.params.id, asset, ioc);
       options.onAssetOverrides?.(req.params.id);
@@ -464,6 +479,8 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const asset = typeof req.query?.asset === "string" ? req.query.asset : "";
     const ioc = typeof req.query?.ioc === "string" ? req.query.ioc : "";
     if (!asset || !ioc) return res.status(400).json({ error: "asset and ioc query params are required" });
+    const tooLong = firstIdTooLong([asset, "asset"], [ioc, "ioc"]);
+    if (tooLong) return res.status(400).json({ error: tooLong });
     try {
       const ov = await options.assetOverridesStore.removeLink(req.params.id, asset, ioc);
       options.onAssetOverrides?.(req.params.id);

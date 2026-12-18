@@ -21,6 +21,7 @@ import type { ImportContext } from "./importContext.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { WindowContext } from "../stateMerge.js";
 import { settleFailedWrite, withSaveAsCommitPoint, type MergeCommitHooks } from "../mergeCommitCheck.js";
+import { undatedTimeNote } from "../undatedTime.js";
 
 /**
  * The two shared tails every deterministic importer ends in (#418).
@@ -335,7 +336,8 @@ export async function persistPlasoParsed(
       `Plaso import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed) +
-      `, ${parsed.iocs.length} IOC(s)`,
+      `, ${parsed.iocs.length} IOC(s)` +
+      undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
   };
 

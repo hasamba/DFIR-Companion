@@ -97,13 +97,33 @@ export function registerAiStateRoutes(app: Express, ctx: RouteContext): void {
     }
   }
 
-  /** #1599: the "conclusions out of date" marker, or null. Fail-quiet like the gates above. */
+  /**
+   * #1599: the "conclusions out of date" marker, or null, and #3785: whether the case holds evidence
+   * that no synthesis has ever covered. Fail-quiet like the gates above. A missing synth-meta file
+   * (the restart-inside-the-debounce case) reads as never synthesized.
+   */
   async function outOfDate(caseId: string) {
+    let lastSynthesizedAt: string | undefined;
+    let marker: ReturnType<typeof effectiveOutOfDate> = null;
     try {
       const meta = await (options.synthMetaStore ?? new SynthMetaStore(store)).load(caseId);
-      return effectiveOutOfDate(meta.outOfDate, meta.lastSynthesizedAt);
+      lastSynthesizedAt = meta.lastSynthesizedAt;
+      marker = effectiveOutOfDate(meta.outOfDate, meta.lastSynthesizedAt);
     } catch {
-      return null;
+      // unreadable or absent: no marker, and treated as never synthesized below
+    }
+    const unsynthesized = !lastSynthesizedAt?.trim() && (await hasForensicEvents(caseId));
+    return { marker, unsynthesized };
+  }
+
+  /** One row is enough to know the timeline is not empty. Fail-quiet: unknown reads as empty. */
+  async function hasForensicEvents(caseId: string): Promise<boolean> {
+    if (!options.stateStore) return false;
+    try {
+      const page = await options.stateStore.queryForensicTimeline(caseId, { limit: 1 });
+      return page.entities.length > 0;
+    } catch {
+      return false;
     }
   }
 
@@ -128,7 +148,9 @@ export function registerAiStateRoutes(app: Express, ctx: RouteContext): void {
         hostDuplicates: dupes,
         presidioPending: presidio,
         jobs: options.jobManager?.list(caseId) ?? [],
-        outOfDate: stale,
+        outOfDate: stale.marker,
+        unsynthesizedEvidence: stale.unsynthesized,
+        synthesisScheduled: ctx.synthesisBusy(caseId),
       });
       // #2760: a damaged switch file needs the analyst, so it outranks whatever the pill would say.
       if (ctl.corrupt) {

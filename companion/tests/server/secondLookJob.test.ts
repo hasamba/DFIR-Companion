@@ -360,3 +360,47 @@ describe("POST /cases/:id/second-look held for an analyst decision reports what 
     expect(job?.detail).toBe(`on hold — ${gate.message}; ${PROMOTED_CLAUSE}`);
   });
 });
+
+// #3817: Close skips a second-look job while Cancel is closed around its promotion write, so the
+// forced re-synthesis used to run on and persist into the closed case. The guard now re-checks the
+// case once the write is done: the run stops with a 409 and no AI work or activity line lands.
+describe("a Close during the second look's promotion write stops the re-synthesis (#3817)", () => {
+  for (const resynthesize of [true, false]) {
+    it(`resynthesize ${resynthesize}: Close answers 200, the second look 409, nothing is re-synthesized`, async () => {
+      const jobManager = new JobManager();
+      const { app, stateStore, synthMetaStore, provider, store } = await harness({ jobManager });
+      await seedSynthesis(app);
+      const synthesizedBefore = (await synthMetaStore.load("c1"))?.lastSynthesizedAt;
+      let closeStatus = 0;
+      let analyzedAfterClose = 0;
+      const analyze = provider.analyze.bind(provider);
+      provider.analyze = async (req) => {
+        if (closeStatus) analyzedAfterClose += 1;
+        return analyze(req);
+      };
+      const save = stateStore.save.bind(stateStore);
+      stateStore.save = async (state) => {
+        const job = jobManager.list("c1").find((j) => j.kind === "second-look" && j.status === "running");
+        if (job && !job.cancellable && !closeStatus) {
+          closeStatus = (await request(app).patch("/cases/c1/status").send({ status: "closed" })).status;
+        }
+        return save(state);
+      };
+      const res = await request(app).post("/cases/c1/second-look").send({ resynthesize });
+      expect(closeStatus).toBe(200);
+      expect(res.status).toBe(409);
+      expect(res.body.promoted).toBe(1);
+      expect(res.body.error).toMatch(/closed or archived/);
+      expect(analyzedAfterClose).toBe(0);
+      const meta = await synthMetaStore.load("c1");
+      expect(meta?.lastSynthesizedAt).toBe(synthesizedBefore);
+      expect(meta?.outOfDate).toBeTruthy(); // the promoted rows were never synthesized
+      const job = jobManager.list("c1").find((j) => j.kind === "second-look");
+      expect(job?.status).toBe("failed");
+      expect(job?.failure?.code).toBe("case_closed");
+      await new Promise((r) => setTimeout(r, 100)); // fire-and-forget activity writes
+      const activity = await new ActivityLogStore(store).load("c1");
+      expect(activity.some((e) => e.action === "second-look")).toBe(false);
+    });
+  }
+});
