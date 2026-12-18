@@ -16,7 +16,12 @@ import { createCaseListServerSets } from "./caseListServerSets.js";
 import { sanitizeCaseMeta } from "../analysis/casePassword.js";
 import { milestoneEvent } from "../analysis/notifications.js";
 import { registerSeedDemoRoutes } from "./seedDemo.js";
-import { registerCaseIdentityRoutes, clearStateOutlivingCase, newCaseIdRefusal } from "./caseIdentity.js";
+import {
+  registerCaseIdentityRoutes,
+  clearStateOutlivingCase,
+  newCaseIdRefusal,
+  takenCaseIdMessage,
+} from "./caseIdentity.js";
 import {
   closeCredentialChoice,
   releaseBeforeCaseEnd,
@@ -142,9 +147,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         (id) => !!options.serverSetStore?.has(id),
       );
       if (invalid) return res.status(400).json({ error: invalid });
-      if (await store.caseExists(caseId))
-        return res.status(409).json({ error: `case ${caseId} already exists` });
-      const refused = await newCaseIdRefusal(ctx, caseId); // #2858 used before, #1831 still stopping
+      const refused = await newCaseIdRefusal(ctx, req, caseId); // taken, #2858 used, #1831 stopping, #3779
       if (refused) return res.status(409).json({ error: refused });
       const meta = await store.createCase({
         caseId,
@@ -178,7 +181,8 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
         ...(seedError ? { seedError } : {}),
       });
     } catch (err) {
-      if (err instanceof CaseAlreadyExistsError) return res.status(409).json({ error: err.message });
+      if (err instanceof CaseAlreadyExistsError)
+        return res.status(409).json({ error: await takenCaseIdMessage(ctx, req, err.caseId, err.message) });
       return res.status(500).json({ error: (err as Error).message });
     }
   });

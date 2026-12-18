@@ -185,7 +185,7 @@
           const j = await res.json().catch(() => ({}));
           const suggested = (j.caseId || "imported") + "-copy";
           const newId = window.prompt(
-            `A case "${j.caseId || ""}" already exists. Import under a different case id:`,
+            `Case id "${j.caseId || ""}" is not available. Import under a different case id:`,
             suggested,
           );
           if (!newId) {
@@ -276,7 +276,7 @@
       while (res.status === 409 && guard++ < 5) {
         const j = await res.json().catch(() => ({}));
         const newId = window.prompt(
-          `A case "${j.caseId || ""}" already exists. Import under a different case id:`,
+          `Case id "${j.caseId || ""}" is not available. Import under a different case id:`,
           (j.caseId || "imported") + "-copy",
         );
         if (!newId) {

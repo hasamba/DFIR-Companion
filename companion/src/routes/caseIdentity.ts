@@ -64,7 +64,9 @@ async function nextCaseId(store: RouteContext["store"]): Promise<string> {
 }
 
 /**
- * Why New Case (POST /cases) must refuse this id, or null when it may be created.
+ * Why New Case (POST /cases) must refuse this id, or null when it may be created. A live case with
+ * the id is the first reason; under team auth the answer is neutral for a caller who cannot see it
+ * (takenCaseIdMessage, #3779).
  *
  * An id issued before that has no case on disk now — deleted, or its folder removed by hand — is
  * never issued again (#2858). Only POST /cases asks this: a whole-case import restoring a case from
@@ -72,10 +74,38 @@ async function nextCaseId(store: RouteContext["store"]): Promise<string> {
  * A same-id create while the deleted case's jobs wind down is refused too (#1831); with #2858 that
  * is reachable from New Case only for an id the ledger failed to record.
  */
-export async function newCaseIdRefusal(ctx: RouteContext, caseId: string): Promise<string | null> {
+export async function newCaseIdRefusal(
+  ctx: RouteContext,
+  req: Request,
+  caseId: string,
+): Promise<string | null> {
+  const reason = await newCaseIdReason(ctx, caseId);
+  return reason === null ? null : takenCaseIdMessage(ctx, req, caseId, reason);
+}
+
+async function newCaseIdReason(ctx: RouteContext, caseId: string): Promise<string | null> {
+  if (await ctx.store.caseExists(caseId)) return `case ${caseId} already exists`;
   if ((await ctx.store.listUsedCaseIds()).includes(caseId))
     return `case id ${caseId} was already used by an earlier case — case ids are never reused, because reports and exports of that case still carry it. Use ${await nextCaseId(ctx.store)}.`;
   return ctx.options.jobManager?.isStopping(caseId) ? stoppingMessage(caseId) : null;
+}
+
+/**
+ * The 409 text for a create or import under a taken id (#3779). Under team auth, a caller who cannot
+ * read the id gets one neutral answer whatever took it — a live case they have no role on, a retired
+ * id (#2858), a delete still winding down (#1831) — so the answer never says whether a case they
+ * cannot see exists. A create of a taken id can never succeed, so "not available" is unavoidable;
+ * WHY is the part withheld. A caller who can see the case, and solo mode, keep the specific reason.
+ */
+export async function takenCaseIdMessage(
+  ctx: Pick<RouteContext, "store" | "options">,
+  req: Request,
+  caseId: string,
+  reason: string,
+): Promise<string> {
+  const teamAuth = ctx.options.teamAuth;
+  if (!teamAuth || teamAuth.canReadCase(req, caseId)) return reason;
+  return `case id ${caseId} is not available — use a different case id, such as ${await nextCaseId(ctx.store)}.`;
 }
 
 /**
