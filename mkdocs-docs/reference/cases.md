@@ -227,7 +227,10 @@ it and delete it by hand.
 
 **Archive to ZIP** writes `<caseId> - <case name> (no password).zip` into the cases folder (just
 `<caseId> (no password).zip` when the case has no separate name). A very long case name is
-shortened in the file name only; the case keeps its full name. An existing ZIP is never replaced:
+shortened in the file name only; the case keeps its full name. Characters that are not safe in a
+file name become `_` in the file name only. These include the right-to-left override and the other
+text-direction controls, which can make a name show reversed. The same rule applies to the
+`.dfircase` export name. An existing ZIP is never replaced:
 if that name is taken, the new ZIP is named `<caseId> - <case name> (no password) (2).zip` (then
 `(3)`, and so on). The case must be
 closed first. The ZIP holds one

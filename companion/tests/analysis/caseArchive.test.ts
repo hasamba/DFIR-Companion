@@ -553,6 +553,12 @@ describe("zipArchiveFilename", () => {
     );
   });
 
+  it("replaces a bidi control in the name so the on-disk name is not shown reversed (#3851)", () => {
+    const filename = zipArchiveFilename("INC-1", "invoice\u202etxt.exe");
+    expect(filename).toBe("INC-1 - invoice_txt.exe (no password).zip");
+    expect(filename).not.toContain("\u202e");
+  });
+
   // A case name has no length limit, but a file name does (255 bytes on ext4/NTFS/APFS). An
   // uncapped name made archive and delete-with-ZIP fail with ENAMETOOLONG (#2769).
   describe("caps a long case name (#2769)", () => {

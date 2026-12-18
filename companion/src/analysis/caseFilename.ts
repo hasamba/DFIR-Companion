@@ -6,7 +6,11 @@
 // Windows-illegal filename characters (also unsafe cross-platform): < > : " / \ | ? * and control
 // chars. caseId itself never needs this — isValidCaseId's allowlist already guarantees it is
 // filesystem-safe — but the case name is free text.
-const UNSAFE_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
+//
+// The bidi embedding/override/isolate controls (U+202A–U+202E, U+2066–U+2069) go too: legal in a
+// file name, but `invoice<RLO>txt.exe` shows in a file manager as `invoiceexe.txt` (#3851).
+export const BIDI_FILENAME_CHARS = /[‪-‮⁦-⁩]/g;
+const UNSAFE_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f‪-‮⁦-⁩]/g;
 
 /**
  * The most bytes a whole file name built here may take. Well under the 255-byte limit, because
