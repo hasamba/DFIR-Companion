@@ -75,6 +75,9 @@ import { logLine, getServerLogger } from "../logging/serverLogger.js";
  */
 const PRE_AUTH_BODY_MB = 1;
 
+/** GETs that report the host's signed-in AI CLI account; refused in demo mode (#3843). */
+const AI_CLI_STATUS_ROUTES = ["/diagnostics/claude-code-status", "/diagnostics/codex-status"] as const;
+
 /**
  * Set on a request whose body the pre-auth parsers read, so bodyParserErrorHandler can tell which
  * of the two limits rejected it. The two need DIFFERENT advice: "raise DFIR_MAX_BODY_MB" is sound
@@ -156,6 +159,17 @@ export function mountRequestPipeline(app: Express, { store, options, instanceSec
       // administrator's data, and the demo has no login. Refused outright, GET included.
       if (isClientDataRoutePath(req.path)) {
         return res.status(403).json({ error: CLIENT_DATA_DEMO_REFUSAL, demo: true });
+      }
+      // AI CLI sign-in status (#3843): runs the host's `claude` / `codex` CLI and reports the
+      // signed-in account (email, plan). The demo has no login, so refuse it, GET included. The
+      // `message` is what the Settings and wizard status cards show.
+      if (AI_CLI_STATUS_ROUTES.some((route) => isAnySpellingOf(req.path, route))) {
+        return res.status(403).json({
+          ok: false,
+          demo: true,
+          error: "Demo mode: AI CLI sign-in status is disabled on the public demo.",
+          message: "AI CLI sign-in status is not shown on the public demo.",
+        });
       }
       if (req.method === "GET" || req.method === "OPTIONS") return next();
       if (isRoutedAs(req.path, "/cases/seed-demo")) return next();
