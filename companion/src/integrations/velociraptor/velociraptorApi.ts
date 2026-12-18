@@ -204,6 +204,17 @@ export class VeloQueryTimeoutError extends Error {
   }
 }
 
+/** The runner's stdout byte cap was hit and the child killed, TAGGED so a live monitor can narrow its
+ * time window instead of failing (#3821). The message is unchanged for every other caller. */
+export class VeloOutputLimitError extends Error {
+  constructor(readonly limitBytes: number) {
+    super(
+      `Velociraptor query output exceeded ${limitBytes} bytes — raise DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT (collection) / DFIR_VELOCIRAPTOR_MAX_OUTPUT, or narrow the query`,
+    );
+    this.name = "VeloOutputLimitError";
+  }
+}
+
 // One spawn attempt. A LAUNCH failure (spawn threw synchronously — which Windows does for EPERM, so the
 // 'error' event never fires — OR the async 'error' event) rejects with `spawnCode` set so the caller can
 // retry a transient one. A timeout / output-cap / non-zero exit rejects WITHOUT spawnCode (the binary
@@ -246,11 +257,7 @@ function spawnVqlOnce(
         killed = true;
         child.kill();
         clearTimeout(timer);
-        reject(
-          new Error(
-            `Velociraptor query output exceeded ${opts.maxOutputBytes} bytes — raise DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT (collection) / DFIR_VELOCIRAPTOR_MAX_OUTPUT, or narrow the query`,
-          ),
-        );
+        reject(new VeloOutputLimitError(opts.maxOutputBytes));
       }
     });
     child.stderr.on("data", (d: Buffer) => output.pushStderr(d)); // bounded tail, never fatal

@@ -18,8 +18,11 @@ export type VeloMonitorStatus = "active" | "stopped" | "error";
 export interface VeloMonitorTruncation {
   windowStart: number;
   windowEnd: number;
-  limit: number; // rows kept = the row limit the read was cut at
+  limit: number; // rows kept = the row limit the read was cut at; for "bytes", the byte limit
   at: string; // ISO of the poll that cut it
+  // Which limit the one-second window was over (#3821). Missing = "rows" (stored before #3821). A
+  // "bytes" window imported nothing: the read was stopped at the output cap, so the second is skipped.
+  reason?: "rows" | "bytes";
 }
 
 export interface VeloMonitor {

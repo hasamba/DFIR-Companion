@@ -23,6 +23,7 @@ import {
   type PollDeps,
 } from "../integrations/velociraptor/monitorPoller.js";
 import { logMonitorTruncation } from "./veloMonitorTruncation.js";
+import { VeloOutputLimitError } from "../integrations/velociraptor/velociraptorApi.js";
 import {
   ensureClientMonitoring,
   isClientMonitoringEnabled,
@@ -222,9 +223,15 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     const nowEpoch = Math.floor(Date.now() / 1000);
     const deps: PollDeps = {
       // #3819: keep the row-limit flag, so an over-limit window is split instead of skipped.
+      // #3821: a read over the output byte limit is split the same way; any other error still fails.
       read: async (clientId, artifact, start, end) => {
-        const r = await client.monitorResults(clientId, artifact, start, end);
-        return { rows: r.rows, truncated: r.truncated === true };
+        try {
+          const r = await client.monitorResults(clientId, artifact, start, end);
+          return { rows: r.rows, truncated: r.truncated === true };
+        } catch (err) {
+          if (!(err instanceof VeloOutputLimitError)) throw err;
+          return { rows: [], truncated: true, overBytes: true, limitBytes: err.limitBytes };
+        }
       },
       ingest: async (m, rows) => {
         if (isFrozenStatus(await statusOf(caseId))) {

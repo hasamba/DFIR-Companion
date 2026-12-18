@@ -19,6 +19,7 @@ Stream CLIENT_EVENT artifacts (like Windows Event Log real-time forwarding or ED
 - A **🔴 LIVE** badge appears in the toolbar when at least one monitor is active.
 - The poll cursor is persisted — a restart resumes without re-ingesting old data.
 - When a poll would bring back more rows than the row limit (`DFIR_VELOCIRAPTOR_MAX_ROWS`, default 1000) — a busy fleet, or the backlog after a closed case is reopened — the monitor reads a shorter slice of time first and catches up over the next polls, a few seconds apart, so no rows are skipped. Only if one second of events alone is over the limit does it import the first rows of that second and move on; the monitor row and the case activity log then show a warning naming the second that was cut. Raise `DFIR_VELOCIRAPTOR_MAX_ROWS` to keep every row.
+- A poll whose output is over the output byte limit (`DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT`) — very wide rows, or a raised row limit — is handled the same way: the monitor reads a shorter slice of time and catches up. Only if one second of events alone is over the byte limit does it skip that second, import none of its rows and move on, with a warning on the monitor row and in the case activity log naming the second. Raise `DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT` to keep them. The monitor no longer stays in error retrying the same window.
 
 ---
 

@@ -110,6 +110,8 @@
       const d = new Date(Number(s) * 1000);
       return Number.isFinite(d.getTime()) ? d.toISOString().replace(".000Z", "Z") : "?";
     };
+    if (t.reason === "bytes")
+      return `Over the output byte limit: ${at(t.windowStart)} to ${at(t.windowEnd)} was over the ${t.limit}-byte limit, so it was skipped and none of its rows were imported. Raise DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT to keep them.`;
     return `Over the row limit: ${at(t.windowStart)} to ${at(t.windowEnd)} held more than ${t.limit} rows, so only the first ${t.limit} were imported. Raise DFIR_VELOCIRAPTOR_MAX_ROWS to keep them all.`;
   }
   function renderVeloMonitors(monitors) {

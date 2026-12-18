@@ -8,6 +8,7 @@ import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { createVeloMonitors } from "../../src/composition/veloMonitors.js";
 import { veloServerClients } from "../helpers/serverClientsStub.js";
 import type { AppOptions } from "../../src/composition/appOptions.js";
+import { VeloOutputLimitError } from "../../src/integrations/velociraptor/velociraptorApi.js";
 
 // #3819: a live monitor read over the row limit is split, not skipped. A poll that read only part of
 // its window polls again at the short catch-up delay; a one-second window still over the limit is
@@ -101,5 +102,76 @@ describe("live monitor over the row limit (#3819)", () => {
     expect(entry.action).toBe("velo-monitor-row-limit");
     expect(entry.detail).toContain("Windows.Events.ProcessCreation");
     expect(entry.detail).toContain("DFIR_VELOCIRAPTOR_MAX_ROWS");
+  });
+});
+
+// #3821: a read over the output BYTE limit rejects with VeloOutputLimitError. The monitor narrows the
+// window instead of failing and retrying the same window forever; any other error still holds the
+// cursor in status "error".
+describe("live monitor over the byte limit (#3821)", () => {
+  const LIMIT_BYTES = 4096;
+
+  function byteHarness(source: ReturnType<typeof row>[], fail?: Error) {
+    const client = {
+      monitorResults: async (_c: string, _a: string, start: number, end: number) => {
+        if (fail) throw fail;
+        const hit = source.filter((r) => r._ts >= start && r._ts <= end);
+        if (hit.length > LIMIT) throw new VeloOutputLimitError(LIMIT_BYTES);
+        return { rows: hit, total: hit.length, truncated: false };
+      },
+    };
+    const options = {
+      veloMonitorStore: monStore,
+      activityLogStore: activity,
+      serverClients: veloServerClients(client),
+    } as unknown as AppOptions;
+    return createVeloMonitors({
+      store,
+      options,
+      ingestStreamed: async () => ({ storedName: "x", addedEvents: 1, addedIocs: 0, analyzed: false }),
+    });
+  }
+
+  it("narrows the window and imports instead of erroring", async () => {
+    await monStore.upsert("c1", MON);
+    const source = Array.from({ length: 8 }, (_, i) => row(NOW - 1000 + i * 100, i));
+    const m = byteHarness(source);
+    await m.pollVeloMonitor("c1", MON.id);
+    m.stopVeloMonitorTimer("c1", MON.id);
+    const after = await monStore.get("c1", MON.id);
+    expect(after!.status).toBe("active");
+    expect(after!.lastError).toBeUndefined();
+    expect(after!.cursor).toBeGreaterThan(MON.cursor);
+    expect(after!.cursor).toBeLessThan(NOW);
+    expect(after!.addedEvents).toBeGreaterThan(0);
+    expect(after!.truncatedWarning).toBeUndefined();
+  });
+
+  it("a one-second window over the byte limit is skipped with a byte-limit warning", async () => {
+    await monStore.upsert("c1", { ...MON, cursor: NOW - 1 });
+    const burst = Array.from({ length: 10 }, (_, i) => row(NOW - 1, i));
+    const m = byteHarness(burst);
+    await m.pollVeloMonitor("c1", MON.id);
+    m.stopVeloMonitorTimer("c1", MON.id);
+    const after = await monStore.get("c1", MON.id);
+    expect(after!.status).toBe("active");
+    expect(after!.cursor).toBe(NOW);
+    expect(after!.truncatedWarning).toMatchObject({ limit: LIMIT_BYTES, reason: "bytes" });
+    await vi.waitFor(async () => expect(await activity.load("c1")).toHaveLength(1));
+    const [entry] = await activity.load("c1");
+    expect(entry.action).toBe("velo-monitor-byte-limit");
+    expect(entry.detail).toContain("DFIR_VELOCIRAPTOR_COLLECT_MAX_OUTPUT");
+    expect(entry.detail).not.toContain("DFIR_VELOCIRAPTOR_MAX_ROWS");
+  });
+
+  it("any other read error still holds the cursor in error", async () => {
+    await monStore.upsert("c1", MON);
+    const m = byteHarness([], new Error("unknown client"));
+    await m.pollVeloMonitor("c1", MON.id);
+    m.stopVeloMonitorTimer("c1", MON.id);
+    const after = await monStore.get("c1", MON.id);
+    expect(after!.status).toBe("error");
+    expect(after!.cursor).toBe(MON.cursor);
+    expect(after!.lastError).toContain("unknown client");
   });
 });

@@ -8,13 +8,15 @@ import type { VeloMonitor, VeloMonitorTruncation } from "../../analysis/veloMoni
 
 // Read a monitoring artifact's rows for one client in a half-open-ish time window [start, end] (epoch
 // seconds). `truncated` = the window held more rows than the row limit and `rows` is only the first
-// part of it (#3819) — the server's VelociraptorClient.monitorResults adapts to this.
+// part of it (#3819) — the server's VelociraptorClient.monitorResults adapts to this. `overBytes` =
+// the read was stopped at the output byte limit (`limitBytes`) and returned nothing (#3821); it comes
+// with `truncated: true`, so the window is split the same way.
 export type MonitorReader = (
   clientId: string,
   artifact: string,
   startEpoch: number,
   endEpoch: number,
-) => Promise<{ rows: unknown[]; truncated: boolean }>;
+) => Promise<{ rows: unknown[]; truncated: boolean; overBytes?: boolean; limitBytes?: number }>;
 
 // Ingest the new rows for a monitor; resolves to the number of forensic events actually added (for the
 // running "+N events" stat). Throwing is fine — pollMonitorOnce catches it into the monitor's lastError.
@@ -103,7 +105,7 @@ interface WindowRead {
   truncation?: VeloMonitorTruncation; // set only when even the narrowest window was cut
 }
 
-// Read [start, end], halving the window while the read is over the row limit (#3819). A read that is
+// Read [start, end], halving the window while the read is over the row or byte limit (#3819, #3821). A read that is
 // not cut is complete for its window whatever order the rows come back in (all-clients reads are
 // grouped by client, not by time), so the cut rows are discarded and the narrower window read
 // instead. The rest of the window is read by the next polls. Only a window that cannot be split any
@@ -122,11 +124,10 @@ async function readCompleteWindow(
     res = await read(monitor.clientId, monitor.artifact, start, end);
   }
   if (!res.truncated) return { rows: res.rows, end };
-  return {
-    rows: res.rows,
-    end,
-    truncation: { windowStart: start, windowEnd: end, limit: res.rows.length, at: nowIso },
-  };
+  const truncation: VeloMonitorTruncation = res.overBytes
+    ? { windowStart: start, windowEnd: end, limit: res.limitBytes ?? 0, at: nowIso, reason: "bytes" }
+    : { windowStart: start, windowEnd: end, limit: res.rows.length, at: nowIso };
+  return { rows: res.rows, end, truncation };
 }
 
 // True when a successful poll stopped short of `nowEpoch` because it read only part of its window

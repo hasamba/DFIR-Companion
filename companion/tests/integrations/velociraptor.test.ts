@@ -19,6 +19,7 @@ import {
   parseArtifactParams,
   parseArtifactSources,
   spawnVqlRunner,
+  VeloOutputLimitError,
   type VeloClientRecord,
   type VelociraptorApiConfig,
   type VqlRunner,
@@ -2233,6 +2234,17 @@ describe.skipIf(process.platform === "win32")("spawnVqlRunner output decoding", 
         maxOutputBytes: 60,
       }),
     ).rejects.toThrow(/exceeded 60 bytes/);
+  });
+
+  // #3821: the cap rejection is tagged, so a live monitor can narrow its window instead of failing.
+  it("rejects an over-cap read with a VeloOutputLimitError carrying the byte limit", async () => {
+    const shim = writeNodeShim(join(shimDir, "velo-big-tag"), writeOnceScript("x".repeat(200)));
+    const err = await spawnVqlRunner({ ...cfg, binary: shim })(["SELECT * FROM info()"], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 60,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VeloOutputLimitError);
+    expect((err as VeloOutputLimitError).limitBytes).toBe(60);
   });
 
   // Without `-v` the CLI logs NOTHING: a refused hunt() exits 0 with `{"Hunt":null}` and an empty

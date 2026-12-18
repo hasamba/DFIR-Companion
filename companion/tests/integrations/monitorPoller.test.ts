@@ -310,3 +310,52 @@ describe("pollMonitorOnce over the row limit (#3819)", () => {
     expect(mergePolledMonitor(before, before, polled).truncatedWarning).toEqual(warning);
   });
 });
+
+// #3821: a read over the OUTPUT BYTE limit used to fail the poll and retry the same (growing) window
+// forever. The reader now reports it as `overBytes`, and the poll splits the window exactly as it does
+// for the row limit.
+describe("pollMonitorOnce over the byte limit (#3821)", () => {
+  const LIMIT_BYTES = 4096;
+
+  it("a byte-limit read is split, not retried whole", async () => {
+    const ingested: unknown[][] = [];
+    const out = await pollMonitorOnce(mon({ cursor: 1000 }), {
+      read: async (_c, _a, start, end) =>
+        end - start > 500
+          ? { rows: [], truncated: true, overBytes: true, limitBytes: LIMIT_BYTES }
+          : { rows: [{ _ts: 1100 }, { _ts: 1400 }], truncated: false },
+      ingest: async (_m, rows) => {
+        ingested.push(rows);
+        return rows.length;
+      },
+      now: () => 2000,
+    });
+    expect(ingested).toEqual([[{ _ts: 1100 }, { _ts: 1400 }]]);
+    expect(out.cursor).toBe(1500);
+    expect(out.status).toBe("active");
+    expect(out.lastError).toBeUndefined();
+    expect(out.truncatedWarning).toBeUndefined();
+  });
+
+  it("byte limit at the one-second floor warns and moves on", async () => {
+    let ingestCalls = 0;
+    const out = await pollMonitorOnce(mon({ cursor: 1000 }), {
+      read: async () => ({ rows: [], truncated: true, overBytes: true, limitBytes: LIMIT_BYTES }),
+      ingest: async () => {
+        ingestCalls++;
+        return 0;
+      },
+      now: () => 1001,
+    });
+    expect(ingestCalls).toBe(0);
+    expect(out.status).toBe("active");
+    expect(out.cursor).toBe(1001);
+    expect(out.lastError).toBeUndefined();
+    expect(out.truncatedWarning).toMatchObject({
+      windowStart: 1000,
+      windowEnd: 1001,
+      limit: LIMIT_BYTES,
+      reason: "bytes",
+    });
+  });
+});
