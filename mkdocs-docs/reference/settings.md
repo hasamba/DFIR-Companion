@@ -28,6 +28,11 @@ behind a self-signed certificate is dead without one of them, and the error it f
 setting at all, so burying the flag under All left the connect flow failing with no visible knob to
 reach for. Prefer a `_CA` bundle where you have one: it keeps verification on.
 
+A **Skip TLS verify** switch shows **true** for every value the server reads as on — `1`, `true`,
+`yes` or `on`, in any case — and **false** for any other value. So a hand-written
+`DFIR_MISP_INSECURE=1` shows as true, not as the default. Saving without a change leaves the line
+in `.env` exactly as it was.
+
 ### Clearing a setting
 
 Emptying a text field and saving **removes** that setting from `.env`, so its default applies again.
