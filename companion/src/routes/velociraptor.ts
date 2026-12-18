@@ -6,6 +6,7 @@ import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { parseVeloRef, EXTERNAL_IMPORT_NEEDS_SERVER } from "../analysis/veloRef.js";
 import { preflightBundleArtifacts } from "../integrations/velociraptor/bundlePreflight.js";
 import { launchWithUnheldToolHint } from "../integrations/velociraptor/artifactTools.js";
+import { huntTargetFromBody } from "../integrations/velociraptor/huntTarget.js";
 import {
   type HuntTarget,
   type VeloArtifactInfo,
@@ -69,16 +70,6 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
   const { options } = ctx;
   const logLine = (msg: string): void => ctx.serverLogger.info(msg);
   const gate = requireBodyCaseUnlocked(ctx); // a locked case named by body/?caseId= needs its unlock
-  // Module-private copy of createApp's (non-exported) toStringArray for the moved run-bundle/deploy-hunt bodies.
-  const toStringArray = (v: unknown): string[] => {
-    if (typeof v === "string")
-      return v
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    if (Array.isArray(v)) return v.map((s) => String(s).trim()).filter(Boolean);
-    return [];
-  };
   // `?refresh=1` on the artifact-catalog routes = bypass the client's short-TTL catalog cache.
   const isRefresh = (req: Request): boolean => {
     const v = String(req.query?.refresh ?? "").toLowerCase();
@@ -449,11 +440,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
 
       const { waitMinutes, timeoutSeconds, expirySeconds, cpuLimit } = runBundleTimings(bundle, req.body);
       const os = bundleHuntOs(bundle, req.body?.os); // an OS-set bundle hunts its OS, whatever was sent
-      const target: HuntTarget = {
-        includeLabels: toStringArray(req.body?.includeLabels),
-        excludeLabels: toStringArray(req.body?.excludeLabels),
-        os,
-      };
+      const target: HuntTarget = huntTargetFromBody(req.body, os); // a bad label is a 400 here (#3791)
       const minSeverity = parseMinSeverity(req.body?.minSeverity); // applied to the import at collect time
       // A dwell-window-gated bundle (e.g. Dwell-Time Triage) records which window it was launched for,
       // and must not run untargeted — those raw host artifacts are only meaningful for a bounded window.

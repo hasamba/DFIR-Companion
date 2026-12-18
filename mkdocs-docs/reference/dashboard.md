@@ -1192,7 +1192,9 @@ The case-scoped half of Velociraptor. Everything on this panel lands in the conn
   cannot combine labels with an OS in one hunt, so a run with any label targets the labels and does
   not name the bundle's OS: a labelled host on another OS gets the hunt too, and artifacts with their
   own OS check skip it. The launch note and the job card say so, and warn when Velociraptor stored a
-  different target than the one you chose. The job card above the list shows the running hunt, with **Collect now**
+  different target than the one you chose. A label with any character other than letters A-Z,
+  digits, space, `.`, `_` and `-` is refused and the hunt is not started, so a label is never
+  rewritten or dropped into a wider hunt; **Copy as VQL** refuses it the same way. The job card above the list shows the running hunt, with **Collect now**
   to pull early and **Cancel** to stop it. Cancel asks what to do in Velociraptor: nothing (stop
   tracking it here only; the hunt keeps running there), stop the hunt (its results stay on the
   server), or delete the hunt and its results from the server (needs the server-admin permission).
