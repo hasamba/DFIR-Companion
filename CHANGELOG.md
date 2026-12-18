@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Busiest period stops at the attack on cloud cases** — one setup account's build rows count at most 10 an hour, hours must keep half the peak, and the run warning says why the window was chosen (closes #3828)
 - **Duplicate-host hold alert after import** — the "Analysis on hold" push is sent once per set of pairs, after the import finishes, and the panel no longer stays hidden during a busy import (closes #3822)
 - **App Gateway WAF rows keep their own row** — a WAF row no longer merges into an unrelated access row from another file with the same record number (closes #3774)
 - **Defender processes started through WMI** — `ProcessCreatedUsingWmiQuery` rows are graded and shown like `ProcessCreated`, with WmiPrvSE as the parent (closes #3745)

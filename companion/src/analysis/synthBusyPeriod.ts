@@ -1,5 +1,6 @@
 import type { ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
+import { hasCloudProvenance } from "./cloudOnlyCase.js";
 
 /**
  * The busiest period of suspicious activity, for the synthesis prompt budget (#3708).
@@ -18,6 +19,14 @@ import { byEventTime } from "./forensicSort.js";
  * between the first and the last suspicious row. Otherwise there is no busy period and nothing
  * changes.
  *
+ * CLOUD CASES (#3828). One setup account's thousands of High build operations made the lab build the
+ * peak, and the 10% edge then grew the period over the whole build afternoon into the attack. When any
+ * suspicious row is a cloud row naming an account or source address, each account + source address
+ * pair counts at most BUSY_IDENTITY_HOUR_CAP rows an hour (a row without one still weighs 1), and a
+ * neighbouring hour must keep BUSY_IDENTITY_EDGE_FRACTION of the peak. A setup account's flood weighs
+ * as much as one busy attacker, and an attack from several accounts or addresses outweighs it. A case with no such row (an endpoint case) is
+ * measured exactly as before. BUSY_MIN_ROWS and the half-span test always count rows and hours.
+ *
  * Reads only the rows it is given — the scoped forensic timeline the prompt is built from, never the
  * super-timeline (CLAUDE.md §7). Pure.
  */
@@ -29,11 +38,17 @@ export interface BusyPeriod {
   endMs: number;
   start: string;
   end: string;
+  /** Why these hours, in the analyst's words, for the run warning (#3828). */
+  reason: string;
 }
 
 const HOUR_MS = 3_600_000;
 /** A neighbouring hour belongs to the period when it holds at least this share of the peak hour. */
 export const BUSY_EDGE_FRACTION = 0.1;
+/** On a cloud case, one account + source address pair counts at most this many rows an hour. */
+export const BUSY_IDENTITY_HOUR_CAP = 10;
+/** On a cloud case, a neighbouring hour belongs when it keeps this share of the peak hour's weight. */
+export const BUSY_IDENTITY_EDGE_FRACTION = 0.5;
 /** Fewer suspicious rows than this inside the period is not a burst worth a reserved share. */
 export const BUSY_MIN_ROWS = 20;
 /** Share of the anchor seats (after Critical rows) held for High rows inside the busy period. */
@@ -47,36 +62,86 @@ function eventMs(e: ForensicEvent): number {
   return Date.parse(e.timestamp);
 }
 
-/** The busiest period of Critical/High/Medium rows, or null when the activity has no clear burst. */
-export function findBusyPeriod(events: readonly ForensicEvent[]): BusyPeriod | null {
-  const buckets = new Map<number, number>();
+const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
+
+/** `<account>|<source address>` for a cloud row that names either, else null (#3828). */
+function cloudIdentity(e: ForensicEvent): string | null {
+  if (!hasCloudProvenance(e) && !e.canonical?.cloud) return null;
+  const c = e.canonical;
+  const account = lower(c?.actor?.name || c?.account?.name || c?.cloud?.principalId || c?.actor?.id);
+  const address = lower(c?.network?.source?.address);
+  return account || address ? `${account}|${address}` : null;
+}
+
+interface Hour {
+  rows: number;
+  anonymous: number;
+  identities: Map<string, number>;
+}
+
+const REASON_BY_ROWS = "the densest hours of suspicious rows; hours under a tenth of the peak are left out";
+const REASON_BY_IDENTITY = `the densest hours of suspicious rows, one account and source address counting at most ${BUSY_IDENTITY_HOUR_CAP} rows an hour; hours under half the peak are left out`;
+
+/** Hourly buckets of the dated Critical/High/Medium rows, and whether any is a cloud identity row. */
+function hourBuckets(events: readonly ForensicEvent[]): { buckets: Map<number, Hour>; byIdentity: boolean } {
+  const buckets = new Map<number, Hour>();
+  let byIdentity = false;
   for (const e of events) {
     if (!SUSPICIOUS.has(e.severity)) continue;
     const ms = eventMs(e);
     if (Number.isNaN(ms)) continue;
     const hour = Math.floor(ms / HOUR_MS);
-    buckets.set(hour, (buckets.get(hour) ?? 0) + 1);
+    const b = buckets.get(hour) ?? { rows: 0, anonymous: 0, identities: new Map<string, number>() };
+    buckets.set(hour, b);
+    b.rows++;
+    const id = cloudIdentity(e);
+    if (id === null) b.anonymous++;
+    else {
+      b.identities.set(id, (b.identities.get(id) ?? 0) + 1);
+      byIdentity = true;
+    }
   }
+  return { buckets, byIdentity };
+}
+
+/** The busiest period of Critical/High/Medium rows, or null when the activity has no clear burst. */
+export function findBusyPeriod(events: readonly ForensicEvent[]): BusyPeriod | null {
+  const { buckets, byIdentity } = hourBuckets(events);
   if (buckets.size === 0) return null;
+  const weight = (h: number): number => {
+    const b = buckets.get(h);
+    if (!b) return 0;
+    if (!byIdentity) return b.rows;
+    let w = b.anonymous;
+    for (const n of b.identities.values()) w += Math.min(n, BUSY_IDENTITY_HOUR_CAP);
+    return w;
+  };
   const hours = [...buckets.keys()].sort((a, b) => a - b);
   let peak = hours[0];
-  for (const h of hours) if ((buckets.get(h) ?? 0) > (buckets.get(peak) ?? 0)) peak = h;
-  const floor = (buckets.get(peak) ?? 0) * BUSY_EDGE_FRACTION;
-  const busy = (h: number): boolean => buckets.has(h) && (buckets.get(h) ?? 0) >= floor;
+  for (const h of hours) if (weight(h) > weight(peak)) peak = h;
+  const floor = weight(peak) * (byIdentity ? BUSY_IDENTITY_EDGE_FRACTION : BUSY_EDGE_FRACTION);
+  const busy = (h: number): boolean => buckets.has(h) && weight(h) >= floor;
   let first = peak;
   let last = peak;
   while (busy(first - 1)) first--;
   while (busy(last + 1)) last++;
 
   let inside = 0;
-  for (let h = first; h <= last; h++) inside += buckets.get(h) ?? 0;
-  const total = [...buckets.values()].reduce((n, c) => n + c, 0);
+  for (let h = first; h <= last; h++) inside += buckets.get(h)?.rows ?? 0;
+  let total = 0;
+  for (const b of buckets.values()) total += b.rows;
   const spanHours = hours[hours.length - 1] - hours[0] + 1;
   const periodHours = last - first + 1;
   if (inside < BUSY_MIN_ROWS || inside === total || periodHours * 2 > spanHours) return null;
   const startMs = first * HOUR_MS;
   const endMs = (last + 1) * HOUR_MS;
-  return { startMs, endMs, start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() };
+  return {
+    startMs,
+    endMs,
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+    reason: byIdentity ? REASON_BY_IDENTITY : REASON_BY_ROWS,
+  };
 }
 
 /** Whether a row's timestamp falls inside the period. An undated row is never inside. */

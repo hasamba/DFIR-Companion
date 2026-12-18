@@ -284,6 +284,7 @@ export function auditCoverage(i: CoverageInput): CoverageAudit {
         ? {
             start: i.busyPeriod.start,
             end: i.busyPeriod.end,
+            reason: i.busyPeriod.reason,
             ...splitByBusyPeriod(i.promptEvents, i.busyPeriod),
             signInSeats: i.signInSeats ?? 0,
           }

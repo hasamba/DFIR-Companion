@@ -218,6 +218,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "agnostic",
     why: "an extra must-match field in the export-copy fold key (#3708): two copies of one Azure record carry the same address whatever its provenance, and a mismatch only blocks the fold — it never names a host",
   },
+  "synthBusyPeriod.ts": {
+    kind: "agnostic",
+    why: "half of the account + source address pair the busiest-period density counts once an hour (#3828): it only groups one account's rows and never names a host",
+  },
   "synthSignInSeats.ts": {
     kind: "agnostic",
     why: "half of the account + source address pair key for the out-of-burst sign-in seats (#3733): it only groups a spray's rows into one seat per pair and never names a host",
