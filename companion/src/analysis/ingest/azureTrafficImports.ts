@@ -114,7 +114,7 @@ function deltaBody(parsed: AzureTrafficParseResult, idPrefix: string) {
     mitreTechniques: [],
     forensicEvents: parsed.events.map((e, i) => ({
       ...e,
-      id: `${idPrefix}e${i + 1}`,
+      id: e.id || `${idPrefix}e${i + 1}`, // a fleet summary keeps its stable id (#3829)
       sources: e.sources?.length ? e.sources : [AZURE_TRAFFIC_SOURCE],
     })),
     threadsOpened: [],
@@ -196,7 +196,9 @@ async function commitAzureTraffic(
     describeFloor(parsedRaw.events.length, parsed.events.length) +
     (detail ? `, ${detail}` : "") +
     `, ${parsed.iocs.length} IOC(s). Flows are grouped per capturing NIC, flow tuple and UTC day; bytes ` +
-    `are summed over the group's intervals; VM names are Azure's own annotation; a threat verdict is ` +
+    `are summed over the group's intervals; bulk traffic from most hosts to one external address in a day ` +
+    `is graded as a fleet pattern (each host Low, one summary row) within this upload only; ` +
+    `VM names are Azure's own annotation; a threat verdict is ` +
     `traffic analytics' (MaliciousFlow, or an NTAIpDetails row in this file or already in the case; ` +
     `a graded flow an earlier import left over the event cap, or one under the severity floor, cannot be ` +
     `re-graded)` +
