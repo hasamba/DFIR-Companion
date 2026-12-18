@@ -302,6 +302,7 @@
     "azureTrafficAnalytics.ts": "analysis/ingest",
     "azureTrafficDetect.ts": "analysis/ingest",
     "azureTrafficFile.ts": "analysis/ingest",
+    "azureTrafficFleet.ts": "analysis/ingest",
     "azureTrafficGrade.ts": "analysis/ingest",
     "azureTrafficRows.ts": "analysis/ingest",
     "collectionInventory.ts": "analysis/ai",

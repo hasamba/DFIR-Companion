@@ -13,7 +13,10 @@
 //     marking either endpoint — Allowed -> High, Denied -> Low;
 //   - bytes leaving the workload (private side) to a public peer, per group: an external peer >= 1 GiB
 //     High, >= 100 MiB Medium; an Azure-owned (AzurePublic) peer >= 1 GiB Medium. Absolute volume, not a
-//     baseline: a day split across UTC midnight is two groups;
+//     baseline: a day split across UTC midnight is two groups. EXCEPT a fleet destination (#3829,
+//     azureTrafficFleet.ts): when most of the day's internet-facing workloads each sent >= 100 MiB to the
+//     same external address, each host's flow is Low and one Medium summary row names the fleet; a host
+//     sending 10x the other hosts' median keeps High;
 //   - denied-then-allowed: an Allowed group whose capture point, flow tuple and direction had a Denied
 //     interval earlier the same UTC day -> Medium.
 // The highest applicable grade wins and every reason is printed on the row.
@@ -67,9 +70,11 @@ import {
   isAllowedStatus,
   preGradeRow,
   threatSeverity,
+  type FleetContext,
   type GroupFacts,
 } from "./azureTrafficGrade.js";
 import { addThreatLabel, AZURE_TRAFFIC_IMPORTER } from "./azureThreatMerge.js";
+import { FleetTally } from "./azureTrafficFleet.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 
 type Row = Record<string, unknown>;
@@ -254,6 +259,9 @@ export class AzureTrafficBuilder {
   private readonly facts = new Map<string, GroupFacts>();
   private readonly denied = new Map<string, number>(); // capture+tuple+direction+day -> earliest Denied start
   private readonly threats = new Map<string, string>(); // ip -> threat label (same-file NTAIpDetails)
+  // Bytes per external address, day and host (#3829); an address with a threat verdict is never a fleet.
+  private readonly fleet = new FleetTally((ip) => this.threatPeer(ip));
+  private readonly maliciousPeers = new Set<string>(); // public peers of MaliciousFlow rows
   private readonly identify = createLineIdentifier("azure-traffic-analytics");
   private readonly gate;
   // The import's tagger pre-grade (#3727), applied once per FINISHED row in finish() (#3753).
@@ -327,7 +335,11 @@ export class AzureTrafficBuilder {
 
   private fold(item: GateItem, verdict?: RecordVerdict, identity?: CloudRecordIdentity): void {
     // A denial the case already holds is still context for this export's allows (never counted again).
-    if (item.kind === "pair") this.noteDenied(item.fields, item.pair);
+    // So is a pair it already holds for the fleet tally (#3829): a partial re-import still sees the fleet.
+    if (item.kind === "pair") {
+      this.noteDenied(item.fields, item.pair);
+      this.fleet.note(item.fields, item.pair);
+    }
     if (verdict === "duplicate") return;
     if (item.kind === "threat") {
       const t = item.threat;
@@ -360,7 +372,7 @@ export class AzureTrafficBuilder {
     let facts = this.facts.get(key);
     const isNew = !facts;
     if (!facts) {
-      facts = { fields: f, threat: item.threat, leaving: 0, pairKey: this.pairKey(f, pair) };
+      facts = { fields: f, threat: item.threat, leaving: 0, pairKey: this.pairKey(f, pair), pair };
       if (this.pastBound(item) && !this.holdPastBound(item, key, facts))
         return void this.result.groupOverflow++;
       this.facts.set(key, facts);
@@ -370,8 +382,10 @@ export class AzureTrafficBuilder {
     if (item.threat) {
       facts.threat = item.threat;
       const peer = isPrivateAddress(pair.src) ? pair.dst : pair.src;
-      if (!isPrivateAddress(peer))
+      if (!isPrivateAddress(peer)) {
         addIoc(this.sink, "ip", peer, undefined, "Azure traffic analytics MaliciousFlow");
+        this.maliciousPeers.add(peer);
+      }
     }
     // A group's text and identity come from its first row (all rows are Info until finish), so a later row
     // carries only what the aggregator folds — building its envelope would be thrown away.
@@ -408,6 +422,10 @@ export class AzureTrafficBuilder {
     return true;
   }
 
+  private threatPeer(ip: string): boolean {
+    return this.maliciousPeers.has(ip) || this.threats.has(ip) || !!this.opts.knownThreats?.has(ip);
+  }
+
   private knownThreat(pair: FlowPair): boolean {
     const known = this.opts.knownThreats;
     return !!known && (known.has(pair.src) || known.has(pair.dst));
@@ -440,7 +458,10 @@ export class AzureTrafficBuilder {
     await this.gate.drain();
     const { events } = this.agg.finish();
     // The importer's grade, then the tagger's rules on the final row, both before the cut (#3753).
-    const graded = events.map((e) => preGradeRow(this.regrade(e), this.preGrader));
+    const flows = events.map((e) => preGradeRow(this.regrade(e), this.preGrader));
+    // One derived row per fleet destination this upload adds flows to (#3829): not a flow group.
+    const fleetRows = this.fleetSummaries(flows).map((e) => preGradeRow(e, this.preGrader));
+    const graded = [...flows, ...fleetRows];
     const max = this.opts.maxEvents ?? maxEventsDefault();
     const kept = capEvents(graded, max);
     const keptSet = new Set(kept);
@@ -452,12 +473,13 @@ export class AzureTrafficBuilder {
         SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
         (a.timestamp || "~").localeCompare(b.timestamp || "~"),
     );
-    const represented = kept.reduce((n, e) => n + (e.count ?? 1), 0);
+    const fleetSet = new Set(fleetRows);
+    const represented = kept.reduce((n, e) => n + (fleetSet.has(e) ? 0 : (e.count ?? 1)), 0);
     return {
       ...this.result,
       events: kept,
       iocs: [...this.sink.values()].slice(0, this.opts.maxIocs ?? 5000),
-      groups: graded.length,
+      groups: flows.length,
       kept: kept.length,
       overCap,
       overflow,
@@ -465,17 +487,30 @@ export class AzureTrafficBuilder {
     };
   }
 
-  private regrade(e: SiemEvent): SiemEvent {
+  private factsOf(e: SiemEvent): GroupFacts | undefined {
     const conflict = !!e.aggKey?.endsWith(CONFLICT_SUFFIX); // cloudRecordGate.ts splits a conflicting record's key
-    const facts = e.aggKey
+    return e.aggKey
       ? this.facts.get(conflict ? e.aggKey.slice(0, -CONFLICT_SUFFIX.length) : e.aggKey)
       : undefined;
+  }
+
+  private regrade(e: SiemEvent): SiemEvent {
+    const facts = this.factsOf(e);
     if (!facts) return e; // a threat-intelligence row: graded and described at mapping
-    return this.gradeWith(e, facts, conflict);
+    const fleet = facts.pair ? this.fleet.contextOf(facts.fields, facts.pair) : undefined;
+    return this.gradeWith(e, facts, !!e.aggKey?.endsWith(CONFLICT_SUFFIX), fleet);
+  }
+
+  private fleetSummaries(flows: readonly SiemEvent[]): SiemEvent[] {
+    const groups = flows.flatMap((event) => {
+      const facts = this.factsOf(event);
+      return facts?.pair ? [{ event, fields: facts.fields, pair: facts.pair }] : [];
+    });
+    return this.fleet.summaries(groups);
   }
 
   /** The row with the importer's grade and text for these group facts. */
-  private gradeWith(e: SiemEvent, facts: GroupFacts, conflict = false): SiemEvent {
+  private gradeWith(e: SiemEvent, facts: GroupFacts, conflict = false, fleet?: FleetContext): SiemEvent {
     const known = this.opts.knownThreats;
     const inUpload = facts.threat || this.threats.get(e.srcIp ?? "") || this.threats.get(e.dstIp ?? "") || "";
     const threat = inUpload || known?.get(e.srcIp ?? "") || known?.get(e.dstIp ?? "") || "";
@@ -486,7 +521,7 @@ export class AzureTrafficBuilder {
       /^allowed$/i.test(facts.fields.status) &&
       deniedAt < lastAt &&
       lastAt - deniedAt < DAY_MS;
-    const grade = gradeFlowGroup({ ...facts, threat }, deniedBefore);
+    const grade = gradeFlowGroup({ ...facts, threat }, deniedBefore, fleet);
     const description = describeFlowGroup(e, facts, grade.reasons) + (conflict ? RECORD_CONFLICT_NOTE : "");
     const canonical =
       e.canonical && threat
