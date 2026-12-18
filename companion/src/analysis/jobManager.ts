@@ -10,6 +10,7 @@ import {
   abortError,
   callQuietly,
   deferred,
+  jobFailureOf,
   ledgerWriteFailure,
   nextAdmissibleJob,
   toError,
@@ -51,7 +52,6 @@ import {
   dropCaseJobs,
   isTerminal,
   type Job,
-  type JobFailure,
   type JobKind,
   type JobPriority,
   type JobResourceBudget,
@@ -375,16 +375,10 @@ export class JobManager {
   }
 
   async fail(jobId: string, error: unknown, options: FailureOptions = {}): Promise<void> {
-    const message = error instanceof Error ? error.message : String(error);
-    await this.terminalTransition(jobId, (table, now) => {
-      const failure: JobFailure = {
-        code: options.code ?? "job_failed",
-        message,
-        retryable: options.retryable ?? false,
-        at: now,
-      };
-      return failJob(table, jobId, failure, now);
-    });
+    const caseId = getJob(this.table, jobId)?.caseId;
+    await this.terminalTransition(jobId, (table, now) =>
+      failJob(table, jobId, jobFailureOf(error, caseId, options, now), now),
+    );
   }
 
   /** #2425: open/close a live job's Cancel; synchronous, so a signal check right after is atomic with cancel. */

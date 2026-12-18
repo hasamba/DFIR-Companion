@@ -52,7 +52,7 @@ import { parseImporterSpec } from "../analysis/importerSpec.js";
 import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/custodyManifest.js";
 import { getImporterPrompt } from "../analysis/pipeline.js";
 import { registerVelociraptorSettingsRoutes } from "./velociraptorSettings.js";
-import { answerArchiveFailure } from "./archiveFailure.js";
+import { answerArchiveFailure, answerCaseFailure } from "./archiveFailure.js";
 import { logExportSkip } from "./exportSkipLog.js"; // #3180
 import {
   getEnvForSettings,
@@ -612,7 +612,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
     } catch (err) {
       if (err instanceof ZodError)
         return res.status(400).json({ error: err.issues.map((i) => i.message).join("; ") });
-      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, caseId, lockedWriteStatus(err));
     }
   });
   // User-authored declarative importers (external plugin layer). GLOBAL, shared across cases — these

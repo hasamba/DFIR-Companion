@@ -12,6 +12,7 @@
 import { copyFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { withCaseWrite } from "./caseIncarnation.js";
+import { StateFileCorruptError } from "./stateFileCorrupt.js";
 
 /** An array schema that keeps every row `row` accepts and drops the rest. A non-array reads as []. */
 export function lenientRows<T extends z.ZodTypeAny>(row: T) {
@@ -67,4 +68,31 @@ export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promis
     return keepDamagedCopy(path);
   }
   return isDamaged(raw, row) ? keepDamagedCopy(path) : null;
+}
+
+/**
+ * #3798: read a side file's rows through `schema`. A missing file is no rows. A file that is not
+ * valid JSON throws StateFileCorruptError naming the case and the file, with a FIXED reason (the raw
+ * parser text never reaches the analyst, as in #2783). Valid JSON that is not an array is left to
+ * `schema` (lenientRows reads it as []).
+ */
+export async function readSideRows<T>(
+  path: string,
+  where: { caseId: string; file: string; consequence: string },
+  schema: z.ZodType<T[], z.ZodTypeDef, unknown>,
+): Promise<T[]> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new StateFileCorruptError(where.caseId, where.file, where.consequence, "it is not valid JSON");
+  }
+  return schema.parse(raw);
 }

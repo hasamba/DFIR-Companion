@@ -1,10 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { normalizeExhaustion } from "./hypothesisExhaustion.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { preserveIfDamaged } from "../storage/lenientRows.js";
+import { preserveIfDamaged, readSideRows } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import {
   type Hypothesis,
@@ -61,15 +60,15 @@ export class HypothesisStore {
   }
 
   async load(caseId: string): Promise<Hypothesis[]> {
-    try {
-      const parsed = hypothesesSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-      // Backfill statusHistory (issue #95) for hypotheses persisted before that field existed.
-      // #2415: a stored non-open hypothesis is never exhausted (records written before that fix).
-      return parsed.map(ensureHypothesisStatusHistory).map(normalizeExhaustion);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    const where = {
+      caseId,
+      file: "hypotheses.json",
+      consequence: "Restore it from a backup to see its hypotheses.",
+    };
+    const parsed = await readSideRows(this.path(caseId), where, hypothesesSchema);
+    // Backfill statusHistory (issue #95) for hypotheses persisted before that field existed.
+    // #2415: a stored non-open hypothesis is never exhausted (records written before that fix).
+    return parsed.map(ensureHypothesisStatusHistory).map(normalizeExhaustion);
   }
 
   private async save(caseId: string, hypotheses: Hypothesis[]): Promise<void> {

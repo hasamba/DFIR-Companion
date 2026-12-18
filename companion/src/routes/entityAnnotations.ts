@@ -3,6 +3,7 @@ import { resolveStoredTargets } from "../analysis/eventAliasLookup.js";
 import { eventAliasSource } from "../analysis/eventAliasRead.js";
 import { MAX_TAGGER_ROW_IDS, taggerTagsForRows } from "../analysis/taggerRowTags.js";
 import type { RouteContext } from "./context.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 
 const TAGGER_PAGE_DEFAULT = 500;
 const TAGGER_PAGE_MAX = 5000;
@@ -30,7 +31,7 @@ export function registerEntityAnnotationRoutes(app: Express, ctx: RouteContext):
         .status(200)
         .json(await resolveStoredTargets(eventAliasSource(options.stateStore), req.params.id, comments));
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id);
     }
   });
 
@@ -59,7 +60,7 @@ export function registerEntityAnnotationRoutes(app: Express, ctx: RouteContext):
       res.setHeader("X-Tagger-Tags-Version", taggerVersion);
       return res.status(200).json(await resolveStoredTargets(aliases, req.params.id, tags));
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id);
     }
   });
 
@@ -79,7 +80,7 @@ export function registerEntityAnnotationRoutes(app: Express, ctx: RouteContext):
       const eventTaggerTags = await taggerTagsForRows(options.tagsStore, aliases, req.params.id, ids);
       return res.status(200).json({ eventTaggerTags });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id);
     }
   });
 }

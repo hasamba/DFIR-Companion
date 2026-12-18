@@ -189,6 +189,12 @@ currently unlocked and has a password set.
     unreadable"** instead of a password prompt. The server log names the damaged file. Restore
     `case.json` from a backup or a ZIP case archive; the case's evidence folders are not touched.
 
+    A damaged file inside the case's `state/` folder works the same way. If the case database
+    (`investigation.sqlite`) or a side file such as `comments.json`, `notebook.json` or
+    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event
+    and an import job all say **"Case "…": state/<file> is damaged and could not be read"**, naming
+    the file to restore, instead of a raw parser error.
+
 ## Permanently Deleting a Case
 
 **☰ Case lifecycle → 🗑️ Delete…** removes a case's directory for good — this cannot be undone. The

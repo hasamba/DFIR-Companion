@@ -17,6 +17,7 @@ import {
   sinceHandoffOf,
 } from "./handoffLoad.js";
 import type { RouteContext } from "./context.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 import { requestAuthentication } from "../auth/types.js";
 import { humanIdentityFor } from "./evidenceAttestation.js";
 
@@ -61,7 +62,8 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
         latestCheckpoint: latest ? summary(latest) : null,
       });
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      if (clientGone(res)) return undefined;
+      return answerCaseFailure(res, err, req.params.id);
     }
   });
 
