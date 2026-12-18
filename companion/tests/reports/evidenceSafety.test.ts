@@ -350,3 +350,123 @@ describe("checkEvidenceSafety at scale (#3787)", () => {
     ]);
   });
 });
+
+// #3847: #3787 left three branches scanning the whole output once per IOC — URLs and emails by
+// `includes`, and a domain core that is not `[\w.-]` (an IDN) by its own look-around RegExp.
+// A proxy case with thousands of URL IOCs froze an export for seconds. These pin the speed and
+// that each verdict still matches the per-IOC rule it replaced.
+describe("checkEvidenceSafety at scale for URL, email and IDN-domain IOCs (#3847)", () => {
+  function boundedOracle(value: string, output: string): boolean {
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\w.@-])${escaped}(?![\\w-]|\\.\\w)`).test(output);
+  }
+
+  function liveValues(state: InvestigationState, output: string): string[] {
+    return checkEvidenceSafety(state, output, { unescaped: false }).map((f) => f.value);
+  }
+
+  // Text that carries the characters the URL, email and IDN values start with, so the scan has
+  // real candidate positions to reject, not just spaces.
+  const FILLER =
+    "GET hxxps://www[.]example/index.html from host-x by user.name at bücher[.]example " +
+    "https://www.example.org/docs/page?id=1 mail user.name@example.org ü-ß <p>para</p> ";
+
+  function timed(state: InvestigationState, output: string): { live: string[]; ms: number } {
+    const t0 = Date.now();
+    const live = liveValues(state, output);
+    return { live, ms: Date.now() - t0 };
+  }
+
+  it("finishes 10000 URL IOCs sharing a long prefix over 5 MB quickly and finds the live ones", () => {
+    const state = emptyState("c1");
+    for (let i = 0; i < 10_000; i++) {
+      state.iocs.push({
+        id: `u${i}`,
+        type: "url",
+        value: `https://www.example.org/docs/page?id=${i + 1000}&drop=payload.ps1`,
+        firstSeen: "",
+      });
+    }
+    const live = [
+      "https://www.example.org/docs/page?id=1007&drop=payload.ps1",
+      "https://www.example.org/docs/page?id=10999&drop=payload.ps1",
+    ];
+    const output = FILLER.repeat(30_000) + `see ${live[1]} and x${live[0]}`;
+    const { live: found, ms } = timed(state, output);
+    expect(found).toEqual(live);
+    expect(ms).toBeLessThan(2000);
+  });
+
+  it("finishes 2000 IDN domain IOCs over 5 MB quickly and finds the live ones", () => {
+    const state = emptyState("c1");
+    for (let i = 0; i < 2000; i++) {
+      state.iocs.push({ id: `d${i}`, type: "domain", value: `bücher${i}.example`, firstSeen: "" });
+    }
+    const output = FILLER.repeat(30_000) + " (bücher17.example) bücher1999.example. xbücher5.example";
+    const { live, ms } = timed(state, output);
+    expect(live).toEqual(["bücher17.example", "bücher1999.example"]);
+    expect(ms).toBeLessThan(2000);
+  });
+
+  it("finishes 2000 email IOCs over 5 MB quickly and finds the live ones", () => {
+    const state = emptyState("c1");
+    for (let i = 0; i < 2000; i++) {
+      state.iocs.push({ id: `m${i}`, type: "other", value: `user.name${i}@example.org`, firstSeen: "" });
+    }
+    const output = FILLER.repeat(30_000) + " from user.name42@example.org and xuser.name7@example.org";
+    const { live, ms } = timed(state, output);
+    expect(live).toEqual(["user.name7@example.org", "user.name42@example.org"]);
+    expect(ms).toBeLessThan(2000);
+  });
+
+  it("agrees with the per-IOC rules on every edge context", () => {
+    const urls = ["https://www.example.org/a", "https://www.example.org/a/b", "http://bücher.example/x"];
+    const emails = ["actor@evil.example", "ü@bücher.example"];
+    const domains = ["bücher.example", "*.bücher.example", "пример.example", "a+b.example"];
+    const contexts = [
+      "",
+      "xhttps://www.example.org/a",
+      "https://www.example.org/a/b",
+      "https://www.example.org/",
+      "go http://bücher.example/x.",
+      "xactor@evil.example",
+      "actor@evil.example.net",
+      "ü@bücher.example",
+      "übücher.example",
+      "bücher.example.net",
+      "bücher.example. end",
+      "bücher.example",
+      "notbücher.example",
+      "xbücher.example then (bücher.example)",
+      "bücher.example-x bücher.example,",
+      "@bücher.example",
+      ".bücher.example",
+      "*.bücher.example",
+      "sub.пример.example",
+      "пример.example_",
+      "a+b.example",
+      "xa+b.example.",
+    ];
+    for (const context of contexts) {
+      for (const value of urls) {
+        const state = emptyState("c1");
+        state.iocs.push({ id: "u", type: "url", value, firstSeen: "" });
+        const live = liveValues(state, context).length === 1;
+        expect({ value, context, live }).toEqual({ value, context, live: context.includes(value) });
+      }
+      for (const value of emails) {
+        const state = emptyState("c1");
+        state.iocs.push({ id: "m", type: "other", value, firstSeen: "" });
+        const live = liveValues(state, context).length === 1;
+        expect({ value, context, live }).toEqual({ value, context, live: context.includes(value) });
+      }
+      for (const value of domains) {
+        const state = emptyState("c1");
+        state.iocs.push({ id: "d", type: "domain", value, firstSeen: "" });
+        const core = value.replace(/^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$/g, "");
+        const live = liveValues(state, context).length === 1;
+        expect({ value, context, live }).toEqual({ value, context, live: boundedOracle(core, context) });
+      }
+    }
+  });
+});
