@@ -121,6 +121,24 @@ export function sigmaKevNote(titles: readonly string[]): string {
   return `associated with Sigma rule ${shown}${more} matched in this case — may indicate an exploitation attempt; the match alone does not show which CVE was attempted or that it succeeded`;
 }
 
+// Caps for feed text placed in the synthesis-prompt digest (#3845). Well above the longest real
+// CISA values (a typical requiredAction is ~170 characters), so real entries are never cut.
+const DIGEST_NAME_MAX = 200;
+const DIGEST_ACTION_MAX = 400;
+// eslint-disable-next-line no-control-regex -- control characters are exactly what this strips
+const DIGEST_BREAK_RE = /[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g;
+
+// One feed field as digest text (#3845): line breaks, tabs and other control characters become a
+// single space, so a damaged or hostile feed cannot start a new (forged) line in the prompt; the
+// text is then bounded, ending in "…" when cut. The stored catalog keeps the feed text unchanged.
+function digestField(s: string, max: number): string {
+  const flat = s
+    .replace(DIGEST_BREAK_RE, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
 // Build a compact KEV digest block for the synthesis prompt. Returned string is empty when
 // there are no matches (costs no tokens on a case with no exploited CVEs). `sigmaTitles` maps a CVE
 // to the Sigma rules that associated it (#3597), so those lines say what the match does and does not prove.
@@ -133,7 +151,11 @@ export function buildKevDigest(
     const ransomNote = e.knownRansomwareCampaignUse === "Known" ? " [RANSOMWARE CAMPAIGN]" : "";
     const titles = sigmaTitles?.get(e.cveID);
     const sigma = titles?.length ? ` (${sigmaKevNote(titles)})` : "";
-    return `- ${e.cveID} (${e.vendorProject} ${e.product})${ransomNote}${sigma} — ${e.vulnerabilityName}. Patch: ${e.requiredAction}`;
+    const vendor = digestField(e.vendorProject, DIGEST_NAME_MAX);
+    const product = digestField(e.product, DIGEST_NAME_MAX);
+    const name = digestField(e.vulnerabilityName, DIGEST_NAME_MAX);
+    const action = digestField(e.requiredAction, DIGEST_ACTION_MAX);
+    return `- ${e.cveID} (${vendor} ${product})${ransomNote}${sigma} — ${name}. Patch: ${action}`;
   });
   return `KEV-MATCHED CVEs (CISA Known Exploited Vulnerabilities — actively exploited in the wild):\n${lines.join("\n")}\n\n`;
 }
