@@ -3,7 +3,16 @@ import { PresidioApprovalRequired } from "../analysis/presidio.js";
 import { HostMergeDecisionRequired } from "../analysis/hostDuplicateGate.js";
 import type { AiStatusEvent } from "../server.js";
 import { AuditLogNeedsRepairError } from "../storage/auditLogNeedsRepairError.js";
+import { isCaseWriteRefused, type CaseWriteRefusal } from "../storage/caseIncarnation.js";
 import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
+
+// #3853: what the analyst sees when the case-incarnation guard refuses a late write. The error's own
+// message names the absolute on-disk path; that stays in the server log, never in the response.
+const CASE_GONE_TEXT: Record<CaseWriteRefusal, string> = {
+  deleted: "The case was deleted while this request ran. Nothing was saved.",
+  replaced: "The case was deleted and a new case now uses its id. Nothing was saved.",
+  moved: "The case was archived or restored while this request ran. Nothing was saved.",
+};
 
 /**
  * What sendPipelineError needs to ALSO broadcast the approval gate over ai_status, for routes
@@ -70,5 +79,9 @@ export function sendPipelineError(res: Response, err: unknown, ctx?: PipelineErr
   // A damaged state/<file>.json (#2760): name the case and the file, never the bare parser text.
   if (err instanceof StateFileCorruptError)
     return res.status(409).json({ error: err.message, code: err.code, file: err.file });
+  // The case was deleted, replaced, archived or restored while the request ran (#3853): plain text,
+  // no path. 409, not 404 — the case may still exist under the same id.
+  if (isCaseWriteRefused(err))
+    return res.status(409).json({ error: CASE_GONE_TEXT[err.reason], code: err.code });
   return res.status(500).json({ error: (err as Error)?.message ?? String(err) });
 }
