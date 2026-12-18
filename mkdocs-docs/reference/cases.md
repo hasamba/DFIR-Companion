@@ -214,7 +214,9 @@ an archive in progress — try again" until it finishes.
 If the server stops in the middle of a delete (a crash or a forced kill while a large case is being
 removed), the case is already gone from the case list, and its remaining files sit in the hidden
 `.deleting` folder inside the cases folder. The next server start removes them and finishes the
-delete. A case folder that has files but no `case.json` (left by an interrupted delete on a version
+delete, including the cleanup of what belonged to the case outside its folder (team roles,
+background jobs, the server-set link, chat bindings). A server that stops after the files are gone
+but before that cleanup ran also finishes it at the next start. A case folder that has files but no `case.json` (left by an interrupted delete on a version
 before this behaviour) is not removed: the server log names its path at startup, so you can check
 it and delete it by hand.
 

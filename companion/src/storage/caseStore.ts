@@ -34,7 +34,7 @@ import { forgetCaseKeyedState } from "./caseKeyedState.js";
 import { SequenceAllocator, type SequenceKind } from "./sequenceAllocator.js";
 import { AppendOnlyLogTail } from "./appendOnlyLogTail.js";
 import { FolderMoveCounter } from "./caseFolderMoves.js";
-import { removeCaseFolder } from "./caseDeleteRecovery.js";
+import { clearDeletePending, removeCaseFolder } from "./caseDeleteRecovery.js";
 import { readLogTail, readMaxSequence, type LogScope } from "./auditLogFolds.js";
 import {
   CaseAlreadyExistsError,
@@ -327,11 +327,10 @@ export class CaseStore {
   // Runs under the metadata lock (#1808), so no case.json write lands during the rm. With
   // `closedOnly`, refuses a case that is not closed or archived AT THAT MOMENT: an archive-first
   // export can run long enough for the case to be reopened after the route's own status check.
-  //
   // `afterDelete` runs inside the same lock, right after the rm, and only when the rm succeeded: the
   // cleanup of state that outlives the folder (roles, jobs) must finish before a create of the same
-  // id can start, or it revokes the new case's roles (#1826). It must not throw — the folder is
-  // already gone. createCase refuses the id for as long as this call is in flight.
+  // id can start, or it revokes the new case's roles (#1826). It must not throw — the folder is gone;
+  // a kill before it keeps the #3784 marker for startup. createCase refuses the id while in flight.
   async deleteCaseFolder(
     caseId: string,
     opts: { closedOnly?: boolean; afterDelete?: () => Promise<void> } = {},
@@ -352,6 +351,7 @@ export class CaseStore {
         await this.whileClosed(caseId, "deleted", remove, ["active", "archived"]);
         this.forgetInMemory(caseId);
         await opts.afterDelete?.();
+        await clearDeletePending(this.root, caseId); // #3784: last — the marker outlives the cleanup
       });
     } finally {
       const left = (this.deleting.get(caseId) ?? 1) - 1;

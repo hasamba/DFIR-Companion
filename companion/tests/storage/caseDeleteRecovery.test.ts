@@ -128,7 +128,8 @@ describe("finishInterruptedDeletes (#3784)", () => {
     expect(await finishInterruptedDeletes(store, cleanup, onError)).toBe(1);
     expect(onError).toHaveBeenCalledWith("a-1", expect.any(Error));
     expect(cleanup).toHaveBeenCalledWith("b-1");
-    expect(await readdir(join(root, DELETING_DIRNAME))).toEqual([]);
+    expect(await readdir(join(root, DELETING_DIRNAME))).toEqual([".pending"]);
+    expect(await readdir(join(root, DELETING_DIRNAME, ".pending"))).toEqual(["a-1"]);
   });
 
   it("returns 0 when there is no tombstone folder", async () => {
@@ -151,5 +152,54 @@ describe("findLegacyOrphanFolders (#3784)", () => {
     const found = await findLegacyOrphanFolders(root);
     expect(found.sort()).toEqual([join(root, "_archived", "orphan-2"), join(root, "orphan-1")].sort());
     expect(await exists(join(root, "orphan-1", "evidence.bin"))).toBe(true);
+  });
+});
+
+// Review of #3784: the tombstone must outlive the external cleanup (roles, jobs, links), or a kill
+// between the tree removal and that cleanup leaves no marker and the stale state survives.
+describe("the delete marker is removed last (review of #3784)", () => {
+  it("keeps a marker when the process dies in afterDelete, and startup finishes the cleanup", async () => {
+    const store = new CaseStore(root);
+    await caseWithFiles(store, "kill-1");
+    const afterDelete = vi.fn(async () => {
+      throw new Error("killed");
+    });
+    await expect(store.deleteCaseFolder("kill-1", { afterDelete })).rejects.toThrow("killed");
+    expect(await exists(join(root, "kill-1"))).toBe(false);
+    expect(await exists(join(root, DELETING_DIRNAME, "kill-1"))).toBe(false);
+    const fresh = new CaseStore(root);
+    const cleanup = vi.fn(async () => undefined);
+    expect(await finishInterruptedDeletes(fresh, cleanup, vi.fn())).toBe(1);
+    expect(cleanup).toHaveBeenCalledWith("kill-1");
+    expect(await finishInterruptedDeletes(fresh, cleanup, vi.fn())).toBe(0);
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the marker through afterDelete and removes it once afterDelete has run", async () => {
+    const store = new CaseStore(root);
+    await caseWithFiles(store, "kill-2");
+    const marker = join(root, DELETING_DIRNAME, ".pending", "kill-2");
+    const seen: boolean[] = [];
+    await store.deleteCaseFolder("kill-2", { afterDelete: async () => void seen.push(await exists(marker)) });
+    expect(seen).toEqual([true]);
+    expect(await exists(marker)).toBe(false);
+    const cleanup = vi.fn(async () => undefined);
+    expect(await finishInterruptedDeletes(new CaseStore(root), cleanup, vi.fn())).toBe(0);
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it("leaves the marker when the startup cleanup fails, so the next start retries it", async () => {
+    const store = new CaseStore(root);
+    await caseWithFiles(store, "kill-3");
+    await removeCaseFolder(root, "kill-3", store.caseDir("kill-3"));
+    const failing = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const onError = vi.fn();
+    expect(await finishInterruptedDeletes(store, failing, onError)).toBe(0);
+    expect(onError).toHaveBeenCalledWith("kill-3", expect.any(Error));
+    const cleanup = vi.fn(async () => undefined);
+    expect(await finishInterruptedDeletes(store, cleanup, vi.fn())).toBe(1);
+    expect(cleanup).toHaveBeenCalledWith("kill-3");
   });
 });
