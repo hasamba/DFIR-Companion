@@ -90,7 +90,7 @@ export interface ImportIngestDeps {
 // import; re-exported here for the callers that have always taken it from this module.
 import type { ModelCallHooks, OnEvidenceStored, StreamedIngestResult } from "../routes/context.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
-import { withEvidenceJob } from "./evidenceJob.js";
+import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 export type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 
@@ -594,7 +594,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     // output's custody record then carries the parser's version, argv, rule-set hash and stderr
     // instead of a bare "companion".
     const { storedName, importedAt, seq } = await persistEvidence(caseId, originalName, text, provenance);
-    return withEvidenceJob(await onEvidenceStored?.({ storedName, importedAt, seq }), async () => {
+    return withEvidenceJob(await onEvidenceStored?.({ storedName, importedAt, seq }), async (job) => {
       // CSV/log are themselves an LLM call → respect the per-case AI toggle exactly like /import: with
       // AI OFF the evidence is saved but not sent to the model. Deterministic importers proceed.
       const aiDependent = kind === "csv" || kind === "log";
@@ -609,13 +609,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       // Past the one AI-off gate: a model runs now, so the caller's job may name it (#1629).
       const signal = aiDependent ? modelCall?.signal : undefined;
       if (aiDependent) modelCall?.beforeModelRun?.(kind);
-      const onProgress = (done: number, total: number): void =>
-        options.onAiStatus?.(caseId, {
-          status: "analyzing",
-          phase: "extracting",
-          at: new Date().toISOString(),
-          detail: `${kind} import — ${done}/${total}`,
-        });
+      const onProgress = extractionProgress(job, kind, (event) => options.onAiStatus?.(caseId, event));
       options.onAiStatus?.(caseId, {
         status: "analyzing",
         phase: "extracting",

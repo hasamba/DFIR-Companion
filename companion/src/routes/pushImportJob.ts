@@ -46,6 +46,7 @@ export function pushImportJobHook(o: {
     const tracking = createImportJobTracking(manager, job, kind, () => undefined);
     return {
       ready: () => tracking.start(), // the case's job slot, then "evidence committed; processing"
+      onProgress: tracking.onProgress, // the item cursor, the way /import checkpoints it (#3859)
       finish: () => manager.finish(job.jobId),
       fail: (err) => manager.fail(job.jobId, err, { code: "import_failed", retryable: true }),
     };

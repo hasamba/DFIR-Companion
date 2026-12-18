@@ -152,6 +152,8 @@ export interface StoredEvidenceJob {
   ready(): Promise<void>;
   finish(): Promise<void>;
   fail(err: unknown): Promise<void>;
+  /** Checkpoints a committed batch's item cursor on the job, so a resume skips it (#3859). */
+  onProgress?(done: number, total: number, cursor?: ImportItemCursor): Promise<void>;
 }
 export type OnEvidenceStored = (stored: {
   storedName: string;
