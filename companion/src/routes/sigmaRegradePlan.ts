@@ -24,8 +24,10 @@ import {
   type StoredRow,
 } from "../analysis/sigmaRegrade.js";
 import {
+  RECORD_NUMBERED_IMPORTERS,
   regradeImporterOf,
   reparseForRegrade,
+  sameRecordNumbering,
   storedFileChanged,
   storedFileOf,
 } from "../analysis/sigmaRegradeSources.js";
@@ -115,6 +117,9 @@ async function fileInput(
   const rows = [...g.rows.values()].map((r) => (r.forensic ?? r.super)!);
   if (rows.some((e) => storedFileChanged(e, textHash)))
     return { ...base, reparsed: { skipped: "file-changed" } };
+  // Rows located by record number pair only when both readers number the file alike (#3719 R1).
+  if (RECORD_NUMBERED_IMPORTERS.has(g.importer) && !(await sameRecordNumbering(join(dir, file), read.text)))
+    return { ...base, reparsed: { skipped: "file-unreadable" } };
   return { ...base, reparsed: reparseForRegrade(g.importer, read.text, deps.snapshot) };
 }
 

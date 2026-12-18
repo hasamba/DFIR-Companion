@@ -8,6 +8,7 @@
 import type { SigmaInventoryEntry } from "./sigmaRuleSet.js";
 import {
   SIGMA_LOG_SOURCES,
+  SIGMA_ORIGIN_APP_GATEWAY,
   SIGMA_ORIGIN_ENTRA,
   SIGMA_ORIGIN_WEB,
   type SigmaLogSourceDef,
@@ -51,6 +52,8 @@ const ORIGIN_CAVEATS: Readonly<Record<string, string>> = {
   [SIGMA_ORIGIN_ENTRA]: "service-principal sign-ins carry this origin too, and Sigma does not grade them",
   [SIGMA_ORIGIN_WEB]:
     "graded by the web server OR the web proxy rules, chosen per import from the log's shape",
+  [SIGMA_ORIGIN_APP_GATEWAY]:
+    "graded by the web server rules; App Gateway logs no referer or authenticated user, so a rule predicate that requires their value, or their absence, cannot be satisfied on its rows",
 };
 
 /** Inventory grouped by source id and outcome; rules with no source count under "other". */

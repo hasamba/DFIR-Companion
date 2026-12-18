@@ -3,7 +3,14 @@
 // and uses the same shared pieces: the request inspector (web-attack families on the decoded target
 // and the User-Agent), the secret-spill rules, the RFC 9112 target reading, the status words and the
 // `canonical.web` shape. It is not the combined-log mapper itself — that one is bound to its line
-// grammar — and the web Sigma pack does not grade these rows yet.
+// grammar.
+//
+// Sigma (#3719): with a snapshot, an access row is graded by the bundled web-SERVER pack (the gateway
+// fronts the application, so the proxy pack never applies) under the same status veto as the
+// combined log: a match on a request not answered 2xx/3xx only tags, unless the rule is a web-shell
+// rule or tests the status itself. The gateway never logs a Referer or an authenticated user, so
+// those fields are UNKNOWN to the rules, never absent (sigmaWebRecord.ts notRecorded) — a rule that
+// needs their value, or their absence, cannot match here. Connection rows and WAF rows are not graded.
 //
 // Grading: raw web telemetry is Info; an access-denied response (401/403/407) is Low; an inspector
 // hit or a secret in the URL is Medium (T1190). The WAF verdict of the SAME transaction, when the
@@ -26,6 +33,8 @@ import { secretSpillSignal } from "./secretSpillRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { agwGateway, agwTime, field, type AgwFields } from "./appGatewayRecord.js";
 import { agwJoinKey, verdictWords, type AgwJoin } from "./appGatewayJoin.js";
+import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
+import { buildWebSigmaRecord, webSigmaMayGrade, WEB_VETO_NOTE } from "./sigmaWebRecord.js";
 
 export const AGW_ACCESS_SOURCE = "Azure Application Gateway";
 const DESCRIPTION_MAX = 600;
@@ -92,12 +101,49 @@ function connectionRow(f: AgwFields, client: string, status: number, index: numb
   };
 }
 
-/** One access record → one row (collecting IOCs into `sink`). `index` is the record's place in the upload. */
+/** The Sigma log source that grades every access row: the gateway is the internet-facing web server. */
+const SIGMA_SOURCE = "web-server";
+
+/** What the request inspector kept of the request, for the Sigma record. */
+interface SigmaRequest {
+  method: string;
+  target: string;
+  ua: string;
+  host: string;
+  client: string;
+  status: number;
+  /** Which of target / ua the inspector clipped. */
+  clipped: ReadonlySet<string>;
+}
+
+/**
+ * The row graded by the snapshot's web-server rules, under the web status veto. The token is stamped
+ * even with no match. A matched row's key gains `|sigma:<ids>`, so it is re-bounded with the ids
+ * inside its identity — a matched request never folds into an unmatched sibling on the same path.
+ */
+function gradeWithSigma(row: MappedEvent, req: SigmaRequest, snapshot: SigmaGradingSnapshot): MappedEvent {
+  const record = buildWebSigmaRecord(
+    { ...req, referer: "", user: "", notRecorded: ["referer", "user"] },
+    "webserver",
+  );
+  const refs = sigmaMatchesFor(snapshot, SIGMA_SOURCE, record);
+  const graded = applySigmaMatches(row, refs, snapshot, undefined, {
+    mayGrade: webSigmaMayGrade(SIGMA_SOURCE, req.status),
+    note: WEB_VETO_NOTE,
+  });
+  return refs.length ? { ...graded, aggKey: boundedAggKey(graded.aggKey) } : graded;
+}
+
+/**
+ * One access record → one row (collecting IOCs into `sink`). `index` is the record's place in the
+ * upload. With `sigma`, the row is graded by the web-server Sigma pack (#3719).
+ */
 export function mapAgwAccess(
   f: AgwFields,
   sink: Map<string, SiemIoc>,
   index: number,
   join?: AgwJoin,
+  sigma?: SigmaGradingSnapshot,
 ): MappedEvent {
   const rawClient = field(f, "clientip");
   const client = isIP(rawClient) ? rawClient : "";
@@ -109,6 +155,7 @@ export function mapAgwAccess(
   const targetRaw = clientTarget(f);
   if (!method && !targetRaw) return connectionRow(f, client, status, index);
 
+  const uaRaw = field(f, "useragent");
   const {
     inspection: attack,
     fields,
@@ -116,7 +163,7 @@ export function mapAgwAccess(
   } = inspectRequestFields({
     target: targetRaw,
     referer: "",
-    ua: field(f, "useragent"),
+    ua: uaRaw,
   });
   const target = fields.target;
   const ua = fields.ua;
@@ -166,7 +213,7 @@ export function mapAgwAccess(
   const aggKey = boundedAggKey(`${key.toLowerCase()}|p${path.length}:${path}`);
   const time = agwTime(f);
 
-  return {
+  const row: MappedEvent = {
     timestamp: time,
     description,
     severity,
@@ -201,4 +248,8 @@ export function mapAgwAccess(
       producer: { importer: "azure-app-gateway", parserVersion: "1", mappingVersion: "azure-app-gateway-v1" },
     }),
   };
+  if (!sigma) return row;
+  // The inspector's bounded fields, as the combined log hands them: a clipped field is incomplete.
+  const clipped = new Set([...(target !== targetRaw ? ["target"] : []), ...(ua !== uaRaw ? ["ua"] : [])]);
+  return gradeWithSigma(row, { method, target, ua, host, client, status, clipped }, sigma);
 }
