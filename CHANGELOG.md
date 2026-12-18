@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **App Gateway Sigma web grading** — App Gateway access rows are graded by the web-server Sigma rules with the status veto, and can be re-graded (closes #3719)
 - **Defender XDR advanced-hunting CSV import** — the portal's CSV Export is read and graded by the advanced-hunting importer instead of the AI CSV importer (closes #3714)
 - **Azure StorageBlobLogs import** — Log Analytics storage tables import one row per request and a graded read summary per caller and container, so a SAS read burst reaches the forensic timeline (closes #3709)
 - **Azure traffic analytics import** — NTANetAnalytics flows become counted flow events with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed; NTAIpDetails threats become IOCs (closes #3693)
