@@ -16,6 +16,7 @@ import { defaultIrisCaseName } from "../integrations/iris/irisExportStore.js";
 import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/custodyManifest.js";
 import { attachmentContentDisposition } from "../analysis/caseExportArchive.js";
 import type { RouteContext } from "./context.js";
+import { isPlainObject } from "./bodyShape.js";
 import { withNonce } from "../http/securityHeaders.js";
 
 /**
@@ -208,6 +209,8 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
 
   app.put("/cases/:id/report-meta", async (req: Request, res: Response) => {
     if (!options.reportMetaStore) return res.status(501).json({ error: "report metadata not configured" });
+    // #3841: a non-object body normalizes to an empty record — refuse it rather than wipe the details.
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: "body must be a JSON object" });
     try {
       const base = typeof req.body?.baseUpdatedAt === "string" ? req.body.baseUpdatedAt : undefined;
       return res.status(200).json(await options.reportMetaStore.save(req.params.id, req.body, base));

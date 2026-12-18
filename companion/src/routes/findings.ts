@@ -22,6 +22,7 @@ import { sanitizeRuleInput } from "../analysis/iocWhitelist.js";
 import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
+import { isPlainObject } from "./bodyShape.js";
 import { caseOpenState } from "./caseOpenState.js";
 
 /**
@@ -426,8 +427,13 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
 
   app.put("/cases/:id/source-trust", async (req: Request, res: Response) => {
     if (!options.sourceTrustStore) return res.status(501).json({ error: "source trust not configured" });
+    // #3841: a wrong-shaped body sanitizes to {} — refuse it rather than wipe the saved overrides.
+    // A bare map (no `overrides` wrapper) is a supported legacy shape.
+    const body: unknown = req.body ?? {};
+    if (!isPlainObject(body) || ("overrides" in body && !isPlainObject(body.overrides)))
+      return res.status(400).json({ error: "body must be { overrides: { source: weight } }" });
     try {
-      const saved = await options.sourceTrustStore.save(req.params.id, req.body?.overrides ?? req.body ?? {});
+      const saved = await options.sourceTrustStore.save(req.params.id, body.overrides ?? body);
       options.onSourceTrust?.(req.params.id);
       await markConclusionsOutOfDate(req.params.id, "source trust changed"); // #1599: no run of its own
       return res.status(200).json({ defaults: DEFAULT_SOURCE_TRUST, overrides: saved });

@@ -18,7 +18,7 @@ import { NsrlDb, saveNsrlDbPath, removeNsrlDbPath } from "../analysis/nsrlDb.js"
 import { registerKevRoutes } from "./kev.js";
 import { buildManualIoc } from "../analysis/manualEntry.js";
 import { announceCaseChanged } from "../analysis/forensicEventInsert.js";
-import { CustomerStore, parseList, sanitizeTargets } from "../analysis/customerStore.js";
+import { CustomerStore, parseList, parseTargetsBody } from "../analysis/customerStore.js";
 import {
   buildCustomerExposureTargets,
   CustomerExposureStore,
@@ -198,7 +198,8 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
 
   app.put("/cases/:id/customer-exposure/targets", async (req: Request, res: Response) => {
     try {
-      const targets = sanitizeTargets(req.body ?? {});
+      const targets = parseTargetsBody(req.body ?? {}); // null = wrong shape: refuse, never wipe (#3841)
+      if (!targets) return res.status(400).json({ error: "body must be { domains?, emails?, providers? }" });
       await customerStore.save(req.params.id, targets);
       return res.status(200).json({ targets });
     } catch (err) {

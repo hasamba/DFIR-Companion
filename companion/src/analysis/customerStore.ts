@@ -44,6 +44,18 @@ export function parseList(input: unknown): string[] {
   return [];
 }
 
+// #3841: sanitize a PUT body, or null when its shape is wrong. List fields may be omitted, a
+// delimited string, or an array; anything else (or a non-object body) would sanitize to empty lists
+// and silently wipe the saved targets, so the route refuses it instead.
+export function parseTargetsBody(raw: unknown): CustomerTargets | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const listShaped = (["domains", "emails", "providers"] as const).every(
+    (k) => r[k] === undefined || typeof r[k] === "string" || Array.isArray(r[k]),
+  );
+  return listShaped ? sanitizeTargets(r) : null;
+}
+
 export function sanitizeTargets(raw: unknown): CustomerTargets {
   const r = (raw ?? {}) as { domains?: unknown; emails?: unknown; providers?: unknown };
   const domains = [

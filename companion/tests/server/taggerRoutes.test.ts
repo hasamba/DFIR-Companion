@@ -104,6 +104,22 @@ describe("GET /tagger/rules", () => {
 });
 
 describe("PUT /tagger/rules", () => {
+  // #3841: a body without a string `text` used to save "" and wipe the whole ruleset with a 200.
+  it.each([
+    ["an array body", []],
+    ["an empty object", {}],
+    ["a non-string text", { text: 5 }],
+  ])("refuses %s with 400 and keeps the saved rules", async (_label, body) => {
+    const text = "logon:\n  any:\n    - { field: message, contains: 'logged on' }\n  tags: ['logon']\n";
+    expect((await request(app()).put("/tagger/rules").send({ text })).status).toBe(200);
+    const res = await request(app()).put("/tagger/rules").send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/text/);
+    const get = await request(app()).get("/tagger/rules");
+    expect(get.body.source).toBe("user");
+    expect(get.body.ruleCount).toBe(1);
+  });
+
   it("rejects an invalid ruleset with 400 and does not persist it", async () => {
     const res = await request(app())
       .put("/tagger/rules")
