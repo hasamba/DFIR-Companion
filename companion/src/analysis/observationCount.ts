@@ -14,7 +14,7 @@
 
 import type { ForensicEvent } from "./stateTypes.js";
 import { shortHost, splitByFullHost } from "./correlateHost.js";
-import { realSources, timeClusters } from "./correlateRecordClusters.js";
+import { realSources, recordKey, timeClusters } from "./correlateRecordClusters.js";
 import { ownReaders } from "./correlateLineage.js";
 
 /** The correlate window two readings of one record are stamped inside (correlate.ts default). */
@@ -54,7 +54,7 @@ function sameRecordClusters(events: readonly ForensicEvent[], windowMs: number):
   const byRecord = new Map<string, number[]>();
   events.forEach((e, i) => {
     if (!e.sourceRecordId || Number.isNaN(Date.parse(e.timestamp))) return;
-    const k = `${e.sourceRecordId} ${shortHost(e.asset)}`;
+    const k = `${recordKey(e)} ${shortHost(e.asset)}`;
     (byRecord.get(k) ?? byRecord.set(k, []).get(k)!).push(i);
   });
   const at = (i: number): number => Date.parse(events[i].timestamp);

@@ -6,6 +6,8 @@
 // such a row keeps its import grade and its MITRE through the stream pre-grade and the settle
 // tagger; tags still describe it. Matched on the row's source name, which only the importer sets.
 
+import { AGW_WAF_SOURCE } from "./appGatewaySources.js";
+
 /** The source names (ForensicEvent.sources) whose rows carry a vendor's own grade. */
 export const GUARDDUTY_SOURCE = "AWS GuardDuty";
 // AI Agent Forensics rows (#2690) carry the run's provisional grade, and their text is attacker-
@@ -18,7 +20,7 @@ export const AI_AGENT_FORENSICS_SOURCE = "AI Agent Forensics";
 export const NUCLEI_SOURCE = "nuclei";
 // Azure WAF rows (#3692) are graded by the rule that matched; their matched data is the attacker's
 // payload, so a `powershell` or an `ntds.dit` in it is what was attempted, never what ran.
-export const AGW_WAF_SOURCE = "Azure WAF";
+export { AGW_WAF_SOURCE };
 const VENDOR_GRADED = new Set<string>([
   GUARDDUTY_SOURCE,
   AI_AGENT_FORENSICS_SOURCE,

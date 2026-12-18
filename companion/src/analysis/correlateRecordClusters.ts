@@ -9,10 +9,29 @@
 // anchor rule runs unchanged.
 
 import type { ForensicEvent } from "./stateTypes.js";
+import { AGW_ACCESS_SOURCE, AGW_WAF_SOURCE } from "./appGatewaySources.js";
 
 /** Real source names only — blanks and the legacy "unknown source" placeholder are dropped. */
 export function realSources(events: readonly ForensicEvent[]): string[] {
   return [...new Set(events.flatMap((e) => e.sources ?? []).filter((s) => s && s !== "unknown source"))];
+}
+
+// The App Gateway importer numbers records per FILE (`record:<n>`, #3692), and its rows carry no
+// asset, so an access row from one upload and a WAF row from another can share an id and a second
+// while being two different records (#3774). Its category — access (request and connection rows)
+// or WAF — is read from the row's sources, so rows stored before the fix are covered too. A row
+// naming both is a legacy merged row; it keeps the bare id. Two files of ONE category still share
+// ids, but step 0b only joins rows that add a parser, so those never merge here.
+const AGW_PER_FILE_ID = /^record:\d+$/;
+
+/** The record-identity part of a step 0b key: the record id, scoped by App Gateway category. */
+export function recordKey(e: ForensicEvent): string {
+  const id = e.sourceRecordId ?? "";
+  if (!AGW_PER_FILE_ID.test(id)) return id;
+  const waf = e.sources?.includes(AGW_WAF_SOURCE) ?? false;
+  const access = e.sources?.includes(AGW_ACCESS_SOURCE) ?? false;
+  if (waf === access) return id;
+  return `${id} ${waf ? "agw-waf" : "agw-access"}`;
 }
 
 /** Cut dated indices into clusters anchored on their first member's time; input order inside each. */

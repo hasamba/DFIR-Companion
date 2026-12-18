@@ -308,7 +308,7 @@ const wafRows = async () =>
 // each gateway's request, in both orders; fails_when=only the winning gateway's request is raised;
 // no_claim=more than 16 gateways on one row. The requests are logged 20 s before their WAF rows: a
 // WAF row and an access row that share a record number and a second are merged by the
-// same-record step of correlation (a separate, pre-existing behaviour this test does not cover).
+// same-record step of correlation before #3774 (covered by the block below).
 describe("WAF rows of two gateways merged into one (#3718 review F2)", () => {
   const at = { TimeGenerated: "2026-12-01T09:59:45Z" };
   const wafOn = (gw: string) => [waf(5, { _ResourceId: gw })];
@@ -337,5 +337,86 @@ describe("WAF rows of two gateways merged into one (#3718 review F2)", () => {
     const rows = await requests();
     expect(rows).toHaveLength(2);
     for (const e of rows) expect([e.severity, noteOf(e)]).toEqual(["High", ONE]);
+  });
+});
+
+// protects=#3774: a WAF row and an access row from two uploads, each the first record of its file and
+// logged in the same second, stay two forensic rows in both orders, whole-file and streamed, and the
+// #3718 join still raises the request when they share a gateway and transaction; fails_when=the WAF
+// row is folded into the request row, or an unrelated WAF record raises the request; no_claim=two
+// files of ONE category with identical rows (step 0 exact dedup, R3).
+describe("one per-file record number in two uploads, two categories (#3774)", () => {
+  const sameSecond = { TimeGenerated: "2026-12-01T10:00:05Z" };
+  const unrelatedWaf = () => [waf(9, { ...sameSecond, ClientIp: "203.0.113.51", RequestUri: "/login.aspx" })];
+  const standaloneWaf = async (uri: string) => {
+    const rows = await wafRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toMatch(/942100/);
+    expect(rows[0].description).toMatch(/Matched/);
+    expect(rows[0].description).toContain(uri);
+    expect(rows[0].sources).toEqual(["Azure WAF"]);
+  };
+  const untouchedRequest = async () => {
+    const e = await only();
+    expect(e.severity).toBe("Medium");
+    expect(noteOf(e)).toBe("");
+    expect(e.sources).toEqual(["Azure Application Gateway"]);
+  };
+
+  it("access first, unrelated transactions: both rows stand, the request is not raised", async () => {
+    await importFile([req(5)]);
+    await importFile(unrelatedWaf());
+    await untouchedRequest();
+    await standaloneWaf("/login.aspx");
+  });
+
+  it("WAF first, unrelated transactions: both rows stand", async () => {
+    await importFile(unrelatedWaf());
+    await importFile([req(5)]);
+    await untouchedRequest();
+    await standaloneWaf("/login.aspx");
+  });
+
+  it("a shared gateway and transaction: the request is raised and the WAF row survives", async () => {
+    await importFile([req(5)]);
+    await importFile([waf(5)]);
+    expect([(await only()).severity, noteOf(await only())]).toEqual(["High", ONE]);
+    await standaloneWaf("/item.aspx");
+  });
+
+  it("WAF first, a shared gateway and transaction: the request is raised and the WAF row survives", async () => {
+    await importFile([waf(5)]);
+    await importFile([req(5)]);
+    expect([(await only()).severity, noteOf(await only())]).toEqual(["High", ONE]);
+    await standaloneWaf("/item.aspx");
+  });
+
+  it("a WAF row stored before the fix (no join block) stays apart from a new access import", async () => {
+    const state = await stateStore.load("c1");
+    const legacy: ForensicEvent = {
+      id: "legacy-waf",
+      timestamp: "2026-12-01T10:00:05.000Z",
+      description: "WAF Matched rule 942100 (SQLi): SQL Injection Attack — /login.aspx from 203.0.113.51",
+      severity: "Medium",
+      mitreTechniques: ["T1190"],
+      relatedFindingIds: [],
+      sourceScreenshots: ["agw-0.jsonl"],
+      sources: ["Azure WAF"],
+      sourceRecordId: "record:0",
+    };
+    await stateStore.save({ ...state, forensicTimeline: [...state.forensicTimeline, legacy] });
+    await importFile([req(5)]);
+    await untouchedRequest();
+    const kept = (await forensic()).filter((e) => e.sources?.includes("Azure WAF"));
+    expect(kept.map((e) => [e.id, e.sources, e.description])).toEqual([
+      [legacy.id, ["Azure WAF"], legacy.description],
+    ]);
+  });
+
+  it("streamed: a streamed WAF upload over a stored request keeps both rows", async () => {
+    await importFile([req(5)], { stream: true });
+    await importFile(unrelatedWaf(), { stream: true });
+    await untouchedRequest();
+    await standaloneWaf("/login.aspx");
   });
 });

@@ -285,6 +285,7 @@
     "appGatewayJoin.ts": "analysis/ingest",
     "appGatewayFold.ts": "analysis/ingest",
     "appGatewayRecord.ts": "analysis/ingest",
+    "appGatewaySources.ts": "analysis/timeline",
     "azureVmssCompute.ts": "analysis/ingest",
     "azureVmssComputeRow.ts": "analysis/ingest",
     "azureVmssComputeState.ts": "analysis/ingest",
