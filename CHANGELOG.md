@@ -68,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Monitors and SO-CRATES wait for reopen** — a live Velociraptor monitor and SO-CRATES results are held while the case is closed (closes #3804, closes #3816)
 - **Second look and rule re-scan stop on close** — nothing more is written after the case closes mid-run (closes #3817)
 - **Live monitors never skip rows** — a poll window over the row or output-size limit is split instead of skipped, with a warning only if one second does not fit (closes #3819, closes #3821)
+- **Auto findings follow the AI finding that explains them** — an open High auto finding whose rows are all cited by one AI finding the AI dismissed (or rated Low) is dismissed or lowered with a note naming it, and goes back when that finding is reopened (closes #3826)
 - **Duplicate-host hold alert after import** — the "Analysis on hold" push is sent once per set of pairs, after the import finishes, and the panel no longer stays hidden during a busy import (closes #3822)
 - **App Gateway WAF rows keep their own row** — a WAF row no longer merges into an unrelated access row from another file with the same record number (closes #3774)
 - **Defender processes started through WMI** — `ProcessCreatedUsingWmiQuery` rows are graded and shown like `ProcessCreated`, with WmiPrvSE as the parent (closes #3745)
