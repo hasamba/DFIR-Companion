@@ -104,6 +104,33 @@ describe("SO-CRATES verdicts while the case is closed (#3816)", () => {
     expect(h.sent).toHaveLength(1);
   });
 
+  it("a reopen that lands while the held phase is being written still imports the job once", async () => {
+    const h = await harness();
+    await h.store.setCaseStatus("c1", "closed");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let writing = false;
+    const real = h.runner.jobs.upsert.bind(h.runner.jobs);
+    vi.spyOn(h.runner.jobs, "upsert").mockImplementation(async (cid, row) => {
+      if (row.phase === HELD_PHASE && !writing) {
+        writing = true;
+        await gate;
+      }
+      return real(cid, row);
+    });
+    await launch(h, [job("j1", "good1")]);
+    await pollFor("the held-phase write", async () => writing || undefined);
+    // The poller still owns the job, so this reopen skips it.
+    await h.store.setCaseStatus("c1", "open");
+    await h.runner.resumeForCase("c1");
+    release();
+    await pollFor("the import message", async () => h.sent[0]);
+    await settle();
+    expect(h.ingests()).toBe(1);
+    expect((await rowOf(h, "j1"))?.status).toBe("imported");
+    expect(h.sent).toHaveLength(1);
+  });
+
   it("resumeForCase does nothing while the case is still closed", async () => {
     const h = await harness();
     await h.store.setCaseStatus("c1", "closed");

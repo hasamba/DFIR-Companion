@@ -144,6 +144,7 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
     if (running.has(job.jobId)) return;
     running.add(job.jobId);
     let counts: ImportCounts | undefined; // this job's settled counts; unknown is never zero (#3008)
+    let heldResult = false;
     void pollUntilImported(
       caseId,
       job,
@@ -187,6 +188,7 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
         async (final) => {
           // Held while the case is closed (#3816): not settled, so it reports once it imports.
           if (!isTerminalSocratesStatus(final.status)) {
+            heldResult = true;
             logLine(
               `[socrates] job ${final.jobId} on case ${caseId} held: case is closed — imports after reopen`,
             );
@@ -213,7 +215,17 @@ export function createSocratesJobRunner(deps: SocratesJobRunnerDeps): SocratesJo
           if (persisted) submissions.settle(caseId, persisted);
         },
       )
-      .finally(() => running.delete(job.jobId));
+      .finally(() => {
+        running.delete(job.jobId);
+        if (heldResult) resumeAfterHold(caseId);
+      });
+  }
+
+  // A reopen that landed while this poller still owned its held job skipped it; now that ownership
+  // is released, resume again. resumeForCase re-reads the status and does nothing while the case is
+  // closed. Run AFTER any reopen already in flight, which may have passed this job over.
+  function resumeAfterHold(caseId: string): void {
+    void (reopening.get(caseId) ?? Promise.resolve()).then(() => resumeForCase(caseId));
   }
 
   async function resumeAll(): Promise<void> {
