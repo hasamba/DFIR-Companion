@@ -25,6 +25,25 @@ export function interleave<T>(families: readonly (readonly T[])[], budget: numbe
 }
 
 /**
+ * The telemetry rows that reach the shared aggregator (#3770, review): the rows a tagger rule raised
+ * first, outside the round-robin; then — once any row was raised — every row an importer graded
+ * above Info (a web request carrying an attack pattern), also outside it, for the aggregator to cut
+ * by severity with the raised ones; then the Info telemetry round-robin under what is left. The
+ * raised rows must not take the budget the graded rows had before. Nothing raised (no scope, or no
+ * rule matched): exactly the round-robin of every family under `budget`, as before #3770.
+ */
+export function selectTelemetry(
+  raised: readonly MappedEvent[],
+  families: readonly (readonly MappedEvent[])[],
+  budget: number,
+): MappedEvent[] {
+  if (raised.length === 0) return interleave(families, budget);
+  const graded = families.flatMap((f) => f.filter((r) => r.severity !== "Info"));
+  const info = families.map((f) => f.filter((r) => r.severity === "Info"));
+  return [...raised, ...graded, ...interleave(info, Math.max(0, budget - raised.length - graded.length))];
+}
+
+/**
  * Which rule routed a record (#1736): Suricata's own `event_type`, Zeek's `_path`, the per-stream
  * filename, or the field-shape guess. The stream NAME is never recorded — only which rule chose it.
  */

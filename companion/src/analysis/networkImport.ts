@@ -22,7 +22,7 @@
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import {
-  interleave,
+  selectTelemetry,
   noteNetworkStream,
   selectFlows,
   ungradedCounts,
@@ -624,7 +624,8 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   // so the largest family (a day of dns.log) cannot evict the biggest flow at that cut, which orders
   // Info rows by time alone. Inside an import's pre-grade scope, the rows a tagger rule raises
   // (#3769 DNS, #3770 flow / TLS / web / SMB) are taken out before each family's cut and join the
-  // detection rows, outside the round-robin, for the aggregator to grade and cut by severity.
+  // detection rows, outside the round-robin, for the aggregator to grade and cut by severity — and
+  // with them the rows an importer graded above Info, so the raised rows take no budget from those.
   const flowBudget = opts.maxEvents ?? maxEventsDefault();
   const flows = selectFlows(flowSink, flowHost, flowBudget);
   if (flows.omitted > 0) opts.debug?.omitted("over_flow_budget", flows.omitted);
@@ -648,12 +649,11 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     flowBudget,
     smbOps.late?.overflowRaise.get("smb"),
   );
-  mapped.push(...flows.raised, ...tlsRaised, ...webRows.raised, ...dnsRows.raised, ...smbRows.raised);
-  const telemetryBudget = Math.max(0, flowBudget - mapped.length);
   mapped.push(
-    ...interleave(
+    ...selectTelemetry(
+      [...flows.raised, ...tlsRaised, ...webRows.raised, ...dnsRows.raised, ...smbRows.raised],
       [flows.ranked, tlsRows, tlsGraphRows, webRows.ranked, dnsRows.ranked, smbRows.ranked],
-      telemetryBudget,
+      Math.max(0, flowBudget - mapped.length),
     ),
   );
 
