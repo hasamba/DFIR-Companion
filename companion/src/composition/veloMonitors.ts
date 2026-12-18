@@ -220,6 +220,7 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     // let the tick after a reopen read it again. An import already running when the close lands
     // still finishes ("a running import still finishes").
     let held = false;
+    let imported = false;
     const nowEpoch = Math.floor(Date.now() / 1000);
     const deps: PollDeps = {
       // #3819: keep the row-limit flag, so an over-limit window is split instead of skipped.
@@ -238,6 +239,7 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
           held = true;
           throw new Error("case closed during the poll — held until reopen");
         }
+        imported = true;
         return ingestMonitorRows(caseId, m, rows);
       },
       now: () => nowEpoch,
@@ -246,6 +248,10 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     };
     const before = monitor;
     const polled = await pollMonitorOnce(before, deps);
+    // Review of #3821: a poll with nothing to import (a byte-limit slice skipped with zero rows) never
+    // reaches the ingest check, so a close during its read is caught here. A poll whose import ran
+    // still records its cursor, so the rows are not imported twice after a reopen.
+    if (!held && !imported && isFrozenStatus(await statusOf(caseId))) held = true;
     if (held) {
       await holdIfFrozen(caseId, before);
       return;

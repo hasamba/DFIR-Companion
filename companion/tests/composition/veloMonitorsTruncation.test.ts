@@ -175,3 +175,46 @@ describe("live monitor over the byte limit (#3821)", () => {
     expect(after!.lastError).toContain("unknown client");
   });
 });
+
+// Review of #3821: the mid-poll close check ran only in the ingest step. A one-second slice skipped at
+// the byte limit has zero rows, so ingest never ran and the advanced cursor, the warning and the
+// activity line were written while the case was closed. That poll is now held like any other.
+describe("byte-limit skip on a case closed during the read (review of #3821)", () => {
+  it("keeps the cursor, writes no warning or activity line, and re-reads the slice after reopen", async () => {
+    await monStore.upsert("c1", { ...MON, cursor: NOW - 1 });
+    let closeOnRead = true;
+    let reads = 0;
+    const client = {
+      monitorResults: async () => {
+        reads++;
+        if (closeOnRead) await store.setCaseStatus("c1", "closed");
+        throw new VeloOutputLimitError(4096);
+      },
+    };
+    const options = {
+      veloMonitorStore: monStore,
+      activityLogStore: activity,
+      serverClients: veloServerClients(client),
+    } as unknown as AppOptions;
+    const m = createVeloMonitors({
+      store,
+      options,
+      ingestStreamed: async () => ({ storedName: "x", addedEvents: 1, addedIocs: 0, analyzed: false }),
+    });
+    await m.pollVeloMonitor("c1", MON.id);
+    const held = await monStore.get("c1", MON.id);
+    expect(held!.cursor).toBe(NOW - 1);
+    expect(held!.truncatedWarning).toBeUndefined();
+    expect(held!.polls).toBe(MON.polls);
+    expect(await activity.load("c1")).toHaveLength(0);
+
+    closeOnRead = false;
+    await store.setCaseStatus("c1", "open");
+    await m.pollVeloMonitor("c1", MON.id);
+    m.stopVeloMonitorTimer("c1", MON.id);
+    expect(reads).toBe(2);
+    const after = await monStore.get("c1", MON.id);
+    expect(after!.cursor).toBe(NOW);
+    expect(after!.truncatedWarning).toMatchObject({ reason: "bytes" });
+  });
+});
