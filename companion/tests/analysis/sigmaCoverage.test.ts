@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { computeSigmaCoverage, inventoryCounts } from "../../src/analysis/sigmaCoverage.js";
 import {
   SIGMA_LOG_SOURCES,
+  SIGMA_ORIGIN_APP_GATEWAY,
   SIGMA_ORIGIN_CLOUDTRAIL,
   SIGMA_ORIGIN_ENTRA,
   SIGMA_ORIGIN_GCP,
   SIGMA_ORIGIN_WEB,
 } from "../../src/analysis/sigmaLogSources.js";
 import { COMBINED_LOG_SOURCE } from "../../src/analysis/combinedLogImport.js";
+import { AGW_ACCESS_SOURCE } from "../../src/analysis/appGatewayAccess.js";
 import type { SigmaInventoryEntry } from "../../src/analysis/sigmaRuleSet.js";
 
 // Per-case Sigma coverage (#2217): which ingested origins the import-time Sigma engine grades, and
@@ -96,6 +98,14 @@ describe("computeSigmaCoverage", () => {
     expect(cov.rows[0].caveat).toMatch(/per import/);
   });
 
+  // protects=the coverage card lists App Gateway as graded by the web-server rules, with its caveat;
+  // fails_when=the origin reads "not graded" or the proxy pack is named; no_claim=rule counts.
+  it("lists App Gateway access rows as graded by the web server rules (#3719 AC 10)", () => {
+    const cov = computeSigmaCoverage([{ origin: SIGMA_ORIGIN_APP_GATEWAY, events: 4 }], inventory, true);
+    expect(cov.rows[0].sigmaSources.map((s) => s.id)).toEqual(["web-server"]);
+    expect(cov.rows[0].caveat).toMatch(/web server rules; App Gateway logs no referer or authenticated user/);
+  });
+
   it("keeps an Unknown origin and orders rows by event count, then name", () => {
     const cov = computeSigmaCoverage(
       [
@@ -130,6 +140,7 @@ describe("Sigma log source origins", () => {
   // or the coverage card would call a graded source "not graded".
   it("matches the labels the Sigma-graded importers stamp", async () => {
     expect(SIGMA_ORIGIN_WEB).toBe(COMBINED_LOG_SOURCE);
+    expect(SIGMA_ORIGIN_APP_GATEWAY).toBe(AGW_ACCESS_SOURCE);
     const src = (f: string) => readFile(new URL(`../../src/analysis/${f}`, import.meta.url), "utf8");
     expect(await src("awsImport.ts")).toContain(`sources: [${JSON.stringify(SIGMA_ORIGIN_CLOUDTRAIL)}]`);
     expect(await src("m365Import.ts")).toContain(`sources: [${JSON.stringify(SIGMA_ORIGIN_ENTRA)}]`);

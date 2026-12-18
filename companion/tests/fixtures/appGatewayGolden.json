@@ -1,0 +1,3062 @@
+{
+  "rows": {
+    "events": [
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "[waf: matched, not blocked: SQLi — answered 2xx] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "High",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:matched, not blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:09Z",
+            "normalized": "2026-12-01T10:00:09.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:8"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:8"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: matched, not blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:8"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "[waf: matched, not blocked: path traversal / LFI — answered 2xx] GET /files/report.pdf -> 200 (4096b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "High",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|198.51.100.7|app.example.com|waf:matched, not blocked: path traversal / lfi|attack:|spill:|p17:/files/report.pdf",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/files/report.pdf",
+            "targetForm": "origin",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 4096,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T12:00:01Z",
+            "normalized": "2026-12-01T12:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:14"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:14"]
+          }
+        },
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: matched, not blocked: path traversal / LFI; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:14"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:03.000Z",
+        "description": "[web-attack: sqli] GET /index.aspx?id=1' UNION SELECT password FROM users-- -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' UNION SELECT password FROM users--",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:03Z",
+            "normalized": "2026-12-01T10:00:03.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:2"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:2"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000003; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:2"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "WAF Matched rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|matched|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:9"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "[waf: blocked: SQLi] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:10Z",
+            "normalized": "2026-12-01T10:00:10.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:10"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:10"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:10"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "WAF Blocked rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|blocked|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:11"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "[waf: blocked: RCE] POST /login.aspx -> 401 (300b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|post|401|198.51.100.7|app.example.com|waf:blocked: rce|attack:|spill:|p11:/login.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/login.aspx",
+            "targetForm": "origin",
+            "statusCode": 401,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 300,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T11:00:01Z",
+            "normalized": "2026-12-01T11:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:12"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:12"]
+          }
+        },
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: blocked: RCE; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:12"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "WAF Blocked rule 932100 (RCE): Remote Command Execution: Unix Command Injection — /login.aspx from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp|932100|blocked|198.51.100.7|p11:/login.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP 3.2; matched: Matched Data: ;id found within ARGS:user; data: ;id; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:13"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "WAF Matched rule 930100 (path traversal / LFI): Path Traversal Attack (/../) — /files/report.pdf from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp_crs|930100|matched|198.51.100.7|p17:/files/report.pdf",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP_CRS 3.2; matched: Matched Data: /../ found within REQUEST_URI; data: /../; file x.conf:1; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:15"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:02.000Z",
+        "description": "GET /index.aspx -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Low",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:02Z",
+            "normalized": "2026-12-01T10:00:02.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:1"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:1"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000002; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:1"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:01.000Z",
+        "description": "GET /index.aspx -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:01Z",
+            "normalized": "2026-12-01T10:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:0"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:0"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000001; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:0"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:04.000Z",
+        "description": "App Gateway connection without a request line from 203.0.113.50 (status 400) [ERRORINFO_INVALID_REQUEST]",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|conn|400|203.0.113.50|errorinfo_invalid_request",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; error ERRORINFO_INVALID_REQUEST; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000004; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:3"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:05.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:05Z",
+            "normalized": "2026-12-01T10:00:05.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:4"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:4"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000005; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:4"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:06.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 404 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|404|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 404,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:06Z",
+            "normalized": "2026-12-01T10:00:06.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000006; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:07.000Z",
+        "description": "POST /tunnel.jsp?cmd=connect&target=10.0.0.5&port=445 -> 200 (1500b) (host app.example.com) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/tunnel.jsp",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/tunnel.jsp?cmd=connect&target=10.0.0.5&port=445",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:07Z",
+            "normalized": "2026-12-01T10:00:07.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:6"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:6"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000007; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:6"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:08.000Z",
+        "description": "GET /search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p7:/search",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:08Z",
+            "normalized": "2026-12-01T10:00:08.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:7"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:7"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000008; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:7"
+      }
+    ],
+    "iocs": [
+      {
+        "type": "ip",
+        "value": "203.0.113.50"
+      },
+      {
+        "type": "ip",
+        "value": "198.51.100.7"
+      }
+    ]
+  },
+  "aggregated": {
+    "events": [
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "[waf: matched, not blocked: SQLi — answered 2xx] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "High",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:matched, not blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:09Z",
+            "normalized": "2026-12-01T10:00:09.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:8"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:8"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: matched, not blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:8"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "[waf: matched, not blocked: path traversal / LFI — answered 2xx] GET /files/report.pdf -> 200 (4096b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "High",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|198.51.100.7|app.example.com|waf:matched, not blocked: path traversal / lfi|attack:|spill:|p17:/files/report.pdf",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/files/report.pdf",
+            "targetForm": "origin",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 4096,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T12:00:01Z",
+            "normalized": "2026-12-01T12:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:14"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:14"]
+          }
+        },
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: matched, not blocked: path traversal / LFI; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:14"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:03.000Z",
+        "description": "[web-attack: sqli] GET /index.aspx?id=1' UNION SELECT password FROM users-- -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' UNION SELECT password FROM users--",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:03Z",
+            "normalized": "2026-12-01T10:00:03.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:2"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:2"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000003; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:2"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "WAF Matched rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|matched|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:9"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "[waf: blocked: SQLi] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:10Z",
+            "normalized": "2026-12-01T10:00:10.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:10"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:10"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:10"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "WAF Blocked rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|blocked|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:11"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "[waf: blocked: RCE] POST /login.aspx -> 401 (300b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw|post|401|198.51.100.7|app.example.com|waf:blocked: rce|attack:|spill:|p11:/login.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/login.aspx",
+            "targetForm": "origin",
+            "statusCode": 401,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 300,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T11:00:01Z",
+            "normalized": "2026-12-01T11:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:12"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:12"]
+          }
+        },
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: blocked: RCE; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:12"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "WAF Blocked rule 932100 (RCE): Remote Command Execution: Unix Command Injection — /login.aspx from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp|932100|blocked|198.51.100.7|p11:/login.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP 3.2; matched: Matched Data: ;id found within ARGS:user; data: ;id; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:13"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "WAF Matched rule 930100 (path traversal / LFI): Path Traversal Attack (/../) — /files/report.pdf from 198.51.100.7",
+        "severity": "Medium",
+        "mitreTechniques": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp_crs|930100|matched|198.51.100.7|p17:/files/report.pdf",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP_CRS 3.2; matched: Matched Data: /../ found within REQUEST_URI; data: /../; file x.conf:1; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:15"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:02.000Z",
+        "description": "GET /index.aspx -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Low",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:02Z",
+            "normalized": "2026-12-01T10:00:02.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:1"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:1"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000002; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:1"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:01.000Z",
+        "description": "GET /index.aspx -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:01Z",
+            "normalized": "2026-12-01T10:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:0"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:0"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000001; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:0"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:04.000Z",
+        "description": "App Gateway connection without a request line from 203.0.113.50 (status 400) [ERRORINFO_INVALID_REQUEST]",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|conn|400|203.0.113.50|errorinfo_invalid_request",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; error ERRORINFO_INVALID_REQUEST; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000004; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:3"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:05.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:05Z",
+            "normalized": "2026-12-01T10:00:05.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:4"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:4"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000005; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:4"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:06.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 404 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|404|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 404,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:06Z",
+            "normalized": "2026-12-01T10:00:06.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000006; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:07.000Z",
+        "description": "POST /tunnel.jsp?cmd=connect&target=10.0.0.5&port=445 -> 200 (1500b) (host app.example.com) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/tunnel.jsp",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/tunnel.jsp?cmd=connect&target=10.0.0.5&port=445",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:07Z",
+            "normalized": "2026-12-01T10:00:07.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:6"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:6"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000007; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:6"
+      },
+      {
+        "id": "",
+        "timestamp": "2026-12-01T10:00:08.000Z",
+        "description": "GET /search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitreTechniques": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p7:/search",
+        "sources": ["Azure Application Gateway"],
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:08Z",
+            "normalized": "2026-12-01T10:00:08.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:7"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:7"]
+          }
+        },
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000008; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:7"
+      }
+    ],
+    "iocs": [
+      {
+        "type": "ip",
+        "value": "203.0.113.50"
+      },
+      {
+        "type": "ip",
+        "value": "198.51.100.7"
+      }
+    ]
+  },
+  "streamed": {
+    "mapped": [
+      {
+        "timestamp": "2026-12-01T10:00:01.000Z",
+        "description": "GET /index.aspx -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000001; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5000",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:01Z",
+            "normalized": "2026-12-01T10:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5000"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5000"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:02.000Z",
+        "description": "GET /index.aspx -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Low",
+        "mitre": [],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000002; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5001",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:02Z",
+            "normalized": "2026-12-01T10:00:02.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5001"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5001"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:03.000Z",
+        "description": "[web-attack: sqli] GET /index.aspx?id=1' UNION SELECT password FROM users-- -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000003; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5002",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' UNION SELECT password FROM users--",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:03Z",
+            "normalized": "2026-12-01T10:00:03.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5002"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5002"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:04.000Z",
+        "description": "App Gateway connection without a request line from 203.0.113.50 (status 400) [ERRORINFO_INVALID_REQUEST]",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|conn|400|203.0.113.50|errorinfo_invalid_request",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; error ERRORINFO_INVALID_REQUEST; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000004; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5003"
+      },
+      {
+        "timestamp": "2026-12-01T10:00:05.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000005; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5004",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:05Z",
+            "normalized": "2026-12-01T10:00:05.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5004"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5004"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:06.000Z",
+        "description": "POST /owa/auth/Current/themes/resources/x.js -> 404 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|post|404|203.0.113.50|app.example.com|waf:|attack:|spill:|p39:/owa/auth/Current/themes/resources/x.js",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000006; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5005",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/owa/auth/Current/themes/resources/x.js",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 404,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:06Z",
+            "normalized": "2026-12-01T10:00:06.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5005"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5005"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:07.000Z",
+        "description": "POST /tunnel.jsp?cmd=connect&target=10.0.0.5&port=445 -> 200 (1500b) (host app.example.com) from 203.0.113.50",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|post|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p11:/tunnel.jsp",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000007; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5006",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/tunnel.jsp?cmd=connect&target=10.0.0.5&port=445",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:07Z",
+            "normalized": "2026-12-01T10:00:07.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5006"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5006"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:08.000Z",
+        "description": "GET /search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Info",
+        "mitre": [],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:|attack:|spill:|p7:/search",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000008; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5007",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/search?q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:08Z",
+            "normalized": "2026-12-01T10:00:08.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5007"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5007"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "[waf: matched, not blocked: SQLi — answered 2xx] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 200 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "High",
+        "mitre": ["T1190"],
+        "aggKey": "agw|get|200|203.0.113.50|app.example.com|waf:matched, not blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: matched, not blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5008",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:09Z",
+            "normalized": "2026-12-01T10:00:09.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5008"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5008"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:09.000Z",
+        "description": "WAF Matched rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|matched|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 00000000000000000000000000000009; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5009"
+      },
+      {
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "[waf: blocked: SQLi] [web-attack: sqli] GET /index.aspx?id=1' or '1'='1 -> 403 (1500b) (host app.example.com) (ua curl/8.0.1) from 203.0.113.50",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw|get|403|203.0.113.50|app.example.com|waf:blocked: sqli|attack:sqli|spill:|p11:/index.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "203.0.113.50",
+        "message": "WAF verdict for this transaction: blocked: SQLi; backend 10.0.1.4:80; backend status 200; listener lst-https; rule rule-https; WAF mode Detection; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5010",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "203.0.113.50",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/index.aspx?id=1' or '1'='1",
+            "targetForm": "origin",
+            "version": "HTTP/1.1",
+            "statusCode": 403,
+            "responseState": "recorded",
+            "userAgent": "curl/8.0.1",
+            "responseBodyLen": 1500,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T10:00:10Z",
+            "normalized": "2026-12-01T10:00:10.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5010"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.version": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5010"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T10:00:10.000Z",
+        "description": "WAF Blocked rule 942100 (SQLi): SQL Injection Attack Detected via libinjection — /index.aspx from 203.0.113.50",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example|default|microsoft_defaultruleset|942100|blocked|203.0.113.50|p11:/index.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "203.0.113.50",
+        "message": "rule set Microsoft_DefaultRuleSet 2.1; matched: Matched Data: 1' or '1'='1 found within ARGS:id; data: {1' or '1'='1 found within [ARGS:id]}; policy default; scope Global; host app.example.com; transaction 0000000000000000000000000000000a; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5011"
+      },
+      {
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "[waf: blocked: RCE] POST /login.aspx -> 401 (300b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw|post|401|198.51.100.7|app.example.com|waf:blocked: rce|attack:|spill:|p11:/login.aspx",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: blocked: RCE; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5012",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "POST",
+            "host": "app.example.com",
+            "target": "/login.aspx",
+            "targetForm": "origin",
+            "statusCode": 401,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 300,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T11:00:01Z",
+            "normalized": "2026-12-01T11:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5012"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5012"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T11:00:01.000Z",
+        "description": "WAF Blocked rule 932100 (RCE): Remote Command Execution: Unix Command Injection — /login.aspx from 198.51.100.7",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp|932100|blocked|198.51.100.7|p11:/login.aspx",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP 3.2; matched: Matched Data: ;id found within ARGS:user; data: ;id; transaction 00000000000000000000000000002329; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5013"
+      },
+      {
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "[waf: matched, not blocked: path traversal / LFI — answered 2xx] GET /files/report.pdf -> 200 (4096b) (host app.example.com) (ua Mozilla/5.0) from 198.51.100.7",
+        "severity": "High",
+        "mitre": ["T1190"],
+        "aggKey": "agw|get|200|198.51.100.7|app.example.com|waf:matched, not blocked: path traversal / lfi|attack:|spill:|p17:/files/report.pdf",
+        "sources": ["Azure Application Gateway"],
+        "srcIp": "198.51.100.7",
+        "message": "WAF verdict for this transaction: matched, not blocked: path traversal / LFI; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5014",
+        "canonical": {
+          "schemaVersion": "1.1.0",
+          "event": {
+            "category": "network",
+            "type": "web-request"
+          },
+          "network": {
+            "source": {
+              "address": "198.51.100.7",
+              "provenance": "edge-observed"
+            }
+          },
+          "web": {
+            "method": "GET",
+            "host": "app.example.com",
+            "target": "/files/report.pdf",
+            "targetForm": "origin",
+            "statusCode": 200,
+            "responseState": "recorded",
+            "userAgent": "Mozilla/5.0",
+            "responseBodyLen": 4096,
+            "bodies": [],
+            "bodiesTotal": 0,
+            "records": 1
+          },
+          "time": {
+            "observed": "2026-12-01T12:00:01Z",
+            "normalized": "2026-12-01T12:00:01.000Z",
+            "timezone": "UTC",
+            "precision": "second",
+            "clockConfidence": "recorded"
+          },
+          "evidence": {
+            "rawRecords": [
+              {
+                "source": "azure-app-gateway-access",
+                "locator": "record:5014"
+              }
+            ]
+          },
+          "producer": {
+            "importer": "azure-app-gateway",
+            "parserVersion": "1",
+            "mappingVersion": "azure-app-gateway-v1"
+          },
+          "fieldProvenance": {
+            "event.category": {},
+            "event.type": {},
+            "network.source.address": {},
+            "network.source.provenance": {},
+            "web.method": {},
+            "web.host": {},
+            "web.target": {},
+            "web.targetForm": {},
+            "web.statusCode": {},
+            "web.responseState": {},
+            "web.userAgent": {},
+            "web.responseBodyLen": {},
+            "web.bodiesTotal": {},
+            "web.records": {},
+            "time.observed": {},
+            "time.normalized": {},
+            "time.timezone": {},
+            "time.precision": {},
+            "time.clockConfidence": {}
+          },
+          "fieldProvenanceDefaults": {
+            "origin": "derived",
+            "confidence": "high",
+            "derivation": "azure-app-gateway-v1: deterministic mapping from referenced raw record",
+            "recordLocators": ["record:5014"]
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T12:00:01.000Z",
+        "description": "WAF Matched rule 930100 (path traversal / LFI): Path Traversal Attack (/../) — /files/report.pdf from 198.51.100.7",
+        "severity": "Medium",
+        "mitre": ["T1190"],
+        "aggKey": "agw-waf|/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example||owasp_crs|930100|matched|198.51.100.7|p17:/files/report.pdf",
+        "sources": ["Azure WAF"],
+        "srcIp": "198.51.100.7",
+        "message": "rule set OWASP_CRS 3.2; matched: Matched Data: /../ found within REQUEST_URI; data: /../; file x.conf:1; transaction 00000000000000000000000000001b59; gateway /subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-example/providers/microsoft.network/applicationgateways/agw-example",
+        "sourceRecordId": "record:5015"
+      }
+    ],
+    "rowRecords": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    "iocs": [
+      {
+        "type": "ip",
+        "value": "203.0.113.50"
+      },
+      {
+        "type": "ip",
+        "value": "198.51.100.7"
+      }
+    ]
+  }
+}

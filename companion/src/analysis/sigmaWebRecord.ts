@@ -8,6 +8,9 @@
 //     the RAW target first; decoding never resolves `../`.
 //   - A field the request inspector clipped is listed in `__sigmaIncomplete`, so the evaluator
 //     treats it as unknown rather than as complete evidence (Codex plan review).
+//   - A field the log FORMAT never records (App Gateway: referer, authenticated user, #3719) is
+//     unknown too: no value is set, even "", and its keys are listed in `__sigmaIncomplete`, so a
+//     `field: null` rule (ReGeorg) cannot match on evidence the log never held.
 // Which pack grades an import is decided once per import, never per line: one crafted absolute-URL
 // request must not move itself into the proxy rules.
 
@@ -29,7 +32,11 @@ export interface WebLineParts {
   status: number;
   /** Which of target / referer / ua the inspector clipped. */
   clipped: ReadonlySet<string>;
+  /** Fields this log format never records (#3719): unknown, never absent and never "". */
+  notRecorded?: ReadonlyArray<NotRecordedField>;
 }
+
+export type NotRecordedField = "referer" | "user";
 
 type Record_ = Record<string, unknown>;
 
@@ -70,7 +77,21 @@ function common(rec: Record_, p: WebLineParts, uaKey: string): void {
   if (p.client) rec["c-ip"] = p.client;
 }
 
-export function buildWebSigmaRecord(p: WebLineParts, pack: WebPack): Record_ {
+/** The parts with every not-recorded field cleared, and its Sigma key (the same in both packs). */
+function withoutNotRecorded(p: WebLineParts): { parts: WebLineParts; keys: string[] } {
+  const missing = new Set(p.notRecorded ?? []);
+  if (!missing.size) return { parts: p, keys: [] };
+  // "-" and "" omit the field in the builders below; the incomplete marker makes it unknown.
+  const referer = missing.has("referer");
+  const user = missing.has("user");
+  return {
+    parts: { ...p, ...(referer ? { referer: "-" } : {}), ...(user ? { user: "" } : {}) },
+    keys: [...(referer ? ["cs-referer"] : []), ...(user ? ["cs-username"] : [])],
+  };
+}
+
+export function buildWebSigmaRecord(parts: WebLineParts, pack: WebPack): Record_ {
+  const { parts: p, keys: unknownKeys } = withoutNotRecorded(parts);
   const rec: Record_ = {};
   const incomplete: string[] = [];
   const clipped = (field: string, keys: string[]) => {
@@ -104,6 +125,7 @@ export function buildWebSigmaRecord(p: WebLineParts, pack: WebPack): Record_ {
     clipped("referer", ["cs-referer"]);
     clipped("ua", ["c-useragent"]);
   }
+  incomplete.push(...unknownKeys);
   if (incomplete.length) rec.__sigmaIncomplete = incomplete;
   return rec;
 }

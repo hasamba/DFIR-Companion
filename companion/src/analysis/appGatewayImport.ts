@@ -13,6 +13,9 @@
 // may not raise a WAF row from it (vendorGrade.ts). Repeated identical matches (a scanner) fold into
 // one row per gateway, policy, rule set, rule, action, client and path, with a count.
 //
+// With a Sigma snapshot, access rows are graded by the web-server Sigma pack (#3719,
+// appGatewayAccess.ts); WAF rows never are — they are the WAF's own verdict on attacker payload.
+//
 // Access and WAF rows of the same upload are joined per transaction (appGatewayJoin.ts). Records of
 // any other kind in the upload (AGWPerformanceLogs, another resource's diagnostics) are counted and
 // not read.
@@ -48,6 +51,8 @@ import {
 import { agwJoinKey, createAgwJoinLearner, type AgwJoin } from "./appGatewayJoin.js";
 import { AGW_ACCESS_SOURCE, mapAgwAccess } from "./appGatewayAccess.js";
 import { AGW_WAF_SOURCE } from "./vendorGrade.js";
+import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
+import { sigmaMatchRecordOf } from "./sigmaMatchRecord.js";
 
 export { AGW_ACCESS_SOURCE, AGW_WAF_SOURCE };
 
@@ -77,6 +82,8 @@ export interface AppGatewayImportOptions extends CloudRecordParseOptions {
   debug?: ImportDebugRecorder;
   /** The upload's join, learned by the streaming import's preliminary pass; else learned here. */
   join?: AgwJoin;
+  /** This import's Sigma snapshot (#3719); absent → no Sigma grading, the pre-#3719 output. */
+  sigma?: SigmaGradingSnapshot;
 }
 
 export interface AppGatewayParseResult {
@@ -99,6 +106,8 @@ export interface AppGatewayParseResult {
   unrecognized: number;
   mapped?: MappedEvent[];
   rowRecords?: number[];
+  /** Rows a Sigma rule matched (#3719); present only when the import was graded. */
+  sigmaRowsMatched?: number;
 }
 
 const clean = (v: string, max: number): string => boundedTextTo(oneLine(v), max);
@@ -179,6 +188,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
   const counts = { accessRecords: 0, wafRecords: 0, joined: 0, unrecognized: 0 };
+  let sigmaRows = 0;
   records.forEach((rec, i) => {
     if (isDuplicateRecord(gate, i)) return;
     const f = agwFields(rec);
@@ -188,7 +198,8 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
       opts.debug?.skipped("unrecognized_record");
       return;
     }
-    const row = kind === "waf" ? mapAgwWaf(f, sink, base + i) : mapAgwAccess(f, sink, base + i, join);
+    const row =
+      kind === "waf" ? mapAgwWaf(f, sink, base + i) : mapAgwAccess(f, sink, base + i, join, opts.sigma);
     if (kind === "waf") counts.wafRecords++;
     else {
       counts.accessRecords++;
@@ -197,11 +208,20 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     for (const r of gateRows(gate, i, [row])) {
       mapped.push(r);
       rowRecords.push(i);
+      if (sigmaMatchRecordOf(r)?.length) sigmaRows++;
     }
   });
   const iocs = [...sink.values()].slice(0, opts.maxIocs ?? 5000);
   const total = records.length;
-  const common = { iocs, total, coverage: [], repairs, ...counts, joinOverflow: join.overflow };
+  const common = {
+    iocs,
+    total,
+    coverage: [],
+    repairs,
+    ...counts,
+    joinOverflow: join.overflow,
+    ...(opts.sigma ? { sigmaRowsMatched: sigmaRows } : {}),
+  };
   const format = mapped.length ? "azure-app-gateway" : "empty";
   if (opts.rowsOnly)
     return { ...common, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords };

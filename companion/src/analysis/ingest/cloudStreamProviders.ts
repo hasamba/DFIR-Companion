@@ -301,7 +301,8 @@ const guardDuty: StreamProvider = {
 
 // Azure Application Gateway access + WAF logs (#3692): a large export streams. The preliminary pass
 // learns the upload's WAF verdicts so an access row joins its transaction in any batch, whatever
-// the record order. Its one summary row discloses a join past its bound.
+// the record order. Its one summary row discloses a join past its bound. Access rows are graded by
+// the web-server Sigma pack with the import's snapshot (#3719).
 const appGateway: StreamProvider = {
   kind: "azureappgateway",
   source: AGW_ACCESS_SOURCE,
@@ -319,6 +320,7 @@ const appGateway: StreamProvider = {
       debug: ctx.debug,
       rowsOnly: true,
       join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
+      sigma: ctx.sigma,
     });
     return { ...asMapping(r), signInObservations: [] };
   },

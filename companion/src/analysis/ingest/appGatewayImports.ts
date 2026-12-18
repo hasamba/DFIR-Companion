@@ -2,7 +2,8 @@
 // to read as one string. A large or gzipped one streams through cloudStreamImport.ts with the
 // `azureappgateway` stream provider instead. Deterministic (no AI call). An access record is
 // identified by gateway + transaction id and a WAF record by its content (cloudRecordIdentity.ts),
-// so an identical re-import is dropped as a duplicate.
+// so an identical re-import is dropped as a duplicate. Access rows are graded by the web-server
+// Sigma pack when Sigma grading is on (#3719).
 
 import { overCapNote } from "./overCapNote.js";
 import { appGatewayNoteDetail, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
@@ -11,6 +12,7 @@ import { cloudRecordIdentity } from "../cloudRecordIdentity.js";
 import { deltaSchema } from "../responseSchema.js";
 import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { applySeverityFloor } from "../severityFloor.js";
+import { sigmaImportNote } from "../sigmaImportGrade.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, mergeAndSaveDelta } from "./importState.js";
@@ -43,13 +45,17 @@ export async function importAppGateway(
   );
   recordCloudRecordDebug(plan, opts.debug);
   const dedupNote = cloudRecordNote(plan);
+  // One Sigma snapshot for this whole import, taken before parsing (#2204, #3719).
+  const sigma = ctx.opts.sigmaGrader?.snapshot();
   const parsedRaw = parseAppGateway(text, {
     debug: opts.debug,
     records,
     repairs,
     recordGate: plan.gate,
     provenance: plan.provenance,
+    sigma,
   });
+  const sigmaNote = sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched);
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const extra = appGatewayNoteDetail(parsedRaw);
@@ -60,7 +66,9 @@ export async function importAppGateway(
       opts,
       AGW_ACCESS_SOURCE,
       parsed.total,
-      [dedupNote, extra, describeJsonRepairs(parsed.repairs)].filter(Boolean).join("; ") || undefined,
+      [dedupNote, extra, describeJsonRepairs(parsed.repairs), sigmaNote.replace(/^; /, "")]
+        .filter(Boolean)
+        .join("; ") || undefined,
     );
 
   const raw = {
@@ -80,6 +88,7 @@ export async function importAppGateway(
       overCapNote(parsed) +
       `, ${parsed.iocs.length} IOC(s)` +
       (extra ? `, ${extra}` : "") +
+      sigmaNote +
       (dedupNote ? `, ${dedupNote}` : "") +
       jsonRepairNote(parsed.repairs),
     summary: "",

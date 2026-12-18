@@ -5,12 +5,25 @@
 // and the web log's pack choice and veto are the importer's own — not a copy. The parse runs with
 // aggregation off, no severity floor and no row cap, so every record comes back as its own row,
 // before grouping; sigmaRegrade.ts pairs those rows with the stored ones by raw-record locator.
+//
+// App Gateway rows (#3719) are located by record NUMBER (`record:<n>`). A streamed import numbered
+// its records with the stream reader, a whole-file one with readCloudRecords, and the two can
+// enumerate a file differently (an empty `{}` record, a broken array the stream recovers). The
+// re-parse reads the file whole, so a file whose two enumerations differ is not re-graded: its rows
+// are reported unmatched, never paired with a neighbouring record (Codex plan review R1). A file the
+// import read WHOLE needs no comparison: its locators come from the reader the re-parse uses
+// (#3719 review F2).
 
 import { parseCloudTrail } from "./awsImport.js";
 import { parseM365Audit } from "./m365Import.js";
 import { parseCombinedLog } from "./combinedLogImport.js";
 import { parseCloudActivity } from "./cloudActivityImport.js";
 import { parseGoogleWorkspaceReport } from "./googleWorkspaceParse.js";
+import { parseAppGateway } from "./appGatewayImport.js";
+import { readCloudRecords } from "./cloudRecords.js";
+import { fileIsGzip, openCloudRecordStream } from "./cloudStreamReader.js";
+import { CLOUD_STREAM_MIN_BYTES } from "./cloudStreamLimits.js";
+import { stat } from "node:fs/promises";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
@@ -30,7 +43,12 @@ export const SIGMA_REGRADE_IMPORTERS: ReadonlySet<string> = new Set([
   // Google Workspace rows (#2522). Only rows imported since then carry the envelope that pairs them;
   // an older generic Workspace row has no envelope, so the re-grade never selects it.
   "google-workspace",
+  // App Gateway access rows (#3719). WAF and connection-only rows carry no producer: never selected.
+  "azure-app-gateway",
 ]);
+
+/** Importers whose rows are located by record number, so the two readers must agree (R1). */
+export const RECORD_NUMBERED_IMPORTERS: ReadonlySet<string> = new Set(["azure-app-gateway"]);
 
 const ALL = { aggregate: false, maxEvents: Number.MAX_SAFE_INTEGER } as const;
 
@@ -73,7 +91,49 @@ export function reparseForRegrade(
     return parseCloudActivity(text, { ...ALL, sigma: snapshot }).events;
   if (importer === "google-workspace")
     return parseGoogleWorkspaceReport(text, { ...ALL, sigma: snapshot }).events;
+  // The whole-file parse learns the same in-file WAF join the import did, so the rows read the same.
+  if (importer === "azure-app-gateway") return parseAppGateway(text, { ...ALL, sigma: snapshot }).events;
   return [];
+}
+
+/**
+ * True when the rows were imported by the whole-file reader: none carries the artifact hash every
+ * streamed import stamps on its forensic rows (#2337), and the stored file could not have streamed —
+ * plain text below CLOUD_STREAM_MIN_BYTES (routes/importCloudStream.ts streamsCloudImport). A
+ * streamed import whose rows are all Info/Low carries no hash either, so the file test is what
+ * settles it; anything else is treated as possibly streamed.
+ */
+export async function importedWholeFile(
+  path: string,
+  rows: readonly Pick<ForensicEvent, "canonical">[],
+): Promise<boolean> {
+  if (rows.some((e) => e.canonical?.evidence?.sourceArtifactHash)) return false;
+  try {
+    return (await stat(path)).size < CLOUD_STREAM_MIN_BYTES && !(await fileIsGzip(path));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the stream reader numbers the stored file's records exactly as the whole-file reader
+ * does — same count, same records, same order — so a `record:<n>` locator names one record whichever
+ * path imported it. `path` is the stored file (gzip read decompressed); `text` its decoded text.
+ */
+export async function sameRecordNumbering(path: string, text: string): Promise<boolean> {
+  const whole = readCloudRecords(text).records;
+  let i = 0;
+  try {
+    const stream = await openCloudRecordStream(path);
+    for await (const rec of stream.records) {
+      // Leaving the loop early closes the stream (its generator's finally destroys the file read).
+      if (i >= whole.length || JSON.stringify(rec) !== JSON.stringify(whole[i])) return false;
+      i++;
+    }
+  } catch {
+    return false; // a read the stream refuses cannot vouch for its numbering
+  }
+  return i === whole.length;
 }
 
 /**

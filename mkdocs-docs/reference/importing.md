@@ -838,9 +838,11 @@ inspected at all — the row says `oversized@target (N chars, not inspected)` in
 scanning a prefix — and a decoded control character is shown as `\x00`, never written as the byte.
 ### Web access logs: Sigma rules
 
-Apache, nginx and Squid access logs are also graded at import by the SigmaHQ **web server** and
-**proxy** rules (122 load from the bundled release: web shells, exploit attempts against named CVEs,
-path traversal, known attack-tool user agents and URLs).
+Apache, nginx and Squid access logs, and Azure Application Gateway access logs, are also graded at
+import by the SigmaHQ **web server** and **proxy** rules (122 load from the bundled release: web
+shells, exploit attempts against named CVEs, path traversal, known attack-tool user agents and URLs).
+Application Gateway requests always use the web server rules; see
+[Azure Application Gateway access and WAF logs](#azure-application-gateway-access-and-waf-logs).
 
 - **One rule pack per import.** A file declared as a Squid log is graded with the proxy rules.
   Otherwise the proxy rules are used only when most requests in the file are full URLs or CONNECT
@@ -854,7 +856,7 @@ path traversal, known attack-tool user agents and URLs).
 - This sits on top of the importer's own attack-shape grading, which is unchanged: Sigma only adds a
   rule name, ATT&CK techniques and, when allowed, a higher severity.
 
-Rules that need data a combined log does not record (cookies, the request content type, the destination
+Rules that need data these web logs do not record (cookies, the request content type, the destination
 address) are not run, and Settings → Sigma rules lists them with the reason. IIS W3C logs are not imported
 yet.
 
@@ -2263,6 +2265,19 @@ failure) is an Info event that says so.
 | attack shape in the decoded request, or a secret in the URL | **Medium**, T1190 |
 | the WAF matched an attack rule on this request (same upload) | **Medium**, T1190 |
 | ... did not block it, no custom rule allowed it, and the gateway answered 2xx | **High**, T1190 |
+
+**Sigma rules on access records.** When Sigma grading is on, each request is also checked against
+the SigmaHQ **web server** rules, as an Apache or nginx access log is (see
+[Web access logs: Sigma rules](#web-access-logs-sigma-rules)). The gateway is the internet-facing
+web server, so the proxy rules are never used. The same status rule applies: a matching request the
+gateway answered 2xx or 3xx is raised to the rule's level and, at High, reaches the forensic
+timeline; a matching request answered 404, or 403 (a WAF block included), is only tagged, with a
+note saying why. Web-shell rules, and rules that test the status themselves, grade at any status.
+The gateway never logs a Referer or an authenticated user name. To the rules these are **unknown**,
+not empty, so a rule that needs their value, or needs them to be absent (the ReGeorg web-shell rule
+does), never matches an Application Gateway request. The import note names the Sigma release and how
+many requests matched, and **Re-grade this case** (Settings → Sigma rules) re-checks earlier
+Application Gateway imports. WAF records and records with no request line are not checked by Sigma.
 
 **WAF records** become detections, graded by the rule that matched — never by the action (a
 gateway in Detection mode blocks nothing) and never by the message (an anomaly-score message carries

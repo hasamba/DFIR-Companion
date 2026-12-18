@@ -44,7 +44,8 @@ export interface SigmaLogSourceDef {
 }
 
 // The importers' own `sources` labels (awsImport.ts, m365Import.ts + entraAuditImport.ts,
-// combinedLogImport.ts COMBINED_LOG_SOURCE, gcpRow.ts, cloudActivityImport.ts mapAzure). sigmaCoverage.test.ts pins them to those files.
+// combinedLogImport.ts COMBINED_LOG_SOURCE, gcpRow.ts, cloudActivityImport.ts mapAzure,
+// appGatewayAccess.ts AGW_ACCESS_SOURCE). sigmaCoverage.test.ts pins them to those files.
 export const SIGMA_ORIGIN_CLOUDTRAIL = "AWS CloudTrail";
 export const SIGMA_ORIGIN_ENTRA = "Entra ID";
 export const SIGMA_ORIGIN_WEB = "Web Access Log";
@@ -52,6 +53,7 @@ export const SIGMA_ORIGIN_GCP = "GCP Audit";
 export const SIGMA_ORIGIN_M365 = "Microsoft 365";
 export const SIGMA_ORIGIN_AZURE_ACTIVITY = "Azure Activity";
 export const SIGMA_ORIGIN_GWS = "Google Workspace";
+export const SIGMA_ORIGIN_APP_GATEWAY = "Azure Application Gateway";
 
 const same = (...names: string[]): Record<string, string[]> =>
   Object.fromEntries(names.map((n) => [n.toLowerCase(), [n]]));
@@ -531,14 +533,14 @@ export function gwsSourceFor(app: string): SigmaLogSourceDef | undefined {
 const category = (ls: SigmaLogsource, name: string): boolean =>
   ls.category?.toLowerCase() === name && !ls.product && !ls.service;
 
-// Web access logs (#2203). The combined-log importer builds a record in these exact names
-// (sigmaWebRecord.ts), so every entry reads its own name. A field the format never logs — the
-// request content type, cookies, the destination address — is not here, and a rule needing it is
-// refused at load with the field named.
+// Web access logs (#2203). The combined-log importer and the App Gateway access mapper (#3719)
+// build a record in these exact names (sigmaWebRecord.ts), so every entry reads its own name. A field
+// no web log here records — the request content type, cookies, the destination address — is not
+// here, and a rule needing it is refused at load with the field named.
 const WEB_UNAVAILABLE = {
-  "cs-content-type": "a combined access log does not record the request's content type",
-  "cs-cookie": "a combined access log does not record cookies",
-  dst_ip: "a combined access log does not record the destination address",
+  "cs-content-type": "this web log does not record the request's content type",
+  "cs-cookie": "this web log does not record cookies",
+  dst_ip: "this web log does not record the destination address",
   "": "the rule names an empty field",
 };
 
@@ -561,7 +563,8 @@ export const WEB_SERVER: SigmaLogSourceDef = {
     unavailable: WEB_UNAVAILABLE,
   },
   indexFields: [],
-  origins: [SIGMA_ORIGIN_WEB],
+  // App Gateway access rows are always graded by this pack, never the proxy pack (#3719).
+  origins: [SIGMA_ORIGIN_WEB, SIGMA_ORIGIN_APP_GATEWAY],
 };
 
 export const WEB_PROXY: SigmaLogSourceDef = {
