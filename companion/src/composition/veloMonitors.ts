@@ -34,6 +34,11 @@ import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
 import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 import { unavailableServerClients } from "./serverSetClients.js";
 import { caseSetIdOf, createTickVelo, requireCaseVelo } from "./veloCaseClient.js";
+import { statusFromStore } from "../analysis/caseIngestAdmission.js";
+
+// #3804: a monitor of a closed or archived case is held — no read, no import, no monitor write, and
+// the cursor stays put — so the first tick after a reopen collects what arrived while it was closed.
+const isFrozenStatus = (status: string | undefined) => status === "closed" || status === "archived";
 
 export interface VeloMonitorsDeps {
   store: CaseStore;
@@ -102,6 +107,26 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
   const serverClients = () => options.serverClients ?? unavailableServerClients;
   // Every tick resolves the case's set again, so a set edit applies on the next poll.
   const tickVelo = createTickVelo(serverClients, logLine, "velo-monitor");
+  const statusOf = statusFromStore(store);
+  // Monitors currently held on a frozen case, so the hold is logged once and not on every tick.
+  const heldLogged = new CaseKeyedMap<true>(() => store.casesRoot);
+
+  // True (and the timer re-armed) when the case is closed or archived and this tick must do nothing.
+  async function holdIfFrozen(caseId: string, monitor: VeloMonitor): Promise<boolean> {
+    const status = await statusOf(caseId);
+    if (!isFrozenStatus(status)) {
+      heldLogged.delete(caseId, monitor.id);
+      return false;
+    }
+    if (!heldLogged.get(caseId, monitor.id)) {
+      heldLogged.set(caseId, true, monitor.id);
+      logLine(
+        `[velo-monitor] ${monitor.artifact} on case ${caseId} held: case is ${status} — collects after reopen`,
+      );
+    }
+    if (timers.has(caseId, monitor.id)) scheduleVeloMonitor(caseId, monitor);
+    return true;
+  }
 
   async function refreshVeloClients(setId: string): Promise<number> {
     const r = serverClients().forSet(setId);
@@ -182,16 +207,32 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
       return;
     }
 
+    if (await holdIfFrozen(caseId, monitor)) return;
+
+    // A close that lands during the network read: drop this window unimported, keep the cursor, and
+    // let the tick after a reopen read it again. An import already running when the close lands
+    // still finishes ("a running import still finishes").
+    let held = false;
     const deps: PollDeps = {
       read: async (clientId, artifact, start, end) =>
         (await client.monitorResults(clientId, artifact, start, end)).rows,
-      ingest: (m, rows) => ingestMonitorRows(caseId, m, rows),
+      ingest: async (m, rows) => {
+        if (isFrozenStatus(await statusOf(caseId))) {
+          held = true;
+          throw new Error("case closed during the poll — held until reopen");
+        }
+        return ingestMonitorRows(caseId, m, rows);
+      },
       now: () => Math.floor(Date.now() / 1000),
       defaultLookbackSeconds: monitor.pollSeconds,
       log: logLine,
     };
     const before = monitor;
     const polled = await pollMonitorOnce(before, deps);
+    if (held) {
+      await holdIfFrozen(caseId, before);
+      return;
+    }
     // #2403: merged onto the row as stored NOW. A stop pressed during the poll stays a stop, and a
     // monitor deleted during it is not written back.
     let stored: VeloMonitor | null = polled;

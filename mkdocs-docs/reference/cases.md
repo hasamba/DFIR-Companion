@@ -137,6 +137,9 @@ refused too, unless they are on the short list below.
     - A hunt that was launched before the close is not collected while the case is closed: its
       results stay on the Velociraptor server and nothing is imported. When you reopen the case,
       the companion checks the hunt again and collects it once it has finished.
+    - A live monitor is paused while the case is closed or archived: nothing is read from
+      Velociraptor or imported. When you reopen the case it picks up from where it stopped and
+      collects the events that arrived while the case was closed.
 - If the companion stops in the middle of an archive or a restore, the case folder and its status
   can disagree. At the next start, the companion puts such a case back in the archived state, so
   **Restore** works on it again.
