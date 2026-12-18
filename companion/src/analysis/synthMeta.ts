@@ -133,6 +133,7 @@ const synthesisCoverageSchema = z.object({
   foldedCopies: z.number().catch(0), // cross-export copies folded onto another sent-or-candidate row (#3708)
   busyPeriodStart: z.string().catch(""), // busiest suspicious period, ISO; "" when the case has none (#3708)
   busyPeriodEnd: z.string().catch(""),
+  busyPeriodReason: z.string().catch(""), // why those hours, for the run warning (#3828); "" on older runs
   sentInBusyPeriod: z.number().catch(0), // prompt rows inside that period
   sentOutsideBusyPeriod: z.number().catch(0), // dated prompt rows outside it
   signInSeatsOutsideBusyPeriod: z.number().catch(0), // reserved seats for suspicious sign-ins outside it (#3733)
@@ -166,7 +167,14 @@ export function buildSynthesisCoverage(input: {
   omittedCloudOperations?: number;
   // #3708: copies folded before selection, and how the sent rows split around the busiest period.
   foldedCopies?: number;
-  busyPeriod?: { start: string; end: string; inside: number; outside: number; signInSeats?: number } | null;
+  busyPeriod?: {
+    start: string;
+    end: string;
+    reason?: string;
+    inside: number;
+    outside: number;
+    signInSeats?: number;
+  } | null;
 }): SynthesisCoverage {
   const nn = (n: number): number => (n > 0 ? n : 0);
   const omittedInfo = nn(input.omittedInfo ?? 0);
@@ -184,6 +192,7 @@ export function buildSynthesisCoverage(input: {
     foldedCopies: nn(input.foldedCopies ?? 0),
     busyPeriodStart: input.busyPeriod?.start ?? "",
     busyPeriodEnd: input.busyPeriod?.end ?? "",
+    busyPeriodReason: input.busyPeriod?.reason ?? "",
     sentInBusyPeriod: nn(input.busyPeriod?.inside ?? 0),
     sentOutsideBusyPeriod: nn(input.busyPeriod?.outside ?? 0),
     signInSeatsOutsideBusyPeriod: nn(input.busyPeriod?.signInSeats ?? 0),
