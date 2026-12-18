@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **App Gateway WAF rows keep their own row** — a WAF row no longer merges into an unrelated access row from another file with the same record number (closes #3774)
 - **Defender processes started through WMI** — `ProcessCreatedUsingWmiQuery` rows are graded and shown like `ProcessCreated`, with WmiPrvSE as the parent (closes #3745)
 - **Collector-held merged rows** — a merged group of collector and matching EDR readings stays held at Info, and an unmarked merged row takes no text from collector members (closes #3768)
 - **Zeek/Suricata DNS pre-grade** — a lookup a tagger rule raises survives the DNS shape bound and the DNS event budget (closes #3769)

@@ -44,8 +44,9 @@ import { AGW_GATEWAY_LEN, AGW_TXN_LEN, type AgwAccessBlock } from "./canonicalAg
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { buildWebSigmaRecord, webSigmaMayGrade, WEB_VETO_NOTE } from "./sigmaWebRecord.js";
+import { AGW_ACCESS_SOURCE } from "./appGatewaySources.js";
 
-export const AGW_ACCESS_SOURCE = "Azure Application Gateway";
+export { AGW_ACCESS_SOURCE };
 const DESCRIPTION_MAX = 600;
 // The least of the description a Sigma head may leave room for (a digest is 17 characters).
 const DESCRIPTION_MIN_ROOM = 64;

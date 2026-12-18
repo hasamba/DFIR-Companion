@@ -32,7 +32,7 @@ import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorMergeView, splitCollectorHold } from "./collectorMerge.js";
 import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
-import { realSources, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
+import { realSources, recordKey, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
 import { logGroupFacts } from "./logLedgerGroup.js";
 import {
@@ -541,7 +541,7 @@ function groupEvents(
     if (timeOf(e) === undefined) return;
     // A row with no attributable parser cannot make a cross-parser claim.
     if (!realSources([e]).length) return;
-    const k = `${e.sourceRecordId} ${shortHost(e.asset)}`;
+    const k = `${recordKey(e)} ${shortHost(e.asset)}`;
     (byRecord.get(k) ?? byRecord.set(k, []).get(k)!).push(i);
   });
   const timeAt = (i: number): number => timeOf(evs[i]) as number;
