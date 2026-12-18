@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DNS_FIXED_WINDOW_S } from "../analysis/canonicalDns.js";
 import { resolveCrossUploadDnsConnLeads } from "../analysis/dnsCrossUploadConnJoin.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * DNS answer -> connection, cross-upload (#996, query-to-connection half of #933 item 2) — a
@@ -37,7 +38,7 @@ export function registerDnsCrossUploadConnRoutes(app: Express, ctx: RouteContext
       return res.status(501).json({ error: "state store not configured" });
     }
     const parsed = querySchema.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ error: zodErrorText(parsed.error) });
     try {
       const state = await options.stateStore.load(req.params.id);
       const windowSeconds = parsed.data.windowSeconds ?? DNS_FIXED_WINDOW_S;

@@ -5,7 +5,14 @@
 // and each artifact's own OS check still applies. After the launch, the condition the server stored is
 // read back and compared with what was asked for, so a target that differs is never silent again.
 
+//
+// A label is refused when the safe VQL charset would change it (#3791). Dropping it silently left an
+// include list empty, so the hunt fell back to the OS clause and reached the whole fleet of that OS;
+// rewriting it ("Dept (HR)" → "Dept HR") targeted a different label. Either way the analyst asked for
+// fewer hosts than the hunt reached. sanitizeLabels stays as defence in depth for the VQL quoting.
+
 import { normalizeOs, sanitizeLabels } from "./huntArtifactYaml.js";
+import { HuntSpecError } from "./huntSpec.js";
 
 export interface HuntTargetInput {
   includeLabels?: string[];
@@ -23,8 +30,48 @@ export interface HuntTargetPlan {
 
 const quoted = (labels: string[]) => `[${labels.map((l) => `'${l}'`).join(", ")}]`;
 
+const MAX_LABEL_IN_MESSAGE = 80;
+const UNSAFE_LABEL_CHAR = /[^A-Za-z0-9._\- ]/;
+
+/** Throws HuntSpecError (a 400) when any non-blank label would be changed by sanitizeLabels. */
+export function checkHuntLabels(raw: readonly unknown[] | undefined, kind: "include" | "exclude"): void {
+  for (const entry of raw ?? []) {
+    const label = String(entry ?? "").trim();
+    if (!label || !UNSAFE_LABEL_CHAR.test(label)) continue;
+    throw new HuntSpecError(
+      `${kind} label ${JSON.stringify(label.slice(0, MAX_LABEL_IN_MESSAGE))} cannot be used in a hunt: ` +
+        `labels may contain only letters A-Z, digits, space, ".", "_" and "-". The hunt was not started.`,
+    );
+  }
+}
+
+// A label list from a request body: an array, or one comma-separated string.
+const labelList = (v: unknown): string[] => {
+  if (typeof v === "string")
+    return v
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  if (Array.isArray(v)) return v.map((s) => String(s).trim()).filter(Boolean);
+  return [];
+};
+
+/** The run-bundle target from its request body, checked before anything launches (#3791). */
+export function huntTargetFromBody(
+  body: { includeLabels?: unknown; excludeLabels?: unknown } | undefined,
+  os: ReturnType<typeof normalizeOs>,
+): { includeLabels: string[]; excludeLabels: string[]; os?: ReturnType<typeof normalizeOs> } {
+  const includeLabels = labelList(body?.includeLabels);
+  const excludeLabels = labelList(body?.excludeLabels);
+  checkHuntLabels(includeLabels, "include");
+  checkHuntLabels(excludeLabels, "exclude");
+  return os === undefined ? { includeLabels, excludeLabels } : { includeLabels, excludeLabels, os };
+}
+
 /** The hunt() clauses for a target: labels when any are set, otherwise the OS. */
 export function huntTargetClauses(target: HuntTargetInput): HuntTargetPlan {
+  checkHuntLabels(target.includeLabels, "include");
+  checkHuntLabels(target.excludeLabels, "exclude");
   const include = sanitizeLabels(target.includeLabels);
   const exclude = sanitizeLabels(target.excludeLabels);
   const os = normalizeOs(target.os);

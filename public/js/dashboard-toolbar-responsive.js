@@ -46,11 +46,17 @@
       } else {
         window.addEventListener("resize", fitToolbar);
       }
-      // React to dynamic label changes (Enrich/Anon/AI toggle text, Collapse/Expand, case load).
-      // Observe text/children only — NOT attributes — so our own class toggle doesn't loop.
+      // React to dynamic label changes (Enrich/Anon/AI toggle text, Collapse/Expand, case load),
+      // and to a badge shown or hidden after load (#3812): the observer runs before the next
+      // paint and the refit in the frame after, so a toolbar that would wrap collapses before the
+      // wrapped row is ever painted. `class` is watched because safe-dom.js turns every
+      // element.style write into a generated class, so a `style.display` reveal never touches
+      // the style attribute. Attribute changes on toolbarMain itself are skipped: they are our
+      // own icons-only toggle, and reacting to them would loop.
       if (window.MutationObserver) {
         new MutationObserver((changes) => {
           const affectsToolbarLayout = changes.some((change) => {
+            if (change.type === "attributes" && change.target === tb) return false;
             const target =
               change.target.nodeType === 1
                 ? change.target
@@ -58,7 +64,13 @@
             return !target || !target.closest("#jobsMenu");
           });
           if (affectsToolbarLayout) fitToolbar();
-        }).observe(tb, { childList: true, characterData: true, subtree: true });
+        }).observe(tb, {
+          childList: true,
+          characterData: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["hidden", "style", "class"],
+        });
       }
       fitToolbar();
     })();

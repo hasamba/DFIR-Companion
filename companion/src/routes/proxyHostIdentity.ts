@@ -5,6 +5,7 @@ import type { IpExclusionReason } from "../analysis/hostBinding.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Proxy -> workstation host-identity matches (#993, proxy->workstation half of #933 item 1) — a
@@ -70,7 +71,7 @@ export function registerProxyHostIdentityRoutes(app: Express, ctx: RouteContext)
       return res.status(501).json({ error: "state store not configured" });
     }
     const parsed = querySchema.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ error: zodErrorText(parsed.error) });
     try {
       const caseId = req.params.id;
       const [state, aliasIndex, superEvents] = await Promise.all([

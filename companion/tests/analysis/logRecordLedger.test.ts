@@ -83,7 +83,7 @@ describe("#3361: an AWS VPC flow record the cap dropped is not marked seen", () 
 describe("AC11: a ledger write failure after the save (#3294)", () => {
   it("is recorded on the import's debug record and does not fail the import", async () => {
     const { pipeline, cloudRecordStore } = await makePipeline();
-    vi.spyOn(cloudRecordStore, "commit").mockRejectedValueOnce(new Error("disk full"));
+    vi.spyOn(cloudRecordStore, "commit").mockRejectedValue(new Error("disk full")); // the retry fails too (#3778)
     const debug = createImportDebugRecorder();
     const file = everyMinutes(10, 11, 10, (h, m) => fortiFail(h, m)).join("\n");
     const state = await pipeline.importFirewall("c1", file, { ...opts("f1"), kind: "fortigate", debug });

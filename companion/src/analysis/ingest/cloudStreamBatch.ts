@@ -42,6 +42,8 @@ export interface StreamAccumulator {
   iocsDropped: number;
   formats: Set<string>;
   sigmaRows: number;
+  /** Records kept with an unreadable time, left undated (#3806). */
+  undatedTimes: number;
   duplicates: number;
   conflicts: number;
   unmapped: number;
@@ -66,6 +68,7 @@ export function newAccumulator(windowMax: number, iocsMax = STREAM_IOCS_MAX): St
     iocsDropped: 0,
     formats: new Set(),
     sigmaRows: 0,
+    undatedTimes: 0,
     duplicates: 0,
     conflicts: 0,
     unmapped: 0,
@@ -182,6 +185,7 @@ function noteMapping(m: ReturnType<StreamProvider["map"]>, acc: StreamAccumulato
   if (m.weaknesses) acc.weaknesses = foldWeaknesses(acc.weaknesses ?? EMPTY_WEAKNESSES, m.weaknesses);
   if (m.format !== "empty") acc.formats.add(m.format);
   acc.sigmaRows += m.sigmaRows;
+  acc.undatedTimes += m.undatedTimes ?? 0;
   if (m.principalNames?.length)
     acc.principalNames = mergePrincipalNames(acc.principalNames, m.principalNames);
 }

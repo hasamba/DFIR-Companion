@@ -28,6 +28,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import {
   createDecisionTally,
   firstPresentKey,
@@ -53,6 +54,8 @@ export interface PlasoParseResult {
   dropped: number;
   groups: number;
   format: string; // "dynamic" | "l2tcsv" | "unknown"
+  /** Rows kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 const RE_HASH = /\b[a-f0-9]{64}\b|\b[a-f0-9]{40}\b|\b[a-f0-9]{32}\b/gi;
@@ -135,8 +138,9 @@ function l2tTime(date: string, time: string, tz: string): string {
 }
 
 // dynamic `datetime` ISO (often 6-digit microseconds) → truncate to ms, then normalize.
+// Text that is not a time leaves the row undated instead of becoming its time (#3806).
 function dynTime(v: string): string {
-  return normalizeTime(v.trim().replace(/(\.\d{3})\d+/, "$1"));
+  return normalizeTimeOrEmpty(v.trim().replace(/(\.\d{3})\d+/, "$1"));
 }
 
 interface Flavor {
@@ -238,8 +242,11 @@ function makePlasoMapper(
 ): {
   iocSink: Map<string, SiemIoc>;
   mapRow: (cols: string[]) => MappedEvent | null;
+  /** Dynamic rows kept with an unreadable `datetime`, left undated (#3806). */
+  undatedTimes: () => number;
 } {
   const iocSink = new Map<string, SiemIoc>();
+  let undated = 0;
   const noopSink = new Map<string, SiemIoc>();
   const trimmedHeaders = headers.map((h) => h.trim());
   return {
@@ -251,8 +258,11 @@ function makePlasoMapper(
       });
       const m = flavor.map(row, iocSink.size >= maxIocs ? noopSink : iocSink);
       if (tally) tallyPlasoRow(tally, flavor.name, row, m);
+      if (m && flavor.name === "dynamic" && isUnreadableTime(firstStr(row, ["datetime"]), m.timestamp))
+        undated++;
       return m;
     },
+    undatedTimes: () => undated,
   };
 }
 
@@ -281,7 +291,7 @@ export function parsePlasoCsv(text: string, opts: PlasoImportOptions = {}): Plas
   }
 
   const tally = opts.debug ? createDecisionTally() : undefined;
-  const { iocSink, mapRow } = makePlasoMapper(headers, flavor, maxIocs, tally);
+  const { iocSink, mapRow, undatedTimes } = makePlasoMapper(headers, flavor, maxIocs, tally);
   function* mappedGen(): Generator<MappedEvent> {
     for (const cols of iter) {
       total++;
@@ -306,6 +316,7 @@ export function parsePlasoCsv(text: string, opts: PlasoImportOptions = {}): Plas
     dropped: Math.max(0, total - represented),
     groups,
     format: flavor.name,
+    undatedTimes: undatedTimes(),
   };
 }
 
@@ -333,7 +344,7 @@ export async function parsePlasoFromLines(
   }
 
   const tally = opts.debug ? createDecisionTally() : undefined;
-  const { iocSink, mapRow } = makePlasoMapper(headers, flavor, maxIocs, tally);
+  const { iocSink, mapRow, undatedTimes } = makePlasoMapper(headers, flavor, maxIocs, tally);
   const agg = createEventAggregator({
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
@@ -356,5 +367,6 @@ export async function parsePlasoFromLines(
     dropped: Math.max(0, total - represented),
     groups,
     format: flavor.name,
+    undatedTimes: undatedTimes(),
   };
 }

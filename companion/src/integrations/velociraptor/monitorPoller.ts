@@ -1,4 +1,4 @@
-import type { VeloMonitor } from "../../analysis/veloMonitorStore.js";
+import type { VeloMonitor, VeloMonitorTruncation } from "../../analysis/veloMonitorStore.js";
 
 // Pure core of the Velociraptor CLIENT_EVENT poller (#84). The server schedules a timer per active
 // monitor; each tick calls pollMonitorOnce, which reads the [cursor, now] window from the client's
@@ -7,13 +7,16 @@ import type { VeloMonitor } from "../../analysis/veloMonitorStore.js";
 // are injected, so this whole loop is unit-tested with no Velociraptor binary and no network.
 
 // Read a monitoring artifact's rows for one client in a half-open-ish time window [start, end] (epoch
-// seconds). Returns just the rows (the server's VelociraptorClient.monitorResults adapts to this).
+// seconds). `truncated` = the window held more rows than the row limit and `rows` is only the first
+// part of it (#3819) — the server's VelociraptorClient.monitorResults adapts to this. `overBytes` =
+// the read was stopped at the output byte limit (`limitBytes`) and returned nothing (#3821); it comes
+// with `truncated: true`, so the window is split the same way.
 export type MonitorReader = (
   clientId: string,
   artifact: string,
   startEpoch: number,
   endEpoch: number,
-) => Promise<unknown[]>;
+) => Promise<{ rows: unknown[]; truncated: boolean; overBytes?: boolean; limitBytes?: number }>;
 
 // Ingest the new rows for a monitor; resolves to the number of forensic events actually added (for the
 // running "+N events" stat). Throwing is fine — pollMonitorOnce catches it into the monitor's lastError.
@@ -91,9 +94,52 @@ export function monitorArtifactMap(artifact: string, rows: unknown[]): string {
   return JSON.stringify({ [artifact]: rows });
 }
 
+// How many times one poll may halve a window that came back over the row limit (#3819). 24 halvings
+// take a window of about 194 days down to one second, so even a long-closed case's first catch-up
+// poll reaches the one-second floor.
+export const MAX_WINDOW_SPLITS = 24;
+
+interface WindowRead {
+  rows: unknown[];
+  end: number; // end of the window the rows cover — the next cursor
+  truncation?: VeloMonitorTruncation; // set only when even the narrowest window was cut
+}
+
+// Read [start, end], halving the window while the read is over the row or byte limit (#3819, #3821). A read that is
+// not cut is complete for its window whatever order the rows come back in (all-clients reads are
+// grouped by client, not by time), so the cut rows are discarded and the narrower window read
+// instead. The rest of the window is read by the next polls. Only a window that cannot be split any
+// further is kept cut, and reported.
+async function readCompleteWindow(
+  monitor: VeloMonitor,
+  read: MonitorReader,
+  start: number,
+  windowEnd: number,
+  nowIso: string,
+): Promise<WindowRead> {
+  let end = windowEnd;
+  let res = await read(monitor.clientId, monitor.artifact, start, end);
+  for (let splits = 0; res.truncated && end - start > 1 && splits < MAX_WINDOW_SPLITS; splits++) {
+    end = start + Math.floor((end - start) / 2);
+    res = await read(monitor.clientId, monitor.artifact, start, end);
+  }
+  if (!res.truncated) return { rows: res.rows, end };
+  const truncation: VeloMonitorTruncation = res.overBytes
+    ? { windowStart: start, windowEnd: end, limit: res.limitBytes ?? 0, at: nowIso, reason: "bytes" }
+    : { windowStart: start, windowEnd: end, limit: res.rows.length, at: nowIso };
+  return { rows: res.rows, end, truncation };
+}
+
+// True when a successful poll stopped short of `nowEpoch` because it read only part of its window
+// (#3819), so the caller polls again soon instead of a whole interval later.
+export function isBehindNow(polled: VeloMonitor, nowEpoch: number): boolean {
+  return polled.status === "active" && (polled.cursor || 0) < Math.floor(nowEpoch);
+}
+
 // One poll cycle. NEVER throws: a read/ingest failure is captured into the returned monitor's
 // lastError + status:"error", and the cursor is NOT advanced (the window retries next tick). On
-// success the cursor advances, lastError clears, and the stats update. A stopped monitor is returned
+// success the cursor advances to the end of the part of the window that was read in full (#3819),
+// lastError clears, and the stats update. A stopped monitor is returned
 // untouched (the caller shouldn't have scheduled it, but this keeps the loop safe).
 export async function pollMonitorOnce(monitor: VeloMonitor, deps: PollDeps): Promise<VeloMonitor> {
   if (monitor.status === "stopped") return monitor;
@@ -103,20 +149,21 @@ export async function pollMonitorOnce(monitor: VeloMonitor, deps: PollDeps): Pro
   const { start, end } = computeWindow(monitor, nowEpoch, lookback);
 
   try {
-    const rows = await deps.read(monitor.clientId, monitor.artifact, start, end);
+    const got = await readCompleteWindow(monitor, deps.read, start, end, nowIso);
     let added = 0;
-    if (rows.length > 0) {
-      added = await deps.ingest(monitor, rows);
+    if (got.rows.length > 0) {
+      added = await deps.ingest(monitor, got.rows);
     }
     return {
       ...monitor,
       status: "active",
-      cursor: nextCursor(monitor.cursor, end),
+      cursor: nextCursor(monitor.cursor, got.end),
       lastPolledAt: nowIso,
       ...(added > 0 ? { lastEventAt: nowIso } : {}),
       addedEvents: (monitor.addedEvents ?? 0) + added,
       polls: (monitor.polls ?? 0) + 1,
       lastError: undefined,
+      truncatedWarning: got.truncation,
     };
   } catch (err) {
     deps.log?.(
@@ -157,5 +204,6 @@ export function mergePolledMonitor(
     addedEvents: (stored.addedEvents ?? 0) + addedDelta,
     polls: (stored.polls ?? 0) + pollsDelta,
     lastError: polled.lastError,
+    truncatedWarning: polled.truncatedWarning,
   };
 }

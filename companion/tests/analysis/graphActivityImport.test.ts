@@ -9,7 +9,11 @@ import {
   readGraphRequest,
 } from "../../src/analysis/graphActivityRecord.js";
 import { gradeGraphRequest } from "../../src/analysis/graphActivityGrade.js";
-import { mapGraphRequest, parseGraphActivity } from "../../src/analysis/graphActivityImport.js";
+import {
+  graphActivityNoteDetail,
+  mapGraphRequest,
+  parseGraphActivity,
+} from "../../src/analysis/graphActivityImport.js";
 import { GRAPH_BULK_MIN, graphBulkReadSummaries } from "../../src/analysis/graphBulkRead.js";
 import { cloudRecordIdentity } from "../../src/analysis/cloudRecordIdentity.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
@@ -329,5 +333,23 @@ describe("the content tagger and caller-chosen URI text (#3689)", () => {
     }));
     const perEvent = runTagger(events, rules).perEvent;
     for (const hit of perEvent) expect(hit?.severity ?? "Info").toBe("Info");
+  });
+});
+
+describe("a record time that is not a time (#3783)", () => {
+  it("keeps the request undated, counts it and names it in the note", () => {
+    const bad = mgal({
+      n: 1,
+      method: "POST",
+      uri: `${G}/applications/${USER}/addPassword`,
+      time: "yesterday-ish",
+    });
+    const out = parseGraphActivity(jsonl([bad, mgal({ n: 2 })]));
+    const add = out.events.find((e) => /addpassword/i.test(e.description));
+    const me = out.events.find((e) => /GET \/me /.test(e.description));
+    expect(add?.timestamp).toBe("");
+    expect(me?.timestamp).toBe("2026-11-01T10:00:00.0000000Z");
+    expect(out.undatedTimes).toBe(1);
+    expect(graphActivityNoteDetail(out)).toBe("1 record(s) with an unreadable time, kept undated");
   });
 });

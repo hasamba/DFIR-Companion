@@ -114,6 +114,7 @@ export function parseChange(body: unknown): ParsedChange | { error: string } {
   if (rawName.length > NAME_MAX) return { error: `name must be at most ${NAME_MAX} characters` };
   if (/[\r\n\t]/.test(rawName)) return { error: "name must be a single line" };
   const name = kind === "host" ? canonicalHostName(rawName) : rawName;
+  if (!name) return { error: "name must contain a host name, not only dots" };
   const to = b.to as ContainmentState;
   if (!statesFor(kind).includes(to)) return { error: `to must be one of ${statesFor(kind).join(", ")}` };
   const note = text(b.note, NOTE_MAX);

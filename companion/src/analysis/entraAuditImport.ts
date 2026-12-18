@@ -38,6 +38,7 @@ import {
   type MappedEvent,
   type SiemIoc,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty } from "./undatedTime.js";
 
 type Row = Record<string, unknown>;
 
@@ -573,7 +574,7 @@ export function mapSpSignIn(rec: Row, sink: Map<string, SiemIoc>, index: number)
   });
   const observed = readSpSignIn(rec).observed;
   return {
-    timestamp: normalizeTime(observed),
+    timestamp: normalizeTimeOrEmpty(observed),
     description,
     severity,
     mitre: rejected ? ["T1078.004"] : [],
@@ -605,7 +606,7 @@ export function mapSpSignIn(rec: Row, sink: Map<string, SiemIoc>, index: number)
         principalType: "application",
         ...(resourceSp ? { resource: resourceSp } : {}),
       },
-      time: { observed, normalized: normalizeTime(observed) },
+      time: { observed, normalized: normalizeTimeOrEmpty(observed) },
       evidence: {
         rawRecords: [
           {

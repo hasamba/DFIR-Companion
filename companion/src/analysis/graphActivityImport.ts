@@ -20,7 +20,6 @@ import {
   cleanIp,
   getCI,
   maxEventsDefault,
-  normalizeTime,
   oneLine,
   str,
   type MappedEvent,
@@ -29,6 +28,7 @@ import {
 } from "./siemImport.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { isUnreadableTime, normalizeTimeOrEmpty, undatedTimeClause } from "./undatedTime.js";
 import { gateRows, isDuplicateRecord, type CloudRecordParseOptions } from "./cloudRecordGate.js";
 import type { CloudCoverageDraft } from "./cloudCoverage.js";
 import type { JsonRepairs } from "./tolerantJson.js";
@@ -71,6 +71,8 @@ export interface GraphActivityParseResult {
   repairs?: JsonRepairs;
   /** Records that are not Graph requests, never mapped. */
   unrecognized: number;
+  /** Requests kept undated because their time is not a time (#3783). */
+  undatedTimes: number;
   mapped?: MappedEvent[];
   rowRecords?: number[];
 }
@@ -140,7 +142,7 @@ export function mapGraphRequest(
   const actor = graphActor(r);
   const ip = cleanIp(r.ip);
   if (ip) addIoc(sink, "ip", ip);
-  const timestamp = normalizeTime(r.time);
+  const timestamp = normalizeTimeOrEmpty(r.time);
   // Medium and above: one row per request. Reads and minor changes: one row per identical request.
   const perRequest = grade.severity !== "Info" && grade.severity !== "Low";
   const cls = statusClass(r.status);
@@ -222,6 +224,7 @@ export function parseGraphActivity(
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
   let unrecognized = 0;
+  let undatedTimes = 0;
   // A streamed batch keeps every row's envelope: its rows may be written to the super-timeline one by one.
   const seenKeys = opts.rowsOnly ? undefined : new Set<string>();
   records.forEach((rec, i) => {
@@ -233,12 +236,17 @@ export function parseGraphActivity(
       return;
     }
     for (const g of gateRows(gate, i, [row])) {
+      // Only an empty time needs the raw text read again: the rare case, not every request.
+      if (!g.timestamp && isUnreadableTime(readGraphRequest(rec).time, g.timestamp)) {
+        undatedTimes++;
+        opts.debug?.observed("empty_timestamp");
+      }
       mapped.push(g);
       rowRecords.push(i);
     }
   });
   const iocs = [...sink.values()].slice(0, opts.maxIocs ?? 5000);
-  const base = { iocs, total, coverage: [], repairs, unrecognized };
+  const base = { iocs, total, coverage: [], repairs, unrecognized, undatedTimes };
   const format = mapped.length ? "graph-activity" : "empty";
   if (opts.rowsOnly)
     return { ...base, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords };
@@ -262,9 +270,12 @@ export function parseGraphActivity(
   };
 }
 
-/** The import note's extra clause: records that were not Graph requests. */
-export function graphActivityNoteDetail(r: Pick<GraphActivityParseResult, "unrecognized">): string {
-  return r.unrecognized ? `${r.unrecognized} record(s) that are not Graph requests, not read` : "";
+/** The import note's extra clauses: records that were not Graph requests, and undated ones (#3783). */
+export function graphActivityNoteDetail(
+  r: Pick<GraphActivityParseResult, "unrecognized"> & Partial<Pick<GraphActivityParseResult, "undatedTimes">>,
+): string {
+  const unread = r.unrecognized ? `${r.unrecognized} record(s) that are not Graph requests, not read` : "";
+  return [unread, undatedTimeClause(r.undatedTimes ?? 0)].filter(Boolean).join(", ");
 }
 
 /** Whether a record is a Graph request (for the stream provider's facts). */

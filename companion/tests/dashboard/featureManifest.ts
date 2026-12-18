@@ -1633,7 +1633,8 @@ export const FEATURES: Feature[] = [
     // is over-broad, and this is that argument acted on.
     file: "dashboard-timeline-controls.js",
     initializer: "initTimelineControls",
-    publish: ["initTimelineControls"],
+    // setTimelineSort: the view picker applies a view's declared sort through it (#3811).
+    publish: ["initTimelineControls", "setTimelineSort"],
     private: [],
   },
   {

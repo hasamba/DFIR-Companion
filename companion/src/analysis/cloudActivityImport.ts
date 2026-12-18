@@ -57,6 +57,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { gateRecords, gateRows, isDuplicateRecord, type CloudRecordParseOptions } from "./cloudRecordGate.js";
 import { readCloudRecords } from "./cloudRecords.js";
@@ -101,6 +102,8 @@ export interface CloudActivityParseResult {
   rowRecords?: number[];
   /** GCP rows a Sigma rule matched (#2346); 0 without a snapshot. */
   sigmaRowsMatched?: number;
+  /** Azure Activity records kept with an unreadable time, left undated (#3806). */
+  undatedTimes?: number;
 }
 
 type Rule = [RegExp, Severity, string[]];
@@ -272,6 +275,9 @@ export function addAzureHistory(history: AzureUploadHistory, raw: Row[]): void {
   }
 }
 
+/** Where an Azure Activity record states its time, in order. */
+const AZURE_TIME_KEYS = ["eventTimestamp", "time", "TimeGenerated", "timeStamp"];
+
 function mapAzure(
   rec: Row,
   sink: Map<string, SiemIoc>,
@@ -381,13 +387,11 @@ function mapAzure(
   description = logging
     ? renderLoggingDescription(description, "", logging)
     : boundedTextTo(description, 600); // an identity downstream — see mapGcp
-  const observed = pickStr(rec, ["eventTimestamp", "time", "TimeGenerated", "timeStamp"], (k) =>
-    debug?.field("timestamp", k),
-  );
+  const observed = pickStr(rec, AZURE_TIME_KEYS, (k) => debug?.field("timestamp", k));
   const recordId = azureActivityRecordId(rec); // the key the Azure record dedup uses (#2485)
 
   return {
-    timestamp: normalizeTime(observed),
+    timestamp: normalizeTimeOrEmpty(observed),
     description,
     ...(roleGrant ? { message: roleGrant.message } : {}),
     severity,
@@ -424,7 +428,7 @@ function mapAzure(
             ...(caller ? { actor: { kind: "account", name: caller } } : {}),
             ...(ip ? { network: { source: { address: ip, provenance: "edge-observed" } } } : {}),
             cloud: { provider: "azure", ...(resource ? { resource } : {}) },
-            time: { observed, normalized: normalizeTime(observed) },
+            time: { observed, normalized: normalizeTimeOrEmpty(observed) },
             evidence: { rawRecords: azureRawRecords(recordIndex, recordId) },
             producer: {
               importer: "azure-activity",
@@ -472,7 +476,7 @@ function mapAzure(
               ...(caller ? { actor: { kind: "account", name: caller } } : {}),
               ...(ip ? { network: { source: { address: ip, provenance: "edge-observed" } } } : {}),
               cloud: { provider: "azure", ...(resource ? { resource } : {}) },
-              time: { observed, normalized: normalizeTime(observed) },
+              time: { observed, normalized: normalizeTimeOrEmpty(observed) },
               evidence: { rawRecords: azureRawRecords(recordIndex, recordId) },
               producer: {
                 importer: "azure-activity",
@@ -490,7 +494,7 @@ function mapAzure(
               ip,
               resource,
               observed,
-              normalized: normalizeTime(observed),
+              normalized: normalizeTimeOrEmpty(observed),
               failed,
               index: recordIndex,
               recordId,
@@ -617,6 +621,7 @@ function parseActivityRecords(
   const noteRows = (recordIndex: number) => {
     while (rowRecords.length < mapped.length) rowRecords.push(recordIndex);
   };
+  let undatedTimes = 0;
   all.forEach((rec, recordIndex) => {
     const duplicate = isDuplicateRecord(gate, recordIndex);
     if (isGcp(rec)) {
@@ -640,9 +645,9 @@ function parseActivityRecords(
       const m = mapAzure(rec, iocSink, indexBase + recordIndex, opts.debug, history);
       if (m) {
         sawAzure = true;
-        mapped.push(
-          ...gradeRows(AZURE_ACTIVITY.id, gateRows(gate, recordIndex, [m]), rec, opts, () => sigmaRows++),
-        );
+        const kept = gateRows(gate, recordIndex, [m]);
+        if (recordLeftUndated(pickStr(rec, AZURE_TIME_KEYS), kept)) undatedTimes++; // #3806
+        mapped.push(...gradeRows(AZURE_ACTIVITY.id, kept, rec, opts, () => sigmaRows++));
         noteRows(recordIndex);
       } else opts.debug?.skipped("missing_required_field");
     } else opts.debug?.skipped("unrecognized_record");
@@ -671,6 +676,7 @@ function parseActivityRecords(
       mapped,
       rowRecords,
       sigmaRowsMatched,
+      undatedTimes,
     };
   }
   if (mapped.length === 0) {
@@ -752,5 +758,6 @@ function parseActivityRecords(
     format,
     coverage,
     sigmaRowsMatched: sigmaRows,
+    undatedTimes,
   };
 }

@@ -19,8 +19,11 @@ import {
   pollMonitorOnce,
   mergePolledMonitor,
   monitorArtifactMap,
+  isBehindNow,
   type PollDeps,
 } from "../integrations/velociraptor/monitorPoller.js";
+import { logMonitorTruncation } from "./veloMonitorTruncation.js";
+import { VeloOutputLimitError } from "../integrations/velociraptor/velociraptorApi.js";
 import {
   ensureClientMonitoring,
   isClientMonitoringEnabled,
@@ -34,6 +37,15 @@ import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
 import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 import { unavailableServerClients } from "./serverSetClients.js";
 import { caseSetIdOf, createTickVelo, requireCaseVelo } from "./veloCaseClient.js";
+import { statusFromStore } from "../analysis/caseIngestAdmission.js";
+
+// #3804: a monitor of a closed or archived case is held — no read, no import, no monitor write, and
+// the cursor stays put — so the first tick after a reopen collects what arrived while it was closed.
+const isFrozenStatus = (status: string | undefined) => status === "closed" || status === "archived";
+
+// #3819: the delay before the next poll when the last one read only part of its window (the backlog
+// after a reopen, or a burst over the row limit) — the 5 s floor of the normal interval clamp.
+const CATCH_UP_SECONDS = 5;
 
 export interface VeloMonitorsDeps {
   store: CaseStore;
@@ -102,6 +114,26 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
   const serverClients = () => options.serverClients ?? unavailableServerClients;
   // Every tick resolves the case's set again, so a set edit applies on the next poll.
   const tickVelo = createTickVelo(serverClients, logLine, "velo-monitor");
+  const statusOf = statusFromStore(store);
+  // Monitors currently held on a frozen case, so the hold is logged once and not on every tick.
+  const heldLogged = new CaseKeyedMap<true>(() => store.casesRoot);
+
+  // True (and the timer re-armed) when the case is closed or archived and this tick must do nothing.
+  async function holdIfFrozen(caseId: string, monitor: VeloMonitor): Promise<boolean> {
+    const status = await statusOf(caseId);
+    if (!isFrozenStatus(status)) {
+      heldLogged.delete(caseId, monitor.id);
+      return false;
+    }
+    if (!heldLogged.get(caseId, monitor.id)) {
+      heldLogged.set(caseId, true, monitor.id);
+      logLine(
+        `[velo-monitor] ${monitor.artifact} on case ${caseId} held: case is ${status} — collects after reopen`,
+      );
+    }
+    if (timers.has(caseId, monitor.id)) scheduleVeloMonitor(caseId, monitor);
+    return true;
+  }
 
   async function refreshVeloClients(setId: string): Promise<number> {
     const r = serverClients().forSet(setId);
@@ -182,16 +214,48 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
       return;
     }
 
+    if (await holdIfFrozen(caseId, monitor)) return;
+
+    // A close that lands during the network read: drop this window unimported, keep the cursor, and
+    // let the tick after a reopen read it again. An import already running when the close lands
+    // still finishes ("a running import still finishes").
+    let held = false;
+    let imported = false;
+    const nowEpoch = Math.floor(Date.now() / 1000);
     const deps: PollDeps = {
-      read: async (clientId, artifact, start, end) =>
-        (await client.monitorResults(clientId, artifact, start, end)).rows,
-      ingest: (m, rows) => ingestMonitorRows(caseId, m, rows),
-      now: () => Math.floor(Date.now() / 1000),
+      // #3819: keep the row-limit flag, so an over-limit window is split instead of skipped.
+      // #3821: a read over the output byte limit is split the same way; any other error still fails.
+      read: async (clientId, artifact, start, end) => {
+        try {
+          const r = await client.monitorResults(clientId, artifact, start, end);
+          return { rows: r.rows, truncated: r.truncated === true };
+        } catch (err) {
+          if (!(err instanceof VeloOutputLimitError)) throw err;
+          return { rows: [], truncated: true, overBytes: true, limitBytes: err.limitBytes };
+        }
+      },
+      ingest: async (m, rows) => {
+        if (isFrozenStatus(await statusOf(caseId))) {
+          held = true;
+          throw new Error("case closed during the poll — held until reopen");
+        }
+        imported = true;
+        return ingestMonitorRows(caseId, m, rows);
+      },
+      now: () => nowEpoch,
       defaultLookbackSeconds: monitor.pollSeconds,
       log: logLine,
     };
     const before = monitor;
     const polled = await pollMonitorOnce(before, deps);
+    // Review of #3821: a poll with nothing to import (a byte-limit slice skipped with zero rows) never
+    // reaches the ingest check, so a close during its read is caught here. A poll whose import ran
+    // still records its cursor, so the rows are not imported twice after a reopen.
+    if (!held && !imported && isFrozenStatus(await statusOf(caseId))) held = true;
+    if (held) {
+      await holdIfFrozen(caseId, before);
+      return;
+    }
     // #2403: merged onto the row as stored NOW. A stop pressed during the poll stays a stop, and a
     // monitor deleted during it is not written back.
     let stored: VeloMonitor | null = polled;
@@ -200,17 +264,21 @@ export function createVeloMonitors({ store, options, ingestStreamed }: VeloMonit
     } catch {
       /* best-effort */
     }
+    if (polled.truncatedWarning && polled.truncatedWarning !== before.truncatedWarning)
+      logMonitorTruncation(options, caseId, polled, polled.truncatedWarning);
     options.onVeloMonitor?.(caseId);
-    // Reschedule only if it's still meant to run (a concurrent stop/delete clears the timer below).
-    if (stored && stored.status !== "stopped" && timers.has(caseId, id)) scheduleVeloMonitor(caseId, stored);
+    // Reschedule only if it's still meant to run (a concurrent stop/delete clears the timer below). A
+    // poll that read only part of its window (#3819) catches up at the shortest interval.
+    if (stored && stored.status !== "stopped" && timers.has(caseId, id))
+      scheduleVeloMonitor(caseId, stored, isBehindNow(polled, nowEpoch) ? CATCH_UP_SECONDS : undefined);
   }
 
   // Arm (or re-arm) a monitor's timer for one poll interval out. Clears any existing timer first so
   // start is idempotent. Clamped 5s..1h so a bad value can't busy-loop or stall forever.
-  function scheduleVeloMonitor(caseId: string, monitor: VeloMonitor): void {
+  function scheduleVeloMonitor(caseId: string, monitor: VeloMonitor, delaySeconds?: number): void {
     const existing = timers.get(caseId, monitor.id);
     if (existing) clearTimeout(existing);
-    const seconds = Math.min(3600, Math.max(5, Math.floor(monitor.pollSeconds) || 30));
+    const seconds = Math.min(3600, Math.max(5, Math.floor(delaySeconds ?? monitor.pollSeconds) || 30));
     // #1855: the chain of polls runs as work of the case incarnation that armed it.
     const poll = () => void pollVeloMonitor(caseId, monitor.id);
     const timer = runInCaseScope(store.casesRoot, caseId, () => setTimeout(poll, seconds * 1000));

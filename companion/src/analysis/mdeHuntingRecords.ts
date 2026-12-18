@@ -6,6 +6,7 @@ import { readCloudRecords } from "./cloudRecords.js";
 import { stripBom } from "./tolerantJson.js";
 import { extractRecords, normalizeTime } from "./siemImport.js";
 import { readField } from "./mdeHuntingFields.js";
+import { normalizeTimeOrEmpty } from "./undatedTime.js";
 
 type Row = Record<string, unknown>;
 
@@ -56,7 +57,10 @@ export function mdeHuntingCsvTimeNote(read: MdeHuntingRecords): string {
   if (read.format !== "csv") return "";
   const unread = read.records.filter((r) => {
     const raw = readField(r, "Timestamp") ?? readField(r, "TimeGenerated");
-    return raw != null && !ISO_TIME.test(normalizeTime(String(raw)));
+    // A time that is not a time at all is emptied and counted by the importer instead (#3783).
+    return (
+      raw != null && !ISO_TIME.test(normalizeTime(String(raw))) && normalizeTimeOrEmpty(String(raw)) !== ""
+    );
   }).length;
   if (unread === 0) return "";
   return `${unread} CSV row(s) have a time not in ISO UTC form and keep it as written — export with UTC times`;

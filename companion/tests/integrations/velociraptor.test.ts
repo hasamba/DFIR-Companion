@@ -19,6 +19,7 @@ import {
   parseArtifactParams,
   parseArtifactSources,
   spawnVqlRunner,
+  VeloOutputLimitError,
   type VeloClientRecord,
   type VelociraptorApiConfig,
   type VqlRunner,
@@ -1255,7 +1256,7 @@ describe("VelociraptorClient.launchArtifactHunt", () => {
     expect(program).toContain("expires=now() + 86400"); // one day
   });
 
-  it("adds include/exclude label + OS clauses and sanitizes label values", async () => {
+  it("adds include/exclude label + OS clauses", async () => {
     let program = "";
     const runner: VqlRunner = async (statements) => {
       if (!program) program = statements[0]; // the hunt, not the condition read-back after it
@@ -1263,13 +1264,28 @@ describe("VelociraptorClient.launchArtifactHunt", () => {
     };
     await new VelociraptorClient(cfg, runner).launchArtifactHunt(["Windows.System.Pslist"], "x", {
       includeLabels: ["workstations"],
-      excludeLabels: ["servers", "bad'; DROP"],
+      excludeLabels: ["servers", "dept.hr"],
       os: "windows",
     });
     expect(program).toContain("include_labels=['workstations']");
-    expect(program).toContain("exclude_labels=['servers', 'bad DROP']"); // quote + semicolon stripped
+    expect(program).toContain("exclude_labels=['servers', 'dept.hr']");
     // #3387: Velociraptor drops both label lists when a hunt also names an OS, so labels win.
     expect(program).not.toContain("os=");
+  });
+
+  // #3791: stripping the quote used to exclude a different label, so the hunt reached the excluded hosts.
+  it("refuses a label that could end the quoted literal, launching nothing", async () => {
+    const seen: string[] = [];
+    const runner: VqlRunner = async (statements) => {
+      seen.push(statements[0]);
+      return { rows: [{ Hunt: { HuntId: "H.B2", state: "RUNNING" } }], raw: "" };
+    };
+    const launch = new VelociraptorClient(cfg, runner).launchArtifactHunt(["Windows.System.Pslist"], "x", {
+      excludeLabels: ["servers", "bad'; DROP"],
+      os: "windows",
+    });
+    await expect(launch).rejects.toThrow(/exclude label "bad'; DROP" cannot be used in a hunt/);
+    expect(seen).toEqual([]);
   });
 
   it("names the OS when no labels are set (#3387)", async () => {
@@ -2218,6 +2234,17 @@ describe.skipIf(process.platform === "win32")("spawnVqlRunner output decoding", 
         maxOutputBytes: 60,
       }),
     ).rejects.toThrow(/exceeded 60 bytes/);
+  });
+
+  // #3821: the cap rejection is tagged, so a live monitor can narrow its window instead of failing.
+  it("rejects an over-cap read with a VeloOutputLimitError carrying the byte limit", async () => {
+    const shim = writeNodeShim(join(shimDir, "velo-big-tag"), writeOnceScript("x".repeat(200)));
+    const err = await spawnVqlRunner({ ...cfg, binary: shim })(["SELECT * FROM info()"], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 60,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VeloOutputLimitError);
+    expect((err as VeloOutputLimitError).limitBytes).toBe(60);
   });
 
   // Without `-v` the CLI logs NOTHING: a refused hunt() exits 0 with `{"Hunt":null}` and an empty

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { sanitizeWatsonReply, watsonReplySchema } from "../../../src/analysis/ai/watson/replySchema.js";
+import {
+  sanitizeWatsonReply,
+  watsonModelReplySchema,
+  watsonReplySchema,
+} from "../../../src/analysis/ai/watson/replySchema.js";
 import { WATSON_TURN_TEXT_MAX } from "../../../src/analysis/ai/watson/chatStore.js";
 import { getServerLogger } from "../../../src/logging/serverLogger.js";
 
@@ -33,6 +37,44 @@ describe("watsonReplySchema", () => {
   it("maps a bad status to unknown", () => {
     const r = parse({ questionUpdates: [{ questionId: "q1", status: "bogus" }] });
     expect(r.questionUpdates[0].status).toBe("unknown");
+  });
+});
+
+describe("watsonModelReplySchema (#3788)", () => {
+  const ok = (v: unknown) => watsonModelReplySchema.safeParse(v).success;
+  const step = { priority: "high", action: "pull the Security log", rationale: "", pointer: "" };
+
+  it("rejects a reply with nothing the analyst can see or act on", () => {
+    expect(ok({})).toBe(false);
+    expect(ok({ findings: [], summary: "x" })).toBe(false);
+    expect(ok({ message: "   " })).toBe(false);
+    expect(ok({ message: "", memory: "notes only" })).toBe(false);
+    expect(ok({ message: "", newQuestions: [], writes: { findings: [] } })).toBe(false);
+  });
+
+  it("accepts a reply with any usable content", () => {
+    expect(ok({ message: "hi" })).toBe(true);
+    expect(ok({ message: "", workingOn: "the logons" })).toBe(true);
+    expect(ok({ message: "", learned: "rclone ran" })).toBe(true);
+    expect(ok({ message: "", waitingFor: "the analyst" })).toBe(true);
+    expect(ok({ message: "", request: { kind: "import", what: "x", why: "y" } })).toBe(true);
+    expect(ok({ message: "", search: { pasteId: "p1", terms: ["a"] } })).toBe(true);
+    expect(ok({ message: "", lookup: { source: "supertimeline", text: "rclone" } })).toBe(true);
+    expect(ok({ message: "", newQuestions: [{ question: "who?", why: "" }] })).toBe(true);
+    expect(
+      ok({
+        message: "",
+        questionUpdates: [{ questionId: "q1", status: "answered", answer: "a", pointer: "" }],
+      }),
+    ).toBe(true);
+    expect(ok({ message: "", writes: { nextSteps: [step] } })).toBe(true);
+    expect(
+      ok({ message: "", answer: { question: "q?", status: "answered", answer: "a", pointer: "" } }),
+    ).toBe(true);
+  });
+
+  it("leaves the field-lenient schema alone: {} still parses to defaults", () => {
+    expect(watsonReplySchema.safeParse({}).success).toBe(true);
   });
 });
 

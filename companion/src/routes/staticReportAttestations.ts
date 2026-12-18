@@ -17,6 +17,7 @@ import {
 } from "../analysis/staticReportMatch.js";
 import { humanIdentityFor } from "./evidenceAttestation.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Analyst-attested binding of a static-analysis report (olevba, capa, FLOSS) to a subject host
@@ -151,7 +152,7 @@ export function registerStaticReportAttestationRoutes(app: Express, ctx: RouteCo
     }
     const parsed = createRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const caseId = req.params.id;

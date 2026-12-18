@@ -482,10 +482,12 @@ export class SynthMetaStore {
   // synthesize (empty forensic timeline, no findings): the empty conclusions already match the case.
   // Same revision rule as record(): a mark newer than `startRevision` landed after the caller read
   // the case, so it stays. The rest of the card — last run, diff, revision — is untouched.
-  clearOutOfDate(caseId: string, startRevision: number): Promise<SynthMeta> {
+  // `onlyReason` (#3818): clear only a marker with that reason, leaving any other one in place.
+  clearOutOfDate(caseId: string, startRevision: number, onlyReason?: string): Promise<SynthMeta> {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
       if (!cur.outOfDate || cur.outOfDate.revision > startRevision) return cur;
+      if (onlyReason !== undefined && cur.outOfDate.reason !== onlyReason) return cur;
       const { outOfDate: _cleared, ...rest } = cur;
       await atomicWrite(this.path(caseId), JSON.stringify(rest, null, 2));
       return rest;

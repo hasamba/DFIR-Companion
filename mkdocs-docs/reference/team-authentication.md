@@ -19,6 +19,12 @@ Local account passwords have one rule: they must contain at least six characters
 
 Every HTTP case route and live WebSocket subscription passes the same case-role check. A user who
 has no role on a case sees neither the case in the list nor whether a guessed case ID exists.
+Case IDs are shared by the whole server and are never reused, so creating or importing a case under
+an ID that is already taken is refused. That user is told only that the ID is not available, with a
+free ID to use instead, and never whether a case holds it or a deleted case used it before.
+Case IDs are shared by the whole server and are never reused, so creating or importing a case under
+an ID that is already taken is refused. That user is told only that the ID is not available, with a
+free ID to use instead, and never whether a case holds it or a deleted case used it before.
 The live notice that evidence is arriving for a different case names only cases you have a role on.
 
 ## Choose a deployment mode

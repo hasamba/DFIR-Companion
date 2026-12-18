@@ -115,6 +115,39 @@ describe("parseKevJson", () => {
     expect(parseKevJson("string")).toEqual([]);
     expect(parseKevJson(42)).toEqual([]);
   });
+
+  // #3801 — a field that is an object with its own toString must not throw and reject the feed.
+  it("skips an entry whose cveID is an object instead of throwing", () => {
+    const hostile = JSON.parse('{"cveID":{"toString":1}}') as unknown;
+    const entries = parseKevJson({ vulnerabilities: [hostile, ENTRY_B] });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].cveID).toBe("CVE-2024-38094");
+  });
+
+  it("blanks object/array text fields instead of storing [object Object]", () => {
+    const entries = parseKevJson([
+      {
+        ...ENTRY_B,
+        vendorProject: { a: 1 },
+        product: ["x"],
+        shortDescription: { toString: 1 },
+        knownRansomwareCampaignUse: {},
+        notes: { toString: 1 },
+      },
+    ]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].vendorProject).toBe("");
+    expect(entries[0].product).toBe("");
+    expect(entries[0].shortDescription).toBe("");
+    expect(entries[0].knownRansomwareCampaignUse).toBe("Unknown");
+    expect(entries[0].notes).toBeUndefined();
+  });
+
+  it("still stringifies numeric and boolean field values", () => {
+    const entries = parseKevJson([{ ...ENTRY_B, dueDate: 20250101, notes: true }]);
+    expect(entries[0].dueDate).toBe("20250101");
+    expect(entries[0].notes).toBe("true");
+  });
 });
 
 describe("buildKevCatalog + matchKevEntries", () => {

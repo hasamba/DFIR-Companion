@@ -12,7 +12,6 @@ import { currentMergeSession, serializeInMergeHold } from "./mergeSession.js";
 import type { MergeCommitHooks } from "./mergeCommitCheck.js";
 import { checkConfiguredPromptDrift } from "./promptCapabilities.js";
 import { type SuggestOutcome } from "./taggerRuleSuggest.js";
-import { type SynthThinkingInput } from "./synthThinking.js";
 import { type GapHypothesesResult } from "./gapHypothesis.js";
 import { type KnownUnknownItem } from "./knownUnknowns.js";
 import * as ingest from "./ingest/index.js";
@@ -765,8 +764,8 @@ export class AnalysisPipeline {
     return secondLookRun.secondLookRun(this.aiCtx, ...args);
   }
 
-  secondOpinion(caseId: string, opts: SynthThinkingInput = {}): Promise<SecondOpinion> {
-    return secondOpinionRun.secondOpinion(this.aiCtx, caseId, opts);
+  secondOpinion(...args: AiArgs<typeof secondOpinionRun.secondOpinion>): Promise<SecondOpinion> {
+    return secondOpinionRun.secondOpinion(this.aiCtx, ...args);
   }
 
   // Accept or reject ONE second-opinion delta. The decision is recorded on the delta, and ALL currently-accepted deltas are re-applied onto the live case state (idempotent) — so an accept survives the next synthesis, and a reject changes no state.
@@ -793,7 +792,7 @@ export class AnalysisPipeline {
   ): Promise<{ record: SecondOpinion; state: InvestigationState }> {
     return secondOpinionRun.resolveReopenedSecondOpinion(this.aiCtx, caseId, deltaId, keep);
   }
-  rerunSecondOpinionReferee(caseId: string): Promise<{ record: SecondOpinion; failed: boolean }> {
-    return secondOpinionRun.rerunSecondOpinionReferee(this.aiCtx, caseId); // #1587 — referee only
+  rerunSecondOpinionReferee(...args: AiArgs<typeof secondOpinionRun.rerunSecondOpinionReferee>) {
+    return secondOpinionRun.rerunSecondOpinionReferee(this.aiCtx, ...args); // #1587 — referee only
   }
 }

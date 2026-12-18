@@ -276,3 +276,19 @@ describe("parseAdditionalFields (#2097)", () => {
     expect(out.events[1].severity).toBe("Medium");
   });
 });
+
+describe("a record time that is not a time (#3783)", () => {
+  it("keeps the row undated and counts it; an ISO row keeps its time", () => {
+    const bad = { ...ldapDkm, Timestamp: "yesterday-ish" };
+    const out = parseMdeHunting(ndjson([bad, ldapDomainAdmins]));
+    const undated = out.events.find((e) => /CryptoPolicy|thumbnail|DKM|ADFS/i.test(e.description ?? ""));
+    expect(out.events.map((e) => e.timestamp)).not.toContain("yesterday-ish");
+    expect(undated?.timestamp).toBe("");
+    expect(out.undatedTimes).toBe(1);
+    expect(out.events.some((e) => e.timestamp === ldapDomainAdmins.Timestamp)).toBe(true);
+  });
+
+  it("counts nothing for an export whose times all read", () => {
+    expect(parseMdeHunting(ndjson([ldapDkm, ldapDomainAdmins])).undatedTimes).toBe(0);
+  });
+});

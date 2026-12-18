@@ -34,6 +34,7 @@ import {
   type GoogleWorkspaceParseResult,
 } from "./googleWorkspaceImport.js";
 import { gateRows } from "./cloudRecordGate.js";
+import { recordLeftUndated } from "./undatedTime.js";
 import { createLineGate, type LineRecordLedger } from "./lineRecordGate.js";
 import { createProviderIdentifier, gwsRecordId } from "./providerRecordIdentity.js";
 
@@ -75,6 +76,9 @@ function readWorkspace(input: string, opts: GoogleWorkspaceImportOptions): ReadW
   });
   return { records, coverage, activities };
 }
+
+/** The activity record's own time, as written (`id.time`). */
+const recordTime = (rec: Row): string => str(getPath(rec, "id.time"));
 
 /** One record's rows — one per event, each with its own locator. */
 function mapRecord(
@@ -149,10 +153,13 @@ export function parseGoogleWorkspaceReport(
   if (!read) return EMPTY;
   const sink = new Map<string, SiemIoc>();
   let sigmaRows = 0;
-  const mapped = read.activities.flatMap(({ rec, recordIndex }) =>
-    mapRecord(rec, recordIndex, sink, opts, () => sigmaRows++),
-  );
-  return finishWorkspace(input, read, read.records, mapped, sink, sigmaRows, opts);
+  let undatedTimes = 0;
+  const mapped = read.activities.flatMap(({ rec, recordIndex }) => {
+    const rows = mapRecord(rec, recordIndex, sink, opts, () => sigmaRows++);
+    if (recordLeftUndated(recordTime(rec), rows)) undatedTimes++;
+    return rows;
+  });
+  return { ...finishWorkspace(input, read, read.records, mapped, sink, sigmaRows, opts), undatedTimes };
 }
 
 /** The import path (#3361): see the header. */
@@ -168,19 +175,25 @@ export async function parseGoogleWorkspaceReportGated(
   const duplicates = new Set<number>();
   const mapped: MappedEvent[] = [];
   let sigmaRows = 0;
+  let undatedTimes = 0;
   const gate = createLineGate<{ rec: Row; recordIndex: number }>(ledger, (a, verdict, identity) => {
     if (verdict === "duplicate") return void duplicates.add(a.recordIndex);
     const rows = mapRecord(a.rec, a.recordIndex, sink, opts, () => sigmaRows++);
     const gated = verdict && identity ? { identities: [identity], verdicts: [verdict] } : undefined;
-    mapped.push(...gateRows(gated, 0, rows));
+    const kept = gateRows(gated, 0, rows);
+    if (recordLeftUndated(recordTime(a.rec), kept)) undatedTimes++;
+    mapped.push(...kept);
   });
   const identify = createProviderIdentifier("google-workspace");
   for (const a of read.activities) {
-    gate.push(a, () => identify(a.rec, gwsRecordId(a.rec), str(getPath(a.rec, "id.time"))));
+    gate.push(a, () => identify(a.rec, gwsRecordId(a.rec), recordTime(a.rec)));
     if (gate.full) await gate.drain();
   }
   await gate.drain();
   // A duplicate record is blanked in place for the summaries, so they read the new records only.
   const fresh = duplicates.size ? read.records.map((r, i) => (duplicates.has(i) ? {} : r)) : read.records;
-  return finishWorkspace(input, read, fresh, mapped, sink, sigmaRows, opts, ledger.provenance);
+  return {
+    ...finishWorkspace(input, read, fresh, mapped, sink, sigmaRows, opts, ledger.provenance),
+    undatedTimes,
+  };
 }

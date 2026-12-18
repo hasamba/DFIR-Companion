@@ -201,4 +201,9 @@ describe("ReportVersionStore", () => {
     const summary = await versions.snapshot("c1", { markdown: "# report", meta, state: emptyDiffState() });
     expect(summary.manualVersion).toBe("1.0");
   });
+  it("treats an over-long version id as not found instead of throwing ENAMETOOLONG (#3794)", async () => {
+    await versions.snapshot("c1", { markdown: "# report", meta: emptyReportMeta(), state: emptyDiffState() });
+    expect(await versions.get("c1", "a".repeat(300))).toBeNull();
+    expect(await versions.workflow("c1", "a".repeat(300))).toBeNull();
+  });
 });

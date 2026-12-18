@@ -12,6 +12,7 @@ import {
 import { comparePersistenceGenerations } from "../analysis/persistenceGenerationComparator.js";
 import { humanIdentityFor } from "./evidenceAttestation.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /** The human-only write actor, as {id, displayName} — Codex design-review finding M3: a display
  * name alone is not a stable identity. A standalone, pure function (mirrors humanIdentityFor's own
@@ -111,7 +112,7 @@ export function registerCollectionGenerationRoutes(app: Express, ctx: RouteConte
     if (!configured(res)) return;
     const parsed = compareQuerySchema.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const active = await options.collectionGenerationStore!.active(req.params.id);
@@ -153,7 +154,7 @@ export function registerCollectionGenerationRoutes(app: Express, ctx: RouteConte
     }
     const parsed = recordRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const aliasIndex = await aliasIndexFor(req.params.id);
@@ -164,7 +165,9 @@ export function registerCollectionGenerationRoutes(app: Express, ctx: RouteConte
       });
       return res.status(201).json({ generation });
     } catch (err) {
-      return res.status(400).json({ error: (err as Error).message });
+      // record() re-validates with its own schema, so a ZodError can arrive here too (#3796).
+      const error = err instanceof z.ZodError ? zodErrorText(err) : (err as Error).message;
+      return res.status(400).json({ error });
     }
   });
 

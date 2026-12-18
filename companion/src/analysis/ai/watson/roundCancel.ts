@@ -1,4 +1,4 @@
-import { WatsonCancelled } from "./roundContext.js";
+import { WatsonCancelled, type WatsonCaseFrozen } from "./roundContext.js";
 import type { Outcome } from "./roundOutcome.js";
 
 // An analyst's Stop on a running round (runRegistry.ts). The irreversible point of a round is its
@@ -12,7 +12,7 @@ export function cancelReason(signal: AbortSignal | undefined): WatsonCancelled |
 }
 
 /** The outcome of a stopped round: no reply and no proposal input; cost, roster and lookups stay. */
-export function cancelledOutcome(o: Outcome, err: WatsonCancelled): Outcome {
+export function cancelledOutcome(o: Outcome, err: WatsonCancelled | WatsonCaseFrozen): Outcome {
   const {
     rawEvidence: _raw,
     writeInputs: _writes,

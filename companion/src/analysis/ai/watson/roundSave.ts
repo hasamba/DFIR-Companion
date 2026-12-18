@@ -1,10 +1,11 @@
 import type { UsageTally } from "../usageScope.js";
 import { revalidatePromotion } from "./roundPromote.js";
-import { commitCheck } from "./roundCancel.js";
+import { cancelledOutcome, commitCheck } from "./roundCancel.js";
 import {
   NO_SPEND,
   spendDelta,
   WatsonCancelled,
+  WatsonCaseFrozen,
   WatsonRoundTimedOut,
   watsonSpend,
   type WatsonRoundContext,
@@ -50,8 +51,12 @@ export async function saveRound(
   const after = await watsonSpend(ctx, caseId).catch(() => null);
   const spent = i.before && after ? spendDelta(i.before, after) : NO_SPEND;
   let final = outcome;
+  // #3776: a case closed after the round's last check keeps no reply, memory or proposal. Read
+  // before the chat update (its callback is synchronous); a close that aborts the signal later is
+  // still caught by commitCheck inside it.
+  const frozen = (await ctx.canContinue?.(caseId).catch(() => null)) === "frozen";
   const saved = await ctx.chatStore.update(caseId, (fresh) => {
-    final = commitCheck(ctx, outcome);
+    final = frozenCheck(frozen, commitCheck(ctx, outcome));
     // D9b: an undo of the promotion while the round ran drops what rested on it before it is added.
     const checked = revalidatePromotion(fresh, final);
     const merged = mergeOutcome(fresh, { ...checked, turnId: i.turnId }, spent, i.calls, i.usage);
@@ -66,6 +71,12 @@ export async function saveRound(
     saved: await withLateStopNote(ctx, caseId, saved),
     outcome: { ...final, stoppedAfterCommit: true },
   };
+}
+
+/** A round whose case is frozen at its commit point is saved as stopped, unless promotion began. */
+function frozenCheck(frozen: boolean, outcome: Outcome): Outcome {
+  if (!frozen || outcome.promotion || outcome.error instanceof WatsonCancelled) return outcome;
+  return cancelledOutcome(outcome, new WatsonCaseFrozen());
 }
 
 /** Adds the late-stop note to the chat. The answer is already saved, so a failed note is only logged. */

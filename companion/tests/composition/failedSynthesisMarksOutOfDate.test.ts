@@ -17,6 +17,7 @@ import { createCaptureAnalysis } from "../../src/composition/captureAnalysis.js"
 import type { AppOptions } from "../../src/composition/appOptions.js";
 import type { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import type { AiControl } from "../../src/analysis/aiControl.js";
+import { SYNTHESIS_OWED_REASON } from "../../src/analysis/aiState.js";
 import { pollFor } from "../helpers/poll.js";
 
 const CASE_ID = "c1953";
@@ -78,8 +79,14 @@ async function harness(behaviour: Behaviour) {
       return terminal && pushed ? j : undefined;
     });
   const marker = async () => (await synthMetaStore.load(CASE_ID)).outOfDate ?? null;
+  // #3818: the kick marks its run as owed before it starts. A run that never finished (held,
+  // cancelled, superseded here) leaves that debt in place — truthfully — but no failure marker.
+  const notFailure = async () => {
+    const m = await marker();
+    if (m) expect(m.reason).toBe(SYNTHESIS_OWED_REASON);
+  };
 
-  return { analysis, jobManager, statuses, synthJob, settled, marker };
+  return { analysis, jobManager, statuses, synthJob, settled, marker, notFailure };
 }
 
 const PATHS = [
@@ -107,7 +114,7 @@ describe.each(PATHS)("a failed %s (#1953)", (_name, start) => {
     const h = await harness({ kind: "reject", err: new HostMergeDecisionRequired(PAIRS) });
     start(h);
     await h.settled();
-    expect(await h.marker()).toBeNull();
+    await h.notFailure();
   });
 
   it("does not mark when the analyst cancels the run", async () => {
@@ -118,7 +125,7 @@ describe.each(PATHS)("a failed %s (#1953)", (_name, start) => {
     );
     await h.jobManager.cancel(job.id);
     await h.settled();
-    expect(await h.marker()).toBeNull();
+    await h.notFailure();
   });
 });
 
@@ -138,7 +145,7 @@ describe("a superseded synthesis (#1953)", () => {
         : undefined,
     );
     await new Promise((r) => setTimeout(r, 50));
-    expect(await h.marker()).toBeNull();
+    await h.notFailure();
     // Release the surviving run so nothing dangles.
     for (const j of h.jobManager.list(CASE_ID)) {
       if (j.status === "running" || j.status === "queued") await h.jobManager.cancel(j.id);

@@ -8,6 +8,7 @@ import { compareMobileGenerations } from "../analysis/mobileAppPresenceComparato
 import { parseBackupInfo, parseInstalledApps } from "../analysis/mobileBackupGenerationStore.js";
 import { actorFrom } from "./collectionGenerations.js";
 import type { RouteContext } from "./context.js";
+import { zodErrorText } from "./zodErrorText.js";
 
 /**
  * Examiner-attested mobile-backup-pairing ledger (#1132) — see RECOMMENDATION-1132.md for the
@@ -178,7 +179,7 @@ export function registerMobileBackupGenerationRoutes(app: Express, ctx: RouteCon
   app.get("/cases/:id/mobile-backup-generations", async (req: Request, res: Response) => {
     if (!configured(res)) return;
     const parsed = deviceListQuerySchema.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ error: zodErrorText(parsed.error) });
     try {
       const all = await options.mobileBackupGenerationStore!.all(req.params.id);
       if (!parsed.data.device) return res.status(200).json({ generations: all });
@@ -195,7 +196,7 @@ export function registerMobileBackupGenerationRoutes(app: Express, ctx: RouteCon
   app.get("/cases/:id/mobile-backup-generations/compare", async (req: Request, res: Response) => {
     if (!configured(res)) return;
     const parsed = compareQuerySchema.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ error: zodErrorText(parsed.error) });
     try {
       const active = await options.mobileBackupGenerationStore!.active(req.params.id);
       // Filter the INPUT by device before the comparator's own MAX_COHORTS cap runs, never its
@@ -236,7 +237,7 @@ export function registerMobileBackupGenerationRoutes(app: Express, ctx: RouteCon
     }
     const parsed = recordRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.message });
+      return res.status(400).json({ error: zodErrorText(parsed.error) });
     }
     try {
       const generation = await options.mobileBackupGenerationStore!.record(req.params.id, {

@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { normalizeHuntExpirySeconds } from "../integrations/velociraptor/velociraptorApi.js";
 import { runInCaseScope } from "../storage/caseIncarnation.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
+import { unsafeVqlCharProblem } from "../analysis/vqlStatements.js";
 import { isValidCaseId } from "../storage/caseStore.js";
 import type { RouteContext } from "./context.js";
 import { requireBodyCaseUnlocked } from "./bodyCaseLock.js";
@@ -21,6 +22,13 @@ export const VQL_DETAIL_LIMIT = 500;
 // launchHunt() applies to it before it reaches Velociraptor — one request cannot persist a
 // megabyte line that every later load of the log must parse.
 export const DESCRIPTION_DETAIL_LIMIT = 200;
+
+// #3793: both routes refuse the same input up front — oversized VQL, or VQL holding an invisible or
+// text-direction character (US-396) — so a refusal is a 400 with no activity-log line, never a 502
+// and an audited "failed" fleet action that never reached the server.
+function vqlInputProblem(vql: string): string | null {
+  return vqlSizeProblem(vql) ?? unsafeVqlCharProblem(vql);
+}
 
 export function clip(text: string, limit: number): string {
   return text.length > limit ? text.slice(0, limit) + "…" : text;
@@ -94,7 +102,8 @@ export function registerVelociraptorVqlRoutes(app: Express, ctx: RouteContext): 
   async function runVql(req: Request, res: Response) {
     const vql = typeof req.body?.vql === "string" ? req.body.vql.trim() : "";
     if (!vql) return res.status(400).json({ error: "vql is required" });
-    if (vqlSizeProblem(vql)) return res.status(400).json({ error: vqlSizeProblem(vql) });
+    const inputProblem = vqlInputProblem(vql);
+    if (inputProblem) return res.status(400).json({ error: inputProblem });
     const caseId = await auditCase(req, res);
     if (caseId === null) return;
     // The named case's own server set, or the default set for a case-less call. Never a fallback.
@@ -132,7 +141,8 @@ export function registerVelociraptorVqlRoutes(app: Express, ctx: RouteContext): 
     const vql = typeof req.body?.vql === "string" ? req.body.vql.trim() : "";
     const description = typeof req.body?.description === "string" ? req.body.description : "";
     if (!vql) return res.status(400).json({ error: "vql is required" });
-    if (vqlSizeProblem(vql)) return res.status(400).json({ error: vqlSizeProblem(vql) });
+    const inputProblem = vqlInputProblem(vql);
+    if (inputProblem) return res.status(400).json({ error: inputProblem });
     const expirySeconds = normalizeHuntExpirySeconds(req.body?.expirySeconds); // relative; defaults to one hour
     const caseId = await auditCase(req, res);
     if (caseId === null) return;

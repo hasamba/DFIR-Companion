@@ -85,6 +85,14 @@ describe("POST /cases/:id/containment", () => {
     expect(again.body.error).toMatch(/already recorded/);
   });
 
+  it("refuses a host name that is only dots with 400 and records nothing (#3799)", async () => {
+    const res = await post({ kind: "host", name: ".", to: "network-isolated" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/only dots/);
+    const scope = await request(app).get("/cases/c1/host-scope");
+    expect(scope.body.containment?.hosts ?? []).toHaveLength(0);
+  });
+
   it("never lets a re-synthesis-style state save overwrite a recorded state", async () => {
     await post({ kind: "account", name: "CORP\\jdoe", to: "password-reset" });
     await stateStore.save({ ...emptyState("c1"), forensicTimeline: [] });
@@ -149,6 +157,12 @@ describe("parseChange", () => {
       parseChange({ kind: "host", name: "a", to: "reimaged", proof: { kind: "event", ref: "" } }),
     ).not.toHaveProperty("proof");
     expect(parseChange({ kind: "host", name: "a\nb", to: "reimaged" })).toHaveProperty("error");
+    for (const name of [".", "..", " .. "]) {
+      expect(parseChange({ kind: "host", name, to: "network-isolated" })).toHaveProperty("error");
+    }
+    expect(parseChange({ kind: "host", name: "WS-01.example.com.", to: "network-isolated" })).toMatchObject({
+      name: "ws-01.example.com",
+    });
     expect(
       parseChange({ kind: "host", name: "a", to: "reimaged", proof: { kind: "url", ref: "x" } }),
     ).toHaveProperty("error");

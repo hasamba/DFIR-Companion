@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
+import { lenientRows, preserveIfDamaged, readSideRows } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { deriveSemanticKey } from "./semanticKey.js";
 import {
@@ -69,12 +68,12 @@ export class FindingOutcomeStore {
   }
 
   async load(caseId: string): Promise<FindingOutcome[]> {
-    try {
-      return findingOutcomesSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
-    }
+    const where = {
+      caseId,
+      file: "finding-outcome.json",
+      consequence: "Restore it from a backup to see its finding outcomes.",
+    };
+    return readSideRows(this.path(caseId), where, findingOutcomesSchema);
   }
 
   private async save(caseId: string, records: FindingOutcome[]): Promise<void> {

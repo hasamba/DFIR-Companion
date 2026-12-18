@@ -126,3 +126,28 @@ describe("bootstrap token — entropy floor at startup", () => {
     expect(() => resolveTeamAuthConfig({ DFIR_AUTH_BOOTSTRAP_TOKEN: "short" })).not.toThrow();
   });
 });
+
+describe("bootstrap — parallel callers with the correct token (#3797)", () => {
+  it("answers 409, not 400, to every caller that loses the race, and creates one administrator", async () => {
+    const responses = await Promise.all(
+      ["admin1", "admin2", "admin3"].map((username) =>
+        request(app)
+          .post("/auth/bootstrap")
+          .send({ ...ADMIN, username, bootstrapToken: BOOTSTRAP_TOKEN }),
+      ),
+    );
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+    for (const res of responses.filter((r) => r.status === 409)) {
+      expect(res.body.error).toMatch(/already been bootstrapped/);
+    }
+    expect(authStore.countIdentities()).toBe(1);
+  });
+
+  it("still answers 400 to an invalid username on an empty store", async () => {
+    const res = await request(app)
+      .post("/auth/bootstrap")
+      .send({ ...ADMIN, username: "bad name!", bootstrapToken: BOOTSTRAP_TOKEN });
+    expect(res.status).toBe(400);
+    expect(authStore.countIdentities()).toBe(0);
+  });
+});

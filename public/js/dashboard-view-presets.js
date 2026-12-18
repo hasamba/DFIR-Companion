@@ -262,6 +262,19 @@
     renderSecChecks(); // keep the Settings checkboxes in sync if the modal is open
   }
 
+  // A view's declared starting sort (#3811): Triage says "Sorted by severity". Applied only on an
+  // explicit pick (persist !== false), never when the saved view is restored on load or case
+  // switch, so a reload does not overwrite a sort the analyst set by hand with the arrows.
+  const VIEW_SORTS = {
+    severity: { key: "severity", dir: "desc" },
+    time: { key: "date", dir: "asc" },
+  };
+  function applyViewDefaultSort(view) {
+    const sort = view && VIEW_SORTS[view.defaultSort];
+    if (sort && typeof setTimelineSort === "function")
+      setTimelineSort(sort.key, sort.dir);
+  }
+
   function applyDashboardView(view, opts) {
     opts = opts || {};
     // Applying a layout ends any palette detour (the reveal set in js/dashboard-section-order.js).
@@ -283,6 +296,7 @@
     updateDashViewButton();
     renderDashViewMenu();
     if (opts.persist !== false) {
+      applyViewDefaultSort(view);
       const k = viewStorageKey();
       // An explicit "Custom" pick is stored as a marker (not removed) so it stays distinct from a
       // case that has never had a view chosen — the latter falls back to the default view below.

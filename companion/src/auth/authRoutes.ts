@@ -12,7 +12,7 @@ import { withNonce } from "../http/securityHeaders.js";
 import { readPublicAsset } from "../serverAssets.js";
 import type { TeamAuth } from "./teamAuth.js";
 import { isValidCaseId, type CaseStore } from "../storage/caseStore.js";
-import { isValidUsername } from "./authStore.js";
+import { AuthAlreadyBootstrappedError, isValidUsername } from "./authStore.js";
 import {
   isCaseRole,
   isGlobalRole,
@@ -202,6 +202,11 @@ async function serveHtml(asset: string, res: Response): Promise<void> {
   res.type("html").send(withNonce(html, String(res.locals.cspNonce ?? "")));
 }
 
+/**
+ * The 404 for a case id that names no case. Every caller runs requireCaseAdmin FIRST (#3779): a
+ * caller with no session gets 401 and one with no admin role gets this same 404 whether or not the
+ * id exists, so neither can probe for case ids. Only a caller who may administer the id reaches here.
+ */
 async function existingCase(cases: CaseStore, caseId: string, res: Response): Promise<boolean> {
   if (isValidCaseId(caseId) && (await cases.caseExists(caseId))) return true;
   res.status(404).json({ error: "case not found or access denied" });
@@ -380,6 +385,8 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
         }),
       );
     } catch (err) {
+      // A caller that passed the pre-check but lost the race inside the store (#3797).
+      if (err instanceof AuthAlreadyBootstrappedError) return res.status(409).json({ error: err.message });
       return res.status(400).json({ error: (err as Error).message });
     }
   });
@@ -553,8 +560,8 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
   });
 
   app.get("/auth/cases/:caseId/roles", async (req: Request, res: Response) => {
-    if (!(await existingCase(cases, req.params.caseId, res))) return;
     if (!requireCaseAdmin(auth, req, res, req.params.caseId)) return;
+    if (!(await existingCase(cases, req.params.caseId, res))) return;
     res.status(200).json(
       auth.store.listCaseRoles(req.params.caseId).map((entry) => ({
         identityId: entry.identity.id,
@@ -567,9 +574,9 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
   });
 
   app.put("/auth/cases/:caseId/roles/:identityId", async (req: Request, res: Response) => {
-    if (!(await existingCase(cases, req.params.caseId, res))) return;
     const session = requireCaseAdmin(auth, req, res, req.params.caseId);
     if (!session) return;
+    if (!(await existingCase(cases, req.params.caseId, res))) return;
     const role = bodyObject(req).role;
     if (!isCaseRole(role)) {
       return res.status(400).json({ error: "role must be reader, investigator, reviewer, or administrator" });
@@ -591,9 +598,9 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
   });
 
   app.delete("/auth/cases/:caseId/roles/:identityId", async (req: Request, res: Response) => {
-    if (!(await existingCase(cases, req.params.caseId, res))) return;
     const session = requireCaseAdmin(auth, req, res, req.params.caseId);
     if (!session) return;
+    if (!(await existingCase(cases, req.params.caseId, res))) return;
     if (
       session.identity.id === req.params.identityId &&
       auth.store.getCaseRole(session.identity.id, req.params.caseId) === "administrator" &&
@@ -621,9 +628,9 @@ export function registerTeamAuthRoutes(app: Express, auth: TeamAuth, cases: Case
     if (!scope) return res.status(400).json({ error: "scope must be case or all-cases" });
     if (scope === "all-cases") return createAllCasesToken(auth, req, res, body);
     const caseId = bodyString(body, "caseId");
-    if (!(await existingCase(cases, caseId, res))) return;
     const session = requireCaseAdmin(auth, req, res, caseId);
     if (!session) return;
+    if (!(await existingCase(cases, caseId, res))) return;
     const permissions = Array.isArray(body.permissions)
       ? [...new Set(body.permissions.filter(isServicePermission))]
       : [];

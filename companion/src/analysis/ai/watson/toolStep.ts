@@ -15,7 +15,7 @@ import { AiAnswerParseError, parseAnswer } from "../providerCall.js";
 import { assertCanContinue, guardedCall } from "./guardedCall.js";
 import { promptEntities } from "./pasteEntities.js";
 import type { WatsonPromptInput } from "./promptBuilder.js";
-import { watsonReplySchema, type WatsonReply } from "./replySchema.js";
+import { watsonModelReplySchema, type WatsonReply } from "./replySchema.js";
 import { veloHostNames, WATSON_LABEL } from "./requestBuild.js";
 import type { WatsonRoundContext, WatsonSpend } from "./roundContext.js";
 import { mergeMaskRoster, type WatsonMaskRoster } from "./superRoster.js";
@@ -176,7 +176,7 @@ export async function sendStep(env: StepEnv, s: LoopState, finalize = false): Pr
       if (result.calls.length > 0 && !result.assistant.text.trim())
         return { kind: "unparsed", error: new WatsonNoAnswer(s.executed), session };
       answer = result.calls.length > 0 ? textAnswer(result.assistant.text, s.executed) : result.answer;
-      return { kind: "answer", reply: watsonReplySchema.parse(answer), session };
+      return { kind: "answer", reply: watsonModelReplySchema.parse(answer), session };
     } catch (err) {
       if (err instanceof ConverseAnswerParseError) session = err.session;
       if (toolRan && !(err instanceof WatsonNoAnswer) && isUnreadable(err)) {
