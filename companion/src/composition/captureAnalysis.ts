@@ -29,6 +29,7 @@ import type { NotificationEvent } from "../analysis/notifications.js";
 import { createSynthesisDeferral } from "./synthesisDeferral.js";
 import { loadPendingHostDuplicates } from "../analysis/hostScopeLoad.js";
 import { createHostDuplicateNotifier, hostDuplicateHoldEvent } from "./hostDuplicateNotify.js";
+import type { JobKind } from "../analysis/jobRegistry.js";
 import { SynthMetaStore } from "../analysis/synthMeta.js";
 import { SYNTHESIS_OWED_REASON } from "../analysis/aiState.js";
 // The class, for its MESSAGE — announceSynthesis words the pre-emptive "blocked" with it so the
@@ -38,6 +39,9 @@ import { isAnalystDecisionGate } from "../routes/presidioApproval.js";
 import { generationOf, runInCaseScope, runInGenerationScope } from "../storage/caseIncarnation.js";
 import { CaseKeyedMap, CaseKeyedSet } from "../storage/caseKeyedState.js";
 import { createCaptureWindows } from "./captureWindows.js";
+
+/** Job kinds that land evidence in a case: the duplicate-host push waits for them to finish. */
+const IMPORT_JOB_KINDS: readonly JobKind[] = ["import", "cloud-collect", "siem-search"];
 
 export interface CaptureAnalysisDeps {
   store: CaseStore;
@@ -52,7 +56,12 @@ export interface CaptureAnalysisDeps {
   /** Fire a notification event (best-effort, fire-and-forget). See composition/caseNotifier.ts. */
   dispatchNotify: (event: NotificationEvent) => void;
   /** The host-duplicate check's quiet period and maximum wait (#2584); tests shorten them. */
-  hostDuplicateNotify?: { quietMs?: number; maxWaitMs?: number };
+  hostDuplicateNotify?: {
+    quietMs?: number;
+    maxWaitMs?: number;
+    importPollMs?: number;
+    importSettleMs?: number;
+  };
 }
 
 export interface CaptureAnalysis {
@@ -507,11 +516,15 @@ export function createCaptureAnalysis(deps: CaptureAnalysisDeps): CaptureAnalysi
     casesRoot: () => store.casesRoot,
     check: (caseId) => hostDuplicateHoldEvent(options, caseId),
     // The open dashboard is told too, whatever the notification channels say: with AI off nothing
-    // else re-reads the pairs during an import, so the chip waited for a page reload.
-    deliver: (event) => {
-      dispatchNotify(event);
+    // else re-reads the pairs during an import, so the chip waited for a page reload. The analyst
+    // is pushed a set of pairs once, after the import; the dashboard is refreshed on every check.
+    deliver: (event, { push }) => {
+      if (push) dispatchNotify(event);
       options.onHostDuplicates?.(event.caseId);
     },
+    // The push waits for the case's import (an Import upload, a drop-folder sweep, a collection).
+    importing: (caseId) =>
+      IMPORT_JOB_KINDS.some((kind) => options.jobManager?.hasActive(caseId, kind) ?? false),
     ...deps.hostDuplicateNotify,
   });
 
