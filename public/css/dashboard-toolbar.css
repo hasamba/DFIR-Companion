@@ -202,7 +202,7 @@
    toolbar — which is scrolled out of view for anyone working further down the page, making a
    refusal (e.g. "nothing to seed a Sigma draft from") look like a dead button. Fixed to the
    viewport so it is seen wherever the click happened. Borrows the .tip tokens for consistency. */
-.toast { position: fixed; z-index: 1200; left: 50%; bottom: calc(24px + var(--preflight-banner-h, 0px)); transform: translateX(-50%);
+.toast { position: fixed; z-index: 1200; left: 50%; bottom: calc(24px + var(--preflight-banner-h, 0px) + var(--disk-warn-banner-h, 0px)); transform: translateX(-50%);
   max-width: min(560px, 92vw); background: var(--bg-primary); color: var(--text-primary);
   border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 14px; font-size: 13px;
   line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.55); pointer-events: none;
@@ -217,7 +217,7 @@
 #serverBusyNote { pointer-events: auto; }
 #serverBusyNote[hidden] { display: none; }
 /* Live-render failure note (#3226, js/dashboard-live-socket.js): sticky, sits above the toast line. */
-#liveErrorNote { bottom: calc(72px + var(--preflight-banner-h, 0px)); cursor: default; }
+#liveErrorNote { bottom: calc(72px + var(--preflight-banner-h, 0px) + var(--disk-warn-banner-h, 0px)); cursor: default; }
 /* Kill-chain tactic phase view */
 .kc-strip { display: flex; flex-wrap: wrap; gap: 6px; }
 .kc-phase { min-width: 100px; flex: 1 1 100px; border: 1px solid var(--border-color); border-radius: 6px;
@@ -496,9 +496,18 @@
   width: var(--ppb-w, 0%); background: var(--accent-solid); transition: width 0.2s ease;
 }
 #panelProgressBar.ppb-failed::after { background: var(--sev-medium); }
-/* Disk-space warning banner (#119). */
-#diskWarnBanner { display: flex; align-items: center; gap: 10px; padding: 6px 16px;
-  border-bottom: 1px solid; font-size: 12.5px; }
+/* Disk-space warning banner (#119). Fixed to the bottom edge, out of flow (#3812): it appears
+   after its own /disk-stats fetch, and as an in-flow block between the header and <main> it pushed
+   the whole case down after first paint. It sits above the pre-flight banner when both show, and
+   stops at the Watson rail or panel so neither covers the other's controls (a full-screen Watson
+   covers the page, banner included). The JS sets --disk-warn-banner-h so the page end stays
+   reachable. */
+#diskWarnBanner { position: fixed; left: 0; right: 0; bottom: var(--preflight-banner-h, 0px); z-index: 40;
+  display: flex; align-items: center; gap: 10px; padding: 6px 16px;
+  border-top: 1px solid; font-size: 12.5px; }
+body.watson-rail-open #diskWarnBanner { right: 36px; }
+body.watson-panel-open #diskWarnBanner { right: var(--watson-width, 360px); }
+body.watson-full-open #diskWarnBanner { display: none; }
 #diskWarnBanner[hidden] { display: none; }
 #diskWarnBanner.dw-warning { background: var(--warning-bg); color: var(--tag-orange-text); border-color: var(--warning-border); }
 #diskWarnBanner.dw-danger  { background: #3a1800; color: #ff9933; border-color: #7a3000; }
@@ -515,7 +524,7 @@
 #preflightBanner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   display: flex; align-items: flex-start; gap: 10px; padding: 7px 16px;
   background: #3a0000; color: #ff5c5c; border-top: 1px solid #7a0000; font-size: 12.5px; }
-body { padding-bottom: var(--preflight-banner-h, 0px); }
+body { padding-bottom: calc(var(--preflight-banner-h, 0px) + var(--disk-warn-banner-h, 0px)); }
 #preflightBanner[hidden] { display: none; }
 /* #preflightBanner span is in /css/a11y.css (it stops the banner forcing horizontal scroll). */
 #preflightBanner a { color: #ffaaaa; }

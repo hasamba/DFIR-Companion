@@ -136,7 +136,9 @@ refused too, unless they are on the short list below.
   can disagree. At the next start, the companion puts such a case back in the archived state, so
   **Restore** works on it again.
 
-The toolbar also shows a disk-space warning if the cases folder is running low.
+If the cases folder is running low on disk space, a warning strip appears along the bottom edge
+of the dashboard. It covers the page instead of pushing it down, so nothing moves under your
+pointer while a case loads. Click **✕** to hide it for this session.
 
 ## Case Password Protection
 
