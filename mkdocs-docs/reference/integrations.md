@@ -202,7 +202,7 @@ Push the Response Playbook as tasks to a ClickUp list.
 
 - Task status maps to the list's real custom statuses
 - Priority maps to ClickUp priority levels
-- **Re-push:** updates existing tasks (by saved task ID) instead of duplicating
+- **Re-push:** updates existing tasks (by saved task ID) instead of duplicating. If a saved task was deleted in ClickUp, the push creates a new task, remembers it instead, and tells you which old task ID it replaced
 
 Toolbar → Export → Push playbook to ClickUp.
 
