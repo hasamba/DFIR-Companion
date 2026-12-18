@@ -1584,7 +1584,10 @@ checked, and the last import. Nothing is stored beyond the note, until you publi
   it is a Handoff entry in the Analyst Notebook (per-case, survives re-synthesis; part of the AI's
   context only if you opted the notebook in). The newest note is shown in full, earlier ones as a
   line each.
-- **Copy brief as Markdown** puts the whole brief on the clipboard for a shift log or chat.
+- **Copy brief as Markdown** puts the whole brief on the clipboard for a shift log or chat. Text
+  from the case is escaped for the place you paste it: an image written in a finding, note or
+  containment record shows as plain text and never loads, and a link to anything other than a web
+  or mail address (a `javascript:` link, for example) is never clickable.
 - The same brief is an optional report section — off everywhere by default, on in the Technical
   Detail template (see [Reports](reports.md#whats-in-the-report)).
 - **Recent dismissals** lists your false-positive marks, newest first, with the reason and note given,
