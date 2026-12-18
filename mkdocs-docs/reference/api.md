@@ -84,7 +84,7 @@ Service-token limits:
 | `400` | The request is wrong. The `error` field says why |
 | `401` | No credential, a wrong credential, or a locked case |
 | `403` | Your role does not allow it, or the server runs in demo mode |
-| `404` | The case does not exist, or you have no access to it |
+| `404` | The case does not exist, you have no access to it, or no route matches the path and method (`{"error": "not found"}`) |
 | `409` | The case waits for an analyst decision, the item already exists, or an open case must be closed before it is archived |
 | `413` | The body is too large |
 | `423` | The case is closed or archived. Reopen it first |

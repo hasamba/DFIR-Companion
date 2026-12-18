@@ -1003,6 +1003,7 @@
     "ROUTE GET /css/dashboard-sections.css",
     "ROUTE GET /css/dashboard-watson.css",
     "ROUTE GET /css/mitre-matrix.css",
+    "USE /^\\/?(?=\\/|$)/i notFoundHandler/2",
     "USE /^\\/?(?=\\/|$)/i terminalErrorHandler/4"
   ]
 }

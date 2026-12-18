@@ -9,6 +9,8 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { createApp } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { mountTerminalHandlers } from "../../src/composition/httpStack.js";
+import { registerTlsRoutes } from "../../src/routes/tlsRoutes.js";
+import { registerIconRoutes } from "../../src/routes/iconRoutes.js";
 
 async function makeApp() {
   const root = await mkdtemp(join(tmpdir(), "dfir-terminal-err-"));
@@ -68,5 +70,46 @@ describe("terminal error handler — client errors keep their 4xx (#8)", () => {
       .send("{not json");
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: "request body is not valid JSON" });
+  });
+});
+
+describe("unmatched routes answer JSON, never Express's HTML page (#3781)", () => {
+  it.each([
+    ["patch", "/cases/c1/state"],
+    ["get", "/no-such-route"],
+    ["get", "/cases/c1/hunt/confirm-list.xlsx"],
+  ] as const)("%s %s → 404 JSON", async (method, path) => {
+    const res = await request(await makeApp())[method](path);
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.body).toEqual({ error: "not found" });
+    expect(res.text).not.toContain(path);
+  });
+
+  it("still serves the routes startServer registers through registerServerRoutes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-terminal-404-"));
+    const store = new CaseStore(root);
+    const app = createApp(store, {
+      stateStore: new StateStore(store),
+      registerServerRoutes: (a) => {
+        registerIconRoutes(a);
+        registerTlsRoutes(a, { status: () => ({ mode: "test" }) as never, caCertPem: () => null });
+      },
+    });
+    const icon = await request(app).get("/favicon.ico");
+    expect(icon.status).toBe(200);
+    expect(icon.headers["content-type"]).toMatch(/image\/png/);
+    const info = await request(app).get("/tls/info");
+    expect(info.status).toBe(200);
+    expect(info.body).toEqual({ mode: "test" });
+    expect((await request(app).get("/tls/nope")).body).toEqual({ error: "not found" });
+  });
+
+  it("a bare app gets the JSON 404 from mountTerminalHandlers", async () => {
+    const app = express();
+    mountTerminalHandlers(app);
+    const res = await request(app).get("/x/<script>");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not found" });
   });
 });
