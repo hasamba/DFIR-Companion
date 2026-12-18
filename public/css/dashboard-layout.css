@@ -87,6 +87,11 @@ body { font-family: var(--font-ui); margin: 0; background: var(--bg-primary); co
 
 /* Skip link, focus ring, reduced motion and .visually-hidden are in /css/a11y.css. */
 header { padding: 10px 16px; background: var(--bg-elevated); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+/* --header-reserve is the header's settled height from the last load at this window width
+   (dashboard-toolbar-responsive.js), so the rows the toolbar gains when a case connects are
+   already there on reload and the case content does not drop (#3855). On the header, never on
+   .toolbar-main: a min-height there would inflate its scrollHeight and force icons-only. */
+header { box-sizing: border-box; min-height: var(--header-reserve, 0px); }
 /* The action controls live in their own wrapping flex container so the settings gear
    (a sibling of it) is always pinned to the top-right of the first line, no matter how
    many times the buttons wrap. The gear takes itself out of the buttons' wrap flow. */

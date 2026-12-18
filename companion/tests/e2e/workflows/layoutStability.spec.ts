@@ -95,6 +95,12 @@ test("a toolbar badge appearing after load does not grow the header", async ({ p
     };
   });
   expect(header.collapsed, "precondition: full labels fit on one row at this width").toBe(false);
+  // The header height reserve (#3855) sits on <header>, never on the toolbar: a reserve that
+  // inflated the toolbar's scrollHeight would force icons-only at every width.
+  expect(
+    await page.evaluate(() => document.documentElement.style.getPropertyValue("--header-reserve")),
+    "precondition: the header reserve is applied",
+  ).toMatch(/^\d+px$/);
 
   // Size the badge while it is still hidden, then reveal it the way the Velociraptor monitor does
   // (style.display = ""). safe-dom.js turns that write into a class change, not a style attribute.
@@ -117,4 +123,49 @@ test("a toolbar badge appearing after load does not grow the header", async ({ p
   }));
   expect(after.collapsed, "the toolbar must collapse to icons when a badge appears").toBe(true);
   expect(after.height, "a badge appearing must not grow the header").toBe(header.height);
+});
+
+test("on reload the case content does not drop when the case connects (#3855)", async ({
+  page,
+  demoCase,
+}) => {
+  test.setTimeout(120_000);
+  // At this width the toolbar fits one row of icons before the case connects, and connecting
+  // reveals more controls (lifecycle, second opinion, undo/redo) that wrap it to a second row.
+  // That pushed <main> down about 28px 1.5 to 2 s after the page appeared, on every reload.
+  await page.setViewportSize({ width: 1905, height: 900 });
+  await page.addInitScript(() => {
+    const samples: number[] = [];
+    (window as unknown as { __mainTops: number[] }).__mainTops = samples;
+    const tick = () => {
+      const main = document.getElementById("main");
+      const tb = document.getElementById("toolbarMain");
+      if (main && tb && tb.classList.contains("icons-only")) {
+        const top = main.getBoundingClientRect().top;
+        if (top > 0) samples.push(top);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  // First visit at this width: the header settles at its connected-case height.
+  await openSettledCase(page, demoCase);
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(4_000);
+
+  await page.reload();
+  await expect(page.locator("#caseId")).toHaveValue(demoCase);
+  await expect(page.locator("#caseLoadingOverlay")).toBeHidden({ timeout: 60_000 });
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(4_000);
+
+  const tops = await page.evaluate(() => (window as unknown as { __mainTops: number[] }).__mainTops);
+  expect(tops.length, "precondition: the toolbar collapsed to icons and <main> was laid out").toBeGreaterThan(
+    10,
+  );
+  const moved = Math.max(...tops) - Math.min(...tops);
+  expect(
+    moved,
+    `the case content moved while the page loaded: ${[...new Set(tops)].join(" -> ")}`,
+  ).toBeLessThanOrEqual(1);
 });
