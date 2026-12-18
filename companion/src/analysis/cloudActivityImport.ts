@@ -51,7 +51,6 @@ import {
   getCI,
   getPath,
   oneLine,
-  normalizeTime,
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
