@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -161,5 +161,53 @@ describe("IOC whitelist refuses a regex that can match an empty string (#1900)",
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/empty string/i);
     expect((await request(app).get("/ioc-whitelist")).body).toEqual([]);
+  });
+});
+
+// #3857: a damaged whitelist file must not take down IOC risk or a false-positive mark, and the
+// management routes must name the file instead of returning a bare JSON parse error.
+describe("IOC whitelist with a damaged file (#3857)", () => {
+  const DAMAGED = '[{"match":"cidr","pattern":"10.0.0.0/8"';
+
+  async function damagedHarness() {
+    const root = await tmp();
+    const store = new CaseStore(root);
+    const stateStore = new StateStore(store);
+    const file = join(root, "whitelist", "ioc-whitelist.json");
+    const iocWhitelistStore = new IocWhitelistStore(file);
+    await iocWhitelistStore.add({ match: "exact", pattern: "seed.example.com" });
+    await writeFile(file, DAMAGED, "utf8");
+    const app = createApp(store, { stateStore, iocWhitelistStore });
+    await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    return { app, file, stateStore };
+  }
+
+  it("GET /ioc-whitelist names the damaged file and the recovery step", async () => {
+    const { app } = await damagedHarness();
+    const res = await request(app).get("/ioc-whitelist");
+    expect(res.status).toBe(500);
+    expect(res.body.error).toContain("whitelist/ioc-whitelist.json");
+    expect(res.body.error).toMatch(/fix or remove the file/i);
+  });
+
+  it("GET /cases/:id/ioc-risk still scores without the whitelist", async () => {
+    const { app, stateStore } = await damagedHarness();
+    const state = emptyState("c1");
+    state.iocs = [{ id: "i1", type: "ip", value: "10.0.0.5", firstSeen: "t0" }];
+    await stateStore.save(state);
+    const res = await request(app).get("/cases/c1/ioc-risk");
+    expect(res.status).toBe(200);
+    expect(res.body.i1).toBeTruthy();
+  });
+
+  it("POST /cases/:id/false-positive with addToWhitelist still saves the mark and leaves the file untouched", async () => {
+    const { app, file } = await damagedHarness();
+    await request(app).post("/cases/c1/iocs").send({ type: "ip", value: "10.0.0.5" });
+    const res = await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "ioc", ref: "10.0.0.5", reason: "known-good-tool", addToWhitelist: true });
+    expect(res.status).toBe(200);
+    expect(res.body.some((m: { ref: string }) => m.ref === "10.0.0.5")).toBe(true);
+    expect(await readFile(file, "utf8")).toBe(DAMAGED);
   });
 });

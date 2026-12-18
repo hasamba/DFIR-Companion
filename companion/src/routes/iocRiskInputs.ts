@@ -10,7 +10,7 @@ export type IocRiskInputs = NonNullable<Parameters<typeof scoreIocsFromState>[1]
 interface IocRiskStores {
   kevStore?: { loadCatalog(): Promise<NonNullable<IocRiskInputs["kevCatalog"]>> };
   nsrlStore?: { load(): Promise<NonNullable<IocRiskInputs["nsrlHashes"]>> };
-  iocWhitelistStore?: { load(): Promise<NonNullable<IocRiskInputs["whitelistRules"]>> };
+  iocWhitelistStore?: { loadForMatching(): Promise<NonNullable<IocRiskInputs["whitelistRules"]>> };
 }
 
 /**
@@ -20,7 +20,8 @@ interface IocRiskStores {
 export async function loadIocRiskInputs(options: IocRiskStores): Promise<IocRiskInputs> {
   const kevCatalog = options.kevStore ? await options.kevStore.loadCatalog() : undefined;
   const nsrlHashes = options.nsrlStore ? await options.nsrlStore.load() : new Set<string>();
-  const whitelistRules = options.iocWhitelistStore ? await options.iocWhitelistStore.load() : [];
+  // A damaged whitelist file reads as no rules here (#3857): it is one input to the score, not a reason to fail it.
+  const whitelistRules = options.iocWhitelistStore ? await options.iocWhitelistStore.loadForMatching() : [];
   return { kevCatalog, nsrlHashes, whitelistRules };
 }
 

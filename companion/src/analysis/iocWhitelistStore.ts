@@ -1,10 +1,32 @@
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { sanitizeRuleInput, type IocWhitelistRule, type WhitelistRuleInput } from "./iocWhitelist.js";
+
+export interface IocWhitelistStoreOptions {
+  /** Called once per damage state when matching reads a damaged file (#3857), so the log says why. */
+  onDamaged?: (message: string) => void;
+}
+
+/** The whitelist file exists but cannot be read (#3857). Writers refuse to run on it, so a damaged
+ *  file is never overwritten by a one-rule save that would discard every rule the analyst wrote. */
+export class IocWhitelistDamagedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IocWhitelistDamagedError";
+  }
+}
+
+/** Why the file could not be read, without the absolute path (an fs error message carries it)
+ *  or file content (a JSON SyntaxError quotes the bytes it choked on). */
+function damageReason(err: unknown): string {
+  if (err instanceof SyntaxError) return "not valid JSON";
+  const code = (err as NodeJS.ErrnoException).code;
+  return code ? `read error ${code}` : "unreadable";
+}
 
 // Persists the IOC whitelist. GLOBAL (shared across cases, like TemplateStore / ArtifactBundleStore):
 // internal IP ranges and known-good system hashes are environment-level and reused across
@@ -18,27 +40,62 @@ export class IocWhitelistStore {
   // the file path rather than a case id.
   private readonly lock = new StateLock();
 
-  constructor(private readonly file: string) {}
+  private damaged = false;
 
+  constructor(
+    private readonly file: string,
+    private readonly options: IocWhitelistStoreOptions = {},
+  ) {}
+
+  // Strict read: a missing file is an empty list; any other failure throws IocWhitelistDamagedError,
+  // which names the file and the way out. The writers use this, so they never save over damage.
   async load(): Promise<IocWhitelistRule[]> {
+    let raw: unknown;
     try {
-      const raw = JSON.parse(await readFile(this.file, "utf8")) as unknown;
-      if (!Array.isArray(raw)) return [];
-      // Re-validate on read so a hand-edited file can't inject a bad regex/CIDR into matching.
-      return raw
-        .map((r) => {
-          const core = sanitizeRuleInput(r);
-          if (!core) return null;
-          const o = r as Record<string, unknown>;
-          const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : randomUUID();
-          const addedAt = typeof o.addedAt === "string" && o.addedAt ? o.addedAt : new Date(0).toISOString();
-          return { id, addedAt, ...core };
-        })
-        .filter((r): r is IocWhitelistRule => r !== null);
+      raw = JSON.parse(await readFile(this.file, "utf8")) as unknown;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw err;
+      throw this.damagedError(err);
     }
+    return this.parseRules(raw);
+  }
+
+  // Lenient read for callers that only MATCH against the rules (IOC risk, the import-time sweep):
+  // a damaged file reads as no rules, so those keep working, and onDamaged records it once.
+  async loadForMatching(): Promise<IocWhitelistRule[]> {
+    try {
+      const rules = await this.load();
+      this.damaged = false;
+      return rules;
+    } catch (err) {
+      if (!(err instanceof IocWhitelistDamagedError)) throw err;
+      if (!this.damaged) this.options.onDamaged?.(err.message);
+      this.damaged = true;
+      return [];
+    }
+  }
+
+  private damagedError(err: unknown): IocWhitelistDamagedError {
+    const name = `${basename(dirname(this.file))}/${basename(this.file)}`;
+    return new IocWhitelistDamagedError(
+      `${name} is damaged and could not be read (${damageReason(err)}). Fix or remove the file ` +
+        `(or restore it from an export); rules cannot be added or removed until then.`,
+    );
+  }
+
+  private parseRules(raw: unknown): IocWhitelistRule[] {
+    if (!Array.isArray(raw)) return [];
+    // Re-validate on read so a hand-edited file can't inject a bad regex/CIDR into matching.
+    return raw
+      .map((r) => {
+        const core = sanitizeRuleInput(r);
+        if (!core) return null;
+        const o = r as Record<string, unknown>;
+        const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : randomUUID();
+        const addedAt = typeof o.addedAt === "string" && o.addedAt ? o.addedAt : new Date(0).toISOString();
+        return { id, addedAt, ...core };
+      })
+      .filter((r): r is IocWhitelistRule => r !== null);
   }
 
   private async save(rules: IocWhitelistRule[]): Promise<void> {

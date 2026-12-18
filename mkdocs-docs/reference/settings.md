@@ -765,6 +765,13 @@ Global known-good pattern list:
 - Import/export as CSV or JSON
 - **Apply to current case** — retroactively marks matching IOCs false-positive
 
+The rules live in `whitelist/ioc-whitelist.json` beside the cases folder. If that file is damaged (a
+bad hand edit or a sync conflict), the panel says so and names the file. Adding or removing rules is
+refused until you fix or remove the file, or restore it from an export, so the rules in it are never
+overwritten. Until then, imports and IOC risk scoring run without the whitelist, the server log
+records `[whitelist] … damaged`, and marking an IOC false positive still works, but it is not added
+to the whitelist.
+
 ---
 
 ## NSRL

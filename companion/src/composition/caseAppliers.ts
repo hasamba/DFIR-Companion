@@ -186,7 +186,8 @@ export function createCaseAppliers({
   // Returns how many IOCs matched and how many NEW markers were added.
   async function applyWhitelistToCase(caseId: string): Promise<{ matched: number; added: number }> {
     if (!options.iocWhitelistStore || !options.stateStore) return { matched: 0, added: 0 };
-    const rules = await options.iocWhitelistStore.load();
+    // A damaged file reads as no rules and is logged once (#3857), instead of failing every import.
+    const rules = await options.iocWhitelistStore.loadForMatching();
     if (rules.length === 0) return { matched: 0, added: 0 };
     // Reads IOCs only, so the overview load, which skips the forensic timeline (#1874).
     const state = await options.stateStore.loadOverview(caseId);

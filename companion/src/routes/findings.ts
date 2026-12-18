@@ -19,6 +19,7 @@ import { FINDING_WORKFLOW_STATUSES, type FindingWorkflowStatus } from "../analys
 import { type NotebookEntryType, NOTEBOOK_ENTRY_TYPES } from "../analysis/notebookStore.js";
 import { mentionEvent } from "../analysis/notifications.js";
 import { sanitizeRuleInput } from "../analysis/iocWhitelist.js";
+import { IocWhitelistDamagedError } from "../analysis/iocWhitelistStore.js";
 import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
@@ -203,7 +204,11 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
         const whitelistInput = sanitizeRuleInput({ match: "exact", pattern: marker.ref, iocType, note });
         // Best-effort side effect: the false-positive marking itself must succeed even when the
         // whitelist promotion is rejected (e.g. an oversized ref) — so skip silently, don't 400/500.
-        if (whitelistInput) await options.iocWhitelistStore.add(whitelistInput);
+        // A damaged whitelist file refuses the add (#3857); the mark is already saved, so carry on.
+        if (whitelistInput)
+          await options.iocWhitelistStore.add(whitelistInput).catch((err: unknown) => {
+            if (!(err instanceof IocWhitelistDamagedError)) throw err;
+          });
       }
       options.onFalsePositive?.(req.params.id);
       await recordLearnedPatterns(req.params.id, [marker]); // #65 accumulate the reasoned dismissal

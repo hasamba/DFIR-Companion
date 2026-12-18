@@ -252,6 +252,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   // forbids creating files directly in a drive root. A subdir is always creatable + writable.
   const iocWhitelistStore = new IocWhitelistStore(
     join(dirname(casesRoot), "whitelist", "ioc-whitelist.json"),
+    { onDamaged: (message) => logLine(`[whitelist] ${message}`) },
   );
   // User-authored declarative importers (#: external plugin layer) — its own subdir beside cases/
   // (same drive-root rationale as the whitelist). Each *.json is one importer spec. The folder is
