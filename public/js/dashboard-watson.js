@@ -107,10 +107,7 @@
     panel.classList.toggle("watson-fullscreen", s === "full");
     panel.classList.toggle("watson-hidden", wNoAi);
     if (s === "full" && typeof watsonSyncTop === "function") watsonSyncTop(); // dashboard-watson-layout.js
-    const b = document.body.classList;
-    b.toggle("watson-rail-open", !wNoAi && s === "rail");
-    b.toggle("watson-panel-open", !wNoAi && s === "open");
-    b.toggle("watson-full-open", !wNoAi && s === "full");
+    if (typeof watsonSyncChrome === "function") watsonSyncChrome(s, wNoAi); // body classes + toolbar aria-expanded
   }
   function setWatsonPanelState(next) {
     if (!STATES.includes(next)) return;

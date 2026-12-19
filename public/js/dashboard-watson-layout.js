@@ -218,6 +218,17 @@
     if (!h || !h.getBoundingClientRect || !root || !root.style || !root.style.setProperty) return;
     root.style.setProperty("--watson-top", Math.max(0, Math.round(h.getBoundingClientRect().bottom)) + "px");
   }
+  // The page outside the panel follows its state: body classes make room for it, and the toolbar
+  // button states open / collapsed to a screen reader, not only visually (#3911). Hidden (no AI
+  // provider) counts as collapsed. dashboard-watson.js applyPanel calls this by name.
+  function watsonSyncChrome(s, noAi) {
+    const b = document.body.classList;
+    b.toggle("watson-rail-open", !noAi && s === "rail");
+    b.toggle("watson-panel-open", !noAi && s === "open");
+    b.toggle("watson-full-open", !noAi && s === "full");
+    const btn = document.getElementById("watsonToggle");
+    if (btn && btn.setAttribute) btn.setAttribute("aria-expanded", String(!noAi && (s === "open" || s === "full")));
+  }
   function watsonWatchHeader() {
     const h = typeof document.querySelector === "function" ? document.querySelector("header") : null;
     if (!h) return;
@@ -272,6 +283,7 @@
   window.watsonSetInputHeight = watsonSetInputHeight;
   window.watsonJumpEnd = watsonJumpEnd;
   window.watsonSyncTop = watsonSyncTop;
+  window.watsonSyncChrome = watsonSyncChrome;
   window.watsonWatchHeader = watsonWatchHeader;
   window.watsonCopyQuery = watsonCopyQuery;
 })();
