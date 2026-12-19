@@ -1,4 +1,4 @@
-import { createPreGrader } from "./cloudStreamPreGrade.js";
+import { createPreGrader, preGradeTimeoutNote } from "./cloudStreamPreGrade.js";
 import { inImportPreGradeScope, runInImportPreGrade } from "./importPreGradeScope.js";
 import { readTaggerSettings } from "./taggerRun.js";
 import { hashManifestValue } from "./analysisRunHash.js";
@@ -49,7 +49,17 @@ export async function loadPreGradeRules(taggerStore: RulesSource): Promise<PreGr
 export async function withImportPreGrade<T>(taggerStore: RulesSource, fn: () => Promise<T>): Promise<T> {
   if (inImportPreGradeScope()) return fn();
   const rules = await loadPreGradeRules(taggerStore);
-  return rules ? runInImportPreGrade(createPreGrader(rules.ruleset), fn) : fn();
+  return rules ? preGraded(rules, fn) : fn();
+}
+
+/** `fn` under a fresh pre-grader; its regex timeouts are logged when the import ends (#3903). */
+async function preGraded<T>(rules: PreGradeRules, fn: () => Promise<T>): Promise<T> {
+  const grader = createPreGrader(rules.ruleset);
+  try {
+    return await runInImportPreGrade(grader, fn);
+  } finally {
+    preGradeTimeoutNote(grader);
+  }
 }
 
 /**
@@ -58,7 +68,7 @@ export async function withImportPreGrade<T>(taggerStore: RulesSource, fn: () => 
  * after the check (#3747). With no rules (the pre-grade off), `fn` runs as withImportPreGrade would.
  */
 export function withPinnedPreGrade<T>(rules: PreGradeRules | null, fn: () => Promise<T>): Promise<T> {
-  return rules ? runInImportPreGrade(createPreGrader(rules.ruleset), fn) : fn();
+  return rules ? preGraded(rules, fn) : fn();
 }
 
 /**

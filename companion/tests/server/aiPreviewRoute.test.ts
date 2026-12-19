@@ -1,4 +1,4 @@
-import { access, mkdtemp } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -38,7 +38,7 @@ class Recording implements AIProvider {
 
 async function harness(
   withProvider = true,
-  opts: { emptyTimeline?: boolean; noState?: boolean; runStore?: boolean } = {},
+  opts: { emptyTimeline?: boolean; noState?: boolean; runStore?: boolean; outOfDate?: boolean } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-route-"));
   const store = new CaseStore(root);
@@ -63,6 +63,9 @@ async function harness(
   const customEntitiesStore = new CustomEntitiesStore(store);
   await customEntitiesStore.save("c1", [{ value: HOST, category: "HOST" }]);
   const provider = new Recording();
+  const synthMetaStore = new SynthMetaStore(store);
+  if (opts.outOfDate) await synthMetaStore.markOutOfDate("c1", "AI turned on"); // #3902
+  const superTimelineStore = new SuperTimelineStore(store);
   const analysisRunStore = opts.runStore ? new AnalysisRunStore(store, { appVersion: "0.0.0" }) : undefined;
   const pipeline = new AnalysisPipeline({
     ...(analysisRunStore ? { analysisRunStore } : {}),
@@ -74,8 +77,8 @@ async function harness(
     anonStore: new AnonControlStore(store),
     customEntitiesStore,
     retries: 0,
-    synthMetaStore: new SynthMetaStore(store),
-    superTimelineStore: new SuperTimelineStore(store),
+    synthMetaStore,
+    superTimelineStore,
     imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
   });
   const activityLogStore = new ActivityLogStore(store);
@@ -84,6 +87,7 @@ async function harness(
   const app = createApp(store, {
     stateStore,
     pipeline,
+    superTimelineStore,
     activityLogStore,
     watsonChatStore: new WatsonChatStore(store),
     watsonProvider: () => (withProvider ? provider : undefined),
@@ -155,6 +159,46 @@ describe("POST /cases/:id/ai-preview", () => {
     expect(provider.sent).toHaveLength(0);
     await expect(access(join(root, "c1", "state", "investigation.sqlite"))).rejects.toThrow();
     await expect(access(join(root, "c1", "state", "synth-meta.json"))).rejects.toThrow();
+  });
+
+  // #3902: with AI turned on, a fresh or empty case owes a synthesis. Clearing that marker is a write,
+  // so the preview must leave it in place and say there is nothing to send — not a storage upgrade.
+  it("synthesis and deep pass on an empty case with an out-of-date marker record nothing", async () => {
+    const { app, provider, root } = await harness(true, { emptyTimeline: true, outOfDate: true });
+    const metaPath = join(root, "c1", "state", "synth-meta.json");
+    const before = await readFile(metaPath, "utf8");
+    for (const action of ["synthesis", "deep-pass"]) {
+      const res = await request(app).post("/cases/c1/ai-preview").send({ action });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ action, outcome: "no-ai-call" });
+    }
+    expect(provider.sent).toHaveLength(0);
+    expect(await readFile(metaPath, "utf8")).toBe(before);
+  });
+
+  // #3902: a fresh case has no database and no legacy super-timeline files, so there is nothing to
+  // migrate and the view-summary preview must not post the migration write; it shows what the real
+  // press would answer instead.
+  it("view summary on a fresh case answers the real outcome, not a storage upgrade, and creates nothing", async () => {
+    const { app, provider, root } = await harness(true, { noState: true });
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "view-summary" });
+    // The real button's own answer on an empty case, not the storage-upgrade sentence.
+    expect(res.body.error).toMatch(/no events match/);
+    expect(res.body.error).not.toMatch(/storage/);
+    expect(provider.sent).toHaveLength(0);
+    await expect(access(join(root, "c1", "state", "investigation.sqlite"))).rejects.toThrow();
+  });
+
+  it("view summary with a legacy super-timeline file still reports the pending storage upgrade", async () => {
+    const { app, root } = await harness(true, { noState: true });
+    const legacy = join(root, "c1", "state", "super-timeline.json");
+    await mkdir(join(root, "c1", "state"), { recursive: true });
+    await writeFile(legacy, "[]");
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "view-summary" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/storage/);
+    expect(await readFile(legacy, "utf8")).toBe("[]");
+    await expect(access(join(root, "c1", "state", "investigation.sqlite"))).rejects.toThrow();
   });
 
   it("400 for an unknown action or a missing parameter; 404 for an unknown case", async () => {

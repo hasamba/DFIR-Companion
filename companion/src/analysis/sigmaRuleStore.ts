@@ -634,7 +634,7 @@ export class SigmaRuleStore {
       const p = this.livePending(token);
       const ruleSet = this.build(p.files, p.info);
       const minLevel = sigmaMinLevelFromEnv(this.env).level;
-      return { ruleSet, minLevel, token: sigmaProvenanceToken(ruleSet, minLevel) };
+      return { ruleSet, minLevel, token: sigmaProvenanceToken(ruleSet, minLevel), regexTimeouts: new Map() };
     });
   }
 

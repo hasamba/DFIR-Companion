@@ -155,6 +155,8 @@ events you marked false positive stay out, because IRIS never removes a pushed e
 
 **Configure:** Settings → Integrations → DFIR-IRIS (URL + API key). Reconnect button applies without restart.
 
+**IRIS behind a login page, proxy or in maintenance:** if IRIS answers with a web page instead of data, the push and the connection test fail with "invalid JSON from IRIS … retry once IRIS is healthy". Push again once IRIS recovers.
+
 ---
 
 ## Timesketch
@@ -174,6 +176,11 @@ and the new one given the normal name, and only then does the status line say "(
 
 - If the upload fails part-way, the old timeline stays as it was, and the partial staging timeline
   is removed.
+- If something other than Timesketch answers the push (a proxy, sign-in gateway or maintenance
+  page), the push fails with "retry once Timesketch is healthy" and the old timeline stays as it
+  was. The push also fails, and keeps the old timeline, when the new timeline is not in the sketch.
+- If the new timeline cannot be confirmed in the sketch, it stays under the "(staging …)" name, the
+  old timeline is kept, and the push reports a warning.
 - If the old timeline cannot be removed, or the final rename fails, the new events stay under the
   "(staging …)" name and the push reports a warning. The next push removes leftover staging
   timelines.
@@ -194,6 +201,8 @@ Export a case to a Notion page.
 
 Toolbar → Export → Export to Notion.
 
+**Notion behind a login page, proxy or in maintenance:** if Notion answers with a web page instead of data, the export and the connection test fail with "invalid JSON from Notion … retry once Notion is healthy". No page is remembered, so exporting again after Notion recovers creates exactly one page.
+
 ---
 
 ## ClickUp
@@ -205,6 +214,8 @@ Push the Response Playbook as tasks to a ClickUp list.
 - **Re-push:** updates existing tasks (by saved task ID) instead of duplicating. If a saved task was deleted in ClickUp, the push creates a new task, remembers it instead, and tells you which old task ID it replaced
 
 Toolbar → Export → Push playbook to ClickUp.
+
+**ClickUp behind a login page, proxy or in maintenance:** if ClickUp answers with a web page instead of a task, that task is counted as skipped with the warning "invalid JSON from ClickUp … retry once ClickUp is healthy", never as created, and no task ID is remembered. The connection test also fails.
 
 ---
 

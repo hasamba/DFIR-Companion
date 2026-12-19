@@ -294,3 +294,67 @@ describe("client-reported indicators carry a machine-gatable custom property (#1
     expect(inds.find((o) => o.name === "198.51.100.7")!).not.toHaveProperty("x_dfir_companion_provenance");
   });
 });
+
+describe("buildStixBundle — bidi controls in display text (#3910)", () => {
+  const RLO = "‮";
+  const BIDI = /[‪-‮⁦-⁩]/;
+  const masq = `EVIL10evil${RLO}fdp.exe.EXE`;
+
+  function bidiState() {
+    const state = emptyState("case-bidi");
+    state.iocs = [
+      ioc({
+        id: "i1",
+        type: "process",
+        value: masq,
+        enrichments: [
+          {
+            source: `VT${RLO}`,
+            verdict: "malicious",
+            tags: [`Fam${RLO}ily`],
+            fetchedAt: "2026-05-20T09:00:00Z",
+            status: "live",
+          },
+        ],
+      }),
+      ioc({ id: "i2", type: "file", value: `invoice${RLO}xcod.scr` }),
+    ];
+    state.mitreTechniques = [{ id: "T1036.002", name: `Right-to-Left${RLO} Override` }] as never;
+    state.lastSummary = `The attacker ran ${masq} from the Downloads folder.`;
+    return state;
+  }
+
+  it("shows the RLO as <RLO> in the indicator name and keeps the raw bytes in the pattern", () => {
+    const bundle = buildStixBundle(bidiState(), {
+      organization: `Victim${RLO}Org`,
+      incidentId: `INC${RLO}1`,
+    });
+    const ind = ofType(bundle.objects, "indicator").find((o) => String(o.pattern).includes("process"))!;
+    expect(ind.name).toBe("EVIL10evil<RLO>fdp.exe.EXE");
+    expect(ind.pattern).toBe(`[process:command_line = '${masq}']`);
+    expect(String(ind.description)).toContain("bidirectional control");
+    // The id stays keyed on the raw value, so it is stable across exports.
+    const plain = buildStixBundle(bidiState());
+    expect(ofType(plain.objects, "indicator").map((o) => o.id)).toContain(ind.id);
+  });
+
+  it("leaves no raw bidi control in any name or description field", () => {
+    const bundle = buildStixBundle(bidiState(), {
+      organization: `Victim${RLO}Org`,
+      incidentId: `INC${RLO}1`,
+    });
+    for (const o of bundle.objects) {
+      expect(String(o.name ?? "")).not.toMatch(BIDI);
+      expect(String(o.description ?? "")).not.toMatch(BIDI);
+    }
+    const report = ofType(bundle.objects, "report")[0];
+    expect(report.description).toContain("EVIL10evil<RLO>fdp.exe.EXE");
+  });
+
+  it("adds no bidi note to an indicator whose value is clean", () => {
+    const state = emptyState("c");
+    state.iocs = [ioc({ id: "i1", type: "domain", value: "evil.example" })];
+    const ind = ofType(buildStixBundle(state).objects, "indicator")[0];
+    expect(String(ind.description)).not.toContain("bidirectional control");
+  });
+});

@@ -20,6 +20,7 @@ import { DEFAULT_PLAYBOOK_CONTROL } from "../analysis/playbookControl.js";
 import { buildHuntingProfile } from "../analysis/huntOutcomes.js";
 import { playbookTaskEvent, type NotificationEvent } from "../analysis/notifications.js";
 import { sendPipelineError } from "./presidioApproval.js";
+import { bodyTextList } from "./bodyTextList.js";
 import type { RouteContext } from "./context.js";
 import { isFrozenCase } from "./importCaseGuard.js";
 import { registerHuntRunReportRoute } from "./huntRunReport.js";
@@ -440,7 +441,11 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
     if (typeof req.body?.assignee === "string") patch.assignee = req.body.assignee;
     if (typeof req.body?.dueDate === "string") patch.dueDate = req.body.dueDate;
     if (typeof req.body?.notes === "string") patch.notes = req.body.notes;
-    if (Array.isArray(req.body?.dependsOn)) patch.dependsOn = req.body.dependsOn.map(String);
+    if (Array.isArray(req.body?.dependsOn)) {
+      const parsed = bodyTextList(req.body.dependsOn, "dependsOn"); // #3907: refused, never coerced
+      if ("problem" in parsed) return res.status(400).json({ error: parsed.problem });
+      patch.dependsOn = parsed.list;
+    }
     try {
       const updated = await options.playbookStore.update(req.params.id, req.params.taskId, patch);
       if (!updated) return res.status(404).json({ error: "playbook task not found" });

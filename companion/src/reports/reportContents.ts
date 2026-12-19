@@ -111,6 +111,11 @@ export function renderReportContents(
       hunt,
       dataLeaving,
       kevCatalog,
+      secondLookLeads,
+      coverage,
+      lateralPaths,
+      modelPerf,
+      complianceControl,
     ),
     taggerRuleSources,
   );

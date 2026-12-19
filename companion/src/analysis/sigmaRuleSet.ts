@@ -437,8 +437,13 @@ export function buildSigmaRuleSet(
 
 export interface SigmaRecordMatch {
   matches: LoadedSigmaRule[];
-  /** Rules whose answer was unknown because a field hit its size bound — never counted as matches. */
+  /**
+   * Rules whose answer was unknown because a field hit its size bound or a regex ran out of time —
+   * never counted as matches.
+   */
   incomplete: number;
+  /** Of those, the rules left undecided because a regex ran out of time on a long value (#3903). */
+  regexTimedOut: LoadedSigmaRule[];
 }
 
 function candidates(src: SourceRules, record: Row): LoadedSigmaRule[] {
@@ -458,14 +463,19 @@ function candidates(src: SourceRules, record: Row): LoadedSigmaRule[] {
  */
 export function matchSigmaRecord(set: SigmaRuleSet, sourceId: string, record: Row): SigmaRecordMatch {
   const src = set.sources.get(sourceId);
-  if (!src) return { matches: [], incomplete: 0 };
+  if (!src) return { matches: [], incomplete: 0, regexTimedOut: [] };
   const matches: LoadedSigmaRule[] = [];
+  const regexTimedOut: LoadedSigmaRule[] = [];
   let incomplete = 0;
   for (const rule of candidates(src, record)) {
+    const slowBefore = rule.compiled.regexUndecided();
     const v = rule.compiled.evaluate(record, src.resolve);
     if (v === true) {
       if (!isSigmaExcluded(record, src.resolve, set.exclusions.get(rule.ref.id))) matches.push(rule);
-    } else if (v === "incomplete") incomplete++;
+    } else if (v === "incomplete") {
+      incomplete++;
+      if (rule.compiled.regexUndecided() > slowBefore) regexTimedOut.push(rule);
+    }
   }
-  return { matches: matches.sort((a, b) => a.order - b.order), incomplete };
+  return { matches: matches.sort((a, b) => a.order - b.order), incomplete, regexTimedOut };
 }

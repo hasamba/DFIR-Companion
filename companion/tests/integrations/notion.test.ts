@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   parseNotionPageId,
+  NotionClient,
   NotionApiError,
   type NotionParent,
   type NotionPageRef,
@@ -24,6 +25,7 @@ import {
 import { notionExportSchema, type NotionExport } from "../../src/integrations/notion/notionExportStore.js";
 import { emptyState, type InvestigationState, type Finding } from "../../src/analysis/stateTypes.js";
 import { emptyReportMeta } from "../../src/reports/reportMeta.js";
+import { RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "../../src/providers/boundedResponse.js";
 
 const AT = "2026-01-01T00:00:00.000Z";
 const noop = async (): Promise<void> => {};
@@ -604,5 +606,64 @@ describe("pushCaseToNotion", () => {
       );
     await Promise.all([run(), run()]);
     expect(maxInFlight).toBe(1);
+  });
+});
+
+// #3900 — a 200 login/proxy/maintenance page is never an empty success.
+describe("NotionClient on a 200 HTML page (#3900)", () => {
+  const html = () =>
+    new Response("<html>Sign in</html>", { status: 200, headers: { "content-type": "text/html" } });
+  const client = (fetchFn: (url: string) => Promise<Response>) =>
+    new NotionClient({ token: "ntn_x", fetchFn: fetchFn as unknown as typeof fetch });
+
+  it("me() rejects instead of passing the auth check", async () => {
+    await expect(client(async () => html()).me()).rejects.toThrow(
+      /invalid JSON from Notion.*retry once Notion is healthy/,
+    );
+  });
+
+  it("createPage rejects with a NotionApiError of kind http", async () => {
+    const err = await client(async () => html())
+      .createPage({ page_id: "p1" }, "t")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NotionApiError);
+    expect((err as NotionApiError).kind).toBe("http");
+  });
+
+  it("createPage rejects a 200 JSON reply that carries no page id", async () => {
+    await expect(
+      client(async () => new Response("{}", { status: 200 })).createPage({ page_id: "p1" }, "t"),
+    ).rejects.toThrow(/no page id/);
+  });
+
+  it("an empty 200 body still resolves", async () => {
+    const page = await client(async () => new Response("", { status: 200 })).retrievePage("p1");
+    expect(page.id).toBe("p1");
+  });
+
+  it("a too-large 200 body still throws ResponseTooLargeError", async () => {
+    const big = "x".repeat(RESPONSE_SIZE_LIMITS.json + 1);
+    await expect(client(async () => new Response(big, { status: 200 })).me()).rejects.toBeInstanceOf(
+      ResponseTooLargeError,
+    );
+  });
+
+  it("the push fails without claiming a page was created, and records nothing", async () => {
+    const store = new MemStore();
+    const fetchFn = async (url: string) =>
+      String(url).endsWith("/v1/users/me")
+        ? new Response(JSON.stringify({ id: "bot-1", name: "bot" }), { status: 200 })
+        : html();
+    const err = (await pushCaseToNotion(
+      client(fetchFn),
+      { caseName: "c1", state: sampleState() },
+      { mode: "new", parentPageId: "p1" },
+      { exportedAt: AT, sleep: noop },
+      store,
+    ).catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain("invalid JSON from Notion");
+    expect(err.message).not.toContain("after the page was created");
+    expect(store.data.size).toBe(0);
   });
 });

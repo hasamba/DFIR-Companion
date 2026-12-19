@@ -32,6 +32,8 @@
     pending: { cls: "hp-pending", label: "pending" },
     // #3222: the analyst reported running it elsewhere and it could not run — not a hit, not a miss.
     notRun: { cls: "hp-pending", label: "could not run" },
+    // #3905: ended before any collect — cancelled here, or deleted in Velociraptor. Never collected.
+    cancelled: { cls: "hp-pending", label: "cancelled" },
   };
   // #3222: how a row got here — absent for an in-app deploy.
   const HP_VIA = { report: "reported", "falcon-run": "Run in Falcon" };
@@ -86,6 +88,7 @@
       + (profile.snapshotEmpty ? `<span title="Live-snapshot hunts (compiled Sigma rules) that returned nothing — not negative evidence"><b>${profile.snapshotEmpty}</b> empty snapshot${profile.snapshotEmpty === 1 ? "" : "s"}</span>` : "")
       + `<span data-safe-style="color:#6aa9ff"><b>${profile.pending}</b> pending</span>`
       + (profile.notRun ? `<span title="Hunts you reported you could not run — not counted as a miss"><b>${profile.notRun}</b> could not run</span>` : "")
+      + (profile.cancelled ? `<span title="Hunts cancelled or deleted in Velociraptor before any results were collected — not counted as a miss"><b>${profile.cancelled}</b> cancelled</span>` : "")
       + `</div>`;
     // Pivot-class productivity (#72): which pivot type (hash/process/path/network/registry) has
     // actually found evidence in this case — the same aggregate signal fed into the hunt-suggestion
@@ -103,12 +106,14 @@
     const rows = hunts.map((h, i) => {
       const st = h.status === "collected"
         ? (h.foundEvidence ? HP_STATUS.collectedHit : h.coverage === "snapshot" ? HP_STATUS.snapshotEmpty : HP_STATUS.collectedMiss)
-        : h.status === "not-run" ? HP_STATUS.notRun : HP_STATUS.pending;
+        : h.status === "not-run" ? HP_STATUS.notRun
+        : h.status === "cancelled" ? HP_STATUS.cancelled : HP_STATUS.pending;
       // "not collected yet" not "results not yet collected": ▸ results can show LIVE rows from Velociraptor
       // before the hunt is imported, and "results not yet collected" read as a contradiction next to them.
       const result = h.status === "collected"
         ? (h.foundEvidence ? (h.resultSummary || "new evidence") : h.coverage === "snapshot" ? "no rows in the live snapshot (not a miss)" : (h.resultSummary || "no results"))
         : h.status === "not-run" ? "you could not run it (not a miss)"
+        : h.status === "cancelled" ? (h.endedReason === "deleted" ? "deleted in Velociraptor before collection (not a miss)" : "you cancelled it before collection (not a miss)")
         : h.via ? (h.resultSummary || "ran — mark the outcome on its hunt card")
         : "not collected yet";
       const techs = (h.mitreTechniques || []).map((t) => {
@@ -131,7 +136,8 @@
       // check in, so the button REMAINS after a collect so the analyst can re-pull stragglers (counts
       // accumulate; a hit is never downgraded). Pending → "Collect now"; collected → "Re-collect".
       const collectLabel = h.status === "collected" ? "↻ Re-collect" : "↻ Collect now";
-      const collectBtn = h.huntId
+      // #3905: a cancelled or deleted hunt can never be collected — the collect route refuses it.
+      const collectBtn = h.huntId && h.status !== "cancelled"
         ? ` <button class="hp-collect" data-hid="${escAttr(h.huntId)}" title="Pull this hunt's results now and record what it found (re-pulls stragglers; results trickle in as endpoints check in)">${collectLabel}</button>`
         : "";
       // Expand to view the hunt's actual result rows on demand (fetched from the persisted job) — so the

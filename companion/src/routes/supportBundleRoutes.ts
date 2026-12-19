@@ -26,6 +26,9 @@ export function registerSupportBundleRoutes(app: Express, ctx: RouteContext): vo
   const customEntities = new CustomEntitiesStore(store);
   const discoveredEntities = new DiscoveredEntitiesStore(store);
   const rosterNames = new WatsonRosterNames(options.watsonChatStore ?? new WatsonChatStore(store));
+  // One build at a time (#3904): a build redacts up to ~20 MB of log. A second request is refused,
+  // not handed the running build's zip — the unlock state and the case-log choice are per request.
+  let building = false;
 
   app.post("/diagnostics/support-bundle", async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as { caseId?: unknown; includeCaseLog?: unknown };
@@ -33,6 +36,12 @@ export function registerSupportBundleRoutes(app: Express, ctx: RouteContext): vo
     if (caseId !== undefined && !isValidCaseId(caseId)) {
       return res.status(400).json({ error: "invalid case id" });
     }
+    if (building) {
+      return res
+        .status(409)
+        .json({ error: "a support bundle is already being built — try again when it finishes" });
+    }
+    building = true;
     try {
       const metas = new Map((await store.listCases()).map((m) => [m.caseId, m]));
       const canSee = (id: string): boolean => {
@@ -82,6 +91,8 @@ export function registerSupportBundleRoutes(app: Express, ctx: RouteContext): vo
     } catch (err) {
       getServerLogger().error(`[support-bundle] build failed: ${(err as Error).message}`);
       return res.status(500).json({ error: "could not build the support bundle — see the server log" });
+    } finally {
+      building = false;
     }
   });
 }

@@ -35,7 +35,13 @@ class FakeEl {
   addEventListener(t: string, cb: (e: unknown) => void) {
     (this.listeners[t] ||= []).push(cb);
   }
-  setAttribute() {}
+  attrs: Record<string, string> = {};
+  setAttribute(k: string, v: string) {
+    this.attrs[k] = String(v);
+  }
+  getAttribute(k: string) {
+    return this.attrs[k] ?? null;
+  }
 }
 
 const KEY = "dfir.watson.panel";
@@ -67,6 +73,7 @@ function setup(
   const body = new FakeEl();
   const mode = new FakeEl();
   const railMode = new FakeEl();
+  const toggle = new FakeEl();
   const byW: Record<string, FakeEl[]> = {
     log: [log],
     board: [board],
@@ -89,7 +96,8 @@ function setup(
       const node = { className: "", textContent: "", attrs: {} as Record<string, string> };
       return { ...node, setAttribute: (k: string, v: string) => (node.attrs[k] = v), attrs: node.attrs };
     },
-    getElementById: (id: string) => (id === "watsonPanel" ? panel : id === "caseId" ? caseInput : null),
+    getElementById: (id: string) =>
+      id === "watsonPanel" ? panel : id === "caseId" ? caseInput : id === "watsonToggle" ? toggle : null,
     querySelectorAll: (sel: string) => byW[/data-w="(\w+)"/.exec(sel)?.[1] ?? ""] ?? [],
     addEventListener: (t: string, cb: (e: { key: string }) => void) => {
       if (t === "keydown") keyListeners.push(cb);
@@ -163,6 +171,7 @@ function setup(
     body,
     mode,
     railMode,
+    toggle,
     caseInput,
     fireState,
     press,
@@ -731,6 +740,48 @@ describe("panel default and no provider", () => {
     api.initWatson();
     await api.loadWatson("c1");
     expect(panel.classList.contains("watson-hidden")).toBe(true);
+  });
+});
+
+describe("the toolbar button states whether the panel is open (#3911)", () => {
+  it("starts collapsed on the rail", () => {
+    const { api, toggle } = setup();
+    api.initWatson();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+  it("starts expanded for an analyst who left the panel open", () => {
+    const { api, toggle } = setup({ stored: { [KEY]: "open" } });
+    api.initWatson();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("follows every panel state and the toggle", () => {
+    const { api, toggle } = setup();
+    api.initWatson();
+    api.setWatsonPanelState("open");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    api.setWatsonPanelState("full");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    api.setWatsonPanelState("rail");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    api.toggleWatsonPanel();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    api.toggleWatsonPanel();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+  it("reads collapsed while no AI provider hides the panel, even if it was left open", async () => {
+    const { api, toggle } = setup({
+      stored: { [KEY]: "open" },
+      fetch: async () => response(501, { error: "Watson is not configured" }),
+    });
+    api.initWatson();
+    await api.loadWatson("c1");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+  it("the page button names the panel it controls and starts collapsed", () => {
+    const page = readFileSync(new URL("../../../public/dashboard.html", import.meta.url), "utf8");
+    const btn = /<button id="watsonToggle"[^>]*>/.exec(page)?.[0] ?? "";
+    expect(btn).toContain('aria-controls="watsonPanel"');
+    expect(btn).toContain('aria-expanded="false"');
   });
 });
 

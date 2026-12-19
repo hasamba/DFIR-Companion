@@ -56,7 +56,14 @@ import { createSocratesJobRunner } from "./socratesJobRunner.js";
 import { createCaseNotifier } from "./caseNotifier.js";
 import type { Severity } from "../analysis/stateTypes.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
-import type { DropToolRun, ImportHostInput, StreamedIngestResult } from "../routes/context.js";
+import type {
+  DropToolRun,
+  ImportHostInput,
+  OnEvidenceStored,
+  ReusedEvidence,
+  StreamedIngestResult,
+} from "../routes/context.js";
+import { resumeDropCopy, sha256OfText, type DropResumed, type DropRetry } from "./dropRetryCopy.js";
 
 export interface ExternalToolsDeps {
   store: CaseStore;
@@ -73,6 +80,8 @@ export interface ExternalToolsDeps {
     modelCall?: undefined,
     debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
     undoLabel?: string, // set → the ingest pushes the undo checkpoint inside its own section (#3340)
+    onEvidenceStored?: OnEvidenceStored, // #3901: a drop auto-run records the output's stored copy
+    reuse?: ReusedEvidence, // #3901: a drop retry re-imports that copy instead of storing a new one
   ) => Promise<StreamedIngestResult>;
   /** Persist a binary original verbatim as evidence (see ImportIngest.persistRawEvidence). */
   persistRawEvidence: (
@@ -191,9 +200,11 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     caseId: string,
     toolId: string,
     fullPath: string,
-    opts: { name: string; dropRelpath?: string; cache?: ToolRunCache; debug?: ImportDebugRecorder },
+    opts: { name: string; dropRelpath?: string; cache?: ToolRunCache; debug?: ImportDebugRecorder } & {
+      retry?: DropRetry; // #3901: a drop retry after a restart (spawn tools only)
+    },
   ): Promise<DropToolRun> {
-    const { name, dropRelpath, cache, debug } = opts;
+    const { name, dropRelpath, cache, debug, retry } = opts;
     // FIRST, before either transport touches the file: run-pending feeds this relpath from
     // state/drop-status.json, which an imported archive restores verbatim (#919). The schema drops
     // an escaping entry at load and moveDropFile refuses one before the rename — but the READ half
@@ -263,10 +274,17 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       ...(assetHost ? { assetHost } : {}),
       ...(kapeFolderHost ? { kapeFolderHost } : {}),
       ...(debug ? { debug } : {}),
+      ...(retry ? { retry } : {}),
     });
     if (!r.analyzed)
       throw new Error(`${toolId} ran but AI is off — output saved as evidence but not analyzed`);
-    return { submitted: false, storedName: r.storedName, ...(r.counts ? { counts: r.counts } : {}) };
+    const resumed = r.resumed ? { resumed: r.resumed } : {};
+    return {
+      submitted: false,
+      storedName: r.storedName,
+      ...(r.counts ? { counts: r.counts } : {}),
+      ...resumed,
+    };
   }
 
   // Run a configured external tool against a raw on-disk file (contained in the case dir) and ingest its
@@ -286,8 +304,9 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       kapeFolderHost?: string; // the raw file's KAPE folder candidate, when it declares no host (#3610)
       debug?: ImportDebugRecorder; // the caller's attempt recorder (#1736)
       dropRelpath?: string; // the drop path it came from, for the tool-run ledger (#3175)
+      retry?: DropRetry; // a drop retry: the output reuses the interrupted attempt's copy when unchanged (#3901)
     } = {},
-  ): Promise<StreamedIngestResult> {
+  ): Promise<StreamedIngestResult & { resumed?: DropResumed }> {
     const cfg = liveToolConfigs().get(toolId);
     if (!cfg) throw new Error(`tool "${toolId}" is not configured`);
     // The toolRunner is the PROCESS SPAWNER. Only spawn-transport tools need it — gating http tools
@@ -359,6 +378,15 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     // lock: the lock is not reentrant and the ingest takes it itself.
     // The stored output's custody record now states HOW it was produced — parser version, argv,
     // rule-set hash, exit code, stderr tail, output hash — rather than a bare "companion" (#688).
+    // A drop retry hashes the output: the same output reuses the interrupted attempt's copy, a
+    // different one (a nondeterministic tool) is different evidence and is stored anew (#3901).
+    const resume = await resumeDropCopy(
+      { store, stateStore: options.stateStore },
+      caseId,
+      outName,
+      opts.retry,
+      () => sha256OfText(outputText),
+    );
     const r = await ingestStreamed(
       caseId,
       kind,
@@ -376,9 +404,11 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       undefined,
       opts.debug,
       opts.undoLabel,
+      resume.record,
+      resume.reuse,
     );
     if (r.analyzed) await recordToolRun(store, caseId, { ...facts, output: r.storedName });
-    return r;
+    return resume.resumed ? { ...r, resumed: resume.resumed } : r;
   }
 
   // Submit one file (or every entry of a zip) to SO-CRATES and poll for results in the background.

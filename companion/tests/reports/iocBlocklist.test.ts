@@ -551,3 +551,19 @@ describe("#1807 -- block-list exclusion reasons", () => {
     });
   });
 });
+
+describe("buildIocBlocklistStix — bidi controls (#3910)", () => {
+  it("shows the RLO as <RLO> in name/description and keeps the raw pattern", () => {
+    const RLO = "‮";
+    const value = `evil${RLO}moc.example`;
+    const state = emptyState("c1");
+    state.iocs = [ioc({ id: "i1", type: "domain", value, enrichments: [enrich("malicious", `VT${RLO}`)] })];
+    const bundle = buildIocBlocklistStix(state, { minSeverity: "Low" });
+    expect(bundle.objects).toHaveLength(1);
+    const ind = bundle.objects[0];
+    expect(ind.name).toBe("evil<RLO>moc.example");
+    expect(ind.pattern).toBe(`[domain-name:value = '${value}']`);
+    expect(String(ind.description)).toContain("bidirectional control");
+    expect(String(ind.description)).not.toMatch(/[‪-‮⁦-⁩]/);
+  });
+});

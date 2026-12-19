@@ -14,6 +14,9 @@
  *   silently, so a file with one is skipped and the line named, never ledgered as imported.
  * - Every imported file is recorded in the archive's ledger (composition/dropHuntZipLedger.ts) as
  *   soon as it is committed, so a retry or a restart skips it; a failed file is tried again.
+ * - A result file read whole records its stored copy in the ledger too, so a restart between its
+ *   import and its outcome line reuses that copy instead of storing a second one (#3901). A result
+ *   streamed from disk keeps no copy in imports/ (ingestVeloArtifactFile), so it has none to reuse.
  */
 import { decodeImportedText } from "../ingest/decodeText.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -25,7 +28,8 @@ import { isUtf16Bom, MAX_NDJSON_RECORD_BYTES } from "../analysis/velociraptorFil
 import { basename, join } from "node:path";
 import { createStagingDir } from "../storage/exportStaging.js";
 import { readZipMember, writeZipMember, type ZipMember } from "../storage/zipMembers.js";
-import type { HuntZipLedger, MemberOutcome } from "./dropHuntZipLedger.js";
+import { memberRetry, type HuntZipLedger, type MemberOutcome } from "./dropHuntZipLedger.js";
+import { resumeDropCopy, sha256OfText, type DropResumeDeps } from "./dropRetryCopy.js";
 import type { OpenCollection } from "./offlineCollectionOpen.js";
 import type { VeloExternalIngest } from "./veloExternalIngest.js";
 
@@ -40,6 +44,8 @@ export interface CollectionRowsDeps {
   ingestVeloArtifactFile?: IngestArtifactFile;
   /** Where such a file is staged: outside every case. Required for the streamed path. */
   stagingRoot?: string;
+  /** The case store: a result read whole after a restart reuses its stored copy (#3901); absent → never. */
+  store?: DropResumeDeps["store"];
   recordImportFailure?: (
     caseId: string,
     kind: string,
@@ -173,8 +179,16 @@ async function importOne(
   const debug = createImportDebugRecorder();
   try {
     const hostPart = (a.host || "unknown-host").replace(/[^\w.-]+/g, "_").slice(0, 64);
-    const r = await deps.ingestVeloArtifactMap(a.caseId, JSON.stringify({ [artifact]: rows }), {
-      label: `velo-offline_${hostPart}_${stem}.json`,
+    const label = `velo-offline_${hostPart}_${stem}.json`;
+    const mapJson = JSON.stringify({ [artifact]: rows });
+    const retry = deps.store ? memberRetry(a.ledger, path) : undefined;
+    const resume = deps.store
+      ? await resumeDropCopy({ store: deps.store }, a.caseId, label, retry, () => sha256OfText(mapJson))
+      : {};
+    const r = await deps.ingestVeloArtifactMap(a.caseId, mapJson, {
+      label,
+      ...(resume.record ? { onEvidenceStored: resume.record } : {}),
+      ...(resume.reuse ? { reuse: resume.reuse } : {}),
       idBase: `${a.idBase}-${stem}`,
       superOnly: a.link.superTimelineOnly,
       ...(a.host ? { hostFallback: a.host } : {}),

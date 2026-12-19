@@ -3771,6 +3771,12 @@ file is stored again as new evidence. This applies to a file that is read whole,
 streamed from disk (such as a CloudTrail export over the drop size limit), and a small file imported
 together with others in a batch, including a batch of small gzip CloudTrail files.
 
+The same applies to a macOS `.btm` file and to the output of a tool that runs automatically on a raw
+file. For a tool, the tool runs again. If its output is the same, the stored output is used again. If
+its output is different, it is stored as new evidence. A result file in a hunt-export zip or an
+offline collection zip also keeps one stored copy after a restart. For these result files, the
+server log (not the activity log) says *"resumed after a restart — reusing stored copy …"*.
+
 ### Large cloud exports
 
 A 1M-row UAL export or a 1 GB CloudTrail set imports in one go. The companion reads the file from
@@ -4176,7 +4182,8 @@ failing never stops the rest. The zip moves to `_processed/` if at least one mem
 `_failed/` if none did. Each failed member is extracted to `_failed/<zip name>/<path in the zip>`
 (the zip name without `.zip`), with its reason on a `FAILED` line `<zip>!<member>` in `drop-log.txt`
 — drop just that file back in to retry it. A crash or restart in the middle of a zip picks up where
-it stopped and does not import a finished member again.
+it stopped and does not import a finished member again. A member that was stored but not finished is
+imported again from its stored copy, so the case does not get a second copy of it.
 
 **Refused for safety.** A member whose name leaves the zip (`../`, an absolute or drive path), a
 symbolic-link member, an encrypted member, two members with the same name, and a member whose

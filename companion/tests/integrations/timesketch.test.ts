@@ -12,6 +12,7 @@ import {
   scrapeCsrfToken,
   describeFetchError,
   TimesketchClient,
+  TimesketchApiError,
 } from "../../src/integrations/timesketch/timesketchClient.js";
 import { ResponseTooLargeError, RESPONSE_SIZE_LIMITS } from "../../src/providers/boundedResponse.js";
 import {
@@ -249,6 +250,34 @@ describe("TimesketchClient bounded response (issue #686)", () => {
   });
 });
 
+describe("TimesketchClient upload chunk that is not Timesketch JSON (#3899)", () => {
+  it("a later chunk answered 200 with an HTML page throws instead of counting as accepted", async () => {
+    let n = 0;
+    const client = new TimesketchClient({
+      baseUrl: "https://timesketch.example.org",
+      username: "u",
+      password: "p",
+      fetchFn: async () => {
+        n += 1;
+        return n === 1
+          ? new Response(JSON.stringify({ objects: [{ id: 5, searchindex: { index_name: "idx-1" } }] }), {
+              status: 201,
+              headers: { "content-type": "application/json" },
+            })
+          : new Response("<html>maintenance</html>", {
+              status: 200,
+              headers: { "content-type": "text/html" },
+            });
+      },
+    });
+    const first = await client.uploadEventsChunk(1, "t", "{}\n", { last: false });
+    expect(first.indexName).toBe("idx-1");
+    await expect(
+      client.uploadEventsChunk(1, "t", "{}\n", { indexName: "idx-1", last: false }),
+    ).rejects.toThrow(TimesketchApiError);
+  });
+});
+
 // ---- orchestrator with a recording mock client -----------------------------
 
 class MockTimesketch implements TimesketchClientLike {
@@ -264,6 +293,10 @@ class MockTimesketch implements TimesketchClientLike {
   failChunkAt = 0; // 1-based chunk number that throws (0 = never)
   failRename = false;
   failDeleteIds: number[] = [];
+  uploadNoId = false; // #3899: the upload reply carried no timeline id
+  uploadCreatesNothing = false; // …and created no timeline either
+  failListAfterUpload = false;
+  private uploaded = false;
   private seq = 100;
 
   async login() {
@@ -279,6 +312,7 @@ class MockTimesketch implements TimesketchClientLike {
   }
   async listTimelines() {
     this.calls.push("list");
+    if (this.failListAfterUpload && this.uploaded) throw new Error("list refused after upload");
     return [...this.timelines];
   }
   async deleteTimeline(_sketchId: number, timelineId: number) {
@@ -302,10 +336,11 @@ class MockTimesketch implements TimesketchClientLike {
     opts: { dataLabel?: string } = {},
   ) {
     this.calls.push("upload");
-    const timelineId = this.ensureTimeline(timelineName);
+    this.uploaded = true;
+    const timelineId = this.uploadCreatesNothing ? undefined : this.ensureTimeline(timelineName);
     if (this.failUpload) throw new Error("upload refused");
     this.uploads.push({ sketchId, timelineName, jsonl, dataLabel: opts.dataLabel });
-    return { timelineId, color: "A1B2C3" };
+    return { timelineId: this.uploadNoId ? undefined : timelineId, color: "A1B2C3" };
   }
   chunks: {
     sketchId: number;
@@ -731,6 +766,41 @@ describe("Timesketch re-push swaps safely (#2414)", () => {
     expect(m.deletedTimelines).toEqual([]);
     expect(res.replacedTimeline).toBe(false);
     expect(res.timelineName).toBe(SUPER);
+  });
+
+  it("an upload with no timeline id whose timeline is absent from the sketch fails, deleting nothing (#3899)", async () => {
+    const m = existing({ id: 7, name: FORENSIC });
+    m.uploadNoId = true;
+    m.uploadCreatesNothing = true;
+    await expect(pushCaseToTimesketch(m, { sketchName: "Case Alpha", state: sampleState() })).rejects.toThrow(
+      /not in the sketch/,
+    );
+    expect(m.deletedTimelines).toEqual([]);
+    expect(m.renames).toEqual([]);
+    expect(m.timelines).toEqual([{ id: 7, name: FORENSIC }]);
+  });
+
+  it("an upload with no timeline id that cannot be confirmed keeps everything, with a warning (#3899)", async () => {
+    const m = existing({ id: 7, name: FORENSIC });
+    m.uploadNoId = true;
+    m.failListAfterUpload = true;
+    const res = await pushCaseToTimesketch(m, { sketchName: "Case Alpha", state: sampleState() });
+    expect(m.deletedTimelines).toEqual([]);
+    expect(m.renames).toEqual([]);
+    expect(res.replacedTimeline).toBe(false);
+    expect(res.timelineName).toMatch(STAGING);
+    expect(res.warnings.some((w) => w.includes("could not be confirmed") && w.includes("next push"))).toBe(
+      true,
+    );
+  });
+
+  it("an upload with no timeline id still swaps when the staging timeline is found by name", async () => {
+    const m = existing({ id: 7, name: FORENSIC });
+    m.uploadNoId = true;
+    const res = await pushCaseToTimesketch(m, { sketchName: "Case Alpha", state: sampleState() });
+    expect(m.calls.indexOf("delete:7")).toBeGreaterThan(m.calls.lastIndexOf("list"));
+    expect(res.replacedTimeline).toBe(true);
+    expect(m.timelines).toEqual([{ id: 100, name: FORENSIC }]);
   });
 
   it("a timeline list failure before the upload still uploads and renames, with a warning", async () => {

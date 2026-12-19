@@ -1221,6 +1221,9 @@ Operator health view:
   every file, so you can follow one host across logs. The map from placeholders back to real values
   is never written. A password-protected case that is locked contributes no log and no import
   layout. Open the zip and read it before you send it.
+  A large log can take some time to mask. The dashboard and imports keep working while the bundle
+  is built. Only one bundle is built at a time: if you start a second one, for example from another
+  tab, you see "a support bundle is already being built". Try again when the first one is done.
   This is **not** a case export: a full case export carries real evidence and is never a support
   artifact.
   For each failed import the bundle also shows what the importer decided: which column it used for

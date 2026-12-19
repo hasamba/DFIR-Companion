@@ -2240,6 +2240,7 @@ export const FEATURES: Feature[] = [
       "watsonBoardCountText",
       "watsonSetBoardFilter",
       "watsonSyncTop",
+      "watsonSyncChrome",
       "watsonWatchHeader",
       "watsonCopyQuery",
     ],

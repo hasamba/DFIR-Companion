@@ -8,8 +8,9 @@
 //   2. upload  — the caller uploads under the staging name with that label. The unique label
 //                matters: Timesketch reuses any sketch index that carries the same label, so a
 //                shared label would append the new events INTO the old timeline's index.
-//   3. commit  — only after every upload request was accepted: delete the noted ids, then rename
-//                the staging timeline to the managed name. Or abort — on any upload failure, delete
+//   3. commit  — only after every upload request was accepted and the staging timeline is confirmed
+//                in the sketch (#3899): delete the noted ids, then rename the staging timeline
+//                to the managed name. Or abort — on any upload failure, delete
 //                the partial staging timeline (best effort) and leave the old one untouched.
 //
 // The swap does not wait for Timesketch to finish indexing (the user's Option B): it covers a failed
@@ -113,7 +114,12 @@ export async function abortSwap(
   throw new Error(message, { cause: err });
 }
 
-/** Step 3: delete the old copies, then rename the staging timeline. Failures become warnings. */
+/**
+ * Step 3: prove the staging timeline exists, delete the old copies, then rename the staging
+ * timeline. Nothing is deleted before the staging timeline is confirmed (#3899): a staging timeline
+ * absent from the sketch means the upload created nothing, and the push fails with the old timeline
+ * untouched. Other failures become warnings.
+ */
 export async function commitSwap(
   client: TimesketchSwapClient,
   swap: TimelineSwap,
@@ -121,16 +127,29 @@ export async function commitSwap(
   warnings: string[],
 ): Promise<SwapOutcome> {
   const keptAsStaging: SwapOutcome = { timelineName: swap.stagingName, replacedTimeline: false };
+  const found: StagingLookup =
+    staged.timelineId !== undefined ? { id: staged.timelineId } : await findStaging(client, swap);
+  if ("absent" in found) {
+    throw new TimesketchApiError(
+      `Timesketch upload: the upload was accepted but its timeline "${swap.stagingName}" is not in the sketch — the existing timeline was kept`,
+      0,
+      "http",
+    );
+  }
+  if ("error" in found) {
+    warnings.push(
+      `staging timeline check: ${found.error} — the new timeline is kept under its staging name "${swap.stagingName}" because it could not be confirmed; the next push will tidy both`,
+    );
+    return keptAsStaging;
+  }
   if (!(await deleteOldCopies(client, swap, warnings))) {
     warnings.push(
       `the new timeline is kept under "${swap.stagingName}" because an older copy could not be removed — the next push will tidy both`,
     );
     return keptAsStaging;
   }
-  const timelineId = staged.timelineId ?? (await findStaging(client, swap));
   try {
-    if (timelineId === undefined) throw new Error("the staging timeline was not found in the sketch");
-    await client.renameTimeline(swap.sketchId, timelineId, swap.timelineName, { color: staged.color });
+    await client.renameTimeline(swap.sketchId, found.id, swap.timelineName, { color: staged.color });
   } catch (err) {
     warnings.push(
       `timeline rename: ${(err as Error).message} — the new timeline is kept under its staging name "${swap.stagingName}"; the next push will tidy it`,
@@ -157,10 +176,16 @@ async function deleteOldCopies(
   return allDeleted;
 }
 
-async function findStaging(client: TimesketchSwapClient, swap: TimelineSwap): Promise<number | undefined> {
+/** Found, confirmed absent (the list worked), or unknown (the list itself failed). */
+type StagingLookup = { id: number } | { absent: true } | { error: string };
+
+async function findStaging(client: TimesketchSwapClient, swap: TimelineSwap): Promise<StagingLookup> {
+  let timelines: TimesketchTimelineRef[];
   try {
-    return (await client.listTimelines(swap.sketchId)).find((t) => t.name === swap.stagingName)?.id;
-  } catch {
-    return undefined; // the rename step reports the missing id as its warning
+    timelines = await client.listTimelines(swap.sketchId);
+  } catch (err) {
+    return { error: (err as Error).message };
   }
+  const id = timelines.find((t) => t.name === swap.stagingName)?.id;
+  return id === undefined ? { absent: true } : { id };
 }

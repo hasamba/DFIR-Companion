@@ -6,8 +6,8 @@ Click **Export** in the toolbar to see all options:
 
 | Format | Description |
 |--------|-------------|
-| **Word (.docx)** | Full formatted report with cover page, table of contents, findings, timeline, IOCs, MITRE matrix, attacker path, countermeasures |
-| **HTML** | Same content as Word, rendered in the browser — printable |
+| **Word (.docx)** | Full formatted report with cover page, table of contents, findings, timeline, IOCs, MITRE matrix, attacker path, countermeasures. It carries the same sections as the Markdown report: the Chain of Custody appendix, Analyst Notebook, Hypotheses, Playbook, open second-look leads, lateral-movement chains (dismissed ones left out), your asset renames, the compliance framework filter and the tagger rules list |
+| **HTML** | Same content as Word, rendered in the browser — printable. It follows the compliance framework filter, lists the open second-look leads, leaves out dismissed lateral-movement chains, shows the coverage and model-performance footnotes when those settings are on, and draws the asset graph with your asset renames. The Save-as-PDF view carries the same; the redacted package's HTML does too, without the two footnotes |
 | **Markdown** | Plain text report |
 | **CSV** | IOC export (all indicators with enrichment verdicts and sources) |
 | **IOC block-list** | Plain TXT, CSV, or STIX indicators — ready to load into a firewall or SIEM |
@@ -28,6 +28,13 @@ domain in the path or query is defanged too — for example the looked-up IP in 
 screenshot's address (`hxxps://www[.]virustotal[.]com/gui/ip-address/203[.]0[.]113[.]9`). The rest
 of the path, such as file names, is left as it was. Machine exports (CSV, STIX, JSON, the IOC
 block-list, case archives) keep the live values because the tools that read them match on them.
+
+A value that hides a right-to-left override or another bidirectional control character (a
+masqueraded name such as `invoice<RLO>xcod.scr`) shows the character as a visible `<RLO>`-style
+marker in every report. A STIX bundle (the full case export and the STIX block-list) does the same
+in each indicator's name and description, and the description adds one line saying the value holds
+such characters. The indicator's detection pattern keeps the exact original value, so it still
+matches the real file or process.
 
 The Word report only makes a link clickable when it points to a full `http://`, `https://` or
 `mailto:` address. A link written into evidence or AI text with any other target — `javascript:`,

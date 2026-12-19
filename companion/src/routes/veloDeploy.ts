@@ -5,7 +5,12 @@ import { hostMissMessage } from "../integrations/velociraptor/clientSnapshot.js"
 import { hostClientIds, type VeloClientRecord } from "../integrations/velociraptor/clientInventory.js";
 import { VeloClientNotKnownError } from "../integrations/velociraptor/vqlDiagnostics.js";
 import type { RouteContext } from "./context.js";
-import { deployHuntBodyProblem, parseDeployHuntBody, type DeployHuntBody } from "./huntDeployBody.js";
+import {
+  deployHuntBodyProblem,
+  deployHuntListProblem,
+  parseDeployHuntBody,
+  type DeployHuntBody,
+} from "./huntDeployBody.js";
 import { resolveCaseVelo, type VeloTarget } from "./veloServers.js";
 
 // The deploy-hunt core (#157), moved out of routes/velociraptor.ts so Watson's approved launches
@@ -268,6 +273,8 @@ export async function deployAnalystHunt(
   if ((raw as { source?: unknown } | null)?.source === "watson") {
     return { status: 400, body: { error: RESERVED_SOURCE }, phase: "invalid" };
   }
+  const listProblem = deployHuntListProblem(raw); // #3907: refused, never coerced
+  if (listProblem) return { status: 400, body: { error: listProblem }, phase: "invalid" };
   const body = { ...parseDeployHuntBody(raw), ...pickTiming(raw) };
   return deployCaseHunt(ctx, caseId, body, { name: displayName ?? "analyst" });
 }

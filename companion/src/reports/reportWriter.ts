@@ -13,7 +13,7 @@ import { countsOnlyContainment, renderReportContents } from "./reportContents.js
 import type { HostScopeLedger } from "../analysis/hostScope.js";
 import type { HuntReportData } from "../analysis/huntReport.js";
 import { assembleCustodyManifest } from "../analysis/custodyManifest.js";
-import { renderDocxReportChecked } from "./docx.js";
+import { renderDocxFrom, renderReportContentsFrom, type ReportInputs } from "./reportInputs.js";
 import { emptyReportMeta, type ReportMetaStore } from "./reportMeta.js";
 import type { CustodyStore } from "../analysis/custody.js";
 import { forensicTimelineCsv, geoMapCsv } from "./csv.js";
@@ -303,20 +303,40 @@ export class ReportWriter {
     return list.length ? list : undefined;
   }
 
-  // The Word (.docx) export, built on demand with report.md's filtering and KEV catalog. NOT in writeAll:
+  // The Word (.docx) export, built on demand from writeAll's inputs (#3897). NOT in writeAll:
   // a binary written into the (often-Dropbox-synced) cases/ folder on every regeneration causes churn.
-  async docx(caseId: string, signal?: AbortSignal): ReturnType<typeof renderDocxReportChecked> {
+  async docx(caseId: string, signal?: AbortSignal): ReturnType<typeof renderDocxFrom> {
     const st = await withAiAgentRuns(this.cases, caseId, await this.loadFilteredState(caseId, false, signal));
-    return renderDocxReportChecked(
-      st,
-      this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta(),
-      await this.loadExposure(caseId),
-      await this.loadTemplate(caseId),
-      (await this.hostScope?.(caseId)) ?? null,
-      (await this.huntReport?.(caseId)) ?? undefined,
-      await this.dataLeaving?.(caseId, st.forensicTimeline),
-      await this.loadKevCatalog(),
-    );
+    return renderDocxFrom(st, await this.reportInputs(caseId, st));
+  }
+
+  // Every input the canonical report renders from — one loader, so report.md and the .docx agree.
+  private async reportInputs(caseId: string, state: InvestigationState): Promise<ReportInputs> {
+    const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
+    return {
+      meta: this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta(),
+      exposure: await this.loadExposure(caseId),
+      notebookEntries: await this.loadNotebook(caseId),
+      playbookTasks: await this.loadPlaybook(caseId),
+      hypotheses: await this.loadHypotheses(caseId),
+      template: await this.loadTemplate(caseId),
+      graph: applyAssetOverrides(buildAssetGraph(state), overrides),
+      kevCatalog: await this.loadKevCatalog(),
+      secondLookLeads: await this.loadSecondLookLeads(caseId),
+      coverage: await this.loadCoverage(caseId),
+      // Lateral chains the analyst dismissed must not reappear in the written report.
+      lateralPaths: filterDismissedPaths(
+        buildLateralPaths(state),
+        await this.loadLateralPathDismissals(caseId),
+      ),
+      modelPerf: await this.loadModelPerf(caseId),
+      complianceControl: this.complianceControl ? await this.complianceControl.load(caseId) : {},
+      custody: this.custodyStore ? await this.custodyStore.load(caseId) : undefined,
+      hostScope: (await this.hostScope?.(caseId)) ?? null,
+      sourceRuns: this.analysisRuns ? await this.analysisRuns.list(caseId) : [],
+      hunt: (await this.huntReport?.(caseId)) ?? undefined,
+      dataLeaving: await this.dataLeaving?.(caseId, state.forensicTimeline),
+    };
   }
 
   private async loadExposure(caseId: string): Promise<CustomerExposureSummary | undefined> {
@@ -583,47 +603,9 @@ export class ReportWriter {
       stateJson: join(dir, "state-export.json"),
       analysisRuns: join(dir, "analysis-runs.json"),
     };
-    const meta = this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta();
-    const exposure = await this.loadExposure(caseId);
-    const notebookEntries = await this.loadNotebook(caseId);
-    const playbookTasks = await this.loadPlaybook(caseId);
-    const hypotheses = await this.loadHypotheses(caseId);
-    const template = await this.loadTemplate(caseId);
-    const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
-    const graph = applyAssetOverrides(buildAssetGraph(state), overrides);
-    const kevCatalog = await this.loadKevCatalog();
-    const secondLookLeads = await this.loadSecondLookLeads(caseId);
-    const coverage = await this.loadCoverage(caseId);
-    // Lateral chains the analyst dismissed must not reappear in the written report.
-    const lateralPaths = filterDismissedPaths(
-      buildLateralPaths(state),
-      await this.loadLateralPathDismissals(caseId),
-    );
-    const modelPerf = await this.loadModelPerf(caseId);
-    const complianceControl = this.complianceControl ? await this.complianceControl.load(caseId) : {};
-    const custody = this.custodyStore ? await this.custodyStore.load(caseId) : undefined;
-    const sourceRuns = this.analysisRuns ? await this.analysisRuns.list(caseId) : [];
-    const c = renderReportContents(
-      state,
-      meta,
-      exposure,
-      graph,
-      notebookEntries,
-      playbookTasks,
-      template,
-      kevCatalog,
-      hypotheses,
-      secondLookLeads,
-      coverage,
-      lateralPaths,
-      modelPerf,
-      complianceControl,
-      custody,
-      (await this.hostScope?.(caseId)) ?? null,
-      sourceRuns,
-      (await this.huntReport?.(caseId)) ?? undefined,
-      await this.dataLeaving?.(caseId, state.forensicTimeline),
-    );
+    const inputs = await this.reportInputs(caseId, state);
+    const { meta, template, sourceRuns } = inputs;
+    const c = renderReportContentsFrom(state, inputs);
     // Staged, not published: nothing in reports/ changes until every artifact AND the provenance record
     // below succeed. A straight overwrite left a mixed generation on any failure (reportGeneration.ts).
     const generation = new ReportGeneration();

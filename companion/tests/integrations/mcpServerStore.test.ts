@@ -94,6 +94,28 @@ describe("McpServerStore CRUD", () => {
     await expect(store.add({ id: "a;b" })).rejects.toThrow(/not a valid/);
   });
 
+  // #3907: wrong-typed fields are refused, never String()-coerced ({} became "[object Object]").
+  it("refuses a non-text name, label or allowed-tool entry, and stores nothing", async () => {
+    const asInput = (v: object) => v as never;
+    await expect(store.add(asInput({ id: ["qa1"], label: {} }))).rejects.toThrow(
+      "the Claude Code server name must be text",
+    );
+    await expect(store.add(asInput({ id: 123 }))).rejects.toThrow("the Claude Code server name must be text");
+    await expect(store.add(asInput({ id: "qa1", label: {} }))).rejects.toThrow(
+      "label must be text, got an object",
+    );
+    await expect(store.add(asInput({ id: "qa1", allowedTools: ["a", 2] }))).rejects.toThrow(
+      "allowedTools entry 2 must be text, got a number",
+    );
+    expect(await store.load()).toEqual([]);
+    await store.add({ id: "qa1", label: "QA" });
+    await expect(store.update("qa1", asInput({ label: {} }))).rejects.toThrow("label must be text");
+    await expect(store.update("qa1", asInput({ allowedCommands: [null] }))).rejects.toThrow(
+      "allowedCommands entry 1 must be text, got null",
+    );
+    expect((await store.get("qa1"))?.label).toBe("QA");
+  });
+
   // Real Claude Code names include these shapes.
   it("accepts names with dots, dashes and spaces", async () => {
     await expect(store.add({ id: "windows-triage-mcp" })).resolves.toBeTruthy();

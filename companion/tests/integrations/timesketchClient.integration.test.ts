@@ -47,6 +47,10 @@ let uploads: StubUpload[] = [];
 let deletedTimelines: number[] = [];
 let renames: StubRename[] = [];
 let uploadReturnsColor = true;
+// #3899: a proxy or maintenance page answering 200 text/html in place of Timesketch.
+let uploadReturnsHtml = false;
+let detailReturnsHtml = false;
+let sketchListReturnsHtml = false;
 let seq = 100;
 
 let server: http.Server;
@@ -54,6 +58,10 @@ let base = "";
 
 function isAuthed(req: http.IncomingMessage): boolean {
   return (req.headers.cookie ?? "").includes("session=authed");
+}
+function sendHtml(res: http.ServerResponse): void {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end("<html><body>Service temporarily unavailable</body></html>");
 }
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" });
@@ -97,6 +105,7 @@ beforeAll(async () => {
 
       // list sketches (login-check uses per_page=1; find uses page=N)
       if (method === "GET" && path === "/api/v1/sketches/") {
+        if (sketchListReturnsHtml && url.includes("&page=")) return sendHtml(res);
         const page = Number(new URL(base + url).searchParams.get("page") ?? "1");
         const rows = page > 1 ? [] : sketches.map((s) => ({ id: s.id, name: s.name }));
         return sendJson(res, 200, { objects: [rows], meta: {} });
@@ -111,6 +120,7 @@ beforeAll(async () => {
       // sketch detail (timelines) + delete timeline
       const detail = /^\/api\/v1\/sketches\/(\d+)\/$/.exec(path);
       if (method === "GET" && detail) {
+        if (detailReturnsHtml) return sendHtml(res);
         const s = sketches.find((x) => x.id === Number(detail[1]));
         return sendJson(res, 200, { objects: [{ id: s?.id, name: s?.name, timelines: s?.timelines ?? [] }] });
       }
@@ -143,6 +153,7 @@ beforeAll(async () => {
       }
       // upload — parse ONLY as request.form (urlencoded), like Timesketch's resource
       if (method === "POST" && path === "/api/v1/upload/") {
+        if (uploadReturnsHtml) return sendHtml(res); // intercepted: Timesketch never saw it
         const form = new URLSearchParams(await readBody(req));
         const sketchId = form.get("sketch_id");
         if (!sketchId) {
@@ -184,6 +195,9 @@ beforeEach(() => {
   deletedTimelines = [];
   renames = [];
   uploadReturnsColor = true;
+  uploadReturnsHtml = false;
+  detailReturnsHtml = false;
+  sketchListReturnsHtml = false;
   seq = 100;
 });
 
@@ -301,5 +315,37 @@ describe("TimesketchClient (real HTTP against a stub Timesketch)", () => {
       pushCaseToTimesketch(client, { sketchName: "Case Alpha", state: sampleState() }),
     ).rejects.toThrow(/auth failed/i);
     expect(uploads).toHaveLength(0);
+  });
+});
+
+describe("a 200 reply that is not Timesketch JSON is an error, never a success (#3899)", () => {
+  const FORENSIC = "DFIR-Companion Forensic Timeline";
+
+  it("an HTML upload reply fails the push and leaves the existing timeline untouched", async () => {
+    sketches.push({ id: 3, name: "Case Alpha", timelines: [{ id: 7, name: FORENSIC }] });
+    uploadReturnsHtml = true;
+    const client = new TimesketchClient({ baseUrl: base, username: USER, password: PASS });
+    await expect(
+      pushCaseToTimesketch(client, { sketchName: "Case Alpha", state: sampleState() }),
+    ).rejects.toThrow(/not Timesketch JSON/);
+    expect(deletedTimelines).not.toContain(7);
+    expect(sketches[0].timelines).toEqual([{ id: 7, name: FORENSIC }]);
+    expect(renames).toEqual([]);
+  });
+
+  it("listTimelines throws on an HTML sketch detail instead of returning no timelines", async () => {
+    sketches.push({ id: 3, name: "Case Alpha", timelines: [{ id: 7, name: FORENSIC }] });
+    detailReturnsHtml = true;
+    const client = new TimesketchClient({ baseUrl: base, username: USER, password: PASS });
+    await client.login();
+    await expect(client.listTimelines(3)).rejects.toThrow(/not Timesketch JSON/);
+  });
+
+  it("findSketchByName throws on an HTML sketch list instead of reporting not found", async () => {
+    sketches.push({ id: 3, name: "Case Alpha", timelines: [] });
+    sketchListReturnsHtml = true;
+    const client = new TimesketchClient({ baseUrl: base, username: USER, password: PASS });
+    await client.login();
+    await expect(client.findSketchByName("Case Alpha")).rejects.toThrow(/not Timesketch JSON/);
   });
 });

@@ -259,6 +259,44 @@ describe("POST /audit-export/test", () => {
   });
 });
 
+// #3908: a malformed destinationId used to be read as "not given", so a test meant for one
+// destination sent a test record to every configured SIEM/audit destination.
+describe("POST /audit-export/test with a malformed destinationId (#3908)", () => {
+  async function twoDestinations() {
+    const h = await makeApp();
+    await request(h.app).post("/audit-export").send(splunk);
+    await request(h.app)
+      .post("/audit-export")
+      .send({ ...splunk, name: "SOC2" });
+    h.fetchFn.mockClear();
+    return h;
+  }
+
+  for (const bad of [42, [], {}, true, null, ""]) {
+    it(`refuses destinationId ${JSON.stringify(bad)} and sends nothing`, async () => {
+      const { app, fetchFn } = await twoDestinations();
+      const res = await request(app).post("/audit-export/test").send({ destinationId: bad });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/destinationId/);
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+  }
+
+  it("still tests every destination when destinationId is omitted", async () => {
+    const { app, fetchFn } = await twoDestinations();
+    const res = await request(app).post("/audit-export/test").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.results).toHaveLength(2);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("the exporter itself treats an empty id as no match, not all destinations", async () => {
+    const { exporter, fetchFn } = await twoDestinations();
+    expect(await exporter.test("", new Date().toISOString())).toEqual([]);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
 describe("forwarding an analyst action", () => {
   it("what the activity log stores is what the destination receives", async () => {
     // This is the seam appWiring's onActivity hook drives: an append, then exportCase for that

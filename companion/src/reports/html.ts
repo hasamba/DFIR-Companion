@@ -21,6 +21,9 @@ import { renderAssetGraphSvg } from "./assetGraphSvg.js";
 import { renderSwimlaneSvg } from "./swimlaneSvg.js";
 import { buildSwimlaneData } from "../analysis/swimlane.js";
 import type { AssetGraph } from "../analysis/assetGraph.js";
+import type { LateralPath } from "../analysis/evidenceGraph.js";
+import type { ComplianceControl } from "../analysis/complianceControl.js";
+import type { SynthesisCoverage, ModelPerfSnapshot } from "../analysis/synthMeta.js";
 import { CSP_NONCE_PLACEHOLDER } from "../http/securityHeaders.js";
 
 // Standalone HTML export of the incident report. We render the canonical Markdown report
@@ -140,6 +143,13 @@ export function renderHtmlReport(
   hunt?: HuntReportData, // #2670
   dataLeaving?: DataLeavingSummary, // #3235
   kevCatalog?: KevCatalog, // #3878: §4.5.1 CISA KEV correlation, as report.md carries it
+  // #3898: the rest of report.md's inputs. Every renderMarkdownReport slot is threaded through here;
+  // tests/reports/htmlReportParity.test.ts compares the two formats and fails on a missed one.
+  secondLookLeads?: string[],
+  coverage?: SynthesisCoverage | null,
+  lateralPaths?: LateralPath[], // analyst dismissals already applied
+  modelPerf?: ModelPerfSnapshot | null,
+  complianceControl?: ComplianceControl,
 ): string {
   const markdown = renderMarkdownReport(
     state,
@@ -151,11 +161,11 @@ export function renderHtmlReport(
     template,
     kevCatalog,
     hypotheses,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
+    secondLookLeads,
+    coverage,
+    lateralPaths,
+    modelPerf,
+    complianceControl,
     custody,
     hunt,
     dataLeaving,
@@ -212,7 +222,8 @@ ${renderScopeSection(hostScope)}`
   //
   // Defanged on the DATA, not on the finished markup: the pass rewrites URLs and dotted quads, and
   // the markup is full of coordinates and font stacks it has no business reading.
-  const graph = buildAssetGraph(state);
+  // The analyst's asset renames and suppressions live in the graph handed in (#3898).
+  const graph = assetGraph ?? buildAssetGraph(state);
   const graphSvg = renderAssetGraphSvg({
     ...graph,
     assets: graph.assets.map((a) => ({ ...a, name: defangIndicators(a.name, domains) })),

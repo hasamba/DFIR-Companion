@@ -24,6 +24,7 @@ import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { isPlainObject } from "./bodyShape.js";
+import { optionalBodyTextList } from "./bodyTextList.js";
 import { caseOpenState } from "./caseOpenState.js";
 
 /**
@@ -710,6 +711,8 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
     if (!options.notebookStore) return res.status(501).json({ error: "notebook not configured" });
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!text) return res.status(400).json({ error: "text is required" });
+    const linked = optionalBodyTextList(req.body?.linkedEntityIds, "linkedEntityIds"); // #3907
+    if ("problem" in linked) return res.status(400).json({ error: linked.problem });
     const typeIn = String(req.body?.type ?? "note");
     const type: NotebookEntryType = NOTEBOOK_ENTRY_TYPES.includes(typeIn as NotebookEntryType)
       ? (typeIn as NotebookEntryType)
@@ -719,9 +722,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
         text,
         type,
         author: typeof req.body?.author === "string" ? req.body.author : undefined,
-        linkedEntityIds: Array.isArray(req.body?.linkedEntityIds)
-          ? req.body.linkedEntityIds.map(String)
-          : undefined,
+        linkedEntityIds: linked.list,
       });
       options.onNotebook?.(req.params.id);
       return res.status(201).json(entry);
@@ -740,8 +741,9 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
     ) {
       patch.type = req.body.type as NotebookEntryType;
     }
-    if (Array.isArray(req.body?.linkedEntityIds))
-      patch.linkedEntityIds = req.body.linkedEntityIds.map(String);
+    const linked = optionalBodyTextList(req.body?.linkedEntityIds, "linkedEntityIds"); // #3907
+    if ("problem" in linked) return res.status(400).json({ error: linked.problem });
+    if (linked.list) patch.linkedEntityIds = linked.list;
     try {
       const updated = await options.notebookStore.update(req.params.id, req.params.entryId, patch);
       if (!updated) return res.status(404).json({ error: "notebook entry not found" });

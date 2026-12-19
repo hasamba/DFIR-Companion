@@ -177,6 +177,8 @@ export interface DropToolRun {
   counts?: ImportCounts;
   /** The stored tool output a finished run imported, so a batch's undo step can claim its ledger batches (#3372). */
   storedName?: string;
+  /** A drop retry that reused its interrupted attempt's stored output (#3901), for the activity entry. */
+  resumed?: { storedName: string; priorEvents: number };
 }
 
 export interface RouteContext {

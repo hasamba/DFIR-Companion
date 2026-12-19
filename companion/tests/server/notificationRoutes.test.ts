@@ -226,6 +226,48 @@ describe("notification channel CRUD routes", () => {
     expect(sent).toContain("https://hooks/test");
   });
 
+  // #3908: a malformed channelId used to be read as "not given", so a test meant for one channel
+  // went to every configured Slack/Teams/Discord/Telegram/email channel.
+  describe("a malformed channelId never fans out (#3908)", () => {
+    async function twoChannels() {
+      const h = await harness();
+      await request(h.app).post("/notifications").send({ type: "slack", webhookUrl: "https://hooks/a" });
+      await request(h.app).post("/notifications").send({ type: "slack", webhookUrl: "https://hooks/b" });
+      return h;
+    }
+
+    for (const bad of [42, [], {}, true, null, ""]) {
+      it(`refuses channelId ${JSON.stringify(bad)} and sends nothing`, async () => {
+        const { app, sent } = await twoChannels();
+        const t = await request(app).post("/notifications/test").send({ channelId: bad });
+        expect(t.status).toBe(400);
+        expect(t.body.error).toMatch(/channelId/);
+        expect(sent).toHaveLength(0);
+      });
+    }
+
+    it("still tests every channel when channelId is omitted", async () => {
+      const { app, sent } = await twoChannels();
+      const t = await request(app).post("/notifications/test").send({});
+      expect(t.status).toBe(200);
+      expect(t.body.results).toHaveLength(2);
+      expect(sent).toEqual(expect.arrayContaining(["https://hooks/a", "https://hooks/b"]));
+    });
+
+    it("the notifier itself treats an empty id as no match, not all channels", async () => {
+      const { notificationStore, sent } = await twoChannels();
+      const notifier = createNotifier({
+        store: notificationStore,
+        fetchFn: (async (u: string) => {
+          sent.push(String(u));
+          return new Response("ok", { status: 200 });
+        }) as typeof fetch,
+      });
+      expect(await notifier.test("", new Date().toISOString())).toEqual([]);
+      expect(sent).toHaveLength(0);
+    });
+  });
+
   // #58 follow-up: an operator who already set DFIR_TELEGRAM_BOT_TOKEN for the war-room bot should
   // not have to paste the same token into the notification channel form.
   describe("telegram channels borrowing DFIR_TELEGRAM_BOT_TOKEN", () => {

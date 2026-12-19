@@ -225,3 +225,16 @@ describe("POST /diagnostics/support-bundle", () => {
     });
   });
 });
+
+describe("POST /diagnostics/support-bundle — one build at a time (#3904)", () => {
+  it("refuses a second build while one is running, and allows one after", async () => {
+    const app = await setup();
+    // A sizeable debug log keeps the first build running while the second request arrives.
+    for (let i = 0; i < 3000; i++) logger.debug(`probe ${i} host ${HOST} user ${USER} from ${INTERNAL_IP}`);
+    const [a, b] = await Promise.all([bundle(app, {}), bundle(app, {})]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const refused = a.status === 409 ? a : b;
+    expect(JSON.parse((refused.body as Buffer).toString("utf8")).error).toMatch(/already being built/);
+    expect((await bundle(app, {})).status).toBe(200);
+  });
+});

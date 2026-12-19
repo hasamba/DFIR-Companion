@@ -639,7 +639,8 @@ describe("fetchIrisCase", () => {
 
 // ---- IrisClient HTTP layer (locks the REST endpoint paths) -----------------
 
-import { IrisClient } from "../../src/integrations/iris/irisClient.js";
+import { IrisApiError, IrisClient } from "../../src/integrations/iris/irisClient.js";
+import { RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "../../src/providers/boundedResponse.js";
 
 function fakeFetch(payload: unknown, urls: string[]): typeof fetch {
   return (async (url: string) => {
@@ -831,5 +832,77 @@ describe("IrisClient network failure", () => {
     expect(err?.message).toContain("DEPTH_ZERO_SELF_SIGNED_CERT");
     expect(err?.message).toContain("Set the CA bundle for IRIS in this server set (Settings → Server sets)");
     expect(err?.message).not.toContain("word-like-iris-key");
+  });
+});
+
+// #3900 — a 200 login/proxy/maintenance page is never an empty success.
+describe("IrisClient on a 200 HTML page (#3900)", () => {
+  const html = () =>
+    new Response("<html>Sign in</html>", { status: 200, headers: { "content-type": "text/html" } });
+  const client = (fetchFn: (url: string) => Promise<Response>) =>
+    new IrisClient({
+      baseUrl: "https://iris.test",
+      apiKey: "k",
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+  const ok = (data: unknown) =>
+    new Response(JSON.stringify({ status: "success", data }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+
+  it("ping() rejects with an IrisApiError of kind http", async () => {
+    const err = await client(async () => html())
+      .ping()
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IrisApiError);
+    expect((err as IrisApiError).kind).toBe("http");
+    expect((err as Error).message).toMatch(/invalid JSON from IRIS.*retry once IRIS is healthy/);
+  });
+
+  it("createCase rejects and never returns a NaN case id", async () => {
+    const body = {
+      case_name: "c",
+      case_description: "",
+      case_customer: 1,
+      classification_id: 1,
+      case_soc_id: "",
+    };
+    await expect(client(async () => html()).createCase(body)).rejects.toBeInstanceOf(IrisApiError);
+    await expect(client(async () => ok({})).createCase(body)).rejects.toThrow(/no case id/);
+  });
+
+  it("the push surfaces the IRIS error, not a raw 'is not iterable' TypeError", async () => {
+    const fetchFn = async (url: string) => {
+      const u = String(url);
+      if (u.includes("/api/ping")) return ok({});
+      if (u.includes("/manage/cases/filter")) return ok({ cases: [] });
+      return html();
+    };
+    const err = (await pushCaseToIris(client(fetchFn), {
+      caseName: "Case Alpha",
+      state: sampleState(),
+    }).catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(IrisApiError);
+    expect(err.message).not.toContain("is not iterable");
+  });
+
+  it("type maps on a success envelope with an object data return an empty map", async () => {
+    const c = client(async () => ok({ unexpected: true }));
+    expect((await c.iocTypeMap()).size).toBe(0);
+    expect((await c.assetTypeMap()).size).toBe(0);
+    expect((await c.eventCategoryMap()).size).toBe(0);
+    expect((await c.taskStatusMap()).size).toBe(0);
+  });
+
+  it("an empty 200 body still resolves", async () => {
+    await expect(client(async () => new Response("", { status: 200 })).ping()).resolves.toBeUndefined();
+  });
+
+  it("a too-large 200 body still throws ResponseTooLargeError", async () => {
+    const big = "x".repeat(RESPONSE_SIZE_LIMITS.json + 1);
+    await expect(client(async () => new Response(big, { status: 200 })).ping()).rejects.toBeInstanceOf(
+      ResponseTooLargeError,
+    );
   });
 });

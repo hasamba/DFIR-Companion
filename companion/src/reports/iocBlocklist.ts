@@ -8,7 +8,7 @@ import {
   type IocEnrichment,
   type Severity,
 } from "../analysis/stateTypes.js";
-import { iocToStixPattern, stixTimestamps } from "./stix.js";
+import { iocToStixPattern, stixDisplay, stixIndicatorDescription, stixTimestamps } from "./stix.js";
 import { FRIENDLY_ATTRIBUTIONS } from "../analysis/iocAttribution.js";
 import type { StixBundle, StixObject } from "./stix.js";
 
@@ -370,14 +370,17 @@ export function buildIocBlocklistStix(state: InvestigationState, opts: IocBlockl
       id: idFor("indicator", `${ioc.type}|${ioc.value}`),
       created,
       modified,
-      name: ioc.value,
-      pattern,
+      name: stixDisplay(ioc.value),
+      pattern, // raw on purpose — the machine-matching half (see stixDisplay)
       pattern_type: "stix",
       valid_from: stixTime(ioc.firstSeen, now),
       indicator_types: [INDICATOR_TYPE[verdict ?? "unknown"]],
-      description: summary
-        ? `Threat-intel verdict: ${verdict} — ${summary}`
-        : "Indicator observed during the investigation.",
+      description: stixIndicatorDescription(
+        ioc.value,
+        summary
+          ? `Threat-intel verdict: ${verdict} — ${summary}`
+          : "Indicator observed during the investigation.",
+      ),
     });
   }
 

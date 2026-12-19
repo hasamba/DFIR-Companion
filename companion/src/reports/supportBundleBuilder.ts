@@ -5,6 +5,7 @@ import { deriveKnownEntities, type CustomEntity, type KnownEntities } from "../a
 import { asAnalystEntities } from "../analysis/anonEntities.js";
 import { collectEnvSecrets, createSupportRedactor } from "../analysis/supportLogRedact.js";
 import { countNewlines, describeImportShape } from "../analysis/importShape.js";
+import { forEachGroupYielding } from "../analysis/yieldToEventLoop.js";
 import {
   SUPPORT_LOG_CAPS,
   SUPPORT_MAX_SHAPE_REPORTS,
@@ -115,8 +116,13 @@ async function readDebugTail(deps: SupportBundleDeps): Promise<SupportLogPart> {
   };
 }
 
-function mentioned(caseIds: readonly string[], texts: readonly string[]): string[] {
-  return caseIds.filter((id) => texts.some((t) => t.includes(id)));
+// Up to ~20 MB of text per case id: yield between ids so many cases do not block the server (#3904).
+async function mentioned(caseIds: readonly string[], texts: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  await forEachGroupYielding(caseIds, (id) => {
+    if (texts.some((t) => t.includes(id))) out.push(id);
+  });
+  return out;
 }
 
 async function listImportNames(deps: SupportBundleDeps, caseId: string): Promise<string[]> {
@@ -318,7 +324,7 @@ export async function buildSupportBundleZip(
 
   const cases = await deps.store.listCases();
   const texts = [sessionLog.text, debugLog.text, caseLog?.text ?? "", req.diagnosticsText];
-  const referenced = mentioned(
+  const referenced = await mentioned(
     cases.map((c) => c.caseId),
     [...texts, ...deps.recentImportFailures.map((f) => f.caseId)],
   );
@@ -341,9 +347,11 @@ export async function buildSupportBundleZip(
     roots,
     known,
   });
-  const redactPart = (part: SupportLogPart, cap: number): SupportLogPart => {
+  // Each part yields between lines (#3904). Sequential and in this order on purpose: tokens are
+  // minted in first-seen order, so reordering (or Promise.all) would renumber the whole bundle.
+  const redactPart = async (part: SupportLogPart, cap: number): Promise<SupportLogPart> => {
     if (part.omitted) return part;
-    const redacted = tailText(redactor.redactLog(part.text, { withheldCaseIds: withheld }), cap);
+    const redacted = tailText(await redactor.redactLogAsync(part.text, { withheldCaseIds: withheld }), cap);
     return { text: redacted.text, truncated: part.truncated || redacted.truncated };
   };
   const redact: Redact = (t) => redactor.redactText(t);
@@ -351,14 +359,19 @@ export async function buildSupportBundleZip(
   const { reports, omitted } = await importReports(deps, redact, withheld);
   const caseToken =
     req.includeCaseLog && req.caseId && isValidCaseId(req.caseId) ? redact(req.caseId) : undefined;
+  const diagnosticsText = await redactor.redactLogAsync(req.diagnosticsText, { withheldCaseIds: withheld });
+  const supportJson = supportJsonOf(req.supportJson, withheld, redact);
+  const redactedSession = await redactPart(sessionLog, SUPPORT_LOG_CAPS.sessionBytes);
+  const redactedDebug = await redactPart(debugLog, SUPPORT_LOG_CAPS.debugBytes);
+  const redactedCase = caseLog ? await redactPart(caseLog, SUPPORT_LOG_CAPS.caseBytes) : undefined;
   return assembleSupportBundle({
     generatedAt: req.generatedAt,
     version: req.version,
-    diagnosticsText: redactor.redactLog(req.diagnosticsText, { withheldCaseIds: withheld }),
-    supportJson: supportJsonOf(req.supportJson, withheld, redact),
-    sessionLog: redactPart(sessionLog, SUPPORT_LOG_CAPS.sessionBytes),
-    debugLog: redactPart(debugLog, SUPPORT_LOG_CAPS.debugBytes),
-    caseLog: caseLog ? redactPart(caseLog, SUPPORT_LOG_CAPS.caseBytes) : undefined,
+    diagnosticsText,
+    supportJson,
+    sessionLog: redactedSession,
+    debugLog: redactedDebug,
+    caseLog: redactedCase,
     caseToken,
     imports: reports,
     importsOmitted: omitted,

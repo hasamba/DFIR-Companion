@@ -10,6 +10,7 @@ import type { NewTag, TagsStore } from "./tags.js";
 import { TAGGER_AUTHOR_PREFIX } from "./superTimeline.js";
 import { runTagger, applyToForensicEvent, type TaggerResult } from "./tagger.js";
 import type { CompiledRuleset } from "./taggerRules.js";
+import { warnLine } from "../logging/serverLogger.js";
 
 /** Author prefix stamped on every tagger-written tag; `<ruleId>` follows. Defined in superTimeline.ts (#958). */
 export { TAGGER_AUTHOR_PREFIX };
@@ -55,6 +56,31 @@ export interface RunAndApplyResult {
 }
 
 /**
+ * One plain sentence per rule whose regex ran out of time in this pass (#3903): the events it names
+ * were not graded by that rule, so the analyst must know. Empty when nothing timed out.
+ */
+export function regexTimeoutLines(result: Pick<TaggerResult, "perRule">): string[] {
+  return result.perRule
+    .filter((rule) => rule.timedOut)
+    .map(
+      (rule) =>
+        `rule "${rule.id}" stopped on ${rule.timedOut} long event(s) (regex too slow) — those events were not graded by it`,
+    );
+}
+
+/** The same sentences as a suffix for a run summary / activity line ("" when none). */
+export function regexTimeoutSummary(result: Pick<TaggerResult, "perRule">): string {
+  return regexTimeoutLines(result)
+    .map((line) => `; ${line}`)
+    .join("");
+}
+
+/** One server log line per rule whose regex ran out of time in this pass (#3903). */
+function logRegexTimeouts(caseId: string, result: TaggerResult): void {
+  for (const line of regexTimeoutLines(result)) warnLine(`[tagger] ${caseId} ${line}`);
+}
+
+/**
  * Run the ruleset over `events`, write tags, and (unless super-only) produce a mutated forensic
  * timeline. Pure except for the TagsStore writes. Idempotent: TagsStore.add dedups, and
  * applyToForensicEvent is raise-only/union-only, so a second run over the same data is a no-op.
@@ -62,6 +88,7 @@ export interface RunAndApplyResult {
 export async function runAndApplyTagger(params: RunAndApplyParams): Promise<RunAndApplyResult> {
   const { caseId, ruleset, forensicTimeline, tagsStore, mutateForensic } = params;
   const result = "result" in params ? params.result : runTagger(params.events, ruleset);
+  logRegexTimeouts(caseId, result);
 
   // Tags per rule so each tag's author records the rule that produced it, written in ONE batch
   // (#1874). addMany() is idempotent per (target, label), so a tag two rules both apply is created

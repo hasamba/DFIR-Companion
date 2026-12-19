@@ -11,8 +11,11 @@
 //
 // Results are three-valued. A field lookup that hit its size bound answers "incomplete", and
 // Kleene logic carries that through not / and / or, so only a definite `true` is ever a match.
+// A regex (a `re` value or a wildcard) that runs out of time on a long value answers "incomplete"
+// too (#3903); after a few timeouts a rule stops running its slow regexes on long values.
 
 import { BlockList, isIP } from "node:net";
+import { createGuardedRegex, isRegexTimeout, newRegexStrikes, type RegexStrikes } from "./guardedRegex.js";
 import { lookupPath, recordText, type SigmaFieldLookup } from "./sigmaLookup.js";
 import type {
   SigmaCondition,
@@ -37,6 +40,11 @@ export type SigmaFieldResolver = (record: Row, field: string) => SigmaFieldLooku
 export interface CompiledSigmaRule {
   readonly rule: SigmaRule;
   evaluate(record: Row, resolve: SigmaFieldResolver): SigmaTri;
+  /**
+   * Values this rule's regexes left undecided (timed out, or long and skipped after striking out)
+   * since it was compiled (#3903). Never reset: read it before and after `evaluate` for one record.
+   */
+  regexUndecided(): number;
 }
 
 type ValueTest = (text: string) => boolean;
@@ -93,8 +101,11 @@ function globBody(value: string): { body: string; literal: string; wildcard: boo
   return { body, literal, wildcard };
 }
 
-/** One Sigma string value as a test, in the given mode. Exported for analyst exclusions (#2218). */
-export function stringTest(value: SigmaScalar, mode: Mode): ValueTest {
+/**
+ * One Sigma string value as a test, in the given mode. Exported for analyst exclusions (#2218).
+ * A wildcard value runs under the regex time guard and may throw RegexTimeoutError (#3903).
+ */
+export function stringTest(value: SigmaScalar, mode: Mode, strikes?: RegexStrikes): ValueTest {
   const { body, literal, wildcard } = globBody(String(value));
   if (wildcard) {
     const anchored =
@@ -105,7 +116,7 @@ export function stringTest(value: SigmaScalar, mode: Mode): ValueTest {
           : mode === "endswith"
             ? `${body}$`
             : body;
-    const re = new RegExp(anchored, "is");
+    const re = createGuardedRegex(anchored, "is", { strikes });
     return (text) => re.test(text);
   }
   const want = literal.toLowerCase();
@@ -116,13 +127,35 @@ export function stringTest(value: SigmaScalar, mode: Mode): ValueTest {
 }
 
 /** Sigma `re` values are RE2: lift a leading inline flag group and spell named groups the JS way. */
-function regexTest(value: SigmaScalar): ValueTest {
+function regexTest(value: SigmaScalar, strikes: RegexStrikes): ValueTest {
   const pattern = String(value);
   const inline = /^\(\?([imsU]+)\)/.exec(pattern);
   const body = (inline ? pattern.slice(inline[0].length) : pattern).replace(/\(\?P</g, "(?<");
   const flags = [...new Set((inline?.[1] ?? "").replace(/U/g, ""))].join("");
-  const re = new RegExp(body, flags);
+  const re = createGuardedRegex(body, flags, { strikes });
   return (text) => re.test(text);
+}
+
+/** One value test as a tri-state: a regex that ran out of time is undecided, never a non-match. */
+function tryTest(test: ValueTest, text: string): SigmaTri {
+  try {
+    return test(text);
+  } catch (error) {
+    if (isRegexTimeout(error)) return "incomplete";
+    throw error;
+  }
+}
+
+/** One value test over a lookup's values: a hit on any wins; a timeout on one leaves it undecided. */
+function testValues(test: ValueTest, values: SigmaFieldLookup["values"]): SigmaTri {
+  let unknown = false;
+  for (const v of values) {
+    if (v === null) continue;
+    const r = tryTest(test, v);
+    if (r === true) return true;
+    if (r === "incomplete") unknown = true;
+  }
+  return unknown ? "incomplete" : false;
 }
 
 function cidrTest(value: SigmaScalar): ValueTest {
@@ -146,9 +179,9 @@ function numericTest(value: SigmaScalar, op: "gt" | "gte" | "lt" | "lte"): Value
   };
 }
 
-function valueTest(field: SigmaFieldMatch, value: SigmaScalar): ValueTest {
+function valueTest(field: SigmaFieldMatch, value: SigmaScalar, strikes: RegexStrikes): ValueTest {
   const mods = field.modifiers;
-  if (mods.includes("re")) return regexTest(value);
+  if (mods.includes("re")) return regexTest(value, strikes);
   if (mods.includes("cidr")) return cidrTest(value);
   for (const op of ["gt", "gte", "lt", "lte"] as const) if (mods.includes(op)) return numericTest(value, op);
   const mode: Mode = mods.includes("contains")
@@ -158,7 +191,7 @@ function valueTest(field: SigmaFieldMatch, value: SigmaScalar): ValueTest {
       : mods.includes("endswith")
         ? "endswith"
         : "exact";
-  return stringTest(value, mode);
+  return stringTest(value, mode, strikes);
 }
 
 // ── Fields, selections, condition ─────────────────────────────────────────────────────────────
@@ -172,7 +205,7 @@ type FieldEval = (lookup: SigmaFieldLookup) => SigmaTri;
  */
 const holdsValue = (l: SigmaFieldLookup): boolean => l.values.some((v) => v !== null && v !== "");
 
-function compileField(field: SigmaFieldMatch): FieldEval {
+function compileField(field: SigmaFieldMatch, strikes: RegexStrikes): FieldEval {
   if (field.exists !== undefined) {
     const want = field.exists;
     // A retained value settles it; with none, a truncated lookup cannot establish absence.
@@ -187,34 +220,41 @@ function compileField(field: SigmaFieldMatch): FieldEval {
       return !l.present || l.values.length > 0;
     };
   }
-  const tests = field.values.map((v) => valueTest(field, v));
+  const tests = field.values.map((v) => valueTest(field, v, strikes));
   const all = field.modifiers.includes("all");
+  // Plain loops, no per-record closures: the import pass runs this for every rule on every record.
+  // Per value: a timed-out value never masks a definite hit from a sibling value or text.
   return (l) => {
-    const texts = l.values.filter((v): v is string => v !== null);
-    const hit = (t: ValueTest) => texts.some(t);
-    const matched = all ? tests.every(hit) : tests.some(hit);
-    return matched ? true : l.incomplete ? "incomplete" : false;
+    let timedOut = false;
+    for (const t of tests) {
+      const r = testValues(t, l.values);
+      if (all && r === false) return l.incomplete ? "incomplete" : false;
+      if (!all && r === true) return true;
+      if (r === "incomplete") timedOut = true;
+    }
+    if (all) return timedOut ? "incomplete" : true;
+    return timedOut || l.incomplete ? "incomplete" : false;
   };
 }
 
 type SelectionEval = (record: Row, resolve: SigmaFieldResolver) => SigmaTri;
 
-function compileFieldMap(fields: readonly SigmaFieldMatch[]): SelectionEval {
-  const compiled = fields.map((f) => ({ name: f.field, run: compileField(f) }));
+function compileFieldMap(fields: readonly SigmaFieldMatch[], strikes: RegexStrikes): SelectionEval {
+  const compiled = fields.map((f) => ({ name: f.field, run: compileField(f, strikes) }));
   return (record, resolve) => and3(compiled.map((c) => () => c.run(resolve(record, c.name))));
 }
 
-function compileSelection(sel: SigmaSelection): SelectionEval {
-  if (sel.kind === "map") return compileFieldMap(sel.fields);
+function compileSelection(sel: SigmaSelection, strikes: RegexStrikes): SelectionEval {
+  if (sel.kind === "map") return compileFieldMap(sel.fields, strikes);
   if (sel.kind === "list") {
-    const alts = sel.alternatives.map(compileFieldMap);
+    const alts = sel.alternatives.map((a) => compileFieldMap(a, strikes));
     return (record, resolve) => or3(alts.map((a) => () => a(record, resolve)));
   }
-  const tests = sel.values.map((v) => stringTest(v, "contains"));
+  const tests = sel.values.map((v) => stringTest(v, "contains", strikes));
   return (record) => {
     const text = recordText(record);
     if (text === undefined) return "incomplete";
-    return tests.some((t) => t(text));
+    return or3(tests.map((t) => () => tryTest(t, text)));
   };
 }
 
@@ -237,9 +277,13 @@ function evalCondition(cond: SigmaCondition, sel: (name: string) => SigmaTri): S
 
 /** Compile a parsed rule once; throws only when a `re` value is not a valid JS regex. */
 export function compileSigmaRule(rule: SigmaRule): CompiledSigmaRule {
-  const selections = new Map(rule.detection.selections.map((s) => [s.name, compileSelection(s)]));
+  // Shared by every regex of this rule: after a few timeouts its slow regexes stop running on long
+  // values (they answer "incomplete"), which bounds the cost of one rule over a whole import (#3903).
+  const strikes = newRegexStrikes();
+  const selections = new Map(rule.detection.selections.map((s) => [s.name, compileSelection(s, strikes)]));
   return {
     rule,
+    regexUndecided: () => strikes.undecided ?? 0,
     evaluate(record, resolve) {
       const memo = new Map<string, SigmaTri>();
       const sel = (name: string): SigmaTri => {

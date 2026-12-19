@@ -4,6 +4,7 @@ import { dirname, basename } from "node:path";
 import { z } from "zod";
 import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
+import { bodyText, bodyTextList } from "../../routes/bodyTextList.js";
 
 // POLICY for the MCP servers Claude Code is configured with (#296).
 //
@@ -159,28 +160,30 @@ export function isToolAllowed(server: McpServer, toolName: string): boolean {
   return server.allowedTools.length === 0 || server.allowedTools.includes(toolName);
 }
 
-function normalizeNames(input: string[] | string | undefined): string[] {
-  const parts = Array.isArray(input) ? input : String(input ?? "").split(/[,\s]+/);
+// #3907: a wrong-typed field is refused (the route answers 400), never String()-coerced — a label
+// of {} was stored as "[object Object]", an allowed tool of 2 as "2".
+function normalizeNames(input: unknown, field: string): string[] {
+  const parsed = typeof input === "string" ? { list: input.split(/[,\s]+/) } : bodyTextList(input, field);
+  if ("problem" in parsed) throw new Error(parsed.problem);
   const out: string[] = [];
-  for (const p of parts) {
-    const t = String(p ?? "").trim();
+  for (const p of parsed.list) {
+    const t = p.trim();
     if (t && !out.includes(t)) out.push(t);
   }
   return out;
 }
 
 function fromInput(input: McpServerInput, id: string): McpServer {
+  const label = bodyText(input.label, "label");
+  if ("problem" in label) throw new Error(label.problem);
   return {
     id,
-    label:
-      String(input.label ?? "")
-        .trim()
-        .slice(0, 120) || id,
+    label: label.text.slice(0, 120) || id,
     enabled: input.enabled !== false,
-    allowedTools: normalizeNames(input.allowedTools),
+    allowedTools: normalizeNames(input.allowedTools, "allowedTools"),
     // Stored by basename, the same form mcpGuard compares against, so "/usr/bin/grep" and "grep"
     // are not two different rules.
-    allowedCommands: normalizeNames(input.allowedCommands).map((c) => basename(c)),
+    allowedCommands: normalizeNames(input.allowedCommands, "allowedCommands").map((c) => basename(c)),
     agentEnabled: input.agentEnabled === true,
     timeoutMs: Number(input.timeoutMs) > 0 ? Number(input.timeoutMs) : 300_000,
     delivery: mcpDeliverySchema
@@ -226,7 +229,9 @@ export class McpServerStore {
 
   /** Add policy for a Claude Code server, or replace what is already there for that name. */
   async add(input: McpServerInput): Promise<McpServer> {
-    const id = String(input.id ?? "").trim();
+    if (input.id != null && typeof input.id !== "string")
+      throw new Error("the Claude Code server name must be text");
+    const id = (input.id ?? "").trim();
     if (!id) throw new Error("a Claude Code server name is required");
     if (!SAFE_SERVER_ID.test(id)) throw new Error(`"${id}" is not a valid Claude Code server name`);
     const server = fromInput(input, id);
