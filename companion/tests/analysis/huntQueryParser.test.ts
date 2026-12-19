@@ -146,6 +146,27 @@ describe("hunt query parser", () => {
     expect(() => parseHuntQuery(query)).toThrowError(expect.objectContaining({ code: "unsafe_regex" }));
   });
 
+  // #3862: three wildcards that can each eat the path separator passed the adjacent-loop check
+  // and one test() on a 949-char path list took 8.5 s on the main thread.
+  it.each([
+    String.raw`description matches /.*\\.*\\.*evil\.exe/i`,
+    String.raw`description matches /\\.*\\.*\\.*evil\.exe/i`,
+    String.raw`description matches /(.*\\.*\\.*evil\.exe)/i`,
+  ])("refuses three or more overlapping wildcards with a rewrite hint (#3862): %s", (query) => {
+    expect(() => parseHuntQuery(query)).toThrowError(
+      expect.objectContaining({ code: "unsafe_regex", message: expect.stringMatching(/\[\^\\\\\]\*/) }),
+    );
+  });
+
+  it.each([
+    String.raw`description matches /Temp.*evil\.exe/i`,
+    String.raw`description matches /.*\\.*evil\.exe/i`,
+    String.raw`description matches /\\[^\\]+\\[^\\]+\\[^\\]+\.exe/i`,
+    String.raw`description matches /(\d{1,3}\.){3}\d{1,3}/`,
+  ])("still accepts cheap patterns (#3862): %s", (query) => {
+    expect(() => parseHuntQuery(query)).not.toThrow();
+  });
+
   it("never throws an untyped error for arbitrary input", () => {
     let seed = 0x376;
     const chars = " abcdef.=!<>()|/$\"'0123456789\n";

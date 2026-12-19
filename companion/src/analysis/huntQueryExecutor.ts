@@ -120,6 +120,9 @@ interface EvaluationContext {
   regexCache: Map<string, RegExp>;
   duringCache: Map<string, { fromMs: number; toMs: number }>;
   iocLinks: HuntIocLinks; // #3460: read once per hunt, for `ioc =` leaves only
+  // #3862: the scan clock, so a slow regex is stopped per row instead of only between pages.
+  startedAt: number;
+  signal?: AbortSignal;
 }
 
 const DEFAULT_LIMITS: HuntExecutionLimits = {
@@ -308,7 +311,9 @@ function compareScalar(
       regex = new RegExp(pattern, predicate.regexFlags);
       context.regexCache.set(cacheKey, regex);
     }
-    return regex.test(String(actual ?? ""));
+    const hit = regex.test(String(actual ?? ""));
+    checkRuntime(context.startedAt, context.limits, context.signal);
+    return hit;
   }
   if (predicate.operator === "contains") {
     return String(actual ?? "")
@@ -741,6 +746,8 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
       regexCache: new Map(),
       duringCache: new Map(),
       iocLinks,
+      startedAt: scanStartedAt,
+      signal: input.signal,
     },
   };
   const result = isAnalytical(input.parsed.pipeline)

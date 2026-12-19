@@ -1,4 +1,4 @@
-import { checkRegexSafety } from "./regexSafety.js";
+import { checkRegexSafety, longestCompetingLoopRun } from "./regexSafety.js";
 import { canonicalHuntFieldName, resolveHuntField, suggestHuntFields } from "./huntQueryFields.js";
 import type {
   HuntExpression,
@@ -38,6 +38,13 @@ interface Token {
 
 const MAX_QUERY_LENGTH = 20_000;
 const MAX_REGEX_LENGTH = 256;
+// Three wildcards that can each run through the same characters cost roughly input-length cubed
+// per row; `.*\\.*\\.*evil\.exe` took 8.5 s on one 949-char path list (#3862).
+const MAX_COMPETING_LOOPS = 3;
+const COMPETING_LOOPS_HINT =
+  "Too many .* wildcards that can overlap make this pattern very slow on long fields. " +
+  "Drop the leading .* (matches already searches anywhere in the field), or use [^\\\\]* " +
+  "instead of .* between path parts";
 const MAX_PIPELINE_STAGES = 20;
 const MAX_AST_DEPTH = 64;
 const STAT_FUNCTIONS: readonly HuntStatisticFunction[] = ["count", "min", "max", "sum", "avg"];
@@ -311,6 +318,9 @@ export function validateHuntRegex(
   // cost one.
   const safety = checkRegexSafety(pattern, flags);
   if (!safety.ok) reject(safety.reason ?? "unsafe regular expression");
+  // #3862: a hunt runs on the main thread over long fields, so it opts in to the stricter cost rule
+  // that checkRegexSafety leaves off for importer/tagger patterns.
+  if (longestCompetingLoopRun(pattern, flags) >= MAX_COMPETING_LOOPS) reject(COMPETING_LOOPS_HINT);
   try {
     new RegExp(pattern, flags);
   } catch (error) {

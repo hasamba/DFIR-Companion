@@ -195,7 +195,8 @@ Default server limits are 100,000 scanned rows, 5 seconds, 50,000 regex evaluati
 limited to 1,000 rows. These limits make an expensive query fail visibly instead of degrading the
 case server.
 
-The time limit is checked between storage pages, so a query can run slightly past it. Change it with
+The time limit is checked between storage pages and after every regex test, so a query can run
+slightly past it. Change it with
 `DFIR_HUNT_QUERY_TIMEOUT_MS` (Settings → Hunt Workbench → Query time limit): whole milliseconds from
 1000 to 60000, larger values are capped at 60000, and anything else uses the 5000 default. Restart
 the companion to apply it. When a query runs out of time or scanned rows, the message tells you how
@@ -211,7 +212,11 @@ To find an IP, hash or domain anywhere in an event, `ioc = "198.51.100.23"` is i
 replaces the `contains` search entirely.
 
 Regex patterns are limited to 256 characters and deliberately reject constructs with poor
-worst-case behavior.
+worst-case behavior. That includes three or more `.*`-style wildcards that can all run over the same
+characters, such as `/.*\\.*\\.*evil\.exe/i`: on a long path list one such test can take seconds.
+Drop the leading `.*` (`matches` already searches anywhere in the field), or use `[^\\]*` instead
+of `.*` between path parts — `/\\[^\\]+\\[^\\]+\\evil\.exe/i` is accepted. A saved hunt with
+the refused shape shows the same `unsafe_regex` message when it runs; edit its pattern.
 
 ## Saved hunts and result actions
 
