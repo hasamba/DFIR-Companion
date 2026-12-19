@@ -4047,6 +4047,11 @@ from the last row or log pattern it finished; at most one batch is read twice an
 If the file's rows or patterns no longer match what was saved (for example after an upgrade changed
 how logs are grouped), Resume refuses with "start a new import" instead of guessing.
 
+A resumed import writes an **import** line to the case activity log, ending in `— resumed`, and
+adds an Undo step when it added anything, the same as a normal import. That Undo step takes back
+what the resume added. Rows from batches committed before the interruption were already in the case
+when you pressed Resume, so they stay.
+
 ### Cancelling an import
 
 An import from a format's own button (THOR, SIEM, Chainsaw, Hayabusa, Velociraptor, KAPE, M365,
