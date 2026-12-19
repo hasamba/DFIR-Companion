@@ -155,6 +155,8 @@ events you marked false positive stay out, because IRIS never removes a pushed e
 
 **Configure:** Settings → Integrations → DFIR-IRIS (URL + API key). Reconnect button applies without restart.
 
+**IRIS behind a login page, proxy or in maintenance:** if IRIS answers with a web page instead of data, the push and the connection test fail with "invalid JSON from IRIS … retry once IRIS is healthy". Push again once IRIS recovers.
+
 ---
 
 ## Timesketch
@@ -199,6 +201,8 @@ Export a case to a Notion page.
 
 Toolbar → Export → Export to Notion.
 
+**Notion behind a login page, proxy or in maintenance:** if Notion answers with a web page instead of data, the export and the connection test fail with "invalid JSON from Notion … retry once Notion is healthy". No page is remembered, so exporting again after Notion recovers creates exactly one page.
+
 ---
 
 ## ClickUp
@@ -210,6 +214,8 @@ Push the Response Playbook as tasks to a ClickUp list.
 - **Re-push:** updates existing tasks (by saved task ID) instead of duplicating. If a saved task was deleted in ClickUp, the push creates a new task, remembers it instead, and tells you which old task ID it replaced
 
 Toolbar → Export → Push playbook to ClickUp.
+
+**ClickUp behind a login page, proxy or in maintenance:** if ClickUp answers with a web page instead of a task, that task is counted as skipped with the warning "invalid JSON from ClickUp … retry once ClickUp is healthy", never as created, and no task ID is remembered. The connection test also fails.
 
 ---
 

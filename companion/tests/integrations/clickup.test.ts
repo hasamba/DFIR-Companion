@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { ClickUpApiError, ClickUpClient } from "../../src/integrations/clickup/clickupClient.js";
+import { RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "../../src/providers/boundedResponse.js";
 import { ClickUpExportStore } from "../../src/integrations/clickup/clickupExportStore.js";
 import { pushPlaybookToClickUp, type ClickUpClientLike } from "../../src/integrations/clickup/clickupPush.js";
 import {
@@ -199,5 +200,70 @@ describe("pushPlaybookToClickUp", () => {
     expect(m.created).toHaveLength(0);
     const saved = await store.load("c1");
     expect(saved.taskIds["next_step:s1"]).toBe("old-1");
+  });
+});
+
+// #3900 — a 200 login/proxy/maintenance page is never an empty success.
+describe("ClickUpClient on a 200 HTML page (#3900)", () => {
+  const html = () =>
+    new Response("<html>Sign in</html>", { status: 200, headers: { "content-type": "text/html" } });
+  const htmlClient = () => new ClickUpClient({ token: "pk_1", fetchFn: async () => html() });
+
+  it("me() rejects instead of passing the auth check", async () => {
+    await expect(htmlClient().me()).rejects.toThrow(
+      /invalid JSON from ClickUp.*retry once ClickUp is healthy/,
+    );
+  });
+
+  it("createTask rejects with a ClickUpApiError of kind http", async () => {
+    const err = await htmlClient()
+      .createTask("L1", { name: "t" })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClickUpApiError);
+    expect((err as ClickUpApiError).kind).toBe("http");
+  });
+
+  it("createTask rejects a 200 JSON reply that carries no task id", async () => {
+    const fetchFn = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
+    await expect(
+      new ClickUpClient({ token: "pk_1", fetchFn }).createTask("L1", { name: "t" }),
+    ).rejects.toThrow(/no task id/);
+  });
+
+  it("an empty 200 body still resolves", async () => {
+    const fetchFn = (async () => new Response("", { status: 200 })) as unknown as typeof fetch;
+    expect(await new ClickUpClient({ token: "pk_1", fetchFn }).listStatuses("L1")).toEqual([]);
+  });
+
+  it("a too-large 200 body still throws ResponseTooLargeError", async () => {
+    const big = "x".repeat(RESPONSE_SIZE_LIMITS.json + 1);
+    const fetchFn = (async () => new Response(big, { status: 200 })) as unknown as typeof fetch;
+    await expect(new ClickUpClient({ token: "pk_1", fetchFn }).me()).rejects.toBeInstanceOf(
+      ResponseTooLargeError,
+    );
+  });
+
+  it("the push counts the task as skipped, not created, and records no task id", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-clickup-html-"));
+    const cases = new CaseStore(root);
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const store = new ClickUpExportStore(cases);
+    const fetchFn = (async (url: string) => {
+      const u = String(url);
+      if (u.endsWith("/user"))
+        return new Response(JSON.stringify({ user: { id: 1, username: "u" } }), { status: 200 });
+      if (u.endsWith("/list/L1")) return new Response(JSON.stringify({ statuses: [] }), { status: 200 });
+      return html();
+    }) as unknown as typeof fetch;
+    const res = await pushPlaybookToClickUp(
+      new ClickUpClient({ token: "pk_1", fetchFn }),
+      { caseId: "c1", listId: "L1", tasks: [task()] },
+      store,
+      NOW,
+    );
+    expect(res.created).toBe(0);
+    expect(res.skipped).toBe(1);
+    expect(res.warnings[0]).toContain("invalid JSON from ClickUp");
+    expect((await store.load("c1")).taskIds).toEqual({});
   });
 });

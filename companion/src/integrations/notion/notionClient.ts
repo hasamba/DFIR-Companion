@@ -11,7 +11,12 @@
 // own notes/screenshots — see notionPush.ts.
 
 import type { FetchFn } from "../../enrichment/provider.js";
-import { readBoundedJson, RESPONSE_SIZE_LIMITS, rethrowIfTooLarge } from "../../providers/boundedResponse.js";
+import {
+  readBoundedJson,
+  readBoundedJsonOrEmpty,
+  RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
+} from "../../providers/boundedResponse.js";
 import type { NotionBlock } from "./notionBlocks.js";
 
 // Notion's API version is pinned — Notion is explicit that the header selects the request/
@@ -159,10 +164,18 @@ export class NotionClient {
         throw new NotionApiError(`Notion rejected the request${detail}`, 400, "validation");
       throw new NotionApiError(`Notion HTTP ${res.status} on ${path}${detail}`, res.status, "http");
     }
-    return (await readBoundedJson(res, {
-      maxBytes: RESPONSE_SIZE_LIMITS.json,
-      context: "Notion",
-    }).catch((err) => rethrowIfTooLarge(err, {}))) as T;
+    // An empty body is fine; a non-JSON one (a login/proxy/maintenance page answering 200) is an
+    // error, never an empty success (#3900, as Jira/ServiceNow in #3885).
+    try {
+      return await readBoundedJsonOrEmpty<T>(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Notion" });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new NotionApiError(
+        `${(err as Error).message} on ${path} — retry once Notion is healthy`,
+        res.status,
+        "http",
+      );
+    }
   }
 
   // ---- connectivity --------------------------------------------------------
@@ -206,7 +219,10 @@ export class NotionClient {
     const data = await this.request<Record<string, unknown>>("POST", "/v1/pages", {
       body: { parent, properties },
     });
-    return { id: String(data.id ?? ""), url: typeof data.url === "string" ? data.url : undefined };
+    const id = data.id != null ? String(data.id) : "";
+    if (!id)
+      throw new NotionApiError("Notion created no page id — retry once Notion is healthy", 200, "http");
+    return { id, url: typeof data.url === "string" ? data.url : undefined };
   }
 
   // ---- blocks --------------------------------------------------------------

@@ -9,7 +9,11 @@
 // supplied for a self-hosted IRIS with an internal-CA / self-signed cert.
 
 import type { FetchFn } from "../../enrichment/provider.js";
-import { readBoundedJson, RESPONSE_SIZE_LIMITS, rethrowIfTooLarge } from "../../providers/boundedResponse.js";
+import {
+  readBoundedJsonOrEmpty,
+  RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
+} from "../../providers/boundedResponse.js";
 import { serverSetFetchError } from "../tlsTrustHint.js";
 
 export interface IrisClientOptions {
@@ -121,9 +125,22 @@ export class IrisClient {
     if (res.status === 404) throw new IrisApiError(`IRIS endpoint not found: ${path}`, 404, "notfound");
     if (!res.ok) throw new IrisApiError(`IRIS HTTP ${res.status} on ${path}`, res.status, "http");
 
-    const json = (await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "IRIS" }).catch(
-      (err) => rethrowIfTooLarge(err, {}),
-    )) as Envelope<T>;
+    // An empty body is fine; a non-JSON one (a login/proxy/maintenance page answering 200) is an
+    // error, never an empty success (#3900, as Jira/ServiceNow in #3885).
+    let json: Envelope<T>;
+    try {
+      json = await readBoundedJsonOrEmpty<Envelope<T>>(res, {
+        maxBytes: RESPONSE_SIZE_LIMITS.json,
+        context: "IRIS",
+      });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new IrisApiError(
+        `${(err as Error).message} on ${path} — retry once IRIS is healthy`,
+        res.status,
+        "http",
+      );
+    }
     if (json.status && json.status !== "success") {
       throw new IrisApiError(`IRIS error on ${path}: ${json.message ?? "unknown"}`, res.status, "api");
     }
@@ -155,6 +172,8 @@ export class IrisClient {
   async createCase(body: IrisCaseCreate): Promise<IrisCaseRef> {
     const data = await this.request<Record<string, unknown>>("POST", "/manage/cases/add", { body });
     const id = Number(data.case_id ?? (data as { case?: { case_id?: number } }).case?.case_id);
+    if (!Number.isFinite(id))
+      throw new IrisApiError("IRIS created no case id — retry once IRIS is healthy", 200, "http");
     return { caseId: id, caseName: body.case_name };
   }
 
@@ -184,14 +203,16 @@ export class IrisClient {
       cid: 1,
     });
     const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(String(r.type_name ?? "").toLowerCase(), Number(r.type_id));
+    for (const r of Array.isArray(rows) ? rows : [])
+      m.set(String(r.type_name ?? "").toLowerCase(), Number(r.type_id));
     return m;
   }
 
   async assetTypeMap(): Promise<Map<string, number>> {
     const rows = await this.request<Array<Record<string, unknown>>>("GET", "/manage/asset-type/list");
     const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(String(r.asset_name ?? "").toLowerCase(), Number(r.asset_id));
+    for (const r of Array.isArray(rows) ? rows : [])
+      m.set(String(r.asset_name ?? "").toLowerCase(), Number(r.asset_id));
     return m;
   }
 
@@ -199,7 +220,7 @@ export class IrisClient {
   async eventCategoryMap(): Promise<Map<string, number>> {
     const rows = await this.request<Array<Record<string, unknown>>>("GET", "/manage/event-categories/list");
     const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(String(r.name ?? "").toLowerCase(), Number(r.id));
+    for (const r of Array.isArray(rows) ? rows : []) m.set(String(r.name ?? "").toLowerCase(), Number(r.id));
     return m;
   }
 
@@ -207,7 +228,8 @@ export class IrisClient {
   async taskStatusMap(): Promise<Map<string, number>> {
     const rows = await this.request<Array<Record<string, unknown>>>("GET", "/manage/task-status/list");
     const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(String(r.status_name ?? "").toLowerCase(), Number(r.id));
+    for (const r of Array.isArray(rows) ? rows : [])
+      m.set(String(r.status_name ?? "").toLowerCase(), Number(r.id));
     return m;
   }
 

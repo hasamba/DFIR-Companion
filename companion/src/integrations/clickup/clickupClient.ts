@@ -7,7 +7,12 @@
 // orchestrator (clickupPush.ts) is unit-testable with no network.
 
 import type { FetchFn } from "../../enrichment/provider.js";
-import { readBoundedJson, RESPONSE_SIZE_LIMITS, rethrowIfTooLarge } from "../../providers/boundedResponse.js";
+import {
+  readBoundedJson,
+  readBoundedJsonOrEmpty,
+  RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
+} from "../../providers/boundedResponse.js";
 
 const CLICKUP_BASE = "https://api.clickup.com/api/v2";
 
@@ -98,10 +103,21 @@ export class ClickUpClient {
         throw new ClickUpApiError(`ClickUp rejected the request${detail}`, 400, "validation");
       throw new ClickUpApiError(`ClickUp HTTP ${res.status} on ${path}${detail}`, res.status, "http");
     }
-    return (await readBoundedJson(res, {
-      maxBytes: RESPONSE_SIZE_LIMITS.json,
-      context: "ClickUp",
-    }).catch((err) => rethrowIfTooLarge(err, {}))) as T;
+    // An empty body is fine; a non-JSON one (a login/proxy/maintenance page answering 200) is an
+    // error, never an empty success (#3900, as Jira/ServiceNow in #3885).
+    try {
+      return await readBoundedJsonOrEmpty<T>(res, {
+        maxBytes: RESPONSE_SIZE_LIMITS.json,
+        context: "ClickUp",
+      });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new ClickUpApiError(
+        `${(err as Error).message} on ${path} — retry once ClickUp is healthy`,
+        res.status,
+        "http",
+      );
+    }
   }
 
   // Auth check — the authorized user.
@@ -126,7 +142,10 @@ export class ClickUpClient {
       `/list/${encodeURIComponent(listId)}/task`,
       body,
     );
-    return { id: String(data.id ?? ""), url: typeof data.url === "string" ? data.url : undefined };
+    const id = data.id != null ? String(data.id) : "";
+    if (!id)
+      throw new ClickUpApiError("ClickUp created no task id — retry once ClickUp is healthy", 200, "http");
+    return { id, url: typeof data.url === "string" ? data.url : undefined };
   }
 
   async updateTask(taskId: string, body: ClickUpTaskBody): Promise<ClickUpTaskRef> {
