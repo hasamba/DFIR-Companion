@@ -1,8 +1,8 @@
 import type { InvestigationQuestion, InvestigationState } from "../../stateTypes.js";
 import {
   applyWatsonProposal,
+  WatsonAnswerNotFoundError,
   WatsonProposalConflict,
-  WatsonProposalNotFoundError,
   WatsonProposalStateError,
   type WriterDeps,
 } from "./proposals.js";
@@ -88,7 +88,7 @@ export async function addAnswerAsQuestion(
   // The status check and the append are one chat update, so two clicks cannot both add.
   await deps.chatStore.update(caseId, async (c) => {
     const turn = c.turns.find((t) => t.id === turnId);
-    if (!turn?.answer) throw new WatsonProposalNotFoundError(turnId);
+    if (!turn?.answer) throw new WatsonAnswerNotFoundError(turnId);
     if (turn.answerProposalId) {
       const prior = c.proposals.find((p) => p.id === turn.answerProposalId);
       throw new WatsonProposalStateError("add", prior?.status ?? "applied");

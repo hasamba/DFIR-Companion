@@ -19,9 +19,17 @@ export interface WatsonProposalDeps {
 
 /** No proposal with that id on this case (route → 404). */
 export class WatsonProposalNotFoundError extends Error {
-  constructor(proposalId: string) {
-    super(`Watson proposal ${proposalId} does not exist`);
+  constructor(proposalId: string, message?: string) {
+    super(message ?? `Watson proposal ${proposalId} does not exist`);
     this.name = "WatsonProposalNotFoundError";
+  }
+}
+
+/** No answer on that turn, or no such turn: the add-question id is a turn id (route → 404, #3873). */
+export class WatsonAnswerNotFoundError extends WatsonProposalNotFoundError {
+  constructor(turnId: string) {
+    super(turnId, `Watson answer ${turnId} does not exist`);
+    this.name = "WatsonAnswerNotFoundError";
   }
 }
 
