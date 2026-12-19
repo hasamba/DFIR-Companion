@@ -4,7 +4,12 @@
 // integration pattern).
 
 import type { FetchFn } from "../../enrichment/provider.js";
-import { readBoundedJson, RESPONSE_SIZE_LIMITS, rethrowIfTooLarge } from "../../providers/boundedResponse.js";
+import {
+  readBoundedJson,
+  readBoundedJsonOrEmpty,
+  RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
+} from "../../providers/boundedResponse.js";
 
 export interface JiraClientOptions {
   baseUrl: string; // e.g. https://your-domain.atlassian.net
@@ -116,9 +121,18 @@ export class JiraClient {
       if (res.status === 400) throw new JiraApiError(`Jira rejected the request${suffix}`, 400, "validation");
       throw new JiraApiError(`Jira HTTP ${res.status} on ${path}${suffix}`, res.status, "http");
     }
-    return (await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Jira" }).catch(
-      (err) => rethrowIfTooLarge(err, {}),
-    )) as T;
+    // An empty body is fine (204 on edit); a non-JSON one (a proxy/maintenance page answering 200)
+    // is an error, never an empty success (#3885).
+    try {
+      return await readBoundedJsonOrEmpty<T>(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Jira" });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new JiraApiError(
+        `${(err as Error).message} on ${path} — retry once Jira is healthy`,
+        res.status,
+        "http",
+      );
+    }
   }
 
   async me(): Promise<{ id?: string; displayName?: string }> {
@@ -165,7 +179,11 @@ export class JiraClient {
       fields: this.issueFields(body, false),
     });
     const key = String(data.key ?? "");
-    return { id: String(data.id ?? ""), key, url: this.browseUrl(key) };
+    const id = String(data.id ?? "");
+    // A 200 that names no issue would be saved as an empty ref and re-filed on the next push (#3885).
+    if (!key && !id)
+      throw new JiraApiError("Jira answered the create without an issue key or id", 200, "http");
+    return { id, key, url: this.browseUrl(key) };
   }
 
   // Jira answers a successful edit with 204 No Content, so the ref is rebuilt from what we already

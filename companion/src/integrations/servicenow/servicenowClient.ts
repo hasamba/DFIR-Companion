@@ -2,7 +2,12 @@
 // password. Creates incidents by default; the table name can be overridden via options.
 
 import type { FetchFn } from "../../enrichment/provider.js";
-import { readBoundedJson, RESPONSE_SIZE_LIMITS, rethrowIfTooLarge } from "../../providers/boundedResponse.js";
+import {
+  readBoundedJson,
+  readBoundedJsonOrEmpty,
+  RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
+} from "../../providers/boundedResponse.js";
 
 export interface ServiceNowClientOptions {
   baseUrl: string; // e.g. https://instance.service-now.com
@@ -116,10 +121,21 @@ export class ServiceNowClient {
         throw new ServiceNowApiError(`ServiceNow rejected the request${suffix}`, 400, "validation");
       throw new ServiceNowApiError(`ServiceNow HTTP ${res.status} on ${path}${suffix}`, res.status, "http");
     }
-    return (await readBoundedJson(res, {
-      maxBytes: RESPONSE_SIZE_LIMITS.json,
-      context: "ServiceNow",
-    }).catch((err) => rethrowIfTooLarge(err, {}))) as T;
+    // An empty body is fine; a non-JSON one (a proxy/maintenance page answering 200) is an error,
+    // never an empty success (#3885).
+    try {
+      return await readBoundedJsonOrEmpty<T>(res, {
+        maxBytes: RESPONSE_SIZE_LIMITS.json,
+        context: "ServiceNow",
+      });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new ServiceNowApiError(
+        `${(err as Error).message} on ${path} — retry once ServiceNow is healthy`,
+        res.status,
+        "http",
+      );
+    }
   }
 
   async me(): Promise<{ userId?: string; userName?: string }> {
@@ -161,7 +177,10 @@ export class ServiceNowClient {
       `/api/now/table/${encodeURIComponent(this.table)}`,
       this.incidentPayload(body),
     );
-    return this.incidentRef(data.result ?? {});
+    // A 200 that names no incident would be saved as an empty ref and re-filed on the next push (#3885).
+    if (!data.result?.sys_id)
+      throw new ServiceNowApiError("ServiceNow answered the create without an incident sys_id", 200, "http");
+    return this.incidentRef(data.result);
   }
 
   async updateIncident(sysId: string, body: ServiceNowIncidentBody): Promise<ServiceNowIncidentRef> {

@@ -218,6 +218,8 @@ File a **finding** as a Jira issue. Works with Jira Cloud (email + API token) an
 
 Findings panel → the **Jira** chip on a finding row. Select several findings and use **🎫 Push to Jira** in the bulk bar to file them in one call; a finding Jira refuses is reported and the rest still go.
 
+**Jira behind a proxy or in maintenance:** if Jira answers with a web page instead of an issue, the push fails with "invalid JSON from Jira … retry once Jira is healthy" and nothing is remembered for that finding, so pushing again after Jira recovers files exactly one issue.
+
 **Configure:** `DFIR_JIRA_URL`, `DFIR_JIRA_USER`, `DFIR_JIRA_TOKEN` (all three required), plus optional `DFIR_JIRA_PROJECT_KEY` and `DFIR_JIRA_ISSUE_TYPE` defaults. The buttons stay hidden until it is configured.
 
 ---
@@ -231,6 +233,8 @@ Open a **finding** as a ServiceNow incident.
 - **Re-push:** updates the incident it opened (by saved sys_id) instead of opening a duplicate. If that incident was deleted in ServiceNow, the push opens a new one, remembers it instead, and tells you which old number it replaced
 
 Findings panel → the **SNow** chip on a finding row, or **🎫 Push to ServiceNow** in the bulk bar for the whole selection.
+
+**ServiceNow behind a proxy or in maintenance:** if ServiceNow answers with a web page instead of an incident, the push fails with "invalid JSON from ServiceNow … retry once ServiceNow is healthy" and nothing is remembered for that finding, so pushing again after it recovers opens exactly one incident.
 
 **Configure:** `DFIR_SERVICENOW_URL`, `DFIR_SERVICENOW_USER`, `DFIR_SERVICENOW_PASSWORD` (all three required), plus optional `DFIR_SERVICENOW_CALLER`, `DFIR_SERVICENOW_CATEGORY` and `DFIR_SERVICENOW_SUBCATEGORY` defaults. The buttons stay hidden until it is configured.
 

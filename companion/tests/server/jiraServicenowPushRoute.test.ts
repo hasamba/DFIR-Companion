@@ -8,8 +8,12 @@ import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { JiraExportStore } from "../../src/integrations/jira/jiraExportStore.js";
 import { ServiceNowExportStore } from "../../src/integrations/servicenow/servicenowExportStore.js";
-import type { JiraClientLike } from "../../src/integrations/jira/jiraClient.js";
-import type { ServiceNowClientLike } from "../../src/integrations/servicenow/servicenowClient.js";
+import { JiraClient, type JiraClientLike } from "../../src/integrations/jira/jiraClient.js";
+import {
+  ServiceNowClient,
+  type ServiceNowClientLike,
+} from "../../src/integrations/servicenow/servicenowClient.js";
+import type { FetchFn } from "../../src/enrichment/provider.js";
 import type { Finding, InvestigationState } from "../../src/analysis/stateTypes.js";
 
 const sampleFinding: Finding = {
@@ -68,7 +72,13 @@ function mockServiceNowClient(): ServiceNowClientLike {
   };
 }
 
-async function makeApp(opts: { jiraClient?: JiraClientLike; servicenowClient?: ServiceNowClientLike } = {}) {
+type AppOpts = { jiraClient?: JiraClientLike; servicenowClient?: ServiceNowClientLike };
+
+async function makeApp(opts: AppOpts = {}) {
+  return (await makeAppWithStores(opts)).app;
+}
+
+async function makeAppWithStores(opts: AppOpts = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ticket-push-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
@@ -114,8 +124,15 @@ async function makeApp(opts: { jiraClient?: JiraClientLike; servicenowClient?: S
     stats: { events: 0, iocs: 0, findings: 2, assets: 0 },
   } as unknown as InvestigationState;
   await stateStore.save(state);
-  return app;
+  return { app, jiraExportStore, servicenowExportStore };
 }
+
+// A proxy or maintenance page answering "200 OK" with HTML instead of the API's JSON (#3885).
+const htmlMaintenanceFetch: FetchFn = async () =>
+  new Response("<html><body>maintenance window</body></html>", {
+    status: 200,
+    headers: { "content-type": "text/html" },
+  });
 
 describe("Jira / ServiceNow ticket push routes (#272)", () => {
   it("GET /jira/status reflects configuration", async () => {
@@ -270,5 +287,40 @@ describe("Jira / ServiceNow bulk push routes (#297)", () => {
       .post("/cases/c1/push/servicenow/bulk")
       .send({ findingIds: ["finding-1"] });
     expect(res.status).toBe(501);
+  });
+});
+
+describe("Jira / ServiceNow push against a 200 non-JSON reply (#3885)", () => {
+  it("POST /cases/:id/push/jira answers 502 and remembers no ref", async () => {
+    const jiraClient = new JiraClient({
+      baseUrl: "https://jira.example.com",
+      user: "analyst@example.com",
+      token: "t0ken",
+      projectKey: "IR",
+      fetchFn: htmlMaintenanceFetch,
+    });
+    const { app, jiraExportStore } = await makeAppWithStores({ jiraClient });
+    const res = await request(app).post("/cases/c1/push/jira").send({ findingId: "finding-1" });
+
+    expect(res.status).toBe(502);
+    expect(res.body.error).toContain("invalid JSON from Jira");
+    expect(res.body.error).not.toContain("maintenance");
+    expect((await jiraExportStore.load("c1")).issueRefs["finding-1"]).toBeUndefined();
+  });
+
+  it("POST /cases/:id/push/servicenow answers 502 and remembers no ref", async () => {
+    const servicenowClient = new ServiceNowClient({
+      baseUrl: "https://snow.example.com",
+      user: "admin",
+      password: "pw",
+      fetchFn: htmlMaintenanceFetch,
+    });
+    const { app, servicenowExportStore } = await makeAppWithStores({ servicenowClient });
+    const res = await request(app).post("/cases/c1/push/servicenow").send({ findingId: "finding-1" });
+
+    expect(res.status).toBe(502);
+    expect(res.body.error).toContain("invalid JSON from ServiceNow");
+    expect(res.body.error).not.toContain("maintenance");
+    expect((await servicenowExportStore.load("c1")).incidentRefs["finding-1"]).toBeUndefined();
   });
 });

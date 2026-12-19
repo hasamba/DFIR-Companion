@@ -132,6 +132,26 @@ export async function readBoundedJson<T = unknown>(res: Response, opts: BoundedR
 }
 
 /**
+ * For a success reply where an EMPTY body is legitimate (e.g. 204 No Content on an edit): an empty
+ * or whitespace-only body yields `{}`, anything else must parse as JSON or throws the same redacted
+ * error as readBoundedJson. A non-empty non-JSON body (a proxy or maintenance page answering 200) is
+ * never mistaken for "empty" — that turned an outage into a reported success (#3885).
+ */
+export async function readBoundedJsonOrEmpty<T = unknown>(
+  res: Response,
+  opts: BoundedReadOptions,
+): Promise<T> {
+  const text = await readBoundedText(res, opts);
+  if (text.trim() === "") return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const label = opts.context ? ` from ${opts.context}` : "";
+    throw new Error(`invalid JSON${label} (${Buffer.byteLength(text, "utf8")} bytes) — body redacted`);
+  }
+}
+
+/**
  * For a call site that falls back to a default value when a successful response's body doesn't
  * parse the way it expects — use this in that fallback so a genuine `ResponseTooLargeError`
  * doesn't get silently treated the same as "empty/malformed body". Swallowing that distinction
