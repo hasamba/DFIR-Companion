@@ -303,9 +303,8 @@ export class ReportWriter {
     return list.length ? list : undefined;
   }
 
-  // Build the Word (.docx) export on demand, with the canonical report's scope/legitimate filtering so
-  // it matches report.md and report.html. NOT in writeAll: the .docx is a snapshot deliverable, and a
-  // binary written into the (often-Dropbox-synced) cases/ folder on every regeneration causes churn.
+  // The Word (.docx) export, built on demand with report.md's filtering and KEV catalog. NOT in writeAll:
+  // a binary written into the (often-Dropbox-synced) cases/ folder on every regeneration causes churn.
   async docx(caseId: string, signal?: AbortSignal): ReturnType<typeof renderDocxReportChecked> {
     const st = await withAiAgentRuns(this.cases, caseId, await this.loadFilteredState(caseId, false, signal));
     return renderDocxReportChecked(
@@ -316,6 +315,7 @@ export class ReportWriter {
       (await this.hostScope?.(caseId)) ?? null,
       (await this.huntReport?.(caseId)) ?? undefined,
       await this.dataLeaving?.(caseId, st.forensicTimeline),
+      await this.loadKevCatalog(),
     );
   }
 

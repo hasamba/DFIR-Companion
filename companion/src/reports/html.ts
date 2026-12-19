@@ -1,4 +1,5 @@
 import type { HuntReportData } from "../analysis/huntReport.js";
+import type { KevCatalog } from "../analysis/kev.js";
 import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import { Marked } from "marked";
 import type { InvestigationState } from "../analysis/stateTypes.js";
@@ -138,6 +139,7 @@ export function renderHtmlReport(
   hostScope?: HostScopeLedger | null,
   hunt?: HuntReportData, // #2670
   dataLeaving?: DataLeavingSummary, // #3235
+  kevCatalog?: KevCatalog, // #3878: §4.5.1 CISA KEV correlation, as report.md carries it
 ): string {
   const markdown = renderMarkdownReport(
     state,
@@ -147,7 +149,7 @@ export function renderHtmlReport(
     notebookEntries,
     playbookTasks,
     template,
-    undefined,
+    kevCatalog,
     hypotheses,
     undefined,
     undefined,

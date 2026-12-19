@@ -932,7 +932,9 @@ CISA Known Exploited Vulnerabilities integration:
 
 - Enable/disable KEV cross-reference
 - CVEs in findings/events are checked against CISA KEV
-- KEV-listed CVEs are highlighted and mentioned in synthesis context and report
+- KEV-listed CVEs are highlighted and mentioned in synthesis context and in report §4.5.1 *CISA KEV
+  correlation* — the same section in report.md, report.html and the Word (.docx) export (the
+  interactive report has no chapter 4 and leaves it out)
 
 **Loading the catalog.** "Load from CISA feed" makes the *server* fetch the feed, so the URL must
 be `https` to a public address. A URL that points at a loopback, private or link-local address is

@@ -110,6 +110,7 @@ export function renderReportContents(
       hostScope,
       hunt,
       dataLeaving,
+      kevCatalog,
     ),
     taggerRuleSources,
   );

@@ -1,4 +1,5 @@
 import type { HuntReportData } from "../analysis/huntReport.js";
+import type { KevCatalog } from "../analysis/kev.js";
 import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
 import {
   AlignmentType,
@@ -550,6 +551,7 @@ export async function renderDocxReportChecked(
   hostScope?: HostScopeLedger | null,
   hunt?: HuntReportData, // #2670: the Threat hunt summary's data
   dataLeaving?: DataLeavingSummary, // #3235
+  kevCatalog?: KevCatalog, // #3878: §4.5.1 CISA KEV correlation, as report.md carries it
 ): Promise<{ buffer: Buffer; evidenceSafety: EvidenceSafetyFinding[] }> {
   // #3644: one timeline row per forensic event, so a longer timeline is refused before the render.
   if (isReportSectionEnabled(template, "timeline") && state.forensicTimeline.length > DOCX_MAX_REPORT_LINES)
@@ -565,7 +567,7 @@ export async function renderDocxReportChecked(
     undefined,
     undefined,
     template,
-    undefined,
+    kevCatalog,
     undefined,
     undefined,
     undefined,
