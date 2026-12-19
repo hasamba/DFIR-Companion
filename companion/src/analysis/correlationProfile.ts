@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 
 export type CorrelationProfileName = "strict" | "moderate" | "aggressive" | "custom";
 
@@ -27,22 +27,22 @@ export class CorrelationProfileStore {
   }
 
   async load(caseId: string): Promise<CorrelationProfile> {
-    try {
-      const raw = JSON.parse(await readFile(this.path(caseId), "utf8")) as Partial<CorrelationProfile>;
-      const profileName = (
-        ["strict", "moderate", "aggressive", "custom"] as CorrelationProfileName[]
-      ).includes(raw.profileName as CorrelationProfileName)
-        ? (raw.profileName as CorrelationProfileName)
-        : DEFAULT_PROFILE.profileName;
-      const windowSeconds =
-        typeof raw.windowSeconds === "number" && raw.windowSeconds >= 0
-          ? raw.windowSeconds
-          : DEFAULT_PROFILE.windowSeconds;
-      return { profileName, windowSeconds };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_PROFILE };
-      throw err;
-    }
+    const raw = (await readStateJson(this.path(caseId), {
+      caseId,
+      file: "correlation-profile.json",
+      consequence: "Restore it from a backup; until then this case's correlation profile cannot be read.",
+    })) as Partial<CorrelationProfile> | undefined;
+    if (raw === undefined) return { ...DEFAULT_PROFILE };
+    const profileName = (["strict", "moderate", "aggressive", "custom"] as CorrelationProfileName[]).includes(
+      raw.profileName as CorrelationProfileName,
+    )
+      ? (raw.profileName as CorrelationProfileName)
+      : DEFAULT_PROFILE.profileName;
+    const windowSeconds =
+      typeof raw.windowSeconds === "number" && raw.windowSeconds >= 0
+        ? raw.windowSeconds
+        : DEFAULT_PROFILE.windowSeconds;
+    return { profileName, windowSeconds };
   }
 
   async save(caseId: string, profile: CorrelationProfile): Promise<void> {

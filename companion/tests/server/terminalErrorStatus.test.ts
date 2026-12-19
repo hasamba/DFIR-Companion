@@ -11,6 +11,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { mountTerminalHandlers } from "../../src/composition/httpStack.js";
 import { registerTlsRoutes } from "../../src/routes/tlsRoutes.js";
 import { registerIconRoutes } from "../../src/routes/iconRoutes.js";
+import { StateFileCorruptError } from "../../src/storage/stateFileCorrupt.js";
 
 async function makeApp() {
   const root = await mkdtemp(join(tmpdir(), "dfir-terminal-err-"));
@@ -111,5 +112,20 @@ describe("unmatched routes answer JSON, never Express's HTML page (#3781)", () =
     const res = await request(app).get("/x/<script>");
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: "not found" });
+  });
+});
+
+describe("terminal error handler — a damaged state file is a named 409 (#3872)", () => {
+  it("answers a StateFileCorruptError no route caught with the case, the file and its code", async () => {
+    const app = express();
+    app.get("/damaged", async (_req: Request, _res: Response) => {
+      throw new StateFileCorruptError("INC-1", "x.json", "Restore it from a backup.", "it is not valid JSON");
+    });
+    mountTerminalHandlers(app);
+    const res = await request(app).get("/damaged");
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("state_file_corrupt");
+    expect(res.body.file).toBe("x.json");
+    expect(res.body.error).toContain('Case "INC-1": state/x.json is damaged');
   });
 });

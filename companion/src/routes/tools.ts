@@ -16,6 +16,7 @@ import type { Severity } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { trackToolRun } from "./importNotify.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 
 /**
  * External-tool runner + forensic-gate routes: the top-level /tools* config/registry and custom-tool
@@ -356,7 +357,7 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
       );
       return res.status(200).json({ minSeverity: perCase, effective });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3872: a damaged forensic-gate.json is a named 409
     }
   });
 
@@ -391,7 +392,7 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
       });
       return res.status(200).json({ minSeverity: perCase, effective });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3872: a damaged forensic-gate.json is a named 409
     }
   });
 }

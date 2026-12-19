@@ -11,6 +11,8 @@ import { NotebookStore } from "../../src/analysis/notebookStore.js";
 import { TagsStore } from "../../src/analysis/tags.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
+import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
+import { ClockSkewStore } from "../../src/analysis/clockSkewStore.js";
 
 // #3798: a damaged comments.json, notebook.json or case SQLite store answered GET /comments, GET /tags,
 // POST /events and GET /handoff with a raw parser/sqlite 500 that named neither the case nor the file.
@@ -27,6 +29,8 @@ async function harness() {
     commentsStore: new CommentsStore(store),
     notebookStore: new NotebookStore(store),
     tagsStore: new TagsStore(store),
+    forensicGateControlStore: new ForensicGateControlStore(store),
+    clockSkewStore: new ClockSkewStore(store),
   });
   const stateDir = store.stateDir("INC-1");
   await mkdir(stateDir, { recursive: true });
@@ -97,6 +101,32 @@ describe("damaged case side files answer a named 409 (#3798)", () => {
     expect((await request(app).get("/cases/INC-1/handoff")).status).toBe(200);
     expect((await request(app).post("/cases/INC-1/events").send(MANUAL_EVENT)).status).toBe(201);
     expect((await request(app).post("/cases/INC-1/events").send({})).status).toBe(400);
+  });
+});
+
+describe("damaged per-case settings files answer a named 409 (#3872)", () => {
+  it("a damaged forensic-gate.json: GET and PUT /forensic-gate name the file", async () => {
+    const { app, stateDir } = await harness();
+    await writeFile(join(stateDir, "forensic-gate.json"), "{x", "utf8");
+    vi.spyOn(getServerLogger(), "warn").mockImplementation(() => {});
+    expectNamed409(await request(app).get("/cases/INC-1/forensic-gate"), "forensic-gate.json");
+    expectNamed409(
+      await request(app).put("/cases/INC-1/forensic-gate").send({ minSeverity: "High" }),
+      "forensic-gate.json",
+    );
+  });
+
+  it("a damaged clock-skew.json: GET /state (opening the case) names the file", async () => {
+    const { app, stateDir } = await harness();
+    await writeFile(join(stateDir, "clock-skew.json"), "{x", "utf8");
+    vi.spyOn(getServerLogger(), "warn").mockImplementation(() => {});
+    expectNamed409(await request(app).get("/cases/INC-1/state"), "clock-skew.json");
+  });
+
+  it("a healthy case still answers 200 on /forensic-gate and /state", async () => {
+    const { app } = await harness();
+    expect((await request(app).get("/cases/INC-1/forensic-gate")).status).toBe(200);
+    expect((await request(app).get("/cases/INC-1/state")).status).toBe(200);
   });
 });
 

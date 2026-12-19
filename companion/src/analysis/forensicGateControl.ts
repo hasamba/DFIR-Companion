@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import type { Severity } from "./stateTypes.js";
 
 // Per-case forensic-timeline severity cut (2026-07-03). `minSeverity` undefined = defer to the
@@ -16,20 +16,19 @@ const schema = z
   .object({ minSeverity: z.enum(["Critical", "High", "Medium", "Low", "Info"]).optional().catch(undefined) })
   .catch({});
 
+const FILE = "forensic-gate.json";
+const CONSEQUENCE = "Restore it from a backup; until then this case's forensic severity cut cannot be read.";
+
 export class ForensicGateControlStore {
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
-    return join(this.cases.stateDir(caseId), "forensic-gate.json");
+    return join(this.cases.stateDir(caseId), FILE);
   }
 
   async load(caseId: string): Promise<ForensicGateControl> {
-    try {
-      return schema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
-      throw err;
-    }
+    const raw = await readStateJson(this.path(caseId), { caseId, file: FILE, consequence: CONSEQUENCE });
+    return raw === undefined ? {} : schema.parse(raw);
   }
 
   async set(caseId: string, patch: ForensicGateControl): Promise<ForensicGateControl> {
