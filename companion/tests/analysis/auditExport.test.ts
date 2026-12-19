@@ -148,6 +148,25 @@ describe("parseDestinationInput", () => {
     expect(parsed.draft?.enabled).toBe(false);
   });
 
+  it("keeps the saved name when the edit omits `name` (#3927)", () => {
+    // Same rule as `enabled` above: an API client that toggles a destination off without resending
+    // the name must not reset "SOC Splunk" to the type default.
+    const parsed = parseDestinationInput({ type: "splunk", enabled: false }, dest());
+    expect(parsed.ok).toBe(true);
+    expect(parsed.draft?.name).toBe("SOC Splunk");
+    expect(parsed.draft?.enabled).toBe(false);
+  });
+
+  it("falls back to the type default when the name is blank or the destination is new", () => {
+    expect(parseDestinationInput({ type: "splunk", name: "  " }, dest()).draft?.name).toBe("Splunk HEC");
+    expect(
+      parseDestinationInput({
+        type: "splunk",
+        splunk: { url: "https://splunk.example.com:8088", token: "t" },
+      }).draft?.name,
+    ).toBe("Splunk HEC");
+  });
+
   it("still defaults a NEW destination to enabled when the flag is omitted", () => {
     const parsed = parseDestinationInput({
       type: "splunk",
