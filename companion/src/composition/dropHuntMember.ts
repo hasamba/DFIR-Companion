@@ -28,24 +28,17 @@ import {
 } from "./dropDiskBudget.js";
 import type { MemberOutcome } from "./dropHuntZipLedger.js";
 import type { StreamDropFile } from "./dropStreamed.js";
-import type { ImportCounts } from "../analysis/importNotification.js";
+import { ingestDropText, type DropIngestStreamed, type DropResumeDeps } from "./dropRetryCopy.js";
+import type { DropRetry } from "./dropRetryCopy.js";
 import type { ModelCallHooks } from "./importIngest.js";
 import { rm } from "node:fs/promises";
 
 export interface HuntMemberDeps {
   dropMaxBytes: number;
   resolveImportKind: (filename: string, text: string, debug?: ImportDebugRecorder) => string;
-  ingestStreamed: (
-    caseId: string,
-    kind: string,
-    text: string,
-    originalName: string,
-    minSeverity?: undefined,
-    provenance?: undefined,
-    assetHost?: string,
-    modelCall?: ModelCallHooks,
-    debug?: ImportDebugRecorder,
-  ) => Promise<{ analyzed: boolean; counts?: ImportCounts }>;
+  ingestStreamed: DropIngestStreamed; // a member resumed after a restart reuses its stored copy (#3901)
+  store: DropResumeDeps["store"];
+  stateStore?: DropResumeDeps["stateStore"];
   streamDropFile: StreamDropFile;
   recordImportFailure: (
     caseId: string,
@@ -79,6 +72,8 @@ export interface HuntMemberArgs {
   member: ZipMember;
   modelCall?: ModelCallHooks;
   debug: ImportDebugRecorder;
+  /** The copy an unfinished import of this member stored, from the zip's ledger (#3901). */
+  retry?: DropRetry;
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -118,17 +113,10 @@ export async function importHuntMember(deps: HuntMemberDeps, a: HuntMemberArgs):
       );
     }
     const host = assetHostFromDropRelpath(inPlaceRelpath(a.zipRelpath, a.member.name));
-    const r = await deps.ingestStreamed(
-      a.caseId,
-      kind,
-      text,
-      name,
-      undefined,
-      undefined,
-      host || undefined,
-      a.modelCall,
-      a.debug,
-    );
+    const { result: r } = await ingestDropText(deps, {
+      ...{ caseId: a.caseId, kind, text, name, assetHost: host || undefined },
+      ...{ modelCall: a.modelCall, debug: a.debug, retry: a.retry }, // #3901
+    });
     if (!r.analyzed)
       return await fail("AI is off — saved as evidence but not analyzed; enable AI and re-import");
     logSiemFallback(a.caseId, a.member.name, kind, a.debug); // a guessed SIEM kind still imports (#1824)
@@ -162,7 +150,7 @@ async function importStaged(deps: HuntMemberDeps, a: HuntMemberArgs): Promise<Hu
   const relpath = inPlaceRelpath(a.zipRelpath, a.member.name);
   let reason: string;
   try {
-    const r = await deps.streamDropFile(a.caseId, staged.path, relpath, a.debug);
+    const r = await deps.streamDropFile(a.caseId, staged.path, relpath, a.debug, false, a.retry); // #3901
     if (r?.deferred) {
       await rm(staged.path, { force: true });
       return { deferred: r.deferred }; // memory held by other imports: the zip resumes next sweep (#3687)

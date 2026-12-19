@@ -20,7 +20,10 @@
  * (composition/dropStreamed.ts — hashed by streaming, never read whole, #3894) and a member of a
  * small-file batch (its copy is recorded as the batch stores it; a member with an unreturned start
  * retries one by one — a text member through the text path above, #3894, a gzip CloudTrail member
- * through the streamed path, #3895).
+ * through the streamed path, #3895). Also a macOS `.btm` (its bytes, ingestDropBinary), a hunt-export
+ * zip's member and an offline collection's result file (the copy is kept per member in the zip's
+ * ledger, composition/dropHuntZipLedger.ts) and an auto-run tool's output (hashed after the tool
+ * runs: a tool whose output differs stores a new copy, which is different evidence) — #3901.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -84,7 +87,12 @@ export function isDropStoredCopy(v: unknown): v is DropStoredCopy {
 
 /** The SHA-256 of the bytes a text import stores (saveImport writes the text as UTF-8). */
 export function sha256OfText(text: string): string {
-  return createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+  return sha256OfBytes(Buffer.from(text, "utf8"));
+}
+
+/** The SHA-256 of the bytes a binary import stores verbatim (#3901). */
+export function sha256OfBytes(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /** The prior copy when the bytes to import are the ones it holds and it still verifies; else undefined. */
@@ -134,11 +142,10 @@ export function logDropResumed(
   caseId: string,
   name: string,
   copy: DropStoredCopy,
-  priorEvents: number,
+  priorEvents?: number, // unknown without a state store: not named
 ): void {
-  logLine(
-    `[drop] ${caseId}: ${name} resumed after a restart — reusing stored copy ${copy.name} (${priorEvents} event(s) already in the case)`,
-  );
+  const already = priorEvents === undefined ? "" : ` (${priorEvents} event(s) already in the case)`;
+  logLine(`[drop] ${caseId}: ${name} resumed after a restart — reusing stored copy ${copy.name}${already}`);
 }
 
 const COUNT_PAGE = 2000;
@@ -199,18 +206,55 @@ export interface DropTextFile {
   retry?: DropRetry;
 }
 
+/** What one import takes from an interrupted attempt (#3901): the copy to reuse, and how to record its own. */
+export interface DropResume {
+  reuse?: ReusedEvidence;
+  record?: OnEvidenceStored;
+  resumed?: DropResumed;
+}
+
+export interface DropResumeDeps {
+  store: Pick<CaseStore, "importsDir">;
+  stateStore?: Pick<StateStore, "queryForensicTimeline">;
+}
+
+/**
+ * The reuse decision every in-memory drop import shares: the prior copy when the bytes to import
+ * (`sha256`, called only on a retry) are the ones it holds and it still verifies, else a new copy —
+ * recorded through `retry.record` once stored. No retry: nothing to reuse or record.
+ */
+export async function resumeDropCopy(
+  deps: DropResumeDeps,
+  caseId: string,
+  name: string,
+  retry: DropRetry | undefined,
+  sha256: () => string,
+): Promise<DropResume> {
+  if (!retry) return {};
+  const sha = sha256();
+  const record: OnEvidenceStored = ({ storedName, importedAt, seq }) =>
+    retry.record({ name: storedName, seq, importedAt, sha256: sha });
+  const copy = await reusableCopy(deps.store, caseId, retry.prior, sha);
+  if (!copy) return { record };
+  const priorEvents = deps.stateStore
+    ? await forensicEventsFrom(deps.stateStore, caseId, copy.name)
+    : undefined;
+  logDropResumed(caseId, name, copy, priorEvents);
+  return {
+    record,
+    reuse: { storedName: copy.name, importedAt: copy.importedAt, seq: copy.seq },
+    resumed: { storedName: copy.name, priorEvents: priorEvents ?? 0 },
+  };
+}
+
 /** One dropped text file's ingest: reuses the interrupted attempt's copy when it may, else stores one. */
 export async function ingestDropText(
   deps: DropTextIngest,
   f: DropTextFile,
 ): Promise<{ result: StreamedIngestResult; resumed?: DropResumed }> {
-  const sha256 = f.retry ? sha256OfText(f.text) : "";
-  const reuse = f.retry && (await reusableCopy(deps.store, f.caseId, f.retry.prior, sha256));
-  const priorEvents = reuse ? await forensicEventsFrom(deps.stateStore, f.caseId, reuse.name) : 0;
-  if (reuse) logDropResumed(f.caseId, f.name, reuse, priorEvents);
-  const record: OnEvidenceStored | undefined = f.retry
-    ? ({ storedName, importedAt, seq }) => f.retry!.record({ name: storedName, seq, importedAt, sha256 })
-    : undefined;
+  const { reuse, record, resumed } = await resumeDropCopy(deps, f.caseId, f.name, f.retry, () =>
+    sha256OfText(f.text),
+  );
   const result = await deps.ingestStreamed(
     f.caseId,
     f.kind,
@@ -223,7 +267,29 @@ export async function ingestDropText(
     f.debug,
     undefined,
     record,
-    reuse ? { storedName: reuse.name, importedAt: reuse.importedAt, seq: reuse.seq } : undefined,
+    reuse,
   );
-  return reuse ? { result, resumed: { storedName: reuse.name, priorEvents } } : { result };
+  return resumed ? { result, resumed } : { result };
+}
+
+/** The byte-native ingest of a macOS `.btm` (#1013), plus the stored copy to reuse (#3901). */
+export type DropIngestBinary = (
+  caseId: string,
+  bytes: Buffer,
+  originalName: string,
+  debug?: ImportDebugRecorder,
+  onEvidenceStored?: OnEvidenceStored, // records the stored copy on the in-flight marker
+  reuse?: ReusedEvidence,
+) => Promise<StreamedIngestResult>;
+
+/** One dropped `.btm`: the binary twin of ingestDropText (#3901). */
+export async function ingestDropBinary(
+  deps: DropResumeDeps & { ingestBinary: DropIngestBinary },
+  f: { caseId: string; bytes: Buffer; name: string; debug?: ImportDebugRecorder; retry?: DropRetry },
+): Promise<{ result: StreamedIngestResult; resumed?: DropResumed }> {
+  const { reuse, record, resumed } = await resumeDropCopy(deps, f.caseId, f.name, f.retry, () =>
+    sha256OfBytes(f.bytes),
+  );
+  const result = await deps.ingestBinary(f.caseId, f.bytes, f.name, f.debug, record, reuse);
+  return resumed ? { result, resumed } : { result };
 }

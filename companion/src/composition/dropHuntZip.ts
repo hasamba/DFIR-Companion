@@ -29,7 +29,8 @@ import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis
 import { logLine } from "../logging/serverLogger.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { listZipMembers, openZip, type ZipFile, type ZipMember } from "../storage/zipMembers.js";
-import { huntZipId, openHuntZipLedger, type HuntZipLedger, type MemberOutcome } from "./dropHuntZipLedger.js";
+import { huntZipId, memberRetry, openHuntZipLedger, type HuntZipLedger } from "./dropHuntZipLedger.js";
+import type { MemberOutcome } from "./dropHuntZipLedger.js";
 import { failedMembersFolder, heldMembersFolder } from "./dropHuntExtract.js";
 import { importHuntMember, type HuntMemberDeps } from "./dropHuntMember.js";
 import type { DropOutcome } from "./dropBatch.js";
@@ -255,6 +256,7 @@ async function importMembers(
       member: run.byName.get(name)!,
       modelCall: args.modelCall,
       debug,
+      retry: memberRetry(ledger, name), // #3901: a restart mid-member reuses its stored copy
     });
     const waitKey = `${waits.zipKey}\0${name}`;
     if ("deferred" in result) {

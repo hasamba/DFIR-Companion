@@ -89,6 +89,7 @@ export interface ImportIngestDeps {
 // Declared in routes/context.ts (#1736) so RouteContext.ingestStreamed can name it without an upward
 // import; re-exported here for the callers that have always taken it from this module.
 import type { ModelCallHooks, OnEvidenceStored, StreamedIngestResult } from "../routes/context.js";
+import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
@@ -151,12 +152,7 @@ export interface ImportIngest {
   /** A drop-folder batch of small same-importer files, and its crash recovery (#2540). */
   dropBatch: DiskBatchIngest;
   /** The byte-native twin of ingestStreamed, for macOS Background Task Management (#933 item 8). */
-  ingestMacLoginItemStreamed(
-    caseId: string,
-    bytes: Buffer,
-    originalName: string,
-    debug?: ImportDebugRecorder,
-  ): Promise<StreamedIngestResult>;
+  ingestMacLoginItemStreamed: DropIngestBinary; // a drop retry reuses its stored copy (#3901)
 }
 
 export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
@@ -686,6 +682,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     bytes: Buffer,
     originalName: string,
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
+    onEvidenceStored?: OnEvidenceStored, // #3901: the drop's in-flight marker records the copy
+    reuse?: Parameters<OnEvidenceStored>[0], // #3901: a drop retry re-imports its stored copy
   ): Promise<StreamedIngestResult> {
     const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -706,13 +704,9 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       throw new Error("BTM file parsed but contained no importable login items");
     }
 
-    const { storedName, importedAt, seq } = await persistRawEvidence(
-      caseId,
-      originalName,
-      bytes,
-      undefined,
-      preview.kept,
-    );
+    const { storedName, importedAt, seq } =
+      reuse ?? (await persistRawEvidence(caseId, originalName, bytes, undefined, preview.kept));
+    await onEvidenceStored?.({ storedName, importedAt, seq }); // no job: only the drop sweep passes one
 
     options.onAiStatus?.(caseId, {
       status: "analyzing",

@@ -58,7 +58,8 @@ import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
 import { clearStaging } from "./dropHuntExtract.js";
 import { createDropInFlight } from "./dropInFlight.js";
-import { ingestDropText, type DropIngestStreamed, type DropRetry } from "./dropRetryCopy.js";
+import { ingestDropBinary, ingestDropText, type DropIngestBinary } from "./dropRetryCopy.js";
+import type { DropIngestStreamed, DropRetry } from "./dropRetryCopy.js";
 import {
   createDropWholeReader,
   DropReadDeferredError,
@@ -92,7 +93,7 @@ import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis
 import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
 import type { RegisteredJob } from "../analysis/jobManager.js";
-import type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "./importIngest.js";
+import type { DropToolRun, ModelCallHooks } from "./importIngest.js";
 import { logLine } from "../logging/serverLogger.js";
 import { admitIngest, CaseArchivingError } from "../analysis/caseIngestAdmission.js";
 import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
@@ -129,12 +130,7 @@ export interface DropFolderDeps {
   // Management parser) — consulted BEFORE the raw-tool-input routing below claims a matching file,
   // so a real BTM (name + bplist00 magic both required) auto-imports instead of sitting as a
   // "run external tool" pending banner forever.
-  ingestMacLoginItemBinary: (
-    caseId: string,
-    bytes: Buffer,
-    originalName: string,
-    debug?: ImportDebugRecorder,
-  ) => Promise<StreamedIngestResult>;
+  ingestMacLoginItemBinary: DropIngestBinary; // a retry after a restart reuses its stored copy (#3901)
   // External-tool routing for raw (non-text) inputs.
   liveToolConfigs: () => Map<string, ToolConfig>;
   resolveToolForExt: (ext: string, configured: Map<string, ToolConfig>) => string | null;
@@ -143,7 +139,9 @@ export interface DropFolderDeps {
     caseId: string,
     toolId: string,
     fullPath: string,
-    opts: { name: string; dropRelpath?: string; cache?: ToolRunCache; debug?: ImportDebugRecorder },
+    opts: { name: string; dropRelpath?: string; cache?: ToolRunCache; debug?: ImportDebugRecorder } & {
+      retry?: DropRetry; // #3901: the tool's output reuses the interrupted attempt's copy
+    },
   ) => Promise<DropToolRun>;
   // A dropped image joins the SAME capture + vision path as POST /captures.
   indexCaptureText: (metadata: CaptureMetadata) => void;
@@ -218,7 +216,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const offline = ingestMap && {
     ...{ stateDir, maxMemberBytes: dropMaxBytes, recordImportFailure, stagingRoot: stagingRoot(store) },
     ...{ ingestVeloArtifactMap: ingestMap, ...(ingestFile ? { ingestVeloArtifactFile: ingestFile } : {}) },
-    ...{ secrets: options.collectorBuildSecrets, onParked: options.onDropStatus },
+    ...{ secrets: options.collectorBuildSecrets, onParked: options.onDropStatus, store }, // #3901
     ...{ activityLogStore: options.activityLogStore, onActivity: options.onActivity }, // #3357
   };
   const handleHuntZip = withOfflineCollections(
@@ -226,6 +224,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     createHuntZipHandler({
       ...{ dropMaxBytes, resolveImportKind, ingestStreamed, recordImportFailure },
       ...{ streamDropFile, stateDir, held: heldStore, freeSpace: deps.dropDiskLimits?.freeSpace }, // #2746
+      ...{ store, stateStore: options.stateStore }, // #3901: a member resumed after a restart reuses its copy
     }),
   ); // #2714
   // #1866: keyed by (case id, generation), so a deleted case's sweep state never carries into a
@@ -518,7 +517,11 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         // No analyzed-false branch here (unlike the text path below): this importer is fully
         // deterministic, with no AI-off gate to ever report through it (Ollama code review
         // finding — the ternary this replaced was dead code).
-        return { ok: true, counts: (await ingestMacLoginItemBinary(caseId, bytes, name, debug)).counts };
+        const { result, resumed } = await ingestDropBinary(
+          { store, stateStore: options.stateStore, ingestBinary: ingestMacLoginItemBinary },
+          { caseId, bytes, name, debug, retry }, // #3901: a retry reuses the stored copy
+        );
+        return { ok: true, counts: result.counts, ...(resumed ? { resumed } : {}) };
       }
 
       // A raw file no text importer can read: a claimed extension, or anything the sniff says is binary.
@@ -548,12 +551,13 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
           dropRelpath: file.relpath,
           cache,
           debug,
+          retry, // #3901
         });
         // An HTTP tool has only been HANDED the file here; its verdicts land later (or the analysis
         // fails), so the sweep logs SUBMITTED and the job appends the outcome when it resolves.
         return run.submitted
           ? { ok: true, submitted: `handed to ${toolId}; verdicts land when analysis finishes` }
-          : { ok: true, counts: run.counts };
+          : { ok: true, counts: run.counts, ...(run.resumed ? { resumed: run.resumed } : {}) };
       }
       if (isOversize(file.size, dropMaxBytes)) {
         // A cloud export or Plaso file streams from disk instead (#2336); anything else is refused.

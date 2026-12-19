@@ -12,8 +12,12 @@
  * The id is the zip's relpath plus its size and every central-directory entry's raw name, CRC and
  * sizes: a different archive dropped under the same name never inherits another's progress.
  *
- * Residual window, the same one every dropped file has between its import and its move: a crash
- * after a member's import finished and before its line is appended imports that member again.
+ * A crash after a member's import stored its copy and before its outcome line is appended imports
+ * that member again on the next run. That retry reuses the copy (#3901): a `started` line
+ * (`{member, stored}`, no `ok`) records each member's stored copy as soon as it is written, and the
+ * retry re-imports from it when the member's bytes still hash to it and the copy still verifies
+ * (composition/dropRetryCopy.ts) — no second copy, custody record or imports-index line. A torn or
+ * invalid `started` line is ignored, and the member gets a new copy.
  */
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
@@ -22,6 +26,8 @@ import type { DropFileStat } from "../analysis/dropScan.js";
 import type { ZipMember } from "../storage/zipMembers.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
+import { logLine } from "../logging/serverLogger.js";
+import { isDropStoredCopy, type DropRetry, type DropStoredCopy } from "./dropRetryCopy.js";
 
 export const HUNT_ZIP_LEDGER_DIR = "drop-zip-progress";
 
@@ -42,6 +48,16 @@ export interface HuntZipLedger {
   /** Outcomes already recorded, by member name. */
   readonly done: Map<string, MemberOutcome>;
   record(member: string, outcome: MemberOutcome): Promise<void>;
+  /** The copy each member's unfinished import stored, by member name (#3901). */
+  readonly started: Map<string, DropStoredCopy>;
+  /** Remember the copy a member's import stored. Best effort: a failed append only costs a new copy. */
+  recordStarted(member: string, copy: DropStoredCopy): Promise<void>;
+}
+
+/** A member's retry handle over the ledger (#3901): its recorded copy, and where to record the next. */
+export function memberRetry(ledger: HuntZipLedger, member: string): DropRetry {
+  const prior = ledger.started.get(member);
+  return { ...(prior ? { prior } : {}), record: (copy) => ledger.recordStarted(member, copy) };
 }
 
 /** The archive's identity: relpath, size, and the whole central directory's names, CRCs and sizes. */
@@ -64,17 +80,21 @@ export async function openHuntZipLedger(
   const dir = join(stateDir, HUNT_ZIP_LEDGER_DIR);
   const path = join(dir, `${id}.jsonl`);
   const done = new Map<string, MemberOutcome>();
+  const started = new Map<string, DropStoredCopy>();
   let text = "";
   try {
     text = await readFile(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
-  for (const line of text.split("\n")) parseLine(line, done);
+  for (const line of text.split("\n")) parseLine(line, done, started);
+  // A torn last line (a crash mid-append) is closed first, so the next record is not glued to it.
+  let torn = text !== "" && !text.endsWith("\n");
   const append = (obj: object): Promise<void> =>
     withCaseWrite(path, async () => {
       await mkdir(dir, { recursive: true });
-      await appendFile(path, JSON.stringify(obj) + "\n", "utf8");
+      await appendFile(path, (torn ? "\n" : "") + JSON.stringify(obj) + "\n", "utf8");
+      torn = false;
     });
   if (!text) await append({ zip: zip.relpath, size: zip.size });
   return {
@@ -91,10 +111,23 @@ export async function openHuntZipLedger(
       });
       done.set(member, outcome);
     },
+    started,
+    recordStarted: async (member, copy) => {
+      try {
+        await append({ member, stored: copy });
+        started.set(member, copy);
+      } catch (err) {
+        logLine(`[drop] ${zip.relpath}: stored copy of ${member} not recorded — ${(err as Error).message}`);
+      }
+    },
   };
 }
 
-function parseLine(line: string, done: Map<string, MemberOutcome>): void {
+function parseLine(
+  line: string,
+  done: Map<string, MemberOutcome>,
+  started: Map<string, DropStoredCopy>,
+): void {
   if (!line.trim()) return;
   try {
     const v = JSON.parse(line) as {
@@ -105,8 +138,12 @@ function parseLine(line: string, done: Map<string, MemberOutcome>): void {
       skipped?: unknown;
       held?: unknown;
       counts?: unknown;
+      stored?: unknown;
     };
-    if (typeof v.member !== "string" || typeof v.ok !== "boolean") return;
+    if (typeof v.member !== "string") return;
+    // A `started` line: never an outcome, and only a stored copy that names itself safely (#3901).
+    if (v.ok === undefined && isDropStoredCopy(v.stored)) return void started.set(v.member, v.stored);
+    if (typeof v.ok !== "boolean") return;
     done.set(v.member, {
       ok: v.ok,
       ...(typeof v.reason === "string" ? { reason: v.reason } : {}),

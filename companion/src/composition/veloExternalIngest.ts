@@ -20,7 +20,7 @@ import type { DemoteOptions, TagOutcome } from "../analysis/gradeMark.js";
 import { statusFromStore, withIngestAdmission } from "../analysis/caseIngestAdmission.js";
 import type { AppOptions } from "./appOptions.js";
 import type { ImportLock } from "../analysis/importLock.js";
-import type { ImportBase } from "../routes/context.js";
+import type { ImportBase, OnEvidenceStored, ReusedEvidence } from "../routes/context.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { HuntUpload } from "../integrations/velociraptor/velociraptorApi.js";
 import { parseVelociraptorJson } from "../analysis/velociraptorImport.js";
@@ -101,6 +101,8 @@ export interface VeloExternalIngest {
       partlyReadArtifact?: string; // the read had no source list: stamp every row (#1651)
       rows?: number; // the map's row count, which sizes it for the memory guard (#1874)
       debug?: ImportDebugRecorder; // this artifact's recorder (#1736)
+      onEvidenceStored?: OnEvidenceStored; // #3901: called once the map is stored (or reused)
+      reuse?: ReusedEvidence; // #3901: an offline collection's resume re-imports this stored copy
     } & AiAgentHostOptions, // a sweep's shared host names, seeded into this batch's parse (#2745)
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string; counts?: ImportCounts }>;
   /**
@@ -307,6 +309,8 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
       // The caller's recorder for this artifact (#1736). The caller owns failure (recordImportFailure);
       // this function writes the success line, since it imports without dispatchImport.
       debug?: ImportDebugRecorder;
+      onEvidenceStored?: OnEvidenceStored; // #3901: an offline collection's ledger records the copy
+      reuse?: ReusedEvidence; // #3901: a restart re-imports that copy instead of storing a new one
     } & AiAgentHostOptions,
   ): Promise<{ addedEvents: number; addedIocs: number; storedName: string; counts?: ImportCounts }> {
     const pipeline = preGradedPipeline(options.pipeline, options.taggerStore); // #3727
@@ -314,7 +318,9 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
     opts.debug?.detected("velociraptor", { confident: true, decision: "explicit_route" }); // a row map
     // Evidence first (#1874): stored before the section, so the memory guard below can refuse the
     // import without losing the rows — see composition/veloEvidenceFirst.ts.
-    const { storedName, importedAt, seq } = await persistEvidence(caseId, opts.label, mapJson);
+    const { storedName, importedAt, seq } =
+      opts.reuse ?? (await persistEvidence(caseId, opts.label, mapJson));
+    await opts.onEvidenceStored?.({ storedName, importedAt, seq });
     // One import writer per case: the section spans the snapshot, the merge and the diff
     // below, so no concurrent import can be counted into this artifact map's numbers.
     // See analysis/importLock.ts.
