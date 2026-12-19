@@ -162,6 +162,13 @@ describe("siemSearchText", () => {
     );
   });
 
+  it("a timeout under a minute, or not a whole minute, reads in seconds (#3925)", () => {
+    const timedOut = { ...base, rows: 40, events: 40, added: 2, truncated: true, timedOut: true };
+    expect(siemSearchText({ ...timedOut, timeoutMs: 10_000 })).toContain("timed out after 10 seconds.");
+    expect(siemSearchText({ ...timedOut, timeoutMs: 90_000 })).toContain("timed out after 90 seconds.");
+    expect(siemSearchText({ ...timedOut, timeoutMs: 60_000 })).toContain("timed out after 1 minute.");
+  });
+
   it("names rows that were not Falcon events and a stopped search", () => {
     const t = siemSearchText({
       ...base,

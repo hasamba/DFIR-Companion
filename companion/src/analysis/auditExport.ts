@@ -238,7 +238,9 @@ export function parseDestinationInput(raw: unknown, existing?: AuditDestination)
   const sameType = existing?.type === v.type;
   const draft: DestinationDraft = {
     type: v.type,
-    name: (v.name ?? "").trim() || DEFAULT_NAMES[v.type],
+    // An omitted name keeps the saved one, like `enabled` below (#3927); a blank one means "default".
+    name:
+      v.name === undefined ? existing?.name || DEFAULT_NAMES[v.type] : v.name.trim() || DEFAULT_NAMES[v.type],
     // An edit that omits the flag keeps the saved state. Defaulting to ON here would let a rename
     // from an API client silently resume forwarding a destination the operator switched off (#998).
     enabled: v.enabled ?? existing?.enabled ?? true,

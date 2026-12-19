@@ -43,6 +43,15 @@ export const servedLocationSchema = z.object({
   sensitiveDigests: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(SENSITIVE_PER_LOCATION_MAX),
   note: z.string().max(NOTE_MAX).optional(),
   declaredAt: z.string().min(1),
+  /** What the last promotion of this location's fetches did (#3921): shown when it left rows behind. */
+  fetchPromotion: z
+    .object({
+      at: z.string(),
+      promoted: z.number().int().nonnegative(),
+      eligible: z.number().int().nonnegative(),
+      cut: z.string().max(NOTE_MAX).optional(),
+    })
+    .optional(),
 });
 export type ServedLocation = z.infer<typeof servedLocationSchema>;
 const fileSchema = z.array(servedLocationSchema);
@@ -168,6 +177,20 @@ export class ServedLocationStore {
       if (list.length >= LOCATIONS_PER_CASE_MAX) return "full";
       await atomicWrite(this.path(caseId), JSON.stringify([...list, location], null, 2));
       return location;
+    });
+  }
+
+  /** Record what a fetch promotion did for each named location; a location gone since is skipped. */
+  async recordFetchPromotion(
+    caseId: string,
+    byId: ReadonlyMap<string, NonNullable<ServedLocation["fetchPromotion"]>>,
+  ): Promise<void> {
+    if (!byId.size) return;
+    await lock.runExclusive(caseId, async () => {
+      const list = await this.load(caseId);
+      if (!list.some((l) => byId.has(l.id))) return;
+      const next = list.map((l) => (byId.has(l.id) ? { ...l, fetchPromotion: byId.get(l.id) } : l));
+      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
     });
   }
 

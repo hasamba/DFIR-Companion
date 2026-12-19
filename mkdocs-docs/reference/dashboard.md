@@ -1976,7 +1976,9 @@ or date alone.
 hosts, 20 evidence ids per cell; every unread count is shown, and an unread cell reads
 *incomplete* — never *unknown*. **Hunt leads** are text to run in the hunt workbench; nothing here
 contacts a recipient, collects a mailbox, or sends an attachment anywhere. The report section
-(off in every template until switched on) renders the same tables.
+renders the same tables. It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 ## Web Data Exposure
 
 Catch data leaving as a response to an incoming request — a dump staged under the web root and
@@ -1989,6 +1991,25 @@ virtual host (the mapping then applies only to rows that name it), index files (
 request maps only through them), a case policy (folded by default for a drive-letter root),
 *public* (a download area or public backup — descriptive, see below), the relative paths you
 confirm sensitive, and the sha256 of the sensitive document.
+
+**Import the access log on that host.** A combined access log (Apache, nginx) names no server, so
+import it with the web server declared as its host (the `assetHost` field of the import API, or an
+`asset=<HOST>/` drop folder). Rows with no host are not read by this panel.
+
+**Successful fetches of listed resources are brought up for you.** An access log grades a 200 as
+Info, so it lands in the super-timeline only and this panel, which reads the forensic timeline,
+would never see it. When you declare a served location — and again whenever an access log is
+imported on a case that has one — the declared host's successful fetches (2xx) of the resources this panel
+lists (paths with file evidence under the root) are promoted into the forensic timeline at Low.
+Each one carries `[served location: <host> <prefix>]`, and the case timeline gets a note saying how
+many were promoted. Nothing else comes up: a request for a path with no file evidence, a directory
+request, an error or a 304 stays in the super-timeline, so declaring `/` does not pull in ordinary
+site traffic. At most 200 rows come up per declaration or import (one fetch of every resource
+before a second of any); when that cap or a search limit left fetches behind, the location says
+"promoted N of M" with the reason, and the next access-log import or a re-declaration brings up
+the rest. Declaring the same location again promotes nothing twice. File evidence imported after the
+log and the declaration does not trigger it: delete the location and declare it again to bring
+those fetches up.
 
 **What the rows establish, per resource under the root, stage by stage:**
 
@@ -2013,8 +2034,10 @@ unconfirmed resources are negative controls; a confirmed sensitive resource unde
 a surfaced conflict, never suppressed. Every reason says whether the read was complete (5,000 file
 rows per location, 20,000 web rows per host); past that it reads *unknown*, never a negative. Gaps
 are said: only web logs, only file rows, undated rows. A third-party leak report has no importer.
-Nothing is fetched and no server is contacted. The report section (off in saved templates until
-switched on) renders the same table.
+Nothing is fetched and no server is contacted. The report section renders the same table.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 
 ## TLS Relationships
@@ -2035,7 +2058,8 @@ afterwards — without ever saying a password was cracked.
 service ticket for the named service account to the requester, from a client address, encrypted
 with a given type. RC4 (0x17 / 0x18) is an offline-cracking-compatible type; the record does not
 say who chose it, and an AES ticket is not immune — an AES-only account is listed when the same
-requester also holds an RC4 request. A machine account, `krbtgt`, and a service name in SPN or
+requester also holds an RC4 request. An issued AES ticket reads as issued (AES); the "refused, no
+ticket was issued" wording appears only when the KDC refused every request. A machine account, `krbtgt`, and a service name in SPN or
 UPN form are not joined, each by reason: the record does not carry the owning account.
 
 **What a later row establishes.** A logon, an explicit-credential logon, a process start, a
@@ -2058,8 +2082,10 @@ Roasting-tool rows (Rubeus, GetUserSPNs, Invoke-Kerberoast) attach to an account
 the requester's identity; otherwise they are leads — tool presence alone does not establish that
 an attack ran. Whether a ticket was cracked is not in any row and is never said; a later use of
 the account does not prove it. Every negative reason says whether the read was complete (500
-ticket rows and 5,000 use rows per account). The report section (off in saved templates until
-switched on) renders the same tables.
+ticket rows and 5,000 use rows per account). The report section renders the same tables.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 
 ## Sensitive Access
@@ -2098,6 +2124,14 @@ rows by the same process GUID within 60 minutes after a data read — subsequent
 process, never "staged" or "transferred". A *deletion candidate* is a 4660 with the same host,
 pid, logon id and handle within five minutes of a DELETE access.
 
+**Which handle rows reach the panel.** A 4656 or 4660 is graded Info on its own, so it stays in the
+super-timeline. On import, the 4656 and 4660 that share host, pid, logon id and handle with a
+DELETE access (access mask holds `0x10000`) from the same import are graded Low, and so reach the
+forensic timeline: the last 4656 before the access, and each 4660 up to five minutes after it,
+until the handle is opened or closed again (a reused handle value is not paired). Every other 4656
+and 4660 stays Info. Each object access is kept as its own row by object, process, logon session,
+handle and access mask; only an identical repeat is counted on one row.
+
 **Collection shapes.** One candidate instance reading ten or more distinct evidenced files within
 15 minutes — an indexer, a backup, an AV scan or a collection: the record does not say which,
 and no image name is trusted to decide. The facet reads *indeterminate* when unread rows overlap
@@ -2107,8 +2141,10 @@ the window.
 location; a location with no access rows reads "no conclusion is available for this location and
 interval" (audit policy, SACLs and collection continuity are not in the case). Bounds: 20,000
 object-access rows per host, 50,000 process starts per host, 500 objects per location; every
-unread count is said. The report section (off in saved templates until switched on) renders the
-same tables.
+unread count is said. The report section renders the same tables.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 ## Data Leaving the Network
 

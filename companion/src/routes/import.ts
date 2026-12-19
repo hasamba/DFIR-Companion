@@ -68,6 +68,7 @@ import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { importFromHandle } from "./importFromHandle.js";
 import { registerImportUploadRoute } from "./importUpload.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
+import { promoteServedFetchesAfterImport } from "../analysis/servedFetchPromote.js";
 
 /**
  * Evidence import domain: unified and per-format imports, import metadata, undo/redo, and evidence drop-folder routes.
@@ -463,6 +464,8 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
           } catch {
             /* non-fatal */
           }
+          // #3921: an access log on a case with served locations brings up its listed fetches at Low.
+          await promoteServedFetchesAfterImport(options, caseId, kind);
           if (job) await options.jobManager?.finish(job.jobId);
           outcome.finished();
           resynthesizeInBackground(caseId);

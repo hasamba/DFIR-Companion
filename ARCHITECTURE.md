@@ -123,8 +123,9 @@ timeline**, `Info` telemetry into the **super-timeline** only. Then:
 > **The model reads the forensic timeline. Nothing automatic reads the raw record.**
 
 Automatic, keyed reads are named exceptions: the S3 ransomware-precursor promotion (#2563), the
-Athar-matched IP promotion (#3169) and the Azure traffic analytics threat-flow promotion (#3724), each
-below. They promote; the model still never reads the raw record.
+Athar-matched IP promotion (#3169), the Azure traffic analytics threat-flow promotion (#3724) and the
+served-location fetch promotion (#3921), each below. They promote; the model still never reads the
+raw record.
 
 The reason is not tidiness. A real case carries tens of thousands of prefetch, amcache and shellbag
 rows. Feeding them to a model exhausts the token budget and drowns the signal that earned the
@@ -507,6 +508,39 @@ reason `[Athar: <family> (<rule title>, by <author>)]`. The bounds:
 
 `forensicBoundary.test.ts` enforces the bounds: only this module reads the super-timeline on this path,
 only through `get` and that keyed `query`, under named caps, and it imports nothing AI-related.
+
+### The served-location fetch promotion (#3921)
+
+A **deliberate, named exception**, decided by the user on #3921 (option A, limited). A combined access
+log grades a successful fetch Info, so it lives only in the super-timeline, and the Web Data Exposure
+panel (`servedExposure.ts`), which reads the forensic timeline, could never reach "retrieval requested"
+for a dump that was fetched. Served locations are often declared after the import, so no import-time
+grade can know which paths matter.
+
+So `analysis/servedFetchPromote.ts` (rules in `analysis/servedFetchPlan.ts`) promotes the declared
+host's successful fetches of the panel's **listed resources** (paths with file evidence under the
+declared root) at Low, marked `[served location: <host> <prefix>]`. Two triggers: the analyst declaring
+a location (an analyst-initiated promotion, like `explainEvent`), and an Apache/nginx/Squid access-log
+import (`combinedlog`, through the import API, a streamed push or the drop folder) settling on a case
+that declares one (automatic, like the other promotions in this section). Any other import kind
+triggers nothing, so file evidence that arrives after the log and the declaration is not joined
+until the location is deleted and declared again. The bounds:
+
+- **Keyed and structured.** The read is the super-timeline's text query on a listed resource's file
+  name (plain and URL-encoded), at most 100 names per action and 5,000 rows per name. A row is kept
+  only when it is an `Info` web row on the declared host with a 2xx status and the panel's own path
+  contract maps it to a listed resource; a directory request never counts. A root prefix (`/`)
+  therefore promotes no ordinary site traffic.
+- **Capped and disclosed.** At most 200 rows per action, one fetch of every resource before a second of
+  any. The promotion's case timeline note and the activity log say "N of M"; what a cap or a search
+  limit left behind is recorded on the location and shown in the panel as a gap until a later action
+  brings it up. The new-rows-only path means a repeated declaration promotes nothing twice.
+- **No AI.** It starts no synthesis (a declaration marks the conclusions out of date; an import
+  resynthesizes as it always does), and the model sees a promoted row only once it is in the
+  forensic timeline.
+
+`forensicBoundary.test.ts` → "the served-location fetch promotion is a bounded super-timeline read
+(#3921)" enforces the bounds.
 
 ### The second look became a button (#1554)
 

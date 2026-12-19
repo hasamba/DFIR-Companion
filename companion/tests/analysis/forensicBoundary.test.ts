@@ -871,6 +871,77 @@ describe("the Athar-matched IP promotion is a bounded automatic super-timeline r
   });
 });
 
+describe("the served-location fetch promotion is a bounded super-timeline read (#3921)", () => {
+  // ARCHITECTURE.md → "The served-location fetch promotion": declaring a served location (analyst)
+  // or an import on a case that has one (automatic) promotes the declared host's successful fetches
+  // of the Web Data Exposure panel's listed resources at Low. Bounded: one keyed text query per
+  // listed resource name, every row re-checked through the panel's path contract; capped per action;
+  // what was left is recorded on the location; no AI. These clauses pin each bound.
+  const MODULE = "../../src/analysis/servedFetchPromote.ts";
+  const PLAN = "../../src/analysis/servedFetchPlan.ts";
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const code = (rel: string) =>
+    read(rel)
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join("\n");
+
+  it("reads the super-timeline only through a query keyed on a listed resource name", () => {
+    const src = code(MODULE);
+    const superCalls = [...new Set([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]))];
+    expect(superCalls).toEqual(["query"]);
+    for (const [call] of src.matchAll(/store\.query\([^)]*\)/g))
+      expect(call).toMatch(
+        /^store\.query\(caseId, \{ search: term, offset(: 0)?, limit: (PAGE_ROWS|1) \}\)$/,
+      );
+    // A queried row counts only when the panel's path contract maps it to a listed resource.
+    expect(src).toMatch(/const k = fetchedResource\(location, keys, r\);/);
+    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|memoizeScan|synthesize|analyze\(/);
+    for (const rel of [MODULE, PLAN])
+      for (const [, spec] of read(rel).matchAll(/from "([^"]+)"/g))
+        expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
+    expect(code(PLAN)).not.toMatch(/superTimeline|SuperTimeline/);
+  });
+
+  it("states its caps as named constants", async () => {
+    const plan = await import("../../src/analysis/servedFetchPlan.js");
+    expect(plan.SERVED_PROMOTE_MAX).toBe(200);
+    expect(plan.SERVED_KEYS_MAX).toBe(100);
+    expect(plan.SERVED_SCAN_ROWS).toBe(5_000);
+  });
+
+  it("promotes only Info 2xx web rows on the declared host, never a directory request", () => {
+    const src = code(PLAN);
+    expect(src).toMatch(/row\.severity !== "Info"/);
+    expect(src).toMatch(/status < 200 \|\| status > 299/);
+    expect(src).toMatch(/!mapped\.ok \|\| mapped\.directory/);
+    expect(src).toMatch(/keys\.has\(k\) \? k : null/);
+  });
+
+  it("runs on a declaration, and on an import only of an access-log kind", async () => {
+    const { SERVED_FETCH_IMPORT_KINDS } = await import("../../src/analysis/servedFetchPromote.js");
+    expect([...SERVED_FETCH_IMPORT_KINDS]).toEqual(["combinedlog"]);
+    expect(code(MODULE)).toMatch(/if \(!kind \|\| !SERVED_FETCH_IMPORT_KINDS\.has\(kind\)\) return null;/);
+    // The ungated entry point has one caller, the declaration route; import tails pass their kind.
+    const callers = {
+      "../../src/routes/servedExposure.ts": /promoteServedFetches\(options, req\.params\.id, \{/,
+      "../../src/routes/import.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
+      "../../src/routes/importFromHandle.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
+      "../../src/composition/importIngest.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
+    };
+    for (const [rel, call] of Object.entries(callers)) expect(code(rel), rel).toMatch(call);
+    for (const rel of Object.keys(callers).slice(1))
+      expect(code(rel), rel).not.toMatch(/promoteServedFetches\(/);
+  });
+
+  it("promotes through the new-rows-only path, and its callers never read the store themselves", () => {
+    expect(code("../../src/analysis/ingest/timelineImports.ts")).toMatch(
+      /NEW_ROWS_ONLY_INTENTS[^;]*"served-location",/s,
+    );
+    expect(code("../../src/routes/servedExposure.ts")).not.toMatch(/superTimelineStore/);
+  });
+});
+
 describe("the S3 ransomware-precursor promotion is the one automatic super-timeline read (#2563)", () => {
   // A deliberate exception (ARCHITECTURE.md → "One automatic read: the S3 ransomware-precursor
   // promotion"; user decision 2026-11-11): a CloudTrail recovery check demoted before its access

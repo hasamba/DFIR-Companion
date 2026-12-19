@@ -14,7 +14,7 @@ import type {
   IOC,
   IocEnrichment,
 } from "./stateTypes.js";
-import { actionableAssertions, assertionLabel, lastKnownAssertions } from "./intelViews.js";
+import { actionableAssertions, assertionLabel, lastKnownAssertions, statusAt } from "./intelViews.js";
 
 export interface RetirementAssertion {
   iocId: string;
@@ -95,7 +95,7 @@ export function intelRetirementReview(
       iocValue: ioc.value,
       source: e.source,
       verdict: e.verdict,
-      status: e.status,
+      status: statusAt(e, at), // time-aware, like the label (#3923)
       label: assertionLabel(e, at),
       assertionId: e.assertionId,
       tags: (e.tags ?? []).slice(0, 8),

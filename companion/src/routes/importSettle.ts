@@ -11,6 +11,7 @@ import { settleIocsDiff, settleTimelineDiff } from "./importSettleDiff.js";
 import { toImportBaseline, type ImportBaseline } from "../analysis/importBaseline.js";
 import { gradeCapsScoped } from "./importSettleCap.js";
 import { flagLookalikeCandidates } from "./importSettleLookalike.js";
+import { gradeDeletionHandles } from "./importSettleDeletion.js";
 import { nameCallersScoped } from "./importSettleNames.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
 import { runUnlocked, settleScope, type RunExclusive } from "./importSettleRows.js";
@@ -271,6 +272,9 @@ export async function settleForensicImport(
   // added a new account or group member.
   const lookalikes = await lock(caseId, () => flagLookalikeCandidates(store, caseId, candidates.lookalike));
   changed ||= lookalikes > 0;
+  // Handle context for a deletion (#3920): the Info 4656 / 4660 tied to a DELETE 4663 rise to Low.
+  const handleRaised = await gradeDeletionHandles(store, lock, caseId, addedIds);
+  changed ||= handleRaised > 0;
   // Merge-all → tagger → CAP → demote (#1529). The tagger has had its one promotion window above;
   // now the rows inside a corroborated provisioning window are capped at Low with a stated reason,
   // before demote decides what leaves the forensic timeline.

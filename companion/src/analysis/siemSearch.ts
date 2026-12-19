@@ -133,6 +133,12 @@ export interface SiemSearchOutcome {
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** A search timeout in words: whole minutes, else seconds — never "0 minutes" (#3925). */
+export function siemTimeoutText(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return plural(ms / 60_000, "minute");
+  return plural(Math.round(ms / 1000), "second");
+}
+
 /** The outcome sentence for the activity log, the job and Watson's case event (huntEventText style). */
 export function siemSearchText(o: SiemSearchOutcome): string {
   const name = `CrowdStrike NG-SIEM search ${o.title}`;
@@ -143,8 +149,7 @@ export function siemSearchText(o: SiemSearchOutcome): string {
   const added = `added ${plural(o.added, "new event")}`;
   let text: string;
   if (o.timedOut) {
-    const min = Math.round((o.timeoutMs ?? 0) / 60_000);
-    text = `${name} timed out after ${plural(min, "minute")}. It imported the ${plural(o.rows, "row")} already read and ${added}`;
+    text = `${name} timed out after ${siemTimeoutText(o.timeoutMs ?? 0)}. It imported the ${plural(o.rows, "row")} already read and ${added}`;
   } else if (o.error) {
     text = `${name} stopped early: ${o.error} It imported the ${plural(o.rows, "row")} already read and ${added}`;
   } else if (o.truncated) {

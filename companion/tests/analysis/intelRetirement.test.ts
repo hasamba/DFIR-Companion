@@ -82,6 +82,12 @@ describe("intelRetirementReview", () => {
     expect(intelRetirementReview(expiring, at(1)).items).toHaveLength(0);
     expect(intelRetirementReview(expiring, at(25)).items).toHaveLength(1);
     expect(intelRetirementReview(expiring, at(25)).items[0].assertions[0].label).toContain("validity ended");
+    // #3923: the status and the recommendation count it as expired at review time, not by its stored "live".
+    expect(intelRetirementReview(expiring, at(25)).items[0].assertions[0].status).toBe("expired");
+    expect(intelRetirementReview(expiring, at(25)).items[0].recommendation).toContain(
+      "(1 assertion: 1 expired)",
+    );
+    expect(intelRetirementReview(expiring, at(25)).items[0].recommendation).not.toContain("live");
     // Legacy (pre-tracking) hits put the finding up for review too — re-check to make them actionable.
     const legacy = stateWith([{ source: "VirusTotal", verdict: "malicious", fetchedAt: at(0) }]);
     expect(intelRetirementReview(legacy, at(1)).items[0].assertions[0].status).toBe("legacy-unverified");

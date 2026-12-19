@@ -24,6 +24,7 @@ import {
 import { SYSLOG_SOURCE, parseSyslogProgress, type SyslogImportOptions } from "../syslogImport.js";
 import { pickImportYear } from "../timeYearClamp.js";
 import { describeFloor } from "./floorNote.js";
+import { stampKapeHost } from "../kapeHost.js";
 import { noteEmptyImport, noteParsed, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
 import { cloudRecordNote, recordCloudRecordDebug, settleCloudRecords } from "./cloudRecordIngest.js";
@@ -115,6 +116,7 @@ export async function importCombinedLog(
     minSeverity?: Severity;
     onProgress?: (done: number, total: number) => void;
     debug?: ImportDebugRecorder; // #1736
+    assetHost?: string; // the analyst-declared web server (#3921): an access log never names its own
   },
 ): Promise<InvestigationState> {
   // One Sigma snapshot for this whole import, taken before parsing (#2203).
@@ -127,7 +129,14 @@ export async function importCombinedLog(
     sigma,
     ...ledgerOpt(ledgerPlan),
   });
-  const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
+  // A combined-log line names no server, so the declared host is the only host these rows have
+  // (#3921): without it the Web Data Exposure panel, which reads requests per web-server host,
+  // sees none of them. The row says the host was declared, the same note a KAPE row carries.
+  const floored = applySeverityFloor(parsedRaw.events, opts.minSeverity);
+  const hosted = opts.assetHost
+    ? stampKapeHost(floored, { host: opts.assetHost, basis: "declared" })
+    : floored;
+  const parsed = { ...parsedRaw, events: hosted };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)

@@ -4,14 +4,19 @@ import { loadCaseOpenState } from "./caseOpenState.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { validateServedLocation } from "../analysis/servedLocation.js";
 import { servedExposure } from "../analysis/servedExposure.js";
+import { promoteServedFetches } from "../analysis/servedFetchPromote.js";
 import type { RouteContext } from "./context.js";
 
 // Served locations and the served-exposure reading (#930 item 4). The analyst declares where a URL
 // prefix is served from; the reading says, per resource under it, what the file rows and the
 // access-log rows establish — stage by stage, never a transfer, never a disclosure without
 // confirmed sensitivity. Nothing is fetched; no server is contacted.
+//
+// Declaring a location also promotes that host's successful fetches of the listed resources from the
+// super-timeline at Low (#3921, analysis/servedFetchPromote.ts): the analyst's declaration is what
+// makes those Info rows evidence. The response says how many came up and what was left behind.
 export function registerServedExposureRoutes(app: Express, ctx: RouteContext): void {
-  const { options } = ctx;
+  const { options, markConclusionsOutOfDate } = ctx;
 
   app.get("/cases/:id/served-locations", async (req: Request, res: Response) => {
     if (!options.servedLocationStore)
@@ -44,7 +49,12 @@ export function registerServedExposureRoutes(app: Express, ctx: RouteContext): v
         targetType: "served-location",
         targetId: v.location.id,
       });
-      return res.status(201).json({ location: out });
+      const promotion = await promoteServedFetches(options, req.params.id, {
+        locations: [out],
+        trigger: "declared",
+      });
+      if (promotion?.promoted) await markConclusionsOutOfDate(req.params.id, "rows promoted"); // #1599
+      return res.status(201).json({ location: out, ...(promotion ? { promotion } : {}) });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
     }

@@ -87,6 +87,16 @@ describe("landSearchResult failure paths (#2666)", () => {
     expect(saveImport).not.toHaveBeenCalled();
   });
 
+  it("a sub-minute timeout before any row reads in seconds, never 0 minutes (#3925)", async () => {
+    const { ctx } = fakeCtx();
+    const o = await landSearchResult(
+      ctx,
+      { ...spec, timeoutMs: 10_000 },
+      result({ timedOut: true, truncated: true }),
+    );
+    expect(o.failed).toContain("timed out after 10 seconds before Falcon returned any rows");
+  });
+
   it("a cancel that already landed stops the search before the evidence write", async () => {
     const { ctx, saveImport, importCrowdstrike } = fakeCtx();
     await expect(landSearchResult(ctx, spec, result({ rows: [row] }), () => true)).rejects.toMatchObject({
