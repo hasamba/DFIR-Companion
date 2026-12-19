@@ -49,3 +49,16 @@ export function regWriteIdentity(channel: string, eid: number, ed: Row): string 
   // JSON-encoded so a key or value name holding the delimiter cannot make two writes collide.
   return key || value ? `|reg=${JSON.stringify([key, value])}` : "";
 }
+
+// Security 4663 ("An attempt was made to access an object") names the object in ObjectName. With no
+// object in the fold key, reads of a.docx, b.xlsx and c.pdf by one process folded into one counted
+// row that kept only a.docx, and the Sensitive Access panel showed one access (#3919). Repeated
+// reads of the same object still fold.
+const OBJECT_ACCESS = 4663;
+
+/** Uncapped object identity for a Security 4663's aggregation key; "" for any other event. */
+export function objectAccessIdentity(channel: string, eid: number, ed: Row): string {
+  if (eid !== OBJECT_ACCESS || !SECURITY_LOG.test(channel.trim())) return "";
+  const name = field(ed, "ObjectName");
+  return name ? `|obj=${JSON.stringify(name)}` : "";
+}
