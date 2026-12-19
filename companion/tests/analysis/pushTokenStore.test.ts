@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, stat, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -15,6 +15,48 @@ describe("PushTokenStore", () => {
     await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
     store = new PushTokenStore(cases);
   });
+
+  // The token is an ingest credential for POST /cases/:id/push, so no other local account may read it (#3863).
+  const tokenPath = () => join(cases.stateDir("c1"), "push-token.json");
+  const isOwnerOnly = async () => ((await stat(tokenPath())).mode & 0o077) === 0;
+
+  it.skipIf(process.platform === "win32")("set() writes the token file owner-only (#3863)", async () => {
+    const prev = process.umask(0o022);
+    try {
+      await store.set("c1", "tok-abc", "2026-06-13T00:00:00.000Z");
+    } finally {
+      process.umask(prev);
+    }
+    expect((await stat(tokenPath())).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === "win32")("clear() keeps the token file owner-only (#3863)", async () => {
+    const prev = process.umask(0o022);
+    try {
+      await store.set("c1", "tok-abc", "2026-06-13T00:00:00.000Z");
+      await store.clear("c1");
+    } finally {
+      process.umask(prev);
+    }
+    expect(await isOwnerOnly()).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "get() tightens a 0644 token file from an older install (#3863)",
+    async () => {
+      await writeFile(
+        tokenPath(),
+        JSON.stringify({ token: "legacy", createdAt: "2026-01-01T00:00:00.000Z" }),
+        {
+          mode: 0o644,
+        },
+      );
+      await chmod(tokenPath(), 0o644);
+      const rec = await store.get("c1");
+      expect(rec).toEqual({ token: "legacy", createdAt: "2026-01-01T00:00:00.000Z" });
+      expect((await stat(tokenPath())).mode & 0o777).toBe(0o600);
+    },
+  );
 
   it("returns null when no token has been generated", async () => {
     expect(await store.get("c1")).toBeNull();

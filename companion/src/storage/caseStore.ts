@@ -19,6 +19,7 @@ import type { OcrIndex, OcrIndexEntry } from "../analysis/ocrSearch.js";
 import { StateLock } from "../analysis/stateLock.js";
 import { atomicWrite } from "./atomicWrite.js";
 import { readListedCaseMeta } from "./caseMetaListing.js";
+import { CASE_META_CREATE_OPTIONS, CASE_META_MODE } from "./caseMetaMode.js";
 import { UsedCaseIds } from "./usedCaseIds.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { copyHandleHashed, CopyContentChangedError } from "./handleCopy.js";
@@ -439,7 +440,7 @@ export class CaseStore {
     const meta = await this.getCaseMeta(caseId);
     if (!meta || meta.generation === generation) return;
     const next = JSON.stringify({ ...meta, generation }, null, 2);
-    await atomicWrite(this.caseMetaPath(caseId), next, { caseGuard: false });
+    await atomicWrite(this.caseMetaPath(caseId), next, { caseGuard: false, mode: CASE_META_MODE });
   }
 
   private async createCaseLocked(input: CreateCaseInput): Promise<CaseMeta> {
@@ -459,10 +460,7 @@ export class CaseStore {
     await this.refuseLeftoverFolder(input.caseId, dir);
     await mkdir(dir, { recursive: true });
     try {
-      await writeFile(join(dir, "case.json"), JSON.stringify(meta, null, 2), {
-        encoding: "utf8",
-        flag: "wx",
-      });
+      await writeFile(join(dir, "case.json"), JSON.stringify(meta, null, 2), CASE_META_CREATE_OPTIONS);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") {
         throw new CaseAlreadyExistsError(input.caseId);
@@ -743,7 +741,7 @@ export class CaseStore {
     // The incarnation is never patched (#1855), and a legacy case is not given one here.
     if (existing.generation === undefined) delete updated.generation;
     else updated.generation = existing.generation;
-    await atomicWrite(this.caseMetaPath(caseId), JSON.stringify(updated, null, 2));
+    await atomicWrite(this.caseMetaPath(caseId), JSON.stringify(updated, null, 2), { mode: CASE_META_MODE });
     return updated;
   }
 

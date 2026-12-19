@@ -270,7 +270,9 @@ PUSH=$(curl -s -X POST http://127.0.0.1:4773/cases/IR-2026-001/push-token/genera
 
 The token is shown one time only. Generating again replaces it. A case token never leaves the
 server: the closed-case ZIP and the encrypted `.dfircase` export leave it out, so a case imported
-from either archive has no case token until you generate one for it.
+from either archive has no case token until you generate one for it. On Linux and macOS the server
+keeps the case token in a file only its own account can read (mode 0600). A token made by an older
+version is tightened the first time a tool uses it.
 
 **Send events:**
 
