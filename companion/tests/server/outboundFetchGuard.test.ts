@@ -304,16 +304,34 @@ describe("fetchOutbound — connection pinning (DNS rebinding)", () => {
   // The lookup handed to undici must ignore the hostname entirely — that is the whole mechanism.
   // Both call shapes are covered because undici uses `{ all: true }` on some paths and not others,
   // and answering the wrong shape throws in the connect rather than failing closed.
-  it("answers the pinned address whatever hostname the connect asks for", () => {
-    const look = pinnedLookup([{ address: "93.184.216.9", family: 4 }]);
+  it("answers the pinned address whatever hostname the connect asks for", async () => {
+    const look = pinnedLookup([{ address: "198.51.100.9", family: 4 }]);
 
     let plain: unknown[] = [];
     look("attacker.example", {}, (...args: unknown[]) => (plain = args));
-    expect(plain).toEqual([null, "93.184.216.9", 4]);
-
     let all: unknown[] = [];
     look("attacker.example", { all: true }, (...args: unknown[]) => (all = args));
-    expect(all).toEqual([null, [{ address: "93.184.216.9", family: 4 }]]);
+    await new Promise(process.nextTick);
+    expect(plain).toEqual([null, "198.51.100.9", 4]);
+    expect(all).toEqual([null, [{ address: "198.51.100.9", family: 4 }]]);
+  });
+
+  // #3877: a lookup that answers inside the connect() call lets a synchronous connect failure
+  // (offline, no route) destroy the socket before undici attaches its error listener, and the
+  // error escapes as an uncaughtException that exits the server. Node's dns.lookup is always async.
+  it("answers asynchronously, never inside the connect call", async () => {
+    const look = pinnedLookup([{ address: "198.51.100.9", family: 4 }]);
+
+    let plain: unknown[] | undefined;
+    look("feed.example", {}, (...args: unknown[]) => (plain = args));
+    let all: unknown[] | undefined;
+    look("feed.example", { all: true }, (...args: unknown[]) => (all = args));
+    expect(plain).toBeUndefined();
+    expect(all).toBeUndefined();
+
+    await new Promise(process.nextTick);
+    expect(plain).toEqual([null, "198.51.100.9", 4]);
+    expect(all).toEqual([null, [{ address: "198.51.100.9", family: 4 }]]);
   });
 
   it("pins each redirect hop to its own checked address", async () => {
@@ -568,13 +586,14 @@ describe("fetchOutbound — every checked address is offered, not just the first
     ]);
   });
 
-  it("answers the connect with every approved address when it asks for all of them", () => {
+  it("answers the connect with every approved address when it asks for all of them", async () => {
     const look = pinnedLookup([
       { address: "2606:4700::1111", family: 6 },
       { address: "93.184.216.34", family: 4 },
     ]);
     let all: unknown[] = [];
     look("dual.example", { all: true }, (...args: unknown[]) => (all = args));
+    await new Promise(process.nextTick);
     expect(all).toEqual([
       null,
       [
@@ -586,6 +605,7 @@ describe("fetchOutbound — every checked address is offered, not just the first
     // The single-answer shape can only carry one; undici's constraint, so it gets the first.
     let one: unknown[] = [];
     look("dual.example", {}, (...args: unknown[]) => (one = args));
+    await new Promise(process.nextTick);
     expect(one).toEqual([null, "2606:4700::1111", 6]);
   });
 
