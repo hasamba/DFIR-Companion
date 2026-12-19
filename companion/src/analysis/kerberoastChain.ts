@@ -23,6 +23,8 @@ const ROAST_TECHNIQUE = "T1558.003";
 export const RC4_WORDS =
   "the KDC issued a ticket encrypted with RC4 (0x17 / 0x18), an offline-cracking-compatible type; the record does not say who chose the type";
 const REFUSED_WORDS = "the KDC refused the request(s); no ticket was issued";
+const AES_ISSUED_WORDS =
+  "the KDC issued a ticket encrypted with AES (or another non-RC4 type); no RC4 ticket was issued; the record does not say who chose the type";
 const ACQUISITION_WORDS =
   "a ticket for this account was issued to the requester; whether it was cracked is not observable in any row. A later use of the account does not prove cracking — the account may be in normal operation or have been compromised another way";
 
@@ -510,6 +512,8 @@ function chainFor(
   const incomplete = complete
     ? " (a complete read)"
     : ` — unknown: ${[b.unread ? `${b.unread} ticket row(s) unread` : "", read.useRowsUnread ? `${read.useRowsUnread} use row(s) unread` : "", read.undated ? `${read.undated} undated` : ""].filter(Boolean).join(", ")}`;
+  // #3922: an issued non-RC4 ticket is still an issued ticket — refused wording is for refusals only.
+  const issuedAny = b.requests.some((r) => r.outcome === "success");
   let stage: Stage = "ticket-requested";
   let stageReason: string;
   if (conflict) stageReason = `${conflict}${incomplete}`;
@@ -521,7 +525,10 @@ function chainFor(
     stageReason = hostsWithoutBaseline.size
       ? `${after.length} use(s) after the request; baseline unavailable for ${[...hostsWithoutBaseline].join(", ")} (no rows of that kind on the host before the request)${incomplete}`
       : `every use after the request is on a host the account was seen on before it${incomplete}`;
-  } else if (listedBecause === "rc4-refused-only") stageReason = `${REFUSED_WORDS}${incomplete}`;
+  } else if (listedBecause === "rc4-refused-only")
+    stageReason = issuedAny
+      ? `the KDC refused the RC4 request(s); ${AES_ISSUED_WORDS}${incomplete}`
+      : `${REFUSED_WORDS}${incomplete}`;
   else if (!b.realm)
     stageReason = `realm not established for this account (the DC row carries no domain) — ${candidates.length} candidate use(s) listed, none joined${incomplete}`;
   else if (!t0Anchors)
@@ -545,8 +552,8 @@ function chainFor(
     rc4Count: issuedRc4.length,
     aesCount: b.requests.filter((r) => !r.rc4).length,
     refusedCount: b.requests.filter((r) => r.outcome === "failed").length,
-    rc4Words: issuedRc4.length ? RC4_WORDS : REFUSED_WORDS,
-    acquisition: issuedRc4.length ? ACQUISITION_WORDS : REFUSED_WORDS,
+    rc4Words: issuedRc4.length ? RC4_WORDS : issuedAny ? AES_ISSUED_WORDS : REFUSED_WORDS,
+    acquisition: issuedAny ? ACQUISITION_WORDS : REFUSED_WORDS,
     ...(t0Ms !== null ? { t0: new Date(t0Ms).toISOString() } : {}),
     t0Anchors,
     baseline: {

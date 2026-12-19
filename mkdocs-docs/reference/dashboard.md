@@ -2035,7 +2035,8 @@ afterwards — without ever saying a password was cracked.
 service ticket for the named service account to the requester, from a client address, encrypted
 with a given type. RC4 (0x17 / 0x18) is an offline-cracking-compatible type; the record does not
 say who chose it, and an AES ticket is not immune — an AES-only account is listed when the same
-requester also holds an RC4 request. A machine account, `krbtgt`, and a service name in SPN or
+requester also holds an RC4 request. An issued AES ticket reads as issued (AES); the "refused, no
+ticket was issued" wording appears only when the KDC refused every request. A machine account, `krbtgt`, and a service name in SPN or
 UPN form are not joined, each by reason: the record does not carry the owning account.
 
 **What a later row establishes.** A logon, an explicit-credential logon, a process start, a

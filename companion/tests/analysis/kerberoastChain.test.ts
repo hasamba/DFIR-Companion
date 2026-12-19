@@ -394,6 +394,48 @@ describe("kerberoastChain — stages over exact identity", () => {
     expect(a.stageReason).toContain("no ticket was issued");
     expect(a.uses[0].placement).toBe("undetermined");
   });
+  it("#3922: an issued AES ticket for an RC4 requester reads as issued (AES), never as refused; refused AES still reads as refused", () => {
+    const dc = "DC01.corp.example.com";
+    const requester = "alice@CORP.EXAMPLE.COM";
+    const rows = [
+      tgs("svc_sql", at(5), { id: "rc4", requester, dc, client: "192.0.2.10" }),
+      tgs("svc_web", at(6), { id: "aes", enc: "0x12", requester, dc, client: "192.0.2.10" }),
+      tgs("svc_app", at(7), {
+        id: "aesno",
+        enc: "0x12",
+        requester,
+        dc,
+        client: "192.0.2.10",
+        outcome: "failed",
+      }),
+    ];
+    const accounts = kerberoastChain(stateOf(rows), NOW).accounts;
+    const web = accounts.find((a) => a.service === "svc_web")!;
+    expect(web.listedBecause).toBe("aes-request-by-an-rc4-requester");
+    expect(web.refusedCount).toBe(0);
+    expect(web.rc4Words).not.toContain("refused");
+    expect(web.rc4Words).toContain("issued a ticket encrypted with AES");
+    expect(web.rc4Words).toContain("no RC4 ticket was issued");
+    expect(web.acquisition).not.toContain("refused");
+    expect(web.acquisition).toContain("was issued to the requester");
+    const app = accounts.find((a) => a.service === "svc_app")!;
+    expect(app.refusedCount).toBe(1);
+    expect(app.rc4Words).toBe("the KDC refused the request(s); no ticket was issued");
+    expect(app.acquisition).toBe("the KDC refused the request(s); no ticket was issued");
+  });
+  it("#3922: a refused RC4 request beside an issued AES one says the RC4 refusal and the AES issue, not 'no ticket was issued'", () => {
+    const rows = [
+      tgs("svc_sql", at(5), { id: "rc4no", requester: "bob@CORP.EXAMPLE.COM", outcome: "failed" }),
+      tgs("svc_sql", at(6), { id: "aes", enc: "0x12", requester: "bob@CORP.EXAMPLE.COM" }),
+    ];
+    const a = kerberoastChain(stateOf(rows), NOW).accounts[0];
+    expect(a.listedBecause).toBe("rc4-refused-only");
+    expect(a.t0).toBeUndefined();
+    expect(a.rc4Words).toContain("issued a ticket encrypted with AES");
+    expect(a.acquisition).toContain("was issued to the requester");
+    expect(a.stageReason).toContain("the KDC refused the RC4 request(s)");
+    expect(a.stageReason).not.toContain("no ticket was issued");
+  });
   it("Codex code round 1: a use at exactly T0 is contemporaneous and advances nothing", () => {
     const rows = [
       ...anyRow("FS01", at(0)),
