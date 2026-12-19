@@ -34,7 +34,7 @@ Run fleet hunts, collect artifacts, and stream live monitoring events into cases
 - Browse available server artifacts
 - Run hunt bundles (preset collections of artifacts)
 - Custom VQL hunts from the dashboard
-- Per-hunt auto-collect (results import automatically after `DFIR_VELO_HUNT_WAIT_MIN`)
+- Per-hunt auto-collect (results import automatically after `DFIR_VELO_HUNT_WAIT_MIN`). If the companion restarts before that time, the collect still runs at the time the hunt card shows; if that time passed while the companion was stopped, the hunt is collected right after it starts (#3887)
 - Live CLIENT_EVENT monitoring (see [Live Monitoring](live-monitoring.md))
 - Watson can ask to run VQL on a single host or fleet-wide, with your approval or in Auto for single-host collections (see [Running Velociraptor](watson.md#running-velociraptor))
 - Triage bundles (Best Practice - Windows / Best Practice - Windows - Big Hogs / Hayabusa Full / Super-Timeline Triage / Linux Triage / LTH Linux / custom)

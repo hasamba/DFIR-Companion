@@ -161,9 +161,9 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
   } = deps;
 
   // In-memory auto-collect timers, keyed by HUNT id (globally unique) so concurrent hunts each get
-  // their own. Lost on a server restart BY DESIGN — the jobs are persisted (veloHuntStore), so after a
-  // restart the dashboard still shows them and the analyst triggers "Collect now". .unref() so a
-  // pending timer never blocks exit.
+  // their own. Lost on a server restart, but the jobs are persisted (veloHuntStore) and the resume
+  // re-arms each from its stored collectAt (#3887, veloHuntStatusTimers.ts). .unref() so a pending
+  // timer never blocks exit.
   const veloHuntTimers = new CaseKeyedMap<NodeJS.Timeout>(() => store.casesRoot, clearTimeout); // #1866
   // In-flight collects, keyed (caseId, huntId); claimed synchronously before any await — closes the race
   // between the fixed-delay timer, the status poller and "Collect now" all collecting one hunt at once.
@@ -218,6 +218,7 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
     settleInterrupted: (c, h, uploadFiles, batchId) =>
       rec.settleInterruptedHuntRows(deps, c, h, { uploadFiles, batchId }),
     importLock, // #2851 review: imports into a case wait for its start-up recovery
+    collectTimers: veloHuntTimers, // #3887: resume re-arms the fixed-delay collect from collectAt
   });
   const { scheduleVeloHuntStatusPoll, stopVeloHuntStatusPoll, stopVeloHuntStatusPollsForCase } = statusTimers;
   const servers = () => options.serverClients ?? unavailableServerClients;

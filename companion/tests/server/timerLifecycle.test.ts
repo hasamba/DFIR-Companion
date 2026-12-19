@@ -468,22 +468,24 @@ describe("Velociraptor hunt status polls — timer lifecycle", () => {
         serverClients: veloServerClients(new VelociraptorClient(veloCfg, runner)),
         veloHuntStore: hunts,
       });
-      await untilArmed(2, "the running and unreachable hunts");
-      expect(vi.getTimerCount()).toBe(2); // the imported hunt armed nothing
+      // Each live hunt arms a status poll AND its fixed-delay collect, re-armed from collectAt (#3887,
+      // 5 min out, so it never fires here): 2 + 2 timers.
+      await untilArmed(4, "the running and unreachable hunts");
+      expect(vi.getTimerCount()).toBe(4); // the imported hunt armed nothing
 
       // Two pollers, so wait for two re-arms: stopping at the first would walk away from the other.
-      await tickAndRearm(30_000, 2); // DFIR_VELO_HUNT_POLL_S default
+      await tickAndRearm(30_000, 4); // DFIR_VELO_HUNT_POLL_S default
       expect(statusPolls(vql, "H.RUNNING1")).toBe(1);
       expect(statusPolls(vql, "H.UNREACH1")).toBe(1);
       expect(statusPolls(vql, "H.IMPORTED")).toBe(0);
-      expect(vi.getTimerCount()).toBe(2);
+      expect(vi.getTimerCount()).toBe(4);
 
       // Still RUNNING → reschedule. The next tick must find a timer waiting.
-      await tickAndRearm(30_000, 2);
+      await tickAndRearm(30_000, 4);
       expect(statusPolls(vql, "H.RUNNING1")).toBe(2);
       expect(statusPolls(vql, "H.UNREACH1")).toBe(2);
       expect(statusPolls(vql, "H.IMPORTED")).toBe(0);
-      expect(vi.getTimerCount()).toBe(2);
+      expect(vi.getTimerCount()).toBe(4);
     },
   );
 
