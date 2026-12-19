@@ -174,7 +174,7 @@ function recoverStaleGuard(path: string, existingText: string): void {
     const claimedAt = mtimeMsIfPresent(claimPath);
     if (claimedAt !== null && Date.now() - claimedAt < ABANDONED_AFTER_MS) {
       throw new Error(
-        "another DFIR Companion is recovering the team-mode writer guard; retry startup in a few seconds",
+        "another DFIR Companion is recovering the cases-folder guard; retry startup in a few seconds",
       );
     }
     removeIfPresent(claimPath); // its owner died mid-recovery; the acquire loop retries from the top
@@ -226,13 +226,13 @@ export function acquireWriterGuard(path: string): WriterGuard {
       const existing = guardRecord(existingText);
       const liveness = existing ? judgeRecord(path, existingText, existing) : { live: false as const };
       if (liveness.live) {
-        throw new Error(`team mode requires one DFIR Companion writer per cases root; ${liveness.reason}`);
+        throw new Error(`one DFIR Companion server per cases folder (${dirname(path)}); ${liveness.reason}`);
       }
       if (!existing) {
         const writtenAt = mtimeMsIfPresent(path);
         if (writtenAt === null) continue; // gone between the read and the stat
         if (Date.now() - writtenAt < ABANDONED_AFTER_MS) {
-          throw new Error("the team-mode writer guard is incomplete; retry startup in a few seconds");
+          throw new Error("the cases-folder guard is incomplete; retry startup in a few seconds");
         }
       }
       recoverStaleGuard(path, existingText);

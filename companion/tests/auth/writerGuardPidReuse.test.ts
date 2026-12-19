@@ -37,7 +37,7 @@ describe("writer guard — a stale record that names our own PID (#2278)", () =>
     expect(record).toMatchObject({ pid: process.pid, host: hostname() });
     expect(record.token).not.toBe("dead-owner");
     // The replacement is a held guard now, so the same PID no longer reads as stale.
-    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion writer/i);
+    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion server per cases folder/i);
     guard.release();
   });
 
@@ -45,7 +45,7 @@ describe("writer guard — a stale record that names our own PID (#2278)", () =>
     const path = guardPath();
     const text = writeRecord(path, { pid: process.pid, host: "other-container" });
 
-    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion writer/i);
+    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion server per cases folder/i);
     expect(readFileSync(path, "utf8")).toBe(text); // a refusal never touches the owner's record
   });
 

@@ -6,9 +6,12 @@ import { createTeamAuthRuntime } from "../../src/auth/authFactory.js";
 import { acquireWriterGuard } from "../../src/auth/writerGuard.js";
 
 describe("team-auth runtime", () => {
-  it("preserves the zero-config single-user runtime", async () => {
+  it("preserves the zero-config single-user runtime: no team auth, only the cases-folder guard (#3886)", async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-auth-runtime-"));
-    expect(createTeamAuthRuntime(root, "127.0.0.1", 4773, {})).toEqual({});
+    const runtime = createTeamAuthRuntime(root, "127.0.0.1", 4773, {});
+    expect(runtime.teamAuth).toBeUndefined();
+    expect(runtime.writerGuard).toBeDefined();
+    runtime.writerGuard?.release();
   });
 
   it("creates team authentication and releases its single-writer guard", async () => {
@@ -35,7 +38,7 @@ describe("team-auth runtime", () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-writer-guard-"));
     const path = join(root, "writer.lock");
     const first = acquireWriterGuard(path);
-    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion writer/i);
+    expect(() => acquireWriterGuard(path)).toThrow(/one DFIR Companion server per cases folder/i);
     first.release();
 
     await writeFile(

@@ -61,12 +61,16 @@ export function createTeamAuthRuntime(
 ): TeamAuthRuntime {
   const config = resolveTeamAuthConfig(env);
   assertRemoteBindingSafe(host, config, env);
-  if (!config.enabled) return {};
-
-  const dataDir = authDataDir(casesRoot, env);
+  // One server per cases folder in EVERY mode (#3886). Two single-user servers on one folder share
+  // the job ledger and the drop folder: the second marks the first one's running jobs interrupted
+  // and both import the same dropped file. The lock file keeps its team-era name so an older team
+  // server and a newer single-user server still see the same guard.
   const writerGuard = acquireWriterGuard(join(resolve(casesRoot), ".dfir-team-writer.lock"));
+  if (!config.enabled) return { writerGuard };
+
   let store: AuthStore | undefined;
   try {
+    const dataDir = authDataDir(casesRoot, env);
     store = new AuthStore(join(dataDir, "auth.sqlite"));
     // The bind address used to exempt loopback here, and the bootstrap route then let any loopback
     // peer in without a token. Behind a same-host reverse proxy EVERY client is a loopback peer,

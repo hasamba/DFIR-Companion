@@ -21,6 +21,13 @@ like anyone else. Change or remove it later with
 
 Cases live in the `cases/` folder (location configured by `DFIR_CASES_ROOT`).
 
+Only one Companion server can use a cases folder at a time. A second server started on the same
+folder stops at startup with "one DFIR Companion server per cases folder", the folder path and the
+process that already uses it. Two servers on one folder would mark each other's running imports as
+interrupted and import drop-folder files twice. To run a second server, give it its own
+`DFIR_CASES_ROOT`. A server that crashed does not block a restart: its leftover lock is detected and
+replaced at the next start.
+
 ## Opening a Case
 
 The toolbar box lists cases by **name**. Pick one and press **Connect** (or Enter). The box shows
