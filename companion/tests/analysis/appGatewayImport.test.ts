@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { agwJoinOverflowRows, parseAppGateway } from "../../src/analysis/appGatewayImport.js";
 import { createAgwJoinLearner } from "../../src/analysis/appGatewayJoin.js";
 import { cloudRecordIdentity } from "../../src/analysis/cloudRecordIdentity.js";
+import { canonicalEventEnvelopeSchema } from "../../src/analysis/canonicalEvent.js";
+import { webBlockSchema } from "../../src/analysis/canonicalWeb.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -248,5 +250,25 @@ describe("App Gateway join review fixes (#3692 code review)", () => {
     expect(row.severity).toBe("Low");
     expect(row.description).toMatch(/1\+ WAF transaction\(s\) past the join bound \(1\)/);
     expect(agwJoinOverflowRows({ ...join, overflow: 0 }, [])).toEqual([]);
+  });
+});
+
+describe("App Gateway negative HttpStatus (#3864)", () => {
+  it("imports a row with HttpStatus -1 as a row with no status, next to a normal row", () => {
+    const rows = rowsOf(jsonl([accessRow(1, { HttpStatus: -1 }), accessRow(2, { HttpStatus: 200 })]));
+    expect(rows).toHaveLength(2);
+    const [bad] = rows;
+    expect(rows.map((r) => r.canonical?.web?.statusCode).sort()).toEqual([200, undefined]);
+    expect(bad.description).not.toMatch(/-> -1/);
+    for (const row of rows) {
+      expect(webBlockSchema.safeParse(row.canonical?.web).success).toBe(true);
+      expect(canonicalEventEnvelopeSchema.safeParse(row.canonical).success).toBe(true);
+    }
+  });
+
+  it("a connection row with HttpStatus -1 shows no status", () => {
+    const [row] = rowsOf(jsonl([accessRow(1, { HttpMethod: "", RequestUri: "", HttpStatus: -1 })]));
+    expect(row.description).not.toMatch(/status -1/);
+    expect(row.aggKey).not.toMatch(/\|-1\|/);
   });
 });
