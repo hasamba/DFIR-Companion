@@ -13,6 +13,8 @@ import { TaggerStore } from "../../src/analysis/taggerStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import type { SuggestOutcome } from "../../src/analysis/taggerRuleSuggest.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
+import { pollFor } from "../helpers/poll.js";
 
 function ev(p: Partial<ForensicEvent> & { id: string }): ForensicEvent {
   return {
@@ -259,6 +261,49 @@ describe("POST /cases/:id/tagger/clear", () => {
     }>;
     expect(tags).toHaveLength(1);
     expect(tags[0]).toMatchObject({ label: "key-evidence", author: "alice" });
+  });
+
+  // #3909: a clear with nothing to remove is a no-op and leaves no "removed 0" audit line.
+  function appWithLog() {
+    return createApp(store, {
+      stateStore,
+      tagsStore,
+      taggerStore,
+      superTimelineStore: new SuperTimelineStore(store),
+      activityLogStore: new ActivityLogStore(store),
+    });
+  }
+
+  type LogEntry = { action: string; detail?: string };
+
+  /** The activity log write is fire-and-forget: poll until an `action` entry has landed. */
+  async function logOnceHas(a: ReturnType<typeof createApp>, action: string): Promise<LogEntry[]> {
+    return pollFor(`an activity-log "${action}" entry`, async () => {
+      const entries = (await request(a).get("/cases/c1/activity-log")).body as LogEntry[];
+      return entries.some((e) => e.action === action) ? entries : undefined;
+    });
+  }
+
+  it("a clear with no tagger tags writes no activity line (#3909)", async () => {
+    const a = appWithLog();
+    const clear = await request(a).post("/cases/c1/tagger/clear").send({});
+    expect(clear.status).toBe(200);
+    expect(clear.body).toEqual({ removed: 0 });
+    // Absence cannot be polled: log a later action and wait for it, so a "tagger-cleared" line the
+    // clear fired before it would have landed by then.
+    await request(a).post("/cases/c1/tagger/run").send({});
+    const entries = await logOnceHas(a, "tagger-run");
+    expect(entries.filter((e) => e.action === "tagger-cleared")).toHaveLength(0);
+  });
+
+  it("a clear that removes tagger tags still writes its activity line", async () => {
+    const a = appWithLog();
+    await request(a).post("/cases/c1/tagger/run").send({});
+    const clear = await request(a).post("/cases/c1/tagger/clear").send({});
+    expect(clear.body.removed).toBe(2);
+    const cleared = (await logOnceHas(a, "tagger-cleared")).filter((e) => e.action === "tagger-cleared");
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0].detail).toBe("removed 2 tagger tag(s)");
   });
 });
 

@@ -216,12 +216,15 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
       // The trusted-activity tags are `tagger:`-authored too, but they follow the analyst's marks,
       // not the rule set: put back the ones the marks still decide (#2561).
       await retagTrusted(caseId);
-      void logActivity(options.activityLogStore, options.onActivity, caseId, {
-        category: "triage",
-        action: "tagger-cleared",
-        actor: "tagger",
-        detail: `removed ${removed} tagger tag(s)`,
-      });
+      // A clear with nothing to remove is a no-op: no "removed 0" audit line (#3909).
+      if (removed > 0) {
+        void logActivity(options.activityLogStore, options.onActivity, caseId, {
+          category: "triage",
+          action: "tagger-cleared",
+          actor: "tagger",
+          detail: `removed ${removed} tagger tag(s)`,
+        });
+      }
       return res.status(200).json({ removed });
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
