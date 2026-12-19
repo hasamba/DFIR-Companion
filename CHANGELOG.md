@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI preview on a new case** — the preview of synthesis, deep pass and second opinion no longer answers the storage-upgrade error (closes #3902)
 - **Tagger and Sigma regex time limit** — a slow rule regex on a long command line is stopped at a time limit instead of stalling the server (closes #3903)
 - **Shipped rules keep grading on slow machines** — shipped tagger and Sigma rules get a 1.5 s regex budget on long values; analyst-written rules keep the tight one (closes #3914)
+- **Synthesis on very large cases** — building the synthesis prompt no longer freezes the server on cases with tens of thousands of findings (closes #3916)
+- **Analyst view keeps its layout while loading** — sections hold their last height on reload instead of jumping 3–8 s after load (closes #3917)
 - **Support bundle no longer freezes the server** — log redaction yields while it works, and a second request waits for the first (closes #3904)
 - **Cancelled hunts** — a cancelled or deleted bundle hunt shows as cancelled, not pending, in the hunt outcomes (closes #3905)
 - **Evidence-safety banner** — a flagged fragment with a line break can no longer forge a heading in the report (closes #3906)
