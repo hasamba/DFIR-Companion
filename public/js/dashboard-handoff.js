@@ -245,6 +245,13 @@
       });
   }
 
+  // Disabling the focused button during a request drops keyboard focus to <body> (#3870). Give it
+  // back when the button is re-enabled, unless the analyst has since moved focus somewhere else.
+  function refocusIfDropped(btn, hadFocus) {
+    const active = document.activeElement;
+    if (hadFocus && (!active || active === document.body) && typeof btn.focus === "function") btn.focus();
+  }
+
   function initHandoff() {
     const msg = document.getElementById("handoffMsg");
     const say = (t, bad) => {
@@ -258,6 +265,7 @@
         const ta = document.getElementById("handoffText");
         const text = (ta && ta.value.trim()) || "";
         if (!text || !currentCaseId) return say("Write the note first.", true);
+        const hadFocus = document.activeElement === save;
         save.disabled = true;
         fetch(`/cases/${encodeURIComponent(currentCaseId)}/notebook`, {
           method: "POST",
@@ -274,6 +282,7 @@
           .catch((err) => say(`Could not save: ${String((err && err.message) || err)}`, true))
           .finally(() => {
             save.disabled = false;
+            refocusIfDropped(save, hadFocus);
           });
       };
     const pick = document.getElementById("handoffCheckpointSel");
@@ -294,6 +303,7 @@
             requestId: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
           };
         const { requestId, caseId } = pendingPublish;
+        const hadFocus = document.activeElement === publish;
         publish.disabled = true;
         fetch(`/cases/${encodeURIComponent(caseId)}/handoff/checkpoints`, {
           method: "POST",
@@ -317,6 +327,7 @@
           })
           .finally(() => {
             publish.disabled = false;
+            refocusIfDropped(publish, hadFocus);
           });
       };
     const copy = document.getElementById("handoffCopyBtn");

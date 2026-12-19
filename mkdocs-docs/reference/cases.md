@@ -196,7 +196,9 @@ currently unlocked and has a password set.
     (`investigation.sqlite`) or a side file such as `comments.json`, `notebook.json` or
     `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event
     and an import job all say **"Case "…": state/<file> is damaged and could not be read"**, naming
-    the file to restore, instead of a raw parser error.
+    the file to restore, instead of a raw parser error. The same holds for a damaged
+    `clock-skew.json` (opening the case names it), `forensic-gate.json` (the forensic severity cut),
+    `synth-meta.json`, `playbook.json`, `asset-overrides.json` and `correlation-profile.json`.
 
 ## Permanently Deleting a Case
 

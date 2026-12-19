@@ -1,4 +1,4 @@
-import { hasField, readField, field } from "./mdeHuntingFields.js";
+import { hasColumn, hasField, field } from "./mdeHuntingFields.js";
 
 // Which Defender XDR advanced-hunting table a row without an ActionType comes from (#3688). The
 // sign-in, email and inventory tables carry no ActionType, so the event-table signature
@@ -115,7 +115,8 @@ const SIGNATURES: ReadonlyArray<[AhTable, (row: Row) => boolean]> = [
 
 /** The AH table a row without ActionType comes from, or null when it is not one this importer reads. */
 export function ahTableOf(row: Row): AhTable | null {
-  if (!TIME_KEYS.some((k) => readField(row, k) != null)) return null;
+  // A blank time cell still marks the shape; the row is kept undated (#3865).
+  if (!TIME_KEYS.some((k) => hasColumn(row, k))) return null;
   const type = field(row, "Type").toLowerCase();
   // Own keys only: a `Type` of "constructor" or "__proto__" must not resolve an inherited member.
   const byType = Object.hasOwn(BY_TYPE, type) ? BY_TYPE[type] : undefined;

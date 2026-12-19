@@ -59,6 +59,7 @@ import { registerStaticAssets } from "../http/staticAssets.js";
 import { closeUnreadRawUploads, skipRawUploads } from "../http/rawUploadPath.js";
 import { CaseNotFoundError } from "../ingest/captureIngest.js";
 import { ZodError } from "zod";
+import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
 import { logLine, getServerLogger } from "../logging/serverLogger.js";
 
 /**
@@ -386,6 +387,9 @@ export function mountTerminalHandlers(app: Express): void {
     if (res.headersSent) return next(err);
     if (err instanceof ZodError)
       return res.status(400).json({ error: "invalid payload", details: err.issues });
+    // #3872: a damaged per-case state file is the analyst's to restore — the named 409 GET /state answers.
+    if (err instanceof StateFileCorruptError)
+      return res.status(409).json({ error: err.message, code: err.code, file: err.file });
     if (err instanceof CaseNotFoundError) {
       return res
         .status(404)

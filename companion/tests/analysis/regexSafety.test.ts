@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { checkRegexSafety, regexMatchesEmptyString } from "../../src/analysis/regexSafety.js";
+import {
+  checkRegexSafety,
+  longestCompetingLoopRun,
+  regexMatchesEmptyString,
+} from "../../src/analysis/regexSafety.js";
 
 const reject = (src: string) => expect(checkRegexSafety(src).ok, `expected REJECT: ${src}`).toBe(false);
 const accept = (src: string) => expect(checkRegexSafety(src).ok, `expected ACCEPT: ${src}`).toBe(true);
@@ -137,5 +141,33 @@ describe("regexMatchesEmptyString (#1900)", () => {
   });
   it("is false for a pattern that does not compile", () => {
     expect(regexMatchesEmptyString("(", "i")).toBe(false);
+  });
+});
+
+describe("longestCompetingLoopRun (#3862)", () => {
+  it.each([
+    [".*a.*b.*c", "", 3],
+    [String.raw`.*\\.*\\.*evil\.exe`, "i", 3],
+    [String.raw`\\.*\\.*\\.*evil\.exe`, "i", 3],
+    [String.raw`.*\\.*evil\.exe`, "i", 2],
+    [String.raw`(x|.*\\.*\\.*y)`, "", 3],
+    [String.raw`\\[^\\]+\\[^\\]+\\[^\\]+\.exe`, "i", 1],
+    [String.raw`.*\\[^\\]+\\[^\\]+\\[^\\]+\.exe`, "i", 2],
+    ["[a-z]+-[a-z]+-[a-z]+", "", 1],
+    ["[a-z]+x[a-z]+x[a-z]+", "", 3],
+    ["[^a]+A[^a]+A[^a]+", "i", 1],
+    [String.raw`(\d{1,3}\.){3}\d{1,3}`, "", 0],
+    ["evil", "", 0],
+  ])("%s /%s -> %i", (src, flags, expected) => {
+    expect(longestCompetingLoopRun(src, flags)).toBe(expected);
+  });
+
+  it("pins negated shorthands as wide: \\S+ \\S+ \\S+ counts 3", () => {
+    // \S, \D and \W are modelled as "any character", so this cheap shape is over-counted.
+    expect(longestCompetingLoopRun(String.raw`\S+ \S+ \S+`)).toBe(3);
+  });
+
+  it("returns 0 for a pattern it cannot parse", () => {
+    expect(longestCompetingLoopRun("(unclosed")).toBe(0);
   });
 });

@@ -21,6 +21,15 @@ export function readField(row: Row, name: string): unknown {
 }
 
 /**
+ * Whether the row carries `name` (or its suffixed twin) as an own column, whatever its value — a
+ * blank or null cell included. A shape test, unlike `readField`, which treats "" as absent (#3865).
+ */
+export function hasColumn(row: Row, name: string): boolean {
+  const wanted = new Set(TYPE_SUFFIXES.map((suffix) => (name + suffix).toLowerCase()));
+  return Object.keys(row).some((k) => wanted.has(k.toLowerCase()));
+}
+
+/**
  * A column as plain text. A Graph export writes a null dynamic column as `{}`, so an object reads
  * as empty, never as "[object Object]". An array of plain values reads as a comma-joined list.
  */

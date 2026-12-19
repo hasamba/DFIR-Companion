@@ -567,3 +567,52 @@ describe("WatsonReactor.resume (#2774: a reaction pending at a restart)", () => 
     expect(stopped.reactor.due(CASE)).toBeNull();
   });
 });
+
+describe("WatsonReactor.dueFor (#3871: no 'working' for a reaction that will be skipped)", () => {
+  async function armed(s: Setup): Promise<WatsonChat> {
+    s.reactor.note(CASE, { kind: "hunt", text: "A collection finished" });
+    return s.chats.drain();
+  }
+
+  it("is null when the chat was never engaged, but the window still arms", async () => {
+    const s = setup({}, { analyst: false });
+    const chat = await armed(s);
+    expect(s.reactor.due(CASE)).not.toBeNull();
+    expect(await s.reactor.dueFor(CASE, chat)).toBeNull();
+  });
+
+  it("is null when reactions are paused", async () => {
+    const s = setup();
+    await armed(s);
+    const chat = await s.chats.update(CASE, (c) => ({ ...c, reactionsPaused: "limit" }));
+    expect(s.reactor.due(CASE)).not.toBeNull();
+    expect(await s.reactor.dueFor(CASE, chat)).toBeNull();
+  });
+
+  it("is null when AI is off or the case is frozen", async () => {
+    const off = setup({ isAiEnabled: async () => false });
+    expect(await off.reactor.dueFor(CASE, await armed(off))).toBeNull();
+    expect(off.reactor.due(CASE)).not.toBeNull();
+    const frozen = setup({ isFrozen: async () => true });
+    expect(await frozen.reactor.dueFor(CASE, await armed(frozen))).toBeNull();
+    expect(frozen.reactor.due(CASE)).not.toBeNull();
+  });
+
+  it("equals due() for an engaged chat with AI on, and is null with no window", async () => {
+    const s = setup();
+    expect(await s.reactor.dueFor(CASE, await s.chats.drain())).toBeNull();
+    const chat = await armed(s);
+    expect(await s.reactor.dueFor(CASE, chat)).toEqual(s.reactor.due(CASE));
+    expect(s.reactor.due(CASE)).not.toBeNull();
+  });
+
+  it("AI turned on during the window still runs the round when it ends", async () => {
+    let ai = false;
+    const s = setup({ isAiEnabled: async () => ai });
+    const chat = await armed(s);
+    expect(await s.reactor.dueFor(CASE, chat)).toBeNull();
+    ai = true;
+    await advance(s, DELAY);
+    expect(s.rounds).toHaveLength(1);
+  });
+});

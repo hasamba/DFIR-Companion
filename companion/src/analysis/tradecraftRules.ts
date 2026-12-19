@@ -463,8 +463,11 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1070.003"],
   },
+  // The verb branches carry no `[^\n]*` of their own: two adjacent `[^\n]*` match the same strings
+  // as one, but backtrack cubically on a long rm/truncate chain with no history target (#3861).
+  // `>(?:\s*\n)?` keeps the old `>\s*` reach across a newline without overlapping on one line.
   {
-    re: /(?:\btruncate\b[^\n]*|\brm\b[^\n]*|\bshred\b[^\n]*|>\s*|\bln\s+-s\s+\/dev\/null\s+)[^\n]*(?:\.bash_history|\.zsh_history|\.sh_history)\b/i,
+    re: /(?:\btruncate\b|\brm\b|\bshred\b|>(?:\s*\n)?|\bln\s+-s\s+\/dev\/null\s+)[^\n]*(?:\.bash_history|\.zsh_history|\.sh_history)\b/i,
     weight: "strong",
     ids: ["T1070.003"],
   },

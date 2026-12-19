@@ -292,3 +292,41 @@ describe("a record time that is not a time (#3783)", () => {
     expect(parseMdeHunting(ndjson([ldapDkm, ldapDomainAdmins])).undatedTimes).toBe(0);
   });
 });
+
+describe("a record whose time column is blank (#3865)", () => {
+  const proc = (n: number, over: Record<string, unknown> = {}) => ({
+    Timestamp: `2026-01-02T13:0${n}:00Z`,
+    ActionType: "ProcessCreated",
+    DeviceName: `ws0${n}.example.test`,
+    FileName: "cmd.exe",
+    ReportId: `rp-${n}`,
+    ...over,
+  });
+
+  for (const [label, blank] of [
+    ["an empty string", ""],
+    ["null", null],
+  ] as const) {
+    it(`keeps a row whose Timestamp is ${label}, undated and counted`, () => {
+      const out = parseMdeHunting(ndjson([proc(1), proc(2), proc(3, { Timestamp: blank })]));
+      expect(out.events).toHaveLength(3);
+      expect(out.events.filter((e) => e.timestamp === "")).toHaveLength(1);
+      expect(out.dropped).toBe(0);
+      expect(out.undatedTimes).toBe(1);
+    });
+  }
+
+  it("claims the file when the first row's Timestamp is blank", () => {
+    const text = ndjson([proc(1, { Timestamp: "" }), proc(2), proc(3)]);
+    expect(detectImportKindEx("ah.json", text).kind).toBe("mdehunting");
+    const out = parseMdeHunting(text);
+    expect(out.events).toHaveLength(3);
+    expect(out.undatedTimes).toBe(1);
+  });
+
+  it("still does not claim a row with no time column at all", () => {
+    const { Timestamp: _t, ...noTime } = proc(1);
+    expect(looksLikeMdeHunting(noTime)).toBe(false);
+    expect(parseMdeHunting(ndjson([noTime])).events).toHaveLength(0);
+  });
+});

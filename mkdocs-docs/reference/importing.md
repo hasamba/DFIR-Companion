@@ -195,7 +195,10 @@ CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage
 Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV), Chainsaw, SIEM / EDR JSON exports and Windows
 Event Log XML, including a large or gzipped export read in batches. In Security Onion and TheHive
 exports, a time written as digits only (epoch seconds or milliseconds) is read as a time, not as
-text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated.
+text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated. In a Defender
+XDR advanced-hunting export, a row whose `Timestamp` cell is present but blank (or null) is also
+kept undated and counted, and a blank time on the first row no longer stops the file being
+recognised as Defender XDR.
 
 ### Overlapping exports of the same log
 
@@ -4046,6 +4049,11 @@ A CSV or log import from the **Import** button that a restart interrupted contin
 from the last row or log pattern it finished; at most one batch is read twice and none is skipped.
 If the file's rows or patterns no longer match what was saved (for example after an upgrade changed
 how logs are grouped), Resume refuses with "start a new import" instead of guessing.
+
+A resumed import writes an **import** line to the case activity log, ending in `— resumed`, and
+adds an Undo step when it added anything, the same as a normal import. That Undo step takes back
+what the resume added. Rows from batches committed before the interruption were already in the case
+when you pressed Resume, so they stay.
 
 ### Cancelling an import
 

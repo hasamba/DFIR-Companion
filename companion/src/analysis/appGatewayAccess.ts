@@ -100,6 +100,12 @@ function detail(f: AgwFields, target: string, verdict: string): string {
   return bounded(parts.filter(Boolean).join("; "), MESSAGE_MAX);
 }
 
+/** The logged HTTP status, or 0 when absent or not a positive integer — a negative one fails the canonical schema (#3864). */
+function agwStatus(f: AgwFields): number {
+  const parsed = Math.trunc(Number(field(f, "httpstatus")));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 /** A record with no request line: a TLS or connection failure the gateway logged. Info, no HTTP claim. */
 function connectionRow(f: AgwFields, client: string, status: number, index: number): MappedEvent {
   const error = field(f, "errorinfo");
@@ -189,7 +195,7 @@ export function mapAgwAccess(
   const client = isIP(rawClient) ? rawClient : "";
   const indicator = cleanIp(client);
   if (indicator) addIoc(sink, "ip", indicator);
-  const status = Math.trunc(Number(field(f, "httpstatus"))) || 0;
+  const status = agwStatus(f);
   const methodRaw = field(f, "httpmethod").toUpperCase();
   const method = /^[A-Z-]{1,24}$/.test(methodRaw) ? methodRaw : "";
   const targetRaw = clientTarget(f);

@@ -25,6 +25,8 @@ import { safeKind, createImportDebugRecorder } from "../analysis/importDebug.js"
 import { aiExtractionFromDebug } from "../analysis/importMeta.js";
 import { decodeImportedText } from "../ingest/decodeText.js";
 import { trackRouteImport } from "./importNotify.js";
+import { logActivity } from "../analysis/activityLog.js";
+import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 
 // The kinds whose streamed first run read the stored file from disk: a resume reads it the same way.
 const readsStoredFile = (kind: string): boolean =>
@@ -284,6 +286,27 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             ...(assetHost ? { assetHost } : {}),
             path: parameters.kind === "csv" || parameters.kind === "log" ? "ai" : "deterministic",
           });
+          // #3866: the activity line and the #76 undo step a live import writes, still inside the
+          // section. The baseline is the state when Resume was pressed, so Undo takes back what the
+          // resume added. The label's stored name also claims the streamed batches (claimBatches).
+          const label = `${parameters.kind} (${parameters.storedName})`;
+          void logActivity(options.activityLogStore, options.onActivity, caseId, {
+            category: "import",
+            action: "import",
+            detail: `${label} — +${timelineDiff.added.length} event(s), +${iocDiff.added.length} IOC(s) — resumed`,
+          });
+          const changed =
+            timelineDiff.added.length ||
+            timelineDiff.removed.length ||
+            iocDiff.added.length ||
+            iocDiff.removed.length;
+          try {
+            if (changed || (await importHasLedgerBatches(options.cloudRecordStore, caseId, label))) {
+              await ctx.pushImportCheckpoint(caseId, before, label, finalState);
+            }
+          } catch (error) {
+            await warn("undo checkpoint failed", error);
+          }
           releaseSection(); // the appliers and re-synthesis run outside the section, as on the live routes
           try {
             await ctx.applyWhitelistToCase(job.caseId);

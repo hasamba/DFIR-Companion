@@ -6,7 +6,8 @@
  *
  * The POST re-checks every name before it deletes it (the preview may be stale), so a name that
  * became ineligible in between comes back as kept. 501 when the set has no Velociraptor or the
- * registry is not wired, 409 when the set does not resolve. Every run writes one audit entry.
+ * registry is not wired, 404 for an unknown set, 409 when the set does not resolve (an unreadable
+ * store). Every run writes one audit entry.
  */
 import type { Express, Request, Response } from "express";
 import { requestAuthentication } from "../auth/types.js";
@@ -24,6 +25,16 @@ import { resolveSetVelo } from "./veloServers.js";
 export const MAX_CLEANUP_NAMES = 500;
 const NOT_ADMIN = "Only an administrator can clean up temporary artifacts.";
 const UNAVAILABLE = "The temporary-artifact cleanup is not available.";
+const NOT_FOUND = "Server set not found.";
+
+/** True only when the store reads and has no such set; an unreadable store is left to the resolver (409). */
+function isUnknownSet(sets: { has(id: string): boolean }, setId: string): boolean {
+  try {
+    return !sets.has(setId);
+  } catch {
+    return false;
+  }
+}
 
 /** The body's names, or why they are refused: 1..500 entries, each a whole temporary artifact name. */
 export function parseCleanupNames(
@@ -57,7 +68,9 @@ function depsFor(ctx: RouteContext, req: Request, res: Response) {
   const registries = ctx.options.veloTempArtifacts;
   const sets = ctx.options.serverSetStore;
   if (!registries || !sets) return void res.status(501).json({ error: UNAVAILABLE });
-  const target = resolveSetVelo(ctx, String(req.params.setId ?? ""));
+  const requested = String(req.params.setId ?? "");
+  if (isUnknownSet(sets, requested)) return void res.status(404).json({ error: NOT_FOUND });
+  const target = resolveSetVelo(ctx, requested);
   if (!target.ok) return void res.status(target.status).json({ error: target.error });
   const { client, setId, setName } = target.vc;
   const allSetIds = sets.list().map((s) => s.id);

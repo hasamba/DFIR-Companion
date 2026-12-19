@@ -88,7 +88,7 @@ Each time you send a message, Watson answers with three parts:
 
 Watson asks for one request at a time so that you always know the next step.
 
-If the AI sends a reply that the companion cannot read, or a reply that has nothing for you to see or act on (no text, no request, no question and no proposal), the chat shows "The companion cannot read Watson's reply. Send your message again." The chat does not show an empty Watson reply. The cost of that reply stays counted.
+If the AI sends a reply that the companion cannot read, or a reply that has nothing for you to see or act on (no text, no request, no question and no proposal), the chat shows "The companion cannot read Watson's reply. Send your message again." The chat does not show an empty Watson reply. The cost of that reply stays counted. When this happens in one of Watson's own reactions to imports, notes or stars, the chat shows "The companion cannot read Watson's reply to the case update. Watson tries again at the next case event." instead, because no message of yours started that round. Other errors in a reaction also end with "Watson tries again at the next case event." and do not ask you to send your message again.
 
 While Watson works on an answer, every analyst who has the case open sees "Watson is working on a message from NAME" in the panel, and the stop icon. The line also shows how many more messages wait. To stop the answer, select the stop icon in the Watson header. The lookups that Watson made stay in the chat, and their cost stays counted. Watson does not propose changes after you stop it. Rows that Watson promoted before the stop stay promoted. If the stop comes after Watson saved its answer, the chat shows "Watson finished this answer before the stop." Then the answer and its proposals stay. If you send the same message again because the network failed, Watson does not answer it two times.
 
@@ -317,6 +317,7 @@ When nothing new happens for 60 seconds, Watson reacts once to everything it not
 
 - Watson reacts only on a case where you already sent it a message.
 - Watson does not react while AI is off for the case, or on a closed or archived case.
+- While a reaction waits for the quiet time to end, the Watson status shows **Working**. When Watson will not react (it was not used on the case, its reactions stopped, AI is off, or the case is closed or archived), the status does not change.
 - When an import starts a synthesis, Watson waits for the synthesis to finish and then reacts to its result.
 - After an import, Watson can answer and update the key questions, but it does not propose findings, next steps or report text. After notes and stars, it can propose them for your approval.
 - When a reaction is held by Presidio, reaches the Watson cost or token limit, or fails two times in a row, Watson stops reacting on the case and says so in the chat. Send a message to start again.

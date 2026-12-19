@@ -117,16 +117,24 @@ function withoutShown(
   });
 }
 
-function errorText(err: unknown): string {
+const RESEND = " Send your message again.";
+/** #3875: a reaction has no analyst message behind it, so its error turn never asks for a resend. */
+const REACTION_RETRY = "Watson tries again at the next case event.";
+
+function errorText(err: unknown, reaction: boolean): string {
   if (err instanceof WatsonCancelled) return err.message;
   if (err instanceof PresidioApprovalRequired) {
     return "This message waits for your approval. Presidio found values that you must approve before they go to the AI.";
   }
   if (err instanceof AiAnswerParseError || err instanceof AiReplyUnreadableError) {
-    return "The companion cannot read Watson's reply. Send your message again.";
+    return reaction
+      ? `The companion cannot read Watson's reply to the case update. ${REACTION_RETRY}`
+      : `The companion cannot read Watson's reply.${RESEND}`;
   }
   const msg = err instanceof Error ? err.message : String(err);
-  return `Watson could not answer: ${msg}`.slice(0, 600);
+  if (!reaction) return `Watson could not answer: ${msg}`.slice(0, 600);
+  const bare = msg.endsWith(RESEND) ? msg.slice(0, -RESEND.length) : msg;
+  return `Watson could not answer: ${bare}`.slice(0, 550) + ` ${REACTION_RETRY}`;
 }
 
 /** H1: the answer's canonical raw evidence, stamped on the question "Add to open questions" makes. */
@@ -147,6 +155,8 @@ export function mergeOutcome(
   spent: WatsonSpend,
   calls: number,
   usage?: UsageTally,
+  /** The round is an automatic reaction (#3875): its error turn does not ask the analyst to resend. */
+  reaction = false,
 ): WatsonChat {
   const at = new Date().toISOString();
   // #2663: what the round's calls read, counted as they happened (usageScope.ts).
@@ -165,7 +175,7 @@ export function mergeOutcome(
       id: newWatsonId("wt"),
       at,
       role: "system",
-      text: errorText(outcome.error),
+      text: errorText(outcome.error, reaction),
       error: true,
       costUSD: spent.usd,
       ...read,

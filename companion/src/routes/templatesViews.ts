@@ -4,6 +4,7 @@ import { isBundleOs } from "../analysis/bundleOs.js";
 import { CollectorSettingsError } from "../analysis/bundleCollectorSettings.js";
 import { UnsafeStoreIdError } from "../storage/safeStoreId.js";
 import type { RouteContext } from "./context.js";
+import { parseTemplateBody } from "./templateBody.js";
 
 /**
  * Uniform failure response for the stores below. A rejected id is the CALLER's mistake (#213) — a
@@ -53,28 +54,10 @@ export function registerTemplatesViewsRoutes(app: Express, ctx: RouteContext): v
 
   app.post("/templates", async (req: Request, res: Response) => {
     if (!options.templateStore) return res.status(501).json({ error: "template store not configured" });
+    const parsed = parseTemplateBody(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     try {
-      const {
-        name,
-        description,
-        recommendedImports,
-        initialKeyQuestions,
-        initialNextSteps,
-        severityFloor,
-        huntPlatforms,
-        id,
-      } = req.body ?? {};
-      if (!name) return res.status(400).json({ error: "name is required" });
-      const saved = await options.templateStore.save({
-        id,
-        name,
-        description,
-        recommendedImports,
-        initialKeyQuestions,
-        initialNextSteps,
-        severityFloor: severityFloor ?? null,
-        huntPlatforms,
-      });
+      const saved = await options.templateStore.save(parsed.value);
       return res.status(201).json(saved);
     } catch (err) {
       return storeFailure(res, err);

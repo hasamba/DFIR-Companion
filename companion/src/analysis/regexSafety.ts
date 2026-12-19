@@ -466,6 +466,67 @@ export function checkRegexSafety(src: string, flags = "", maxLen = MAX_PATTERN_L
   return { ok: true };
 }
 
+// ── Competing loop runs (#3862, opt-in) ──────────────────────────────────────────────────────
+// `scan` only compares a loop with the loop directly before it, so `.*\\.*\\.*evil` passes: a
+// literal sits between each pair. But every `.*` can also eat that literal, so each loop competes
+// for the same characters and the cost grows by one power of the input length per loop (8.5 s on a
+// 949-char path list for three). Kept out of checkRegexSafety's default verdict on purpose — that
+// check also guards tagger rules, Sigma and importer specs, and a global change could refuse
+// bundled rules. The Hunt Workbench opts in (huntQueryParser.ts).
+
+// Can a loop over `loop` run through a separator that matches `sep`? Unlike overlaps(), a negated
+// class is judged precisely here: `[^\\]+` cannot cross a `\`, and that is exactly the rewrite the
+// refusal message suggests, so it must not count as competing.
+function canCross(loop: CharSet, sep: CharSet, ignoreCase: boolean): boolean {
+  if (loop.any || sep.any || sep.negated) return true;
+  if (!loop.negated) return overlaps(loop, sep, ignoreCase);
+  if (sep.ranges.length > 0) return true; // conservative: range-vs-complement arithmetic skipped
+  const excluded: CharSet = { any: false, negated: false, chars: loop.chars, ranges: loop.ranges };
+  const out = ignoreCase ? foldCase(excluded) : excluded;
+  if (out.any || out.negated) return true;
+  const sepChars = ignoreCase ? foldCase(sep) : sep;
+  if (sepChars.any || sepChars.negated) return true;
+  for (const c of sepChars.chars) if (!inSet(out, c)) return true;
+  return false;
+}
+
+function longestRunIn(alts: Term[][], ignoreCase: boolean): number {
+  let best = 0;
+  for (const seq of alts) {
+    let run = 0;
+    let prevLoop: CharSet | null = null;
+    for (const t of seq) {
+      if (t.atom.k === "zero" || (t.atom.k === "group" && t.atom.assertion)) continue;
+      if (t.atom.k === "group") best = Math.max(best, longestRunIn(t.atom.alts, ignoreCase));
+      const set = atomSet(t.atom);
+      if (isLoop(t)) {
+        run = prevLoop ? run + 1 : 1;
+        prevLoop = set;
+        best = Math.max(best, run);
+      } else if (prevLoop && !canCross(prevLoop, set, ignoreCase)) {
+        run = 0;
+        prevLoop = null;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Length of the longest chain of unbounded loops in which each loop can run through the literals
+ * separating it from the next one (`.*a.*b.*c` → 3; `\\[^\\]+\\[^\\]+` → 1). Returns 0 when the
+ * pattern cannot be parsed — callers run checkRegexSafety first, which refuses those anyway.
+ */
+export function longestCompetingLoopRun(src: string, flags = ""): number {
+  let alts: Term[][];
+  try {
+    alts = new Parser(src).parse();
+  } catch {
+    return 0;
+  }
+  return longestRunIn(alts, flags.includes("i"));
+}
+
 // Message for a refused nullable pattern (#1900), shared by the IOC whitelist and exclude lists.
 export const EMPTY_MATCH_REASON =
   "regex can match an empty string (for example 'x*' or a trailing '|'), so it could match every IOC — " +

@@ -394,6 +394,22 @@ describe("tradecraftRules — Linux/Unix attacker tradecraft", () => {
     }
   });
 
+  it("grades a long rm/redirect cleanup chain without catastrophic backtracking (#3861)", () => {
+    const chain = Array.from({ length: 200 }, (_, i) => `rm -f /tmp/.x${i} > /dev/null 2>&1`).join("; ");
+    const rmRun = "rm ".repeat(1400);
+    for (const cmd of [chain, rmRun]) {
+      const started = Date.now();
+      const r = tradecraftSignal("/bin/sh", cmd);
+      expect(Date.now() - started, `${cmd.length} chars`).toBeLessThan(500);
+      expect(r?.mitre ?? [], `${cmd.length} chars`).not.toContain("T1070.003");
+    }
+    const started = Date.now();
+    const hit = tradecraftSignal("/bin/sh", `${chain}; rm -f ~/.bash_history`);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(hit?.weight).toBe("strong");
+    expect(hit?.mitre).toContain("T1070.003");
+  });
+
   it("flags reads of credential-bearing files as unsecured credentials (T1552.001)", () => {
     for (const cmd of [
       "cat /opt/veridia-app/.env",

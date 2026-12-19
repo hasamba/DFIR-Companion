@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { getServerLogger } from "../logging/serverLogger.js";
+
 /**
  * A case's `state/<file>.json` exists but does not hold a readable record (#2760): it does not parse,
  * or it parses to something that is not an object. Before this type a bare `SyntaxError` reached the
@@ -52,4 +55,36 @@ export function parseStateObject(
     throw new StateFileCorruptError(caseId, file, consequence, `expected an object, found ${kind}`);
   }
   return value as Record<string, unknown>;
+}
+
+/** Which case and which state file a read is for, and what a damaged copy means for the analyst. */
+export interface StateFileWhere {
+  caseId: string;
+  /** The file name inside the case's state folder — never an absolute path. */
+  file: string;
+  consequence: string;
+}
+
+/**
+ * #3872: read and parse a per-case state file. A missing file is `undefined` (the caller keeps its own
+ * default). Text that is not valid JSON throws StateFileCorruptError naming the case and the file with
+ * a FIXED reason; the raw parser text goes to the server log only, never to the analyst (#2783).
+ * Valid JSON of the wrong shape is returned as-is for the caller's own schema to judge.
+ */
+export async function readStateJson(path: string, where: StateFileWhere): Promise<unknown> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    getServerLogger().warn(
+      `case "${where.caseId}": state/${where.file} is damaged: ${(err as Error).message}`,
+    );
+    throw new StateFileCorruptError(where.caseId, where.file, where.consequence, "it is not valid JSON");
+  }
 }

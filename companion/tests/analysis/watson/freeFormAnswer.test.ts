@@ -210,6 +210,19 @@ describe("addAnswerAsQuestion", () => {
       WatsonProposalNotFoundError,
     );
   });
+
+  it("names the answer, not a proposal, when the turn is missing (#3873)", async () => {
+    const h = await harness([reply()]);
+    const chat = await runWatsonRound(h.ctx, CASE, { text: "hello" });
+    const noAnswerId = chat.turns.at(-1)!.id;
+    await expect(addAnswerAsQuestion(h.deps, CASE, noAnswerId)).rejects.toThrow(
+      `Watson answer ${noAnswerId} does not exist`,
+    );
+    await expect(addAnswerAsQuestion(h.deps, CASE, "nope")).rejects.toThrow(
+      "Watson answer nope does not exist",
+    );
+    await expect(addAnswerAsQuestion(h.deps, CASE, "nope")).rejects.not.toThrow(/proposal/);
+  });
 });
 
 describe("new thread", () => {

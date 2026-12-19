@@ -16,7 +16,7 @@ import {
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
-import { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
+import { MDE_HUNTING_SOURCE, hasColumn, readField } from "./mdeHuntingFields.js";
 import { ahTableOf, isInventoryTable } from "./mdeHuntingTables.js";
 import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
 import { isUnreadableTime, normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
@@ -107,7 +107,8 @@ function str(row: Row, name: string): string {
 
 /** An event-table row: a time key, a non-empty ActionType string, and one AH anchor column. */
 function isActionRow(s: Row): boolean {
-  if (!TIME_KEYS.some((k) => readField(s, k) != null)) return false;
+  // A blank time cell still marks the shape; the row is kept undated (#3865).
+  if (!TIME_KEYS.some((k) => hasColumn(s, k))) return false;
   const action = readField(s, "ActionType");
   if (typeof action !== "string" || !action.trim()) return false;
   return AH_ANCHOR_KEYS.some((k) => readField(s, k) != null);
@@ -364,6 +365,16 @@ function rowTime(row: Row): string {
   return text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
 }
 
+/** A row kept with no time: its raw time is blank (#3865) or not a time (#3783). */
+function leftUndated(raw: string, timestamp: string): boolean {
+  return timestamp === "" && (raw.trim() === "" || isUnreadableTime(raw, timestamp));
+}
+
+/** As `recordLeftUndated`, but a blank raw time counts too (#3865); a record that mapped to no row counts nothing. */
+function rowLeftUndated(raw: string, rows: readonly { timestamp: string }[]): boolean {
+  return raw.trim() === "" ? rows.some((r) => r.timestamp === "") : recordLeftUndated(raw, rows);
+}
+
 function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
   const af = parseAdditionalFields(readField(row, "AdditionalFields"));
   const view: RowView = {
@@ -383,7 +394,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
   // The key keeps the time as read, so emptying a time that is not one (#3783) merges no new rows.
   const keyTime = normalizeTime(time);
   const timestamp = normalizeTimeOrEmpty(time);
-  if (isUnreadableTime(time, timestamp)) debug?.observed("empty_timestamp");
+  if (leftUndated(time, timestamp)) debug?.observed("empty_timestamp");
   return {
     timestamp,
     description: describe(row, view, proc, actor, ip),
@@ -444,7 +455,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     }
     if (isActionRow(raw)) {
       const row = mapRow(raw, iocSink, opts.debug);
-      if (isUnreadableTime(rowTime(raw), row.timestamp)) undatedTimes++;
+      if (leftUndated(rowTime(raw), row.timestamp)) undatedTimes++;
       mapped.push(row);
       return;
     }
@@ -459,7 +470,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       const slot = opts.signInPositions?.get(index);
       // A duplicate sign-in (its twin table, or an earlier import) maps to no row; the ingest layer counts it.
       const kept = slot === undefined ? rows : gateRows(opts.recordGate, slot, rows);
-      if (recordLeftUndated(rowTime(raw), kept)) undatedTimes++; // #3806
+      if (rowLeftUndated(rowTime(raw), kept)) undatedTimes++; // #3806, #3865
       mapped.push(...kept);
       // Users only, as for Graph; a duplicate records no second observation (#3713).
       const duplicate = slot !== undefined && isDuplicateRecord(opts.recordGate, slot);
@@ -471,11 +482,11 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       }
     } else if (isInventoryTable(table)) {
       const row = mapInventoryRow(table, raw);
-      if (recordLeftUndated(rowTime(raw), [row])) undatedTimes++; // #3806
+      if (rowLeftUndated(rowTime(raw), [row])) undatedTimes++; // #3806, #3865
       mapped.push(row);
     } else {
       // An email row is folded into its message's rows; its own unreadable time is counted here (#3806).
-      if (isUnreadableTime(rowTime(raw), normalizeTimeOrEmpty(rowTime(raw)))) undatedTimes++;
+      if (leftUndated(rowTime(raw), normalizeTimeOrEmpty(rowTime(raw)))) undatedTimes++;
       email[table].push({ row: raw, index });
     }
   });

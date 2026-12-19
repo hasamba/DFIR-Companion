@@ -405,4 +405,28 @@ describe("hunt query executor", () => {
       }),
     ).rejects.toBeInstanceOf(HuntQueryCancelledError);
   });
+  it("stops a slow regex scan at the time limit inside a page, not only between pages (#3862)", async () => {
+    // Every clock read costs 100 ms, so only the per-row deadline can see the budget run out: the
+    // between-page checks happen a handful of times for this one-page source.
+    let clock = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => (clock += 100));
+    try {
+      const events = Array.from({ length: 50 }, (_, index) => event(`e${index}`));
+      const source: HuntEventSource = {
+        readPage: async () => ({ events, nextCursor: null }),
+      };
+      const error = await executeHuntQuery({
+        caseId: "c1",
+        dataset: "super",
+        parsed: parseHuntQuery("description matches /event e/"),
+        source,
+        limit: 1_000,
+        limits: { maxDurationMs: 1_000, scanPageSize: 500 },
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(HuntQueryLimitError);
+      expect(error).toMatchObject({ code: "resource_limit", resource: "execution time" });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

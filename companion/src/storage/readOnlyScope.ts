@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { access } from "node:fs/promises";
 
 /**
  * A read-only window over the case store (#2491).
@@ -53,4 +54,20 @@ export function refuseWriteInReadOnlyScope(path: string): void {
  */
 export function readOnlyStateOverlay(): Map<string, unknown> | undefined {
   return scope.getStore()?.states;
+}
+
+/**
+ * True inside a read-only scope when `path` does not exist (#3867). StateStore asks this before it
+ * posts a migration op: on a fresh case there is no legacy JSON to migrate, but the scope would refuse
+ * the migrateState write before the worker could find that out.
+ */
+export async function missingInReadOnlyScope(path: string): Promise<boolean> {
+  if (!scope.getStore()) return false;
+  try {
+    await access(path);
+    return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw err;
+  }
 }

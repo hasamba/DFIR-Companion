@@ -69,3 +69,12 @@ describe("add-question refuses a duplicate key question", () => {
     expect(res.body.state.keyQuestions).toHaveLength(2);
   });
 });
+
+describe("add-question for a turn that does not exist", () => {
+  it("answers 404 naming the answer, not a proposal (#3873)", async () => {
+    const app = await appWith({});
+    const res = await request(app).post(`/cases/${CASE}/watson/turns/nope/add-question`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("Watson answer nope does not exist");
+  });
+});

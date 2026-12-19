@@ -1,9 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
 import { ASSET_TYPES, isAssetType } from "./assetGraph.js";
 import type { AssetType, AssetGraph, GraphAsset, GraphIoc, AssetGraphEdge } from "./assetGraph.js";
@@ -188,12 +188,12 @@ export class AssetOverridesStore {
   }
 
   async load(caseId: string): Promise<AssetOverrides> {
-    try {
-      return assetOverridesSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyOverrides();
-      throw err;
-    }
+    const raw = await readStateJson(this.path(caseId), {
+      caseId,
+      file: "asset-overrides.json",
+      consequence: "Restore it from a backup; until then this case's asset edits cannot be read.",
+    });
+    return raw === undefined ? emptyOverrides() : assetOverridesSchema.parse(raw);
   }
 
   // Every mutation runs through here, so no method can forget the lock.

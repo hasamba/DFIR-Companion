@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
 import type { FindingsDiff } from "./findingsDiff.js";
 import { writeFailedAnswer, type FailedAnswer } from "./ai/failedAnswerLog.js";
@@ -404,12 +404,12 @@ export class SynthMetaStore {
   }
 
   async load(caseId: string): Promise<SynthMeta> {
-    try {
-      return synthMetaSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...EMPTY };
-      throw err;
-    }
+    const raw = await readStateJson(this.path(caseId), {
+      caseId,
+      file: "synth-meta.json",
+      consequence: "Restore it from a backup; until then this case's synthesis history cannot be read.",
+    });
+    return raw === undefined ? { ...EMPTY } : synthMetaSchema.parse(raw);
   }
 
   // Record a completed synthesis run: stamp the time, store the findings diff, and

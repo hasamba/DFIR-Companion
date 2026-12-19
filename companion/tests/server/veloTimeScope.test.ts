@@ -346,6 +346,31 @@ describe("bundle time scope — inline correction", () => {
       .send({ timeScopeParamNames: {} });
     expect(res.status).toBe(404);
   });
+
+  // #3869: a wrong-shape body used to be sanitized down to nothing and answer 200, erasing every
+  // saved correction. It is now refused and the stored corrections stay as they were.
+  it.each([
+    ["an array", { timeScopeParamNames: ["oops"] }],
+    ["a string", { timeScopeParamNames: "x" }],
+    ["null", { timeScopeParamNames: null }],
+    ["a non-object entry", { timeScopeParamNames: { A: "x" } }],
+    ["a non-string param name", { timeScopeParamNames: { A: { start: 5 } } }],
+    ["a missing key", {}],
+  ])("refuses %s and keeps the saved corrections (#3869)", async (_label, body) => {
+    const saved = { "Windows.EventLogs.Evtx": { start: "EarliestTime", end: "LatestTime" } };
+    await request(app)
+      .put("/velociraptor/bundles/scoped-test/time-scope-param-names")
+      .send({ timeScopeParamNames: saved });
+
+    const res = await request(app).put("/velociraptor/bundles/scoped-test/time-scope-param-names").send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/timeScopeParamNames/);
+
+    const after = (await request(app).get("/bundles")).body.find(
+      (b: { id: string }) => b.id === "scoped-test",
+    );
+    expect(after.timeScopeParamNames).toEqual(saved);
+  });
 });
 
 // #3794: a malformed bundle id is the caller's fault (UnsafeStoreIdError) — 400, never a 500/502 that

@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { isReadOnlyScope } from "../storage/readOnlyScope.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import {
@@ -115,36 +115,38 @@ function cleanOverrides(raw: unknown): Record<string, number> {
   return out;
 }
 
+const FILE = "clock-skew.json";
+const CONSEQUENCE = "Restore it from a backup; until then this case cannot be opened.";
+
 export class ClockSkewStore {
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
-    return join(this.cases.stateDir(caseId), "clock-skew.json");
+    return join(this.cases.stateDir(caseId), FILE);
   }
 
   async load(caseId: string): Promise<ClockSkewRecord> {
-    try {
-      const parsed = JSON.parse(await readFile(this.path(caseId), "utf8"));
-      return {
-        alignEnabled: parsed.alignEnabled === true,
-        results: Array.isArray(parsed.results)
-          ? (parsed.results as unknown[])
-              .map(cleanResult)
-              .filter((r): r is ClockSkewResult => r !== undefined)
-          : [],
-        overrides: cleanOverrides(parsed.overrides),
-        timeGaps: Array.isArray(parsed.timeGaps)
-          ? (parsed.timeGaps as unknown[]).map(cleanGap).filter((g): g is HostTimeGap => g !== undefined)
-          : [],
-        detectedAt: typeof parsed.detectedAt === "string" ? parsed.detectedAt : "",
-        anchorGroups: num(parsed.anchorGroups),
-        referenceHost: typeof parsed.referenceHost === "string" ? parsed.referenceHost : "",
-        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...EMPTY };
-      throw err;
-    }
+    // #3872: damaged text is a named StateFileCorruptError, so opening the case says which file to restore.
+    const parsed = (await readStateJson(this.path(caseId), {
+      caseId,
+      file: FILE,
+      consequence: CONSEQUENCE,
+    })) as Record<string, unknown> | undefined;
+    if (parsed === undefined) return { ...EMPTY };
+    return {
+      alignEnabled: parsed.alignEnabled === true,
+      results: Array.isArray(parsed.results)
+        ? (parsed.results as unknown[]).map(cleanResult).filter((r): r is ClockSkewResult => r !== undefined)
+        : [],
+      overrides: cleanOverrides(parsed.overrides),
+      timeGaps: Array.isArray(parsed.timeGaps)
+        ? (parsed.timeGaps as unknown[]).map(cleanGap).filter((g): g is HostTimeGap => g !== undefined)
+        : [],
+      detectedAt: typeof parsed.detectedAt === "string" ? parsed.detectedAt : "",
+      anchorGroups: num(parsed.anchorGroups),
+      referenceHost: typeof parsed.referenceHost === "string" ? parsed.referenceHost : "",
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+    };
   }
 
   async save(caseId: string, record: ClockSkewRecord): Promise<ClockSkewRecord> {

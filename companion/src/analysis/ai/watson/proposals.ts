@@ -19,6 +19,7 @@ import { applyCsSearch, csSearchWriter } from "./writers/csSearchWriter.js";
 import type { WatsonTargetType, WatsonWriter, WriterDeps, WriterResult } from "./writers/writerTypes.js";
 
 export {
+  WatsonAnswerNotFoundError,
   WatsonProposalConflict,
   WatsonProposalNotFoundError,
   WatsonProposalStateError,

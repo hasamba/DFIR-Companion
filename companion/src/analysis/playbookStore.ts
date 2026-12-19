@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { preserveIfDamaged } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import type { InvestigationState, StepPriority } from "./stateTypes.js";
@@ -133,12 +133,12 @@ export class PlaybookStore {
    * A damaged file still throws.
    */
   async loadStored(caseId: string): Promise<PlaybookTask[] | null> {
-    try {
-      return sortPlaybookTasks(playbookSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8"))));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw err;
-    }
+    const raw = await readStateJson(this.path(caseId), {
+      caseId,
+      file: "playbook.json",
+      consequence: "Restore it from a backup; until then this case's playbook cannot be read.",
+    });
+    return raw === undefined ? null : sortPlaybookTasks(playbookSchema.parse(raw));
   }
 
   private async save(caseId: string, tasks: PlaybookTask[]): Promise<void> {

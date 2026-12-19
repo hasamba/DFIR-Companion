@@ -4,7 +4,7 @@ import { performance } from "node:perf_hooks";
 import { beforeWholeCaseBuild, wholeCaseLoads, type WholeCaseLoadOptions } from "./wholeCaseLoadLimit.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { isStringTooLongError } from "../storage/boundedRead.js";
-import { readOnlyStateOverlay } from "../storage/readOnlyScope.js";
+import { missingInReadOnlyScope, readOnlyStateOverlay } from "../storage/readOnlyScope.js";
 import { caseSqliteWorker, entityFieldFilters, entityIndexName } from "./caseSqliteWorker.js";
 import type { HuntFieldFilters } from "./caseSqliteWorkerHuntFields.js";
 import { requestIocCandidates } from "./iocCandidatesRequest.js";
@@ -250,8 +250,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
     const dbPath = this.databasePath(caseId);
     if (await caseSqliteWorker.request<boolean>({ op: "stateExists", dbPath })) return true;
 
-    // The injected reader is a long-standing failure-test seam. Production migration stays wholly
-    // in the worker; only seam-driven tests parse on the caller thread.
+    // Injected reader: a failure-test seam that parses on the caller thread; production migrates in the worker.
     if (this.hasInjectedReader) {
       try {
         const parsed = JSON.parse(
@@ -264,6 +263,7 @@ export class StateStore implements InvestigationStateStorage, ForensicRowStore {
         throw err;
       }
     }
+    if (await missingInReadOnlyScope(this.legacyPath(caseId))) return false; // #3867: no legacy JSON
     return caseSqliteWorker.request<boolean>({
       op: "migrateState",
       dbPath,

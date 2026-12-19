@@ -5,3 +5,15 @@
 export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
+
+// A bundle's time-scope parameter corrections (#3869): a plain object whose every value is a plain
+// object, with `start`/`end` strings when present. Empty strings pass — the store drops them.
+export function isTimeScopeParamNamesBody(v: unknown): v is Record<string, { start?: string; end?: string }> {
+  if (!isPlainObject(v)) return false;
+  return Object.values(v).every(
+    (entry) =>
+      isPlainObject(entry) &&
+      (entry.start === undefined || typeof entry.start === "string") &&
+      (entry.end === undefined || typeof entry.end === "string"),
+  );
+}

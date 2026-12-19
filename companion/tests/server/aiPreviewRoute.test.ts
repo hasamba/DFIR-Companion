@@ -35,7 +35,7 @@ class Recording implements AIProvider {
   }
 }
 
-async function harness(withProvider = true, opts: { emptyTimeline?: boolean } = {}) {
+async function harness(withProvider = true, opts: { emptyTimeline?: boolean; noState?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-route-"));
   const store = new CaseStore(root);
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -55,7 +55,7 @@ async function harness(withProvider = true, opts: { emptyTimeline?: boolean } = 
           asset: HOST,
         },
       ];
-  await stateStore.save(state);
+  if (!opts.noState) await stateStore.save(state); // noState: a fresh case never saved (#3867)
   const customEntitiesStore = new CustomEntitiesStore(store);
   await customEntitiesStore.save("c1", [{ value: HOST, category: "HOST" }]);
   const provider = new Recording();
@@ -118,6 +118,18 @@ describe("POST /cases/:id/ai-preview", () => {
     expect(res.body).toMatchObject({ action: "second-look", outcome: "no-ai-call" });
     expect(res.body.message).toMatch(/would not call the AI/);
     expect(provider.sent).toHaveLength(0);
+    await expect(access(join(root, "c1", "state", "synth-meta.json"))).rejects.toThrow();
+  });
+
+  // #3867: a brand-new case has no state database at all; the preview's load must not post the
+  // storage-upgrade write and answer with the upgrade sentence.
+  it("second look on a fresh case with no saved state reports no-ai-call and creates nothing", async () => {
+    const { app, provider, root } = await harness(true, { noState: true });
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "second-look" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ action: "second-look", outcome: "no-ai-call" });
+    expect(provider.sent).toHaveLength(0);
+    await expect(access(join(root, "c1", "state", "investigation.sqlite"))).rejects.toThrow();
     await expect(access(join(root, "c1", "state", "synth-meta.json"))).rejects.toThrow();
   });
 
