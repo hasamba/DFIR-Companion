@@ -77,7 +77,9 @@ describe("cockpit loading placeholder reserves its space (#1791)", () => {
 
   it("the stylesheet gives the loading placeholder a viewport-high minimum", () => {
     const css = dashboardStylesheet();
-    const rule = css.match(/\.now-state\.now-loading\s*\{([^}]*)\}/);
+    // The rule of its own, not the #3917 override under a section height reserve
+    // (`section[data-height-reserved] .now-state.now-loading`), which is pinned in sectionReserve.test.ts.
+    const rule = css.match(/(?:^|[\n}])\s*\.now-state\.now-loading\s*\{([^}]*)\}/);
     expect(rule, "no .now-state.now-loading rule").not.toBeNull();
     expect(rule![1].replace(/\s+/g, "")).toMatch(/min-height:calc\(100vh-\d+px\)/);
   });

@@ -738,6 +738,7 @@
       // Same task as the connect, so before the next paint: reserve the cockpit's space now, not
       // when its fetch starts, or the panels below it paint in place and then jump (#1791).
       if (typeof cockpitShowLoading === "function") cockpitShowLoading();
+      if (typeof initSectionReserve === "function") initSectionReserve(fromUrl); // and every section's (#3917)
     } else if (remembered) {
       choose(remembered);
     }

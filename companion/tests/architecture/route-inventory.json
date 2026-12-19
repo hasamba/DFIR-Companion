@@ -856,6 +856,7 @@
     "ROUTE GET /js/dashboard-correlation-profile.js",
     "ROUTE GET /js/dashboard-settings-modal.js",
     "ROUTE GET /js/dashboard-toolbar-responsive.js",
+    "ROUTE GET /js/dashboard-section-reserve.js",
     "ROUTE GET /js/dashboard-save-template.js",
     "ROUTE GET /js/dashboard-zip-archive.js",
     "ROUTE GET /js/dashboard-timeline-display.js",

@@ -215,6 +215,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-settings-modal.js": "application/javascript; charset=utf-8",
   // Responsive toolbar — collapse the button row into an overflow menu when it will not fit.
   "/js/dashboard-toolbar-responsive.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-section-reserve.js": "application/javascript; charset=utf-8", // #3917
   // Save as Template — turn the current case's report layout into a reusable template.
   "/js/dashboard-save-template.js": "application/javascript; charset=utf-8",
   // ZIP case archive (unencrypted) — the plain archive of a whole case.
